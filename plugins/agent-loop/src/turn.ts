@@ -363,11 +363,11 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     const compaction = ThreadSettings.compactionFor(deps.settings, overrides)
     const mode = ThreadSettings.modeFor(deps.settings, overrides)
     // The caller's own effort wins for this run, then the agent's own; otherwise one read of the thread, project and
-    // installation layers.
+    // installation layers. A route that picked no effort (a model kept from a first turn) reads those layers too.
     const reasoningEffort =
       input.route === undefined
         ? (input.reasoningEffort ?? agent.reasoningEffort ?? (yield* ThreadSettings.reasoningEffortFor(input.threadId)))
-        : (input.route.effort ?? undefined)
+        : (input.reasoningEffort ?? input.route.effort ?? (yield* ThreadSettings.reasoningEffortFor(input.threadId)))
     const cache = deps.settings.promptCache
     // An `own`-memory preset reads its role's notes; anything else keeps the shared digest it always had.
     const memoryRole = input.preset?.memory === 'own' ? input.preset.id : undefined

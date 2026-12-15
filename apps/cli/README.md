@@ -1195,7 +1195,8 @@ $ notre threads digest <thread>
     (`plugins/observability/src/decisions-sql.ts`): verdicts go to the `decisions` table too, so a one-shot `notre decisions`
     shows what `notre serve` or the REPL recorded (`test/w2.test.ts`). A `decisions.watch` stream is still not added.
 17. **`notre models use <id>` is not added.** A model is chosen per turn (`--model`, `/model`); a persisted default is config
-    (`plugins.builtin.agent-loop.config.defaultModel` or an agent's `model`): `notre config set agent-loop.defaultModel <id>`.
+    (`plugins.builtin.agent-loop.config.modelRoute`, Use for new threads, or an agent's `model`):
+    `notre config set agent-loop.modelRoute '{"model":"<id>","account":null,"effort":null}'`.
 18. **`threads.digest` is not an operation yet**, so agents, MCP clients and the web palette do not get it (golden rule 3).
     The pure derivation in `plugins/runs/src/cli/thread-digest.ts` is ready to become a `threads.digest` query
     whose attention heuristics plugins can extend; token/context use, jj revisions and goal/todos (dshx's digest) need

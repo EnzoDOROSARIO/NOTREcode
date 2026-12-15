@@ -17,7 +17,7 @@ describe('agent models', () => {
 
   it("the default agent has no model of its own: the installation's model is a person's start", () => {
     assert.strictEqual(agent('default')?.model, undefined)
-    assert.strictEqual(settings.startModel, 'opencode-go/deepseek-v4.1-flash')
+    assert.deepStrictEqual(settings.startRoute, { model: 'opencode-go/deepseek-v4.1-flash', account: null, effort: null })
   })
 
   it('another agent runs only on the model it names, never on an invisible default', () => {

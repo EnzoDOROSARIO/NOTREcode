@@ -7,7 +7,7 @@
       "summary": "agent.run builds the prompt from the thread, the workspace instructions and the agent's system prompt, streams the model, runs each tool call as a kernel operation and repeats until the model stops. Every model call and every tool call is a journaled activity, so a crash or a restart resumes the turn without re-running what was committed, and a message that arrives as the turn closes opens the next one instead of being lost.",
       "surfaces": ["web", "agent", "server"],
       "operations": ["agent.run", "agent.interrupt", "agent.events"],
-      "settings": ["agent-loop.defaultModel", "agent-loop.agents", "agent-loop.maxSteps"],
+      "settings": ["agent-loop.modelRoute", "agent-loop.agents", "agent-loop.maxSteps"],
       "proof": [
         {
           "kind": "unit",

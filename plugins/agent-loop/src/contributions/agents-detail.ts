@@ -16,7 +16,7 @@ export const agentsDetailDomain: ContributionDomain = {
       contribute(agentsGet).impl({
         name: 'configured',
         strength: 'default',
-        run: input => Effect.flatMap(sources.settings.agent(input.id), agent => describeAgent(agent, sources.settings.startModel)),
+        run: input => Effect.flatMap(sources.settings.agent(input.id), agent => describeAgent(agent, sources.settings.startRoute?.model)),
       }),
       contribute(agentsOfThread).impl({
         name: 'configured',

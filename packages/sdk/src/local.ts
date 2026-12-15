@@ -77,7 +77,7 @@ const localEntries = (options: LocalOptions, distribution: ReadonlyArray<Builtin
   const config: Types.Mutable<NonNullable<SurfaceOverlay['config']>> = {}
   if (options.scripted !== undefined) {
     models['scripted'] = { turns: Schema.decodeUnknownSync(Schema.Json)(options.scripted) }
-    config['agent-loop'] = SurfaceConfig.defaults({ defaultModel: 'scripted/default' })
+    config['agent-loop'] = SurfaceConfig.defaults({ modelRoute: { model: 'scripted/default', account: null, effort: null } })
   }
   if (options.offlineModel === true) models['offline'] = true
   if (!Record.isEmptyRecord(models)) config['models'] = SurfaceConfig.forced(models)

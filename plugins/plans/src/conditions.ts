@@ -86,7 +86,7 @@ const judgeOutcome = (input: {
       Effect.succeed<ConditionOutcome>({
         _tag: 'Unavailable',
         reason: `the judge could not answer: ${describe(error)}`,
-        hint: 'A Judge step needs a model: set one with notre models use or agent-loop.defaultModel, then continue the plan with plans.extend.',
+        hint: 'A Judge step needs a model: set one with notre models use or agent-loop.modelRoute, then continue the plan with plans.extend.',
       }),
     ),
   )

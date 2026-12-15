@@ -1,7 +1,7 @@
 import { agentRun, agentsList } from '@notrecode/agent-loop/contracts'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { threadsGet } from '@notrecode/threads/contracts'
-import { Clock, Effect, Schema } from 'effect'
+import { Clock, Effect, Option, Schema } from 'effect'
 import {
   AgentBuiltIn,
   AgentDirectoryFailure,
@@ -24,8 +24,12 @@ import { AgentTemplates } from './templates.ts'
 /** The loop's setting the directory writes: the agents are configuration, so they export, import and diff like any. */
 const agentsSetting = 'agent-loop.agents'
 
-/** The default agent's model: the installation's, which setup seeds with the first usable model. */
-const defaultModelSetting = 'agent-loop.defaultModel'
+/**
+ * The default agent's model: the installation's "Use for new threads" route, which setup seeds with the first usable
+ * model. A save here picks the model alone, so the route keeps no account or effort of its own.
+ */
+const startRouteSetting = 'agent-loop.modelRoute'
+const RouteModel = Schema.Struct({ model: Schema.String })
 
 /** A stored definition as configuration holds it: the directory edits its own keys and keeps every other one. */
 const StoredAgents = Schema.Array(Schema.Record(Schema.String, Schema.Json))
@@ -188,10 +192,11 @@ export const makeDirectory = (store: DirectoryStore, options: AgentsOptions) => 
   const installationModel = Effect.gen(function* () {
     const kernel = yield* Kernel
     const read = yield* kernel
-      .invokeEncoded('config.get', { key: defaultModelSetting, project: null })
-      .pipe(Effect.flatMap(Schema.decodeUnknownEffect(ConfigLayers)), Effect.mapError(failure(`reading ${defaultModelSetting}`)))
+      .invokeEncoded('config.get', { key: startRouteSetting, project: null })
+      .pipe(Effect.flatMap(Schema.decodeUnknownEffect(ConfigLayers)), Effect.mapError(failure(`reading ${startRouteSetting}`)))
+    const route = read.settings[0]?.layers.find(entry => entry.source === 'installation')?.value
 
-    return read.settings[0]?.layers.find(entry => entry.source === 'installation')?.value
+    return Option.getOrUndefined(Schema.decodeUnknownOption(RouteModel)(route))?.model
   })
 
   const writeInstallationModel = (model: Schema.Json | undefined) =>
@@ -199,9 +204,9 @@ export const makeDirectory = (store: DirectoryStore, options: AgentsOptions) => 
       const kernel = yield* Kernel
       yield* (
         typeof model === 'string'
-          ? kernel.invokeEncoded('config.set', { key: defaultModelSetting, value: model, scope: 'installation' })
-          : kernel.invokeEncoded('config.unset', { key: defaultModelSetting, scope: 'installation' })
-      ).pipe(Effect.mapError(failure(`saving ${defaultModelSetting}`)))
+          ? kernel.invokeEncoded('config.set', { key: startRouteSetting, value: { model, account: null, effort: null }, scope: 'installation' })
+          : kernel.invokeEncoded('config.unset', { key: startRouteSetting, scope: 'installation' })
+      ).pipe(Effect.mapError(failure(`saving ${startRouteSetting}`)))
     })
 
   const write = (agents: ReadonlyArray<StoredAgent>) =>

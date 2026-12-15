@@ -672,7 +672,7 @@ const writeScope = Schema.optionalKey(
 )
 const thread = Schema.optionalKey(
   Schema.String.annotate({
-    description: 'Thread id: `set`/`unset` write that thread only (approvals.mode, agent-loop.defaultModel, …); `get` shows its layer.',
+    description: 'Thread id: `set`/`unset` write that thread only (approvals.mode, agent-loop.modelRoute, …); `get` shows its layer.',
   }),
 )
 const pluginIds = Schema.optionalKey(Schema.String.annotate({ description: 'Comma-separated plugin ids (`notre config schema` lists them).' }))

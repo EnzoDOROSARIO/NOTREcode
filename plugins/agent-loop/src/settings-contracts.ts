@@ -246,13 +246,13 @@ export const AgentLoopSettings = Schema.Struct({
       'Retired and ignored: a turn runs only on the model or agent it names, its thread picked, or Use for new threads. Remove it with `notre config unset agent-loop.defaultAgent`.',
   }),
   /**
-   * Set for a thread, the model its turns run on. Set above the thread, it is the model a thread a person starts (the
-   * composer, the CLI) runs on when nothing names one and no `modelRoute` is set; the thread then keeps it. An
-   * automation, a plan or a trigger never falls back to it.
+   * Retired: folded into `modelRoute`, the one "Use for new threads" setting. A saved installation value moves there when
+   * the installation loads (`packages/runtime/src/config.ts`); a plugin option or an older thread's value still reads as
+   * that route's model.
    */
   defaultModel: Schema.optionalKey(PickedModel).annotate({
     description:
-      'Set for a thread, the model its turns run on. Set for the installation, the model a thread a person starts (composer, CLI) runs on when nothing names one and Use for new threads is not set; the thread keeps it. Automations, plans and triggers never fall back to it.',
+      'Retired: folded into agent-loop.modelRoute (Use for new threads). A saved value moves there when the installation loads; set agent-loop.modelRoute instead.',
   }),
   /**
    * A thread's picked route: its turns run this model on this account with this effort until another pick. Set above the

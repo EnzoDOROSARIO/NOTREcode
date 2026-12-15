@@ -63,8 +63,8 @@ describe('no turn starts on a default', () => {
           const kernel = yield* Kernel
           const thread = yield* prompted
           assert.deepInclude(yield* kernel.invoke(agentRun, { threadId: thread, wait: true }), { started: true, state: 'completed' })
-          const kept = yield* kernel.invoke(configResolve, { key: 'agent-loop.defaultModel', threadId: thread })
-          assert.strictEqual(kept.value, model)
+          const kept = yield* kernel.invoke(configResolve, { key: 'agent-loop.modelRoute', threadId: thread })
+          assert.deepStrictEqual(kept.value, { model, account: null, effort: null })
           assert.strictEqual(kept.source, 'thread')
           yield* kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: 'again' }] })
           const woken = yield* kernel.invoke(agentRun, { threadId: thread, wait: true }).pipe(withInvocation(automation))

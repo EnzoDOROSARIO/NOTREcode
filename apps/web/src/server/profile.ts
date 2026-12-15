@@ -52,7 +52,7 @@ export const webBuiltins =
     const agentLoop: Types.Mutable<Record<string, Schema.Json>> = { agents: [devAgent()] }
     if (options.scriptedTurns !== undefined) {
       models['scripted'] = { turns: Schema.decodeUnknownSync(Schema.Json)(options.scriptedTurns), models: ['default', 'alt'] }
-      agentLoop['defaultModel'] = 'scripted/default'
+      agentLoop['modelRoute'] = { model: 'scripted/default', account: null, effort: null }
     }
     if (options.offlineModel === true) models['offline'] = true
 

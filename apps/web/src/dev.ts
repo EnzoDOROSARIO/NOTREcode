@@ -153,7 +153,7 @@ export const devConfig = (options: {
   if (options.reviewMode !== undefined) builtin.reviews = { config: { mode: options.reviewMode } }
   if (options.modelsAccounts !== undefined) builtin.models = { config: { accounts: options.modelsAccounts } }
   if (options.webmcpReads === true) builtin.webmcp = { config: { reads: true } }
-  if (options.defaultModel !== undefined) builtin['agent-loop'] = { config: { defaultModel: options.defaultModel } }
+  if (options.defaultModel !== undefined) builtin['agent-loop'] = { config: { modelRoute: { model: options.defaultModel, account: null, effort: null } } }
   const web: Record<string, string> = {}
   if (options.settingsOpensIn !== undefined) web.settingsOpensIn = options.settingsOpensIn
   if (options.setupOpens !== undefined) web.setupOpens = options.setupOpens
@@ -199,7 +199,7 @@ export interface DevOptions {
   readonly reviewMode?: string | undefined
   /** `models.accounts`: who pays for a model call (for example an OpenAI-compatible `opencode-go` key account). */
   readonly modelsAccounts?: ReadonlyArray<Account> | undefined
-  /** `agent-loop.defaultModel`: the model a new thread starts with (`opencode-go/deepseek-v4.1-flash`). */
+  /** `agent-loop.modelRoute` (Use for new threads): the model a new thread starts with (`opencode-go/deepseek-v4.1-flash`). */
   readonly defaultModel?: string | undefined
   /** `NOTRECODE_PROFILE`: the profile this session composes with (a home or trusted-project profile name). */
   readonly profile?: string | undefined

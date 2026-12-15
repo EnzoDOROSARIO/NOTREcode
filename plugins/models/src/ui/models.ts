@@ -17,7 +17,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
  * account pays for it and the context window the catalog knows, and `models.limits` answers one model from the
  * catalog. `models.catalog.refresh` is the section's one write: it re-reads the model catalog so the limits and prices
  * come from the newest document, and it never picks a model — the model a thread runs on stays a person's decision
- * (`notre config set agent-loop.defaultModel <id>`). An Effect UI island (`effect-ui/island.ts`) opened as a Settings tab.
+ * (`notre config set agent-loop.modelRoute '{"model":"<id>","account":null,"effort":null}'`). An Effect UI island (`effect-ui/island.ts`) opened as a Settings tab.
  */
 
 export const ModelsMessage = UiSchema.TaggedEnum({

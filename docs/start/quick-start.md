@@ -92,7 +92,7 @@ notre threads list
 
 Nothing answers a turn until a model is connected, and the failure says so instead of looking like a bug: the `error:`
 line names the agent the turn needed a model for, and the `hint:` line names the two ways to give it one — `notre setup`
-to connect an account, or `notre config set agent-loop.defaultModel <provider/model>` — then ask again. The turn is a
+to connect an account, or pick one in the composer's model picker and press Use for new threads — then ask again. The turn is a
 durable run once a model answers: `notre runs list` shows it, and a turn that parks on an approval resumes with
 `notre runs approve` from any terminal.
 

@@ -50,7 +50,7 @@ const entryConfigs = (options: CliBuiltinsOptions): EntryConfigs => {
   const configs: EntryConfigs = {}
   if (options.scripted !== undefined) {
     models['scripted'] = { turns: Schema.decodeUnknownSync(Schema.Json)(options.scripted.turns) }
-    configs['agent-loop'] = SurfaceConfig.defaults({ defaultModel: options.scripted.model ?? 'scripted/default' })
+    configs['agent-loop'] = SurfaceConfig.defaults({ modelRoute: { model: options.scripted.model ?? 'scripted/default', account: null, effort: null } })
   }
   if (options.offlineModel === true) models['offline'] = true
   if (!Record.isEmptyRecord(models)) configs['models'] = SurfaceConfig.forced(models)

@@ -41,6 +41,12 @@ const valueOf = (settings: ReadonlyArray<{ readonly key: string; readonly value:
   return found === undefined || typeof found.value !== 'string' ? null : found.value
 }
 
+const RouteModel = Schema.Struct({ model: Schema.String })
+
+/** The model of a route setting (`agent-loop.modelRoute`); null when unset. */
+const routeModelOf = (settings: ReadonlyArray<{ readonly key: string; readonly value: Schema.Json }>, key: string): string | null =>
+  Option.getOrNull(Option.map(Schema.decodeUnknownOption(RouteModel)(settings.find(setting => setting.key === key)?.value), route => route.model))
+
 /** One failed item's line: the wire error's tag and its recovery path. */
 const reasonOf = (error: WireError) => `${error._tag}: ${error.hint ?? 'the operation refused it'}`
 
@@ -142,7 +148,13 @@ export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
           )
         const hasConfig = yield* present('config.get')
         const mode = hasConfig ? yield* setting('approvals.mode') : null
-        const model = hasConfig ? yield* setting('agent-loop.defaultModel') : null
+        const model = hasConfig
+          ? yield* kernel.invokeEncoded('config.get', { key: 'agent-loop.modelRoute' }).pipe(
+              Effect.flatMap(decodeSettings),
+              Effect.map(settings => routeModelOf(settings.settings, 'agent-loop.modelRoute')),
+              Effect.orElseSucceed((): string | null => null),
+            )
+          : null
 
         const models = (yield* present('models.list'))
           ? yield* kernel.invokeEncoded('models.list', {}).pipe(

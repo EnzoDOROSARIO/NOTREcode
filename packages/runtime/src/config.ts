@@ -5,7 +5,7 @@ import { localParticipant, type Participant } from '@notrecode/kernel/invocation
 import { ApprovalMode, approvalModes, ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { CliFileSettings } from '@notrecode/runtime-contracts/cli-settings'
 import { SecretReference } from '@notrecode/runtime-contracts/secret-reference'
-import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Config, Effect, FileSystem, Option, Path, Record, Schema } from 'effect'
 import distributionFile from '../distribution.json' with { type: 'json' }
 import { ConfigStores } from './config-store.ts'
 import { type SharedProfileProblem, sharedProfileProblem } from './shared-profile.ts'
@@ -613,6 +613,46 @@ export interface InstallationDocument {
 /** A store over this home's files, for callers that pass none (one-shot commands, tests of the merge). */
 const defaultStore = (home: string) => ConfigStores.file({ home })
 
+const JsonRecord = Schema.Record(Schema.String, Schema.Json)
+const recordAt = (value: Schema.Json | undefined): JsonObject | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(JsonRecord)(value))
+
+/**
+ * The installation document with the retired `agent-loop.defaultModel` folded into `agent-loop.modelRoute` (Use for new
+ * threads), which becomes the one start setting: the model moves there when no route is set, and the key is dropped
+ * either way. `undefined` when the document holds no `defaultModel`.
+ */
+const foldDefaultModel = (raw: JsonObject) => {
+  const plugins = recordAt(raw['plugins'])
+  const builtin = recordAt(plugins?.['builtin'])
+  const loop = recordAt(builtin?.['agent-loop'])
+  const config = recordAt(loop?.['config'])
+  const model = config?.['defaultModel']
+  if (plugins === undefined || builtin === undefined || loop === undefined || config === undefined || typeof model !== 'string') return undefined
+  const rest = Record.remove(config, 'defaultModel')
+  const moved = config['modelRoute'] === undefined
+  const next = moved ? { ...rest, modelRoute: { model, account: null, effort: null } } : rest
+  const document: JsonObject = { ...raw, plugins: { ...plugins, builtin: { ...builtin, 'agent-loop': { ...loop, config: next } } } }
+
+  return { document, model, moved }
+}
+
+/** Rewrites a stored installation document that still carries a retired setting, once, before it is decoded. */
+const migrateRetiredSettings = Effect.fn('runtime config retired settings')(
+  function* (options: { readonly store: ConfigStoreShape; readonly target: ConfigTarget }) {
+    const raw = yield* options.store.read(options.target)
+    if (Option.isNone(raw)) return
+    const folded = foldDefaultModel(raw.value)
+    if (folded === undefined) return
+    yield* options.store.write(options.target, folded.document)
+    yield* Effect.logInfo(
+      folded.moved
+        ? `agent-loop.defaultModel (${folded.model}) moved to agent-loop.modelRoute: Use for new threads is the one start setting`
+        : `agent-loop.defaultModel (${folded.model}) dropped: agent-loop.modelRoute (Use for new threads) is already set and is the one start setting`,
+    )
+  },
+  Effect.catchCause(cause => Effect.logWarning('the retired agent-loop.defaultModel could not be folded into agent-loop.modelRoute', cause)),
+)
+
 /**
  * Decodes the installation document once. The runtime reads it before deciding whether the project document may load,
  * so it can pass the decoded value to `loadConfig` instead of reading it twice. `store` defaults to `<home>/config.json`.
@@ -620,6 +660,7 @@ const defaultStore = (home: string) => ConfigStores.file({ home })
 export const loadInstallation = Effect.fn('runtime installation config')(function* (options: { readonly home: string; readonly store?: ConfigStoreShape }) {
   const store = options.store ?? (yield* defaultStore(options.home))
   const target: ConfigTarget = { scope: 'installation' }
+  yield* migrateRetiredSettings({ store, target })
   const read = yield* readDocument({ store, target, schema: InstallationConfigFile, forbidden: [], hint: '' })
 
   return Option.match(read, {

@@ -87,8 +87,9 @@ describe('the agent directory', () => {
             // panel shows it and a save there changes what new threads start on.
             const defaultSaved = yield* kernel.invoke(agentsSave, { agent: { handle: 'default', model: 'scripted/fast' } })
             assert.deepStrictEqual(defaultSaved.changed, ['model'])
-            const defaultModel = yield* kernel.invokeEncoded('config.get', { key: 'agent-loop.defaultModel' })
-            assert.include(JSON.stringify(defaultModel), '"value":"scripted/fast"')
+            // Its home is Use for new threads (agent-loop.modelRoute), the one start setting.
+            const startRoute = yield* kernel.invokeEncoded('config.get', { key: 'agent-loop.modelRoute' })
+            assert.include(JSON.stringify(startRoute), '"model":"scripted/fast"')
             const agentsSetting = yield* kernel.invokeEncoded('config.get', { key: 'agent-loop.agents' })
             assert.notInclude(JSON.stringify(agentsSetting), 'scripted/fast', 'the default agent keeps no second copy in agent-loop.agents')
             assert.deepInclude(

@@ -288,8 +288,11 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     agents,
     agent,
     defaultAgentId,
-    /** The installation's `defaultModel`: what a thread a person starts runs on when nothing else names a model. */
-    startModel: settings.defaultModel,
+    /**
+     * What a thread a person starts runs on when nothing names one ("Use for new threads"): the loop's `modelRoute`, else
+     * a retired `defaultModel` option read as that route with no account or effort of its own.
+     */
+    startRoute: settings.modelRoute ?? (settings.defaultModel === undefined ? undefined : { model: settings.defaultModel, account: null, effort: null }),
     servesAgent: (id: string) => byId.has(id),
     modelFor,
     compaction,

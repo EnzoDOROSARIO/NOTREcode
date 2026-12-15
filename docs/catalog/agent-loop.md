@@ -18,5 +18,5 @@ The native agent loop: a durable turn that builds the prompt, streams the model,
 1. `agent-loop.mode`: start turns in build mode or plan mode.
 2. `agent-loop.maxSteps`: model calls per run before the loop stops; unset means no cap, so a turn runs until the model stops and the budgets plugin bounds the spend; an agent may set its own.
 3. `agent-loop.questions`: the ask-the-user tool (`enabled`, `defaultTimeoutSeconds` 30 min, `pollMillis`); `{ enabled: false }` removes it.
-4. `agent-loop.defaultModel`: the model for agents that name none; `models.recommend` and `notre setup` fill it.
+4. `agent-loop.modelRoute`: Use for new threads, the route a thread a person starts runs on when nothing names one; `notre setup` fills it. The retired `agent-loop.defaultModel` moves into it when the installation loads.
 5. `agent-loop.compaction`: compact automatically before a prompt outgrows the context window.

@@ -21,7 +21,7 @@ export interface CurrentSettings {
   readonly rules: ReadonlyMap<string, CurrentRule> | null
   /** The effective `approvals.mode`; null when the config plugin is not loaded. */
   readonly mode: string | null
-  /** The effective `agent-loop.defaultModel`; null when unset or the config plugin is not loaded. */
+  /** The model of the effective `agent-loop.modelRoute` (Use for new threads); null when unset or the config plugin is not loaded. */
   readonly model: string | null
   /** Every model id `models.list` offers; null when the models plugin is not loaded. */
   readonly models: ReadonlySet<string> | null
@@ -298,7 +298,7 @@ const modelItem = (input: PlanInput): ReadonlyArray<ImportItem> => {
         kind: 'default-model',
         name: input.source,
         status: 'unavailable',
-        summary: `agent-loop.defaultModel ${target}`,
+        summary: `agent-loop.modelRoute ${target}`,
         operation: null,
         input: null,
         secrets: [],
@@ -312,11 +312,11 @@ const modelItem = (input: PlanInput): ReadonlyArray<ImportItem> => {
         kind: 'default-model',
         name: input.source,
         status: 'unsupported',
-        summary: `agent-loop.defaultModel ${target}`,
+        summary: `agent-loop.modelRoute ${target}`,
         operation: null,
         input: null,
         secrets: [],
-        reason: `no such model in \`notre models list\` (${target}); set one there with \`notre config set agent-loop.defaultModel\``,
+        reason: `no such model in \`notre models list\` (${target}); pick one in the composer's model picker and press Use for new threads`,
       },
     ]
   const status: ImportStatus = input.current.model === target ? 'same' : 'new'
@@ -326,9 +326,9 @@ const modelItem = (input: PlanInput): ReadonlyArray<ImportItem> => {
       kind: 'default-model',
       name: input.source,
       status,
-      summary: `agent-loop.defaultModel ${target}`,
+      summary: `agent-loop.modelRoute ${target}`,
       operation: 'config.set',
-      input: { key: 'agent-loop.defaultModel', value: target },
+      input: { key: 'agent-loop.modelRoute', value: { model: target, account: null, effort: null } },
       secrets: [],
       reason: status === 'same' ? 'already the effective model' : null,
     },

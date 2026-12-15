@@ -250,7 +250,8 @@ describe('settings plan', () => {
     const models = new Set(['anthropic/claude-sonnet-4-5', 'openai/gpt-5', 'opencode/gpt-5'])
     const modelOf = (settings: Partial<HarnessSettings>, current: Partial<CurrentSettings>, source: 'claude' | 'codex' | 'opencode' | 'pi') =>
       itemsOf(settingsOf(settings), { ...emptyCurrent, models, ...current }, source)
-        .map(item => `${item.status}:${String(inputField(item, 'value') ?? '')}`)
+        // The import picks Use for new threads (agent-loop.modelRoute): the model alone, no account or effort of its own.
+        .map(item => `${item.status}:${String(inputField({ input: inputField(item, 'value') ?? null }, 'model') ?? '')}`)
         .join('')
     assert.strictEqual(modelOf({ model: 'claude-sonnet-4-5' }, {}, 'claude'), 'new:anthropic/claude-sonnet-4-5')
     assert.strictEqual(modelOf({ model: 'claude-sonnet-4-5' }, { model: 'anthropic/claude-sonnet-4-5' }, 'claude'), 'same:anthropic/claude-sonnet-4-5')

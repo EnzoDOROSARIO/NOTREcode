@@ -3,7 +3,7 @@ import { ThreadSettings } from './thread-settings.ts'
 
 /**
  * The `agent-loop` built-in entry, as data. The role profiles and the Discord profile join the configured agents, each
- * unless a configured agent of its id replaces it; a role names the default agent's model, shown as its own in the
+ * unless a configured agent of its id replaces it; a role names the default agent's model (Use for new threads), shown as its own in the
  * Agents panel, until a save there gives it another.
  */
 export const agentLoopBuiltin = {
@@ -22,8 +22,9 @@ export const agentLoopBuiltin = {
   load: async (config: AgentLoopSettings) => {
     const { agentLoopPlugin } = await import('./plugin.ts')
     const configured = config.agents ?? []
-    const defaultModel = config.defaultModel
-    const builtIns = [...roleProfiles.map(role => (defaultModel === undefined ? role : { ...role, model: defaultModel })), discordReplyProfile]
+    // The start model is Use for new threads (`modelRoute`); a retired `defaultModel` option still reads as it.
+    const startModel = config.modelRoute?.model ?? config.defaultModel
+    const builtIns = [...roleProfiles.map(role => (startModel === undefined ? role : { ...role, model: startModel })), discordReplyProfile]
     const agents = [...configured, ...builtIns.filter(builtIn => !configured.some(agent => agent.id === builtIn.id))]
     return [agentLoopPlugin({ ...config, agents })]
   },
