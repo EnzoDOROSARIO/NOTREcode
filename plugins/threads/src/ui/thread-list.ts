@@ -1032,7 +1032,7 @@ const styles = {
   avatarAccent: css.class({ backgroundColor: 'accent-subtle', color: 'accent-ink' }),
   avatarSuccess: css.class({ backgroundColor: 'success-subtle', color: 'success-ink' }),
   avatarWarning: css.class({ backgroundColor: 'warning-subtle', color: 'warning-ink' }),
-  /** A thread whose last turn failed: tinted, with Review where its project was. */
+  /** A thread whose last turn failed: tinted, with Dismiss among its actions. */
   rowFailed: css.class({ backgroundColor: 'danger-subtle' }),
   // A row whose machine did not answer: its last-known state, quieter, and the chip says offline in words.
   rowOffline: css.class({ color: 'fg-muted', '& [data-part="row-title"]': { color: 'fg-muted' } }),
@@ -1177,7 +1177,21 @@ const styles = {
     cursor: 'pointer',
     _hover: { color: 'fg' },
   }),
-  review: css.class({ flex: 'none', color: 'danger-ink', fontWeight: 'medium' }),
+  // A failed row's way out of Failed, always shown: the hover Done in words, since a red row asks for it.
+  dismiss: css.class({
+    flex: 'none',
+    minHeight: '28px',
+    paddingInline: 0.75,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'danger-ink',
+    font: 'inherit',
+    fontSize: 'xs',
+    fontWeight: 'medium',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+  }),
   sectionHeader: css.class({ marginTop: 1 }),
   hitTitleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, width: '100%', minWidth: 0 }),
   // A project header: the toggle takes the row, its actions sit at the end (the toggle never holds a button).
@@ -2069,7 +2083,6 @@ const makeThreadList = (compact: boolean) =>
                           ]),
                     ),
                 ]),
-            ...(state === 'failed' ? [h.span.class(styles.review).attr('data-part', 'row-review').children('Review')] : []),
             // The machine it lives on (a paired server's row, known from its id before any fact) or the fleet worker its last
             // turn ran on (DSH's machine on the row); nothing when it ran here.
             ...(machine === ''
@@ -2657,17 +2670,32 @@ const makeThreadList = (compact: boolean) =>
                     // DSH's quick action on hover: Done in one press (Not done on a done row); the menu holds the rest.
                     ...(thread.archivedAt !== null
                       ? []
-                      : [
-                          h.button
-                            .attr('type', 'button')
-                            .attr('tabindex', thread.id === rover ? undefined : '-1')
-                            .class(classes(styles.rowActions, styles.quickDone))
-                            .attr('data-row-done', thread.id)
-                            .attr('aria-label', model.facts[thread.id]?.done === true ? `Not done: ${thread.title}` : `Done: ${thread.title}`)
-                            .on('click', ThreadListMessage.MarkThread({ threadId: thread.id, mark: model.facts[thread.id]?.done === true ? 'undone' : 'done' }))
-                            .attr('data-tip', model.facts[thread.id]?.done === true ? 'Not done' : 'Done')
-                            .children(h.span.class(iconMasks.circleCheck).attr('aria-hidden', 'true')),
-                        ]),
+                      : stateOf(thread.id) === 'failed' && model.facts[thread.id]?.done !== true
+                        ? [
+                            h.button
+                              .attr('type', 'button')
+                              .attr('tabindex', thread.id === rover ? undefined : '-1')
+                              .class(styles.dismiss)
+                              .attr('data-row-dismiss', thread.id)
+                              .attr('aria-label', `Dismiss: ${thread.title}`)
+                              .attr('data-tip', 'Mark done')
+                              .on('click', ThreadListMessage.MarkThread({ threadId: thread.id, mark: 'done' }))
+                              .children('Dismiss'),
+                          ]
+                        : [
+                            h.button
+                              .attr('type', 'button')
+                              .attr('tabindex', thread.id === rover ? undefined : '-1')
+                              .class(classes(styles.rowActions, styles.quickDone))
+                              .attr('data-row-done', thread.id)
+                              .attr('aria-label', model.facts[thread.id]?.done === true ? `Not done: ${thread.title}` : `Done: ${thread.title}`)
+                              .on(
+                                'click',
+                                ThreadListMessage.MarkThread({ threadId: thread.id, mark: model.facts[thread.id]?.done === true ? 'undone' : 'done' }),
+                              )
+                              .attr('data-tip', model.facts[thread.id]?.done === true ? 'Not done' : 'Done')
+                              .children(h.span.class(iconMasks.circleCheck).attr('aria-hidden', 'true')),
+                          ]),
                     // DSH's \"N subagents ⌄\": the threads this one delegated to, opened under the row.
                     ...(nestedOf(thread.id).length === 0
                       ? []

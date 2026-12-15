@@ -547,6 +547,23 @@ describe('the thread list empty drafts', () => {
     }),
   )
 
+  // Owner 2026-12-15: a failed row's "Review" was a label inside the row's own button, so pressing it only opened the
+  // thread the row already opens; the row had no visible way to clear it from Failed.
+  it.effect('scene: a failed row offers Dismiss, which marks it done through threads.mark, and no Review label', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('broke', 2), thread('quiet', 1)])
+      s.subscription(
+        Subscription.keyOf('facts', ['broke,quiet', 0]),
+        ThreadListMessage.LoadedFacts({ facts: [{ ...fact('broke', false), state: 'failed' }, fact('quiet', false)] }),
+      )
+      s.expect(Locator.attr('data-part', 'row-review')).toBeAbsent()
+      s.expect(Locator.attr('data-row-dismiss', 'quiet')).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-thread', 'broke'), Locator.text('Dismiss'))).toExist()
+      s.click(Locator.attr('data-row-dismiss', 'broke'))
+      s.expectExact(MarkThread.make({ threadId: 'broke', mark: 'done' })).resolve(MarkThread, ThreadListMessage.Marked({ threadId: 'broke' }))
+    }),
+  )
+
   // Council round 5 (codex-ask13): the first paint said "Loading…" beside a live ask.
   it.effect('scene: before the facts are read the list holds a quiet skeleton, never Loading…, and no next-page sentinel', () =>
     Effect.gen(function* () {
