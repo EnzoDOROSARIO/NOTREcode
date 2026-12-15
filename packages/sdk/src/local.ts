@@ -1,4 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { PortablePlatform } from '@notrecode/host/portable-platform'
 import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '@notrecode/agent-loop'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { instructionsPlugin } from '@notrecode/instructions'
@@ -56,7 +57,7 @@ export interface LocalOptions {
   readonly builtins?: ReadonlyArray<BuiltinPlugin>
   /** Plugins added to every generation (your own operations, fixtures). */
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
-  /** Platform services. Default: `NodeServices.layer`. */
+  /** Platform services. Default: `NodeServices.layer`; either way made Windows-portable (`PortablePlatform`). */
   readonly platform?: Layer.Layer<PlatformServices>
 }
 
@@ -121,7 +122,7 @@ const localRuntimeLayer = (options: LocalOptions = {}) => {
     pluginLoad: options.pluginLoad ?? 'off',
     ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
     ...(options.server === undefined ? {} : { server: options.server }),
-  }).pipe(Layer.provideMerge(Layer.mergeAll(options.platform ?? NodeServices.layer, configLayer(options))))
+  }).pipe(Layer.provideMerge(Layer.mergeAll(PortablePlatform.layer(options.platform ?? NodeServices.layer), configLayer(options))))
 }
 
 /**

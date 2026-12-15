@@ -2179,6 +2179,9 @@ importers:
       '@notrecode/config':
         specifier: workspace:*
         version: link:../../plugins/config
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../host
       '@notrecode/instructions':
         specifier: workspace:*
         version: link:../../plugins/instructions

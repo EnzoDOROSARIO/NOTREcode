@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Layer, Path, Ref } from 'effect'
+import { Effect, FileSystem, Layer, Option, Path, Ref } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { FetchHttpClient } from 'effect/http'
-import { installSetupBinary, type ReleaseFetcher, runSetup } from '../src/setup-npx.ts'
+import { installSetupBinary, type ReleaseFetcher, runSetup, SetupRelease } from '../src/setup-npx.ts'
 
 /**
  * `npx @notrecode/setup` over a directory shaped like a release: the sums and the asset are read from disk through the same
@@ -46,6 +46,19 @@ const scratch = Effect.gen(function* () {
 })
 
 describe('npx @notrecode/setup', () => {
+  // Every asset the release workflow uploads has a platform that downloads it: Windows' is the `.exe` the build writes.
+  it('names the release asset for each platform the release builds, and none for another', () => {
+    assert.deepStrictEqual(
+      [
+        ['darwin', 'arm64'],
+        ['linux', 'x64'],
+        ['win32', 'x64'],
+        ['win32', 'arm64'],
+      ].map(([platform = '', arch = '']) => Option.getOrUndefined(SetupRelease.asset(platform, arch))),
+      ['notre-darwin-arm64', 'notre-linux-x64', 'notre-windows-x64.exe', undefined],
+    )
+  })
+
   it.effect(
     'downloads the asset its SHA256SUMS lists, caches it by that hash, and runs it as setup --web with its own argv',
     () =>

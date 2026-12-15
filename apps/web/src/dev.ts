@@ -1,5 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { PortablePlatform } from '@notrecode/host/portable-platform'
 import { Account } from '@notrecode/models'
 import { testOwnerLoss } from '@notrecode/host'
 import { OwnerTokens, Runtime, server, withLocalParticipant } from '@notrecode/runtime'
@@ -417,5 +418,5 @@ const dev = Command.make(
 )
 
 if (import.meta.main) {
-  Command.run(dev, { version: '0.0.0' }).pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
+  Command.run(dev, { version: '0.0.0' }).pipe(Effect.provide(PortablePlatform.layer(NodeServices.layer)), NodeRuntime.runMain)
 }

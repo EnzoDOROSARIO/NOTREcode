@@ -33,8 +33,14 @@ const releaseAsset = (platform: string, arch: string): Option.Option<string> => 
     ['darwin-x64', 'notre-darwin-x64'],
     ['linux-x64', 'notre-linux-x64'],
     ['linux-arm64', 'notre-linux-arm64'],
+    ['win32-x64', 'notre-windows-x64.exe'],
   ])
   return Option.fromNullishOr(known.get(`${platform}-${arch}`))
+}
+
+/** The release asset each platform downloads, read by the bootstrap and its test. */
+export class SetupRelease {
+  static readonly asset = releaseAsset
 }
 
 /** The hash `SHA256SUMS` lists for one asset; an asset it does not list is a broken release, never a skipped check. */

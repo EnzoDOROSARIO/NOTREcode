@@ -21,6 +21,7 @@
     "@effect/platform-node": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/config": "workspace:*",
+    "@notrecode/host": "workspace:*",
     "@notrecode/instructions": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/mcp": "workspace:*",
