@@ -60,35 +60,49 @@ const terminateWindowsTree = (pid: number): void => {
 }
 
 /**
- * The signals Windows cannot deliver to another process (`process.kill` answers ENOSYS), and that notrecode still uses
- * between its own processes: `SIGUSR2` asks a `notre serve` to hand its port over, `SIGHUP` asks a supervised process to
- * hang up. They travel through a per-user mailbox directory instead: one empty file per signal sent, named after the
- * pid and the signal, which the receiving process watches and removes (plans/work/windows-native.md W3).
+ * The signal Windows cannot deliver to another process (`process.kill` answers ENOSYS) and that notrecode still sends
+ * between its own processes: `SIGUSR2` asks a `notre serve` to hand its port over. It travels through a per-user mailbox
+ * directory instead: one empty file per signal sent, named after the pid, the signal and the time it was posted, which
+ * the receiving process watches and removes (plans/work/windows-native.md W3).
  */
-const mailboxSignals: ReadonlySet<HostSignal> = new Set<HostSignal>(['SIGUSR2', 'SIGHUP'])
+const mailboxSignals: ReadonlySet<HostSignal> = new Set<HostSignal>(['SIGUSR2'])
 
-const mailbox = (): string => `${tmpdir()}/notrecode-signals`
+/** Where the letters wait and how often a receiver reads them besides its watcher; tests pass a scratch directory. */
+interface MailboxOptions {
+  readonly directory?: string | undefined
+  /** The poll covers a watcher that a network drive or an antivirus keeps silent. */
+  readonly pollMs?: number | undefined
+}
+
+const mailboxOf = (options: MailboxOptions | undefined): string => options?.directory ?? `${tmpdir()}/notrecode-signals`
 
 const prefixOf = (pid: number, signal: HostSignal) => `${String(pid)}.${signal}.`
 
-/** Posts `signal` to `pid`'s mailbox; throws when the mailbox cannot be written, like a refused `process.kill`. */
-const postSignal = (pid: number, signal: HostSignal): void => {
-  const directory = mailbox()
+/** When a letter was posted, from its name (`<pid>.<signal>.<ms>-<nonce>`); `undefined` for a name this module did not write. */
+const postedAt = (name: string, prefix: string): number | undefined => {
+  const millis = /^(\d+)-/u.exec(name.slice(prefix.length))?.[1]
+  return millis === undefined ? undefined : Number(millis)
+}
+
+/**
+ * Posts `signal` to `pid`'s mailbox; throws when the mailbox cannot be written, like a refused `process.kill`. The caller
+ * checks that `pid` is alive first: a letter to a dead pid would wait for whatever process reuses that pid.
+ */
+const postSignal = (pid: number, signal: HostSignal, options?: MailboxOptions): void => {
+  const directory = mailboxOf(options)
   mkdirSync(directory, { recursive: true, mode: 0o700 })
   writeFileSync(`${directory}/${prefixOf(pid, signal)}${String(Date.now())}-${Math.random().toString(36).slice(2)}`, '', { mode: 0o600 })
 }
 
-/** How often the mailbox is read besides its watcher, which a network drive or an antivirus can keep silent. */
-const mailboxPollMs = 1_000
-
 /**
  * Emits once per `signal` posted to this process's mailbox, oldest first, while the stream runs. Each delivered file is
- * removed, so a signal is delivered once even when the watcher and the poll both see it.
+ * removed, so a signal is delivered once even when the watcher and the poll both see it. A letter posted before
+ * `startedAt` (this process's start) was meant for an earlier process that held the same pid: it is removed unread.
  */
-const mailboxSignal = (pid: number, signal: HostSignal): Stream.Stream<HostSignal> =>
+const mailboxSignal = (pid: number, signal: HostSignal, options: MailboxOptions & { readonly startedAt: number }): Stream.Stream<HostSignal> =>
   Stream.callback<HostSignal>(queue =>
     Effect.gen(function* () {
-      const directory = mailbox()
+      const directory = mailboxOf(options)
       const prefix = prefixOf(pid, signal)
       const drain = () => {
         let names: ReadonlyArray<string>
@@ -106,7 +120,7 @@ const mailboxSignal = (pid: number, signal: HostSignal): Stream.Stream<HostSigna
             // Already taken by the other reader of this process: delivered once.
             continue
           }
-          Queue.offerUnsafe(queue, signal)
+          if ((postedAt(name, prefix) ?? 0) >= options.startedAt) Queue.offerUnsafe(queue, signal)
         }
       }
       yield* Effect.sync(() => {
@@ -129,7 +143,7 @@ const mailboxSignal = (pid: number, signal: HostSignal): Stream.Stream<HostSigna
         watcher => Effect.sync(() => watcher?.close()),
       )
       // A signal posted before this stream ran is still waiting; the poll covers a watcher that stays silent.
-      yield* Effect.sync(drain).pipe(Effect.repeat(Schedule.spaced(mailboxPollMs)), Effect.forkScoped)
+      yield* Effect.sync(drain).pipe(Effect.repeat(Schedule.spaced(options.pollMs ?? 1_000)), Effect.forkScoped)
     }),
   )
 

@@ -51,6 +51,15 @@ const probe = (pid: number): boolean => {
   }
 }
 
+/**
+ * Posts a mailbox signal to a live pid only, as `process.kill` refuses a dead one (ESRCH): a letter to a dead pid would
+ * wait for the next process that reuses that pid.
+ */
+const postLetter = (pid: number, signal: HostSignal): void => {
+  if (!probe(pid)) throw new Error(`pid ${String(pid)} names no running process`)
+  postSignal(pid, signal)
+}
+
 export const nodeHost: HostShape = {
   env: Effect.sync(() => ({ ...current()?.env })),
   get pid() {
@@ -100,7 +109,7 @@ export const nodeHost: HostShape = {
     Effect.try({
       try: () => {
         if (!signallable(input.pid)) throw new Error(`pid ${String(input.pid)} names no process`)
-        if (windows() && mailboxSignals.has(input.signal)) postSignal(input.pid, input.signal)
+        if (windows() && mailboxSignals.has(input.signal)) postLetter(input.pid, input.signal)
         else current()?.kill(input.pid, input.signal)
       },
       catch: error => new HostSignalFailed({ pid: input.pid, signal: input.signal, message: messageOf(error) }),
@@ -110,7 +119,7 @@ export const nodeHost: HostShape = {
       try: () => {
         if (!signallable(input.pid)) throw new Error(`pid ${String(input.pid)} names no process group`)
         if (!windows()) current()?.kill(-input.pid, input.signal)
-        else if (mailboxSignals.has(input.signal)) postSignal(input.pid, input.signal)
+        else if (mailboxSignals.has(input.signal)) postLetter(input.pid, input.signal)
         else terminateWindowsTree(input.pid)
       },
       catch: error => new HostSignalFailed({ pid: input.pid, signal: input.signal, message: messageOf(error) }),
@@ -127,8 +136,10 @@ export const nodeHost: HostShape = {
         handler => Effect.sync(() => current()?.off(signal, handler)),
       ),
     )
-    // On Windows a `SIGHUP` still arrives natively when the console closes; one sent by another process uses the mailbox.
-    return windows() && mailboxSignals.has(signal) ? Stream.merge(native, mailboxSignal(current()?.pid ?? 0, signal)) : native
+    // On Windows a signal another process cannot deliver arrives through the mailbox, merged with any native delivery.
+    return windows() && mailboxSignals.has(signal)
+      ? Stream.merge(native, mailboxSignal(current()?.pid ?? 0, signal, { startedAt: Math.floor(globalThis.performance.timeOrigin) }))
+      : native
   },
   setExitCode: code =>
     Effect.sync(() => {
