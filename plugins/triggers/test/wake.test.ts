@@ -133,6 +133,9 @@ describe('wake', () => {
           assert.strictEqual(refused._tag, 'InvalidTrigger')
           assert.include(refused.message, 'names no agent or model')
           assert.include(refused.hint, "pick a model in that thread's composer")
+          const named = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', model: 'scripted/default', message: 'Check it.' })
+          const fire = yield* kernel.invoke(triggersFire, { id: named.trigger.id })
+          assert.strictEqual(fire.outcome, 'fired', 'a wake that names its model runs on it')
         }),
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

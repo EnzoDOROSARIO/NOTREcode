@@ -400,6 +400,9 @@ export const WakeInput = Schema.Struct({
   secret: Schema.optionalKey(Schema.String).annotate({ description: 'Webhook HMAC secret as `secret:ALIAS`.' }),
   message: Schema.optionalKey(Schema.String),
   agent: Schema.optionalKey(Schema.String),
+  model: Schema.optionalKey(Schema.String).annotate({
+    description: "The model the woken turn runs on (`provider/model`); default: the thread's last turn, else its own route.",
+  }),
   once: Schema.optionalKey(Schema.Boolean),
 })
 export type WakeInput = typeof WakeInput.Type
