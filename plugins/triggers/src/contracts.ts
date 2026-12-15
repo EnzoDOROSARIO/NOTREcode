@@ -52,6 +52,8 @@ const WakeAction = Schema.TaggedStruct('Wake', {
   /** Default: the agent and model of the thread's last agent turn, else its own route; a wake with neither is refused at creation. */
   agent: Schema.optionalKey(Schema.String),
   model: Schema.optionalKey(Schema.String),
+  /** `continue` (default) re-enters the thread; `fresh` starts the run in a new thread that names the old one as its previous run. */
+  context: Schema.optionalKey(Schema.Literals(['continue', 'fresh'])),
 })
 const StartRunAction = Schema.TaggedStruct('StartRun', { kind: Schema.NonEmptyString, input: Schema.Json, threadId: Schema.optionalKey(Schema.String) })
 const InvokeAction = Schema.TaggedStruct('Invoke', { operation: Schema.NonEmptyString, input: Schema.Json })
@@ -414,6 +416,8 @@ export const WakeInput = Schema.Struct({
   }),
   once: Schema.optionalKey(Schema.Boolean),
   onMissed: Schema.optionalKey(MissedPolicy),
+  /** `continue` (default) re-enters the thread on each wake; `fresh` starts each wake in a new thread, naming the previous one. */
+  context: Schema.optionalKey(Schema.Literals(['continue', 'fresh'])),
 })
 export type WakeInput = typeof WakeInput.Type
 

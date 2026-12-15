@@ -95,10 +95,11 @@ export const expandWake = (input: WakeInput, threadId: string): Expanded => {
   const picked = pick()
   if ('_tag' in picked) return picked
   const once = input.once ?? picked.once
-  const wake: Writable<Pick<Extract<TriggerAction, { _tag: 'Wake' }>, 'message' | 'agent' | 'model'>> = {}
+  const wake: Writable<Pick<Extract<TriggerAction, { _tag: 'Wake' }>, 'message' | 'agent' | 'model' | 'context'>> = {}
   if (input.message !== undefined) wake.message = input.message
   if (input.agent !== undefined) wake.agent = input.agent
   if (input.model !== undefined) wake.model = input.model
+  if (input.context !== undefined) wake.context = input.context
   const optional: Writable<Pick<TriggerSpec, 'once' | 'onMissed'>> = {}
   if (once !== undefined) optional.once = once
   if (input.onMissed !== undefined) optional.onMissed = input.onMissed

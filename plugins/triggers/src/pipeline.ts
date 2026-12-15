@@ -1,6 +1,7 @@
 import { CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsSignal, runsStart } from '@notrecode/runs'
+import { threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, Effect, Match, Option, Schema, type Scope } from 'effect'
 import {
   type Fire,
@@ -113,9 +114,19 @@ export const makePipeline = (options: {
       return yield* Match.valueTags(action, {
         Wake: wake =>
           Effect.gen(function* () {
-            const text = Template.renderText(wake.message ?? 'Woken by trigger "{{trigger.name}}": {{event.summary}}', context)
+            const requested = Template.renderText(wake.message ?? 'Woken by trigger "{{trigger.name}}": {{event.summary}}', context)
+            // A scheduled event names the instant it fired for: the prompt says which day it is, so yesterday's output never reads as today's.
+            const due = Template.fieldOf(Template.fieldOf(Template.fieldOf(context, 'event'), 'data'), 'due')
+            const text = typeof due === 'number' ? `${requested}\n\nScheduled run date: ${new Date(due).toISOString()}` : requested
+            // `fresh` starts the run in a thread of its own, so the previous runs' output stays out of its context.
+            const fresh = wake.context === 'fresh'
+            const threadId = fresh ? (yield* kernel.invoke(threadsCreate, { title: `Scheduled run of ${trigger.name}`.slice(0, 120) })).id : wake.threadId
+            const previous: ReadonlyArray<Json> = fresh
+              ? [{ _tag: 'Extension', kind: 'trigger.previousRun', data: { threadId: wake.threadId, triggerId: trigger.id, trigger: trigger.name } }]
+              : []
             const parts = [
               { _tag: 'Text', text },
+              ...previous,
               {
                 _tag: 'Extension',
                 kind: 'trigger.fire',
@@ -132,7 +143,7 @@ export const makePipeline = (options: {
             const model = wake.model
             // agent.run posts the wake only once the turn starts or joins one, so a refused wake leaves no message behind.
             const started = yield* kernel
-              .invokeEncoded('agent.run', Template.present({ threadId: wake.threadId, agent, model, message: { parts } }))
+              .invokeEncoded('agent.run', Template.present({ threadId, agent, model, message: { parts } }))
               .pipe(Effect.flatMap(decodeAgentRun))
             if (started.messageId !== undefined) yield* produced(`message:${started.messageId}`)
             yield* produced(`run:${started.runId}`)
