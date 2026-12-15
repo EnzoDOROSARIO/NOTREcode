@@ -731,8 +731,9 @@ const styles = {
     '&[data-find-open]': { top: '100px' },
     right: '6px',
     bottom: '160px',
-    // Above the column handle (1) and the back-to-bottom button (2): a mark's card opens over both.
-    zIndex: 3,
+    // Above the column handle (1), the back-to-bottom button (2) and the catch-up bar (5): a mark's card opens over
+    // them all, never under the bar that sticks to the transcript's foot.
+    zIndex: 6,
     // A narrow pane gives it a row of its own. Each offset is reset by name: as atoms, `inset: auto` lost to `top: 20px`
     // and the bar sat 20 px down over the first transcript row (QA 2026-12-12 #4).
     '@container (inline-size < 768px)': {
@@ -744,7 +745,7 @@ const styles = {
       '&[data-find-open]': { top: 'auto' },
     },
     // A phone floats the rail's two arrows at the conversation's right, under the one top bar (`turn-rail-component.ts`).
-    phoneLayout: { position: 'absolute', top: '60px', right: '6px', bottom: 'auto', zIndex: 3, '&[data-find-open]': { top: '60px' } },
+    phoneLayout: { position: 'absolute', top: '60px', right: '6px', bottom: 'auto', zIndex: 6, '&[data-find-open]': { top: '60px' } },
   }),
   // DSH's header: no model, no context, no palette button (those live in the composer card); the title, the plugins'
   // actions and the run state. A phone keeps one line: its chips fold into the thread's ⋯ (`shell-layout.ts`).
