@@ -403,6 +403,18 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                   }),
                 ),
           ),
+          // Stored by content digest, so every byte served, exported or handed to a peer is checked against its id.
+          Effect.flatMap(bytes => Effect.map(digest.digestHex(Digest.sha256, bytes), hex => ({ bytes, actual: `sha256:${hex}` }))),
+          Effect.flatMap(({ bytes, actual }) =>
+            actual === artifact.id
+              ? Effect.succeed(bytes)
+              : Effect.fail(
+                  new ArtifactStorageFailure({
+                    message: `the bytes of ${artifact.id} no longer match their hash (they hash to ${actual})`,
+                    hint: 'The blob was changed or corrupted where it is stored: remove the entry with artifacts.remove and attach the file again.',
+                  }),
+                ),
+          ),
         )
 
       const thumbnails = makeThumbnails()

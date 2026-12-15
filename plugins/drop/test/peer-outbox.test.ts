@@ -7,6 +7,7 @@ import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { layerEnvSecrets } from '@notrecode/runtime-contracts/secrets'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
+import { Base64 } from 'effect/encoding'
 import { SqlClient } from 'effect/sql'
 import { Invitation, capabilitiesAccept, capabilitiesGrant } from '../../federation/src/contracts.ts'
 import { type Installation, startInstallation } from '../../federation/src/node.ts'
@@ -192,6 +193,38 @@ describe('peer drops and the outbox', () => {
           assert.strictEqual(off._tag, 'Failure')
           assert.include(JSON.stringify(off), 'drop.receiveFrom is off')
           assert.deepStrictEqual((yield* inboxOf(closed, installationOf(closed))).drops, [])
+        }),
+      ),
+    ),
+  )
+
+  it.live('refuses a peer file whose bytes do not hash to the id the sender named', () =>
+    onNode(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const a = yield* start({ name: 'a' })
+          const b = yield* start({ name: 'b' })
+          yield* pair({ a, b })
+          const bytes = Base64.encode(new TextEncoder().encode('the file the sender stored'))
+          const forged: PeerDrop = {
+            id: 'drp_00000000000000cc',
+            to: b.did,
+            kind: 'file',
+            name: 'report.txt',
+            size: 27,
+            risky: false,
+            mediaType: 'text/plain',
+            note: null,
+            thread: null,
+            viewOnce: false,
+            createdAt: 1_000,
+            expiresAt: 9_999_999_999_999,
+            payload: { kind: 'file', artifactId: `sha256:${'0'.repeat(64)}`, base64: bytes, mediaType: 'text/plain' },
+          }
+          const refused = yield* Effect.result(b.kernel.invoke(dropPeerDeliver, forged).pipe(withInvocation(installationOf(a))))
+          assert.strictEqual(refused._tag, 'Failure')
+          assert.include(JSON.stringify(refused), 'arrived with different bytes than the sender stored')
+          assert.deepStrictEqual((yield* inboxOf(b, installationOf(b))).drops, [], 'a drop whose bytes do not match is never stored')
         }),
       ),
     ),

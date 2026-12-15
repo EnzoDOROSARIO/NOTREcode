@@ -137,7 +137,7 @@ const faultOf = (error: unknown) => {
 /** The payload as it travels: text inline, a sealed envelope as-is (never opened here), a file's bytes base64. */
 type PeerPayload =
   | { readonly kind: 'text'; readonly text: string }
-  | { readonly kind: 'file'; readonly base64: string; readonly mediaType: string }
+  | { readonly kind: 'file'; readonly artifactId: string; readonly base64: string; readonly mediaType: string }
   | { readonly kind: 'secret'; readonly envelope: SealedEnvelope }
 
 /** One drop as another installation receives it: the row's metadata plus the payload that rides inline. */
@@ -157,7 +157,13 @@ export const PeerDrop = Schema.Struct({
   expiresAt: Schema.Int,
   payload: Schema.Union([
     Schema.Struct({ kind: Schema.Literal('text'), text: Schema.String.check(Schema.isMaxLength(textLimitBytes)) }),
-    Schema.Struct({ kind: Schema.Literal('file'), base64: Schema.String, mediaType: Schema.String.check(Schema.isMaxLength(120)) }),
+    Schema.Struct({
+      kind: Schema.Literal('file'),
+      /** The sender's content digest: the recipient compares it with the id its own store computed. */
+      artifactId: Schema.String.check(Schema.isNonEmpty()),
+      base64: Schema.String,
+      mediaType: Schema.String.check(Schema.isMaxLength(120)),
+    }),
     Schema.Struct({ kind: Schema.Literal('secret'), envelope: SealedEnvelope }),
   ]),
 })
@@ -193,7 +199,7 @@ const filePayload = Effect.fn('file payload')(function* (options: {
   if (stored.base64 === null)
     return yield* failure('not-found', `the bytes of drop ${options.row.id} were pruned before they could be delivered`, 'Send the file again.')
 
-  return { kind: 'file', base64: stored.base64, mediaType: stored.artifact.mediaType }
+  return { kind: 'file', artifactId: options.row.artifact, base64: stored.base64, mediaType: stored.artifact.mediaType }
 })
 
 const payloadOf = (options: { readonly kernel: KernelShape; readonly row: StoredDrop }): Effect.Effect<PeerPayload, DropFailure> => {
@@ -346,6 +352,12 @@ export const makeDropOutbox = (deps: OutboxDeps) => {
             ),
           )
         const storedFile = yield* decodeSome(ArtifactPut(put), 'artifacts.put')
+        if (storedFile.id !== input.payload.artifactId)
+          return yield* failure(
+            'invalid',
+            `the file of drop ${input.id} arrived with different bytes than the sender stored (${input.payload.artifactId} sent, ${storedFile.id} received)`,
+            'Send the file again; the bytes changed on the way.',
+          )
         artifact = storedFile.id
         size = storedFile.size
       }
