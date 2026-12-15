@@ -222,6 +222,34 @@ describe('markdown on Effect UI', () => {
       unknown.expect(Locator.attr('data-language', 'text')).toHaveText('plain words')
     }),
   )
+
+  // Owner, 2026-12-15: a ```diff fence was a grey box of plain monospace, no line told added from removed. DSH draws
+  // each row with its role (dsh-client-ui-primitives `markdown/diff-fence.ts`): added and removed rows tinted, the hunk
+  // header and file lines muted, and the text kept byte for byte so Copy hands over the patch as written.
+  it.effect('draws a diff fence as rows by role, the patch kept whole for Copy, while it streams and once it closes', () =>
+    Effect.gen(function* () {
+      const patch = [
+        'diff --git a/src/a.ts b/src/a.ts',
+        '--- a/src/a.ts',
+        '+++ b/src/a.ts',
+        '@@ -1,2 +1,2 @@',
+        ' const a = 1',
+        '-const b = 2',
+        '+const b = 3',
+      ].join('\n')
+      const closed = yield* drawn(`\`\`\`diff\n${patch}\n\`\`\``)
+      closed.expect(Locator.attr('data-diff-row', 'add')).toHaveText('+const b = 3')
+      closed.expect(Locator.attr('data-diff-row', 'del')).toHaveText('-const b = 2')
+      closed.expect(Locator.attr('data-diff-row', 'hunk')).toHaveText('@@ -1,2 +1,2 @@')
+      closed.expect(Locator.attr('data-diff-row', 'meta')).toHaveCount(3)
+      closed.expect(Locator.attr('data-diff-row', 'context')).toHaveText('const a = 1')
+      assert.strictEqual(Locator.textOf(closed.get(Locator.inside(Locator.attr('data-language', 'diff'), Locator.tag('code')))), patch)
+      const streaming = yield* drawn('```patch\n@@ -1 +1 @@\n-old\n+new')
+      streaming.expect(Locator.attr('data-diff-row', 'add')).toHaveText('+new')
+      const text = yield* drawn('```text\n-1\n```')
+      text.expect(Locator.attr('data-diff-row')).toBeAbsent()
+    }),
+  )
 })
 
 /**

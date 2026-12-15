@@ -474,6 +474,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 151. ◐ Thread rows use DSH's compact density: a two-line row is at most 40 px tall on a desktop, and a phone keeps its 44 px targets. missing: a visual council score next to DSH, and a measurement of the DSH sessions group's rows.
 
+152. ◐ A diff or patch block in an answer reads as a diff: added and removed lines tinted with a bar on their edge, hunk and file lines muted, tight padding, and Copy hands over the patch as written. missing: syntax colours inside the diff rows, the visual council and a browser screenshot.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.

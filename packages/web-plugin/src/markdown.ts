@@ -14,6 +14,8 @@ import {
   codeBlock,
   codeFrame,
   codeSpan,
+  diffBlock,
+  diffRow,
   headerCell,
   headingStyle,
   linkStyle,
@@ -24,6 +26,7 @@ import {
   topHeadingStyle,
 } from './markdown-blocks.ts'
 import { buttonClasses } from './button-classes.ts'
+import { DiffFence } from './diff-fence.ts'
 import { Highlight, type Token } from './highlight.ts'
 import { slotItems } from './slot-items.ts'
 
@@ -242,6 +245,7 @@ const codeFrameOf = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Code' }>
     closed && language !== ''
       ? slotItems(h, { slot: `markdown.code:${language}`, params: { threadId: refs?.threadId ?? '', language, text: item.text }, key })
       : []
+  const diff = drawn.length === 0 && DiffFence.is(language)
   const frame = h.div
     .class(codeFrame)
     .attr('data-markdown-code', 'copy')
@@ -259,18 +263,26 @@ const codeFrameOf = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Code' }>
         ),
       ...(drawn.length === 0 ? [] : [h.div.attr('data-code-drawn', language).children(...drawn)]),
       h.pre
-        .class(codeBlock)
+        .class(diff ? diffBlock : codeBlock)
         .attr('data-language', item.language)
         .attr('hidden', drawn.length > 0 ? '' : undefined)
         .children(
-          // A fence still streaming changes on every token: it is coloured once its closing fence arrives, unless a
-          // plugin draws it instead.
-          item.open === true || drawn.length > 0 || Highlight.languageOf(item.language) === undefined
-            ? h.code.children(item.text)
-            : h.code
-                .key(`code:${item.language}:${item.text}`)
-                .onMount(CodeHighlight({ code: item.text, language: item.language }).pipe(Mount.map(() => Component.noop)))
-                .children(item.text),
+          // A diff is drawn row by row as it streams: a row's role is known from its first character.
+          diff
+            ? h.code.children(
+                ...DiffFence.rows(item.text).flatMap((row, index) => [
+                  ...(index === 0 ? [] : ['\n']),
+                  h.span.class(diffRow[row.kind]).attr('data-diff-row', row.kind).children(row.text),
+                ]),
+              )
+            : // A fence still streaming changes on every token: it is coloured once its closing fence arrives, unless a
+              // plugin draws it instead.
+              item.open === true || drawn.length > 0 || Highlight.languageOf(item.language) === undefined
+              ? h.code.children(item.text)
+              : h.code
+                  .key(`code:${item.language}:${item.text}`)
+                  .onMount(CodeHighlight({ code: item.text, language: item.language }).pipe(Mount.map(() => Component.noop)))
+                  .children(item.text),
         ),
       h.span.class(srOnly).attr('role', 'status').attr('aria-live', 'polite').attr('data-copy-status', '').children(''),
     )

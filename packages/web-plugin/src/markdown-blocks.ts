@@ -52,7 +52,7 @@ export const codeBar = css.class({
   fontSize: '2xs',
 })
 
-export const codeBlock = css.class({
+const codeBlockBase = {
   paddingBlock: 1.5,
   paddingInline: 1.75,
   overflowX: 'auto',
@@ -60,7 +60,36 @@ export const codeBlock = css.class({
   fontSize: 'sm',
   lineHeight: 'code',
   '& code': { font: 'inherit' },
-})
+} as const
+
+export const codeBlock = css.class(codeBlockBase)
+
+/**
+ * A diff fence (DSH's `CodeBlock.module.css` `.diffFence`): rows run edge to edge, so the block drops its side padding
+ * and keeps a tight top and bottom; each row carries its own.
+ */
+export const diffBlock = css.class(codeBlockBase, { paddingBlock: 0.5, paddingInline: 0 })
+
+/** Every row reserves the bar's 3 px, so text lines up whether or not its row is marked. */
+const diffRowBase = {
+  display: 'inline-block',
+  width: 'max-content',
+  minWidth: '100%',
+  paddingInline: 1.75,
+  boxSizing: 'border-box',
+  borderLeftWidth: '3px',
+  borderLeftStyle: 'solid',
+  borderLeftColor: 'transparent',
+} as const
+
+/** One diff row by its role: added and removed rows tinted with a 3 px bar on their edge, the hunk and file lines muted. */
+export const diffRow = {
+  add: css.class(diffRowBase, { backgroundColor: 'success-subtle', borderLeftColor: 'success' }),
+  del: css.class(diffRowBase, { backgroundColor: 'danger-subtle', borderLeftColor: 'danger' }),
+  context: css.class(diffRowBase),
+  hunk: css.class(diffRowBase, { color: 'accent-ink' }),
+  meta: css.class(diffRowBase, { color: 'fg-muted' }),
+}
 
 /** DSH's links: the accent at medium weight, a dotted underline only under the pointer or the focus. */
 export const linkStyle = css.class({
