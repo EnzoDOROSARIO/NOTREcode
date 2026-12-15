@@ -23,6 +23,7 @@ import {
 } from './contracts.ts'
 import { Base64 } from 'effect/encoding'
 import { fromAiError } from './errors.ts'
+import { boundStalls, streamTimeoutDefaults } from './stream-stall.ts'
 import { Secrets } from './secrets.ts'
 
 export interface CatalogEntry {
@@ -413,8 +414,25 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
               }
             }
 
+            const firstByteMillis = settings.streamTimeouts?.firstByteMillis ?? streamTimeoutDefaults.firstByteMillis
+            const idleMillis = settings.streamTimeouts?.idleMillis ?? streamTimeoutDefaults.idleMillis
             const emitted = parts.pipe(
               Stream.mapError((error: AiError.AiError) => fromAiError(error, target)),
+              boundStalls({
+                firstByteMillis,
+                idleMillis,
+                onStall: phase => {
+                  const millis = phase === 'first-byte' ? firstByteMillis : idleMillis
+                  return Effect.fail(
+                    new ModelError({
+                      ...where,
+                      reason: 'stalled',
+                      message: `${request.model} sent nothing for ${millis / 1000}s (${phase === 'first-byte' ? 'before its first part' : 'idle between parts'})`,
+                      hint: 'The step is retried; raise models.streamTimeouts if this model thinks silently for longer.',
+                    }),
+                  )
+                },
+              }),
               Stream.mapEffect(convert),
               Stream.flattenIterable,
             )

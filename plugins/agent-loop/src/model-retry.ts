@@ -27,13 +27,14 @@ export interface ModelRetrySettings {
 export const modelRetryDefaults: ModelRetrySettings = { maxAttempts: 8, maxWaitMillis: 10 * 60_000, baseDelayMillis: 5_000 }
 
 /** Reasons a wait can fix on its own: the models plugin's retryable ones. */
-const transient: ReadonlySet<string> = new Set(['rate-limited', 'overloaded', 'server', 'network'])
+const transient: ReadonlySet<string> = new Set(['rate-limited', 'overloaded', 'server', 'network', 'stalled'])
 
 const labels = new Map([
   ['rate-limited', 'Rate limited'],
   ['overloaded', 'Provider overloaded'],
   ['server', 'Provider error'],
   ['network', 'Network error'],
+  ['stalled', 'Provider stalled'],
   ['quota', 'Quota exhausted'],
 ])
 

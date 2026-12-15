@@ -69,6 +69,19 @@ export const ModelsSettings = Schema.Struct({
     description:
       'Retry a rate-limited or overloaded call before giving up. On by default (6 retries, 2 s base, 30 s cap): a 429 that fails outright is worse, and a failed attempt costs no tokens. `retries: 0` turns it off.',
   }),
+  /**
+   * Bounds a model stream that stalls: `firstByteMillis` before its first byte, `idleMillis` between parts. Defaults
+   * 600000 (10 min) and 900000 (15 min), the values opencode uses for DeepSeek; `0` turns a bound off.
+   */
+  streamTimeouts: Schema.optionalKey(
+    Schema.Struct({
+      firstByteMillis: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+      idleMillis: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+    }),
+  ).annotate({
+    description:
+      'Bounds a model stream that stalls: firstByteMillis before its first byte and idleMillis between parts (defaults 600000 and 900000, the values opencode uses for DeepSeek). `0` turns a bound off.',
+  }),
 })
 export type ModelsSettings = typeof ModelsSettings.Type
 

@@ -190,6 +190,7 @@ export const ModelErrorReason = Schema.Literals([
   'overloaded',
   'server',
   'network',
+  'stalled',
   'auth',
   'quota',
   'invalid-request',
@@ -200,7 +201,7 @@ export const ModelErrorReason = Schema.Literals([
 ])
 export type ModelErrorReason = typeof ModelErrorReason.Type
 
-const retryableReasons: ReadonlySet<ModelErrorReason> = new Set(['rate-limited', 'overloaded', 'server', 'network'])
+const retryableReasons: ReadonlySet<ModelErrorReason> = new Set(['rate-limited', 'overloaded', 'server', 'network', 'stalled'])
 
 /** Never carries credentials: messages are built from the provider's error description with every resolved secret scrubbed. */
 export class ModelError extends Schema.TaggedError<ModelError>()('ModelError', {
