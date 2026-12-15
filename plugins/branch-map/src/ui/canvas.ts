@@ -1,0 +1,798 @@
+import { type Branch, type BranchMapSnapshot, liveStates, stateRank } from '../contracts.ts'
+import { type Obstacle, placeLabels, type Tip, unitVector } from '../labels.ts'
+import {
+  type Camera,
+  centerOn,
+  firstView,
+  frame,
+  type Layout,
+  layoutBranches,
+  orient,
+  type Orientation,
+  type Point,
+  ray,
+  sideDirection,
+  toScreen,
+  toWorld,
+  zoomAt,
+} from '../layout.ts'
+import { describeBranch, lineage, nextWaiting, shortAge, spatialNext, stackNext } from '../navigation.ts'
+import { stateColors, trunkColor } from './states.ts'
+
+/**
+ * The branch map's infinite canvas: an SVG world (main, the rays, the bridges) moved by one transform, a screen layer
+ * redrawn each frame (joints, tips, labels and count pills, which keep their pixel size), a minimap whose veil sits outside
+ * the view, a hidden `role=tree` and a live region. Ported from the approved mockup's drawing loop; the geometry, the
+ * labels and the keyboard moves are the pure modules beside it.
+ *
+ * The component owns what a person decides (the selection, the orientation, the filter, a fly-to request) and hands it in
+ * through `update`; the canvas owns the camera and the keyboard focus and reports what changed through `emit`.
+ */
+
+export interface CanvasInput {
+  readonly snapshot: BranchMapSnapshot | null
+  readonly orientation: Orientation
+  readonly selected: string
+  /** A state the header's counts narrowed to; `''` for none. */
+  readonly filter: string
+  /** A one-shot ask: fly to a branch, fit, or zoom; a new `nonce` repeats it. */
+  readonly request: { readonly kind: 'none' | 'focus' | 'fit' | 'zoomIn' | 'zoomOut'; readonly id: string; readonly nonce: number }
+}
+
+export type CanvasEvent =
+  | { readonly _tag: 'Selected'; readonly id: string }
+  | { readonly _tag: 'Focused'; readonly id: string }
+  | { readonly _tag: 'Zoomed'; readonly percent: number }
+  | { readonly _tag: 'OpenedConversation'; readonly id: string }
+  | { readonly _tag: 'OpenedFinder' }
+
+const svgNs = 'http://www.w3.org/2000/svg'
+let instances = 0
+
+const escapeText = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
+const textWidth = (text: string, size: number) => text.length * size * 0.56
+
+const directions = new Map<string, Point>([
+  ['ArrowRight', [1, 0]],
+  ['ArrowLeft', [-1, 0]],
+  ['ArrowUp', [0, -1]],
+  ['ArrowDown', [0, 1]],
+])
+
+const rayOpacity = (input: { readonly dimmed: boolean; readonly isLive: boolean; readonly micro: boolean; readonly px: number }): number => {
+  if (input.dimmed) return 0.38
+  if (input.isLive) return 1
+  if (input.micro) return 0.5
+  return input.px < 100 ? 0.3 : 0.45
+}
+
+const byStateKey = (state: string): Branch['state'] | undefined =>
+  state === 'question' || state === 'conflict' || state === 'landing' || state === 'working' || state === 'idle' || state === 'landed' ? state : undefined
+
+const reducedMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+
+export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (event: CanvasEvent) => void) => {
+  const prefix = `branch-map-${++instances}`
+  let input = initial
+  let layout: Layout | null = null
+  let branches: ReadonlyArray<Branch> = []
+  let byId = new Map<string, Branch>()
+  let camera: Camera = { k: 1, x: 0, y: 0 }
+  let placed = false
+  let focus = ''
+  let hover = ''
+  let lastPercent = -1
+  let frameRequest = 0
+  let flight = 0
+
+  const viewport = document.createElement('div')
+  viewport.tabIndex = 0
+  viewport.setAttribute('role', 'application')
+  viewport.setAttribute('aria-roledescription', 'branch map')
+  viewport.setAttribute(
+    'aria-label',
+    'Branch map. Arrow keys move between branches, Alt with an arrow walks the stack, Enter opens one, O opens its conversation, N jumps to the next branch waiting on you, F zooms to it, 0 fits the map.',
+  )
+  viewport.dataset['branchMapViewport'] = ''
+  Object.assign(viewport.style, { position: 'absolute', inset: '0', overflow: 'hidden', touchAction: 'none', cursor: 'grab', outline: 'none' })
+  const svg = document.createElementNS(svgNs, 'svg')
+  svg.setAttribute('aria-hidden', 'true')
+  Object.assign(svg.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', display: 'block' })
+  const world = document.createElementNS(svgNs, 'g')
+  const screen = document.createElementNS(svgNs, 'g')
+  svg.append(world, screen)
+  const mini = document.createElement('div')
+  mini.dataset['branchMapMinimap'] = ''
+  Object.assign(mini.style, {
+    position: 'absolute',
+    right: '12px',
+    bottom: '12px',
+    overflow: 'hidden',
+    cursor: 'pointer',
+    borderRadius: '6px',
+    border: '1px solid var(--notre-color-border)',
+    background: 'var(--notre-color-bg-raised)',
+  })
+  const sizeMinimap = () =>
+    Object.assign(mini.style, {
+      width: input.orientation === 'portrait' ? '64px' : '240px',
+      height: input.orientation === 'portrait' ? '200px' : '72px',
+      display: host.clientWidth > 0 && host.clientWidth < 480 ? 'none' : 'block',
+    })
+  mini.setAttribute('aria-hidden', 'true')
+  const miniCanvas = document.createElement('canvas')
+  Object.assign(miniCanvas.style, { width: '100%', height: '100%', display: 'block' })
+  mini.append(miniCanvas)
+  const live = document.createElement('div')
+  live.setAttribute('aria-live', 'polite')
+  live.dataset['branchMapLive'] = ''
+  const tree = document.createElement('ul')
+  tree.setAttribute('role', 'tree')
+  tree.setAttribute('aria-label', 'Branches by stack')
+  tree.id = `${prefix}-tree`
+  for (const hidden of [live, tree])
+    Object.assign(hidden.style, { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' })
+  viewport.setAttribute('aria-owns', tree.id)
+  viewport.append(svg, mini)
+  host.append(viewport, live, tree)
+
+  const size = () => ({ width: viewport.clientWidth, height: viewport.clientHeight })
+  const screenOf = (point: Point) => toScreen(input.orientation, camera, point)
+  const now = () => input.snapshot?.readAt ?? 0
+
+  const announce = (text: string) => {
+    live.textContent = ''
+    requestAnimationFrame(() => {
+      live.textContent = text
+    })
+  }
+
+  const schedule = () => {
+    if (frameRequest !== 0) return
+    frameRequest = requestAnimationFrame(() => {
+      frameRequest = 0
+      draw()
+    })
+  }
+
+  const flyTo = (target: Camera, ms = 380) => {
+    cancelAnimationFrame(flight)
+    // oxlint-disable-next-line antislop/no-passthrough-variable -- the flight reassigns `camera` each frame; it eases from where it started.
+    const from = camera
+    const start = performance.now()
+    const duration = reducedMotion() ? 1 : ms
+    const step = (time: number) => {
+      const p = Math.min(1, (time - start) / duration)
+      const e = 1 - (1 - p) ** 3
+      camera = { k: from.k + (target.k - from.k) * e, x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e }
+      draw()
+      if (p < 1) flight = requestAnimationFrame(step)
+    }
+    flight = requestAnimationFrame(step)
+  }
+
+  const middleOf = (id: string): Point | undefined => {
+    const segment = layout?.segments.get(id)
+    return segment === undefined ? undefined : [(segment.x0 + segment.x1) / 2, (segment.y0 + segment.y1) / 2]
+  }
+
+  /** Open on the newest work at a readable zoom, main placed so the live side has room. */
+  const fitAll = () => (layout === null ? camera : frame(input.orientation, size(), layout.bounds))
+
+  const keepInView = (id: string) => {
+    const segment = layout?.segments.get(id)
+    if (segment === undefined) return schedule()
+    const [x, y] = screenOf([segment.x1, segment.y1])
+    const { width, height } = size()
+    const margin = Math.min(140, width / 4, height / 4)
+    if (x > margin && x < width - margin && y > margin && y < height - margin) return schedule()
+    const middle = middleOf(id)
+    if (middle !== undefined) flyTo(centerOn(input.orientation, size(), middle, Math.max(camera.k, 0.9)), 320)
+  }
+
+  const setFocus = (id: string) => {
+    const branch = byId.get(id)
+    if (branch === undefined) return
+    focus = id
+    viewport.setAttribute('aria-activedescendant', `${prefix}-node-${id}`)
+    keepInView(id)
+    announce(describeBranch(branches, branch, now()))
+    emit({ _tag: 'Focused', id })
+  }
+
+  const firstFocus = () =>
+    branches
+      .toSorted((a, b) => stateRank(a.state) - stateRank(b.state) || b.tipAt - a.tipAt || a.id.localeCompare(b.id))
+      .find(branch => layout?.segments.has(branch.id))?.id ?? ''
+
+  const tipPoints = () => {
+    const out = new Map<string, Point>()
+    for (const [id, segment] of layout?.segments ?? []) out.set(id, screenOf([segment.x1, segment.y1]))
+    return out
+  }
+
+  // ----------------------------------------------------------------------------------------------- the world layer
+  const buildWorld = () => {
+    world.replaceChildren()
+    if (layout === null) return
+    const left = layout.bounds.left
+    const parts: Array<string> = [
+      `<line x1="${left}" x2="${layout.now}" y1="0" y2="0" stroke="${trunkColor}" stroke-opacity=".18" stroke-width="12" vector-effect="non-scaling-stroke" stroke-linecap="round"/>`,
+      `<line x1="${left}" x2="${layout.now}" y1="0" y2="0" stroke="${trunkColor}" stroke-width="4" vector-effect="non-scaling-stroke" stroke-linecap="round"/>`,
+      `<path d="M${layout.now},-7 L${layout.now + 14},0 L${layout.now},7 Z" fill="${trunkColor}"/>`,
+    ]
+    for (const bridge of layout.bridges) {
+      const first = layout.segments.get(bridge.id)
+      const branch = byId.get(bridge.id)
+      if (first === undefined || branch === undefined) continue
+      const [ux, uy] = unitVector([first.x0, first.y0], [first.x1, first.y1])
+      const r = Math.min(10, (bridge.bx - bridge.ax) / 2)
+      parts.push(
+        `<path data-bridge="${escapeText(bridge.id)}" d="M${bridge.ax},${bridge.ay} L${bridge.bx - r},${bridge.ay} Q${bridge.bx},${bridge.ay} ${bridge.bx + r * ux},${bridge.ay + r * uy}" fill="none" stroke="${stateColors[branch.state]}" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`,
+      )
+    }
+    for (const [id, segment] of layout.segments) {
+      const branch = byId.get(id)
+      if (branch === undefined) continue
+      const key = escapeText(id)
+      parts.push(
+        `<line data-ray="${key}" x1="${segment.x0}" y1="${segment.y0}" x2="${segment.x1}" y2="${segment.y1}" stroke="${stateColors[branch.state]}" stroke-linecap="round" vector-effect="non-scaling-stroke"${branch.state === 'landed' ? ' stroke-dasharray="5 4"' : ''}/>`,
+        `<line data-hit="${key}" x1="${segment.x0}" y1="${segment.y0}" x2="${segment.x1}" y2="${segment.y1}" stroke="transparent" stroke-width="16" vector-effect="non-scaling-stroke" style="cursor:pointer"/>`,
+      )
+    }
+    world.innerHTML = parts.join('')
+  }
+
+  // ----------------------------------------------------------------------------------------------- the screen layer
+  const lit = (): ReadonlySet<string> | null => {
+    if (input.selected !== '' && byId.has(input.selected)) return lineage(branches, input.selected)
+    if (hover !== '' && byId.has(hover)) return lineage(branches, hover)
+    if (input.filter !== '') return new Set(branches.filter(branch => branch.state === input.filter).flatMap(branch => [...lineage(branches, branch.id)]))
+    return null
+  }
+
+  const tipGlyph = (branch: Branch, [x, y]: Point, micro: boolean, opacity: number) => {
+    const color = stateColors[branch.state]
+    const r = micro ? 6 : 4.5
+    const pulse = reducedMotion()
+      ? ''
+      : `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="${color}" stroke-width="2"><animate attributeName="r" values="${r};${r + 8};${r}" dur="2s" repeatCount="indefinite"/><animate attributeName="opacity" values=".8;0;.8" dur="2s" repeatCount="indefinite"/></circle>`
+    switch (branch.state) {
+      case 'working':
+        return `<g opacity="${opacity}"><circle cx="${x}" cy="${y}" r="${r}" fill="${color}"/>${pulse}</g>`
+      case 'question':
+        return `<g opacity="${opacity}"><circle cx="${x}" cy="${y}" r="${r + 3}" fill="${color}"/><text x="${x}" y="${y + 4}" text-anchor="middle" fill="var(--notre-color-bg)" font-size="11" font-weight="800">?</text></g>`
+      case 'conflict':
+        return `<g opacity="${opacity}"><circle cx="${x}" cy="${y}" r="${r + 3}" fill="${color}"/><path d="M${x - 3},${y - 3} L${x + 3},${y + 3} M${x + 3},${y - 3} L${x - 3},${y + 3}" stroke="var(--notre-color-bg)" stroke-width="2" stroke-linecap="round"/></g>`
+      case 'landing':
+        return `<g opacity="${opacity}"><rect x="${x - r}" y="${y - r}" width="${r * 2}" height="${r * 2}" rx="1.5" fill="${color}" transform="rotate(45 ${x} ${y})"/></g>`
+      case 'landed':
+        return `<path opacity="${opacity}" d="M${x - 4},${y} L${x - 1},${y + 3} L${x + 4},${y - 3}" fill="none" stroke="${color}" stroke-width="2"/>`
+      case 'idle':
+        return `<circle opacity="${opacity * 0.8}" cx="${x}" cy="${y}" r="${r - 1}" fill="var(--notre-color-bg)" stroke="${color}" stroke-width="1.6"/>`
+    }
+  }
+
+  /** A joint is a hollow ring with a knockout halo, so the lines meeting there read as passing through one station. */
+  const jointGlyph = ([x, y]: Point, color: string, micro: boolean, opacity: number) =>
+    `<circle cx="${x}" cy="${y}" r="${micro ? 6.5 : 5}" fill="var(--notre-color-bg)" stroke="${color}" stroke-width="${micro ? 3 : 2.5}" opacity="${opacity}"/><circle cx="${x}" cy="${y}" r="${micro ? 9 : 7.5}" fill="none" stroke="var(--notre-color-bg)" stroke-width="2" opacity="${opacity}"/>`
+
+  const draw = () => {
+    if (layout === null) {
+      screen.innerHTML = ''
+      return
+    }
+    const [ra, rb] = orient(input.orientation, [1, 0])
+    const [rc, rd] = orient(input.orientation, [0, 1])
+    world.setAttribute('transform', `matrix(${ra * camera.k} ${rb * camera.k} ${rc * camera.k} ${rd * camera.k} ${camera.x} ${camera.y})`)
+    const percent = Math.round(camera.k * 100)
+    if (percent !== lastPercent) {
+      lastPercent = percent
+      emit({ _tag: 'Zoomed', percent })
+    }
+    const px = ray * camera.k
+    const micro = px >= 260
+    const lights = lit()
+    const { width, height } = size()
+    const inView = ([x, y]: Point, margin = 60) => x > -margin && x < width + margin && y > -margin && y < height + margin
+
+    for (const element of world.querySelectorAll<SVGElement>('[data-ray], [data-bridge]')) {
+      const id = element.dataset['ray'] ?? element.dataset['bridge'] ?? ''
+      const branch = byId.get(id)
+      const segment = layout.segments.get(id)
+      if (branch === undefined) continue
+      const isLive = liveStates.has(branch.state)
+      const base = micro ? (isLive ? 5 : 3) : isLive ? 2.2 : 1.3
+      const depth = segment === undefined ? 0 : Math.min(segment.index + (layout.units[segment.unit]?.parentUnit === null ? 0 : 1), 3)
+      element.setAttribute('stroke-width', String((input.selected === id || focus === id ? base + 2 : base) * (1 - depth * 0.12)))
+      element.setAttribute('opacity', String(rayOpacity({ dimmed: lights !== null && !lights.has(id), isLive, micro, px })))
+    }
+
+    const out: Array<string> = []
+    const tips: Array<Tip> = []
+    const obstacles: Array<Obstacle> = []
+    const meta = new Map<string, { readonly branch: Branch; readonly at: Point; readonly opacity: number; readonly text: string; readonly ageText: string }>()
+    const forced = -9
+    for (const unit of layout.units) {
+      const fork = screenOf([unit.x, 0])
+      if (unit.parentUnit === null && 24 * camera.k >= 30 && inView(fork))
+        out.push(`<circle cx="${fork[0]}" cy="${fork[1]}" r="3" fill="var(--notre-color-bg)" stroke="${trunkColor}" stroke-width="2"/>`)
+      unit.chain.forEach((id, index) => {
+        const segment = layout?.segments.get(id)
+        const branch = byId.get(id)
+        if (segment === undefined || branch === undefined) return
+        const from = screenOf([segment.x0, segment.y0])
+        const at = screenOf([segment.x1, segment.y1])
+        if (!inView(at, 300) && !inView(from, 300)) return
+        obstacles.push({ a: from, b: at, own: id })
+        const opacity = lights !== null && !lights.has(id) ? 0.25 : 1
+        const previous = index === 0 ? undefined : byId.get(unit.chain[index - 1] ?? '')
+        if (previous !== undefined) out.push(jointGlyph(from, stateColors[previous.state], micro, opacity))
+        if (micro) {
+          const count = branch.revisions.length
+          branch.revisions.toReversed().forEach((_, k) => {
+            const f = 0.18 + 0.64 * (count === 1 ? 0.5 : k / (count - 1))
+            out.push(
+              `<circle cx="${from[0] + (at[0] - from[0]) * f}" cy="${from[1] + (at[1] - from[1]) * f}" r="${liveStates.has(branch.state) ? 3.6 : 3}" fill="var(--notre-color-bg)" stroke="${stateColors[branch.state]}" stroke-width="2" opacity="${opacity}"/>`,
+            )
+          })
+        }
+        if (!inView(at, 20)) return
+        const priority =
+          (focus === id ? -12 : input.selected === id || hover === id ? -10 : 0) + stateRank(branch.state) + (lights !== null && lights.has(id) ? -0.5 : 0)
+        const ageText = ` ${shortAge(branch.tipAt, now())}`
+        const text = branch.name
+        tips.push({
+          id,
+          at,
+          from,
+          side: unit.side,
+          last: index === unit.chain.length - 1,
+          priority,
+          state: branch.state,
+          width: textWidth(text, 12.5) + textWidth(ageText, 11) + 6,
+        })
+        meta.set(id, { branch, at, opacity, text, ageText })
+      })
+    }
+    for (const bridge of layout.bridges) {
+      const a = screenOf([bridge.ax, bridge.ay])
+      const b = screenOf([bridge.bx, bridge.ay])
+      obstacles.push({ a, b, own: bridge.id })
+      const parent = byId.get(bridge.from)
+      if (parent === undefined || !inView(a)) continue
+      const dim = lights !== null && !lights.has(bridge.id) && !lights.has(parent.id)
+      out.push(jointGlyph(a, stateColors[parent.state], micro, dim ? 0.25 : 1))
+    }
+
+    const capitals = new Set(
+      tips
+        .filter(tip => tip.state === 'question' || tip.state === 'conflict')
+        .toSorted((a, b) => a.priority - b.priority)
+        .slice(0, 12)
+        .map(tip => tip.id),
+    )
+    const placement = placeLabels({
+      orientation: input.orientation,
+      tips,
+      obstacles,
+      forced,
+      labelled: tip =>
+        (liveStates.has(meta.get(tip.id)?.branch.state ?? 'idle') ? px >= 70 : px >= 210) ||
+        capitals.has(tip.id) ||
+        tip.priority < 0 ||
+        (lights !== null && lights.has(tip.id) && px > 50),
+    })
+    for (const label of placement.labels) {
+      const info = meta.get(label.id)
+      if (info === undefined) continue
+      const isLive = liveStates.has(info.branch.state)
+      const width = Math.hypot(label.b[0] - label.a[0], label.b[1] - label.a[1])
+      const ring =
+        focus === label.id
+          ? `<rect x="${label.flipped ? -width - 4 : -6}" y="-11.5" width="${width + 8}" height="22" rx="4" fill="none" stroke="var(--notre-color-focus)" stroke-width="2"/>`
+          : ''
+      out.push(
+        `<g opacity="${info.opacity}" transform="translate(${label.a[0]},${label.a[1]}) rotate(${label.angle})"><rect x="${label.flipped ? -width - 1 : -3}" y="-8.5" width="${width + 2}" height="16" rx="3" fill="var(--notre-color-bg)" opacity=".82"/>${ring}<text x="0" y="4.2" text-anchor="${label.flipped ? 'end' : 'start'}" font-size="12.5" font-family="var(--notre-font-sans)" font-weight="${isLive ? 600 : 400}" fill="${isLive ? 'var(--notre-color-fg)' : 'var(--notre-color-fg-muted)'}">${escapeText(info.text)}<tspan font-size="11" font-weight="400" fill="var(--notre-color-fg-subtle)">${escapeText(info.ageText)}</tspan></text></g>`,
+      )
+    }
+    const pilled = new Set<string>()
+    for (const pill of placement.pills) {
+      for (const id of pill.ids) pilled.add(id)
+      const [cx, cy] = pill.at
+      const e = unitVector(pill.at, pill.nearest)
+      const counts = pill.counts
+        .toSorted(([a], [b]) => stateRank(byStateKey(a) ?? 'idle') - stateRank(byStateKey(b) ?? 'idle'))
+        .map(
+          ([state, count], index) =>
+            `<tspan dx="${index === 0 ? 0 : 9}" fill="${stateColors[byStateKey(state) ?? 'idle']}">●</tspan><tspan dx="3">${count}</tspan>`,
+        )
+        .join('')
+      out.push(
+        `<line x1="${cx + e[0] * 12}" y1="${cy + e[1] * 12}" x2="${pill.nearest[0] - e[0] * 6}" y2="${pill.nearest[1] - e[1] * 6}" stroke="var(--notre-color-border-strong)" stroke-width="1"/>`,
+        `<g data-pill="${cx},${cy}" style="cursor:zoom-in"><rect x="${cx - pill.width / 2}" y="${cy - 10}" width="${pill.width}" height="20" rx="10" fill="var(--notre-color-bg-raised)" stroke="var(--notre-color-border)"/><text x="${cx - pill.width / 2 + 7}" y="${cy + 4}" font-size="11.5" font-family="var(--notre-font-sans)" font-weight="600" fill="var(--notre-color-fg)">${counts}</text></g>`,
+      )
+    }
+    for (const tip of tips) {
+      if (pilled.has(tip.id)) continue
+      const info = meta.get(tip.id)
+      if (info === undefined) continue
+      out.push(tipGlyph(info.branch, tip.at, micro, info.opacity))
+      if (focus === tip.id) out.push(`<circle cx="${tip.at[0]}" cy="${tip.at[1]}" r="13" fill="none" stroke="var(--notre-color-focus)" stroke-width="2.5"/>`)
+    }
+
+    // main's name at its newest end, with the two sides named beside it
+    const [mx, my] = screenOf([layout.now, 0])
+    if (input.orientation === 'portrait') {
+      out.push(
+        `<text x="${mx}" y="18" text-anchor="middle" fill="${trunkColor}" font-size="13" font-weight="700">${escapeText(input.snapshot?.trunk ?? 'main')}</text><text x="${mx - 24}" y="18" text-anchor="end" fill="var(--notre-color-fg-subtle)" font-size="11.5">◀ live</text><text x="${mx + 24}" y="18" fill="var(--notre-color-fg-subtle)" font-size="11.5">parked ▶</text>`,
+      )
+    } else {
+      const [lx, ly] = sideDirection(input.orientation, -1)
+      const [px2, py2] = sideDirection(input.orientation, 1)
+      const nx = mx + 30
+      out.push(
+        `<text x="${nx}" y="${my + 4}" fill="${trunkColor}" font-size="13" font-weight="700">${escapeText(input.snapshot?.trunk ?? 'main')}</text><text x="${nx + lx * 18}" y="${my + ly * 18 + 4}" fill="var(--notre-color-fg-subtle)" font-size="11">live</text><text x="${nx + px2 * 20}" y="${my + py2 * 20 + 4}" fill="var(--notre-color-fg-subtle)" font-size="11">parked</text>`,
+      )
+    }
+    screen.innerHTML = out.join('')
+    drawMinimap()
+  }
+
+  // ----------------------------------------------------------------------------------------------- the minimap
+  let miniRect = { x: 0, y: 0, w: 0, h: 0 }
+  let miniDrag: Point | null = null
+  const miniMap = () => {
+    const width = mini.clientWidth
+    const height = mini.clientHeight
+    const bounds = layout?.bounds ?? { left: 0, right: 1, top: 0, bottom: 1 }
+    const a = orient(input.orientation, [bounds.left, bounds.top])
+    const b = orient(input.orientation, [bounds.right, bounds.bottom])
+    const [ox0, ox1, oy0, oy1] = [Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[1], b[1])]
+    const k = Math.min(width / (ox1 - ox0 || 1), height / (oy1 - oy0 || 1))
+    const fx = (width - (ox1 - ox0) * k) / 2
+    const fy = (height - (oy1 - oy0) * k) / 2
+    return {
+      width,
+      height,
+      k,
+      to: (point: Point): Point => {
+        const [ox, oy] = orient(input.orientation, point)
+        return [fx + (ox - ox0) * k, fy + (oy - oy0) * k]
+      },
+      from: ([mx, my]: Point): Point => {
+        const [ox, oy] = [(mx - fx) / k + ox0, (my - fy) / k + oy0]
+        return input.orientation === 'portrait' ? [-oy, ox] : [ox, oy]
+      },
+    }
+  }
+  const cssColor = (value: string) => {
+    const name = /^var\((--[^)]+)\)$/.exec(value)?.[1]
+    return name === undefined ? value : getComputedStyle(host).getPropertyValue(name).trim() || '#999'
+  }
+  const drawMinimap = () => {
+    if (layout === null || mini.clientWidth === 0) return
+    const map = miniMap()
+    const ratio = globalThis.devicePixelRatio || 1
+    if (miniCanvas.width !== map.width * ratio || miniCanvas.height !== map.height * ratio) {
+      miniCanvas.width = map.width * ratio
+      miniCanvas.height = map.height * ratio
+    }
+    const context = miniCanvas.getContext('2d')
+    if (context === null) return
+    context.setTransform(ratio, 0, 0, ratio, 0, 0)
+    context.clearRect(0, 0, map.width, map.height)
+    context.lineWidth = 1.5
+    for (const [id, segment] of layout.segments) {
+      const branch = byId.get(id)
+      if (branch === undefined) continue
+      context.strokeStyle = cssColor(stateColors[branch.state])
+      context.globalAlpha = liveStates.has(branch.state) ? 0.9 : 0.35
+      context.beginPath()
+      context.moveTo(...map.to([segment.x0, segment.y0]))
+      context.lineTo(...map.to([segment.x1, segment.y1]))
+      context.stroke()
+    }
+    context.globalAlpha = 1
+    context.strokeStyle = cssColor(trunkColor)
+    context.lineWidth = 2
+    context.beginPath()
+    context.moveTo(...map.to([layout.bounds.left, 0]))
+    context.lineTo(...map.to([layout.now, 0]))
+    context.stroke()
+    // VS Code's minimap: everything outside the view is veiled; the view is a lit slider you can drag.
+    const { width, height } = size()
+    const a = map.to(toWorld(input.orientation, camera, [0, 0]))
+    const b = map.to(toWorld(input.orientation, camera, [width, height]))
+    miniRect = { x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(b[0] - a[0]), h: Math.abs(b[1] - a[1]) }
+    context.fillStyle = cssColor('var(--notre-color-bg-raised)')
+    context.globalAlpha = 0.62
+    context.beginPath()
+    context.rect(0, 0, map.width, map.height)
+    context.rect(miniRect.x, miniRect.y, miniRect.w, miniRect.h)
+    context.fill('evenodd')
+    context.globalAlpha = miniDrag === null ? 0.55 : 0.8
+    context.strokeStyle = cssColor('var(--notre-color-fg)')
+    context.lineWidth = 1
+    context.strokeRect(miniRect.x + 0.5, miniRect.y + 0.5, miniRect.w - 1, miniRect.h - 1)
+    context.globalAlpha = 1
+  }
+
+  // ----------------------------------------------------------------------------------------------- the hidden tree
+  const renderTree = () => {
+    const item = (branch: Branch, level: number, setSize: number, position: number): HTMLLIElement => {
+      const children = branches.filter(each => each.parent === branch.id)
+      const li = document.createElement('li')
+      li.setAttribute('role', 'treeitem')
+      li.id = `${prefix}-node-${branch.id}`
+      li.setAttribute('aria-level', String(level))
+      li.setAttribute('aria-setsize', String(setSize))
+      li.setAttribute('aria-posinset', String(position))
+      li.setAttribute('aria-label', describeBranch(branches, branch, now()))
+      if (input.selected === branch.id) li.setAttribute('aria-selected', 'true')
+      if (children.length > 0) {
+        li.setAttribute('aria-expanded', 'true')
+        const group = document.createElement('ul')
+        group.setAttribute('role', 'group')
+        group.append(...children.map((child, index) => item(child, level + 1, children.length, index + 1)))
+        li.append(group)
+      }
+      return li
+    }
+    const roots = branches.filter(branch => branch.parent === null || !byId.has(branch.parent))
+    tree.replaceChildren(...roots.map((branch, index) => item(branch, 1, roots.length, index + 1)))
+  }
+
+  // ----------------------------------------------------------------------------------------------- input
+  const relayout = () => {
+    branches = input.snapshot?.branches ?? []
+    byId = new Map(branches.map(branch => [branch.id, branch]))
+    layout = branches.length === 0 ? null : layoutBranches(branches.map(branch => ({ ...branch, live: liveStates.has(branch.state) })))
+    if (focus !== '' && !byId.has(focus)) focus = ''
+    buildWorld()
+    renderTree()
+  }
+
+  const handleRequest = (request: CanvasInput['request']) => {
+    if (request.kind === 'fit') flyTo(fitAll())
+    if (request.kind === 'zoomIn' || request.kind === 'zoomOut') {
+      const { width, height } = size()
+      camera = zoomAt(camera, [width / 2, height / 2], request.kind === 'zoomIn' ? 1.4 : 1 / 1.4)
+      schedule()
+    }
+    if (request.kind === 'focus' && byId.has(request.id)) {
+      focus = request.id
+      viewport.setAttribute('aria-activedescendant', `${prefix}-node-${request.id}`)
+      const middle = middleOf(request.id)
+      if (middle !== undefined)
+        flyTo(centerOn(input.orientation, size(), middle, Math.max(camera.k, 1.1), input.orientation === 'portrait' ? [0.4, 0.5] : [0.42, 0.5]))
+      const branch = byId.get(request.id)
+      if (branch !== undefined) announce(describeBranch(branches, branch, now()))
+    }
+  }
+
+  const update = (next: CanvasInput) => {
+    // oxlint-disable-next-line antislop/no-passthrough-variable -- `input` is replaced on the next line; what changed is read against it.
+    const previous = input
+    input = next
+    const reoriented = previous.orientation !== next.orientation
+    sizeMinimap()
+    if (previous.snapshot !== next.snapshot || reoriented) relayout()
+    if ((!placed || reoriented) && layout !== null && viewport.clientWidth > 0) {
+      camera = firstView({
+        layout,
+        orientation: input.orientation,
+        viewport: size(),
+        live: new Set((input.snapshot?.branches ?? []).filter(branch => liveStates.has(branch.state)).map(branch => branch.id)),
+      })
+      placed = true
+    }
+    if (next.request.nonce !== previous.request.nonce) handleRequest(next.request)
+    schedule()
+  }
+
+  // ----------------------------------------------------------------------------------------------- pointer and keys
+  const listeners: Array<() => void> = []
+  const listen = <K extends keyof HTMLElementEventMap>(
+    target: HTMLElement,
+    type: K,
+    handler: (event: HTMLElementEventMap[K]) => void,
+    options?: AddEventListenerOptions,
+  ) => {
+    target.addEventListener(type, handler, options)
+    listeners.push(() => target.removeEventListener(type, handler, options))
+  }
+
+  listen(
+    viewport,
+    'wheel',
+    event => {
+      event.preventDefault()
+      const box = viewport.getBoundingClientRect()
+      if (event.ctrlKey || event.metaKey) camera = zoomAt(camera, [event.clientX - box.left, event.clientY - box.top], Math.exp(-event.deltaY * 0.0105))
+      else camera = { ...camera, x: camera.x - event.deltaX, y: camera.y - event.deltaY }
+      schedule()
+    },
+    { passive: false },
+  )
+
+  let pan: { x: number; y: number; moved: boolean; hit: string; pill: string } | null = null
+  listen(viewport, 'pointerdown', event => {
+    if (mini.contains(event.target instanceof Node ? event.target : null)) return
+    const target = event.target instanceof Element ? event.target : null
+    const hit = target?.closest('[data-hit]')?.getAttribute('data-hit') ?? ''
+    const pill = target?.closest('[data-pill]')?.getAttribute('data-pill') ?? ''
+    pan = { x: event.clientX, y: event.clientY, moved: false, hit, pill }
+    viewport.setPointerCapture(event.pointerId)
+    viewport.style.cursor = 'grabbing'
+  })
+  listen(viewport, 'pointermove', event => {
+    if (pan === null) {
+      const target = event.target instanceof Element ? event.target : null
+      const id = target?.closest('[data-hit]')?.getAttribute('data-hit') ?? ''
+      if (id !== hover) {
+        hover = id
+        schedule()
+      }
+      return
+    }
+    const dx = event.clientX - pan.x
+    const dy = event.clientY - pan.y
+    if (Math.abs(dx) + Math.abs(dy) > 3) pan.moved = true
+    if (!pan.moved) return
+    camera = { ...camera, x: camera.x + dx, y: camera.y + dy }
+    pan.x = event.clientX
+    pan.y = event.clientY
+    schedule()
+  })
+  listen(viewport, 'pointerup', () => {
+    // oxlint-disable-next-line antislop/no-passthrough-variable -- the drag ends on the next line; the release reads where it started.
+    const released = pan
+    pan = null
+    viewport.style.cursor = 'grab'
+    if (released === null || released.moved) return
+    if (released.hit !== '') {
+      focus = released.hit
+      emit({ _tag: 'Selected', id: released.hit === input.selected ? '' : released.hit })
+      return
+    }
+    if (released.pill !== '') {
+      const [cx, cy] = released.pill.split(',').map(Number)
+      camera = zoomAt(camera, [cx ?? 0, cy ?? 0], 2.2)
+      schedule()
+      return
+    }
+    if (input.selected !== '') emit({ _tag: 'Selected', id: '' })
+  })
+  listen(viewport, 'pointerleave', () => {
+    if (hover === '') return
+    hover = ''
+    schedule()
+  })
+  listen(mini, 'pointerdown', event => {
+    event.stopPropagation()
+    const inside =
+      event.offsetX >= miniRect.x && event.offsetX <= miniRect.x + miniRect.w && event.offsetY >= miniRect.y && event.offsetY <= miniRect.y + miniRect.h
+    // Outside the slider: jump there, then keep dragging from the new place.
+    if (!inside) camera = centerOn(input.orientation, size(), miniMap().from([event.offsetX, event.offsetY]), camera.k)
+    miniDrag = [event.offsetX, event.offsetY]
+    mini.setPointerCapture(event.pointerId)
+    schedule()
+  })
+  listen(mini, 'pointermove', event => {
+    if (miniDrag === null) return
+    const map = miniMap()
+    const dx = ((event.offsetX - miniDrag[0]) / map.k) * camera.k
+    const dy = ((event.offsetY - miniDrag[1]) / map.k) * camera.k
+    camera = { ...camera, x: camera.x - dx, y: camera.y - dy }
+    miniDrag = [event.offsetX, event.offsetY]
+    schedule()
+  })
+  listen(mini, 'pointerup', () => {
+    miniDrag = null
+    schedule()
+  })
+
+  listen(viewport, 'focus', () => {
+    if (focus === '' || !byId.has(focus)) focus = firstFocus()
+    const branch = byId.get(focus)
+    announce(branch === undefined ? 'Branch map. No branches yet.' : `Branch map. ${describeBranch(branches, branch, now())}.`)
+    if (branch !== undefined) viewport.setAttribute('aria-activedescendant', `${prefix}-node-${branch.id}`)
+    schedule()
+  })
+
+  listen(viewport, 'keydown', event => {
+    if (event.metaKey || event.ctrlKey) return
+    const direction = directions.get(event.key)
+    if (direction !== undefined) {
+      event.preventDefault()
+      if (event.shiftKey) {
+        camera = { ...camera, x: camera.x - direction[0] * 120, y: camera.y - direction[1] * 120 }
+        return schedule()
+      }
+      if (focus === '') focus = firstFocus()
+      if (event.altKey) {
+        const move = { ArrowUp: 'parent', ArrowDown: 'child', ArrowLeft: 'previous', ArrowRight: 'next' } as const
+        const key = event.key === 'ArrowUp' || event.key === 'ArrowDown' || event.key === 'ArrowLeft' || event.key === 'ArrowRight' ? event.key : 'ArrowUp'
+        const next = stackNext(branches, focus, move[key])
+        if (next !== undefined && byId.has(next)) setFocus(next)
+        else
+          announce({ ArrowUp: 'Sits on main', ArrowDown: 'Nothing stacked on it', ArrowLeft: 'First of its siblings', ArrowRight: 'Last of its siblings' }[key])
+        return schedule()
+      }
+      const next = spatialNext({ from: focus, direction, tips: tipPoints() })
+      if (next !== undefined) setFocus(next)
+      return schedule()
+    }
+    if (event.key === 'Escape') {
+      if (input.selected !== '') emit({ _tag: 'Selected', id: '' })
+      return
+    }
+    if (event.key === '+' || event.key === '=') return handleRequest({ kind: 'zoomIn', id: '', nonce: 0 })
+    if (event.key === '-') return handleRequest({ kind: 'zoomOut', id: '', nonce: 0 })
+    if (event.key === '0') return flyTo(fitAll())
+    if (event.key === 'n' || event.key === 'N') {
+      const next = nextWaiting({ branches, now: now(), current: focus, backward: event.shiftKey })
+      if (next === undefined) return announce('Nothing waits on you.')
+      setFocus(next)
+      const middle = middleOf(next)
+      if (middle !== undefined) flyTo(centerOn(input.orientation, size(), middle, Math.max(camera.k, 1.1)))
+      return emit({ _tag: 'Selected', id: next })
+    }
+    if (focus === '') return
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      emit({ _tag: 'Selected', id: focus })
+      const branch = byId.get(focus)
+      if (branch !== undefined) announce(`Details of ${branch.name} open. O opens the conversation.`)
+      return
+    }
+    if (event.key === 'f' || event.key === 'F') {
+      const middle = middleOf(focus)
+      if (middle !== undefined) flyTo(centerOn(input.orientation, size(), middle, 1.8))
+      return
+    }
+    if (event.key === 'o' || event.key === 'O') {
+      const branch = byId.get(focus)
+      if (branch?.thread === null || branch === undefined) return announce(`${branch?.name ?? 'This branch'} has no conversation.`)
+      announce(`Opening the conversation: ${branch.thread.title}`)
+      return emit({ _tag: 'OpenedConversation', id: focus })
+    }
+    if (event.key === '[' || event.key === ']') {
+      const next = stackNext(branches, focus, event.key === '[' ? 'parent' : 'child')
+      if (next !== undefined && byId.has(next)) setFocus(next)
+      else announce(event.key === '[' ? 'Sits on main' : 'Nothing stacked on it')
+    }
+  })
+
+  const resize = new ResizeObserver(() => {
+    sizeMinimap()
+    if (!placed && layout !== null && viewport.clientWidth > 0) {
+      camera = firstView({
+        layout,
+        orientation: input.orientation,
+        viewport: size(),
+        live: new Set((input.snapshot?.branches ?? []).filter(branch => liveStates.has(branch.state)).map(branch => branch.id)),
+      })
+      placed = true
+    }
+    schedule()
+  })
+  resize.observe(viewport)
+
+  relayout()
+  update(initial)
+
+  return {
+    update,
+    detach: () => {
+      cancelAnimationFrame(frameRequest)
+      cancelAnimationFrame(flight)
+      resize.disconnect()
+      for (const remove of listeners) remove()
+      viewport.remove()
+      live.remove()
+      tree.remove()
+    },
+  }
+}

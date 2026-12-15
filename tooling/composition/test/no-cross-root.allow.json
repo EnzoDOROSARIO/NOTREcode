@@ -126,6 +126,7 @@
     "plugins/backlog/test/scenes.test.ts → ../../../tooling/ui-scenes/discovery.ts",
     "plugins/backlog/test/scenes.test.ts → ../../../tooling/ui-scenes/kernel.ts",
     "plugins/backlog/ui/scenes.ts → ../../../tooling/ui-scenes/contracts.ts",
+    "plugins/branch-map/ui/scenes.ts → ../../../tooling/ui-scenes/contracts.ts",
     "plugins/budgets/ui/scenes.ts → ../../../tooling/ui-scenes/contracts.ts",
     "plugins/checkpoints/test/checkpoints-scenes-ui.test.ts → ../../../tooling/ui-scenes/discovery.ts",
     "plugins/checkpoints/test/scenes.test.ts → ../../../tooling/ui-scenes/discovery.ts",

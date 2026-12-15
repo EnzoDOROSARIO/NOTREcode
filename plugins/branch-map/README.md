@@ -1,0 +1,40 @@
+# @notrecode/branch-map
+
+The Branch map panel and `branchMap.read`: every agent's branch in the repository on one picture, coloured by what it
+needs. Main runs along the time axis; each bookmark or workspace is a ray that leaves main at 45° from the revision it
+forked at, then rises perpendicular. A branch stacked on another hangs off that branch's joint. Live stacks sit on one
+side of main, parked ones on the other. The tip glyph says the state: waiting on you, conflict, landing, working, idle or
+landed.
+
+## Operations
+
+| Operation        | Kind  | What it does                                                                                                                                                                                         |
+| ---------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `branchMap.read` | query | Reads the JJ graph (`vcs.log`), joins who works (`runs.list`), who waits on the person (`questions.list`) and what lands (`integrations.list`), and returns branches with their state and revisions. |
+
+A source the caller's grant does not cover, or whose owner is off, is reported `unavailable` and its branches are never
+read as idle: the panel names it. A git repository is refused with the next step. `windowDays` (1–90, default
+`branch-map.windowDays`, 14) drops parked branches whose tip is older; live branches and the stacks they stand on stay.
+
+## States
+
+Priority, highest first: an open question on the branch's thread, a conflicted revision, a queued integration, a running
+run, landed (an integration settled at or after the tip), idle.
+
+## Panel
+
+1. Pan with the wheel or a drag, zoom with ctrl/⌘+wheel, +/− or `[` `]`; 0 fits, F zooms to the focused branch.
+2. Arrows move spatially, Alt+arrows walk the stack (parent, child, siblings), Enter opens the details drawer, O opens
+   the branch's conversation, N jumps to the next branch waiting on you (cheapest to unblock first).
+3. The counts in the bar narrow the map to one state; the minimap shows and moves the view.
+4. ⌘K finds branches and revisions by name, thread title, change id or commit id, in lanes, with a time range chip or
+   `after:` / `before:` in the query.
+5. Landscape or portrait; the choice, the picked branch and the finder live in the panel's URL state.
+6. The map reloads when threads, runs, integrations or the inbox change, and after each turn step.
+
+## Limits
+
+1. There is no JJ change stream: a revision made outside a turn shows on the next reload.
+2. `vcs.log` has no files, so the finder has no files lane.
+3. Not built yet: drag-and-drop rebase, file-overlap arcs, "since you looked", folding copies, the parked band, older
+   history on demand.

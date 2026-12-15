@@ -7289,6 +7289,712 @@
     ]
   },
   {
+    "plugin": "branch-map",
+    "file": "plugins/branch-map/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "branch-map-empty",
+        "label": "Nothing in the repository is ahead of main",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "branchMap.read",
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/Users/me/dev/notrecode",
+                "trunk": "main",
+                "windowDays": 14,
+                "truncated": false,
+                "readAt": 1765999910000,
+                "sources": [
+                  {
+                    "source": "vcs",
+                    "state": "ok",
+                    "message": null
+                  },
+                  {
+                    "source": "runs",
+                    "state": "ok",
+                    "message": null
+                  },
+                  {
+                    "source": "questions",
+                    "state": "ok",
+                    "message": null
+                  },
+                  {
+                    "source": "integrations",
+                    "state": "ok",
+                    "message": null
+                  }
+                ],
+                "branches": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "branch-map-loading",
+        "label": "Reading the branches",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "branch-map-error",
+        "label": "The project is not a jj repository",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "branchMap.read",
+            "reply": {
+              "ok": false,
+              "error": "BranchMapUnavailable: /Users/me/dev/site is a git repository"
+            }
+          }
+        ]
+      },
+      {
+        "id": "branch-map-populated",
+        "label": "A morning of agent work: a question, a conflict, a landing, agents working and a stack with side branches",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "branchMap.read",
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/Users/me/dev/notrecode",
+                "trunk": "main",
+                "windowDays": 14,
+                "truncated": false,
+                "readAt": 1765999910000,
+                "sources": [
+                  {
+                    "source": "vcs",
+                    "state": "ok",
+                    "message": null
+                  },
+                  {
+                    "source": "runs",
+                    "state": "ok",
+                    "message": null
+                  },
+                  {
+                    "source": "questions",
+                    "state": "ok",
+                    "message": null
+                  },
+                  {
+                    "source": "integrations",
+                    "state": "ok",
+                    "message": null
+                  }
+                ],
+                "branches": [
+                  {
+                    "id": "kq",
+                    "name": "palette-scope-chip",
+                    "kind": "workspace",
+                    "parent": null,
+                    "forkAt": 1765891910000,
+                    "tipAt": 1765996310000,
+                    "state": "question",
+                    "thread": {
+                      "id": "th_kq",
+                      "title": "Palette scope chip"
+                    },
+                    "question": "Land on main now or wait for the palette stack?",
+                    "revisions": [
+                      {
+                        "changeId": "kqklmnop",
+                        "uniquePrefix": "kq",
+                        "commitId": "kqkl9c01e2f3a4b5",
+                        "title": "feat(palette): one scope chip and an action bar",
+                        "at": 1765996310000,
+                        "conflict": false,
+                        "empty": false
+                      },
+                      {
+                        "changeId": "kqlmnopq",
+                        "uniquePrefix": "kq",
+                        "commitId": "kqlm9c01e2f3a4b5",
+                        "title": "fix(palette): the first ⌘K takes the field",
+                        "at": 1765994510000,
+                        "conflict": false,
+                        "empty": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "mr",
+                    "name": "l-land-line-queue",
+                    "kind": "workspace",
+                    "parent": null,
+                    "forkAt": 1765906310000,
+                    "tipAt": 1765999190000,
+                    "state": "working",
+                    "thread": {
+                      "id": "th_mr",
+                      "title": "Land line queue"
+                    },
+                    "question": null,
+                    "revisions": [
+                      {
+                        "changeId": "mrklmnop",
+                        "uniquePrefix": "mr",
+                        "commitId": "mrkl9c01e2f3a4b5",
+                        "title": "feat(integration-queue): delete_landed forgets bookmarks",
+                        "at": 1765999190000,
+                        "conflict": false,
+                        "empty": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "ms",
+                    "name": "l-land-line-queue-2",
+                    "kind": "workspace",
+                    "parent": "mr",
+                    "forkAt": 1765927910000,
+                    "tipAt": 1765998110000,
+                    "state": "working",
+                    "thread": {
+                      "id": "th_ms",
+                      "title": "Queue card lines"
+                    },
+                    "question": null,
+                    "revisions": [
+                      {
+                        "changeId": "msklmnop",
+                        "uniquePrefix": "ms",
+                        "commitId": "mskl9c01e2f3a4b5",
+                        "title": "fix(web): the queue card lines up with the composer",
+                        "at": 1765998110000,
+                        "conflict": false,
+                        "empty": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "mt",
+                    "name": "queue-card-lines",
+                    "kind": "bookmark",
+                    "parent": "mr",
+                    "forkAt": 1765920710000,
+                    "tipAt": 1765967510000,
+                    "state": "idle",
+                    "thread": null,
+                    "question": null,
+                    "revisions": [
+                      {
+                        "changeId": "mtklmnop",
+                        "uniquePrefix": "mt",
+                        "commitId": "mtkl9c01e2f3a4b5",
+                        "title": "fix(agent-loop): one queued message per turn",
+                        "at": 1765967510000,
+                        "conflict": false,
+                        "empty": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "mu",
+                    "name": "edited-queue-msg",
+                    "kind": "workspace",
+                    "parent": "ms",
+                    "forkAt": 1765956710000,
+                    "tipAt": 1765992710000,
+                    "state": "landing",
+                    "thread": {
+                      "id": "th_mu",
+                      "title": "Edited queue message"
+                    },
+                    "question": null,
+                    "revisions": [
+                      {
+                        "changeId": "muklmnop",
+                        "uniquePrefix": "mu",
+                        "commitId": "mukl9c01e2f3a4b5",
+                        "title": "fix(agent-loop): an edited queued message keeps its place",
+                        "at": 1765992710000,
+                        "conflict": false,
+                        "empty": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "nv",
+                    "name": "fix-vcs-jj-rebase",
+                    "kind": "workspace",
+                    "parent": null,
+                    "forkAt": 1765935110000,
+                    "tipAt": 1765989110000,
+                    "state": "conflict",
+                    "thread": {
+                      "id": "th_nv",
+                      "title": "Rebase vcs-jj"
+                    },
+                    "question": null,
+                    "revisions": [
+                      {
+                        "changeId": "nvklmnop",
+                        "uniquePrefix": "nv",
+                        "commitId": "nvkl9c01e2f3a4b5",
+                        "title": "refactor(workspace): one VCS contract for jj and git",
+                        "at": 1765989110000,
+                        "conflict": true,
+                        "empty": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "ow",
+                    "name": "theme-settings",
+                    "kind": "bookmark",
+                    "parent": null,
+                    "forkAt": 1765747910000,
+                    "tipAt": 1765855910000,
+                    "state": "idle",
+                    "thread": null,
+                    "question": null,
+                    "revisions": [
+                      {
+                        "changeId": "owklmnop",
+                        "uniquePrefix": "ow",
+                        "commitId": "owkl9c01e2f3a4b5",
+                        "title": "fix(web): register theme settings",
+                        "at": 1765855910000,
+                        "conflict": false,
+                        "empty": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "ox",
+                    "name": "theme-dark",
+                    "kind": "bookmark",
+                    "parent": "ow",
+                    "forkAt": 1765855910000,
+                    "tipAt": 1765863110000,
+                    "state": "idle",
+                    "thread": null,
+                    "question": null,
+                    "revisions": [
+                      {
+                        "changeId": "oxklmnop",
+                        "uniquePrefix": "ox",
+                        "commitId": "oxkl9c01e2f3a4b5",
+                        "title": "feat: theme-dark",
+                        "at": 1765863110000,
+                        "conflict": false,
+                        "empty": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "py",
+                    "name": "agent-web-ux-enter-sends",
+                    "kind": "workspace",
+                    "parent": null,
+                    "forkAt": 1765978310000,
+                    "tipAt": 1765999550000,
+                    "state": "working",
+                    "thread": {
+                      "id": "th_py",
+                      "title": "Enter sends"
+                    },
+                    "question": null,
+                    "revisions": [
+                      {
+                        "changeId": "pyklmnop",
+                        "uniquePrefix": "py",
+                        "commitId": "pykl9c01e2f3a4b5",
+                        "title": "feat(web): Enter sends, Shift+Enter breaks the line",
+                        "at": 1765999550000,
+                        "conflict": false,
+                        "empty": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "qz",
+                    "name": "keep/old-idea",
+                    "kind": "bookmark",
+                    "parent": null,
+                    "forkAt": 1765279910000,
+                    "tipAt": 1765315910000,
+                    "state": "idle",
+                    "thread": null,
+                    "question": null,
+                    "revisions": [
+                      {
+                        "changeId": "qzklmnop",
+                        "uniquePrefix": "qz",
+                        "commitId": "qzkl9c01e2f3a4b5",
+                        "title": "feat: keep/old-idea",
+                        "at": 1765315910000,
+                        "conflict": false,
+                        "empty": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "ra",
+                    "name": "host-monitor-wait",
+                    "kind": "workspace",
+                    "parent": null,
+                    "forkAt": 1765819910000,
+                    "tipAt": 1765841510000,
+                    "state": "landed",
+                    "thread": {
+                      "id": "th_ra",
+                      "title": "Host monitor wait"
+                    },
+                    "question": null,
+                    "revisions": [
+                      {
+                        "changeId": "raklmnop",
+                        "uniquePrefix": "ra",
+                        "commitId": "rakl9c01e2f3a4b5",
+                        "title": "feat: host-monitor-wait",
+                        "at": 1765841510000,
+                        "conflict": false,
+                        "empty": false
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "branch-map-phone",
+        "label": "The map on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "branchMap.read",
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/Users/me/dev/notrecode",
+                "trunk": "main",
+                "windowDays": 14,
+                "truncated": false,
+                "readAt": 1765999910000,
+                "sources": [
+                  {
+                    "source": "vcs",
+                    "state": "ok",
+                    "message": null
+                  },
+                  {
+                    "source": "runs",
+                    "state": "ok",
+                    "message": null
+                  },
+                  {
+                    "source": "questions",
+                    "state": "ok",
+                    "message": null
+                  },
+                  {
+                    "source": "integrations",
+                    "state": "ok",
+                    "message": null
+                  }
+                ],
+                "branches": [
+                  {
+                    "id": "kq",
+                    "name": "palette-scope-chip",
+                    "kind": "workspace",
+                    "parent": null,
+                    "forkAt": 1765891910000,
+                    "tipAt": 1765996310000,
+                    "state": "question",
+                    "thread": {
+                      "id": "th_kq",
+                      "title": "Palette scope chip"
+                    },
+                    "question": "Land on main now or wait for the palette stack?",
+                    "revisions": [
+                      {
+                        "changeId": "kqklmnop",
+                        "uniquePrefix": "kq",
+                        "commitId": "kqkl9c01e2f3a4b5",
+                        "title": "feat(palette): one scope chip and an action bar",
+                        "at": 1765996310000,
+                        "conflict": false,
+                        "empty": false
+                      },
+                      {
+                        "changeId": "kqlmnopq",
+                        "uniquePrefix": "kq",
+                        "commitId": "kqlm9c01e2f3a4b5",
+                        "title": "fix(palette): the first ⌘K takes the field",
+                        "at": 1765994510000,
+                        "conflict": false,
+                        "empty": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "mr",
+                    "name": "l-land-line-queue",
+                    "kind": "workspace",
+                    "parent": null,
+                    "forkAt": 1765906310000,
+                    "tipAt": 1765999190000,
+                    "state": "working",
+                    "thread": {
+                      "id": "th_mr",
+                      "title": "Land line queue"
+                    },
+                    "question": null,
+                    "revisions": [
+                      {
+                        "changeId": "mrklmnop",
+                        "uniquePrefix": "mr",
+                        "commitId": "mrkl9c01e2f3a4b5",
+                        "title": "feat(integration-queue): delete_landed forgets bookmarks",
+                        "at": 1765999190000,
+                        "conflict": false,
+                        "empty": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "ms",
+                    "name": "l-land-line-queue-2",
+                    "kind": "workspace",
+                    "parent": "mr",
+                    "forkAt": 1765927910000,
+                    "tipAt": 1765998110000,
+                    "state": "working",
+                    "thread": {
+                      "id": "th_ms",
+                      "title": "Queue card lines"
+                    },
+                    "question": null,
+                    "revisions": [
+                      {
+                        "changeId": "msklmnop",
+                        "uniquePrefix": "ms",
+                        "commitId": "mskl9c01e2f3a4b5",
+                        "title": "fix(web): the queue card lines up with the composer",
+                        "at": 1765998110000,
+                        "conflict": false,
+                        "empty": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "mt",
+                    "name": "queue-card-lines",
+                    "kind": "bookmark",
+                    "parent": "mr",
+                    "forkAt": 1765920710000,
+                    "tipAt": 1765967510000,
+                    "state": "idle",
+                    "thread": null,
+                    "question": null,
+                    "revisions": [
+                      {
+                        "changeId": "mtklmnop",
+                        "uniquePrefix": "mt",
+                        "commitId": "mtkl9c01e2f3a4b5",
+                        "title": "fix(agent-loop): one queued message per turn",
+                        "at": 1765967510000,
+                        "conflict": false,
+                        "empty": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "mu",
+                    "name": "edited-queue-msg",
+                    "kind": "workspace",
+                    "parent": "ms",
+                    "forkAt": 1765956710000,
+                    "tipAt": 1765992710000,
+                    "state": "landing",
+                    "thread": {
+                      "id": "th_mu",
+                      "title": "Edited queue message"
+                    },
+                    "question": null,
+                    "revisions": [
+                      {
+                        "changeId": "muklmnop",
+                        "uniquePrefix": "mu",
+                        "commitId": "mukl9c01e2f3a4b5",
+                        "title": "fix(agent-loop): an edited queued message keeps its place",
+                        "at": 1765992710000,
+                        "conflict": false,
+                        "empty": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "nv",
+                    "name": "fix-vcs-jj-rebase",
+                    "kind": "workspace",
+                    "parent": null,
+                    "forkAt": 1765935110000,
+                    "tipAt": 1765989110000,
+                    "state": "conflict",
+                    "thread": {
+                      "id": "th_nv",
+                      "title": "Rebase vcs-jj"
+                    },
+                    "question": null,
+                    "revisions": [
+                      {
+                        "changeId": "nvklmnop",
+                        "uniquePrefix": "nv",
+                        "commitId": "nvkl9c01e2f3a4b5",
+                        "title": "refactor(workspace): one VCS contract for jj and git",
+                        "at": 1765989110000,
+                        "conflict": true,
+                        "empty": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "ow",
+                    "name": "theme-settings",
+                    "kind": "bookmark",
+                    "parent": null,
+                    "forkAt": 1765747910000,
+                    "tipAt": 1765855910000,
+                    "state": "idle",
+                    "thread": null,
+                    "question": null,
+                    "revisions": [
+                      {
+                        "changeId": "owklmnop",
+                        "uniquePrefix": "ow",
+                        "commitId": "owkl9c01e2f3a4b5",
+                        "title": "fix(web): register theme settings",
+                        "at": 1765855910000,
+                        "conflict": false,
+                        "empty": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "ox",
+                    "name": "theme-dark",
+                    "kind": "bookmark",
+                    "parent": "ow",
+                    "forkAt": 1765855910000,
+                    "tipAt": 1765863110000,
+                    "state": "idle",
+                    "thread": null,
+                    "question": null,
+                    "revisions": [
+                      {
+                        "changeId": "oxklmnop",
+                        "uniquePrefix": "ox",
+                        "commitId": "oxkl9c01e2f3a4b5",
+                        "title": "feat: theme-dark",
+                        "at": 1765863110000,
+                        "conflict": false,
+                        "empty": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "py",
+                    "name": "agent-web-ux-enter-sends",
+                    "kind": "workspace",
+                    "parent": null,
+                    "forkAt": 1765978310000,
+                    "tipAt": 1765999550000,
+                    "state": "working",
+                    "thread": {
+                      "id": "th_py",
+                      "title": "Enter sends"
+                    },
+                    "question": null,
+                    "revisions": [
+                      {
+                        "changeId": "pyklmnop",
+                        "uniquePrefix": "py",
+                        "commitId": "pykl9c01e2f3a4b5",
+                        "title": "feat(web): Enter sends, Shift+Enter breaks the line",
+                        "at": 1765999550000,
+                        "conflict": false,
+                        "empty": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "qz",
+                    "name": "keep/old-idea",
+                    "kind": "bookmark",
+                    "parent": null,
+                    "forkAt": 1765279910000,
+                    "tipAt": 1765315910000,
+                    "state": "idle",
+                    "thread": null,
+                    "question": null,
+                    "revisions": [
+                      {
+                        "changeId": "qzklmnop",
+                        "uniquePrefix": "qz",
+                        "commitId": "qzkl9c01e2f3a4b5",
+                        "title": "feat: keep/old-idea",
+                        "at": 1765315910000,
+                        "conflict": false,
+                        "empty": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "ra",
+                    "name": "host-monitor-wait",
+                    "kind": "workspace",
+                    "parent": null,
+                    "forkAt": 1765819910000,
+                    "tipAt": 1765841510000,
+                    "state": "landed",
+                    "thread": {
+                      "id": "th_ra",
+                      "title": "Host monitor wait"
+                    },
+                    "question": null,
+                    "revisions": [
+                      {
+                        "changeId": "raklmnop",
+                        "uniquePrefix": "ra",
+                        "commitId": "rakl9c01e2f3a4b5",
+                        "title": "feat: host-monitor-wait",
+                        "at": 1765841510000,
+                        "conflict": false,
+                        "empty": false
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "budgets",
     "file": "plugins/budgets/ui/scenes.ts",
     "scenes": [
@@ -10272,7 +10978,7 @@
     "scenes": [
       {
         "id": "fleet-hosts-empty",
-        "label": "No machine has joined yet",
+        "label": "No machine has joined yet, with the tailnet machines that could",
         "state": "empty",
         "viewport": "desktop",
         "fixtures": [
@@ -10282,6 +10988,35 @@
               "ok": true,
               "output": {
                 "hosts": []
+              }
+            }
+          },
+          {
+            "operation": "fleet.candidates",
+            "reply": {
+              "ok": true,
+              "output": {
+                "candidates": [
+                  {
+                    "name": "studio",
+                    "address": "studio.tail0000.ts.net",
+                    "os": "macOS",
+                    "online": true,
+                    "source": "tailscale"
+                  },
+                  {
+                    "name": "linux-box",
+                    "address": "linux-box.tail0000.ts.net",
+                    "os": "linux",
+                    "online": true,
+                    "source": "tailscale"
+                  }
+                ],
+                "notes": [],
+                "self": {
+                  "name": "box-a",
+                  "address": "100.64.0.1"
+                }
               }
             }
           }
@@ -15753,6 +16488,8 @@
                     ],
                     "screenshots": [],
                     "install": null,
+                    "path": null,
+                    "integrity": null,
                     "signature": null,
                     "signer": null,
                     "listedBy": null,
@@ -15777,6 +16514,8 @@
                     "features": [],
                     "screenshots": [],
                     "install": null,
+                    "path": null,
+                    "integrity": null,
                     "signature": null,
                     "signer": null,
                     "listedBy": null,
@@ -15801,6 +16540,8 @@
                     "features": [],
                     "screenshots": [],
                     "install": null,
+                    "path": null,
+                    "integrity": null,
                     "signature": null,
                     "signer": null,
                     "listedBy": null,
@@ -15861,6 +16602,8 @@
                     ],
                     "screenshots": [],
                     "install": null,
+                    "path": null,
+                    "integrity": null,
                     "signature": null,
                     "signer": null,
                     "listedBy": null,
@@ -15885,6 +16628,8 @@
                     "features": [],
                     "screenshots": [],
                     "install": null,
+                    "path": null,
+                    "integrity": null,
                     "signature": null,
                     "signer": null,
                     "listedBy": null,
@@ -15909,6 +16654,8 @@
                     "features": [],
                     "screenshots": [],
                     "install": null,
+                    "path": null,
+                    "integrity": null,
                     "signature": null,
                     "signer": null,
                     "listedBy": null,
@@ -26426,6 +27173,54 @@
                         "variable": "--notre-color-agent-6-subtle",
                         "value": "",
                         "paints": []
+                      },
+                      {
+                        "name": "kind-thread",
+                        "variable": "--notre-color-kind-thread",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "kind-thread-subtle",
+                        "variable": "--notre-color-kind-thread-subtle",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "kind-message",
+                        "variable": "--notre-color-kind-message",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "kind-message-subtle",
+                        "variable": "--notre-color-kind-message-subtle",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "kind-backlog",
+                        "variable": "--notre-color-kind-backlog",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "kind-backlog-subtle",
+                        "variable": "--notre-color-kind-backlog-subtle",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "kind-file",
+                        "variable": "--notre-color-kind-file",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "kind-file-subtle",
+                        "variable": "--notre-color-kind-file-subtle",
+                        "value": "",
+                        "paints": []
                       }
                     ]
                   },
@@ -27312,6 +28107,102 @@
                       {
                         "name": "$graph-green",
                         "variable": "--notre-color-graph-green",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-thread",
+                        "variable": "--notre-color-kind-hue-thread",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-thread-dark",
+                        "variable": "--notre-color-kind-hue-thread-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-thread",
+                        "variable": "--notre-color-kind-plate-thread",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-thread-dark",
+                        "variable": "--notre-color-kind-plate-thread-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-message",
+                        "variable": "--notre-color-kind-hue-message",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-message-dark",
+                        "variable": "--notre-color-kind-hue-message-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-message",
+                        "variable": "--notre-color-kind-plate-message",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-message-dark",
+                        "variable": "--notre-color-kind-plate-message-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-backlog",
+                        "variable": "--notre-color-kind-hue-backlog",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-backlog-dark",
+                        "variable": "--notre-color-kind-hue-backlog-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-backlog",
+                        "variable": "--notre-color-kind-plate-backlog",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-backlog-dark",
+                        "variable": "--notre-color-kind-plate-backlog-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-file",
+                        "variable": "--notre-color-kind-hue-file",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-file-dark",
+                        "variable": "--notre-color-kind-hue-file-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-file",
+                        "variable": "--notre-color-kind-plate-file",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-file-dark",
+                        "variable": "--notre-color-kind-plate-file-dark",
                         "value": "",
                         "paints": []
                       },
@@ -28807,6 +29698,54 @@
                         "variable": "--notre-color-agent-6-subtle",
                         "value": "",
                         "paints": []
+                      },
+                      {
+                        "name": "kind-thread",
+                        "variable": "--notre-color-kind-thread",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "kind-thread-subtle",
+                        "variable": "--notre-color-kind-thread-subtle",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "kind-message",
+                        "variable": "--notre-color-kind-message",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "kind-message-subtle",
+                        "variable": "--notre-color-kind-message-subtle",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "kind-backlog",
+                        "variable": "--notre-color-kind-backlog",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "kind-backlog-subtle",
+                        "variable": "--notre-color-kind-backlog-subtle",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "kind-file",
+                        "variable": "--notre-color-kind-file",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "kind-file-subtle",
+                        "variable": "--notre-color-kind-file-subtle",
+                        "value": "",
+                        "paints": []
                       }
                     ]
                   },
@@ -29693,6 +30632,102 @@
                       {
                         "name": "$graph-green",
                         "variable": "--notre-color-graph-green",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-thread",
+                        "variable": "--notre-color-kind-hue-thread",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-thread-dark",
+                        "variable": "--notre-color-kind-hue-thread-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-thread",
+                        "variable": "--notre-color-kind-plate-thread",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-thread-dark",
+                        "variable": "--notre-color-kind-plate-thread-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-message",
+                        "variable": "--notre-color-kind-hue-message",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-message-dark",
+                        "variable": "--notre-color-kind-hue-message-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-message",
+                        "variable": "--notre-color-kind-plate-message",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-message-dark",
+                        "variable": "--notre-color-kind-plate-message-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-backlog",
+                        "variable": "--notre-color-kind-hue-backlog",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-backlog-dark",
+                        "variable": "--notre-color-kind-hue-backlog-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-backlog",
+                        "variable": "--notre-color-kind-plate-backlog",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-backlog-dark",
+                        "variable": "--notre-color-kind-plate-backlog-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-file",
+                        "variable": "--notre-color-kind-hue-file",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-file-dark",
+                        "variable": "--notre-color-kind-hue-file-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-file",
+                        "variable": "--notre-color-kind-plate-file",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-file-dark",
+                        "variable": "--notre-color-kind-plate-file-dark",
                         "value": "",
                         "paints": []
                       },
@@ -32125,6 +33160,182 @@
                             "dark": "#283c39"
                           }
                         ]
+                      },
+                      {
+                        "name": "kind-thread",
+                        "variable": "--notre-color-kind-thread",
+                        "value": "#006384",
+                        "paints": [
+                          {
+                            "theme": "default",
+                            "light": "#006384",
+                            "dark": "#7acae9"
+                          },
+                          {
+                            "theme": "warm",
+                            "light": "#006384",
+                            "dark": "#7acae9"
+                          },
+                          {
+                            "theme": "contrast",
+                            "light": "#006384",
+                            "dark": "#7acae9"
+                          }
+                        ]
+                      },
+                      {
+                        "name": "kind-thread-subtle",
+                        "variable": "--notre-color-kind-thread-subtle",
+                        "value": "#c2dfeb",
+                        "paints": [
+                          {
+                            "theme": "default",
+                            "light": "#c2dfeb",
+                            "dark": "#143643"
+                          },
+                          {
+                            "theme": "warm",
+                            "light": "#c2dfeb",
+                            "dark": "#143643"
+                          },
+                          {
+                            "theme": "contrast",
+                            "light": "#c2dfeb",
+                            "dark": "#143643"
+                          }
+                        ]
+                      },
+                      {
+                        "name": "kind-message",
+                        "variable": "--notre-color-kind-message",
+                        "value": "#664787",
+                        "paints": [
+                          {
+                            "theme": "default",
+                            "light": "#664787",
+                            "dark": "#cbafed"
+                          },
+                          {
+                            "theme": "warm",
+                            "light": "#664787",
+                            "dark": "#cbafed"
+                          },
+                          {
+                            "theme": "contrast",
+                            "light": "#664787",
+                            "dark": "#cbafed"
+                          }
+                        ]
+                      },
+                      {
+                        "name": "kind-message-subtle",
+                        "variable": "--notre-color-kind-message-subtle",
+                        "value": "#ded4ec",
+                        "paints": [
+                          {
+                            "theme": "default",
+                            "light": "#ded4ec",
+                            "dark": "#372c44"
+                          },
+                          {
+                            "theme": "warm",
+                            "light": "#ded4ec",
+                            "dark": "#372c44"
+                          },
+                          {
+                            "theme": "contrast",
+                            "light": "#ded4ec",
+                            "dark": "#372c44"
+                          }
+                        ]
+                      },
+                      {
+                        "name": "kind-backlog",
+                        "variable": "--notre-color-kind-backlog",
+                        "value": "#834510",
+                        "paints": [
+                          {
+                            "theme": "default",
+                            "light": "#834510",
+                            "dark": "#ebaf86"
+                          },
+                          {
+                            "theme": "warm",
+                            "light": "#834510",
+                            "dark": "#ebaf86"
+                          },
+                          {
+                            "theme": "contrast",
+                            "light": "#834510",
+                            "dark": "#ebaf86"
+                          }
+                        ]
+                      },
+                      {
+                        "name": "kind-backlog-subtle",
+                        "variable": "--notre-color-kind-backlog-subtle",
+                        "value": "#ecd4c4",
+                        "paints": [
+                          {
+                            "theme": "default",
+                            "light": "#ecd4c4",
+                            "dark": "#432b1b"
+                          },
+                          {
+                            "theme": "warm",
+                            "light": "#ecd4c4",
+                            "dark": "#432b1b"
+                          },
+                          {
+                            "theme": "contrast",
+                            "light": "#ecd4c4",
+                            "dark": "#432b1b"
+                          }
+                        ]
+                      },
+                      {
+                        "name": "kind-file",
+                        "variable": "--notre-color-kind-file",
+                        "value": "#5c5c00",
+                        "paints": [
+                          {
+                            "theme": "default",
+                            "light": "#5c5c00",
+                            "dark": "#c1c37e"
+                          },
+                          {
+                            "theme": "warm",
+                            "light": "#5c5c00",
+                            "dark": "#c1c37e"
+                          },
+                          {
+                            "theme": "contrast",
+                            "light": "#5c5c00",
+                            "dark": "#c1c37e"
+                          }
+                        ]
+                      },
+                      {
+                        "name": "kind-file-subtle",
+                        "variable": "--notre-color-kind-file-subtle",
+                        "value": "#dadcc1",
+                        "paints": [
+                          {
+                            "theme": "default",
+                            "light": "#dadcc1",
+                            "dark": "#333417"
+                          },
+                          {
+                            "theme": "warm",
+                            "light": "#dadcc1",
+                            "dark": "#333417"
+                          },
+                          {
+                            "theme": "contrast",
+                            "light": "#dadcc1",
+                            "dark": "#333417"
+                          }
+                        ]
                       }
                     ]
                   },
@@ -33075,6 +34286,102 @@
                       {
                         "name": "$graph-green",
                         "variable": "--notre-color-graph-green",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-thread",
+                        "variable": "--notre-color-kind-hue-thread",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-thread-dark",
+                        "variable": "--notre-color-kind-hue-thread-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-thread",
+                        "variable": "--notre-color-kind-plate-thread",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-thread-dark",
+                        "variable": "--notre-color-kind-plate-thread-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-message",
+                        "variable": "--notre-color-kind-hue-message",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-message-dark",
+                        "variable": "--notre-color-kind-hue-message-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-message",
+                        "variable": "--notre-color-kind-plate-message",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-message-dark",
+                        "variable": "--notre-color-kind-plate-message-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-backlog",
+                        "variable": "--notre-color-kind-hue-backlog",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-backlog-dark",
+                        "variable": "--notre-color-kind-hue-backlog-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-backlog",
+                        "variable": "--notre-color-kind-plate-backlog",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-backlog-dark",
+                        "variable": "--notre-color-kind-plate-backlog-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-file",
+                        "variable": "--notre-color-kind-hue-file",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-file-dark",
+                        "variable": "--notre-color-kind-hue-file-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-file",
+                        "variable": "--notre-color-kind-plate-file",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-file-dark",
+                        "variable": "--notre-color-kind-plate-file-dark",
                         "value": "",
                         "paints": []
                       },
@@ -34578,6 +35885,54 @@
                         "variable": "--notre-color-agent-6-subtle",
                         "value": "",
                         "paints": []
+                      },
+                      {
+                        "name": "kind-thread",
+                        "variable": "--notre-color-kind-thread",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "kind-thread-subtle",
+                        "variable": "--notre-color-kind-thread-subtle",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "kind-message",
+                        "variable": "--notre-color-kind-message",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "kind-message-subtle",
+                        "variable": "--notre-color-kind-message-subtle",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "kind-backlog",
+                        "variable": "--notre-color-kind-backlog",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "kind-backlog-subtle",
+                        "variable": "--notre-color-kind-backlog-subtle",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "kind-file",
+                        "variable": "--notre-color-kind-file",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "kind-file-subtle",
+                        "variable": "--notre-color-kind-file-subtle",
+                        "value": "",
+                        "paints": []
                       }
                     ]
                   },
@@ -35464,6 +36819,102 @@
                       {
                         "name": "$graph-green",
                         "variable": "--notre-color-graph-green",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-thread",
+                        "variable": "--notre-color-kind-hue-thread",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-thread-dark",
+                        "variable": "--notre-color-kind-hue-thread-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-thread",
+                        "variable": "--notre-color-kind-plate-thread",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-thread-dark",
+                        "variable": "--notre-color-kind-plate-thread-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-message",
+                        "variable": "--notre-color-kind-hue-message",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-message-dark",
+                        "variable": "--notre-color-kind-hue-message-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-message",
+                        "variable": "--notre-color-kind-plate-message",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-message-dark",
+                        "variable": "--notre-color-kind-plate-message-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-backlog",
+                        "variable": "--notre-color-kind-hue-backlog",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-backlog-dark",
+                        "variable": "--notre-color-kind-hue-backlog-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-backlog",
+                        "variable": "--notre-color-kind-plate-backlog",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-backlog-dark",
+                        "variable": "--notre-color-kind-plate-backlog-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-file",
+                        "variable": "--notre-color-kind-hue-file",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-hue-file-dark",
+                        "variable": "--notre-color-kind-hue-file-dark",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-file",
+                        "variable": "--notre-color-kind-plate-file",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$kind-plate-file-dark",
+                        "variable": "--notre-color-kind-plate-file-dark",
                         "value": "",
                         "paints": []
                       },

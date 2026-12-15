@@ -257,6 +257,7 @@ const pageDependencies = [
   '@effect/ui-devtools',
   '@effect/ui-kit',
   '@effect/ui/html',
+  '@effect/ui/html/HtmlKeyboard',
   '@effect/ui/html/Markdown',
   '@effect/ui/html/MarkdownParser',
   '@notrecode/webmcp > @mcp-b/global',

@@ -1,0 +1,178 @@
+// @vitest-environment happy-dom
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import { IslandEvents } from '@notrecode/web-plugin'
+import { Effect, Schema } from 'effect'
+import { BranchMapSnapshot } from '../src/contracts.ts'
+import { branchMapPanel } from '../src/ui-metadata.ts'
+import Island, { BranchMap, BranchMapCanvas, BranchMapMessage, BranchMapNoDeps, branchMapUrl, LoadBranchMap } from '../src/ui/branch-map.ts'
+import scenes from '../ui/scenes.ts'
+
+/**
+ * The Branch map panel around its canvas: the counts that say what waits on the person, the details drawer a picked
+ * branch opens (its state, its stack, its revisions not on main and the button to its conversation), and the ⌘K finder.
+ * The canvas itself is a mount: these scenes send what it reports (`mounted`), and assert the args it is handed.
+ */
+
+/** The canvas reports its first zoom once it has placed the map: that is the mount acknowledged as running. */
+const placed = { _tag: 'Zoomed', percent: 90 } as const
+
+const fresh = (url: Partial<typeof branchMapUrl.defaults> = {}) =>
+  Effect.map(HtmlScene.make(BranchMapNoDeps, {}), s => s.resolve(branchMapUrl.reading, { ...branchMapUrl.defaults, ...url }).mounted(BranchMapCanvas, placed))
+
+/** The populated scene's answer, decoded as the island decodes the kernel's: the scenes and these tests share one morning. */
+const populated = scenes.scenes.find(scene => scene.id === 'branch-map-populated')?.fixtures[0]?.reply
+const morning = Schema.decodeUnknownSync(BranchMapSnapshot)(populated?.ok === true ? populated.output : null)
+
+const loaded = BranchMapMessage.Loaded({ snapshot: morning })
+
+describe('the Branch map panel', () => {
+  it('is a panel kind drawn by the plugin’s island, keeping its choices in its own URL state', () => {
+    assert.deepInclude(branchMapPanel, { plugin: 'branch-map', id: 'branch-map', multiple: true })
+    assert.deepStrictEqual(branchMapPanel.source, { _tag: 'Island', module: '@notrecode/branch-map/ui/branch-map' })
+    assert.strictEqual(Island.component, BranchMap)
+    assert.strictEqual(branchMapUrl.nameOf({ instance: 'p2', name: 'orientation' }), 'p.branch-map.p2.orientation')
+  })
+
+  it.effect('scene: the counts say what waits on the person, and a count narrows the map to its state', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBranchMap, loaded)
+        .expect(Locator.attr('data-branch-count', 'question'))
+        .toHaveText(/1/)
+        .expect(Locator.attr('data-branch-count', 'conflict'))
+        .toHaveText(/1/)
+        .expect(Locator.attr('data-branch-count', 'landing'))
+        .toHaveText(/1/)
+        .expect(Locator.attr('data-branch-count', 'working'))
+        .toHaveText(/3/)
+        .click(Locator.attr('data-branch-count', 'conflict'))
+        .expect(Locator.attr('data-branch-count', 'conflict'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-branch-map-filter', 'conflict'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: a picked branch opens its details — state, question, stack and revisions — and Open conversation opens its thread', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBranchMap, loaded)
+        .mounted(BranchMapCanvas, { _tag: 'Selected', id: 'kq' })
+        .resolve(branchMapUrl.writing, undefined)
+        .expect(Locator.attr('data-branch-map-drawer', 'kq'))
+        .toExist()
+        .expect(Locator.attr('data-branch-map-state', 'question'))
+        .toHaveText(/waiting on you/)
+        .expect(Locator.attr('data-branch-map-question'))
+        .toHaveText('Land on main now or wait for the palette stack?')
+        .expect(Locator.attr('data-branch-map-revision'))
+        .toHaveCount(2)
+        .click(Locator.attr('data-branch-map-open', 'th_kq'))
+        .emitted(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'th_kq', title: 'Palette scope chip' } }))
+    }),
+  )
+
+  it.effect('scene: the drawer lists the whole stack, and a row of it opens that branch and flies the map there', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh({ branch: 'mu' })
+      s.resolve(LoadBranchMap, loaded)
+        .expect(Locator.attr('data-branch-map-stack'))
+        .toHaveCount(4)
+        .expect(Locator.attr('data-branch-map-stack', 'mu'))
+        .toHaveAttribute('aria-current', 'true')
+        .click(Locator.attr('data-branch-map-stack', 'mr'))
+        .resolve(branchMapUrl.writing, undefined)
+        .expect(Locator.attr('data-branch-map-drawer', 'mr'))
+        .toExist()
+        .expect(Locator.attr('data-branch-map-request', 'focus:mr'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: ⌘K finds a revision by change id, the arrows fly the map to each hit, and Enter opens its branch', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBranchMap, loaded)
+        .click(Locator.attr('data-branch-map-find'))
+        .expect(Locator.attr('data-branch-map-finder'))
+        .toExist()
+        .type(Locator.attr('data-branch-map-search'), 'nvklm')
+        .resolve(branchMapUrl.writing, undefined)
+        .expect(Locator.attr('data-branch-map-hit'))
+        .toHaveCount(1)
+        .expect(Locator.attr('data-branch-map-hit', 'nv'))
+        .toHaveText(/one VCS contract/)
+        .keydown(Locator.attr('data-branch-map-search'), 'ArrowDown')
+        .expect(Locator.attr('data-branch-map-request', 'focus:nv'))
+        .toExist()
+        .keydown(Locator.attr('data-branch-map-search'), 'Enter')
+        .resolve(branchMapUrl.writing, undefined)
+        .expect(Locator.attr('data-branch-map-finder'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-branch-map-drawer', 'nv'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: the finder narrows to a lane and reads after: out of the query', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh({ search: 'after:2d' })
+      s.resolve(LoadBranchMap, loaded)
+        .expect(Locator.attr('data-branch-map-inline'))
+        .toHaveText('after:2d')
+        .expect(Locator.attr('data-branch-map-hit'))
+        .toHaveCount(5)
+        .click(Locator.attr('data-branch-map-lane', 'branch'))
+        .resolve(branchMapUrl.writing, undefined)
+        .expect(Locator.attr('data-branch-map-hit'))
+        .toHaveCount(10)
+    }),
+  )
+
+  it.effect('scene: a read that fails says why and offers Retry; a source that did not answer is named unknown', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBranchMap, BranchMapMessage.Failed({ message: 'BranchMapUnavailable: /site is a git repository' }))
+        .expect(Locator.attr('id', 'branch-map-error'))
+        .toHaveText(/git repository/)
+      const partial = yield* fresh()
+      partial
+        .resolve(
+          LoadBranchMap,
+          BranchMapMessage.Loaded({
+            snapshot: { ...morning, sources: [...morning.sources.slice(0, 1), { source: 'runs', state: 'unavailable', message: 'runs.list did not answer.' }] },
+          }),
+        )
+        .expect(Locator.attr('data-branch-map-unknown', 'runs'))
+        .toHaveText(/who is working/)
+    }),
+  )
+
+  it.effect('scene: an empty repository says how a branch gets onto the map', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBranchMap, BranchMapMessage.Loaded({ snapshot: { ...morning, branches: [] } }))
+        .expect(Locator.attr('data-branch-map-empty'))
+        .toHaveText(/No branches off main/)
+    }),
+  )
+
+  // Writing-plugins rule 7: two panels of the kind keep their own orientation and their own open branch.
+  it.effect('two panels keep their own state: turning one to portrait and opening a branch leaves the other alone', () =>
+    Effect.gen(function* () {
+      const first = yield* fresh()
+      const second = yield* fresh()
+      first.resolve(LoadBranchMap, loaded)
+      second.resolve(LoadBranchMap, loaded)
+      first
+        .click(Locator.attr('data-branch-map-orientation', 'portrait'))
+        .resolve(branchMapUrl.writing, undefined)
+        .mounted(BranchMapCanvas, { _tag: 'Selected', id: 'nv' })
+        .resolve(branchMapUrl.writing, undefined)
+      first.expect(Locator.attr('data-orientation', 'portrait')).toExist().expect(Locator.attr('data-branch-map-drawer', 'nv')).toExist()
+      second.expect(Locator.attr('data-orientation', 'landscape')).toExist().expect(Locator.attr('data-branch-map-drawer')).toBeAbsent()
+    }),
+  )
+})

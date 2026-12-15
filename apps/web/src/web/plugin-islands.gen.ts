@@ -32,6 +32,7 @@ export const pluginIslands = {
   '@notrecode/backlog/ui/thread-item-chip': () => import('@notrecode/backlog/ui/thread-item-chip'),
   '@notrecode/backup/ui/backup': () => import('@notrecode/backup/ui/backup'),
   '@notrecode/best-of/ui/best-of': () => import('@notrecode/best-of/ui/best-of'),
+  '@notrecode/branch-map/ui/branch-map': () => import('@notrecode/branch-map/ui/branch-map'),
   '@notrecode/budgets/ui/budgets': () => import('@notrecode/budgets/ui/budgets'),
   '@notrecode/budgets/ui/chip': () => import('@notrecode/budgets/ui/chip'),
   '@notrecode/catch-up/ui/bar': () => import('@notrecode/catch-up/ui/bar'),

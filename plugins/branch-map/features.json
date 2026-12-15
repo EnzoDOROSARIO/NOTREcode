@@ -1,0 +1,76 @@
+{
+  "plugin": "branch-map",
+  "features": [
+    {
+      "id": "read",
+      "title": "Every agent's branch as one map",
+      "summary": "branchMap.read joins the JJ graph with who works, who waits on the person and what lands, and gives each bookmark or workspace a state; a source that cannot be read is named unknown, never idle.",
+      "surfaces": ["cli", "agent", "server"],
+      "operations": ["branchMap.read"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/branch-map/test/branch-map-read.test.ts",
+          "test": "joins the graph with who works, who waits and what lands, and keeps the window"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/branch-map/test/branch-map-read.test.ts",
+          "test": "reports an owner that is off as unknown, never as idle work"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/branch-map/test/model.test.ts",
+          "test": "stacks a branch forking from the middle of another on that branch, never sharing a revision"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/branch-map/artifacts/branch-map-cli.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/branch-map/artifacts/branch-map-cli.txt"]
+        }
+      }
+    },
+    {
+      "id": "panel",
+      "title": "Branch map panel",
+      "summary": "Main along time, each branch a ray coloured by its state, stacks off their parent's joint, live on one side and parked on the other; pan, zoom, minimap, spatial and stack keys, the next branch waiting on you, a details drawer that opens the conversation, and a finder for branches and revisions.",
+      "surfaces": ["web"],
+      "operations": ["branchMap.read"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/branch-map/test/branch-map-ui.effect.test.ts",
+          "test": "scene: a picked branch opens its details — state, question, stack and revisions — and Open conversation opens its thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/branch-map/test/branch-map-ui.effect.test.ts",
+          "test": "scene: ⌘K finds a revision by change id, the arrows fly the map to each hit, and Enter opens its branch"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/branch-map/test/layout.test.ts",
+          "test": "never lets two branches cross or touch"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/branch-map/artifacts/branch-map-desktop.png",
+          "phone": "plugins/branch-map/artifacts/branch-map-phone.png"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["branch-map-populated", "branch-map-phone"],
+          "screenshots": ["plugins/branch-map/artifacts/branch-map-desktop.png", "plugins/branch-map/artifacts/branch-map-phone.png"],
+          "recordings": []
+        }
+      }
+    }
+  ]
+}

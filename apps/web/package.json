@@ -33,6 +33,7 @@
     "@notrecode/backlog": "workspace:*",
     "@notrecode/backup": "workspace:*",
     "@notrecode/best-of": "workspace:*",
+    "@notrecode/branch-map": "workspace:*",
     "@notrecode/budgets": "workspace:*",
     "@notrecode/catch-up": "workspace:*",
     "@notrecode/chat-bridge": "workspace:*",

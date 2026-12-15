@@ -7,10 +7,12 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { runsList } from '@notrecode/runs/contracts'
 import { exposeTools, type ToolExposure } from '@notrecode/runtime-contracts/exposure'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { vcsLog } from '@notrecode/workspace/contracts'
 import { Clock, Effect } from 'effect'
 import { type BranchSource, BranchMapUnavailable, branchMapRead } from './contracts.ts'
 import { deriveBranches, type ThreadFacts, withinWindow } from './model.ts'
+import { branchMapPanel } from './ui-metadata.ts'
 
 export interface BranchMapOptions {
   /** Parked branches untouched for longer leave the map. Default 14 days. */
@@ -132,6 +134,7 @@ export const branchMapPlugin = (options: BranchMapOptions = {}) =>
       })
 
       return [
+        contributeUi({ plugin: 'branch-map', entries: [branchMapPanel] }),
         contribute(branchMapRead).impl({ name: 'jj', strength: 'default', run: read }),
         whenLoaded(exposeTools({ name: 'branch-map', entries: [branchMapExposure] })),
       ]
