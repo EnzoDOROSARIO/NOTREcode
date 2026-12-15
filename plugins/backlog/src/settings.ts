@@ -1,3 +1,5 @@
+import { AccountChoice, ModelId } from '@notrecode/models/contracts'
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import { Column, type ColumnCategory, TrackerSource } from './contracts.ts'
 import { DispatchLane } from './executor-dispatch.ts'
@@ -20,6 +22,17 @@ const columnsCoherent = (columns: ReadonlyArray<Column>): true | string => {
   const missing = requiredCategories.filter(category => !columns.some(column => column.category === category))
   return missing.length === 0 ? true : `add a column for each of these categories: ${missing.join(', ')}`
 }
+
+/**
+ * One route a generated title is asked of, as an agent's fallback routes are written: a model, and who pays for it (an
+ * account id, or several in an order); without `account`, any usable account. The settings form draws the model and
+ * account pickers for it.
+ */
+export const TitleRoute = Schema.Struct({
+  model: ModelId.annotate({ [settingKindKey]: 'model' }),
+  account: Schema.optionalKey(AccountChoice.annotate({ [settingKindKey]: 'account' })),
+})
+export type TitleRoute = typeof TitleRoute.Type
 
 /** `plugins.builtin.backlog.config`. Every field has a default; nothing needs configuring before the first item. */
 export const BacklogSettings = Schema.Struct({
@@ -87,6 +100,10 @@ export const BacklogSettings = Schema.Struct({
   triage: Schema.optionalKey(Schema.Literals(['off', 'rules', 'decide'])).annotate({
     description:
       'Triage a capture as soon as it lands (`backlog.capture`): `rules` flags suspected duplicates and moves a prioritised bug or task to todo, for free; `decide` also asks a judge (`decide.ask`) whether a kept item is actionable work. `off` (default) leaves captures in the inbox until `backlog.triage` runs, since `decide` spends model tokens on every capture.',
+  }),
+  titleRoutes: Schema.optionalKey(Schema.Array(TitleRoute).check(Schema.isMaxLength(8))).annotate({
+    description:
+      'Generated titles for captured items: the routes (a model, and the account that pays for it or any) a short title is asked of, the next one when a route fails. A capture with a description, or a first line over 60 characters, gets a title from them, and its first line moves to the top of the description. Off while empty: no model is picked for you.',
   }),
   readinessAdvice: Schema.optionalKey(Schema.Literals(['off', 'decide'])).annotate({
     description:

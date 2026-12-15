@@ -3123,6 +3123,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@notrecode/thread-titles':
+        specifier: workspace:*
+        version: link:../thread-titles
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads

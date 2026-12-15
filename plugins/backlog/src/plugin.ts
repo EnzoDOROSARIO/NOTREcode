@@ -34,6 +34,7 @@ import {
   backlogSources,
   backlogSplit,
   backlogStart,
+  backlogSuggestTitle,
   backlogSync,
   backlogTrackerFetch,
   backlogTrackerPush,
@@ -45,6 +46,7 @@ import { makeBacklog } from './service.ts'
 import { BacklogSettings, defaultColumns } from './settings.ts'
 import { backlogDispatchOrder, executorDispatchContributions } from './executor-dispatch.ts'
 import { makeStore, migrations } from './store.ts'
+import { titleContributions } from './titles.ts'
 import { syncSource } from './sync.ts'
 import { makeGithubTracker } from './trackers/github.ts'
 import { makeLinearTracker, type ResolveSecret } from './trackers/linear.ts'
@@ -117,6 +119,11 @@ const exposures = exposeTools({
         _tag: 'Text' as const,
         lines: ['{lane} {orderKey|default:-}: {state} ({starts} start(s))', 'reason: {reason|default:none}'],
       },
+    },
+    {
+      _tag: 'Internal' as const,
+      operation: backlogSuggestTitle.id,
+      reason: 'a model spend the capture observer starts when the owner configured title routes, never an agent tool',
     },
     {
       _tag: 'Internal' as const,
@@ -232,6 +239,7 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
           ],
         }),
         ...mentions,
+        ...titleContributions(settings.titleRoutes ?? []),
         contribute(backlogList).impl({ name: 'sqlite', strength: 'default', run: backlog.list }),
         contribute(backlogGet).impl({ name: 'sqlite', strength: 'default', run: input => backlog.get(input.id) }),
         contribute(backlogReady).impl({ name: 'sqlite', strength: 'default', run: backlog.ready }),

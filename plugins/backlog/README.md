@@ -207,19 +207,20 @@ out of the board until they fire:
 
 ## Configuration (`plugins.builtin.backlog.config`)
 
-| Key                      | Default                                   | Meaning                                                                                                                                          |
-| ------------------------ | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `columns`                | inbox, todo, doing, review, done, dropped | Board columns with a category; todo, doing, review and done are required.                                                                        |
-| `leaseMinutes`           | 120                                       | Claim length without renewal.                                                                                                                    |
-| `reviewMode`             | `human`                                   | Gate for item runs no other rule gates; `off` lets them complete (reconcile then moves them to review).                                          |
-| `doneWhen`               | `accepted`                                | `integrated`: an accept moves the item to done only after its workspace integrates; else it is flagged.                                          |
-| `promptTemplate`         | built in                                  | Used when the project has no `WORKFLOW.md`.                                                                                                      |
-| `refs`                   | `{ link: true, moveToDoing: true }`       | What a `b:<id>` in a thread message does.                                                                                                        |
-| `sources`                | none                                      | Trackers; configuring one also turns the plugin on.                                                                                              |
-| `sources[].autoStart`    | off                                       | Start an isolated run for a ready issue carrying `label` (or a comment `mention`); `project` required.                                           |
-| `pollMinutes`            | off                                       | Scheduled `backlog.reconcile` (tracker API quota and machine time).                                                                              |
-| `parentWhenChildrenDone` | `review`                                  | What a parent does once every child is closed and one is done: `review`, `done`, or `off`.                                                       |
-| `readinessAdvice`        | `off`                                     | `decide` asks `decide.ask` whether an item already ready is specified enough; an `underspecified` verdict adds an `advisor:` line to its prompt. |
+| Key                      | Default                                   | Meaning                                                                                                                                               |
+| ------------------------ | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `columns`                | inbox, todo, doing, review, done, dropped | Board columns with a category; todo, doing, review and done are required.                                                                             |
+| `leaseMinutes`           | 120                                       | Claim length without renewal.                                                                                                                         |
+| `reviewMode`             | `human`                                   | Gate for item runs no other rule gates; `off` lets them complete (reconcile then moves them to review).                                               |
+| `doneWhen`               | `accepted`                                | `integrated`: an accept moves the item to done only after its workspace integrates; else it is flagged.                                               |
+| `promptTemplate`         | built in                                  | Used when the project has no `WORKFLOW.md`.                                                                                                           |
+| `refs`                   | `{ link: true, moveToDoing: true }`       | What a `b:<id>` in a thread message does.                                                                                                             |
+| `sources`                | none                                      | Trackers; configuring one also turns the plugin on.                                                                                                   |
+| `sources[].autoStart`    | off                                       | Start an isolated run for a ready issue carrying `label` (or a comment `mention`); `project` required.                                                |
+| `pollMinutes`            | off                                       | Scheduled `backlog.reconcile` (tracker API quota and machine time).                                                                                   |
+| `parentWhenChildrenDone` | `review`                                  | What a parent does once every child is closed and one is done: `review`, `done`, or `off`.                                                            |
+| `readinessAdvice`        | `off`                                     | `decide` asks `decide.ask` whether an item already ready is specified enough; an `underspecified` verdict adds an `advisor:` line to its prompt.      |
+| `titleRoutes`            | none (off)                                | Models (and optionally accounts) tried in order to title a capture with a description or a first line over 60 characters; the line moves to the body. |
 
 The built-in is **off by default** (its setup migrates SQLite tables), like the prompt library: `notre plugins enable
 backlog`, `notre config set backlog.enabled true`, the board's "Turn on" button, or a `sources` entry turns it on.

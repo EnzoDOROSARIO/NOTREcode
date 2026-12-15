@@ -390,6 +390,25 @@ export const backlogCapture = defineOperation({
   error: WriteError,
 })
 
+export const TitleSuggestion = Schema.Struct({
+  title: Title,
+  /** The model that answered, after any fallback along the routes. */
+  model: Schema.String,
+  /** What the call spent, in micro-dollars. */
+  costMicros: Count,
+})
+export type TitleSuggestion = typeof TitleSuggestion.Type
+
+export const backlogSuggestTitle = defineOperation({
+  id: 'backlog.suggestTitle',
+  kind: 'mutation',
+  description:
+    "Suggests a short title for an item from its title and body; it renames nothing. Asks the routes the board's `titleRoutes` setting names (a model, and the account that pays for it or any), in order, and refuses when none is configured. Spends a model call: runs only when the user asked, or when the backlog titles an item it just captured.",
+  input: Schema.Struct({ id: Schema.String }),
+  output: TitleSuggestion,
+  error: ReadError,
+})
+
 export const TriageOutcome = Schema.Literals(['accepted', 'kept', 'duplicate', 'skipped'])
 
 export const TriageEntry = Schema.Struct({ id: ItemId, outcome: TriageOutcome, reason: Schema.String })
@@ -813,4 +832,5 @@ export const operations = [
   backlogTrackerFetch,
   backlogTrackerPush,
   backlogDispatchOrder,
+  backlogSuggestTitle,
 ]
