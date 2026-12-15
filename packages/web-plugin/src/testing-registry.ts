@@ -152,6 +152,8 @@ interface WebBoot {
   readonly seeAttached: (page: Page, selector: string) => WebEffect<void>
   readonly seeGone: (page: Page, selector: string) => WebEffect<void>
   readonly seeVisible: (page: Page, selector: string, timeout?: number) => WebEffect<void>
+  /** Folds the context column on this device and reloads, so a header's bar draws as on a device that folded it. */
+  readonly foldContextColumn: (page: Page) => WebEffect<void>
   readonly waitStep: (options: {
     readonly page: Page
     readonly step: string

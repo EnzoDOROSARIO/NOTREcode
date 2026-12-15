@@ -388,7 +388,13 @@ export const TabMenuView = TabMenuDef.make({
       // The shell gives the focus back itself (to the tab, or to what the entry opened, an edited title's field), so the
       // kit's own return would take it from that field.
       props: { open: true, id: 'tab-menu', triggerId: anchor, anchor, items: sections.flat().map(itemOf), side: 'bottom', align: 'start', finalFocus: false },
-      onEmit: { ...events, RequestedOpen: () => undefined, RequestedClose: () => TabMenuMessage.Closed() },
+      // A press on an entry asks the menu to close before a submenu reports its pick: closing here would unmount the
+      // menu and drop Copy › and Change status › picks. The pick's own command closes the menu (`RanTabMenu`).
+      onEmit: {
+        ...events,
+        RequestedOpen: () => undefined,
+        RequestedClose: ({ reason }) => (reason === 'item-press' ? undefined : TabMenuMessage.Closed()),
+      },
       view: (menu: MenuParts) =>
         menu.positioner(h.div.class(styles.positioner)).children(
           menu
