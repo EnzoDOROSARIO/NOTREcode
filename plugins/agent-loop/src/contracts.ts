@@ -1,5 +1,6 @@
 import { BusLagged } from '@notrecode/events-bus/contracts'
 import { StreamStopped } from '@notrecode/kernel/errors'
+import { idempotencyKeyField } from '@notrecode/kernel/idempotency-key'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { AccountChoice, ModelId, ReasoningEffort } from '@notrecode/models/contracts'
 import { RunState, StoppedBy } from '@notrecode/runs/contracts'
@@ -240,6 +241,7 @@ export const agentRun = defineOperation({
       description:
         'A message posted as the caller only once the turn starts or joins the active one, so a refused run (unknown agent, missing model, archived thread) leaves nothing in the thread. A wake posts its prompt this way.',
     }),
+    idempotencyKey: idempotencyKeyField,
   }),
   output: Schema.Struct({
     runId: Schema.String,
@@ -256,6 +258,7 @@ export const agentRun = defineOperation({
   error: Schema.Union([AgentNotFound, AgentModelMissing, TurnRouteMissing, TurnRouteLost, NothingToRun, AgentLoopFailure, ...ThreadErrors]),
   // External runtimes (Claude Code, Codex) contribute impls matched on their agent ids; the native loop serves the rest.
   matchKey: input => input.agent ?? 'default',
+  idempotencyKey: input => input.idempotencyKey,
 })
 
 /**
@@ -282,7 +285,7 @@ export const agentSteer = defineOperation({
   exposure: ['ui', 'guest'],
   description:
     'Posts a user message to the thread of a turn. `mode: "next-step"` (default) lets a running turn read it at its next model call; `mode: "now"` interrupts the model call (and an interruptible tool) in flight and starts the next step with it. If the turn already ended, a new turn starts with the same agent and model (`delivered: "new-run"`). A runtime that cannot read a message mid-turn stores it in the thread\'s queue instead (`delivered: "queued"`, `queuedId`; agent.queue.list shows it) and sends it as the next turn. Its delivery (queued, delivered, applied) is reported on agent.events. Runs only when the user asked.',
-  input: Schema.Struct({ runId: Schema.String, text: Schema.NonEmptyString, mode: Schema.optionalKey(SteerMode) }),
+  input: Schema.Struct({ runId: Schema.String, text: Schema.NonEmptyString, mode: Schema.optionalKey(SteerMode), idempotencyKey: idempotencyKeyField }),
   output: Schema.Struct({
     runId: Schema.String,
     /** The posted message's seq; absent when the message was queued, not posted. */
@@ -305,6 +308,7 @@ export const agentSteer = defineOperation({
     SteerUnsupported,
     ...ThreadErrors,
   ]),
+  idempotencyKey: input => input.idempotencyKey,
 })
 
 export const agentInterrupt = defineOperation({

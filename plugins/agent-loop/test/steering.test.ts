@@ -182,4 +182,38 @@ describe('steering', () => {
       )
     }),
   )
+
+  live('a run and a steer repeated with the same idempotency key answer the first result and post one message', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.wait'] }] },
+          plugins: [fixtureTools(gates)],
+          turns: [{ toolCalls: [{ name: 'fixture_wait', params: {} }] }, { text: ['answered'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('explain the build')
+          const run = yield* kernel.invoke(agentRun, { threadId, idempotencyKey: 'press-1' })
+          yield* Deferred.await(gates.reached)
+          const again = yield* kernel.invoke(agentRun, { threadId, idempotencyKey: 'press-1' })
+          assert.strictEqual(again.runId, run.runId, 'a repeat of the same press answers the turn it already started')
+          const steer = yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'keep it short', idempotencyKey: 'steer-1' })
+          const repeated = yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'keep it short', idempotencyKey: 'steer-1' })
+          assert.deepStrictEqual(repeated, steer, 'a resent steer answers the first one')
+          assert.lengthOf(
+            (yield* messagesOf(threadId)).filter(message => message.parts.some(part => part._tag === 'Text' && part.text === 'keep it short')),
+            1,
+            'the steer posted its message once',
+          )
+          yield* Deferred.succeed(gates.release, undefined)
+          assert.strictEqual((yield* settled(run.runId)).state, 'completed')
+        }),
+      )
+    }),
+  )
 })

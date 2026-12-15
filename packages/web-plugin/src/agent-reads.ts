@@ -166,13 +166,15 @@ export interface AgentReads {
       readonly model?: string
       readonly route?: ThreadModelRoute | null
       readonly reasoningEffort?: 'low' | 'medium' | 'high'
+      /** The composer's send key: a repeat of one press answers the turn it already started. */
+      readonly idempotencyKey?: string
     },
     options?: CallOptions,
   ): Effect.Effect<StartedRun, unknown>
   /** Posts a message to the running turn's thread (`agent.steer`). */
   steer(
     client: TransportClient,
-    input: { readonly runId: string; readonly text: string; readonly mode?: SteerMode },
+    input: { readonly runId: string; readonly text: string; readonly mode?: SteerMode; readonly idempotencyKey?: string },
     options?: CallOptions,
   ): Effect.Effect<SteerAnswer, unknown>
   /** Stops a turn (`agent.interrupt`); `force` takes a hung one from its drive. Answers the run's state after the stop. */

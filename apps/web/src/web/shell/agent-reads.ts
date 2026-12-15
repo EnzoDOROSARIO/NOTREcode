@@ -43,10 +43,21 @@ const views: AgentReads = {
         ...(input.model === undefined ? {} : { model: input.model }),
         ...(input.route === undefined || input.route === null ? {} : { route: input.route }),
         ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }),
+        ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
       },
       options,
     ),
-  steer: (client, input, options) => client.invoke(agentSteer, input, options),
+  steer: (client, input, options) =>
+    client.invoke(
+      agentSteer,
+      {
+        runId: input.runId,
+        text: input.text,
+        ...(input.mode === undefined ? {} : { mode: input.mode }),
+        ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
+      },
+      options,
+    ),
   interrupt: (client, input) => client.invoke(agentInterrupt, input),
   events: (client, input) =>
     client.stream(agentEvents, input).pipe(

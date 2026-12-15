@@ -1258,6 +1258,7 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
           const reasoningEffort = decodeEffort(effort)
           const input = {
             threadId,
+            idempotencyKey,
             ...(route === null ? {} : { route }),
             ...(agentId === '' ? {} : { agent: agentId }),
             ...(model === '' ? {} : { model }),
@@ -1292,7 +1293,7 @@ class SteerTurn extends Command.Service<SteerTurn>()('SteerTurn', {
               ? Effect.succeed(lost.value)
               : agentReads
                   .of()
-                  .steer(client, { runId, text, mode }, correlated(correlationId))
+                  .steer(client, { runId, text, mode, ...(correlationId === '' ? {} : { idempotencyKey: correlationId }) }, correlated(correlationId))
                   .pipe(
                     Effect.map(result =>
                       ThreadViewMessage.Steered({
