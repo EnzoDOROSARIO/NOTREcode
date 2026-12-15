@@ -1,6 +1,12 @@
 import { Schema } from 'effect'
 
 /**
+ * The model a native agent saved or installed with none runs on (owner 2026-12-15: "there shouldn't be an agent without
+ * a model"): the installation migration and a pack install give it this one, and a pack diff reads a missing model as it.
+ */
+export const modellessAgentModel = 'opencode-go/deepseek-v4.1-flash'
+
+/**
  * How a running runtime takes a changed setting. `live`: the next generation (or the next call) uses it, nothing drops.
  * `reconnect`: applied live, but clients or workers attached to the old address reconnect (the server rebinds, the
  * fleet coordinator moves). `restart`: kept until the process restarts; `runtime.info.pendingRestart` names it.

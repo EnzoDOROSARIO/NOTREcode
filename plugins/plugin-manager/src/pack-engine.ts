@@ -48,6 +48,7 @@ import { Sources } from './sources.ts'
 import { type JsonObject, Store } from './store.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { modellessAgentModel } from '@notrecode/runtime-contracts/settings'
 
 /**
  * Runs `primary`, and `rollback` when it fails: the reported failure stays `primary`'s, and a rollback that also fails
@@ -737,7 +738,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       // Named agents, merged into the agent loop's `agents`.
       const agentLoop = view.known.find(each => each.id === agentLoopId && each.kind === 'builtin')
       const agentRecords: Array<RecordItem> = []
-      const agentValues: Array<{ readonly id: string; readonly value: Schema.Json }> = []
+      const agentValues: Array<{ readonly id: string; readonly value: Schema.Json; readonly modelAssigned: boolean }> = []
       const scopeAgents = agentsIn(scopeObject)
       for (const agent of contents.agents) {
         const detail = `agent ${agent.id}${agent.model === undefined ? '' : ` (${agent.model})`}${agent.tools === undefined ? '' : `, ${agent.tools.length} tools`}`
@@ -745,7 +746,9 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           items.push(skip('agent', agent.id, detail, 'this runtime has no agent-loop plugin; agents are its configuration'))
           continue
         }
-        const value = toJson(agent)
+        // An agent runs only on a model: one the pack leaves without gets the installation migration's, so the diff
+        // reads the same agent as unchanged once installed.
+        const value = toJson(agent.model === undefined ? { ...agent, model: modellessAgentModel } : agent)
         const current = scopeAgents.find(each => agentId(each) === agent.id) ?? null
         const action = current === null ? 'add' : sameJson(canonical(current), canonical(value)) ? 'unchanged' : 'change'
         items.push({
@@ -761,7 +764,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           agentRecords.push({ kind: 'agent', id: agent.id, previous: previousOf('agent', agent.id, current), applied: value })
           continue
         }
-        agentValues.push({ id: agent.id, value })
+        agentValues.push({ id: agent.id, value, modelAssigned: agent.model === undefined })
         agentRecords.push({ kind: 'agent', id: agent.id, previous: previousOf('agent', agent.id, current), applied: value })
       }
 
@@ -1358,6 +1361,11 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           generation = deps.changeOf(result.info)
           files.push(...staged.map(each => Store.describeChange(deps.lockFile, `${each.id}: ${each.entry.integrity}`)), ...result.files)
           applied.push(...planned.pluginRecords, ...planned.agentRecords)
+          yield* Effect.forEach(
+            planned.agentValues.filter(each => each.modelAssigned),
+            each => Effect.logInfo(`pack agent @${each.id} names no model: it runs on ${modellessAgentModel} (change it with notre agents save)`),
+            { discard: true },
+          )
         }
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each applied item is recorded before the next starts, so a failure undoes exactly what ran
         for (const step of planned.steps) {

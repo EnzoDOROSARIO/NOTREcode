@@ -4,6 +4,7 @@ import { StorageSettings } from '@notrecode/storage/settings'
 import { localParticipant, type Participant } from '@notrecode/kernel/invocation'
 import { ApprovalMode, approvalModes, ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { CliFileSettings } from '@notrecode/runtime-contracts/cli-settings'
+import { modellessAgentModel } from '@notrecode/runtime-contracts/settings'
 import { SecretReference } from '@notrecode/runtime-contracts/secret-reference'
 import { Config, Effect, FileSystem, Option, Path, Record, Schema } from 'effect'
 import distributionFile from '../distribution.json' with { type: 'json' }
@@ -615,9 +616,6 @@ const defaultStore = (home: string) => ConfigStores.file({ home })
 
 const JsonRecord = Schema.Record(Schema.String, Schema.Json)
 const recordAt = (value: Schema.Json | undefined): JsonObject | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(JsonRecord)(value))
-
-/** The model a saved native agent with none is given (owner 2026-12-15: "there shouldn't be an agent without a model"). */
-const modellessAgentModel = 'opencode-go/deepseek-v4.1-flash'
 
 /** One rewrite of the stored loop config: the config it leaves and one log line per change. */
 type LoopFold = (config: JsonObject) => { readonly config: JsonObject; readonly notes: ReadonlyArray<string> }

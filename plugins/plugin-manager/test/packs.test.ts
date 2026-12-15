@@ -102,7 +102,10 @@ describe('packs schema 2', () => {
             return yield* kernel.invoke(packsExport, { name: 'team', version: '1.0.0', readme: '# Team setup\n' })
           }),
         })
-        assert.deepStrictEqual(document.agents, [{ id: 'reviewer', description: 'Reviews.', systemPrompt: 'Review it.', tools: ['fs.read'] }])
+        // The installation migration gave the model-less agent a model when the configuration loaded again, so it exports with it.
+        assert.deepStrictEqual(document.agents, [
+          { id: 'reviewer', description: 'Reviews.', model: 'opencode-go/deepseek-v4.1-flash', systemPrompt: 'Review it.', tools: ['fs.read'] },
+        ])
         assert.deepStrictEqual(
           document.skills?.map(skill => skill.name),
           ['changelog'],
@@ -149,7 +152,10 @@ describe('packs schema 2', () => {
 
             const installed = yield* kernel.invoke(packsInstall, { pack: document, confirm: true })
             assert.match(installed.record, /packs\/installed\/team\.json$/)
-            assert.deepStrictEqual(yield* agentsOf, [{ id: 'reviewer', description: 'Reviews.', systemPrompt: 'Review it.', tools: ['fs.read'] }])
+            // Owner 2026-12-15: an agent runs only on a model, so the pack's model-less agent installs on the migration's.
+            assert.deepStrictEqual(yield* agentsOf, [
+              { id: 'reviewer', description: 'Reviews.', model: 'opencode-go/deepseek-v4.1-flash', systemPrompt: 'Review it.', tools: ['fs.read'] },
+            ])
             assert.deepInclude(yield* kernel.invoke(skillsGet, { name: 'changelog' }), { origin: 'installed', pack: 'team', instructions: 'Write one.' })
             assert.deepInclude(yield* kernel.invoke(triggersGet, { id: 'pack.team.nightly-digest' }), { name: 'nightly digest', enabled: true })
             assert.deepStrictEqual(
@@ -271,6 +277,7 @@ describe('packs schema 2', () => {
               {
                 id: 'reviewer',
                 description: 'Reviews diffs for bugs and missing tests.',
+                model: 'opencode-go/deepseek-v4.1-flash',
                 systemPrompt: 'You are a careful code reviewer. Report bugs with file and line, then missing tests.',
                 tools: ['fs.read', 'fs.grep', 'fs.glob', 'shell.run', 'mcp.linter.lint'],
               },
@@ -376,7 +383,9 @@ describe('packs schema 2', () => {
             assert.deepStrictEqual(actions(plan), ['change agent oncall', 'add skill runbook', 'remove trigger pack.ops.nightly-digest'])
             const updated = yield* kernel.invoke(packsUpdate, { name: 'ops', pack: second, confirm: true })
             assert.deepStrictEqual(actions(updated), actions(plan))
-            assert.deepStrictEqual(yield* agentsOf, [{ id: 'oncall', systemPrompt: 'Watch the pager and the dashboards.' }])
+            assert.deepStrictEqual(yield* agentsOf, [
+              { id: 'oncall', systemPrompt: 'Watch the pager and the dashboards.', model: 'opencode-go/deepseek-v4.1-flash' },
+            ])
             assert.deepStrictEqual(yield* kernel.invoke(triggersList, {}), [])
             assert.strictEqual((yield* kernel.invoke(packsList, {})).find(pack => pack.name === 'ops')?.version, '2.0.0')
             // Without a new document, update reads the recorded one again: nothing changes.
@@ -386,7 +395,7 @@ describe('packs schema 2', () => {
               [],
             )
             yield* kernel.invoke(packsRemove, { name: 'ops', confirm: true })
-            assert.deepStrictEqual(yield* agentsOf, [{ id: 'oncall', systemPrompt: 'Mine.' }])
+            assert.deepStrictEqual(yield* agentsOf, [{ id: 'oncall', systemPrompt: 'Mine.', model: 'opencode-go/deepseek-v4.1-flash' }])
             assert.deepStrictEqual(yield* kernel.invoke(skillsList, {}), [])
           }),
         })
