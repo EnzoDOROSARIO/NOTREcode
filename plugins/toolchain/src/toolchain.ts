@@ -307,7 +307,8 @@ export class Toolchain {
       minimum: '24.11.0',
       required: true,
       why: 'Node 24 runs a `.ts` file directly and answers `node --run`, which is how this repository builds and boots',
-      upgrade: 'Install Node 24 with fnm (`.node-version` pins it), or upgrade it through this machine’s package manager (`brew upgrade node`).',
+      upgrade:
+        'Install Node 24 with fnm (`.node-version` pins it), or upgrade it through this machine’s package manager (`brew upgrade node`, `winget upgrade --id OpenJS.NodeJS --exact`).',
     },
     {
       tool: 'pnpm',
@@ -315,21 +316,23 @@ export class Toolchain {
       required: true,
       why: 'the workspace needs pnpm 12 (`catalog:`, `verifyDepsBeforeRun`), and this check reads the first `pnpm` on `PATH`, the binary a shell would run: `packageManager` only re-executes the pinned release inside a project, so `pnpm --version` can print a newer version while the stale binary in front of it still has to go',
       upgrade:
-        'Put the pinned release first on `PATH`: `corepack install -g pnpm@12.23.0`, upgrade pnpm through this machine’s package manager (`brew upgrade pnpm`), or `pnpm self-update` if that is how this variant is replaced.',
+        'Put the pinned release first on `PATH`: `corepack install -g pnpm@12.23.0`, upgrade pnpm through this machine’s package manager (`brew upgrade pnpm`, `winget upgrade --id pnpm.pnpm --exact`), or `pnpm self-update` if that is how this variant is replaced.',
     },
     {
       tool: 'git',
       minimum: '2.45.0',
       required: false,
       why: 'agents run git in a user’s repository: `git cherry-pick --empty` and `git am --empty` are Git 2.45, and a fleet host on 2.43 stopped on the first',
-      upgrade: 'Upgrade git through this machine’s package manager (`brew upgrade git`, `apt-get install --only-upgrade git`, `nix profile upgrade git`).',
+      upgrade:
+        'Upgrade git through this machine’s package manager (`brew upgrade git`, `apt-get install --only-upgrade git`, `nix profile upgrade git`, `winget upgrade --id Git.Git --exact`).',
     },
     {
       tool: 'jj',
       minimum: '0.46.0',
       required: false,
       why: '`jj rebase -s/-d`, `jj workspace add` and `jj file list` as the workspace plugin runs them; 0.46 is the release its tests drive',
-      upgrade: 'Upgrade jj through this machine’s package manager (`brew upgrade jj`), `cargo install --locked jj-cli`, or the release tarball.',
+      upgrade:
+        'Upgrade jj through this machine’s package manager (`brew upgrade jj`, `winget upgrade --id jj-vcs.jj --exact`), `cargo install --locked jj-cli`, or the release tarball.',
     },
   ]
 

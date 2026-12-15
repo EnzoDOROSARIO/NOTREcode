@@ -244,6 +244,15 @@ export const installServe = (options: InstallOptions) =>
     const host = yield* Host
     const out = yield* Output
     const flavor = flavorOf(host.platform)
+    if (flavor === undefined && host.platform === 'win32') {
+      // No Windows service manager entry is written yet (plans/work/windows-native.md W7): the one next step is a logon task.
+      const command = currentCommand(host, ['serve', '--host', options.host ?? '127.0.0.1', '--port', String(options.port ?? 7340)])
+      const run = [command.executable, ...command.args].map(word => (/[\s"]/u.test(word) ? `\\"${word}\\"` : word)).join(' ')
+      return yield* failure(
+        'notre serve install writes a systemd user unit or a launchd agent; on Windows it writes nothing yet',
+        `Start the server at each logon with Task Scheduler (no administrator): schtasks /Create /SC ONLOGON /TN notrecode-serve /TR "${run}" /F — or just run \`notre serve\`; a terminal's \`notre\` starts the shared server on its own.`,
+      )
+    }
     if (flavor === undefined)
       return yield* failure(
         `notre serve install writes a systemd user unit or a launchd agent, and this is ${host.platform}`,
