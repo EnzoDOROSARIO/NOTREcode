@@ -77,6 +77,9 @@ export const runQueueChange = (
           : Effect.map(filesOf(client, found.removed.attachments), (files): Changed => ({ error: '', edited: { text: found.removed?.text ?? '', files } })),
       ),
     Retry: () => Effect.as(agentReads.of().queue.send(client, target), done),
+    // The person asked to stop it: a turn that hung never reaches the boundary a plain stop waits for, so it is forced.
+    StopAndSend: change =>
+      Effect.as(Effect.andThen(agentReads.of().interrupt(client, { runId: change.runId, force: true }), agentReads.of().queue.send(client, target)), done),
     SendAgain: () =>
       dialogs
         .confirm({

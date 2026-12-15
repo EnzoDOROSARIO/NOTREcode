@@ -26,6 +26,11 @@ export const QueuedMessage = Schema.Struct({
   state: QueuedState,
   /** Why a `failed` or `uncertain` row did not go out; null otherwise. */
   error: Schema.NullOr(Schema.String),
+  /**
+   * The running turn that refused this message on Send now (it reads none mid-turn, or the message carries pictures):
+   * agent.interrupt that turn, then agent.queue.send, sends it now. Null otherwise, and cleared when the row is sent.
+   */
+  heldBy: Schema.NullOr(Schema.String),
 })
 export type QueuedMessage = typeof QueuedMessage.Type
 

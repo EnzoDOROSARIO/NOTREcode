@@ -12,7 +12,7 @@ import { DragQueued, Queue, QueueEvents, QueueMessage } from '../src/web/views/q
  * `page.thread.queue`, so a click, a key, a drag and a driver change the queue the same way.
  */
 
-const queued = (id: string, text: string) => ({ id, threadId: 't1', text, createdAt: 0, attachments: [], state: 'queued' as const, error: null })
+const queued = (id: string, text: string) => ({ id, threadId: 't1', text, createdAt: 0, attachments: [], state: 'queued' as const, error: null, heldBy: null })
 const three = [queued('q1', 'first'), queued('q2', 'second'), queued('q3', 'third')]
 const row = (id: string) => Locator.attr('data-queued', id)
 const act = (id: string, part: string) => Locator.inside(row(id), Locator.attr('data-queue-action', part))
@@ -113,6 +113,23 @@ describe('the queue in the composer stack', () => {
       s.click(Locator.inside(paused, Locator.attr('data-queue-action', 'send-paused'))).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'RunNext' } }))
       const running = yield* loadedQueue(true, 'failed')
       running.expect(paused).toBeAbsent()
+    }),
+  )
+
+  // Owner 2026-12-15 (thread dbe0ea6f): Steer on a picture during a running turn was refused, and nothing on the row led
+  // anywhere. A row the running turn refused offers one way out: stop that turn and send this message as the next one.
+  it.effect('a row the running turn refused offers Stop and send, which stops that turn and sends it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(Queue, { threadId: 't1', version: 'v1', busy: true, paused: null })
+      const held = { ...queued('q1', 'look at this'), heldBy: 'run-1' }
+      s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [held, queued('q2', 'second')] })).expectMount(DragQueued({}))
+      s.expect(act('q1', 'stop-and-send')).toHaveText('Stop and send')
+      s.expect(act('q2', 'stop-and-send')).toBeAbsent()
+      s.click(act('q1', 'stop-and-send')).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'StopAndSend', runId: 'run-1' } }))
+      // Once no turn runs, Send now is the way: nothing is left to stop.
+      const idle = yield* HtmlScene.make(Queue, { threadId: 't1', version: 'v1', busy: false, paused: null })
+      idle.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [held] })).expectMount(DragQueued({}))
+      idle.expect(act('q1', 'stop-and-send')).toBeAbsent()
     }),
   )
 

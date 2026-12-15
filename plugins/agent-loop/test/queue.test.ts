@@ -7,7 +7,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { runKind, runsCancel, runsGet, runsList, runsStart, runsWatch } from '@notrecode/runs'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, Option, Ref, Schedule, Schema, type Scope, Stream } from 'effect'
-import { agentRun, agentSteer } from '../src/index.ts'
+import { agentInterrupt, agentRun, agentSteer } from '../src/index.ts'
 import { agentQueueAdd, agentQueueList, agentQueueMove, agentQueueRemove, agentQueueSend } from '../src/queue-contracts.ts'
 import { fixtureTools, scratch, session } from './harness.ts'
 
@@ -229,6 +229,19 @@ const queueingRuntime = (gates: { readonly reached: Deferred.Deferred<void>; rea
           }),
       }),
       contribute(agentRun).impl({ name: 'qr', strength: 'normal', match: { keys: ['qr'] }, run: input => start(input.threadId) }),
+      contribute(agentInterrupt).around({
+        name: 'qr',
+        band: 'policy',
+        wrap: next => input =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const run = yield* kernel.invoke(runsGet, { runId: input.runId }).pipe(Effect.orDie)
+            if (run.kind !== kind) return yield* next(input)
+            const cancelled = yield* kernel.invoke(runsCancel, { runId: input.runId, force: input.force === true }).pipe(Effect.orDie)
+
+            return { runId: input.runId, state: cancelled.run.state }
+          }),
+      }),
       contribute(agentSteer).around({
         name: 'qr',
         band: 'policy',
@@ -532,8 +545,8 @@ describe('the message queue', () => {
           // never sent it although the hint said it would.
           const refused = yield* kernel.invoke(agentQueueSend, { threadId: thread.id, id: queued.queued?.id ?? '' }).pipe(Effect.flip)
           assert.deepStrictEqual(
-            (yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages.map(message => [message.id, message.state]),
-            [[queued.queued?.id, 'queued']],
+            (yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages.map(message => [message.id, message.state, message.heldBy]),
+            [[queued.queued?.id ?? '', 'queued', run.runId]],
             'refused into the running turn, the message stays queued in its place',
           )
           assert(refused._tag === 'QueueFailure')
@@ -602,15 +615,17 @@ describe('the message queue', () => {
           assert.match(refused.hint, /stopped or fails, it stays queued: press Send now/)
           const waiting = (yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages
           assert.deepStrictEqual(
-            waiting.map(message => [message.id, message.text, message.state]),
+            waiting.map(message => [message.id, message.text, message.state, message.heldBy]),
             [
-              [second.queued?.id, 'second', 'queued'],
-              [waiting[1]?.id, 'third', 'queued'],
+              [second.queued?.id, 'second', 'queued', hung?.runId ?? null],
+              [waiting[1]?.id, 'third', 'queued', null],
             ],
             'the message keeps its row and its place, and nothing was copied',
           )
 
-          yield* kernel.invoke(runsCancel, { runId: hung?.runId ?? '', force: true })
+          // The row's Stop and send: the turn that held it is interrupted, then the same Send now sends it as the next turn.
+          const stopped = yield* kernel.invoke(agentInterrupt, { runId: waiting[0]?.heldBy ?? '', force: true })
+          assert.strictEqual(stopped.state, 'cancelled')
           const sent = yield* kernel.invoke(agentQueueSend, { threadId: thread.id, id: second.queued?.id ?? '' })
           assert.isNotNull(sent.sent, 'after the stop, Send now starts the next turn')
           yield* Deferred.await(gates.followed)

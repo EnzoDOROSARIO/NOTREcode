@@ -20,6 +20,7 @@ type QueueChange =
   | { readonly _tag: 'Edit' }
   | { readonly _tag: 'Retry' }
   | { readonly _tag: 'SendAgain' }
+  | { readonly _tag: 'StopAndSend'; readonly runId: string }
 
 /** One picture a queued message carries, in the order its words name it. */
 interface QueuedImage {

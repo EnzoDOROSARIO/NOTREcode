@@ -492,6 +492,16 @@ export const Queue = QueueDef.make({
               .attr('data-state', queued.state)
               .attr('data-tip', queued.error ?? undefined)
               .children(stateWords[queued.state]),
+          // The running turn refused this message on Send now: the way out is to stop that turn and send it (DSH's steer).
+          queued.heldBy !== null &&
+            h.props.busy &&
+            h.button
+              .attr('type', 'button')
+              .attr('data-queue-action', 'stop-and-send')
+              .attr('aria-label', `Stop the running turn and send: ${queued.text}`)
+              .class(classes(buttonClasses.ghostSm, phoneTargets))
+              .on('click', QueueMessage.Pressed({ id: queued.id, change: { _tag: 'StopAndSend', runId: queued.heldBy } }))
+              .children('Stop and send'),
           h.span.class(classes(styles.actions, phoneTargets)).children(
             queued.state === 'failed' &&
               iconButton(h, {

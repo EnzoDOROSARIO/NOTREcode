@@ -64,6 +64,11 @@ const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`CREATE TABLE message_queue_awaiting (thread_id TEXT PRIMARY KEY, seq INTEGER NOT NULL)`),
     ),
   },
+  {
+    // The running turn that refused a row on Send now: the row offers to stop it and send.
+    id: '005-held-by',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE message_queue ADD COLUMN held_by TEXT`)),
+  },
 ]
 
 /** The prompt a turn's message read (its `agent.step` stamp): an answer covers the input up to it, not past it. */
@@ -97,6 +102,8 @@ interface Row {
   readonly attachments: string | null
   /** Who queued it, as JSON: the message is posted as them; null for a row queued before senders were kept. */
   readonly sender?: string | null
+  /** The running turn that refused it on Send now; null otherwise. */
+  readonly held_by?: string | null
 }
 
 /** The person a queued message is posted as: their own drafts (annotations) join it, and the thread names them. */
@@ -124,6 +131,7 @@ const toMessage = (row: Row): QueuedMessage => ({
   attachments: attachmentsOf(row),
   state: isQueuedState(row.state) ? row.state : 'queued',
   error: row.error,
+  heldBy: row.held_by ?? null,
 })
 
 type Refusal = { readonly _tag: string; readonly message?: string }
@@ -150,7 +158,7 @@ export const queueContributions = Effect.gen(function* () {
   yield* migrate({ plugin: 'agent-queue', migrations })
 
   const list = (threadId: string) =>
-    sql<Row>`SELECT id, thread_id, text, created_at, state, error, attachments, sender FROM message_queue WHERE thread_id = ${threadId} ORDER BY seq`.pipe(
+    sql<Row>`SELECT id, thread_id, text, created_at, state, error, attachments, sender, held_by FROM message_queue WHERE thread_id = ${threadId} ORDER BY seq`.pipe(
       Effect.map(rows => rows.map(toMessage)),
     )
 
@@ -161,13 +169,13 @@ export const queueContributions = Effect.gen(function* () {
    */
   const claim = (threadId: string, id: string | undefined) =>
     (id === undefined
-      ? sql<Row>`UPDATE message_queue SET state = 'sending', error = NULL WHERE id = (SELECT id FROM message_queue WHERE thread_id = ${threadId} AND state = 'queued' ORDER BY seq LIMIT 1) AND state = 'queued' RETURNING id, thread_id, text, created_at, state, error, attachments, sender`
-      : sql<Row>`UPDATE message_queue SET state = 'sending', error = NULL WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' RETURNING id, thread_id, text, created_at, state, error, attachments, sender`
+      ? sql<Row>`UPDATE message_queue SET state = 'sending', error = NULL, held_by = NULL WHERE id = (SELECT id FROM message_queue WHERE thread_id = ${threadId} AND state = 'queued' ORDER BY seq LIMIT 1) AND state = 'queued' RETURNING id, thread_id, text, created_at, state, error, attachments, sender, held_by`
+      : sql<Row>`UPDATE message_queue SET state = 'sending', error = NULL, held_by = NULL WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' RETURNING id, thread_id, text, created_at, state, error, attachments, sender, held_by`
     ).pipe(Effect.map(rows => Option.fromUndefinedOr(rows[0])))
 
   /** Removes a row a person took out; one being sent stays, so a send in flight is never cut in half. */
   const remove = (threadId: string, id: string) =>
-    sql<Row>`DELETE FROM message_queue WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' RETURNING id, thread_id, text, created_at, state, error, attachments, sender`.pipe(
+    sql<Row>`DELETE FROM message_queue WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' RETURNING id, thread_id, text, created_at, state, error, attachments, sender, held_by`.pipe(
       Effect.map(rows => Option.fromUndefinedOr(rows[0])),
     )
 
@@ -180,7 +188,7 @@ export const queueContributions = Effect.gen(function* () {
       Effect.gen(function* () {
         const rows = yield* sql<
           Row & { readonly seq: number }
-        >`SELECT id, thread_id, text, created_at, state, error, attachments, sender, seq FROM message_queue WHERE thread_id = ${threadId} ORDER BY seq`
+        >`SELECT id, thread_id, text, created_at, state, error, attachments, sender, held_by, seq FROM message_queue WHERE thread_id = ${threadId} ORDER BY seq`
         const moving = rows.find(row => row.id === id)
         if (moving === undefined) return { moved: false, messages: rows.map(toMessage) }
         const order = rows.filter(row => row.id !== id)
@@ -304,6 +312,7 @@ export const queueContributions = Effect.gen(function* () {
       if (Array.isReadonlyArrayNonEmpty(attachments) && Option.isSome(last) && activeStates.includes(last.value.state))
         return yield* stillQueued({
           row,
+          heldBy: last.value.runId,
           copy: undefined,
           why: 'a message with pictures, files or annotations is sent as the next turn, not into the running one',
         })
@@ -315,7 +324,12 @@ export const queueContributions = Effect.gen(function* () {
               Effect.tap(steered => (steered.messageSeq === undefined ? Effect.void : awaitAnswer(row.thread_id, steered.messageSeq))),
               Effect.flatMap(steered =>
                 steered.delivered === 'queued'
-                  ? stillQueued({ row, copy: steered.queuedId, why: 'the running turn reads a new message only when it ends, so Send now cannot reach it' })
+                  ? stillQueued({
+                      row,
+                      heldBy: last.value.runId,
+                      copy: steered.queuedId,
+                      why: 'the running turn reads a new message only when it ends, so Send now cannot reach it',
+                    })
                   : Effect.succeed(steered.runId),
               ),
             )
@@ -332,17 +346,18 @@ export const queueContributions = Effect.gen(function* () {
   /**
    * Send now could not reach the running turn: a message with pictures, files or annotations never goes into it, and a
    * runtime that reads no message until its turn ends stored the steer in this queue again (`copy`, agent-runtimes' CLI
-   * turns), which goes. The row keeps its place as `queued`, so the turn's completion sends it like any other, and the
-   * refusal says what happens either way.
+   * turns), which goes. The row keeps its place as `queued`, so the turn's completion sends it like any other; it names
+   * the turn that held it (`heldBy`), so the row offers Stop and send (agent.interrupt that turn, then Send now, as DSH's
+   * steer interrupts the running turn), and the refusal says what happens either way.
    */
-  const stillQueued = (options: { readonly row: Row; readonly copy: string | undefined; readonly why: string }) =>
+  const stillQueued = (options: { readonly row: Row; readonly heldBy: string; readonly copy: string | undefined; readonly why: string }) =>
     Effect.gen(function* () {
       if (options.copy !== undefined) yield* sql`DELETE FROM message_queue WHERE id = ${options.copy} AND thread_id = ${options.row.thread_id}`
-      yield* sql`UPDATE message_queue SET state = 'queued', error = NULL WHERE id = ${options.row.id} AND state = 'sending'`
+      yield* sql`UPDATE message_queue SET state = 'queued', error = NULL, held_by = ${options.heldBy} WHERE id = ${options.row.id} AND state = 'sending'`
 
       return yield* new QueueFailure({
         message: `${options.why}; the message stays queued in its place`,
-        hint: 'It is sent as the next turn when this one completes. If the turn is stopped or fails, it stays queued: press Send now then.',
+        hint: 'It is sent as the next turn when this one completes, and Stop and send sends it now. If the turn is stopped or fails, it stays queued: press Send now then.',
       })
     })
 
@@ -370,7 +385,8 @@ export const queueContributions = Effect.gen(function* () {
    */
   const recover = Effect.gen(function* () {
     const kernel = yield* Kernel
-    const sending = yield* sql<Row>`SELECT id, thread_id, text, created_at, state, error, attachments, sender FROM message_queue WHERE state = 'sending'`
+    const sending =
+      yield* sql<Row>`SELECT id, thread_id, text, created_at, state, error, attachments, sender, held_by FROM message_queue WHERE state = 'sending'`
     yield* Effect.forEach(
       sending,
       row =>
@@ -441,7 +457,7 @@ export const queueContributions = Effect.gen(function* () {
                 const [existing] =
                   clientId === null
                     ? []
-                    : yield* sql<Row>`SELECT id, thread_id, text, created_at, state, error, attachments, sender FROM message_queue WHERE thread_id = ${input.threadId} AND client_id = ${clientId}`
+                    : yield* sql<Row>`SELECT id, thread_id, text, created_at, state, error, attachments, sender, held_by FROM message_queue WHERE thread_id = ${input.threadId} AND client_id = ${clientId}`
                 if (existing !== undefined) return { row: existing, fresh: false }
                 const id = WallClock.randomId()
                 yield* sql`INSERT INTO message_queue (id, thread_id, text, created_at, seq, client_id, state, attachments, sender) VALUES (${id}, ${input.threadId}, ${input.text}, ${now}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM message_queue), ${clientId}, 'queued', ${attachmentsJson}, ${senderJson})`
