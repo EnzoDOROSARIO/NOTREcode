@@ -714,14 +714,41 @@ export const makeAccounts = (deps: AccountsDeps) => {
     readonly account: string
     readonly displayName?: string
     readonly allowExtraUsage?: boolean
+    readonly models?: ReadonlyArray<string> | null
   }) {
     const stored = yield* require(input.account)
-    const next = {
-      ...stored.account,
+    let models = stored.account.models ?? null
+    if (input.models !== undefined) {
+      if (stored.account.kind !== 'api')
+        return yield* new InvalidAccount({
+          message: `account ${stored.account.id} is a ${stored.account.kind} account; only API-key accounts take a model list`,
+          hint: 'Subscription accounts route through their CLI; curate their models with accounts.modelSettings instead.',
+        })
+      if (input.models === null) models = null
+      else if (input.models.length === 0)
+        return yield* new InvalidAccount({
+          message: `the model list for ${stored.account.id} is empty`,
+          hint: `Use accounts.disable to stop routing to it, or list at least one ${stored.account.provider}/<model> id.`,
+        })
+      else {
+        const prefix = `${stored.account.provider}/`
+        const wrong = input.models.filter(model => !model.startsWith(prefix))
+        if (wrong.length > 0)
+          return yield* new InvalidAccount({
+            message: `account ${stored.account.id} does not pay for ${wrong.join(', ')}; its models start with ${prefix}`,
+            hint: `List ids under ${prefix} as models.list prints them, or clear the list with models: null.`,
+          })
+        models = [...new Set(input.models)]
+      }
+    }
+    const { models: _existing, ...rest } = stored.account
+    const next: Account = {
+      ...rest,
       displayName: input.displayName?.trim() || stored.account.displayName,
       allowExtraUsage: input.allowExtraUsage ?? stored.account.allowExtraUsage,
+      ...(models === null ? {} : { models }),
     }
-    yield* deps.store.update(next.id, { displayName: next.displayName, allowExtraUsage: next.allowExtraUsage })
+    yield* deps.store.update(next.id, { displayName: next.displayName, allowExtraUsage: next.allowExtraUsage, models })
 
     return next
   })

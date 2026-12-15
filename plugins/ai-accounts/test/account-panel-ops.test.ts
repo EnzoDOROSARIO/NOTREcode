@@ -220,4 +220,42 @@ describe('AI accounts panel operations', () => {
       )
     }),
   )
+
+  it.effect('accounts.update limits an API-key account to named models, deduplicated, and null clears the list', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel()
+      yield* kernel.invoke(accountsAdd, { id: 'key-m', kind: 'api', provider: 'p', secret: 'secret:KEY_A' })
+      yield* kernel.invoke(accountsUpdate, { account: 'key-m', models: ['p/m', 'p/m'] })
+      const listed = yield* kernel.invoke(accountsList, { kind: 'api' })
+      assert.deepStrictEqual(listed[0]?.account.models, ['p/m'])
+      yield* kernel.invoke(accountsUpdate, { account: 'key-m', models: null })
+      const cleared = yield* kernel.invoke(accountsList, { kind: 'api' })
+      assert.isUndefined(cleared[0]?.account.models)
+    }),
+  )
+
+  it.effect('accounts.update refuses a model list an account cannot honour, each with a message and a hint', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel()
+      yield* kernel.invoke(accountsAdd, { id: 'key-m', kind: 'api', provider: 'p', secret: 'secret:KEY_A' })
+      yield* kernel.invoke(accountsAdd, { id: 'claude-a', kind: 'claude' })
+      const invalid: ReadonlyArray<ReadonlyArray<string>> = [[], ['other/m']]
+      for (const models of invalid) {
+        const error = yield* Effect.flip(kernel.invoke(accountsUpdate, { account: 'key-m', models }))
+        assert.strictEqual(error._tag, 'InvalidAccount')
+        if (error._tag === 'InvalidAccount') {
+          assert.isAbove(error.message.length, 0)
+          assert.isAbove(error.hint.length, 0)
+        }
+      }
+      const wrongKind = yield* Effect.flip(kernel.invoke(accountsUpdate, { account: 'claude-a', models: ['p/m'] }))
+      assert.strictEqual(wrongKind._tag, 'InvalidAccount')
+      if (wrongKind._tag === 'InvalidAccount') {
+        assert.isAbove(wrongKind.message.length, 0)
+        assert.isAbove(wrongKind.hint.length, 0)
+      }
+      const unchanged = yield* kernel.invoke(accountsList, { kind: 'api' })
+      assert.isUndefined(unchanged[0]?.account.models)
+    }),
+  )
 })

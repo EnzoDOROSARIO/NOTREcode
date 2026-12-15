@@ -37,6 +37,8 @@ export const Account = Schema.Struct({
   /** Lower runs first under the `priority` strategy and breaks ties under the others. */
   priority: Schema.Int,
   labels: Schema.Array(Label),
+  /** API-key accounts: the only `<provider>/<model>` ids routing may send to this account; absent = every model. */
+  models: Schema.optionalKey(Schema.Array(Schema.String)),
   /**
    * notrecode's own routing policy, not a provider toggle: when false (the default) an account whose plan window is spent
    * counts as exhausted even if the provider would bill extra usage.

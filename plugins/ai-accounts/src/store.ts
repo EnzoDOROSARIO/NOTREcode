@@ -25,8 +25,8 @@ const renameAccount = Effect.fn('ai accounts rename account')(function* (options
   readonly receipts: boolean
 }) {
   const sql = options.sql
-  yield* sql`INSERT INTO ai_accounts (id, kind, display_name, host, profile_dir, profile_owned, secret, provider, enabled, priority, labels, allow_extra_usage, created_at)
-      SELECT ${options.to}, kind, display_name, host, profile_dir, profile_owned, secret, provider, enabled, priority, labels, allow_extra_usage, created_at FROM ai_accounts WHERE id = ${options.from}`
+  yield* sql`INSERT INTO ai_accounts (id, kind, display_name, host, profile_dir, profile_owned, secret, provider, enabled, priority, labels, models, allow_extra_usage, created_at)
+      SELECT ${options.to}, kind, display_name, host, profile_dir, profile_owned, secret, provider, enabled, priority, labels, models, allow_extra_usage, created_at FROM ai_accounts WHERE id = ${options.from}`
   yield* sql`UPDATE ai_accounts_state SET account_id = ${options.to} WHERE account_id = ${options.from}`
   yield* sql`UPDATE ai_accounts_sticky SET account_id = ${options.to} WHERE account_id = ${options.from}`
   yield* sql`UPDATE ai_accounts_model_settings SET account_id = ${options.to} WHERE account_id = ${options.from}`
@@ -135,6 +135,12 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '011-ai-accounts-aliases',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`CREATE TABLE ai_accounts_aliases (alias TEXT PRIMARY KEY, account_id TEXT NOT NULL)`),
   },
+  {
+    // The models one API-key account may be routed for, as a JSON array of `<provider>/<model>` ids; NULL lets every
+    // model of its provider through.
+    id: '012-ai-accounts-model-allow-list',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE ai_accounts ADD COLUMN models TEXT`),
+  },
 ]
 
 /** One account's own model settings as stored; `inherit` pauses the rest without dropping it. */
@@ -177,6 +183,7 @@ const AccountRow = Schema.Struct({
   enabled: Schema.Number,
   priority: Schema.Number,
   labels: Schema.String,
+  models: Schema.NullOr(Schema.String),
   allow_extra_usage: Schema.Number,
   created_at: Schema.Number,
 })
@@ -222,6 +229,7 @@ const storeFailure = (what: string) => () =>
 
 const fromRow = Effect.fn('from row')(function* (row: AccountRow) {
   const labels = yield* decodeLabels(row.labels)
+  const models = row.models === null ? null : yield* decodeLabels(row.models)
   const account = yield* decodeAccount({
     id: row.id,
     kind: row.kind,
@@ -233,6 +241,7 @@ const fromRow = Effect.fn('from row')(function* (row: AccountRow) {
     enabled: row.enabled === 1,
     priority: row.priority,
     labels,
+    ...(models === null ? {} : { models }),
     allowExtraUsage: row.allow_extra_usage === 1,
     createdAt: row.created_at,
   })
@@ -281,9 +290,9 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
   const insert = (stored: StoredAccount) =>
     Effect.gen(function* () {
       const account = stored.account
-      yield* sql`INSERT INTO ai_accounts (id, kind, display_name, host, profile_dir, profile_owned, secret, provider, enabled, priority, labels, allow_extra_usage, created_at)
+      yield* sql`INSERT INTO ai_accounts (id, kind, display_name, host, profile_dir, profile_owned, secret, provider, enabled, priority, labels, models, allow_extra_usage, created_at)
         VALUES (${account.id}, ${account.kind}, ${account.displayName}, ${account.host}, ${account.profileDir}, ${stored.profileOwned ? 1 : 0}, ${account.secret},
-          ${account.provider}, ${account.enabled ? 1 : 0}, ${account.priority}, ${JSON.stringify(account.labels)}, ${account.allowExtraUsage ? 1 : 0}, ${account.createdAt})`
+          ${account.provider}, ${account.enabled ? 1 : 0}, ${account.priority}, ${JSON.stringify(account.labels)}, ${account.models === undefined ? null : JSON.stringify(account.models)}, ${account.allowExtraUsage ? 1 : 0}, ${account.createdAt})`
       yield* sql`INSERT INTO ai_accounts_state (account_id) VALUES (${account.id})`
     }).pipe(sql.withTransaction, Effect.mapError(storeFailure('add the account')), announce(stored.account.id, 'added'))
 
@@ -294,8 +303,8 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       announce(id, 'updated'),
     )
 
-  const update = (id: string, change: { readonly displayName: string; readonly allowExtraUsage: boolean }) =>
-    sql`UPDATE ai_accounts SET display_name = ${change.displayName}, allow_extra_usage = ${change.allowExtraUsage ? 1 : 0} WHERE id = ${id}`.pipe(
+  const update = (id: string, change: { readonly displayName: string; readonly allowExtraUsage: boolean; readonly models: ReadonlyArray<string> | null }) =>
+    sql`UPDATE ai_accounts SET display_name = ${change.displayName}, allow_extra_usage = ${change.allowExtraUsage ? 1 : 0}, models = ${change.models === null ? null : JSON.stringify(change.models)} WHERE id = ${id}`.pipe(
       Effect.asVoid,
       Effect.mapError(storeFailure('update the account')),
       announce(id, 'updated'),

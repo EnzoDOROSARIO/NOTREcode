@@ -13,7 +13,7 @@ export const accountsUpdate = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Renames an account (`displayName`) or changes whether routing may bill the provider's extra usage once its plan is spent (`allowExtraUsage`). Reverse by calling it again with the old value. Runs only when the user asked.",
+    "Renames an account (`displayName`), changes whether routing may bill the provider's extra usage once its plan is spent (`allowExtraUsage`), or limits an API-key account to named models (`models`). Reverse by calling it again with the old value. Runs only when the user asked.",
   input: Schema.Struct({
     account: AccountId.annotate({ description: 'The account id, as `notre accounts list` prints it.' }),
     displayName: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(120))).annotate({
@@ -21,6 +21,9 @@ export const accountsUpdate = defineOperation({
     }),
     allowExtraUsage: Schema.optionalKey(Schema.Boolean).annotate({
       description: "Let routing bill the provider's extra usage once the plan is spent.",
+    }),
+    models: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))).annotate({
+      description: 'Only these `<provider>/<model>` ids; null allows every model again.',
     }),
   }),
   output: Account,
