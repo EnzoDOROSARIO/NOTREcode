@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { type Participant } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { threadsList } from '@notrecode/threads/contracts'
+import { runsGet } from '@notrecode/runs'
 import { Deferred, Effect, Fiber, type Scope } from 'effect'
 import { backlogClaim, backlogCreate, backlogGet, backlogStart, type Item } from '../src/contracts.ts'
 import { as, scratch, session } from './harness.ts'
@@ -130,6 +131,27 @@ describe('backlog.start runs one attempt per item', () => {
           // The released claim leaves the item startable: the next start takes a fresh claim of its own.
           const restarted = yield* kernel.invoke(backlogStart, { id: item.id }).pipe(as(alice))
           assert.strictEqual(restarted.item.claim?.holder.id, alice.id)
+        }),
+      )
+    }),
+  )
+
+  live('a start on a picked route runs that route and names it as the holder, not a default agent', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [{ text: ['done'] }] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Picked route', status: 'todo' })
+          const route = { model: 'scripted/default', account: null, effort: 'high' as const }
+          const started = yield* kernel.invoke(backlogStart, { id: item.id, route })
+          assert.strictEqual(started.item.claim?.holder.id, 'scripted/default', 'the assignee names what runs')
+          const run = yield* kernel.invoke(runsGet, { runId: started.runId })
+          assert.deepInclude(run.input, { route }, 'the turn runs on the picked route')
+          const both = yield* kernel.invoke(backlogCreate, { title: 'Two picks', status: 'todo' })
+          const refused = yield* Effect.flip(kernel.invoke(backlogStart, { id: both.id, route, model: 'scripted/other' }))
+          assert.strictEqual(refused._tag, 'ItemInvalid', 'a route and a model are two answers to one question')
         }),
       )
     }),

@@ -981,13 +981,18 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
           message: 'no agent loop is loaded',
           hint: 'enable the agent-loop plugin (notre plugins enable agent-loop), then start the item again',
         })
-      const agent = input.agent ?? (actor.kind === 'agent' ? actor.id : 'default')
+      const agent = input.agent ?? (actor.kind === 'agent' ? actor.id : (input.route?.model ?? input.model ?? 'default'))
       const holder: Principal = actor.kind === 'agent' ? actor : { id: agent, kind: 'agent' }
       // A binding and the legacy fields say different things about where the turn runs: refusing beats picking one.
       if (input.execution !== undefined && (input.host !== undefined || input.model !== undefined))
         return yield* new ItemInvalid({
           message: `b:${input.id}: backlog.start takes either execution or host and model, not both`,
           hint: 'Name the worker, account and model in execution (`{ workerId, account, model }`), or start without execution to use the legacy host and model fields.',
+        })
+      if (input.route !== undefined && (input.model !== undefined || input.execution !== undefined))
+        return yield* new ItemInvalid({
+          message: `b:${input.id}: backlog.start takes a route, a model or an execution, not several`,
+          hint: 'Name what runs once: route (`{ model, account, effort }`) as the model picker picks it, model alone, or execution for a bound worker.',
         })
       // A named executor's worker is the host its attempt holds a slot on: one name, so a start cannot book one host and
       // run on another.
@@ -1110,6 +1115,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
             threadId: thread.id,
             ...(input.agent === undefined ? {} : { agent: input.agent }),
             ...(model === undefined ? {} : { model }),
+            ...(input.route === undefined ? {} : { route: input.route }),
             ...(input.wait === undefined ? {} : { wait: input.wait }),
           }
           // The binding rides down to the external turn, which leases exactly that account on that worker.

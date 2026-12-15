@@ -5,6 +5,16 @@ import { Effect, Schema } from 'effect'
 /** A `provider/model` id (`models.list` names them): a settings form draws the model picker for it. */
 const ModelId = Schema.NonEmptyString.annotate({ [settingKindKey]: 'model' })
 
+/**
+ * The route a start runs on, read as agent-loop's `ThreadModelRoute` reads it. Spelled here rather than imported so the
+ * backlog's contract does not load the agent loop's and the models plugin's contracts (fan-in guard G15).
+ */
+const StartRoute = Schema.Struct({
+  model: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]*\/.+$/)),
+  account: Schema.NullOr(Schema.NonEmptyString),
+  effort: Schema.NullOr(Schema.Literals(['low', 'medium', 'high'])),
+})
+
 const userAsked = 'Runs only when the user asked.'
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
@@ -514,6 +524,10 @@ export const backlogStart = defineOperation({
     id: Schema.String,
     agent: Schema.optionalKey(Schema.NonEmptyString),
     model: Schema.optionalKey(Schema.NonEmptyString),
+    route: Schema.optionalKey(StartRoute).annotate({
+      description:
+        'The model, the account that pays (`null`: the best usable one) and the reasoning effort the attempt runs on, as the model picker picks them. Exclusive with `model` and `execution`.',
+    }),
     /** Absolute path of the project's JJ repository; the attempt gets its own workspace there. */
     project: Schema.optionalKey(Schema.NonEmptyString),
     /** `false` keeps the attempt in the project directory even with workspace loaded. Default true. */
