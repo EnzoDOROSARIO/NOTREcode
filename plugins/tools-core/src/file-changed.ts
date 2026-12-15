@@ -2,7 +2,7 @@ import { contributeEach, type EachContribution } from '@notrecode/kernel/contrib
 import { invoke } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { workspaceRoot } from './contracts.ts'
-import type { ReadLedger, ReadReceipt } from './read-ledger.ts'
+import { contentHash, type ReadLedger, type ReadReceipt } from './read-ledger.ts'
 
 /**
  * `plugins.builtin.tools.config.fileChanged`: tell the model at its next step which files it read have changed on disk
@@ -66,7 +66,9 @@ export const makeFileChanged = Effect.fn('file changed make')(function* (options
       const info = yield* Effect.option(fs.stat(absolute))
 
       if (Option.isNone(info)) return { key, text: `was removed or moved since you read it at ${stamp(receipt.readAt)}.` }
-      const version = ledger.versionOf(info.value)
+      const bytes = yield* fs.readFile(absolute).pipe(Effect.option)
+      if (Option.isNone(bytes)) return { key, text: `was removed or moved since you read it at ${stamp(receipt.readAt)}.` }
+      const version = ledger.versionOf(info.value, yield* contentHash(bytes.value))
       if (ledger.sameVersion(receipt, version)) return undefined
       return {
         key,

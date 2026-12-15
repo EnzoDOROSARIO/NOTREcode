@@ -7,7 +7,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { fsEdit, fsRead, fsWrite } from '../src/contracts.ts'
-import { makeReadLedger } from '../src/read-ledger.ts'
+import { contentHash, makeReadLedger } from '../src/read-ledger.ts'
 import { agentIn, workspace } from './harness.ts'
 
 /**
@@ -138,9 +138,10 @@ describe('the file-changed injection', () => {
       const { fs, path, root } = yield* workspace({ files: { 'a.txt': 'alpha\n' } })
       const absolute = path.join(root, 'a.txt')
       const info = yield* fs.stat(absolute)
+      const sha256 = yield* contentHash(yield* fs.readFile(absolute))
 
       const keeping = makeReadLedger({ readAt: true })
-      yield* keeping.record(absolute, info).pipe(withInvocation(agentIn('thread-a')))
+      yield* keeping.record(absolute, info, sha256).pipe(withInvocation(agentIn('thread-a')))
       const first = yield* keeping.snapshot('thread-a')
       assert.isFalse(first instanceof Map, 'a map would let a caller drop a receipt and allow a blind write')
       assert.deepStrictEqual(
@@ -154,7 +155,7 @@ describe('the file-changed injection', () => {
 
       // Off: the same map, the same record, and no clock read at all.
       const plain = makeReadLedger()
-      yield* plain.record(absolute, info).pipe(withInvocation(agentIn('thread-a')))
+      yield* plain.record(absolute, info, sha256).pipe(withInvocation(agentIn('thread-a')))
       assert.isUndefined((yield* plain.snapshot('thread-a'))[0]?.[1].readAt, 'off, a receipt carries no time')
     }),
   )

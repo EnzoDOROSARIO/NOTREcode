@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { Effect } from 'effect'
+import { Effect, Option } from 'effect'
 import { fsEdit, fsGlob, fsGrep, fsRead, fsWrite, workspaceReadRoots, workspaceRoot } from '../src/contracts.ts'
 import { agentIn, workspace } from './harness.ts'
 
@@ -134,6 +134,26 @@ describe('fs.write and fs.edit', () => {
       // Reading in that process is what makes its edit legal.
       yield* second.kernel.invoke(fsRead, { path: 'notes.txt' }).pipe(withInvocation(threadA))
       assert.strictEqual((yield* second.kernel.invoke(fsWrite, { path: 'notes.txt', content: 'three\n' }).pipe(withInvocation(threadA))).created, false)
+    }),
+  )
+
+  it.live('refuses a write when the file changed with the same size and mtime since it was read', () =>
+    Effect.gen(function* () {
+      const { kernel, fs, path, root } = yield* workspace({ files: { 'same.txt': 'aaaa' } })
+      const as = withInvocation(threadA)
+      yield* kernel.invoke(fsRead, { path: 'same.txt' }).pipe(as)
+      const absolute = path.join(root, 'same.txt')
+      const before = yield* fs.stat(absolute)
+      const mtime = Option.getOrThrow(before.mtime)
+      yield* fs.writeFileString(absolute, 'bbbb')
+      yield* fs.utimes(absolute, mtime, mtime)
+      const after = yield* fs.stat(absolute)
+      assert.strictEqual(Number(after.size), Number(before.size), 'the size did not change')
+      assert.strictEqual(Option.getOrThrow(after.mtime).getTime(), mtime.getTime(), 'the mtime was restored')
+
+      const stale = yield* Effect.flip(kernel.invoke(fsWrite, { path: 'same.txt', content: 'cc' }).pipe(as))
+      assert.isTrue(stale._tag === 'FileNotRead' && stale.reason === 'changed-since-read', 'the content hash detects the change')
+      assert.strictEqual(yield* fs.readFileString(absolute), 'bbbb', 'nothing was written')
     }),
   )
 

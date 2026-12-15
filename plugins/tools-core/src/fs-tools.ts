@@ -1,7 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { invoke } from '@notrecode/kernel/kernel-service'
-import { Deferred, Effect, FileSystem, Glob, Option, Path, Stream } from 'effect'
+import { Deferred, Effect, FileSystem, Glob, Option, Path, Semaphore, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
 import {
   type AnyEntry,
@@ -38,7 +38,7 @@ import { applyEdits, editHint } from './edits.ts'
 import { Fuzzy } from './fuzzy.ts'
 import { isBinary, type ToolLimits } from './limits.ts'
 import { applyChunks, parsePatch } from './patch.ts'
-import type { ReadLedger } from './read-ledger.ts'
+import { contentHash, type ReadLedger } from './read-ledger.ts'
 import { isNotFound, toFsFailure } from './fs-errors.ts'
 import { isDependencyDirectory, isIgnored, makeIgnoreRules, makeWalker, vcsDirectories } from './walk.ts'
 import { type Access, insideRoot, isClosedRelative, type Resolved, type Resolver } from './workspace.ts'
@@ -109,6 +109,14 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
   const walkFiles = yield* makeWalker
   const ignoreRules = yield* makeIgnoreRules
   const { resolve, ledger, limits } = options
+  const pathLocks = new Map<string, Semaphore.Semaphore>()
+  const lockOf = (absolute: string) => {
+    const lock = pathLocks.get(absolute) ?? Semaphore.makeUnsafe(1)
+    pathLocks.set(absolute, lock)
+    return lock
+  }
+  /** One receipt check and write per path at a time, so a concurrent change cannot slip between them. */
+  const withPathLock = <A, E, R>(absolute: string, effect: Effect.Effect<A, E, R>) => Effect.suspend(() => lockOf(absolute).withPermit(effect))
 
   /**
    * Resolves in the thread a client names. A call that names `thread` and carries no thread of its own (the web page)
@@ -165,7 +173,7 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
           hint: 'This is a binary file; inspect it with shell.run (file, xxd, or a format-specific tool).',
         })
 
-      return decoder.decode(bytes)
+      return { text: decoder.decode(bytes), sha256: yield* contentHash(bytes) }
     })
 
   /** The server's home folder: where `~` starts, and the root whose hidden folders stay closed. */
@@ -334,7 +342,7 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
           return { ...base, kind: 'image' as const, entries: [], truncated: false, text: null, mediaType, base64: Base64.encode(bytes) }
         }
         const read = yield* readText(target).pipe(
-          Effect.map(text => ({ kind: 'text' as const, text })),
+          Effect.map(({ text }) => ({ kind: 'text' as const, text })),
           Effect.catchTag('BinaryFile', () => Effect.succeed({ kind: 'binary' as const, text: null })),
         )
 
@@ -357,14 +365,16 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
   /** Writes, then records the new state as read: the writer has seen what it wrote. */
   const writeAndRecord = (target: Resolved, content: string) =>
     Effect.gen(function* () {
+      const bytes = encoder.encode(content)
+      const sha256 = yield* contentHash(bytes)
       yield* fs.makeDirectory(path.dirname(target.absolute), { recursive: true })
       yield* fs.writeFileString(target.absolute, content)
-      yield* ledger.record(target.absolute, yield* fs.stat(target.absolute))
+      yield* ledger.record(target.absolute, yield* fs.stat(target.absolute), sha256)
     }).pipe(Effect.mapError(toFsFailure(target.relative)))
 
-  const requireReceipt = (target: Resolved, info: FileSystem.File.Info) =>
+  const requireReceipt = (target: Resolved, info: FileSystem.File.Info, sha256: string) =>
     Effect.gen(function* () {
-      const reason = yield* ledger.check(target.absolute, info)
+      const reason = yield* ledger.check(target.absolute, info, sha256)
       if (reason === undefined) return
       return yield* new FileNotRead({
         path: target.relative,
@@ -383,8 +393,9 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
       Effect.gen(function* () {
         const target = yield* resolve(input.path, 'read')
         const info = yield* existingFile(target, 'and read it')
-        const lines = splitLines(yield* readText(target))
-        yield* ledger.record(target.absolute, info)
+        const whole = yield* readText(target)
+        const lines = splitLines(whole.text)
+        yield* ledger.record(target.absolute, info, whole.sha256)
 
         const total = lines.length
         const offset = input.offset ?? 1
@@ -437,14 +448,20 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
     run: input =>
       Effect.gen(function* () {
         const target = yield* resolveIn(input.path, input.thread)
-        const info = yield* statOf(target)
-        if (Option.isSome(info)) {
-          if (info.value.type === 'Directory') return yield* notAFile(target)
-          yield* requireReceipt(target, info.value)
-        }
-        yield* writeAndRecord(target, input.content)
+        return yield* withPathLock(
+          target.absolute,
+          Effect.gen(function* () {
+            const info = yield* statOf(target)
+            if (Option.isSome(info)) {
+              if (info.value.type === 'Directory') return yield* notAFile(target)
+              const bytes = yield* fs.readFile(target.absolute).pipe(Effect.mapError(toFsFailure(target.relative)))
+              yield* requireReceipt(target, info.value, yield* contentHash(bytes))
+            }
+            yield* writeAndRecord(target, input.content)
 
-        return { path: target.relative, bytes: encoder.encode(input.content).length, created: Option.isNone(info) }
+            return { path: target.relative, bytes: encoder.encode(input.content).length, created: Option.isNone(info) }
+          }),
+        )
       }),
   })
 
@@ -454,13 +471,19 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
     run: input =>
       Effect.gen(function* () {
         const target = yield* resolve(input.path)
-        const info = yield* existingFile(target, 'and edit it, or create it with fs.write')
-        yield* requireReceipt(target, info)
-        const result = applyEdits(yield* readText(target), input.edits)
-        if (!result.ok) return yield* new EditFailed({ path: target.relative, ...result.error, hint: editHint(result.error) })
-        yield* writeAndRecord(target, result.value.content)
+        return yield* withPathLock(
+          target.absolute,
+          Effect.gen(function* () {
+            const info = yield* existingFile(target, 'and edit it, or create it with fs.write')
+            const whole = yield* readText(target)
+            yield* requireReceipt(target, info, whole.sha256)
+            const result = applyEdits(whole.text, input.edits)
+            if (!result.ok) return yield* new EditFailed({ path: target.relative, ...result.error, hint: editHint(result.error) })
+            yield* writeAndRecord(target, result.value.content)
 
-        return { path: target.relative, exact: result.value.exact, fuzzy: result.value.fuzzy }
+            return { path: target.relative, exact: result.value.exact, fuzzy: result.value.fuzzy }
+          }),
+        )
       }),
   })
 
@@ -684,8 +707,8 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
       Effect.gen(function* () {
         const target = yield* resolveIn(input.path, input.thread, 'read')
         const info = yield* existingFile(target, 'and open it')
-        const text = yield* readText(target)
-        yield* ledger.record(target.absolute, info)
+        const { text, sha256 } = yield* readText(target)
+        yield* ledger.record(target.absolute, info, sha256)
 
         return { path: target.relative, text, bytes: Number(info.size), modifiedAt: Option.getOrNull(info.mtime)?.getTime() ?? null }
       }),

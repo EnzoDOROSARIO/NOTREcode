@@ -1,10 +1,12 @@
 import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { Clock, Effect, type FileSystem, Option } from 'effect'
+import { Digest } from 'effect/crypto'
 
 /** What a file said on disk: a later stat compares it with this to detect someone else's change. */
 interface Version {
   readonly mtime: number | undefined
   readonly size: bigint
+  readonly sha256: string
 }
 
 /** What a read saw: a version, and when the thread read it if anyone asks. */
@@ -26,14 +28,22 @@ export interface ReadReceiptStore {
   readonly all: (owner: string) => Effect.Effect<ReadonlyArray<readonly [string, ReadReceipt]>>
 }
 
+/** The content hash a write checks: same size and mtime still differ when the bytes changed. */
+export const contentHash = (bytes: Uint8Array): Effect.Effect<string> =>
+  Effect.gen(function* () {
+    const digest = yield* Digest.Digest
+    return yield* digest.digestHex(Digest.sha256, bytes)
+  }).pipe(Effect.provide(Digest.layerWebCrypto))
+
 /** The one place a stat becomes a receipt's metadata, so the guard and the reminder never disagree. */
-const versionOf = (info: FileSystem.File.Info): Version => ({
+const versionOf = (info: FileSystem.File.Info, sha256: string): Version => ({
   mtime: Option.getOrUndefined(info.mtime)?.getTime(),
   size: BigInt(info.size),
+  sha256,
 })
 
-/** Both compare `mtime` and `size`: a receipt is current while the file on disk is the version it saw. */
-const sameVersion = (left: Version, right: Version): boolean => left.mtime === right.mtime && left.size === right.size
+/** Both compare `mtime`, `size` and content hash: a receipt is current while the file on disk is the version it saw. */
+const sameVersion = (left: Version, right: Version): boolean => left.mtime === right.mtime && left.size === right.size && left.sha256 === right.sha256
 
 /**
  * Read receipts per thread (or per participant outside a thread). A thread may overwrite a file only after reading
@@ -48,10 +58,10 @@ export const makeReadLedger = (options: { readonly readAt?: boolean; readonly st
   const owners = new Map<string, Map<string, ReadReceipt>>()
   const store = options.store
 
-  const record = (absolute: string, info: FileSystem.File.Info) =>
+  const record = (absolute: string, info: FileSystem.File.Info, sha256: string) =>
     Effect.gen(function* () {
       const owner = ownerOf(yield* CurrentInvocation)
-      const version = versionOf(info)
+      const version = versionOf(info, sha256)
       const receipt: ReadReceipt = options.readAt === true ? { ...version, readAt: yield* Clock.currentTimeMillis } : version
       const receipts = owners.get(owner) ?? new Map<string, ReadReceipt>()
       receipts.set(absolute, receipt)
@@ -61,11 +71,11 @@ export const makeReadLedger = (options: { readonly readAt?: boolean; readonly st
     })
 
   /** `undefined` when the write may proceed, otherwise why it may not. */
-  const check = (absolute: string, info: FileSystem.File.Info) =>
+  const check = (absolute: string, info: FileSystem.File.Info, sha256: string) =>
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
       const owner = ownerOf(invocation)
-      const current = versionOf(info)
+      const current = versionOf(info, sha256)
       const kept = owners.get(owner)?.get(absolute)
       if (kept !== undefined && sameVersion(kept, current)) return undefined
       // A stale receipt here may be newer in the store: another process resumed this thread and wrote the file since.

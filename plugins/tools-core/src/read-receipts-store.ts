@@ -26,6 +26,10 @@ const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '002-read-receipts-sha256',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE read_receipts ADD COLUMN sha256 TEXT`)),
+  },
 ]
 
 interface ReceiptRow {
@@ -33,13 +37,15 @@ interface ReceiptRow {
   readonly mtime: number | null
   readonly size: number
   readonly read_at: number | null
+  readonly sha256: string | null
 }
 
 /** A row back to a receipt: `mtime` absent and `readAt` absent are both "nothing was recorded", never 0. */
 const receiptOf = (row: ReceiptRow): ReadReceipt => {
   const mtime = row.mtime === null ? undefined : row.mtime
   const size = BigInt(row.size)
-  return row.read_at === null ? { mtime, size } : { mtime, size, readAt: row.read_at }
+  const sha256 = row.sha256 ?? ''
+  return row.read_at === null ? { mtime, size, sha256 } : { mtime, size, sha256, readAt: row.read_at }
 }
 
 /** The table behind the in-memory ledger, so a receipt recorded in one process answers in the next. */
@@ -52,16 +58,19 @@ export const makeReadReceiptStore = Effect.fn('read receipts store')(function* (
     // A driver failure here is a broken installation store, not a tool-level answer: it surfaces as a defect, never as
     // a silently forgotten receipt that would refuse the next process's edit with the wrong reason.
     record: (owner, absolute, receipt) =>
-      sql`INSERT INTO read_receipts (owner, path, mtime, size, read_at)
-            VALUES (${owner}, ${absolute}, ${receipt.mtime ?? null}, ${Number(receipt.size)}, ${receipt.readAt ?? null})
-            ON CONFLICT (owner, path) DO UPDATE SET mtime = excluded.mtime, size = excluded.size, read_at = excluded.read_at`.pipe(Effect.asVoid, Effect.orDie),
+      sql`INSERT INTO read_receipts (owner, path, mtime, size, read_at, sha256)
+            VALUES (${owner}, ${absolute}, ${receipt.mtime ?? null}, ${Number(receipt.size)}, ${receipt.readAt ?? null}, ${receipt.sha256})
+            ON CONFLICT (owner, path) DO UPDATE SET mtime = excluded.mtime, size = excluded.size, read_at = excluded.read_at, sha256 = excluded.sha256`.pipe(
+        Effect.asVoid,
+        Effect.orDie,
+      ),
     receipt: (owner, absolute) =>
-      sql<ReceiptRow>`SELECT path, mtime, size, read_at FROM read_receipts WHERE owner = ${owner} AND path = ${absolute}`.pipe(
+      sql<ReceiptRow>`SELECT path, mtime, size, read_at, sha256 FROM read_receipts WHERE owner = ${owner} AND path = ${absolute}`.pipe(
         Effect.map(rows => (rows[0] === undefined ? undefined : receiptOf(rows[0]))),
         Effect.orDie,
       ),
     all: owner =>
-      sql<ReceiptRow>`SELECT path, mtime, size, read_at FROM read_receipts WHERE owner = ${owner}`.pipe(
+      sql<ReceiptRow>`SELECT path, mtime, size, read_at, sha256 FROM read_receipts WHERE owner = ${owner}`.pipe(
         Effect.map(rows => rows.map((row): readonly [string, ReadReceipt] => [row.path, receiptOf(row)])),
         Effect.orDie,
       ),
