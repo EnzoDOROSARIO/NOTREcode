@@ -6,6 +6,7 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, idText, truncate } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { codeSpan } from '@notrecode/web-plugin/markdown-blocks'
 import { Effect, Schema } from 'effect'
 import { VcsKind, VcsRevision, vcsLog, vcsShow } from '../vcs-contracts.ts'
 import { RevisionRow } from './revision-rows.ts'
@@ -22,8 +23,8 @@ const Found = Schema.Struct({ root: Schema.String, vcs: VcsKind, changeId: Schem
 type Found = typeof Found.Type
 
 export const Message = UiSchema.TaggedEnum({
-  /** The token's value and thread, as the timeline handed them. */
-  Params: { ref: Schema.String, thread: Schema.String },
+  /** The token's value and thread, as the timeline handed them; `bare`: written as plain inline code, not `jj:<ref>`. */
+  Params: { ref: Schema.String, thread: Schema.String, bare: Schema.Boolean },
   Resolved: { found: Found },
   Missing: {},
   RequestedOpen: {},
@@ -36,7 +37,10 @@ export const Message = UiSchema.TaggedEnum({
 /** What the slot hands this chip: `value`, the text after `jj:`, and the thread whose workspace answers it. */
 export class ReadParams extends Command.Service<ReadParams>()('revision-chip/ReadParams', { args: {}, success: Message }) {
   static readonly layer = this.toLayer(
-    Effect.map(IslandParams, params => () => Effect.succeed(Message.Params({ ref: params['value'] ?? '', thread: params['threadId'] ?? '' }))),
+    Effect.map(
+      IslandParams,
+      params => () => Effect.succeed(Message.Params({ ref: params['value'] ?? '', thread: params['threadId'] ?? '', bare: params['scheme'] === 'code' })),
+    ),
   )
 }
 
@@ -152,6 +156,8 @@ const styles = {
 const Model = Schema.Struct({
   ref: Schema.String,
   thread: Schema.String,
+  /** Written as plain inline code: it stays that code until a revision answers it, never a `jj:` chip that found nothing. */
+  bare: Schema.Boolean,
   found: Schema.NullOr(Found),
   /** `vcs.show` answered no revision for `ref`. */
   missing: Schema.Boolean,
@@ -228,9 +234,9 @@ const cardBody = <M>(h: Html.H<M>, model: Model) => {
 }
 
 export const RevisionChipNoDeps = Def.make({
-  init: $ => $.set({ ref: '', thread: '', found: null, missing: false, open: false, rows: null, graphProblem: '' }).run(ReadParams.make()),
+  init: $ => $.set({ ref: '', thread: '', bare: false, found: null, missing: false, open: false, rows: null, graphProblem: '' }).run(ReadParams.make()),
   update: {
-    Params: ($, { ref, thread }) => $.evolve({ ref, thread }).run(Resolve.make({ ref, thread })),
+    Params: ($, { ref, thread, bare }) => $.evolve({ ref, thread, bare }).run(Resolve.make({ ref, thread })),
     Resolved: ($, { found }) => $.evolve({ found, missing: false }),
     Missing: $ => $.evolve({ missing: true }),
     RequestedOpen: $ => {
@@ -250,6 +256,11 @@ export const RevisionChipNoDeps = Def.make({
   },
   view: (h, model) => {
     const found = model.found
+    if (found === null && model.bare)
+      return h.code
+        .class(codeSpan)
+        .attr('data-revision-chip', model.missing ? 'missing' : 'loading')
+        .children(model.ref)
     if (found === null && !model.missing) return h.span.class(styles.chip).attr('data-revision-chip', 'loading').children(`jj:${model.ref}`)
     const label = found === null ? `jj:${model.ref}` : found.title === '' ? found.changeId.slice(0, 12) : found.title
     return PreviewCard(h, {

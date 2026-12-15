@@ -211,3 +211,19 @@ export const linkTarget = (raw: string): LinkTarget => {
   const line = Number(located?.[2] ?? located?.[3] ?? 0)
   return located === null || line === 0 ? { _tag: 'Path', path: url, line: undefined } : { _tag: 'Path', path: located[1] ?? url, line }
 }
+
+/**
+ * A file an inline code span names, as an answer writes one (`src/a.ts:42`, `a.ts:42:7`, `src/a.ts#L42`, `docs/x.md`):
+ * a name with an extension, under a folder or followed by a line. A bare `runs.list` or `v1.2` names an operation or a
+ * version as often as a file, so it stays code.
+ */
+const codePathPattern = /^((?:\.{1,2}\/|\/)?(?:[\w@.+-]+\/)*[\w@+-][\w@.+-]*\.[A-Za-z][A-Za-z0-9]{0,9})(?::(\d+)(?::\d+)?|#L(\d+)(?:-L?\d+)?)?$/u
+
+export const codePath = (text: string): { readonly path: string; readonly line: number | undefined } | null => {
+  const found = codePathPattern.exec(text)
+  if (found === null) return null
+  const path = found[1] ?? ''
+  const line = found[2] ?? found[3]
+  if (line === undefined) return path.includes('/') ? { path, line: undefined } : null
+  return Number(line) === 0 ? null : { path, line: Number(line) }
+}

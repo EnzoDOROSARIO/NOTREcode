@@ -18,7 +18,9 @@ import { countOf, FieldPath, fieldOf, StatusItem as StatusItemEntry, StatusItemT
  * A named slot plugins put UI in. The page's own are in `slotCatalog`; `<area>.<part>` names and `timeline.card:<type>`
  * (one slot per timeline card type) are open, so a plugin can declare a slot of its own and others can fill it.
  * `markdown.inline:<scheme>` draws a `<scheme>:<value>` token a message writes (`jj:kxqpmzvw`) inside its line: the item
- * gets `{ threadId, value }`, and a token no item claims stays text. `markdown.code:<language>` draws a closed fenced block
+ * gets `{ threadId, value, scheme }`, and a token no item claims stays text. `markdown.inline:code` is offered every inline
+ * code span no scheme names (`a8c03454`), its text as `value`: an item says which spans it draws with a `matches` clause,
+ * and a span no item claims stays code. `markdown.code:<language>` draws a closed fenced block
  * of that language (`mermaid`) in place of its code: the item gets `{ threadId, language, text }`, and a block no item
  * claims stays code. `timeline.part:<kind>` draws a message's `Extension`
  * part of that kind in place of the message's text: the item gets `{ threadId, messageId, at, data }`, `data` the part's
@@ -141,7 +143,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   { name: 'timeline.turn.footer', params: ['threadId', 'runId'], what: 'Under a finished turn.' },
   { name: 'timeline.turn.live', params: ['threadId', 'runId', 'turn'], what: "Under a running turn's Working line." },
   { name: 'timeline.rail.meta', params: ['threadId', 'at'], what: "A turn rail mark's card, beside the turn's kind." },
-  { name: 'markdown.inline:<scheme>', params: ['threadId', 'value'], what: 'A `<scheme>:<value>` token inside a message line (inline).' },
+  {
+    name: 'markdown.inline:<scheme>',
+    params: ['threadId', 'value', 'scheme'],
+    what: 'A `<scheme>:<value>` token inside a message line (inline); `markdown.inline:code` is any other inline code span, its text the value.',
+  },
   {
     name: 'markdown.code:<language>',
     params: ['threadId', 'language', 'text'],
@@ -240,20 +246,34 @@ export const PanelBadge = Schema.Struct({
 })
 export type PanelBadge = typeof PanelBadge.Type
 
+/** A pattern that compiles as a JavaScript regular expression (with the `u` flag, as `slotWhenHolds` runs it). */
+const RegexSource = Schema.NonEmptyString.check(
+  Schema.makeFilter(source => {
+    try {
+      new RegExp(source, 'u')
+      return undefined
+    } catch {
+      return `${source} is no regular expression`
+    }
+  }),
+)
+
 /**
- * One `SlotItem.when` clause: the slot param `param` `equals` a text, is `not` it, or starts with `prefix` (a thread id's
- * kind, `dsh:`); a missing param reads as ''.
+ * One `SlotItem.when` clause: the slot param `param` `equals` a text, is `not` it, starts with `prefix` (a thread id's
+ * kind, `dsh:`), or `matches` a regular expression (a code span shaped like a revision, on `markdown.inline:code`); a
+ * missing param reads as ''.
  */
 const SlotWhen = Schema.Struct({
   param: Schema.NonEmptyString,
   equals: Schema.optionalKey(Schema.String),
   not: Schema.optionalKey(Schema.String),
   prefix: Schema.optionalKey(Schema.NonEmptyString),
+  matches: Schema.optionalKey(RegexSource),
 }).check(
   Schema.makeFilter(clause =>
-    [clause.equals, clause.not, clause.prefix].filter(value => value !== undefined).length === 1
+    [clause.equals, clause.not, clause.prefix, clause.matches].filter(value => value !== undefined).length === 1
       ? undefined
-      : `a when clause on ${clause.param} names exactly one of equals, not or prefix`,
+      : `a when clause on ${clause.param} names exactly one of equals, not, prefix or matches`,
   ),
 )
 

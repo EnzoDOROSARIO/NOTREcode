@@ -6,7 +6,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import RevisionChipIsland, { LoadGraph, Message, ReadParams, Resolve, RevisionChipNoDeps } from '../src/ui/revision-chip.ts'
-import { revisionChip } from '../src/ui-metadata.ts'
+import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
+import { revisionChip, revisionCodeChip } from '../src/ui-metadata.ts'
 import type { VcsRevision } from '../src/vcs-contracts.ts'
 import { layoutGraph } from '../src/vcs-graph.ts'
 
@@ -74,7 +75,7 @@ const drawn = () =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(RevisionChipNoDeps, {})
 
-    s.resolve(ReadParams, Message.Params({ ref: 'mtkz', thread: 't1' }))
+    s.resolve(ReadParams, Message.Params({ ref: 'mtkz', thread: 't1', bare: false }))
     s.expectExact(Resolve.make({ ref: 'mtkz', thread: 't1' }))
     return s
   })
@@ -120,6 +121,34 @@ describe('the revision chip', () => {
       s.childEmit(PreviewCard, 'revision-card', hover)
       s.expectNone()
       s.expect(Locator.attr('data-revision-missing')).toHaveText("No revision mtkz in this thread's repository.")
+    }),
+  )
+
+  // Owner, 2026-12-15: `a8c03454` in an answer stayed plain code. A bare code span shaped like a revision is offered the
+  // same chip (`markdown.inline:code`); one no revision answers stays code, so an ordinary word never becomes a link.
+  it('draws from bare code spans shaped like a jj change id or a commit id, never from words, numbers or operations', () => {
+    assert.strictEqual(revisionCodeChip.slot, 'markdown.inline:code')
+    assert.strictEqual(revisionCodeChip.source.module, revisionChip.source.module)
+    const draws = (value: string) => slotWhenHolds({ when: revisionCodeChip.when, params: { value } })
+    for (const value of ['a8c03454', 'kxqpmzvw', '66db976e3f00aa11']) assert.isTrue(draws(value), value)
+    for (const value of ['cancelled', 'runs.list', '12345678', 'deadbeef', 'kxqp', 'thread-1', 'jj:kxqpmzvw']) assert.isFalse(draws(value), value)
+  })
+
+  it.effect('a bare code span stays code while it reads and when no revision answers it, and is the chip once one does', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(RevisionChipNoDeps, {})
+      s.resolve(ReadParams, Message.Params({ ref: 'a8c03454', thread: 't1', bare: true }))
+      s.expectExact(Resolve.make({ ref: 'a8c03454', thread: 't1' }))
+      s.expect(Locator.tag('code')).toHaveText('a8c03454')
+      s.resolve(Resolve, Message.Missing())
+      s.expect(Locator.tag('code')).toHaveText('a8c03454')
+      s.expect(chip).toHaveAttribute('data-revision-chip', 'missing')
+      s.expect(Locator.text('jj:a8c03454')).toBeAbsent()
+      const known = yield* HtmlScene.make(RevisionChipNoDeps, {})
+      known.resolve(ReadParams, Message.Params({ ref: '66db976e', thread: 't1', bare: true }))
+      known.expectExact(Resolve.make({ ref: '66db976e', thread: 't1' }))
+      known.resolve(Resolve, Message.Resolved({ found }))
+      known.expect(chip).toHaveText(found.title)
     }),
   )
 })

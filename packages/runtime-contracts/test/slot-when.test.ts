@@ -51,4 +51,14 @@ describe('SlotItem.when', () => {
     assert.isFalse(slotWhenHolds({ when: dsh.when, params: { threadId: 'thr_1' } }))
     assert.isFalse(slotWhenHolds({ when: dsh.when, params: {} }))
   })
+
+  it('a matches clause holds on a param its pattern matches, so a code span shaped like a revision draws the revision chip', () => {
+    const revision = { ...stamp, slot: 'markdown.inline:code', when: [{ param: 'value', matches: '^[0-9a-f]{7,64}$' }] } as const
+    assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(revision), revision)
+    assert.strictEqual(decode({ ...stamp, when: [{ param: 'value', matches: '[' }] })._tag, 'Failure')
+    assert.strictEqual(decode({ ...stamp, when: [{ param: 'value', matches: '^a', prefix: 'a' }] })._tag, 'Failure')
+    assert.isTrue(slotWhenHolds({ when: revision.when, params: { value: 'a8c03454' } }))
+    assert.isFalse(slotWhenHolds({ when: revision.when, params: { value: 'runs.list' } }))
+    assert.isFalse(slotWhenHolds({ when: revision.when, params: {} }))
+  })
 })

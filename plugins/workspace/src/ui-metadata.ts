@@ -125,6 +125,18 @@ export const revisionChip = {
 } satisfies UiContribution
 
 /**
+ * The same chip for a revision an answer writes as bare inline code (`a8c03454`, `kxqpmzvw`), DSH's revision-shaped token
+ * (dshfiles jujutsu `chat-reference.ts`): jj change ids use the letters k–z, commit ids hex with a digit and a letter, so
+ * ordinary words and numbers never ask. The chip reads it with `vcs.show`; one no revision answers stays code.
+ */
+export const revisionCodeChip = {
+  ...revisionChip,
+  slot: 'markdown.inline:code',
+  id: 'workspace.revision-code',
+  when: [{ param: 'value', matches: '^(?:[k-z]{8,64}|(?=[0-9a-f]*[a-f])(?=[0-9a-f]*[0-9])[0-9a-f]{7,64})$' }],
+} satisfies UiContribution
+
+/**
  * Workspaces, the landing board: every project's thread workspaces, what each needs to land and the project's Land all
  * ready (DSH's Workspaces page). Two panels keep their own filter and folded projects, so it opens more than once.
  */

@@ -190,8 +190,30 @@ const faceNodes = (face: MentionFace): ReadonlyArray<Node> => {
   return [face_]
 }
 
+/** A thread id as an answer writes one in inline code: the bare UUID, or the `thread-<uuid>` its workspace folder is named. */
+const threadId = /^(?:thread-)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/iu
+
+/** The thread an inline code span names (`a8c0…-…`), read as a `thread` reference; null for any other text. */
+const ofCode = (text: string): Mention | null => {
+  const id = threadId.exec(text)?.[1]
+  return id === undefined ? null : { kind: 'thread', target: id.toLowerCase() }
+}
+
+/** Every reference a text names in its inline code spans, in order: what a page reads labels for before it draws them. */
+const inCode = (text: string): ReadonlyArray<Mention> =>
+  [...text.matchAll(/`([^`\n]+)`/gu)].flatMap(match => {
+    const mention = ofCode(match[1] ?? '')
+    return mention === null ? [] : [mention]
+  })
+
 /** How a reference reads, wherever a page draws one. */
 export class MentionChips {
+  /**
+   * A reference an answer writes as inline code rather than as an `@` token (DSH's code-surface references, dshfiles chat
+   * `inline-references.tsx`): a thread id. It draws as the chip only once its read found it, and stays code otherwise.
+   */
+  static readonly ofCode = ofCode
+  static readonly inCode = inCode
   /** The key a label is learned and kept under. */
   static readonly key = (mention: Mention): string => `${mention.kind}:${mention.target}`
   static readonly faceOf = faceOf

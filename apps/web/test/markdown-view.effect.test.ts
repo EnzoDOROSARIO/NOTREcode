@@ -7,7 +7,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
 import { InlineRefs } from '@notrecode/web-plugin/inline-refs'
 import { type Block, parseBlocks } from '@notrecode/runtime-contracts/markdown'
-import { linkTarget } from '@notrecode/web-plugin/markdown-blocks'
+import { codePath, linkTarget } from '@notrecode/web-plugin/markdown-blocks'
 import { CodeHighlight, type MarkdownRefs, markdownNodes, refNodes } from '@notrecode/web-plugin/markdown'
 import { pageSlots } from '@notrecode/web-plugin/page-sources'
 
@@ -283,7 +283,35 @@ const RefProse = Html.component({
     ),
 })
 
+/** Every inline code span no scheme names, offered to the refs as a `code` token (`markdown.inline:code`). */
+const CodeRefProse = Html.component({
+  name: 'CodeRefProse',
+  props: Schema.Struct({ source: Schema.String }),
+  model: Schema.String,
+  message: Refs,
+}).make({
+  init: $ => $.set($.props.source),
+  update: {},
+  view: (h, source) =>
+    h.div.children(
+      ...markdownNodes(h, source, {
+        ...refs,
+        token: token =>
+          token.scheme === 'code' && /^[0-9a-f]{8}$/u.test(token.value) ? [h.mark.attr('data-code-ref', token.value).children('revision')] : null,
+      }),
+    ),
+})
+
 describe('what a message names', () => {
+  // Owner, 2026-12-15: `a8c03454` in an answer was plain code; a revision a plugin can resolve should read as its chip.
+  it.effect('offers an inline code span no scheme names as a code token, and keeps it code when nothing claims it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(CodeRefProse, { source: 'Landed as `a8c03454`, then `cancelled`.' })
+      s.expect(Locator.attr('data-code-ref', 'a8c03454')).toHaveText('revision')
+      s.expect(Locator.tag('code')).toHaveText('cancelled')
+    }),
+  )
+
   it('reads revisions and images from code spans and bare text, and leaves paths, URLs and times alone', () => {
     assert.deepStrictEqual(InlineRefs.of('jj:kxqpmzvw'), { _tag: 'Token', scheme: 'jj', value: 'kxqpmzvw' })
     assert.deepStrictEqual(InlineRefs.of('shots/after.png'), { _tag: 'Image', uri: 'shots/after.png', name: 'after.png' })
@@ -438,6 +466,7 @@ describe('a file path an answer links to', () => {
       h.div.children(
         ...markdownNodes(h, source, {
           ...refs,
+          codePaths: true,
           path: (target, label) =>
             target.path.endsWith('.md')
               ? null
@@ -463,6 +492,27 @@ describe('a file path an answer links to', () => {
       s.expect(Locator.attr('data-opens', 'src/add.ts')).toHaveText('add')
       s.expect(Locator.attr('data-opens', 'src/add.ts')).toHaveAttribute('data-line', '42')
       s.expect(Locator.attr('data-file-path', 'NOTES.md')).toHaveText('the notes')
+    }),
+  )
+
+  // Owner, 2026-12-15: an answer's `foo.ts:12` was plain code. DSH offers each inline code span to its reference
+  // providers (dshfiles chat `inline-references.tsx`, the `code` surface); a span shaped like a file goes to the opener.
+  it('reads a file an inline code span names, and leaves operations, versions and words as code', () => {
+    assert.deepStrictEqual(codePath('foo.ts:12'), { path: 'foo.ts', line: 12 })
+    assert.deepStrictEqual(codePath('plugins/runs/src/a.ts:12:4'), { path: 'plugins/runs/src/a.ts', line: 12 })
+    assert.deepStrictEqual(codePath('src/a.ts#L7'), { path: 'src/a.ts', line: 7 })
+    assert.deepStrictEqual(codePath('docs/notes.md'), { path: 'docs/notes.md', line: undefined })
+    for (const text of ['runs.list', 'agent.interrupt', 'v1.2.3', 'README.md', 'cancelled', 'a8c03454', 'https://x.dev/a.ts', 'a.ts:0'])
+      assert.isNull(codePath(text), text)
+  })
+
+  it.effect('draws an inline code span naming a file through the path ref, and code where it answers none', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PathProse, { source: 'Fixed in `src/add.ts:42`; see `docs/notes.md` and `runs.list`.' })
+      s.expect(Locator.attr('data-opens', 'src/add.ts')).toHaveText('src/add.ts:42')
+      s.expect(Locator.attr('data-opens', 'src/add.ts')).toHaveAttribute('data-line', '42')
+      s.expect(Locator.text('docs/notes.md')).toExist()
+      s.expect(Locator.attr('data-opens')).toHaveCount(1)
     }),
   )
 })

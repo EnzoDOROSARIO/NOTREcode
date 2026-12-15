@@ -765,6 +765,47 @@ describe("a sent message's parts in one bubble (owner round 12, r12-img1)", () =
       s.expect(Locator.text('@thread:t9')).toHaveCount(0)
     }),
   )
+
+  // Owner, 2026-12-15: an answer's `thread-<id>` in inline code was plain text. DSH reads a code span as a reference only
+  // when it resolves (dshfiles chat `inline-references.tsx`): the thread's chip once its read found it, code before that
+  // and when it found nothing; a span nobody resolves stays code.
+  it.effect('a thread id an answer writes as inline code is the thread chip once its read finds it, and code until then', () =>
+    Effect.gen(function* () {
+      const id = '0b6c6f9e-1111-4222-8333-444455556666'
+      const gone = 'ffffffff-1111-4222-8333-444455556666'
+      const s = yield* opened('t-code-ref', {
+        items: [
+          {
+            _tag: 'Prose',
+            key: 'p1',
+            messageId: 'p1',
+            author: undefined,
+            authorName: undefined,
+            text: `Continued in \`thread-${id}\` (not \`${gone}\`), then \`cancelled\`.`,
+            live: false,
+            at: 0,
+            media: {},
+            unshown: {},
+            sizes: {},
+          },
+        ],
+      })
+      const agent = Locator.attr('data-turn', 'agent')
+      s.expect(Locator.inside(agent, Locator.attr('data-mention-chip'))).toBeAbsent()
+      s.expect(Locator.inside(agent, Locator.text(`thread-${id}`))).toExist()
+      const label = { chip: true, prefix: '', icon: 'chat', card: [], tone: null, open: null, actions: [] }
+      s.subscription(
+        `mention-labels::thread::${id} thread::${gone}`,
+        TimelineMessage.LabeledMentions({
+          labels: { [`thread:${id}`]: { ...label, found: true, label: 'Fix the login flow' }, [`thread:${gone}`]: { ...label, found: false, label: '' } },
+        }),
+      )
+      s.expect(Locator.inside(agent, Locator.attr('data-mention-chip', 'thread'))).toHaveAttribute('data-mention-target', id)
+      s.expect(Locator.inside(agent, Locator.attr('data-mention-chip', 'thread'))).toHaveText('Fix the login flow')
+      s.expect(Locator.inside(agent, Locator.text(gone))).toExist()
+      s.expect(Locator.inside(agent, Locator.text('cancelled'))).toExist()
+    }),
+  )
 })
 
 /**

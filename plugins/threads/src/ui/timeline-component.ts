@@ -1,7 +1,7 @@
 import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import { composerRequest } from '@notrecode/web-plugin/composer-requests'
 import { pageCommandId } from '@notrecode/web-plugin/palette-command'
-import { Mentions, type MentionSpan } from '@notrecode/runtime-contracts/mention-tokens'
+import { type Mention, Mentions, type MentionSpan } from '@notrecode/runtime-contracts/mention-tokens'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import type { ToolView } from '@notrecode/runtime-contracts/ui'
 import { Html } from '@effect/ui/html'
@@ -1101,13 +1101,16 @@ const TimelineModel = Schema.Struct({
   mentionLabels: MentionLabels,
 })
 
-/** The references the messages name (a person's or an answer's) that the model has no label for yet. */
-const unlabelled = (model: typeof TimelineModel.Type): ReadonlyArray<MentionSpan> => {
+/**
+ * The references the messages name (a person's or an answer's) that the model has no label for yet: their `@` tokens,
+ * and the thread ids an answer writes as inline code.
+ */
+const unlabelled = (model: typeof TimelineModel.Type): ReadonlyArray<Mention> => {
   const seen = new Set<string>()
   return model.facts.items.flatMap(item =>
     item._tag === 'User' || (item._tag === 'Prose' && !item.live)
-      ? Mentions.spans(item.text).filter(span => {
-          const key = MentionChips.key(span)
+      ? [...Mentions.spans(item.text), ...(item._tag === 'Prose' ? MentionChips.inCode(item.text) : [])].filter(mention => {
+          const key = MentionChips.key(mention)
           if (model.mentionLabels[key] !== undefined || seen.has(key)) return false
           seen.add(key)
           return true
@@ -1321,7 +1324,8 @@ export const Timeline = TimelineDef.make({
                 button.title,
               ),
           ),
-        // A file the answer links to, as a button running the opener a plugin declares for it (`PathOpener`).
+        codePaths: true,
+        // A file the answer links to or names in inline code, as a button running the opener a plugin declares for it (`PathOpener`).
         path: (target, label) => {
           const opening = pagePathOpeners.opening({ path: target.path, line: target.line, threadId: facts.threadId })
           if (opening === undefined) return null
@@ -1337,10 +1341,13 @@ export const Timeline = TimelineDef.make({
           ]
         },
         token: ({ scheme, value }) => {
+          const named = scheme === 'code' ? MentionChips.ofCode(value) : null
+          // A thread id in inline code is its chip once its read found the thread; until then, and when none did, code.
+          if (named !== null) return model.mentionLabels[MentionChips.key(named)]?.found === true ? [chipView({ ...named, start: 0, end: 0 })] : null
           index += 1
           const items = slotItems(h, {
             slot: `markdown.inline:${scheme}`,
-            params: { threadId: facts.threadId, value },
+            params: { threadId: facts.threadId, value, scheme },
             key: `${itemKey}:ref-${index}`,
             inline: true,
             onEmit: openedPanel,

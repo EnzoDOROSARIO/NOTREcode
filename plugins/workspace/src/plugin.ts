@@ -28,6 +28,7 @@ import {
   missingWorkspaceNotice,
   pullRequestPanel,
   revisionChip,
+  revisionCodeChip,
   threadPrChip,
   turnLand,
   vcsHistoryPanel,
@@ -37,7 +38,7 @@ import {
 
 /**
  * What this plugin adds to `ui.contributions`: everything when no slot is asked, else its items in that slot (the header
- * Land, the newest turn's Land, the timeline's `jj:` revision chip).
+ * Land, the newest turn's Land, the timeline's revision chips).
  */
 const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly slot: string | undefined }): ReadonlyArray<unknown> => {
   if (input.slot === undefined)
@@ -49,12 +50,16 @@ const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly
       workspaceChip,
       turnLand,
       revisionChip,
+      revisionCodeChip,
       landCommand,
       changesCard,
       threadPrChip,
       missingWorkspaceNotice,
     ]
-  return [...input.entries, ...[workspaceChip, turnLand, revisionChip, threadPrChip, missingWorkspaceNotice].filter(item => item.slot === input.slot)]
+  return [
+    ...input.entries,
+    ...[workspaceChip, turnLand, revisionChip, revisionCodeChip, threadPrChip, missingWorkspaceNotice].filter(item => item.slot === input.slot),
+  ]
 }
 import { vcsHistoryContributions } from './vcs-history.ts'
 import { type AutoWorkspace, workspaceContributions } from './workspaces.ts'
@@ -238,10 +243,10 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
     }),
   })
 
-/** The VCS graph's own entries: its panel and the timeline's `jj:` chip, every one when no slot is asked. */
+/** The VCS graph's own entries: its panel and the timeline's revision chips, every one when no slot is asked. */
 const vcsSlotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly slot: string | undefined }): ReadonlyArray<unknown> => {
-  if (input.slot === undefined) return [...input.entries, vcsHistoryPanel, revisionChip]
-  return [...input.entries, ...[revisionChip].filter(item => item.slot === input.slot)]
+  if (input.slot === undefined) return [...input.entries, vcsHistoryPanel, revisionChip, revisionCodeChip]
+  return [...input.entries, ...[revisionChip, revisionCodeChip].filter(item => item.slot === input.slot)]
 }
 
 /**

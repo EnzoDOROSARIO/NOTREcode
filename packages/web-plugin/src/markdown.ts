@@ -13,6 +13,7 @@ import {
   codeBar,
   codeBlock,
   codeFrame,
+  codePath,
   codeSpan,
   diffBlock,
   diffRow,
@@ -86,6 +87,11 @@ export interface MarkdownRefs<Msg> {
   readonly embed?: (embed: Embed) => View.Children<Msg>
   /** An `@kind:target` mention in the text, as the chip the composer drew it with; without it the token stays text. */
   readonly mention?: (span: MentionSpan) => View.Children<Msg>[number]
+  /**
+   * Inline code naming a file (`src/a.ts:42`, `codePath`) goes to `path` too, around its own text: an answer's, where
+   * a span is how an agent points at code. Without it only a link's target does, as a document's Markdown reads.
+   */
+  readonly codePaths?: boolean
   /** A workspace file the text links to, around its label: what opens it (`PathOpener`), `null` to keep it code. */
   readonly path?: (target: { readonly path: string; readonly line: number | undefined }, label: View.Children<Msg>) => View.Children<Msg> | null
   /** A closed fenced block's buttons, before its Copy (`CodeBlockAction`); without it a block has Copy only. */
@@ -159,9 +165,14 @@ const inline = <Msg>(h: Html.H<Msg>, text: string, refs: MarkdownRefs<Msg> | und
     .filter(piece => piece !== '')
     .flatMap<View.Children<Msg>[number]>(piece => {
       if (piece.length > 2 && piece.startsWith('`') && piece.endsWith('`')) {
-        const code = h.code.class(codeSpan).children(piece.slice(1, -1))
-        const ref = refs === undefined ? null : InlineRefs.of(piece.slice(1, -1))
-        return refs === undefined || ref === null ? [code] : refNode(refs, ref, [code])
+        const text = piece.slice(1, -1)
+        const code = h.code.class(codeSpan).children(text)
+        if (refs === undefined) return [code]
+        const ref = InlineRefs.of(text)
+        if (ref !== null) return refNode(refs, ref, [code])
+        const file = refs.codePaths === true ? codePath(text) : null
+        const opened = file === null ? null : (refs.path?.(file, [text]) ?? null)
+        return opened ?? refs.token({ _tag: 'Token', scheme: 'code', value: text }) ?? [code]
       }
       if (piece.length > 4 && piece.startsWith('**') && piece.endsWith('**')) return [h.strong.children(...inline(h, piece.slice(2, -2), refs, links))]
       const embedded = links ? InlineRefs.embed.exec(piece) : null
