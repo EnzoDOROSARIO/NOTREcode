@@ -1635,22 +1635,24 @@ const sendsAlone = (model: ThreadViewModel) => model.sendable.some(entry => entr
 const claimOf = (model: ThreadViewModel, text: string) =>
   model.shared.draftId === '' ? {} : { claim: { draftId: model.shared.draftId, seq: model.shared.seq, text } }
 
-/** A sent, queued or steered draft: the page's own input, so what others did before it counts as answered. */
+/**
+ * A sent, queued or steered draft: the page's own input, so what others did before it counts as answered. The composer
+ * empties at the press, whichever way the draft goes: the answer can take as long as the turn takes to start (a queued
+ * message on a thread whose turn ended is posted and its turn started before `agent.queue.add` answers), and a field still
+ * holding the words reads as a press that did nothing. A send that fails puts them back (`restoredFrom`).
+ */
 const sendingFrom = (model: ThreadViewModel, files: ThreadViewModel['pending'] = []): ThreadViewModel => ({
   ...model,
   sending: { draft: model.draft, files },
+  draft: '',
+  pending: model.pending.filter(file => !files.includes(file)),
   guard: null,
 })
 
-/**
- * A send that starts a turn (not a steer into one): the message shows in the timeline at once (`ownSend`), so the
- * composer empties instead of holding the same words and pictures beside it; a send that fails puts them back.
- */
+/** A send that starts a turn (not a steer into one): the message also shows in the timeline at once (`ownSend`). */
 const sendingFresh = (model: ThreadViewModel): ThreadViewModel => ({
   ...sendingFrom(model, model.pending),
   ownSend: { after: model.messages.at(-1)?.seq ?? 0, text: model.draft.trim(), files: model.pending },
-  draft: '',
-  pending: [],
 })
 
 /** A send that did not land: its words and pictures go back into the composer, before whatever was typed since. */
@@ -1665,28 +1667,13 @@ const restoredFrom = (model: ThreadViewModel): ThreadViewModel => {
   }
 }
 
-/**
- * What the person typed into the field between Send and its acknowledgement: the field still holds the sent text, so
- * only the words added to it (after it, or at a caret inside it) are the next draft. A sent text that was edited, not
- * only added to, stays whole: nothing the person wrote is dropped.
- */
-const typedAfterSend = (options: { readonly sent: string; readonly field: string }): string => {
-  const { sent, field } = options
-  if (field === sent) return ''
-  let head = 0
-  while (head < sent.length && head < field.length && sent[head] === field[head]) head += 1
-  let tail = 0
-  while (tail < sent.length - head && tail < field.length - head && sent[sent.length - 1 - tail] === field[field.length - 1 - tail]) tail += 1
-  return head + tail === sent.length ? field.slice(head, field.length - tail).trim() : field
-}
-
+/** The send was answered: the field holds only what was typed since the press; files nobody posted come back. */
 const sentFrom = (model: ThreadViewModel, postedFiles = true): ThreadViewModel => {
   const sent = model.sending
   return {
     ...model,
     sending: null,
-    draft: sent === null ? model.draft : typedAfterSend({ sent: sent.draft, field: model.draft }),
-    pending: sent === null || !postedFiles ? model.pending : model.pending.filter(file => !sent.files.includes(file)),
+    pending: sent === null || postedFiles ? model.pending : [...sent.files, ...model.pending],
     error: '',
     others: null,
     guard: null,
@@ -2352,7 +2339,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         ? { model: { ...sentFrom(model), runId: message.runId, busy: true, steers }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } }
         : only({ ...sentFrom(model), steers })
     },
-    SteerFailed: (message): ThreadViewStep => only({ ...model, sending: null, error: message.message }),
+    SteerFailed: (message): ThreadViewStep => only({ ...restoredFrom(model), ownSend: model.ownSend, sending: null, error: message.message }),
     SubmittedQueue: (): ThreadViewStep => {
       if (model.preparing > 0) return heldFrom(model, 'queue')
       if (model.pending.length > 0 || annotationsAlone(model)) return queuedWithFiles(model, '')

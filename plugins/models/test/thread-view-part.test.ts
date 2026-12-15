@@ -109,10 +109,10 @@ describe('thread view messages', () => {
     assert.deepStrictEqual(idle.commands, [])
   })
 
-  it('keeps a refused steer in the composer, then clears the draft and error only after a successful retry', () => {
+  it('puts a refused steer back in the composer, then clears the draft and error only after a successful retry', () => {
     const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Keep my note', busy: true, runId: 'run-1' }
     const submitted = send(model, ThreadViewMessage.SubmittedNow()).model
-    assert.strictEqual(submitted.draft, 'Keep my note')
+    assert.strictEqual(submitted.draft, '', 'the field empties at the press')
     assert.lengthOf(send(submitted, ThreadViewMessage.SubmittedNow()).commands, 0)
 
     const failed = send(submitted, ThreadViewMessage.SteerFailed({ message: 'This runtime cannot steer now' })).model
@@ -124,23 +124,18 @@ describe('thread view messages', () => {
     assert.strictEqual(result.error, '')
   })
 
-  it('keeps only what was typed after Send as the next draft once the send is acknowledged (qs-2026-12-11b D)', () => {
+  it('keeps what was typed after Send as the next draft once the send is acknowledged (qs-2026-12-11b D)', () => {
     const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Fix the login. No tools.' }
     const sent = send(model, { _tag: 'Submitted' }).model
-    const appended = send({ ...sent, draft: 'Fix the login. No tools. Then the logout' }, ThreadViewMessage.StartedRun({ runId: 'run-1' })).model
-    assert.strictEqual(appended.draft, 'Then the logout')
-    // Typed at a caret left inside the sent text: the words around it were sent, the inserted ones were not.
-    const inserted = send({ ...sent, draft: 'Fix the login. What colours? No tools.' }, ThreadViewMessage.StartedRun({ runId: 'run-1' })).model
-    assert.strictEqual(inserted.draft, 'What colours?')
-    // A sent text edited (not only added to) stays whole: nothing the person wrote is dropped.
-    const edited = send({ ...sent, draft: 'Fix the logout. No tools.' }, ThreadViewMessage.StartedRun({ runId: 'run-1' })).model
-    assert.strictEqual(edited.draft, 'Fix the logout. No tools.')
+    assert.strictEqual(sent.draft, '', 'the field empties at the press')
+    const typed = send({ ...sent, draft: 'Then the logout' }, ThreadViewMessage.StartedRun({ runId: 'run-1' })).model
+    assert.strictEqual(typed.draft, 'Then the logout')
   })
 
   it('a steer a runtime had to queue counts in the dock, clears the draft, and draws no bubble', () => {
     const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Run the tests after', busy: true, runId: 'run-1' }
     const sent = send(model, { _tag: 'Submitted' }).model
-    assert.strictEqual(sent.draft, 'Run the tests after', 'held until the server answers')
+    assert.strictEqual(sent.draft, '', 'the field empties at the press')
     const queued = send(sent, { _tag: 'Steered', runId: 'run-1', delivered: 'queued', messageId: '', mode: 'next-step' }).model
     assert.strictEqual(queued.draft, '')
     assert.strictEqual(queued.queued, 1)

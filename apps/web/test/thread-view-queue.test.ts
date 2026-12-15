@@ -4,8 +4,8 @@ import { openThread, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } f
 
 /**
  * A message with pictures sent while a turn runs (plans/work/claude-runtime.md S6): a steer carries text only, so the
- * whole message goes to the thread's queue, its pictures and their `@ImageN` names with it, and the draft and its
- * pictures clear only once the queue answered. Nothing is refused and nothing is dropped.
+ * whole message goes to the thread's queue, its pictures and their `@ImageN` names with it. The composer empties at the
+ * press and a refused queue puts the words and pictures back. Nothing is refused and nothing is dropped.
  */
 
 const argsOf = (command: Command.Command<unknown, unknown> | undefined) => (command === undefined || command._tag === 'Interrupt' ? undefined : command.args)
@@ -34,24 +34,47 @@ describe('a message with pictures sent while a turn runs', () => {
     assert.deepInclude(argsOf(send(running(), ThreadViewMessage.Submitted({ correlationId: 'press-1' })).commands[0]), { correlationId: 'press-1' })
   })
 
-  it('keeps the draft and its picture until the queue answered, then clears both', () => {
+  it('empties the composer at the press, sends once, and settles without touching what was typed since', () => {
     const sending = send(running(), ThreadViewMessage.Submitted({}))
-    assert.strictEqual(sending.model.draft, 'what is wrong in @Image1 ', 'nothing is cleared before the server saved it')
-    assert.lengthOf(sending.model.pending, 1)
+    assert.strictEqual(sending.model.draft, '', 'the press empties the field')
+    assert.lengthOf(sending.model.pending, 0, 'and its pictures')
     // A second press while the first is out sends nothing more.
     assert.lengthOf(send(sending.model, ThreadViewMessage.Submitted({})).commands, 0)
-    const queued = send(sending.model, ThreadViewMessage.QueuedMessage())
-    assert.strictEqual(queued.model.draft, '')
+    const typed = send(sending.model, ThreadViewMessage.UpdatedDraft({ value: 'next one' }))
+    const queued = send(typed.model, ThreadViewMessage.QueuedMessage())
+    assert.strictEqual(queued.model.draft, 'next one', 'what was typed since the press stays')
     assert.lengthOf(queued.model.pending, 0)
     assert.strictEqual(queued.model.queued, sending.model.queued + 1, 'the dock reads the queue again')
   })
 
-  it('a refused queue keeps the draft and its picture, with the reason', () => {
+  // Owner 2026-12-15: on a thread whose external turn had ended with subagents still running, Enter showed nothing,
+  // then the message posted while its words stayed in the composer until `agent.queue.add` answered, long after.
+  it('a text-only queue or steer press empties the field at once, ignores repeated presses, and clears it once', () => {
+    const typedOnly: ThreadViewModel = { ...running(), draft: 'check the subagents', pending: [] }
+    for (const press of [ThreadViewMessage.SubmittedQueue(), ThreadViewMessage.Submitted({}), ThreadViewMessage.SubmittedNow()]) {
+      const first = send(typedOnly, press)
+      assert.strictEqual(first.model.draft, '', `${press._tag} empties the field before the server answers`)
+      assert.lengthOf(first.commands, 1, `${press._tag} sends once`)
+      const again = send(send(first.model, press).model, press)
+      assert.lengthOf(again.commands, 0, `a repeated ${press._tag} sends nothing more`)
+      const answered = send(
+        again.model,
+        first.commands[0]?.name === 'QueueTurn'
+          ? ThreadViewMessage.QueuedMessage()
+          : ThreadViewMessage.Steered({ runId: 'run-1', delivered: 'next-step', messageId: 'm9', mode: 'next-step' }),
+      )
+      assert.strictEqual(answered.model.draft, '', `${press._tag}: the answer brings nothing back`)
+      assert.isNull(answered.model.sending)
+    }
+  })
+
+  it('a refused queue puts the draft and its picture back, with the reason', () => {
     const sending = send(running(), ThreadViewMessage.Submitted({}))
     const refused = send(sending.model, ThreadViewMessage.SteerFailed({ message: 'Could not queue it: the queue is offline' }))
     assert.strictEqual(refused.model.draft, 'what is wrong in @Image1 ')
-    assert.lengthOf(refused.model.pending, 1)
+    assert.deepStrictEqual(refused.model.pending, [picture])
     assert.include(refused.model.error, 'the queue is offline')
+    assert.lengthOf(send(refused.model, ThreadViewMessage.Submitted({})).commands, 1, 'and the next press sends again')
   })
 
   // Owner 2026-12-12: editing a queued message brought back "@Image1" as plain words, its picture gone.
