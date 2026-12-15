@@ -16,7 +16,6 @@ const { environmentValue, essentials: windowsEssentials } = WindowsEnvironment
  * the inherited one case-insensitively (`Path` and `PATH` are one variable). Off Windows it is the platform's spawner.
  */
 
-
 // The escaping cross-spawn applies before handing a command line to `cmd.exe` (MIT, (c) 2018 Made With MOXY Lda,
 // https://github.com/moxystudio/node-cross-spawn lib/util/escape.js), reimplemented here: `cmd.exe /s /c` reads carets
 // before quotes, so every metacharacter is escaped, and a `node_modules/.bin` shim re-parses `%*` once more.

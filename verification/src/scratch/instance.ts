@@ -456,10 +456,9 @@ const up = Effect.fn('scratch up')(function* (options: {
         yield* scan
         const started = yield* Effect.raceFirst(
           Deferred.await(ready).pipe(Effect.map(value => Option.some(value))),
-          host.isAlive(devPid).pipe(
-            Effect.repeat({ schedule: Schedule.spaced('200 millis'), while: alive => alive }),
-            Effect.as(Option.none<typeof Ready.Type>()),
-          ),
+          host
+            .isAlive(devPid)
+            .pipe(Effect.repeat({ schedule: Schedule.spaced('200 millis'), while: alive => alive }), Effect.as(Option.none<typeof Ready.Type>())),
         ).pipe(
           // A cold Vite start on a loaded machine (12 agents) takes tens of seconds; the bound only catches a hung start.
           Effect.timeoutOption(`${options.readyTimeoutMs} millis`),
@@ -564,9 +563,7 @@ const listProcesses = Effect.gen(function* () {
           { stdin: 'ignore' },
         )
       : ChildProcess.make('ps', ['-axo', 'pid=,ppid=,command='], { stdin: 'ignore' })
-  const handle = yield* spawner
-    .spawn(command)
-    .pipe(Effect.mapError(platformError('could not list processes', 'Check that `ps` is on PATH, then retry.')))
+  const handle = yield* spawner.spawn(command).pipe(Effect.mapError(platformError('could not list processes', 'Check that `ps` is on PATH, then retry.')))
   const [code, listing] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 2 })
   if (Number(code) !== 0)
     return yield* fail(

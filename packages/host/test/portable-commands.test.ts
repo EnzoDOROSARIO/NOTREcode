@@ -63,7 +63,10 @@ describe('portable commands on Windows', () => {
           assert.deepStrictEqual(yield* find({ command: 'tool.exe', env }), Option.some(path.join(root, 'second', 'tool.exe')))
           assert.deepStrictEqual(yield* find({ command: 'missing', env }), Option.none())
           // A directory part resolves against the working directory, never PATH.
-          assert.deepStrictEqual(yield* find({ command: 'bin/local', env, cwd: path.join(root, 'project') }), Option.some(path.join(root, 'project', 'bin', 'local.cmd')))
+          assert.deepStrictEqual(
+            yield* find({ command: 'bin/local', env, cwd: path.join(root, 'project') }),
+            Option.some(path.join(root, 'project', 'bin', 'local.cmd')),
+          )
         }),
       ),
     )
@@ -78,7 +81,10 @@ describe('portable commands on Windows', () => {
           const systemRoot = path.join(root, 'Windows')
           const comspec = path.join(systemRoot, 'System32', 'cmd.exe')
           const base = { SystemRoot: systemRoot, ComSpec: comspec, PATHEXT: '.EXE;.CMD' }
-          assert.deepStrictEqual(yield* resolve({ ...base, NOTRECODE_SHELL: 'C:\\tools\\pwsh.exe', PATH: root }), { kind: 'powershell', path: 'C:\\tools\\pwsh.exe' })
+          assert.deepStrictEqual(yield* resolve({ ...base, NOTRECODE_SHELL: 'C:\\tools\\pwsh.exe', PATH: root }), {
+            kind: 'powershell',
+            path: 'C:\\tools\\pwsh.exe',
+          })
           // WSL's bash sits in System32 and is on PATH first: only Git for Windows' launcher counts.
           assert.deepStrictEqual(yield* resolve({ ...base, PATH: `${path.join(systemRoot, 'System32')};${path.join(root, 'Git', 'cmd')}` }), {
             kind: 'posix',
@@ -121,7 +127,11 @@ describe('portable commands on Windows', () => {
           yield* spawn(ChildProcess.make('tool', ['a&b']))
           const [npm, pnpm] = yield* Ref.get(seen)
           assert.strictEqual(npm?.command, path.join(root, 'node', 'node.exe'))
-          assert.deepStrictEqual(npm?.args, [path.join(root, 'npm', 'node_modules', '@acme', 'cli', 'bin', 'cli.js'), '--append-system-prompt', 'line one\nline two'])
+          assert.deepStrictEqual(npm?.args, [
+            path.join(root, 'npm', 'node_modules', '@acme', 'cli', 'bin', 'cli.js'),
+            '--append-system-prompt',
+            'line one\nline two',
+          ])
           assert.isUndefined(npm?.options.shell)
           assert.strictEqual(pnpm?.command, path.join(root, 'node', 'node.exe'))
           assert.deepStrictEqual(pnpm?.args, [path.join(root, 'pnpm', 'tool', 'bin', 'tool'), 'a&b'])
@@ -147,7 +157,12 @@ describe('portable commands on Windows', () => {
           const path = yield* Path.Path
           const root = yield* tree(['npm/npm.cmd', 'Git/cmd/git.exe', 'Git/bin/bash.exe'])
           const { seen, spawner } = yield* recording
-          const inherited = { Path: `${path.join(root, 'npm')};${path.join(root, 'Git', 'cmd')}`, PATHEXT: '.EXE;.CMD', ComSpec: 'C:\\Windows\\System32\\cmd.exe', SystemRoot: 'C:\\Windows' }
+          const inherited = {
+            Path: `${path.join(root, 'npm')};${path.join(root, 'Git', 'cmd')}`,
+            PATHEXT: '.EXE;.CMD',
+            ComSpec: 'C:\\Windows\\System32\\cmd.exe',
+            SystemRoot: 'C:\\Windows',
+          }
           const portable = portableCommands({ spawner, platform: 'win32', fs, path, inherited: Effect.succeed(inherited) })
           const spawn = (command: ChildProcess.StandardCommand) => Effect.exit(Effect.scoped(portable.spawn(command)))
           yield* spawn(ChildProcess.make('npm', ['install', 'a b']))

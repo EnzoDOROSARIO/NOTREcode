@@ -79,7 +79,10 @@ describe('nodeHost across processes', () => {
               command: nodeHost.execPath,
               args: ['-e', 'console.log(`out ${process.pid}`); console.error(`err ${process.env.NOTRECODE_PROBE}`)'],
               cwd: directory,
-              env: { ...Object.fromEntries(Object.entries(yield* nodeHost.env).flatMap(([name, value]) => (value === undefined ? [] : [[name, value]]))), NOTRECODE_PROBE: 'seen' },
+              env: {
+                ...Object.fromEntries(Object.entries(yield* nodeHost.env).flatMap(([name, value]) => (value === undefined ? [] : [[name, value]]))),
+                NOTRECODE_PROBE: 'seen',
+              },
               log,
             })
             yield* gone(pid)
@@ -116,7 +119,14 @@ describe('nodeHost across processes', () => {
               detached: true,
               stdin: 'ignore',
             })
-            const grandchild = Number(yield* handle.stdout.pipe(Stream.decodeText, Stream.splitLines, Stream.runHead, Effect.map(line => (line._tag === 'Some' ? line.value : ''))))
+            const grandchild = Number(
+              yield* handle.stdout.pipe(
+                Stream.decodeText,
+                Stream.splitLines,
+                Stream.runHead,
+                Effect.map(line => (line._tag === 'Some' ? line.value : '')),
+              ),
+            )
             assert.isTrue(yield* nodeHost.isAlive(grandchild))
             assert.isTrue(yield* nodeHost.isGroupAlive(handle.pid))
             yield* nodeHost.signalGroup({ pid: handle.pid, signal: 'SIGTERM' })
@@ -142,9 +152,7 @@ describe('nodeHost across processes', () => {
               `@"${nodeHost.execPath}" -e "console.log(JSON.stringify(process.argv.slice(1)))" -- %*\r\n`,
             )
             const words = ['a b', 'x&y|z', '"q"', '100%', 'c:\\path\\', '^caret', '!bang!', '%PATH%', '']
-            const printed = yield* spawner.string(
-              ChildProcess.make('argv', words, { env: { PATH: `${directory};${(yield* nodeHost.env)['PATH'] ?? ''}` } }),
-            )
+            const printed = yield* spawner.string(ChildProcess.make('argv', words, { env: { PATH: `${directory};${(yield* nodeHost.env)['PATH'] ?? ''}` } }))
             assert.deepStrictEqual(JSON.parse(printed.trim()), words)
             const shell = yield* PortableCommands.resolveWindowsShell({ fs, path })(yield* nodeHost.env)
             if (shell.kind !== 'posix') return

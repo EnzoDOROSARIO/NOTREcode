@@ -11,10 +11,12 @@ const lockedFor = (failures: number, reason: 'PermissionDenied' | 'Busy' | 'NotF
     const flaky: FileSystem.FileSystem = {
       ...fs,
       rename: (oldPath, newPath) =>
-        Effect.flatMap(Ref.getAndUpdate(calls, count => count + 1), count =>
-          count < failures
-            ? Effect.fail(PlatformError.systemError({ _tag: reason, module: 'FileSystem', method: 'rename', pathOrDescriptor: newPath }))
-            : fs.rename(oldPath, newPath),
+        Effect.flatMap(
+          Ref.getAndUpdate(calls, count => count + 1),
+          count =>
+            count < failures
+              ? Effect.fail(PlatformError.systemError({ _tag: reason, module: 'FileSystem', method: 'rename', pathOrDescriptor: newPath }))
+              : fs.rename(oldPath, newPath),
         ),
     }
     return { flaky, calls }

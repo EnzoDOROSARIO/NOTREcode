@@ -63,7 +63,21 @@ const runInstaller = (options: { readonly baseUrl: string; readonly dir: string 
     Effect.gen(function* () {
       const child = yield* ChildProcess.make(
         'powershell.exe',
-        ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-BaseUrl', options.baseUrl, '-Dir', options.dir, '-NoSetup', '-NoPathUpdate'],
+        [
+          '-NoLogo',
+          '-NoProfile',
+          '-NonInteractive',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-File',
+          script,
+          '-BaseUrl',
+          options.baseUrl,
+          '-Dir',
+          options.dir,
+          '-NoSetup',
+          '-NoPathUpdate',
+        ],
         { stdin: 'ignore', env: { CI: '1' }, extendEnv: true },
       )
       const [exitCode, stdout, stderr] = yield* Effect.all(

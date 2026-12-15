@@ -159,8 +159,6 @@ const terminal = Layer.effect(
 export const start = (options: { readonly onBootFailure: (error: unknown) => void; readonly bootTrace: boolean }) => {
   // Before the runtime exists: `pre-runtime` and the first rows are recorded by the work that follows.
   if (options.bootTrace) BootTrace.enable()
-  const platform = Layer.mergeAll(childProcesses, terminal, stdioOutput).pipe(
-    Layer.provideMerge(Layer.mergeAll(fileSystem, NodePath.layer, NodeStdio.layer)),
-  )
+  const platform = Layer.mergeAll(childProcesses, terminal, stdioOutput).pipe(Layer.provideMerge(Layer.mergeAll(fileSystem, NodePath.layer, NodeStdio.layer)))
   Effect.runFork(main(options.onBootFailure).pipe(Effect.provide(platform)))
 }

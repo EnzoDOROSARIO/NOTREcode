@@ -13,7 +13,8 @@ describe('paths written on one platform and read on any', () => {
   })
 
   it('calls a Windows path absolute, so a workspace check cannot be walked around with a drive letter', () => {
-    for (const path of ['/home/me', 'C:\\Users\\me', 'C:/Users/me', 'c:', 'D:relative', '\\\\server\\share', '\\Windows']) assert.isTrue(PortablePaths.isAbsolute(path), path)
+    for (const path of ['/home/me', 'C:\\Users\\me', 'C:/Users/me', 'c:', 'D:relative', '\\\\server\\share', '\\Windows'])
+      assert.isTrue(PortablePaths.isAbsolute(path), path)
     for (const path of ['src/a.ts', 'a\\b.ts', '.', '../x', '~/dev', 'C', '']) assert.isFalse(PortablePaths.isAbsolute(path), path)
   })
 })

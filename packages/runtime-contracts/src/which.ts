@@ -23,7 +23,11 @@ export const findOnPath = (deps: { readonly fs: FileSystem.FileSystem; readonly 
         // A loop or a permission error on one PATH entry is not the command: the next entry is still checked.
         Effect.catchIf(PlatformError.isPlatformError, () => Effect.succeed(false)),
       )
-    const variable = (name: string) => Effect.map(Effect.orElseSucceed(Config.option(Config.String(name)), () => Option.none<string>()), Option.getOrElse(() => ''))
+    const variable = (name: string) =>
+      Effect.map(
+        Effect.orElseSucceed(Config.option(Config.String(name)), () => Option.none<string>()),
+        Option.getOrElse(() => ''),
+      )
     const searchPath = yield* variable('PATH')
     const separator = windows ? ';' : ':'
     const directories = [
