@@ -96,15 +96,7 @@ const Criteria = Schema.Struct({
   olderThanDays: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** The project to scan, or null for every project this installation knows. */
   project: Schema.NullOr(Schema.String),
-  /**
-   * How many hours without a write make a live thread idle, for the kinds that list live threads (`unlanded-thread`):
-   * its own threshold, far shorter than the grace period and than auto-archive.
-   */
-  idleThreadHours: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 })
-
-/** The idle threshold `idleThreadHours` defaults to: t3code's six hours, well before auto-archive's week. */
-export const defaultIdleThreadHours = 6
 
 /**
  * What an owner's scan or reap reports when its own operation failed: the seam carries one failure type, so

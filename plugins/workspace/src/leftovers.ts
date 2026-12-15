@@ -4,14 +4,14 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { leftoverFailure, leftoversReap, leftoversScan } from '@notrecode/leftovers/contracts'
 import type { Leftover, Outcome } from '@notrecode/leftovers/contracts'
 import { threadsGet } from '@notrecode/threads/contracts'
-import { Clock, Effect, Option } from 'effect'
+import { threadsFacts } from '@notrecode/threads/facts'
+import { Array, Clock, Effect, Option } from 'effect'
 import type { Workspace } from './contracts.ts'
 import { workspacesList, workspacesRemove, workspacesStatus } from './contracts.ts'
 
 const dayMillis = 86_400_000
-const hourMillis = 3_600_000
 
-type Criteria = { readonly olderThanDays: number; readonly project: string | null; readonly idleThreadHours: number }
+type Criteria = { readonly olderThanDays: number; readonly project: string | null }
 
 /**
  * One recorded workspace and the thread it belongs to: `Some` with the thread, or `None` when the thread record is gone
@@ -113,24 +113,32 @@ const unlandedOf = (workspace: Workspace) =>
     Effect.catchTag('WorkspaceMissingDirectory', () => Effect.succeed(0)),
   )
 
+/** The threads among `threads` the list draws under Done without a mark: the threads plugin's own `settled` fact. */
+const settledOf = (threads: ReadonlyArray<string>) =>
+  Kernel.pipe(
+    Effect.flatMap(kernel => Effect.forEach(Array.chunksOf(threads, 100), chunk => kernel.invoke(threadsFacts, { threads: chunk }))),
+    Effect.map(batches => new Set(batches.flatMap(batch => batch.facts.filter(fact => fact.settled).map(fact => fact.thread)))),
+  )
+
 /**
- * The threads auto-archive keeps because their workspace holds unlanded revisions: a live thread with no write for
- * `idleThreadHours` (not the grace period) whose workspace still holds work above its base. Never removable: land or abandon the work (the same
- * `leftovers.land` / `leftovers.abandon` a thread copy takes), and the sweep archives the thread on its own.
+ * The threads auto-archive keeps because their workspace holds unlanded revisions: a live thread that settled (no write
+ * for `threads.settleAfterHours`, never a pinned one) whose workspace still holds work above its base. The settle delay
+ * is its grace, so `olderThanDays` does not apply. Never removable: land or abandon the work (the same `leftovers.land` /
+ * `leftovers.abandon` a thread copy takes), and the sweep archives the thread on its own.
  */
 const scanUnlanded = (criteria: Criteria) =>
   Effect.gen(function* () {
-    const now = yield* Clock.currentTimeMillis
-    const cutoff = now - criteria.idleThreadHours * hourMillis
     const kernel = yield* Kernel
     const query: { readonly project?: string } = criteria.project === null ? {} : { project: criteria.project }
     const workspaces = yield* kernel.invoke(workspacesList, query)
+    const settled = yield* settledOf(workspaces.map(workspace => workspace.thread))
     const found = yield* Effect.forEach(
       workspaces,
       workspace =>
         Effect.gen(function* () {
+          if (!settled.has(workspace.thread)) return undefined
           const thread = yield* threadOf(workspace)
-          if (Option.isNone(thread) || thread.value.archivedAt !== null || thread.value.updatedAt > cutoff) return undefined
+          if (Option.isNone(thread) || thread.value.archivedAt !== null) return undefined
           const commits = yield* unlandedOf(workspace)
           if (commits === 0) return undefined
           const revisions = commits === 1 ? '1 unlanded revision' : `${String(commits)} unlanded revisions`
@@ -140,7 +148,7 @@ const scanUnlanded = (criteria: Criteria) =>
             id: `unlanded-thread:${workspace.thread}`,
             kind: 'unlanded-thread',
             title: thread.value.title,
-            detail: `no write since ${new Date(thread.value.updatedAt).toISOString()}; its workspace ${workspace.path} holds ${revisions}`,
+            detail: `settled, no write since ${new Date(thread.value.updatedAt).toISOString()}; its workspace ${workspace.path} holds ${revisions}`,
             since: thread.value.updatedAt,
             removable: false,
             blocker,

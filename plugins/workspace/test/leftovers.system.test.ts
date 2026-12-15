@@ -5,9 +5,10 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { leftoversPlugin } from '@notrecode/leftovers'
 import { leftoversInspect, leftoversLand, leftoversList, leftoversRemove } from '@notrecode/leftovers/contracts'
 import { threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'
-import { threadsPlugin } from '@notrecode/threads'
+import { makeThreadsPlugin, threadsPlugin } from '@notrecode/threads'
+import { threadsMark } from '@notrecode/threads/facts'
 import { toolsCorePlugin } from '@notrecode/tools-core'
-import { Effect, FileSystem, Path } from 'effect'
+import { type Duration, Effect, FileSystem, Path } from 'effect'
 import { workspacesCreate } from '../src/contracts.ts'
 import { workspacePlugin } from '../src/index.ts'
 import { asThread, initRepo, services } from './harness.ts'
@@ -29,18 +30,15 @@ const executable = (name: string) =>
 const environment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
 /** Threads and workspaces in one kernel, plus the leftovers plugin that fans out over kind `workspace`. */
-const kernelWith = (options: { readonly jj?: string; readonly kinds?: ReadonlyArray<string>; readonly idleThreadHours?: number } = {}) =>
+const kernelWith = (options: { readonly jj?: string; readonly kinds?: ReadonlyArray<string>; readonly settleAfter?: Duration.Input } = {}) =>
   Effect.gen(function* () {
     const jj = options.jj ?? (yield* executable('jj'))
     const git = yield* executable('git')
     return yield* makeKernelWithBus([
-      threadsPlugin,
+      options.settleAfter === undefined ? threadsPlugin : makeThreadsPlugin({ settleAfter: options.settleAfter }),
       workspacePlugin({ command: jj, git: { command: git }, environment }),
       toolsCorePlugin(),
-      leftoversPlugin({
-        kinds: options.kinds ?? ['workspace', 'jj-workspace'],
-        ...(options.idleThreadHours === undefined ? {} : { idleThreadHours: options.idleThreadHours }),
-      }),
+      leftoversPlugin({ kinds: options.kinds ?? ['workspace', 'jj-workspace'] }),
     ])
   }).pipe(Effect.provide(services))
 
@@ -396,12 +394,12 @@ describe.concurrent('leftovers kind jj-workspace', () => {
 // Owner 2026-12-15: threads auto-archive keeps for their unlanded work sat in the thread list with no way to act on them.
 describe.concurrent('leftovers kind unlanded-thread', () => {
   it.live(
-    'lists an idle live thread whose workspace holds unlanded revisions, never removes it, and lands it through leftovers.land',
+    'lists a settled live thread whose workspace holds unlanded revisions, never removes it, and lands it through leftovers.land',
     () =>
       Effect.gen(function* () {
         const { root, jj } = yield* initRepo
-        // No idle threshold, so a thread written to just now is idle already.
-        const kernel = yield* kernelWith({ kinds: ['unlanded-thread', 'workspace'], idleThreadHours: 0 })
+        // No settle delay, so a thread written to just now has settled already.
+        const kernel = yield* kernelWith({ kinds: ['unlanded-thread', 'workspace'], settleAfter: '0 millis' })
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const started = (title: string) =>
@@ -419,14 +417,19 @@ describe.concurrent('leftovers kind unlanded-thread', () => {
         yield* fs.writeFileString(path.join(archived.workspace.path, 'other.txt'), 'archived\n')
         yield* jj.text(['describe', '-m', 'archived work'], { cwd: archived.workspace.path })
         yield* kernel.invoke(threadsArchive, { thread: archived.thread.id })
+        // A pinned thread never settles, so it never shows, work or not.
+        const pinned = yield* started('pinned with work')
+        yield* fs.writeFileString(path.join(pinned.workspace.path, 'pinned.txt'), 'pinned\n')
+        yield* jj.text(['describe', '-m', 'pinned work'], { cwd: pinned.workspace.path })
+        yield* kernel.invoke(threadsMark, { thread: pinned.thread.id, pinned: true })
 
-        // The grace period is not its threshold: a month of it still lists a thread idle by `idleThreadHours`.
+        // The settle delay is its grace: a month of `olderThanDays` still lists a settled thread.
         const listed = yield* kernel.invoke(leftoversList, { kinds: ['unlanded-thread'], olderThanDays: 30 })
         const id = `unlanded-thread:${holding.thread.id}`
         assert.deepStrictEqual(
           listed.items.map(item => [item.id, item.kind, item.title, item.removable, item.commits, item.reasons]),
           [[id, 'unlanded-thread', 'holds work', false, 1, ['unlanded']]],
-          'only the live thread holding work: a clean one holds nothing, an archived one is a `workspace` leftover',
+          'only the settled live thread holding work: a clean one holds nothing, an archived one is a `workspace` leftover, a pinned one never settles',
         )
 
         const removed = yield* kernel.invoke(leftoversRemove, { ids: [id], confirm: true, olderThanDays: 0 })
@@ -446,9 +449,9 @@ describe.concurrent('leftovers kind unlanded-thread', () => {
     30_000,
   )
 
-  // Owner 2026-12-15: idle is t3code's six hours, its own setting; auto-archive keeps its week.
+  // Owner 2026-12-15 (council, option a): an idle thread is a settled one, `threads.settleAfterHours` (24 h by default).
   it.live(
-    'waits idleThreadHours (6 by default) before listing a thread, whatever the grace period',
+    'waits for the thread to settle before listing it, whatever the grace period',
     () =>
       Effect.gen(function* () {
         const { root, jj } = yield* initRepo

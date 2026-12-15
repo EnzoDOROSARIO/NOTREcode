@@ -14,11 +14,6 @@ export const LeftoversSettings = Schema.Struct({
   olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
     description: 'Grace period: a leftover younger than this many days is left alone. Default 7.',
   }),
-  /** Hours without a write before a live thread holding unlanded work is listed as an idle thread. Default 6. */
-  idleThreadHours: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 8760 }))).annotate({
-    description:
-      'Hours without a write before a live thread whose workspace holds unlanded work is listed as an idle thread (kind `unlanded-thread`). Its own threshold: auto-archive still waits `threads.archiveAfterDays`. Default 6.',
-  }),
   /** Answer the last scan while it is fresh, instead of scanning again each time the panel opens. Default off. */
   autoScan: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Answer the last scan while it is fresh, instead of scanning again each time the Leftovers panel opens. Default off.',
