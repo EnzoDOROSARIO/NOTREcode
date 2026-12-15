@@ -53,6 +53,8 @@
     "plugins/assist/src/sessions.ts \u2192 @notrecode/relay/client",
     "plugins/backlog/src/executor-dispatch.ts \u2192 @notrecode/runs/authoring",
     "plugins/backlog/src/service.ts \u2192 @notrecode/runs",
+    "plugins/backlog/src/ui/start-route.ts \u2192 @notrecode/models/picker-contracts",
+    "plugins/backlog/src/ui/start-route.ts \u2192 @notrecode/models/picker-rows",
     "plugins/best-of/src/plugin.ts \u2192 @notrecode/runs",
     "plugins/budgets/bench/admit.ts \u2192 @notrecode/observability",
     "plugins/budgets/bench/admit.ts \u2192 @notrecode/storage-sqlite",

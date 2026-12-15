@@ -17,9 +17,11 @@ import {
   LoadBoard,
   LoadItem,
   MoveItem,
+  StartItem,
   SuggestTriage,
   WriteItems,
 } from '../src/ui/board.ts'
+import { StartRoute, StartRouteEvents } from '../src/ui/start-route.ts'
 import scenes from '../ui/scenes.ts'
 
 /**
@@ -700,6 +702,29 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
       second.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
       first.click(Locator.attr('id', 'backlog-fold-done')).expect(cardAt('c1')).toBeAbsent()
       second.expect(Locator.attr('id', 'backlog-fold-done')).toHaveAttribute('aria-expanded', 'true').expect(cardAt('c1')).toExist()
+    }),
+  )
+
+  // Owner 2026-12-15: Start agent ran on codex with an account nobody picked; it now asks what runs before anything does.
+  it.effect('Start agent asks for the model, account and effort first, and starts only on the route picked', () =>
+    Effect.gen(function* () {
+      const shown = item({ id: 'x2ct', title: 'Fix login', status: 'todo' })
+      const route = { model: 'codex/gpt-6-sol', account: 'codex-work', effort: 'high' as const }
+      const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
+      s.resolve(LoadBoard, loaded({ items: [shown] }))
+        .click(cardAt('x2ct'))
+        .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
+        .expectMount(PluginComposer.Completion({}))
+        .click(Locator.attr('id', 'backlog-start'))
+        .expectNone()
+        .expect(Locator.attr('id', 'backlog-start'))
+        .toBeDisabled()
+      s.childEmit(StartRoute, 'start-route-x2ct', StartRouteEvents.Cancelled()).expectNone().expect(Locator.attr('id', 'backlog-start')).toBeDisabled(false)
+      s.click(Locator.attr('id', 'backlog-start')).expectNone()
+      s.childEmit(StartRoute, 'start-route-x2ct', StartRouteEvents.Chose({ route }))
+        .expectExact(StartItem.make({ id: 'x2ct', route }))
+        .resolve(StartItem, loaded({ items: [shown] }))
+        .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
     }),
   )
 })

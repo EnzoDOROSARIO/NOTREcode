@@ -15,6 +15,7 @@ import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl, type PanelUrlValues } from '@notrecode/web-plugin/url-state'
+import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { Clock, Context, Effect, Layer, Record, Schema, Stream } from 'effect'
 import { BoardView, BoardViews, type Group } from '../board-view.ts'
 import { Capture } from '../capture.ts'
@@ -38,6 +39,7 @@ import {
   TriageEntry,
 } from '../contracts.ts'
 import { Glyphs } from './glyphs.ts'
+import { StartRoute } from './start-route.ts'
 
 /**
  * The kanban board (`ui-metadata.ts` `boardPanel`), an Effect UI island the page loads from this plugin's `./ui/board`
@@ -106,7 +108,10 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   DroppedOn: { group: Schema.String, before: Schema.String },
   CommentDrafted: { value: Schema.String },
   Commented: {},
+  /** Start agent: the item's sheet asks what runs (`start-route.ts`) before anything starts. */
   Started: { id: Schema.String },
+  StartChose: { route: ThreadModelRoute },
+  StartCancelled: {},
   Reconciled: {},
   /** The display options or a filter changed: the whole next view, written to the URL. */
   Viewed: { view: BoardView },
@@ -271,15 +276,15 @@ export class CommentItem extends Command.Service<CommentItem>()('backlog-island/
   )
 }
 
-class StartItem extends Command.Service<StartItem>()('backlog-island/StartItem', {
-  args: { id: Schema.String },
+export class StartItem extends Command.Service<StartItem>()('backlog-island/StartItem', {
+  args: { id: Schema.String, route: ThreadModelRoute },
   success: BacklogMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ id }: { readonly id: string }) => writeThenLoad(client)(client.invoke(backlogStart, { id }))
+      return ({ id, route }: { readonly id: string; readonly route: ThreadModelRoute }) => writeThenLoad(client)(client.invoke(backlogStart, { id, route }))
     }),
   )
 }
@@ -1354,6 +1359,8 @@ const BacklogModel = Schema.Struct({
   comment: Schema.String,
   /** A write the board waits for: the controls that would send another stay disabled. */
   busy: Schema.Boolean,
+  /** The item whose Start agent asks what runs; '' when none does. */
+  starting: Schema.String,
   error: Schema.String,
   /** A move to done of an item whose review is pending, waiting for the person to accept that review. */
   confirming: Schema.NullOr(Schema.Struct({ id: Schema.String, status: Schema.String })),
@@ -2595,7 +2602,7 @@ const sheet = ({ h, model }: Board) => {
         h.span.class(styles.spacer).children(),
         ...(startable
           ? [
-              Button(h, { props: { type: 'button' }, onPress: BacklogMessage.Started({ id: item.id }) })
+              Button(h, { props: { type: 'button', disabled: model.busy || model.starting === item.id }, onPress: BacklogMessage.Started({ id: item.id }) })
                 .attr('id', 'backlog-start')
                 .class(buttonClasses.primarySm)
                 .children('Start agent'),
@@ -2625,6 +2632,15 @@ const sheet = ({ h, model }: Board) => {
         // The title first everywhere, then the properties (beside the text on a wide page, under the title elsewhere).
         h.div.class(classes(styles.sheetMain, styles.titleArea)).children(
           h.h3.class(styles.sheetTitle).children(item.title),
+          ...(startable && model.starting === item.id
+            ? [
+                StartRoute(h, {
+                  key: `start-route-${item.id}`,
+                  props: { item: item.id },
+                  onEmit: { Chose: ({ route }) => BacklogMessage.StartChose({ route }), Cancelled: () => BacklogMessage.StartCancelled() },
+                }),
+              ]
+            : []),
           ...(item.attention === 'none'
             ? []
             : [
@@ -2994,6 +3010,7 @@ export const BacklogNoDeps = BacklogDef.make({
       dragFrom: '',
       comment: '',
       busy: false,
+      starting: '',
       error: '',
       confirming: null,
       menu: null,
@@ -3069,7 +3086,9 @@ export const BacklogNoDeps = BacklogDef.make({
         ? $
         : $.evolve({ comment: '', busy: true }).run(CommentItem.make({ id: $.model.selected, body: comment }))
     },
-    Started: ($, { id }) => $.evolve({ busy: true }).run(StartItem.make({ id })),
+    Started: ($, { id }) => $.evolve({ starting: id }),
+    StartChose: ($, { route }) => ($.model.starting === '' ? $ : $.evolve({ busy: true, starting: '' }).run(StartItem.make({ id: $.model.starting, route }))),
+    StartCancelled: $ => $.evolve({ starting: '' }),
     Reconciled: $ => $.evolve({ busy: true, overflow: false }).run(ReconcileBoard.make()),
     AcceptConfirmed: $ =>
       $.model.confirming === null

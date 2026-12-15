@@ -3105,6 +3105,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@notrecode/models':
+        specifier: workspace:*
+        version: link:../models
       '@notrecode/plans':
         specifier: workspace:*
         version: link:../plans
