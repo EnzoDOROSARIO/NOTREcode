@@ -4,7 +4,7 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { Effect, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { Question, questionsAnswer, questionsGet } from '../question-contracts.ts'
 import { QuestionAnswer } from './question-answer.ts'
 
@@ -15,6 +15,21 @@ import { QuestionAnswer } from './question-answer.ts'
  */
 
 const Draft = Schema.Struct({ selected: Schema.Array(Schema.String), custom: Schema.String })
+type Draft = typeof Draft.Type
+
+/** The browser key a half-typed answer is kept under, so a page refresh on the same question restores it. */
+const draftKey = (questionId: string) => `notrecode.question-card.draft.${questionId}`
+const decodeDraft = Schema.decodeUnknownOption(Schema.fromJsonString(Draft))
+const savedDraft = (questionId: string): Draft | undefined => {
+  const raw = globalThis.localStorage?.getItem(draftKey(questionId))
+  return raw == null ? undefined : Option.getOrUndefined(decodeDraft(raw))
+}
+const saveDraft = (questionId: string, draft: Draft) => {
+  globalThis.localStorage?.setItem(draftKey(questionId), JSON.stringify(draft))
+}
+const forgetDraft = (questionId: string) => {
+  globalThis.localStorage?.removeItem(draftKey(questionId))
+}
 
 export const QuestionCardMessage = UiSchema.TaggedEnum({
   Loaded: { question: Question },
@@ -117,29 +132,45 @@ const Def = Html.component({ name: 'QuestionCard', model: QuestionCardModel, mes
 export const QuestionCardNoDeps = Def.make({
   init: $ => $.set({ question: null, draft: { selected: [], custom: '' }, busy: false, error: null }).run(ReadQuestion.make()),
   update: {
-    Loaded: ($, { question }) => $.evolve({ question, busy: false, error: null }),
+    Loaded: ($, { question }) => {
+      if (question.status !== 'open') {
+        forgetDraft(question.id)
+        return $.evolve({ question, draft: { selected: [], custom: '' }, busy: false, error: null })
+      }
+      return $.evolve({ question, draft: savedDraft(question.id) ?? $.model.draft, busy: false, error: null })
+    },
     Failed: ($, { error }) => $.evolve({ busy: false, error }),
-    Toggled: ($, { label }) =>
-      $.evolve({
-        draft: {
-          ...$.model.draft,
-          selected: QuestionAnswer.toggled({ selected: $.model.draft.selected, multiSelect: $.model.question?.multiSelect === true, label }),
-        },
-      }),
-    Typed: ($, { text }) => $.evolve({ draft: { ...$.model.draft, custom: text } }),
+    Toggled: ($, { label }) => {
+      const question = $.model.question
+      const draft = {
+        ...$.model.draft,
+        selected: QuestionAnswer.toggled({ selected: $.model.draft.selected, multiSelect: question?.multiSelect === true, label }),
+      }
+      if (question !== null) saveDraft(question.id, draft)
+      return $.evolve({ draft })
+    },
+    Typed: ($, { text }) => {
+      const question = $.model.question
+      const draft = { ...$.model.draft, custom: text }
+      if (question !== null) saveDraft(question.id, draft)
+      return $.evolve({ draft })
+    },
     Submitted: $ => {
       const question = $.model.question
       if (question === null || $.model.busy || !QuestionAnswer.ready($.model.draft)) return $
+      forgetDraft(question.id)
       return $.evolve({ busy: true, error: null }).run(AnswerQuestion.make({ id: question.id, draft: $.model.draft }))
     },
     Skipped: $ => {
       const question = $.model.question
       if (question === null || $.model.busy) return $
+      forgetDraft(question.id)
       return $.evolve({ busy: true, error: null }).run(AnswerQuestion.make({ id: question.id, draft: { selected: [], custom: '' } }))
     },
     UseReply: ($, { messageId }) => {
       const question = $.model.question
       if (question === null || $.model.busy) return $
+      forgetDraft(question.id)
       return $.evolve({ busy: true, error: null }).run(AnswerQuestion.make({ id: question.id, draft: { selected: [], custom: '' }, fromMessageId: messageId }))
     },
   },

@@ -167,6 +167,24 @@ describe('questions (ask the user)', () => {
     ),
   )
 
+  it.live('answering a settled question with the same answer is idempotent; a different answer is still refused', () =>
+    withQuestions({ pollMillis: 10 }, kernel =>
+      Effect.gen(function* () {
+        const asking = yield* kernel
+          .invoke(questionsAsk, { question: 'Ship it today?', options: [{ label: 'Yes' }, { label: 'No' }] })
+          .pipe(withInvocation(agentIn('t1')), Effect.forkScoped)
+        const pending = yield* pendingOf(kernel)
+        const first = yield* kernel.invoke(questionsAnswer, { id: pending.id, selected: ['Yes'] }).pipe(withInvocation(alice))
+        const resent = yield* kernel.invoke(questionsAnswer, { id: pending.id, selected: ['Yes'] }).pipe(withInvocation(alice))
+        assert.strictEqual(resent.status, 'answered')
+        assert.deepStrictEqual(resent.answer, first.answer, 'an identical resend returns the same stored answer')
+        const changed = yield* Effect.flip(kernel.invoke(questionsAnswer, { id: pending.id, selected: ['No'] }).pipe(withInvocation(alice)))
+        assert.include(changed.message, 'already answered')
+        yield* Fiber.join(asking)
+      }),
+    ),
+  )
+
   it.live('an empty answer skips the question; an unanswered one expires with a note the model can act on', () =>
     withQuestions({ pollMillis: 10 }, kernel =>
       Effect.gen(function* () {

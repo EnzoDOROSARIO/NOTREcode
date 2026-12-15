@@ -704,6 +704,21 @@ export const questionContributions = Effect.fn('question contributions')(functio
       yield* readable(question)
       // Confirming the same reply twice is the same answer: it returns what is stored instead of resuming twice.
       if (input.fromMessageId !== undefined && question.answer?.fromMessageId === input.fromMessageId) return question
+      // An identical resend (a retry after a refresh) is the same answer too: the stored answer comes back unchanged.
+      const stored = question.answer
+      if (stored != null) {
+        const proposed = question.proposal?.messageId === input.fromMessageId ? question.proposal : undefined
+        const askedSelected = [...(input.selected ?? (proposed === undefined || input.custom !== undefined ? [] : proposed.selected))].sort()
+        const askedCustom =
+          input.custom === undefined || input.custom === ''
+            ? input.selected === undefined && input.custom === undefined && proposed !== undefined
+              ? proposed.custom
+              : null
+            : input.custom
+        const sameSelected =
+          stored.selected.length === askedSelected.length && [...stored.selected].sort().every((label, index) => label === askedSelected[index])
+        if (sameSelected && stored.custom === askedCustom && (stored.fromMessageId ?? undefined) === input.fromMessageId) return question
+      }
       const late = question.status === 'expired' && settings.lateAnswers !== false
       if (question.status !== 'open' && !late)
         return yield* new QuestionRefused({
