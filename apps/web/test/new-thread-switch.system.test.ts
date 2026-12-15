@@ -41,6 +41,7 @@ const makeFolders = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(project, '.notrecode', 'workspace.json'), JSON.stringify({ setup: [`until [ -f '${gate}' ]; do sleep 0.05; done`] }))
   yield* git(project, ['add', '-A'])
   yield* git(project, ['commit', '--no-verify', '-m', 'docs: the readme'])
+  yield* git(project, ['branch', 'release'])
   // A failed assertion before the gate is written must still end the setup command's wait.
   yield* Effect.addFinalizer(() => fs.writeFileString(gate, 'open\n').pipe(Effect.ignore))
   // A thread's worktree goes beside its project: remove it with the folders even when the test fails first.
@@ -48,6 +49,12 @@ const makeFolders = Effect.gen(function* () {
 
   return { project, gate }
 })
+
+/** A start bar menu is placed once the kit wrote its anchor's size on the positioner. */
+const placed = (id: string) => {
+  const popup = document.getElementById(id)
+  return popup !== null && popup.parentElement !== null && popup.parentElement.style.getPropertyValue('--anchor-width') !== ''
+}
 
 describe('web: a new thread switches at once while its workspace is set up', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -115,6 +122,64 @@ describe('web: a new thread switches at once while its workspace is set up', () 
         }).pipe(Effect.scoped),
       // Justified: one dev process, Chromium at two sizes, a real git worktree per viewport with a gate wait and four CLI calls.
       180_000,
+    )
+
+    it.effect(
+      'starting a thread in a new worktree switches to the thread while the worktree is set up',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const { project, gate } = yield* makeFolders
+          const session = yield* openSession(JSON.stringify([{ text: ['Worktree ready.'] }]), {
+            devArgs: ['--project', project],
+            env: { NOTRECODE_TRUST_ALL: '1' },
+            lastFolder: '',
+          })
+          if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
+            yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-switch'), { recursive: true })
+          yield* notreCli(session.home, ['projects', 'add', project])
+
+          const row = '[data-part="start-bar-row"]'
+          const page = yield* session.open(desktop)
+          yield* seeVisible(page, `${row} [data-project-chip]`, 15_000)
+          yield* Effect.promise(() => page.locator(`${row} [data-project-chip]`).click())
+          yield* Effect.promise(() => page.locator(`[data-folder-option="pick:${project}"]`).click())
+          yield* seeVisible(page, `${row} [data-project-chip="${project}"]`, 10_000)
+
+          // Where: a new worktree from the release branch.
+          const where = `${row} button[data-start-where]`
+          yield* seeVisible(page, where, 10_000)
+          yield* Effect.promise(() => page.locator(where).click())
+          yield* Effect.promise(() => page.waitForFunction(placed, 'thread-start-where-popup', { timeout: 10_000 }))
+          yield* seeVisible(page, '[data-where-option="base:release"]', 10_000)
+          yield* Effect.promise(() => page.locator('[data-where-option="base:release"]').click())
+          yield* seeText(page, where, 'New worktree · release')
+
+          yield* fill(page, '#message-draft', 'Work on the release')
+          yield* press(page, '#message-draft', 'Enter')
+          // The gate is closed: the worktree setup is still running, yet the thread view is already open.
+          yield* Effect.promise(() => page.waitForURL(/[?&]thread=/, { timeout: 10_000 }))
+          yield* seeText(page, '#messages', 'Work on the release')
+          assert.strictEqual(yield* Effect.promise(() => page.locator(row).count()), 0, 'the thread view replaced the start page')
+          yield* session.paths.shoot(page, 'new-thread-switch/desktop-02-new-worktree.png')
+
+          // Releasing the gate lets setup finish and the turn answer in the thread.
+          yield* fs.writeFileString(gate, 'open\n')
+          yield* seeText(page, '#messages', 'Worktree ready.')
+          const threadId = new URL(yield* Effect.sync(() => page.url())).searchParams.get('thread') ?? ''
+          assert.notStrictEqual(threadId, '')
+          const workspaces = Schema.decodeUnknownSync(Workspaces)(JSON.parse(yield* notreCli(session.home, ['workspaces', 'list', '--json'])))
+          const workspace = workspaces.find(entry => entry.thread === threadId)
+          assert.isDefined(workspace, 'the thread has its worktree once its first turn ran')
+          assert.strictEqual(workspace?.project, project)
+          assert.strictEqual(workspace?.base, 'release')
+          assert.strictEqual(workspace?.vcs, 'git')
+          assert.include(yield* git(project, ['worktree', 'list']), workspace?.path ?? '(none)', 'a fresh worktree of that repository')
+          assert.deepStrictEqual(session.pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Justified: one dev process, Chromium, a real git worktree with a gate wait and two CLI calls.
+      120_000,
     )
   })
 })

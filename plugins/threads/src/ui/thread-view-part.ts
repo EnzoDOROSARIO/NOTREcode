@@ -191,6 +191,9 @@ const StartVcs = Schema.NullOr(Schema.Literals(['jj', 'git', 'multi']))
  */
 const Start = Schema.Struct({ mode: StartMode, base: Schema.String, host: Schema.String, vcs: StartVcs })
 
+/** The workspace a new thread starts in: made on its first send, before its first turn runs. */
+const WorkspaceSetup = Schema.Struct({ project: Schema.String, base: Schema.String })
+
 /**
  * The add flow open over the new-thread page (owner round 21): Clone a repository… into `parent` from `source`, or Add a
  * machine…. `null` while none is.
@@ -348,6 +351,8 @@ export const ThreadViewModel = Schema.Struct({
    * starts with), by key: written on the thread when its first message creates it, before that message's turn.
    */
   drafted: Schema.Record(Schema.String, Schema.String),
+  /** The workspace a new thread was created to start in, until its first turn starts; null once it is made or for none. */
+  setup: Schema.NullOr(WorkspaceSetup),
   /**
    * Image thumbnails by uri: sent attachments (`artifact:`) and the images messages name once read (a workspace path or
    * an artifact); `''` while loading or when unavailable.
@@ -554,7 +559,14 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** The server's place for this reader, read again after a long absence: another tab or device may have read on. */
   ReceivedPlace: { thread: Schema.String, seq: Schema.Number },
   /** `posted`: the create already posted `text` as the first message. */
-  CreatedThread: { threadId: Schema.String, title: Schema.String, text: Schema.String, correlationId: Schema.String, posted: Schema.Boolean },
+  CreatedThread: {
+    threadId: Schema.String,
+    title: Schema.String,
+    text: Schema.String,
+    correlationId: Schema.String,
+    posted: Schema.Boolean,
+    setup: Schema.optionalKey(WorkspaceSetup),
+  },
   StartedRun: { runId: Schema.String },
   Steered: { runId: Schema.String, delivered: Schema.String, messageId: Schema.String, mode: SteerMode },
   ReceivedMessages: { event: MessagesEvent },
@@ -1049,28 +1061,33 @@ class CreateThread extends Command.Service<CreateThread>()('CreateThread', {
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      // The start chunk loads only when a new thread drafted a setting: most first messages carry none.
-      const settle = (threadId: string, settings: Record.ReadonlyRecord<string, string>, correlationId: string) =>
-        Object.keys(settings).length === 0
-          ? Effect.void
-          : Effect.flatMap(startChunk, chunk => chunk.ThreadStart.settle(client, { threadId, settings, correlationId }))
-      return ({ text, title, project, start, settings, correlationId, textOnly }) => {
+      return ({ text, title, project, start, correlationId, textOnly }) => {
         const named = ThreadTitles.fromMessage(title)
-        const isolated = start.mode === 'workspace' && start.vcs !== null
-        const posted = textOnly && text !== ''
-        // No folder is a plain chat: its tools ask for one instead of using the server's own folder.
-        if (start.host === '' && !isolated) {
+        const isolated = start.mode === 'workspace' && start.vcs !== null && project !== ''
+        const posted = textOnly && text !== '' && !isolated
+        const setup = isolated ? { project, base: start.base } : undefined
+        // No folder is a plain chat: its tools ask for one instead of using the server's own folder. A new workspace
+        // is made by `SendMessage` before the first turn, so the thread switches at once.
+        if (start.host === '') {
           const created: Types.Mutable<typeof threadsCreate.input.Type> = { title: named }
           if (project === '') created.folder = 'none'
           if (project !== '') created.project = project
           if (posted) created.message = text
           return client.invoke(threadsCreate, created, correlated(correlationId)).pipe(
-            Effect.tap(thread => settle(thread.id, settings, correlationId)),
-            Effect.map(thread => ThreadViewMessage.CreatedThread({ threadId: thread.id, title: thread.title, text, correlationId, posted })),
+            Effect.map(thread =>
+              ThreadViewMessage.CreatedThread({
+                threadId: thread.id,
+                title: thread.title,
+                text,
+                correlationId,
+                posted,
+                ...(setup === undefined ? {} : { setup }),
+              }),
+            ),
             Effect.catch(error => sendFailed(error, false)),
           )
         }
-        // Its own workspace, or another machine: the owner plugins' operations, in a chunk of their own.
+        // Another machine: the paired server's operation, in a chunk of its own.
         return startChunk.pipe(
           Effect.flatMap(chunk =>
             chunk.ThreadStart.startThread(client, {
@@ -1082,12 +1099,7 @@ class CreateThread extends Command.Service<CreateThread>()('CreateThread', {
               correlationId,
             }),
           ),
-          Effect.tap(started => (started._tag === 'here' ? settle(started.threadId, settings, correlationId) : Effect.void)),
-          Effect.map(started =>
-            started._tag === 'here'
-              ? ThreadViewMessage.CreatedThread({ threadId: started.threadId, title: started.title, text, correlationId, posted: false })
-              : ThreadViewMessage.StartedElsewhere({ host: start.host, threadId: started.threadId, link: started.link }),
-          ),
+          Effect.map(started => ThreadViewMessage.StartedElsewhere({ host: start.host, threadId: started.threadId, link: started.link })),
           Effect.catch(error => sendFailed(error, false)),
         )
       }
@@ -1209,6 +1221,10 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
     claim: Schema.optionalKey(DraftClaim),
     /** `threads.create` already posted the text as the thread's first message: only the turn is left to start. */
     posted: Schema.optionalKey(Schema.Boolean),
+    /** The workspace this thread starts in: made before its first turn runs. */
+    workspace: Schema.optionalKey(WorkspaceSetup),
+    /** Thread settings the new thread's composer drafted, written on the thread before its first turn. */
+    settings: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   },
   success: ThreadViewMessage,
 }) {
@@ -1216,17 +1232,21 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ threadId, text, agentId, model, effort, route, keepRoute, files, correlationId, idempotencyKey: kept, claim, posted }) => {
+      return ({ threadId, text, agentId, model, effort, route, keepRoute, files, correlationId, idempotencyKey: kept, claim, posted, workspace, settings }) => {
         const idempotencyKey = kept === '' ? Intent.fresh() : kept
         return Effect.gen(function* () {
           const lost = yield* claimFirst(client, claim)
           if (Option.isSome(lost)) return lost.value
+          if (workspace !== undefined)
+            yield* startChunk.pipe(Effect.flatMap(chunk => chunk.ThreadStart.createWorkspace(client, { threadId, ...workspace, correlationId })))
           const attached =
             files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId })))
           const parts: typeof messagesSend.input.Type.parts = [...(text === '' ? [] : [{ _tag: 'Text' as const, text }]), ...attached]
           if (route !== null && keepRoute)
             yield* pageSettings.of().setThread({ thread: threadId, key: routeSetting, value: route }).pipe(Effect.provideService(KernelClient, client))
           if (posted !== true) yield* client.invoke(messagesSend, { thread: threadId, parts, idempotencyKey }, correlated(correlationId))
+          if (settings !== undefined && Object.keys(settings).length > 0)
+            yield* startChunk.pipe(Effect.flatMap(chunk => chunk.ThreadStart.settle(client, { threadId, settings, correlationId })))
           const reasoningEffort = decodeEffort(effort)
           const input = {
             threadId,
@@ -1783,6 +1803,7 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
         files: model.pending,
         correlationId,
         idempotencyKey: model.sendKey,
+        ...(model.setup === null ? {} : { workspace: model.setup }),
         ...claimOf(model, text),
       }),
     ],
@@ -2222,8 +2243,10 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       // The draft this page kept for the New thread page follows the thread its first message created: the ack then
       // clears it under that thread's id, and the next New thread starts empty (QA 2026-12-11 row 5).
       Drafts.move('', message.threadId)
+      const settings = model.drafted
+      const setup = message.setup ?? null
       return {
-        model: { ...model, threadId: message.threadId, title: message.title, drafted: {} },
+        model: { ...model, threadId: message.threadId, title: message.title, drafted: {}, setup },
         commands: [
           SendMessage.make({
             threadId: message.threadId,
@@ -2237,6 +2260,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
             correlationId: message.correlationId,
             idempotencyKey: model.sendKey,
             posted: message.posted,
+            ...(setup === null ? {} : { workspace: setup }),
+            ...(Object.keys(settings).length === 0 ? {} : { settings }),
           }),
         ],
         out: { _tag: 'ThreadCreated', threadId: message.threadId },
@@ -2305,8 +2330,12 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     },
     StartedRun: (message): ThreadViewStep => {
       // A warm turn can start and finish on the event stream before agent.run answers. Acknowledge the draft, not a second start.
-      if (message.runId === model.runId) return only({ ...sentFrom(model), sendKey: '' })
-      return { model: { ...sentFrom(model), sendKey: '', runId: message.runId, busy: true }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } }
+      if (message.runId === model.runId) return only({ ...sentFrom(model), sendKey: '', setup: null })
+      return {
+        model: { ...sentFrom(model), sendKey: '', runId: message.runId, busy: true, setup: null },
+        commands: [],
+        out: { _tag: 'StartedRun', runId: message.runId },
+      }
     },
     Steered: (message): ThreadViewStep => {
       // A runtime that cannot read a steer mid-turn queues it instead (`delivered: 'queued'`, no message id): the
@@ -3012,6 +3041,7 @@ const emptyModel: ThreadViewModel = {
   held: '',
   sendable: [],
   drafted: {},
+  setup: null,
   thumbs: {},
   full: {},
   unreadable: {},

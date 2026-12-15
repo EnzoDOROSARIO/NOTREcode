@@ -1,24 +1,18 @@
-import { Effect, Schema } from 'effect'
+import { Effect, Predicate, Schema } from 'effect'
 import type { KernelClient } from '@notrecode/web-plugin/client'
 
 /**
  * A new thread that does not simply run in its folder here (`thread-view-part.ts` `CreateThread`): its own workspace,
- * through the workspace plugin (`workspaces.startThread`), or another machine, through the paired server
- * (`web.serverStart`). Loaded with the first such send, so the page's entry carries none of it.
+ * made on its first send through the workspace plugin (`workspaces.create`), or another machine, through the paired
+ * server (`web.serverStart`). Loaded with the first such send, so the page's entry carries none of it.
  */
 
-const decodeStarted = Schema.decodeUnknownEffect(Schema.Struct({ thread: Schema.Struct({ id: Schema.String, title: Schema.String }) }))
 const decodeElsewhere = Schema.decodeUnknownEffect(Schema.Struct({ thread: Schema.String, link: Schema.String }))
 
 /** `web.serverStart`'s input, as the page sends it. */
 type ServerStart = { server: string; title: string; text: string; project?: string; workspace?: { base?: string } }
 
-/** `workspaces.startThread`'s input, as the page sends it. */
-type WorkspaceStart = { title: string; project?: string; base?: string }
-
-export type StartedThread =
-  | { readonly _tag: 'here'; readonly threadId: string; readonly title: string }
-  | { readonly _tag: 'elsewhere'; readonly threadId: string; readonly link: string }
+export type StartedThread = { readonly _tag: 'elsewhere'; readonly threadId: string; readonly link: string }
 
 /** A plain chat's folder, picked once it needs one (`threads.setProject`). */
 const setFolder = (client: typeof KernelClient.Service, request: { readonly threadId: string; readonly project: string }) =>
@@ -43,6 +37,25 @@ const settle = (
     { discard: true },
   )
 
+/**
+ * Makes the workspace of a thread created to start in one (`workspaces.create`), before its first turn runs. A
+ * `WorkspaceExists` (another send already made it) is success: the workspace is there.
+ */
+const createWorkspace = (
+  client: typeof KernelClient.Service,
+  request: { readonly threadId: string; readonly project: string; readonly base: string; readonly correlationId: string },
+): Effect.Effect<void, unknown> =>
+  client
+    .invokeById(
+      'workspaces.create',
+      { thread: request.threadId, project: request.project, ...(request.base === '' ? {} : { base: request.base }) },
+      request.correlationId === '' ? undefined : { correlationId: request.correlationId },
+    )
+    .pipe(
+      Effect.asVoid,
+      Effect.catch(error => (Predicate.isTagged(error, 'WorkspaceExists') ? Effect.void : Effect.fail(error))),
+    )
+
 const startThread = (
   client: typeof KernelClient.Service,
   request: {
@@ -56,21 +69,12 @@ const startThread = (
 ): Effect.Effect<StartedThread, unknown> => {
   const options = request.correlationId === '' ? undefined : { correlationId: request.correlationId }
   const base = request.workspace === null || request.workspace.base === '' ? undefined : request.workspace.base
-  if (request.host !== '') {
-    const elsewhere: ServerStart = { server: request.host, title: request.title, text: request.text }
-    if (request.project !== '') elsewhere.project = request.project
-    if (request.workspace !== null) elsewhere.workspace = base === undefined ? {} : { base }
-    return client.invokeById('web.serverStart', elsewhere, options).pipe(
-      Effect.flatMap(decodeElsewhere),
-      Effect.map(started => ({ _tag: 'elsewhere' as const, threadId: started.thread, link: started.link })),
-    )
-  }
-  const here: WorkspaceStart = { title: request.title }
-  if (request.project !== '') here.project = request.project
-  if (base !== undefined) here.base = base
-  return client.invokeById('workspaces.startThread', here, options).pipe(
-    Effect.flatMap(decodeStarted),
-    Effect.map(started => ({ _tag: 'here' as const, threadId: started.thread.id, title: started.thread.title })),
+  const elsewhere: ServerStart = { server: request.host, title: request.title, text: request.text }
+  if (request.project !== '') elsewhere.project = request.project
+  if (request.workspace !== null) elsewhere.workspace = base === undefined ? {} : { base }
+  return client.invokeById('web.serverStart', elsewhere, options).pipe(
+    Effect.flatMap(decodeElsewhere),
+    Effect.map(started => ({ _tag: 'elsewhere' as const, threadId: started.thread, link: started.link })),
   )
 }
 
@@ -78,5 +82,6 @@ const startThread = (
 export class ThreadStart {
   static readonly setFolder = setFolder
   static readonly settle = settle
+  static readonly createWorkspace = createWorkspace
   static readonly startThread = startThread
 }
