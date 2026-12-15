@@ -19,6 +19,8 @@ import {
   notificationsSend,
 } from '../src/contracts.ts'
 import { inboxPlugin, makeInboxPlugin } from '../src/index.ts'
+import { PanelBadges } from '@notrecode/runtime-contracts/ui'
+import { notificationsPanel } from '../src/ui-metadata.ts'
 import {
   alice,
   aliceRef,
@@ -216,7 +218,13 @@ describe('attention inbox', () => {
       assert.deepStrictEqual(yield* kindsIn('for-you'), ['mentioned', 'notification'])
       assert.deepStrictEqual(yield* kindsIn('needs-action'), ['needsApproval'])
       assert.deepStrictEqual(yield* kindsIn('agents'), ['failed'])
-      assert.deepInclude(yield* countsInbox(kernel), { unread: 4, forYou: 2, needsAction: 1, agents: 1 })
+      const counts = yield* countsInbox(kernel)
+      assert.deepInclude(counts, { unread: 4, forYou: 2, needsAction: 1, agents: 1 })
+      assert.strictEqual(
+        PanelBadges.countOf(counts, notificationsPanel.badge.field),
+        3,
+        'the panel badge counts For you and Needs action, never Agents, as the bell does',
+      )
       yield* kernel.invoke(inboxMarkAllRead, {}).pipe(withInvocation(alice))
       assert.deepInclude(yield* countsInbox(kernel), { forYou: 0, needsAction: 0, agents: 0 })
       assert.deepStrictEqual(yield* kindsIn('needs-action'), ['needsApproval'], 'a tab lists read rows too, as long as they are active')

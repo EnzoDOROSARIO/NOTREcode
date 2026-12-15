@@ -245,10 +245,12 @@ const InboxCounts = Schema.Struct({
   unseen: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   unread: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   needsYou: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  /** Unread rows per tab (`inboxTabs`): a tab's own count. The rail's pill adds For you and Needs action. */
+  /** Unread rows per tab (`inboxTabs`): a tab's own count. */
   forYou: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   needsAction: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   agents: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** What the rail's pill and the Notifications panel's badge count: For you and Needs action, never the agents' runs. */
+  forYouAndNeedsAction: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** One entry per kind, in `attentionKinds` order, counting unread rows only. */
   byKind: Schema.Array(Schema.Struct({ kind: AttentionKind, unread: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) })),
 })

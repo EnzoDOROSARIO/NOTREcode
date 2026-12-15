@@ -28,7 +28,7 @@ Other plugins import `contracts` only; they never import the implementation. Del
 | `inbox.watch`              | subscription | Snapshot of the current rows, then one `Upserted`/`Removed` per change; reconnect with the last `cursor`                                   |
 | `inbox.markRead`           | mutation     | Mark rows read by id; an unknown id or another participant's id fails with `InboxItemNotFound` and changes nothing                         |
 | `inbox.markAllRead`        | mutation     | Mark every unread row read, or only one thread's                                                                                           |
-| `inbox.counts`             | query        | `{ unread, needsYou, byKind }` for the calling participant                                                                                 |
+| `inbox.counts`             | query        | `{ unread, needsYou, forYou, needsAction, agents, forYouAndNeedsAction, byKind }`; badges count `forYouAndNeedsAction`                     |
 | `notifications.send`       | mutation     | Record `{ participant, title, body, url?, thread?, source? }` in a participant's inbox and hand it to delivery plugins                     |
 | `notifications.terminal`   | mutation     | `{ source, thread?, participant?, notifications }`: what a program asked for with OSC 9/99/777, for the human behind the call              |
 | `notifications.deliver`    | mutation     | Internal delivery point: `{ item, notify, route }`; delivery plugins contribute an `observe` tap on its `Succeeded` event                  |

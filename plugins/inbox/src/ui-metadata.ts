@@ -40,7 +40,7 @@ export const pushSettingsSection = {
 /**
  * The Notifications panel (`./ui/notifications.ts`): every notice and question that waits for a person, with its
  * actions. The bell's "open as a tab" opens it; one per installation, so opening it again focuses the open one. Its
- * pill counts the unread notices, read again on each `inbox.watch` change.
+ * pill counts the unread For you and Needs action rows as the bell does, read again on each `inbox.watch` change.
  */
 export const notificationsPanel = {
   _tag: 'PanelKind',
@@ -50,7 +50,7 @@ export const notificationsPanel = {
   description: 'Notices and questions that wait for you.',
   icon: 'bell',
   multiple: false,
-  badge: { operation: 'inbox.counts', field: 'unread', watch: 'inbox.watch' },
+  badge: { operation: 'inbox.counts', field: 'forYouAndNeedsAction', watch: 'inbox.watch' },
   source: { _tag: 'Island', module: '@notrecode/inbox/ui/notifications' },
 } satisfies UiContribution
 

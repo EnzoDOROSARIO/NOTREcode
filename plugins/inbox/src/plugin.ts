@@ -1241,12 +1241,15 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               const active = items.filter(item => item.archivedAt === null && item.snooze === null && item.resolvedAt === null)
               // A question asked again in one thread is one row on the page, so the badges count it once.
               const unread = RepeatedAsks.fold(active.filter(item => item.status === 'unread')).map(row => row.item)
+              const forYou = unread.filter(item => inInboxTab('for-you', item.kind)).length
+              const needsAction = unread.filter(item => inInboxTab('needs-action', item.kind)).length
               return {
                 unread: unread.length,
                 unseen: active.filter(item => item.seenAt === null).length,
                 needsYou: unread.filter(item => item.needsYou).length,
-                forYou: unread.filter(item => inInboxTab('for-you', item.kind)).length,
-                needsAction: unread.filter(item => inInboxTab('needs-action', item.kind)).length,
+                forYou,
+                needsAction,
+                forYouAndNeedsAction: forYou + needsAction,
                 agents: unread.filter(item => inInboxTab('agents', item.kind)).length,
                 byKind: attentionKinds.map(kind => ({ kind, unread: unread.filter(item => item.kind === kind).length })),
               }
