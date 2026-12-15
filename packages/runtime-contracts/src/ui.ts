@@ -1113,6 +1113,11 @@ export const UiContribution = Schema.Union([
     kind: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,23}$/)),
     /** A one-letter prefix that narrows the list to this kind (`@t:` for threads). */
     alias: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z]$/))),
+    /**
+     * `true`: `<alias>:<target>` written in a message without its `@` (`b:k3f9`, as an agent's brief names an item) reads
+     * as this kind's chip once its read finds the target; one it does not find stays the text it was written as.
+     */
+    bareRefs: Schema.optionalKey(Schema.Boolean),
     /** The section head its rows sit under; two sources with one title share it (`Threads and files`). */
     title: Schema.NonEmptyString,
     icon: Schema.optionalKey(Schema.String),
@@ -1146,6 +1151,9 @@ export const UiContribution = Schema.Union([
       source.layout === 'paths' || source.target !== undefined
         ? undefined
         : `mention source ${source.id} lists rows: name the field its token targets in target`,
+    ),
+    Schema.makeFilter(source =>
+      source.bareRefs !== true || source.alias !== undefined ? undefined : `mention source ${source.id} reads bare refs: give it the alias they start with`,
     ),
   ),
   PaletteScope,

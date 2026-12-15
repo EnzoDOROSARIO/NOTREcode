@@ -164,6 +164,16 @@ const imagePatternsOf = (text: string): ReadonlyArray<string> => {
   return [...found]
 }
 
+/** Every `<scheme>:<value>` token a text names in its prose or code spans, in order, once each. */
+const tokensOf = (text: string): ReadonlyArray<Extract<InlineRef, { _tag: 'Token' }>> => {
+  const found = new Map<string, Extract<InlineRef, { _tag: 'Token' }>>()
+  forEachCandidate(text, candidate => {
+    const ref = inlineRefOf(candidate)
+    if (ref?._tag === 'Token' && !found.has(`${ref.scheme}:${ref.value}`)) found.set(`${ref.scheme}:${ref.value}`, ref)
+  })
+  return [...found.values()]
+}
+
 /** Every `![alt](target)` a text shows in place, in order, once per uri: what the thread view reads before it draws. */
 const embedsOf = (text: string): ReadonlyArray<Embed> => {
   const found = new Map<string, Embed>()
@@ -205,6 +215,7 @@ export class InlineRefs {
   static readonly imageOf = imageRefOf
   static readonly of = inlineRefOf
   static readonly imagesOf = imageRefsOf
+  static readonly tokensOf = tokensOf
   /** The local image patterns a message names, for an expansion against the workspace (the media index). */
   static readonly imagePatternsOf = imagePatternsOf
 }

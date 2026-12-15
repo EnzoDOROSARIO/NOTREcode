@@ -29,7 +29,7 @@ import { chipStyles } from '@notrecode/web-plugin/reference-chip'
 import { MentionLabelReads } from '@notrecode/threads/web/mention-labels'
 import { AnchorRead, AnchoredPaths } from './anchored-paths.ts'
 import { type MarkdownRefs, markdownNodes, refNodes } from '@notrecode/web-plugin/markdown'
-import type { Embed } from '@notrecode/web-plugin/inline-refs'
+import { type Embed, InlineRefs } from '@notrecode/web-plugin/inline-refs'
 import { TimelineFacts, timelineChannels } from './timeline-facts.ts'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { Quotes } from '@notrecode/threads/contracts'
@@ -1125,6 +1125,13 @@ const unreadAnchors = (model: typeof TimelineModel.Type) => {
 }
 
 /**
+ * A ref written without its `@` whose scheme could be a mention source's one-letter alias (`b:k3f9`): asked like a
+ * mention, and drawn as its chip only once its source reads bare refs and finds the target.
+ */
+const bareMentionsOf = (text: string): ReadonlyArray<Mention> =>
+  InlineRefs.tokensOf(text).flatMap(token => (/^[a-z]$/u.test(token.scheme) ? [{ kind: token.scheme, target: token.value }] : []))
+
+/**
  * The references the messages name (a person's or an answer's) that the model has no label for yet: their `@` tokens,
  * and the thread ids an answer writes as inline code.
  */
@@ -1132,7 +1139,7 @@ const unlabelled = (model: typeof TimelineModel.Type): ReadonlyArray<Mention> =>
   const seen = new Set<string>()
   return model.facts.items.flatMap(item =>
     item._tag === 'User' || (item._tag === 'Prose' && !item.live)
-      ? [...Mentions.spans(item.text), ...(item._tag === 'Prose' ? MentionChips.inCode(item.text) : [])].filter(mention => {
+      ? [...Mentions.spans(item.text), ...(item._tag === 'Prose' ? MentionChips.inCode(item.text) : []), ...bareMentionsOf(item.text)].filter(mention => {
           const key = MentionChips.key(mention)
           if (model.mentionLabels[key] !== undefined || seen.has(key)) return false
           seen.add(key)
@@ -1409,7 +1416,10 @@ export const Timeline = TimelineDef.make({
             inline: true,
             onEmit: openedPanel,
           })
-          return items.length === 0 ? null : items
+          if (items.length > 0) return items
+          // No plugin draws the scheme: a bare ref its mention source found reads as that source's chip (`b:k3f9`).
+          const known = model.mentionLabels[MentionChips.key({ kind: scheme, target: value })]
+          return known?.chip === true && known.found ? [chipView({ kind: scheme, target: value, start: 0, end: 0 })] : null
         },
         image: (image, label) => {
           index += 1

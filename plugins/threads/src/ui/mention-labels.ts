@@ -10,7 +10,7 @@
 import type { Mention } from '@notrecode/runtime-contracts/mention-tokens'
 import { type MentionChip, type MentionSource, uiContributions } from '@notrecode/runtime-contracts/ui'
 import { AgentTones } from '@notrecode/web-plugin/agent-glyphs'
-import { Clock, Effect, Record, type Schema } from 'effect'
+import { Clock, Effect, Record, Schema } from 'effect'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { onServerMachine } from '@notrecode/web-plugin/viewer'
 import { type MentionLabel, type MentionLabels, MentionChips } from '@notrecode/threads/web/mention-chips'
@@ -37,9 +37,17 @@ const sourcesRead = Effect.fn('mention sources read')(function* () {
   return declared
 })
 
+const isJsonObject = Schema.is(Schema.Record(Schema.String, Schema.Json))
+
+/** `{target}` in a value's strings, nested ones included (`page.panel.open`'s `params.item`), filled. */
+const filledWith = (value: Schema.Json, target: string): Schema.Json => {
+  if (typeof value === 'string') return value.replaceAll('{target}', target)
+  return isJsonObject(value) ? withTarget(value, target) : value
+}
+
 /** `{target}` in a template's string values, filled. */
 const withTarget = (template: Record.ReadonlyRecord<string, Schema.Json>, target: string): Record.ReadonlyRecord<string, Schema.Json> =>
-  Record.map(template, value => (typeof value === 'string' ? value.replaceAll('{target}', target) : value))
+  Record.map(template, value => filledWith(value, target))
 
 /** What a row (or `null`: nothing answered) says about one target, as its source's chip declares. */
 const labelOf = (input: {
@@ -109,7 +117,8 @@ const resolve = Effect.fn('mention labels resolve')(function* (mentions: Readonl
       kind =>
         Effect.gen(function* () {
           const targets = [...new Set(asked.filter(mention => mention.kind === kind).map(mention => mention.target))]
-          const source = sources?.find(candidate => candidate.kind === kind)
+          // A bare ref (`b:k3f9`) names its source by the alias it starts with, when the source reads bare refs.
+          const source = sources?.find(candidate => candidate.kind === kind || (candidate.bareRefs === true && candidate.alias === kind))
           const chip = source?.chip
           if (source === undefined || chip === undefined) {
             // Only a list that answered says a kind is undeclared: a failed read is asked again on the next draw.

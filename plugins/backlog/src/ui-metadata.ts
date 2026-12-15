@@ -80,13 +80,17 @@ export const boardLauncher = {
   source: { _tag: 'Command', command: 'page.panel.open', input: { kind: 'backlog.board' } },
 } satisfies UiContribution
 
-/** The composer's `@b:`: board items by title, their ref and column beside them. */
+/**
+ * The composer's `@b:`: board items by title, their ref and column beside them. A bare `b:k3f9` in a message (Start's
+ * brief, an agent's answer) reads as the same chip once the item is found.
+ */
 export const backlogMentionSource = {
   _tag: 'MentionSource',
   plugin: 'backlog',
   id: 'backlog.items',
   kind: 'backlog',
   alias: 'b',
+  bareRefs: true,
   title: 'Backlog',
   icon: 'kanban',
   rank: 50,
@@ -103,7 +107,7 @@ export const backlogMentionSource = {
     read: { operation: 'backlog.get', input: { id: '{target}' } },
     label: ['{item.title}'],
     card: ['b:{item.id} · {item.status|words}'],
-    open: { command: 'page.panel.open', input: { kind: 'backlog.board' } },
+    open: { command: 'page.panel.open', input: { kind: 'backlog.board', params: { item: '{target}' } } },
   },
 } satisfies UiContribution
 

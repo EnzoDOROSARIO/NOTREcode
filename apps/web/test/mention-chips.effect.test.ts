@@ -8,6 +8,7 @@ import { KernelClient } from '../src/web/kernel-client.ts'
 import { ComposerEditor, defineComposerEditor } from '@notrecode/threads/web/composer-editor'
 import { bindReferences } from '@notrecode/threads/web/mention-references'
 import type { MentionLabel } from '@notrecode/threads/web/mention-chips'
+import { MentionLabelReads } from '@notrecode/threads/web/mention-labels'
 import { MentionCards, Timeline, TimelineMessage } from '@notrecode/threads/web/timeline-component'
 import { type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
 import { appeared } from './fixtures/appeared.ts'
@@ -51,6 +52,7 @@ const sources = [
     plugin: 'threads',
     id: 'threads.threads',
     kind: 'thread',
+    alias: 't',
     title: 'Threads and files',
     icon: 'chat',
     rank: 20,
@@ -102,6 +104,27 @@ const sources = [
     input: {},
     layout: 'paths',
     chip: { label: ['{target|name}'], card: ['{target}'] },
+  },
+  {
+    _tag: 'MentionSource',
+    plugin: 'backlog',
+    id: 'backlog.items',
+    kind: 'backlog',
+    alias: 'b',
+    bareRefs: true,
+    title: 'Backlog',
+    icon: 'kanban',
+    rank: 50,
+    operation: 'backlog.list',
+    input: {},
+    list: 'items',
+    target: 'id',
+    chip: {
+      read: { operation: 'backlog.get', input: { id: '{target}' } },
+      label: ['{item.title}'],
+      card: ['b:{item.id} · {item.status|words}'],
+      open: { command: 'page.panel.open', input: { kind: 'backlog.board', params: { item: '{target}' } } },
+    },
   },
 ]
 
@@ -220,6 +243,84 @@ describe('a sent message draws its references as DSH does', () => {
       s.expect(Locator.attr('data-mention-chip', 'skill')).toHaveAttribute('data-open-command', '')
       s.expect(Locator.attr('data-mention-chip', 'agent')).toHaveText('@Vibe')
       s.expect(Locator.attr('data-turn', 'user')).toHaveText(/^compare Fix the login flow with main\.ts, \/animate, @Vibe and @nope:x/u)
+    }),
+  )
+})
+
+const backlogItem = {
+  id: 'kj24',
+  title: 'Migrate the dshfiles memories',
+  body: '',
+  status: 'doing',
+  priority: 'none',
+  tags: [],
+  assignee: null,
+  parent: null,
+  attention: 'none',
+  attentionNote: null,
+  links: [],
+  claim: null,
+  external: null,
+  budgetMicros: null,
+  estimate: null,
+  dueOn: null,
+  rank: 0,
+  revision: 1,
+  createdBy: { id: 'local', kind: 'human' },
+  createdAt: 1,
+  updatedAt: 2,
+}
+
+describe('a bare backlog ref reads as the backlog chip (owner: "b:kj24 renders as plain text")', () => {
+  it.effect('`b:kj24` is read through the source whose alias it starts with, only when that source reads bare refs', () =>
+    Effect.gen(function* () {
+      const scene = yield* SceneKernel.make({
+        scene: 'bare-refs',
+        fixtures: [{ operation: 'ui.contributions', reply: { ok: true, output: sources } }],
+        call: operation =>
+          operation === 'backlog.get'
+            ? { ok: true, output: { item: backlogItem, comments: [], activity: [], receipts: [], spent: { costMicros: 0, calls: 0, tokens: 0 }, children: [] } }
+            : undefined,
+      })
+      const labels = yield* MentionLabelReads.resolve([
+        { kind: 'b', target: 'kj24' },
+        { kind: 't', target: 't2' },
+      ]).pipe(Effect.provide(Layer.succeed(KernelClient, KernelClient.of(scene.client))))
+      assert.deepInclude(labels['b:kj24'], {
+        chip: true,
+        found: true,
+        label: 'Migrate the dshfiles memories',
+        card: ['b:kj24 · Doing'],
+        open: { command: 'page.panel.open', input: { kind: 'backlog.board', params: { item: 'kj24' } } },
+      })
+      // Threads declare `t` for `@t:`, not bare refs: `t:t2` in prose is no chip.
+      assert.isFalse(labels['t:t2']?.chip)
+    }),
+  )
+
+  it.effect('a message draws a found ref as the chip, and leaves one nothing found (or still out) as its text', () =>
+    Effect.gen(function* () {
+      timelineChannels.of('t-bare').publish(facts('Work on backlog item b:kj24: migrate, after b:zz99 and b:qq77'))
+      const s = yield* HtmlScene.make(Timeline, { panel: 't-bare' })
+      s.expectMount(MentionCards({}))
+      s.subscription(
+        'mention-labels::b::kj24 b::zz99 b::qq77',
+        TimelineMessage.LabeledMentions({
+          labels: {
+            'b:kj24': label({
+              label: 'Migrate the dshfiles memories',
+              icon: 'kanban',
+              card: ['b:kj24 · Doing'],
+              open: { command: 'page.panel.open', input: { kind: 'backlog.board', params: { item: 'kj24' } } },
+            }),
+            'b:zz99': label({ found: false }),
+          },
+        }),
+      )
+      s.expect(Locator.attr('data-mention-chip', 'b')).toHaveText('Migrate the dshfiles memories')
+      s.expect(Locator.attr('data-mention-chip', 'b')).toHaveAttribute('data-card', 'b:kj24 · Doing')
+      s.expect(Locator.attr('data-mention-chip', 'b')).toHaveAttribute('data-open-input', '{"kind":"backlog.board","params":{"item":"kj24"}}')
+      s.expect(Locator.attr('data-turn', 'user')).toHaveText(/^Work on backlog item Migrate the dshfiles memories: migrate, after b:zz99 and b:qq77/u)
     }),
   )
 })
