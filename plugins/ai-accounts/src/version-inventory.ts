@@ -434,15 +434,20 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
             const override = runtime !== undefined && (runtime.binary !== adapter.executable || runtime.args.length > 0) ? runtime : account
             const executable = override?.binary ?? adapter.executable
             const args = override?.args ?? []
-            // On Windows a bare name is each `PATHEXT` file (`claude.exe`, the npm shim `codex.cmd`), as `cmd.exe` finds it.
-            const names = (command: string) => PathLookup.names(command, { windows: path.sep === '\\', pathExt })
+            // On Windows a bare name is each `PATHEXT` program (`claude.exe`, the npm shim `codex.cmd`), as `cmd.exe` finds it;
+            // the script kinds of `PATHEXT` (`.js`, `.vbs`…) are no CLI a probe can start.
+            const names = (command: string) =>
+              PathLookup.names(command, { windows: path.sep === '\\', pathExt }).filter(name => path.sep !== '\\' || /\.(?:exe|com|cmd|bat)$/iu.test(name))
             const candidates = (command: string) =>
               command.includes('/') || command.includes('\\')
                 ? [path.resolve(command)]
                 : directories.flatMap(directory => names(command).map(name => path.join(directory, name)))
             const selectedPaths = candidates(executable)
             const found = new Map<string, Location>()
-            const considered = [...new Set([...selectedPaths, ...candidates(adapter.executable)])].slice(0, 256)
+            // At most 256 PATH directories, each with every name the command may have there: a cap on candidates alone cut a
+            // Windows PATH short (four names per directory), so `claude.exe` late on PATH read as missing.
+            const perDirectory = Math.max(1, names(adapter.executable).length)
+            const considered = [...new Set([...selectedPaths, ...candidates(adapter.executable)])].slice(0, 256 * perDirectory * 2)
             // A cached row is only true while every candidate still carries the path, size and mtime it was read at.
             // Comparing costs one `stat` per candidate and no CLI, which is the whole warm read; a cold read has nothing
             // to compare, so it locates once and takes the stamps from that same pass — one scan over PATH per read.
