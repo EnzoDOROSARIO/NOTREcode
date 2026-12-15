@@ -213,10 +213,10 @@ const signInWaitSpec = (error: { readonly message: string; readonly hint: string
   },
 })
 
-const artifactScheme = 'artifact:'
+export const artifactScheme = 'artifact:'
 
 /** What `artifacts.get` answers with `include: "base64"`, read by id: the artifacts plugin is another plugin's. */
-const decodeArtifactBytes = Schema.decodeUnknownOption(Schema.Struct({ base64: Schema.NullOr(Schema.String) }))
+export const decodeArtifactBytes = Schema.decodeUnknownOption(Schema.Struct({ base64: Schema.NullOr(Schema.String) }))
 
 /** A picture's file name inside the turn's directory: its own name's safe characters, numbered so two never clash. */
 const imageFileName = (index: number, name: string | undefined) => `${index + 1}-${(name ?? 'image').replace(/[^\w.-]+/g, '_').slice(-80)}`

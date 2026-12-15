@@ -80,8 +80,20 @@ const makeRoom = Effect.fn('claude session make room')(function* (input: { reado
  * joins the running turn at its next tool boundary, or becomes the turn after it; `now` first interrupts the running
  * turn (`control_request` interrupt, answered with the interrupted result), then sends the message as the next turn.
  */
-const steerInput = (input: { readonly text: string; readonly uuid: string; readonly mode: 'next-step' | 'now'; readonly requestId: string }) => {
-  const message = { role: 'user', content: [{ type: 'text', text: input.text }] }
+const steerInput = (input: {
+  readonly text: string
+  readonly images: ReadonlyArray<{ readonly mediaType: string; readonly base64: string }>
+  readonly uuid: string
+  readonly mode: 'next-step' | 'now'
+  readonly requestId: string
+}) => {
+  const message = {
+    role: 'user',
+    content: [
+      { type: 'text', text: input.text },
+      ...input.images.map(image => ({ type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.base64 } })),
+    ],
+  }
   if (input.mode === 'now')
     return `${JSON.stringify({ type: 'control_request', request_id: input.requestId, request: { subtype: 'interrupt' } })}\n${JSON.stringify({
       type: 'user',

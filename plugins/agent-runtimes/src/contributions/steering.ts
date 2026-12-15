@@ -1,10 +1,10 @@
-import { AgentLoopFailure, agentRun, agentSteer } from '@notrecode/agent-loop/contracts'
+import { AgentLoopFailure, agentRun, agentSteer, NothingToRun, steerParts } from '@notrecode/agent-loop/contracts'
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsGet } from '@notrecode/runs/contracts'
 import { messagesSend } from '@notrecode/threads/contracts'
-import { Effect, Option } from 'effect'
+import { Array, Effect, Option } from 'effect'
 import { ClaudeSessions } from '../claude-session.ts'
 import { activeStates, runErrorTags, runsFailure } from './run-common.ts'
 import type { ContributionDomain, RuntimeSources } from './sources.ts'
@@ -28,9 +28,12 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
           .invoke(runsGet, { runId: input.runId })
           .pipe(Effect.catchTag(runErrorTags, error => (error._tag === 'RunNotFound' ? Effect.succeed(null) : Effect.fail(runsFailure(error)))))
         if (detail === null || detail.kind !== sources.kind) return yield* next(input)
+        const parts = steerParts(input)
+        if (Array.isReadonlyArrayEmpty(parts))
+          return yield* new NothingToRun({ thread: detail.threadId ?? '', hint: 'Type a message or attach a picture, then steer again.' })
         const mode = sources.queuesSteering ? 'next-step' : (input.mode ?? 'next-step')
         const warm = activeStates.some(state => state === detail.state) ? ClaudeSessions.turnOf(input.runId) : undefined
-        const live = warm === undefined ? Option.none() : yield* sources.steerLive({ runId: input.runId, warm, text: input.text, mode })
+        const live = warm === undefined ? Option.none() : yield* sources.steerLive({ runId: input.runId, warm, parts, mode })
         if (Option.isSome(live)) return live.value
         const turn = sources.decodeTurnInput(detail.input)
         if (turn._tag === 'None') return yield* next(input)
@@ -43,22 +46,24 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
           ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
         })
         if (activeStates.some(state => state === detail.state)) {
-          const queued = yield* kernel.invoke(sources.queueAdd, { threadId, text: input.text }).pipe(
-            Effect.mapError(
-              error =>
-                new AgentLoopFailure({
-                  message: `the message could not be stored for the next turn: ${error._tag}`,
-                  hint: 'Send it again once the turn ends, or check the agent-loop plugin with notre plugins list.',
-                }),
-            ),
-          )
+          const queued = yield* kernel
+            .invoke(sources.queueAdd, { threadId, text: input.text, ...(input.attachments ? { attachments: input.attachments } : {}) })
+            .pipe(
+              Effect.mapError(
+                error =>
+                  new AgentLoopFailure({
+                    message: `the message could not be stored for the next turn: ${error._tag}`,
+                    hint: 'Send it again once the turn ends, or check the agent-loop plugin with notre plugins list.',
+                  }),
+              ),
+            )
           return { runId: input.runId, queuedId: queued.queued.id, mode, delivered: 'queued' as const }
         }
         const invocation = yield* CurrentInvocation
         const message = yield* kernel
           .invoke(messagesSend, {
             thread: threadId,
-            parts: [{ _tag: 'Text', text: input.text }],
+            parts,
             ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
           })
           .pipe(effect =>

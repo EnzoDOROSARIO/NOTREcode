@@ -8,7 +8,7 @@ import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { awaitEvent, makeApprovalGrants, runKind, runsGet, runsList, runsRecord, runsSignal, runsStart, type RunSummary } from '@notrecode/runs'
-import { messagesList, messagesSend, ThreadArchived, threadsGet } from '@notrecode/threads/contracts'
+import { type MessagePart, messagesList, messagesSend, ThreadArchived, threadsGet } from '@notrecode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
@@ -22,7 +22,7 @@ import { ExternalReasoningEffort, ExternalTurnInput } from '@notrecode/agent-run
 import { ExternalThreadHistory, steeredPartKind } from './history.ts'
 import { cliModel, codexAppServerProtocol, Protocols } from './protocols.ts'
 import { McpGateway, PlainChatRoot } from './mcp-gateway.ts'
-import { externalTurnBody, type TurnDeps } from './turn.ts'
+import { artifactScheme, decodeArtifactBytes, externalTurnBody, type TurnDeps } from './turn.ts'
 import { ExternalReceipt, warmStep } from './external-receipt.ts'
 import { cliInstalled } from './cli-installed.ts'
 import { CliLedger, makeCliLedger } from './cli-ledger.ts'
@@ -260,7 +260,12 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        * turn waits for its answer too. SteerDelivery events say when the CLI started it (`delivered`) and answered it
        * (`applied`). None when the turn settled before the steer joined it: nothing was posted or written.
        */
-      const steerLive = (input: { readonly runId: string; readonly warm: WarmTurn; readonly text: string; readonly mode: 'next-step' | 'now' }) =>
+      const steerLive = (input: {
+        readonly runId: string
+        readonly warm: WarmTurn
+        readonly parts: ReadonlyArray<MessagePart>
+        readonly mode: 'next-step' | 'now'
+      }) =>
         Effect.gen(function* () {
           const reservation = yield* input.warm.reserve
           if (Option.isNone(reservation)) return Option.none()
@@ -268,15 +273,41 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const message = yield* kernel
             .invoke(messagesSend, {
               thread: input.warm.threadId,
-              parts: [
-                { _tag: 'Text', text: input.text },
-                { _tag: 'Extension', kind: steeredPartKind, data: { runId: input.runId } },
-              ],
+              parts: [...input.parts, { _tag: 'Extension', kind: steeredPartKind, data: { runId: input.runId } }],
             })
             .pipe(Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : reservation.value.release)))
           const progress = yield* reservation.value.expect(message.id)
           const requestId = `req_${WallClock.randomId().replaceAll('-', '').slice(0, 12)}`
-          yield* input.warm.write(ClaudeSessions.steerInput({ text: input.text, uuid: message.id, mode: input.mode, requestId }))
+          const pictures = message.parts.filter(
+            (part): part is Extract<MessagePart, { readonly _tag: 'AttachmentRef' }> =>
+              part._tag === 'AttachmentRef' && part.mediaType.startsWith('image/') && part.uri.startsWith(artifactScheme),
+          )
+          const reads = yield* Effect.forEach(
+            pictures,
+            picture =>
+              kernel.invokeEncoded('artifacts.get', { id: picture.uri.slice(artifactScheme.length), include: 'base64' }).pipe(
+                Effect.map(answer => Option.flatMapNullishOr(decodeArtifactBytes(answer), stored => stored.base64)),
+                Effect.option,
+                Effect.map(inner => Option.getOrElse(inner, () => Option.none<string>())),
+              ),
+            { concurrency: 'unbounded' },
+          )
+          const handed = reads.every(Option.isSome)
+          const images = handed
+            ? pictures.flatMap((picture, index) => {
+                const base64 = reads[index]
+                return base64 !== undefined && Option.isSome(base64) ? [{ mediaType: picture.mediaType, base64: base64.value }] : []
+              })
+            : []
+          yield* input.warm.write(
+            ClaudeSessions.steerInput({
+              text: ExternalThreadHistory.steerLine(message, handed && protocol.images === true),
+              images,
+              uuid: message.id,
+              mode: input.mode,
+              requestId,
+            }),
+          )
           const event = (state: 'queued' | 'delivered' | 'applied') =>
             bus.publish(agentEventsTopic, {
               _tag: 'SteerDelivery',

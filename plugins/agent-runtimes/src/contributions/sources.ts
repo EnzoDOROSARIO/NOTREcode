@@ -5,6 +5,7 @@ import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-pro
 import type { ExternalProtocol } from '@notrecode/agent-runtime-contracts/protocol'
 import type { ExternalAgentDefinition } from '@notrecode/agent-runtime-contracts/runtime-options'
 import type { ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
+import type { MessagePart } from '@notrecode/threads/contracts'
 import type { Contribution, EachContribution, Verdict } from '@notrecode/kernel/contribution'
 import type { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Effect, FileSystem, Option, Path, Schema } from 'effect'
@@ -27,7 +28,7 @@ type StartTurn = (
 type SteerLive = (input: {
   readonly runId: string
   readonly warm: WarmTurn
-  readonly text: string
+  readonly parts: ReadonlyArray<MessagePart>
   readonly mode: 'next-step' | 'now'
 }) => Effect.Effect<Option.Option<(typeof agentSteer)['output']['Type']>, NonNullable<(typeof agentSteer)['error']>['Type'] | InvokeError, Kernel>
 

@@ -11,6 +11,7 @@
 //                                    prints nothing more, so a screen can be captured mid-turn at moments the caller
 //                                    picks; unset prints the whole capture
 // FAKE_CLAUDE_GATE=<file>            the file a caller appends a line to, to release the next stop (created empty)
+// FAKE_CLAUDE_IMAGES=<file>          one line per user line read: its uuid and the base64 of each image block it carries
 /* oxlint-disable no-restricted-imports -- a child script tests spawn, with no Effect runtime: it reads its capture file */
 import { appendFileSync, existsSync, readFileSync, watch, writeFileSync } from 'node:fs'
 
@@ -79,6 +80,11 @@ const expect = async recorded => {
   if (recorded.type === 'user') {
     if ((got.priority ?? null) !== (recorded.priority ?? null)) refuse(`expected priority ${recorded.priority ?? 'none'}, got ${got.priority ?? 'none'}`)
     if (typeof got.uuid === 'string') ids.set(recorded.uuid, got.uuid)
+    const images = process.env.FAKE_CLAUDE_IMAGES
+    if (images !== undefined) {
+      const data = (got.message?.content ?? []).filter(block => block.type === 'image').map(block => block.source.data)
+      appendFileSync(images, `${[got.uuid, ...data].join(' ')}\n`)
+    }
   }
   if (recorded.type === 'control_request') {
     if (got.request?.subtype !== recorded.request?.subtype) refuse(`expected control_request ${recorded.request?.subtype}, got ${got.request?.subtype}`)

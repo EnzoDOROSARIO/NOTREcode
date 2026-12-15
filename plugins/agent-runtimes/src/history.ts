@@ -252,6 +252,9 @@ export class ExternalThreadHistory {
       .flatMap(message => promptLine(message, input.images))
       .join('\n\n')
 
+  /** One message as a steer line: its text and attachment lines, joined as the prompt joins them. */
+  static readonly steerLine = (message: Message, images: boolean) => promptLine(message, images).join('\n\n')
+
   /**
    * The pending messages one by one, each with its id: a warm session takes each as its own stream-json line named by
    * that id, so its result says which messages it answered and a resumed session skips one it already had. Each line
