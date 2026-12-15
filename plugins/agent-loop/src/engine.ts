@@ -55,8 +55,11 @@ export const callModel = Effect.fn('call model')(function* (input: {
    * it, where a reader outside the stream could still see an incomplete list.
    */
   readonly onSettled?: Effect.Effect<void>
+  /** Runs on every part the stream delivers, so the step ceiling knows the provider answered something. */
+  readonly onPart?: Effect.Effect<void>
 }) {
   const kernel = yield* Kernel
+  const onPart = input.onPart ?? Effect.void
   let text = ''
   let reasoning = ''
   let finishReason: string | undefined
@@ -70,25 +73,27 @@ export const callModel = Effect.fn('call model')(function* (input: {
   const stops = [abort, cut].flatMap(deferred => (deferred === undefined ? [] : [Deferred.await(deferred)]))
   yield* (stops.length === 0 ? parts : Stream.interruptWhen(parts, Effect.raceAll(stops))).pipe(
     Stream.runForEach(part => {
-      return Match.valueTags(part, {
-        TextDelta: part => {
-          text += part.delta
-          return input.onText?.(part.delta) ?? Effect.void
-        },
-        ReasoningDelta: part => {
-          reasoning += part.delta
-          return input.onReasoning?.(part.delta) ?? Effect.void
-        },
-        ToolCall: part => {
-          toolCalls.push({ id: part.id, name: part.name, params: part.params })
-          return Effect.void
-        },
-        Finish: part => {
-          finishReason = part.reason
-          finish = part
-          return Effect.void
-        },
-      })
+      return Effect.andThen(onPart, () =>
+        Match.valueTags(part, {
+          TextDelta: part => {
+            text += part.delta
+            return input.onText?.(part.delta) ?? Effect.void
+          },
+          ReasoningDelta: part => {
+            reasoning += part.delta
+            return input.onReasoning?.(part.delta) ?? Effect.void
+          },
+          ToolCall: part => {
+            toolCalls.push({ id: part.id, name: part.name, params: part.params })
+            return Effect.void
+          },
+          Finish: part => {
+            finishReason = part.reason
+            finish = part
+            return Effect.void
+          },
+        }),
+      )
     }),
     withInvocation(input.as),
     Effect.catchTag('ResolutionError', (error): Effect.Effect<never, ResolutionError | ModelError> => {

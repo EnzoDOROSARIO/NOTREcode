@@ -124,6 +124,15 @@ describe('the retry plan after a stall', () => {
     assert.isAtMost(spread.waitMillis, 25_000)
   })
 
+  it('retries a step its provider never streamed to three times, then parks it', () => {
+    const firstPart = {
+      ...limited('stalled', null),
+      message: 'opencode-go/glm gave no answer within 900s (no first part from the provider, waits before the call included)',
+    }
+    assert.strictEqual(ModelRetry.plan({ limited: firstPart, attempt: 3, settings: modelRetryDefaults, retryNow, jitter: 0 })._tag, 'Wait')
+    assert.strictEqual(ModelRetry.plan({ limited: firstPart, attempt: 4, settings: modelRetryDefaults, retryNow, jitter: 0 })._tag, 'Park')
+  })
+
   it('retries a step that hit its ceiling once, then parks it instead of spending hours more', () => {
     assert.strictEqual(ModelRetry.plan({ limited: ceiling, attempt: 1, settings: modelRetryDefaults, retryNow, jitter: 0 })._tag, 'Wait')
     assert.strictEqual(ModelRetry.plan({ limited: ceiling, attempt: 2, settings: modelRetryDefaults, retryNow, jitter: 0 })._tag, 'Park')
@@ -137,6 +146,32 @@ describe('the retry plan after a stall', () => {
 
 describe('the step ceiling', () => {
   const settings = { ...modelRetryDefaults, stepTimeoutMillis: 50 }
+  const phased = { ...modelRetryDefaults, stepTimeoutMillis: 10_000, firstPartTimeoutMillis: 1_000 }
+
+  it.effect('ends an attempt the provider never streamed to at the first-part bound, long before the backstop', () =>
+    Effect.gen(function* () {
+      const step = yield* ModelRetry.withinCeiling({ model: 'opencode-go/glm', settings: phased })(() => Effect.never).pipe(Effect.flip, Effect.forkChild)
+      yield* TestClock.adjust('1 second')
+      const failed = yield* Fiber.join(step)
+      assert.strictEqual(failed.reason, 'stalled')
+      assert.include(failed.message, 'no first part from the provider')
+    }),
+  )
+
+  it.effect('lets a streaming answer run past the first-part bound, up to the backstop', () =>
+    Effect.gen(function* () {
+      const streamed = yield* Deferred.make<void>()
+      const step = yield* ModelRetry.withinCeiling({ model: 'opencode-go/glm', settings: phased })(signals =>
+        Effect.andThen(signals.streaming, Effect.andThen(Deferred.succeed(streamed, undefined), Effect.never)),
+      ).pipe(Effect.flip, Effect.forkChild)
+      yield* Deferred.await(streamed)
+      yield* TestClock.adjust('5 seconds')
+      assert.isUndefined(step.pollUnsafe(), 'still running after the first-part bound')
+      yield* TestClock.adjust('5 seconds')
+      const failed = yield* Fiber.join(step)
+      assert.include(failed.message, "the step's ceiling")
+    }),
+  )
 
   it.live('fails a step whose call never answered as stalled', () =>
     Effect.gen(function* () {
@@ -150,9 +185,9 @@ describe('the step ceiling', () => {
       const posted = yield* Ref.make(0)
       const answeredOnce = yield* Deferred.make<void>()
       const posting = yield* Deferred.make<void>()
-      const step = yield* ModelRetry.withinCeiling({ model: 'opencode-go/glm', settings })(answered =>
+      const step = yield* ModelRetry.withinCeiling({ model: 'opencode-go/glm', settings })(signals =>
         Effect.gen(function* () {
-          yield* answered
+          yield* signals.answered
           yield* Deferred.succeed(answeredOnce, undefined)
           yield* Deferred.await(posting)
           yield* Ref.update(posted, count => count + 1)

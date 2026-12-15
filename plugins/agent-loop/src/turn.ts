@@ -31,7 +31,7 @@ import { type AgentEvent, AgentLoopFailure, type AgentMode, contextCompact, Thre
 import { DeferredTools } from './deferred.ts'
 import { callModel, postOnce } from './engine.ts'
 import { ModelRecord } from './model-record.ts'
-import { LimitedStep, ModelRetry } from './model-retry.ts'
+import { type CeilingSignals, LimitedStep, ModelRetry } from './model-retry.ts'
 import { CacheBreak } from './cache-break.ts'
 import type { CacheWarmer } from './cache-warm.ts'
 import { type PreExpiryCompactor, PreExpiryCache } from './pre-expiry-compaction.ts'
@@ -442,7 +442,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
       approvalMode: agent.approvalMode,
     }
 
-    const modelStep = (stepInput: { readonly step: number; readonly key: string; readonly answered: Effect.Effect<void> }) =>
+    const modelStep = (stepInput: { readonly step: number; readonly key: string; readonly signals: CeilingSignals }) =>
       Effect.gen(function* () {
         const step = stepInput.step
         const key = stepInput.key
@@ -594,11 +594,14 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           })
           yield* Effect.logWarning('a failed model step kept its partial text in the thread', { threadId: input.threadId, step, reason: error.reason })
         })
-        const answer = yield* callModel(routes === undefined ? call : { ...call, audit: routes.sink, onSettled: Effect.suspend(recordRoutes) }).pipe(
+        const answer = yield* callModel({
+          ...(routes === undefined ? call : { ...call, audit: routes.sink, onSettled: Effect.suspend(recordRoutes) }),
+          onPart: stepInput.signals.streaming,
+        }).pipe(
           Effect.catchTag('ModelError', error => Effect.flatMap(keepPartial(error), () => Effect.fail(error))),
           Effect.ensuring(deps.steering.disarm({ threadId: input.threadId, cut })),
         )
-        yield* stepInput.answered
+        yield* stepInput.signals.answered
         if (!answer.interrupted && !answer.steered) yield* deps.steering.applied({ ...base, step })
         lastUsage =
           answer.finish !== undefined && answer.finish.measured && answer.finish.usage.inputTokens > 0
@@ -852,8 +855,8 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
                 let overflowRetried = false
                 while (true) {
                   const attempted = yield* Effect.result(
-                    ModelRetry.withinCeiling({ model: input.model, settings: deps.settings.modelRetry })(answered =>
-                      modelStep({ step, key: idempotencyKey, answered }),
+                    ModelRetry.withinCeiling({ model: input.model, settings: deps.settings.modelRetry })(signals =>
+                      modelStep({ step, key: idempotencyKey, signals }),
                     ),
                   )
                   if (attempted._tag === 'Success') return attempted.success
