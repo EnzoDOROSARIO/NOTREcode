@@ -282,7 +282,6 @@
     "apps/web/test/thread-row-actions.system.test.ts": 2,
     "apps/web/test/thread-row-drag.system.test.ts": 1,
     "apps/web/test/thread-row-purge.system.test.ts": 1,
-    "apps/web/test/thread-row-targets.system.test.ts": 1,
     "apps/web/test/thread-scroll.system.test.ts": 1,
     "apps/web/test/thread-sections.system.test.ts": 1,
     "apps/web/test/thread-switch-steady.system.test.ts": 1,

@@ -983,7 +983,8 @@ const styles = {
     '&[data-active="true"]': { backgroundColor: 'bg-active' },
   }),
   rowMain: css.class({ display: 'flex', alignItems: 'center', minWidth: 0 }),
-  select: css.class(selectBase, { paddingBlock: 0.75, paddingRight: 0.5 }),
+  // DSH's compact density: two lines in 40 px.
+  select: css.class(selectBase, { paddingBlock: 0.25, paddingRight: 0.5 }),
   hitSelect: css.class(selectBase, {
     flexDirection: 'column',
     alignItems: 'flex-start',
@@ -1013,7 +1014,7 @@ const styles = {
   }),
   glyph: ThreadGlyph.style,
   /** The row's two lines: what the thread is, then where and what it does. */
-  lines: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', flex: 1, minWidth: 0 }),
+  lines: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, lineHeight: 'snug' }),
   line: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
   meta: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, color: 'fg-subtle', fontSize: 'xs' }),
   metaText: css.class({ flex: 1, minWidth: 0 }),
@@ -1215,7 +1216,7 @@ const styles = {
     phone: { opacity: 1 },
   }),
   /** The row while it is renamed: the same box, glyph and padding as the row, so nothing moves (Finder, VS Code). */
-  renaming: css.class(selectBase, { boxSizing: 'border-box', paddingBlock: 0.75, paddingRight: 0.5, cursor: 'text' }),
+  renaming: css.class(selectBase, { boxSizing: 'border-box', paddingBlock: 0.25, paddingRight: 0.5, cursor: 'text' }),
   renameSlot: css.class({ position: 'relative', flex: 1, minWidth: 0 }),
   renameGhost: css.class({ display: 'block', visibility: 'hidden', overflow: 'hidden', whiteSpace: 'nowrap' }),
   /** Only the title becomes a field: its text stays where the title was, inside a thin accent outline. */

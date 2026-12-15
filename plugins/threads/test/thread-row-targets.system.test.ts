@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { openSession, openThreads, platform, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { openSession, openThreads, platform, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * A thread row at 390 px (visual council r3, plans/17 FT1): a seat read the row's ✓ and ⋯ as about 24 px, under a thumb's
@@ -11,6 +11,7 @@ import { openSession, openThreads, platform, seeVisible, type Viewport } from '@
  * phoneTargets), which this guards; the second line now starts at the title's left edge (it started 22 px left of it).
  */
 const phone: Viewport = { name: 'phone', width: 390, height: 844, colorScheme: 'light', touch: true }
+const desktop: Viewport = { name: 'desktop', width: 1280, height: 800, colorScheme: 'light' }
 
 const Created = Schema.Struct({ id: Schema.String })
 
@@ -73,6 +74,34 @@ describe('a thread row on a phone', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
       // Justified: one dev process and Chromium, one reload at 390 px.
+      180_000,
+    )
+
+    // Owner 2026-12-15: the two-line rows read loose next to DSH's compact density (40 px for its two lines).
+    it.effect(
+      'keeps a two-line row within DSH compact density on a desktop',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const project = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-row-density-' }), 'app')
+          yield* fs.makeDirectory(project, { recursive: true })
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const page = yield* open(desktop)
+          const id = yield* seed(page, project)
+          yield* Effect.promise(() => page.reload())
+          yield* openThreads(page, desktop)
+          const row = `#threads [data-thread="${id}"]`
+          yield* seeVisible(page, `${row} [data-part="row-activity"]`, 30_000)
+
+          const rowBox = yield* boxOf(page, row)
+          assert.isAtMost(Math.round(rowBox.height), 40, `a two-line row is at most 40 px tall (was ${rowBox.height})`)
+          yield* paths.shoot(page, 'thread-row-density-desktop.png')
+
+          yield* Effect.promise(() => page.close())
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      // Justified: one dev process and Chromium, one reload at 1280 px.
       180_000,
     )
   })
