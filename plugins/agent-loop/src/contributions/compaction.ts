@@ -36,6 +36,7 @@ export const compactionDomain: ContributionDomain = {
               memory: settings.memory,
               force: input.force ?? false,
               idempotencyKey: input.idempotencyKey,
+              measuredTokens: input.measuredTokens,
               role: preset?.memory === 'own' ? preset.id : undefined,
               mode: ThreadSettings.modeFor(settings, overrides),
               dropTools: settings.droppedTools(agent, model),

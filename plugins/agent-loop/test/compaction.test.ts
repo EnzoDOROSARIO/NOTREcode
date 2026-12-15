@@ -437,6 +437,45 @@ describe('context compaction', () => {
     }),
   )
 
+  live('compacts on the provider-reported input tokens of the previous step instead of the chars/4 estimate', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* dirs.write('a.txt', 'alpha\n')
+      const summaryRequests: Array<ModelRequest> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: {
+            agents: [{ id: 'default', model, tools: ['fs.read'] }],
+            compaction: { ...compaction, ...summarizer, keepRecentTurns: 1, pruneMinChars: 100_000 },
+          },
+          turns: [
+            { text: ['answer one'] },
+            { toolCalls: [{ name: 'fs_read', params: { path: 'a.txt' } }], usage: { inputTokens: 600, outputTokens: 5 } },
+            request => {
+              summaryRequests.push(request)
+              return { text: ['SUM'] }
+            },
+            { text: ['done'] },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'measured tokens' })
+          yield* say(thread.id, 'first')
+          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
+          yield* say(thread.id, 'second')
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+          assert.strictEqual(run.state, 'completed')
+          assert.lengthOf(summaryRequests, 1, 'the reported 600 input tokens pass the 500-token threshold though the text is tiny')
+          const summarized = summaryRequests[0]?.messages[0]
+          assert.include(summarized?.role === 'user' ? summarized.content : '', 'first')
+        }),
+      )
+    }),
+  )
+
   live('drops superseded memory reminders from the transcript and tells the summarizer only the latest counts', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

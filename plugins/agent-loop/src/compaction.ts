@@ -56,6 +56,8 @@ interface CompactInput {
   readonly frozen: FrozenPrefixes | undefined
   /** The thread's prompt-cache request, so the summary reads the prefix the turn cached; undefined keeps caching off. */
   readonly cache: PromptCache | undefined
+  /** The prompt's tokens as the caller measured them (provider usage plus the new tail), over the char estimate. */
+  readonly measuredTokens?: number | undefined
 }
 
 const refusalOf = (input: { readonly keptTokens: number; readonly limit: number; readonly model: string }) =>
@@ -192,7 +194,7 @@ export const compactThread = (input: CompactInput) =>
     const limit = Math.floor(
       input.settings.windowOf(input.model, (yield* invoke(modelsLimits, { model: input.model }))?.contextWindow ?? null) * input.settings.threshold,
     )
-    const tokensBefore = prompt.estimatedTokens
+    const tokensBefore = input.measuredTokens ?? prompt.estimatedTokens
     const unchanged: CompactResult = { compacted: false, pruned: [], summarizedThrough: null, tokensBefore, tokensAfter: tokensBefore, markerSeq: null }
     if (!input.force && tokensBefore <= limit) return unchanged
 
@@ -205,7 +207,10 @@ export const compactThread = (input: CompactInput) =>
     const pruned = new Map([...history.pruned, ...newlyPruned.map(id => [id, keep] as const)])
     const estimate = (messagesAfter: ReadonlyArray<ModelMessage>) =>
       Math.ceil(JSON.stringify({ system: prompt.system, messages: messagesAfter, tools: prompt.tools }).length / 4)
-    const afterPruning = estimate(Conversation.toModelMessages({ ...history, pruned }))
+    const afterPruningEstimate = estimate(Conversation.toModelMessages({ ...history, pruned }))
+    // A caller-reported measurement keeps its scale: pruning only lowers it by what the char estimate says it saved.
+    const afterPruning =
+      input.measuredTokens === undefined ? afterPruningEstimate : Math.max(0, input.measuredTokens - Math.max(0, prompt.estimatedTokens - afterPruningEstimate))
     // A summary replaces only the head: what it keeps is the floor no summary can go below.
     const keptTokens = estimate(Conversation.toModelMessages({ entries: tail, summary: undefined, pruned }))
     const refusal = !input.force && afterPruning > limit && keptTokens > limit ? refusalOf({ keptTokens, limit, model: input.model }) : undefined

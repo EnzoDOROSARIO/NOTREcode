@@ -9,7 +9,7 @@ import { CurrentPin } from '@notrecode/kernel/pin'
 import { invoke } from '@notrecode/kernel/kernel-service'
 import type { ApprovalGrantsShape } from '@notrecode/runs'
 import { activity, awaitApproval, awaitEvent, RunScope, StepRecords } from '@notrecode/runs/authoring'
-import { type AccountChoice, type Finish, type ModelRequest, ReasoningEffort, routeAttemptSink } from '@notrecode/models/contracts'
+import { type AccountChoice, type Finish, type ModelMessage, type ModelRequest, ReasoningEffort, routeAttemptSink } from '@notrecode/models/contracts'
 import { modelsLimits } from '@notrecode/models'
 import { type MessagePart, type ModelChange, modelChangePartKind, messagesList } from '@notrecode/threads/contracts'
 import { Deferred, Duration, Effect, Ref, Schema } from 'effect'
@@ -407,6 +407,8 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     // Tool calls of the current step that named a catalog tool before any load: their first result carries the full
     // description so the model reads its instructions before the next step offers the schema.
     let firstUseDescriptions = new Map<string, string>()
+    // The previous step's provider-reported prompt tokens and message count: the next step adds only its new tail.
+    let lastUsage: { readonly inputTokens: number; readonly messages: number } | undefined
     const modelChangeFor = (finish: Finish) =>
       Effect.gen(function* () {
         const known = yield* Ref.get(lastModel)
@@ -439,19 +441,34 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         const window = yield* invoke(modelsLimits, { model: input.model })
         const windowTokens = compaction.windowOf(input.model, window?.contextWindow ?? null)
         const limit = Math.floor(windowTokens * compaction.threshold)
-        if (compaction.enabled && assembled.prompt.estimatedTokens > limit && (yield* Ref.get(stalledCompaction)) === undefined) {
+        /** Provider usage of the previous step plus this step's new tail, else the four-characters-per-token estimate. */
+        const promptTokens = (messages: ReadonlyArray<ModelMessage>, estimated: number) => {
+          if (lastUsage === undefined || messages.length < lastUsage.messages) return estimated
+          const tail = messages.slice(lastUsage.messages)
+          return lastUsage.inputTokens + (tail.length === 0 ? 0 : Math.ceil(JSON.stringify(tail).length / 4))
+        }
+        let measured = promptTokens(assembled.prompt.messages, assembled.prompt.estimatedTokens)
+        if (compaction.enabled && measured > limit && (yield* Ref.get(stalledCompaction)) === undefined) {
           const result = yield* kernel
-            .invoke(contextCompact, { threadId: input.threadId, agent: agent.id, model: input.model, idempotencyKey: `${key}/compact` })
+            .invoke(contextCompact, {
+              threadId: input.threadId,
+              agent: agent.id,
+              model: input.model,
+              idempotencyKey: `${key}/compact`,
+              measuredTokens: measured,
+            })
             .pipe(withInvocation(as))
           if (result.compacted) {
             yield* deps.publish({ _tag: 'Compacted', ...base, step, pruned: result.pruned.length, summarizedThrough: result.summarizedThrough })
+            lastUsage = undefined
             assembled = yield* assemblePrompt(options)
           }
-          if (result.refusal !== undefined || assembled.prompt.estimatedTokens > limit)
+          measured = promptTokens(assembled.prompt.messages, assembled.prompt.estimatedTokens)
+          if (result.refusal !== undefined || measured > limit)
             yield* Ref.set(
               stalledCompaction,
               result.refusal ??
-                `Compaction left about ${assembled.prompt.estimatedTokens} tokens, over the ${limit}-token threshold. Next: start a new thread with a handoff, or switch to a model with a larger context window.`,
+                `Compaction left about ${measured} tokens, over the ${limit}-token threshold. Next: start a new thread with a handoff, or switch to a model with a larger context window.`,
             )
         }
         const stalled = yield* Ref.get(stalledCompaction)
@@ -535,6 +552,10 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           Effect.ensuring(deps.steering.disarm({ threadId: input.threadId, cut })),
         )
         if (!answer.interrupted && !answer.steered) yield* deps.steering.applied({ ...base, step })
+        lastUsage =
+          answer.finish !== undefined && answer.finish.measured && answer.finish.usage.inputTokens > 0
+            ? { inputTokens: answer.finish.usage.inputTokens, messages: prompt.messages.length }
+            : undefined
         // Pre-expiry compaction replaces warming for this idle stretch: it rewrites the prompt, so a ping would refresh a
         // prefix the thread no longer sends.
         const compactAt = PreExpiryCache.lifetime({
