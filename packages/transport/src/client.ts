@@ -713,7 +713,8 @@ export const connect = Effect.fn('client connect')(function* (
         operation: operation.id,
         input: encoded,
         options: requestOptions,
-        repeatable: operation.kind === 'query' || operation.idempotent === true,
+        // A write carrying an idempotency key is safe to send again: the kernel answers the repeat with the first result.
+        repeatable: operation.kind === 'query' || operation.idempotent === true || operation.idempotencyKey?.(input) !== undefined,
         check: connection => checkContract(connection, operation),
       })
       // A read sent after a write must see it, so a write ends every join.
