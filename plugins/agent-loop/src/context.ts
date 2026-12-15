@@ -153,9 +153,13 @@ export const assemblePrompt = (input: {
     )
     const history = Conversation.of(messages, input.agent.participantId)
     const lineage = yield* PromptPrefix.lineage(input.threadId)
+    const windows = yield* PromptPrefix.windowsHostBlock
     const systemParts: SystemParts = {
       agent: input.agent.systemPrompt,
-      instructions: instructions.map(document => `Instructions from ${document.path}:\n\n${document.content.trim()}`),
+      instructions: [
+        ...(windows === undefined ? [] : [`About this machine:\n\n${windows}`]),
+        ...instructions.map(document => `Instructions from ${document.path}:\n\n${document.content.trim()}`),
+      ],
       memory: memory?.text,
       mode: PromptPrefix.modeBlock(mode),
     }

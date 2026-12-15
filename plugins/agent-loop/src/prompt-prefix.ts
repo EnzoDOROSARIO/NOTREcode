@@ -1,7 +1,9 @@
+import { Host } from '@notrecode/host'
+import { PortableCommands } from '@notrecode/host/portable-commands'
 import { Kernel } from '@notrecode/kernel'
 import { ContentHash } from '@notrecode/kernel/hash'
 import { threadsGet, threadsTree } from '@notrecode/threads/contracts'
-import { Effect, Option } from 'effect'
+import { Effect, FileSystem, Option, Path } from 'effect'
 import { AgentLoopFailure, type AgentMode } from './contracts.ts'
 import type { MemoryPrompt } from './memory.ts'
 
@@ -71,6 +73,27 @@ const modeBlock = (mode: AgentMode): string | undefined =>
     : undefined
 
 /**
+ * What a model needs to know about a Windows machine before its first command: which shell `shell.run` speaks (the one
+ * `shell: true` resolves everywhere in notrecode) and how paths look. Absent on macOS and Linux, so their prompt prefix
+ * is byte-for-byte what it was; on Windows it is the same on every step, so a provider cache still serves it.
+ */
+const windowsHostBlock = Effect.gen(function* () {
+  const host = yield* Host
+  if (host.platform !== 'win32') return undefined
+  const fs = yield* Effect.serviceOption(FileSystem.FileSystem)
+  const path = yield* Effect.serviceOption(Path.Path)
+  const shell =
+    Option.isSome(fs) && Option.isSome(path) ? yield* PortableCommands.resolveWindowsShell({ fs: fs.value, path: path.value })(yield* host.env) : undefined
+  const speaks =
+    shell === undefined || shell.kind === 'posix'
+      ? 'Shell commands run in Git Bash (bash from Git for Windows): write POSIX shell syntax; `C:\\Users\\…` is also `/c/Users/…` there, and Windows programs (`where`, `.exe` files) run as usual.'
+      : shell.kind === 'powershell'
+        ? 'Shell commands run in PowerShell, not a POSIX shell: write PowerShell syntax (`Get-ChildItem`, `$env:NAME`, `;` between commands).'
+        : 'Shell commands run in cmd.exe, not a POSIX shell: write cmd syntax (`dir`, `%NAME%`, `&&` between commands).'
+  return ['This machine runs Windows; paths look like `C:\\Users\\name\\project`.', speaks].join(' ')
+})
+
+/**
  * The ancestors of a thread, nearest first: a recorded parent link (`threads.link`, what a delegation records), then
  * the import and fork sources — read from `threads.tree`, so a child's ancestry here is the one the user sees. A profile
  * without the threads plugin has no lineage: no block.
@@ -125,6 +148,8 @@ const threadsBlock = (ancestors: ReadonlyArray<{ readonly threadId: string; read
 export class PromptPrefix {
   static readonly frozen = makeFrozenPrefixes
   static readonly modeBlock = modeBlock
+  /** Windows only: the shell `shell.run` speaks and how paths look; `undefined` on macOS and Linux. */
+  static readonly windowsHostBlock = windowsHostBlock
   /** The thread's ancestors, nearest first: empty for a root, or a profile without the threads plugin. */
   static readonly lineage = ancestorsOf
   static readonly threadsBlock = threadsBlock
