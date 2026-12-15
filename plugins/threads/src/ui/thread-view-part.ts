@@ -2022,7 +2022,9 @@ const reachUnread = (step: ThreadViewStep): ThreadViewStep => {
 const settleLine = (model: ThreadViewModel): ThreadViewModel => {
   const seen = model.seen
   if (!model.snapshotted || seen.thread !== model.threadId || seen.line !== 'pending') return model
-  const missed = model.messages.some(item => item.seq > seen.seq && item.author.id !== model.me)
+  // A thread this reader never read (place 0: an import, a thread shared with them) opens with nothing to mark: holding
+  // place 0 drew no line and kept every later absence from drawing one.
+  const missed = seen.seq > 0 && model.messages.some(item => item.seq > seen.seq && item.author.id !== model.me)
   return { ...model, seen: missed ? { ...seen, line: 'hold' } : { ...seen, seq: Math.max(seen.seq, newestSeq(model)), line: 'follow' } }
 }
 
@@ -2030,7 +2032,7 @@ const settleLine = (model: ThreadViewModel): ThreadViewModel => {
 const sawUpTo = (model: ThreadViewModel, seq: number): ThreadViewModel['seen'] => {
   const seen = model.seen
   if (seen.thread !== model.threadId || seen.line === 'hold') return seen
-  const opensOnLine = seen.line === 'pending' && model.messages.some(item => item.seq > seen.seq && item.author.id !== model.me)
+  const opensOnLine = seen.line === 'pending' && seen.seq > 0 && model.messages.some(item => item.seq > seen.seq && item.author.id !== model.me)
   return opensOnLine ? { ...seen, line: 'hold' } : { ...seen, seq: Math.max(seen.seq, seq), line: 'follow' }
 }
 
