@@ -1,0 +1,16 @@
+$ notre config set approvals.mode full-access
+approvals.mode = full-access  [installation: <scratch>\home\config.json]
+A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+[exit 0]
+
+$ notre -p 'write hello.txt with the OS name'
+Ran it in Git Bash on Windows: hello.txt is written.
+[tool shell.run]
+[done]
+run <id>: completed
+[exit 0]
+
+$ notre threads list
+<id>	<time>	write hello.txt with the OS name
+[exit 0]
+

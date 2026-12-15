@@ -1,0 +1,11 @@
+✓ up: web <web-url>, transport <ws-url>, home <scratch>\home (scripted model)
+✓ doctor: dev process group <pid> is running
+✓ doctor: <web-url> serves the app with its transport meta tags
+✓ doctor: NOTRECODE_HOME <scratch>\home holds the dev config
+✓ doctor: the kernel booted on the scripted model (no provider, no tokens)
+✓ cli: `notre status` reports the scratch home
+✓ cli: `notre threads new "verify-notrecode smoke"` created a thread
+✓ cli: `notre chat new` ran one turn whose `shell_run` tool call wrote tool.txt (scripted model, 0 provider calls)
+✓ cli: a second `notre -p --resume` process resumed the thread and completed another turn
+✓ cli: `notre threads list` lists every thread the smoke made
+✓ down: process group stopped on SIGTERM, scratch dir removed, 0 processes name it
