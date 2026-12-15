@@ -1,5 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { PortablePlatform } from '@notrecode/host/portable-platform'
 import { Console, Effect, Path, Stdio } from 'effect'
 import { KnipGate } from './gate.ts'
 
@@ -29,4 +30,4 @@ const program = Effect.gen(function* () {
   return yield* Console.log(`knip: ${summary.total} unused files, exports, types and dependencies, all within caps.${lowerable}`)
 })
 
-NodeRuntime.runMain(program.pipe(Effect.provide(NodeServices.layer)))
+NodeRuntime.runMain(program.pipe(Effect.provide(PortablePlatform.layer(NodeServices.layer))))

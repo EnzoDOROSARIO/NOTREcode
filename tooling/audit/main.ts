@@ -1,5 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { PortablePlatform } from '@notrecode/host/portable-platform'
 import { Console, Effect, FileSystem, Path, type PlatformError, Schema, Stdio } from 'effect'
 import { Audit, type DefinedOperation, type Finding, type PackageShape, type SourceFile } from './rules.ts'
 
@@ -139,4 +140,4 @@ const program = Effect.gen(function* () {
     })
 })
 
-program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
+program.pipe(Effect.provide(PortablePlatform.layer(NodeServices.layer)), NodeRuntime.runMain)

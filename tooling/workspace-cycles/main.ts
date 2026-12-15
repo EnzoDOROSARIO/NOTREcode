@@ -1,5 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { PortablePlatform } from '@notrecode/host/portable-platform'
 import { Console, Effect, Path, Schema, Stdio } from 'effect'
 import { WorkspaceGraph } from './cycles.ts'
 import { WorkspaceUsage } from './unused.ts'
@@ -43,4 +44,4 @@ const program = Effect.gen(function* () {
   return yield* Console.log(`No dependency cycle and no unused workspace dependency across ${manifests.length} workspace packages.`)
 })
 
-NodeRuntime.runMain(program.pipe(Effect.provide(NodeServices.layer)))
+NodeRuntime.runMain(program.pipe(Effect.provide(PortablePlatform.layer(NodeServices.layer))))

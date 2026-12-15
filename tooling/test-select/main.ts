@@ -1,5 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { PortablePlatform } from '@notrecode/host/portable-platform'
 import { Host, layerNode } from '@notrecode/host'
 import { Config, Console, Effect, FileSystem, Layer, Option, Path, Runtime, Schema, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -264,6 +265,6 @@ NodeRuntime.runMain(
   program.pipe(
     Effect.catchTag('TestSelectFailed', reported),
     Effect.catchTag('UsageError', reported),
-    Effect.provide(Layer.mergeAll(NodeServices.layer, layerNode)),
+    Effect.provide(Layer.mergeAll(PortablePlatform.layer(NodeServices.layer), layerNode)),
   ),
 )

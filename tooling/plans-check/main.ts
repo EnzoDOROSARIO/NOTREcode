@@ -1,5 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { PortablePlatform } from '@notrecode/host/portable-platform'
 import { Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import { WorkstreamCheck } from '../../plugins/workstream/src/check.ts'
 import { WorkstreamRepo } from '../../plugins/workstream/src/repo.ts'
@@ -41,4 +42,4 @@ const program = Effect.gen(function* () {
   })
 })
 
-if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
+if (import.meta.main) program.pipe(Effect.provide(PortablePlatform.layer(NodeServices.layer)), NodeRuntime.runMain)

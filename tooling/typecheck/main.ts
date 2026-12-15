@@ -1,5 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { PortablePlatform } from '@notrecode/host/portable-platform'
 import { Host } from '@notrecode/host'
 import { Console, DateTime, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
@@ -342,4 +343,4 @@ const program = Effect.gen(function* () {
   if (outcome.cached) yield* Console.log('typecheck: skipped, no input changed since the last green run (--no-cache runs it)')
 })
 
-if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
+if (import.meta.main) program.pipe(Effect.provide(PortablePlatform.layer(NodeServices.layer)), NodeRuntime.runMain)

@@ -1,5 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { PortablePlatform } from '@notrecode/host/portable-platform'
 import { Cause, Clock, Config, Console, Effect, Exit, FileSystem, Option, Path, Schema, Stdio } from 'effect'
 import { type GateOutcome, Gates, GatesFailed } from './gates.ts'
 import { type BaseMove, type Commit, type Context, exitCodes, Land, type Prepared, StepRefused, trunk, trunkBookmark } from './jj.ts'
@@ -307,7 +308,7 @@ const program = Effect.gen(function* () {
 NodeRuntime.runMain(
   program.pipe(
     Effect.tapError(error => Console.error(`\n${formatError(error)}\n`)),
-    Effect.provide(NodeServices.layer),
+    Effect.provide(PortablePlatform.layer(NodeServices.layer)),
   ),
   {
     disableErrorReporting: true,

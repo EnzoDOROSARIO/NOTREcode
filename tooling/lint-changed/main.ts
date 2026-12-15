@@ -1,5 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { PortablePlatform } from '@notrecode/host/portable-platform'
 import { Console, Effect, FileSystem, Path, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { LintRatchet } from '../lint-ratchet/ratchet.ts'
@@ -196,4 +197,4 @@ const program = Effect.gen(function* () {
   return yield* Console.log(`lint-changed: ${present.length} changed file(s), 0 errors, ${warnings} warning(s) and none of them new.`)
 })
 
-if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
+if (import.meta.main) program.pipe(Effect.provide(PortablePlatform.layer(NodeServices.layer)), NodeRuntime.runMain)
