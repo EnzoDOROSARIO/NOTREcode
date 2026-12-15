@@ -1,0 +1,4 @@
+# One line ending everywhere: a Windows checkout (core.autocrlf=true by default) holds the same bytes as macOS and Linux,
+# because tests compare files byte for byte, parsers split on "\n" and the release bucket serves these files as they are.
+# PowerShell and cmd read LF scripts.
+* text=auto eol=lf
