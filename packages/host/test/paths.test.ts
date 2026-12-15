@@ -17,4 +17,17 @@ describe('paths written on one platform and read on any', () => {
       assert.isTrue(PortablePaths.isAbsolute(path), path)
     for (const path of ['src/a.ts', 'a\\b.ts', '.', '../x', '~/dev', 'C', '']) assert.isFalse(PortablePaths.isAbsolute(path), path)
   })
+
+  it('knows a Bun binary’s embedded files on every platform, as a path or a URL', () => {
+    for (const inside of [
+      '/$bunfs/root/notre',
+      'file:///$bunfs/root/notre',
+      'B:/~BUN/root/notre.exe',
+      'B:\\~BUN\\root\\notre.exe',
+      'file:///B:/%7EBUN/root/notre.exe',
+    ])
+      assert.isTrue(PortablePaths.isInsideBinary(inside), inside)
+    for (const outside of ['/home/me/notre.mjs', 'C:\\Users\\me\\dist\\notre.mjs', 'file:///C:/tools/BUN/notre.mjs'])
+      assert.isFalse(PortablePaths.isInsideBinary(outside), outside)
+  })
 })

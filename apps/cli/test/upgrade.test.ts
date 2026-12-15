@@ -67,6 +67,18 @@ describe('notre upgrade: install kind', () => {
       builds: false,
     },
     {
+      // Bun names its embedded files `B:/~BUN/root/…` on Windows, and percent-encodes the tilde in a URL.
+      name: 'the Windows binary install.ps1 installed',
+      facts: {
+        script: 'B:/~BUN/root/notre.exe',
+        execPath: 'C:\\Users\\me\\AppData\\Local\\Programs\\notrecode\\bin\\notre.exe',
+        moduleUrl: 'file:///B:/%7EBUN/root/notre.exe',
+        checkout: undefined,
+      },
+      kind: 'bun-binary',
+      builds: false,
+    },
+    {
       name: 'a nix package',
       facts: {
         script: '/nix/store/abc-notrecode-0.1.0/lib/notre.mjs',

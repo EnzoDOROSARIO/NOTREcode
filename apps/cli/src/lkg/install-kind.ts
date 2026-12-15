@@ -64,6 +64,15 @@ export const detectInstallation = (facts: InstallFacts): Installation => {
       builds: false,
       run: ['nix', 'profile', 'upgrade', '--regex', '.*notrecode.*'],
     }
+  // The Windows binary `install.ps1` installed: re-running that one line is its update (it renames the running file aside).
+  if (PortablePaths.isInsideBinary(facts.moduleUrl) && /\.exe$/iu.test(facts.execPath) && facts.checkout === undefined)
+    return {
+      kind: 'bun-binary',
+      evidence: facts.execPath,
+      update: ['irm https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/install.ps1 | iex   # in PowerShell: downloads, verifies and replaces notre.exe'],
+      builds: false,
+      run: null,
+    }
   if (PortablePaths.isInsideBinary(facts.moduleUrl) || (facts.script === undefined && facts.checkout === undefined))
     return {
       kind: 'bun-binary',
