@@ -4,6 +4,7 @@ const InstructionsConfig = Schema.Struct({
   nativeRules: Schema.optionalKey(Schema.Boolean).annotate({
     description:
       'Native turns also read the global rules file of the harness whose model they run on (~/.claude/CLAUDE.md, ~/.codex/AGENTS.md, ~/.config/opencode/AGENTS.md). Default true.',
+    default: true,
   }),
   globalRules: Schema.optionalKey(Schema.Union([Schema.String, Schema.Literal(false)])).annotate({
     description: 'The shared rules file every agent reads. Default ~/.agents/AGENTS.md; another path moves it; false turns it off.',
