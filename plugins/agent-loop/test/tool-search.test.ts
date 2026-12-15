@@ -328,4 +328,47 @@ describe.concurrent('deferred tools', () => {
       )
     }),
   )
+
+  live('a later loaded tool appends at the end so already-sent tool specs keep their positions', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const requests: Array<ModelRequest> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          plugins: [catalogPlugin],
+          agentLoop: { defaultModel: model },
+          turns: [
+            request => {
+              requests.push(request)
+              return { toolCalls: [{ name: 'tools_search', params: { query: 'payroll entries', limit: 1 } }] }
+            },
+            request => {
+              requests.push(request)
+              return { toolCalls: [{ name: 'tools_search', params: { query: 'DNS records of a domain', limit: 1 } }] }
+            },
+            request => {
+              requests.push(request)
+              return { text: ['done'] }
+            },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('load payroll then dns')
+          const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
+          assert.strictEqual(run.state, 'completed')
+          const [first, payroll, both] = requests
+          assert.isDefined(first)
+          assert.isDefined(payroll)
+          assert.isDefined(both)
+          assert.strictEqual(namesOf(payroll).at(-1), 'catalog_payroll')
+          assert.strictEqual(namesOf(both).at(-1), 'catalog_dns', 'the later loaded tool comes after the earlier one, not in catalog order')
+          assert.strictEqual(namesOf(both).at(-2), 'catalog_payroll')
+          assert.deepStrictEqual(namesOf(both).slice(0, namesOf(payroll).length), namesOf(payroll), 'the previous call tools keep their positions')
+        }),
+      )
+    }),
+  )
 })

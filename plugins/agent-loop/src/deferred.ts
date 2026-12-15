@@ -153,7 +153,9 @@ const resolveToolset = Effect.fn('toolset resolve')(function* (
         (alwaysIds.length + catalogIds.length > agent.deferral.maxTools || alwaysTokens + catalogTokens > agent.deferral.maxTokens)))
   const mode = catalogIds.length === 0 ? 'none' : deferring ? 'deferred' : 'eager'
   const found = loadedFrom(messages, agent.participantId, catalogIds)
-  const loaded = deferring ? catalogIds.filter(id => found.has(id)) : []
+  // First-loaded order, never catalog order: a tool loaded later appends at the end so the tools a provider cached keep
+  // their positions.
+  const loaded = deferring ? [...found].filter(id => catalogIds.includes(id)) : []
   const offeredIds = mode === 'deferred' ? [...new Set([...alwaysIds, toolsSearch.id])] : mode === 'eager' ? [...alwaysIds, ...catalogIds] : alwaysIds
   const offeredSpecs = specsFor([...offeredIds, ...loaded])
   const oversized = offeredSpecs.flatMap(spec => (specLength(spec) > agent.deferral.perToolTokens * 4 ? [all.operationOf.get(spec.name)?.id ?? spec.name] : []))
