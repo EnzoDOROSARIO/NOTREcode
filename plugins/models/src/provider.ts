@@ -141,7 +141,8 @@ const toPrompt = (
 }
 
 /** Tool calls are returned to the caller (the agent loop runs them as operations), never executed here. */
-const jsonTool = (spec: ToolSpec) => Tool.dynamic(spec.name, { description: spec.description, parameters: spec.parameters })
+// Specs come from `Schema.toJsonSchemaDocument`, which leaves optional keys out of `required`, so strict mode would refuse them.
+const jsonTool = (spec: ToolSpec) => Tool.dynamic(spec.name, { description: spec.description, parameters: spec.parameters }).annotate(Tool.Strict, false)
 type JsonTool = ReturnType<typeof jsonTool>
 
 const toToolkit = (request: ModelRequest): Toolkit.WithHandler<Record<string, JsonTool>> | undefined => {
