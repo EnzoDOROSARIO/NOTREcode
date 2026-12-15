@@ -618,7 +618,16 @@ const styles = {
     animation: 'enter 120ms ease-out 200ms both',
   }),
   // The edge the column is dragged by: a 12 px strip along its left border, inside the scroll so nothing clips it.
-  edge: css.class({ position: 'absolute', top: 0, bottom: 0, left: 0, width: '12px', zIndex: 2, overflow: 'hidden', '& [data-part="column-line"]': { left: 0 } }),
+  edge: css.class({
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: '12px',
+    zIndex: 2,
+    overflow: 'hidden',
+    '& [data-part="column-line"]': { left: 0 },
+  }),
   badge: css.class({
     minWidth: '16px',
     paddingInline: 0.5,
@@ -1271,7 +1280,10 @@ const stripIconView = (h: H, model: ContextColumnModel, card: Cards[number], opt
         .on('mouseenter', ContextColumnMessage.Peeked({ card: card.id }))
         .on('focus', ContextColumnMessage.Peeked({ card: card.id }))
         .on('click', ContextColumnMessage.PressedStripIcon({ card: card.id }))
-        .children(h.span.class(classes(styles.stripGlyph, icon)).attr('aria-hidden', 'true'), flag !== undefined && h.span.class(styles.stripFlag).attr('data-flag', flag).attr('aria-hidden', 'true')),
+        .children(
+          h.span.class(classes(styles.stripGlyph, icon)).attr('aria-hidden', 'true'),
+          flag !== undefined && h.span.class(styles.stripFlag).attr('data-flag', flag).attr('aria-hidden', 'true'),
+        ),
       peeking &&
         h.div
           .class(styles.peek)

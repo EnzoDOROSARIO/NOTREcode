@@ -80,8 +80,7 @@ const subagents = card('delegation.subagents', {
   ],
 })
 
-const props = { panel: 'p1', part: 'column', threadId: 't1', since: null, open: null, folded: [],
-  width: 320, phone: true, answering: false } as const
+const props = { panel: 'p1', part: 'column', threadId: 't1', since: null, open: null, folded: [], width: 320, phone: true, answering: false } as const
 
 const loaded = (
   cards: ReadonlyArray<ContextCardView>,

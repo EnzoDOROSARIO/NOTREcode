@@ -2751,7 +2751,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Resize the context column',
     description:
-      'Sets the thread context column\'s width in px (`width`, kept between 240 and 520; below 200 it folds to its icon strip), or back to its default (`null`), as dragging its edge does. Kept on this device.',
+      "Sets the thread context column's width in px (`width`, kept between 240 and 520; below 200 it folds to its icon strip), or back to its default (`null`), as dragging its edge does. Kept on this device.",
     input: Schema.Struct({ width: Schema.NullOr(Schema.Number) }),
     run: call => [call.m.ResizedContextColumn({ width: call.input.width })],
   }),

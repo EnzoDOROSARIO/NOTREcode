@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import {contextColumnDefault, ContextColumnStore } from '../src/web/shell/context-column-state.ts'
+import { contextColumnDefault, ContextColumnStore } from '../src/web/shell/context-column-state.ts'
 
 /** The context column's fold and its folded cards, kept per browser (owner round 39: "remembered"). */
 describe('the context column on this device', () => {
@@ -9,7 +9,11 @@ describe('the context column on this device', () => {
     const two = ContextColumnStore.foldedCard(one, { card: 'agent-plan.plan', folded: true })
     assert.deepStrictEqual(two.folded, ['host-open.where', 'agent-plan.plan'])
     assert.deepStrictEqual(ContextColumnStore.foldedCard(two, { card: 'host-open.where', folded: false }).folded, ['agent-plan.plan'])
-    assert.deepStrictEqual(ContextColumnStore.foldedCard(two, { card: 'agent-plan.plan', folded: true }).folded, ['host-open.where', 'agent-plan.plan'], 'folding twice keeps one')
+    assert.deepStrictEqual(
+      ContextColumnStore.foldedCard(two, { card: 'agent-plan.plan', folded: true }).folded,
+      ['host-open.where', 'agent-plan.plan'],
+      'folding twice keeps one',
+    )
   })
 
   it('keeps a dragged width inside its bounds without folding, and resets to the default', () => {
