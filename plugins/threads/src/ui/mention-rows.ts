@@ -99,9 +99,6 @@ const perKind = 6
 /** Paths read to list a folder the person stepped into. */
 const folderListing = 200
 
-/** Rows the menu draws at once, past which the list scrolls. */
-const maxRows = 24
-
 /** One source and the rows its query answered. */
 interface SourceRows {
   readonly source: MentionSource
@@ -246,6 +243,8 @@ const listRows = (input: {
  * the folders a person steps into, files), Agents and Backlog with the built-in sources. A prefix (`@t:`, `@f:`,
  * `@agent:`, `@b:`) narrows the list to its kind; a path target that ends in `/` lists that folder. A typed target that
  * matches nothing still yields an empty list, so the menu can say so instead of showing rows the person did not ask for.
+ * Each source's `bare` (or `perKind`) bounds its own rows and the list scrolls: no total cut, which dropped the last
+ * section (Backlog) once the sections above it filled.
  */
 const rank = (input: MentionInput): ReadonlyArray<MentionRow> => {
   const kind = kindOf(
@@ -255,7 +254,7 @@ const rank = (input: MentionInput): ReadonlyArray<MentionRow> => {
   // A prefix no source has (its plugin is off) lists nothing rather than every kind.
   if (kind === null && Mentions.typedKind(input.query) !== null) return []
   const typed = Mentions.targetOf(input.query).trim()
-  const offered = [...input.sources]
+  return [...input.sources]
     .filter(entry => kind === null || entry.source.kind === kind)
     .filter(entry => entry.source.needsThread !== true || input.threadId !== '')
     .toSorted((left, right) => left.source.rank - right.source.rank)
@@ -265,7 +264,6 @@ const rank = (input: MentionInput): ReadonlyArray<MentionRow> => {
         ? pathRows({ source: entry.source, paths: entry.rows.filter(row => typeof row === 'string'), typed, few, narrowed: kind !== null })
         : listRows({ source: entry.source, rows: entry.rows, typed, few, threadId: input.threadId, now: input.now })
     })
-  return offered.slice(0, maxRows)
 }
 
 /**

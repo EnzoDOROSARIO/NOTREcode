@@ -177,6 +177,20 @@ describe('the mentions the composer offers', () => {
     assert.strictEqual(rows[5]?.icon, 'shield')
   })
 
+  it('a bare @ in a busy installation still offers every section: the backlog is not cut after the agents (owner: "missing @ backlog ref")', () => {
+    const many = <Row>(count: number, row: (index: number) => Row) => Array.from({ length: count }, (_, index) => row(index))
+    const busy = [
+      { source: builtin.skill, rows: many(5, index => ({ name: `skill-${index}`, description: 'A skill.' })) },
+      { source: builtin.thread, rows: many(10, index => ({ id: `t${index + 2}`, title: `thread ${index}`, project: null, updatedAt: now })) },
+      { source: builtin.file, rows: many(20, index => `dir-${index % 5}/file-${index}.ts`) },
+      { source: builtin.agent, rows: many(10, index => ({ id: `agent-${index}`, description: 'An agent.' })) },
+      { source: builtin.backlog, rows: [{ id: 'k3f9', title: 'Ship the strip', status: 'todo' }] },
+    ]
+    const rows = MentionRows.rank({ threadId: 't1', now, query: '', sources: busy })
+    assert.strictEqual(rows.at(-1)?.target, 'k3f9')
+    assert.deepStrictEqual([...new Set(rows.map(row => row.group))], ['Skills', 'Threads and files', 'Agents', 'Backlog'])
+  })
+
   it('an agent row reads as the Agents panel row: its name, its @handle, and its glyph or else its initial (r35-img13)', () => {
     const rows = MentionRows.rank({
       threadId: 't1',
