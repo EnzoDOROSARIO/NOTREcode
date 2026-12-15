@@ -65,7 +65,7 @@ export const contextReport = Effect.fn('context report')(function* (input: {
   const kernel = yield* Kernel
   const limits = yield* kernel.invoke(modelsLimits, { model: prompt.model })
   const window = compaction.windowOf(prompt.model, limits?.contextWindow ?? null)
-  const compactAt = Math.floor(window * compaction.threshold)
+  const compactAt = Math.floor(window * compaction.thresholdOf(prompt.model))
   const attachments = attachmentTokens(input.messages, prompt)
   const historyTokens = tokensOf(JSON.stringify(prompt.messages))
   const toolTokens = prompt.tools.length === 0 ? 0 : tokensOf(JSON.stringify(prompt.tools))

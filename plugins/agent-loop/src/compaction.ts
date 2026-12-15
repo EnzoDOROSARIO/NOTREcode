@@ -192,7 +192,8 @@ export const compactThread = (input: CompactInput) =>
       frozen: input.frozen,
     })
     const limit = Math.floor(
-      input.settings.windowOf(input.model, (yield* invoke(modelsLimits, { model: input.model }))?.contextWindow ?? null) * input.settings.threshold,
+      input.settings.windowOf(input.model, (yield* invoke(modelsLimits, { model: input.model }))?.contextWindow ?? null) *
+        input.settings.thresholdOf(input.model),
     )
     const tokensBefore = input.measuredTokens ?? prompt.estimatedTokens
     const unchanged: CompactResult = { compacted: false, pruned: [], summarizedThrough: null, tokensBefore, tokensAfter: tokensBefore, markerSeq: null }
@@ -247,7 +248,8 @@ export const compactThread = (input: CompactInput) =>
     const summaryModel = input.settings.model ?? input.model
     // The summarizer's own window bounds each request: a head larger than it is summarized in chunks, not in one failure.
     const budgetTokens = Math.floor(
-      input.settings.windowOf(summaryModel, (yield* invoke(modelsLimits, { model: summaryModel }))?.contextWindow ?? null) * input.settings.threshold,
+      input.settings.windowOf(summaryModel, (yield* invoke(modelsLimits, { model: summaryModel }))?.contextWindow ?? null) *
+        input.settings.thresholdOf(summaryModel),
     )
     const budgetChars = charsFor(budgetTokens)
     // Older memory snapshots a later reminder replaced are not worth summarizing: only the latest version survives.

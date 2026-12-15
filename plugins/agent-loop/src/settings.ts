@@ -146,7 +146,8 @@ const globMatches = (pattern: string, value: string) =>
 
 export interface ResolvedCompaction {
   readonly enabled: boolean
-  readonly threshold: number
+  /** Fraction of the window `model`'s prompt may fill before compaction runs: its own `thresholds` entry, else `threshold`. */
+  readonly thresholdOf: (model: string) => number
   readonly keepRecentTurns: number
   readonly pruneMinChars: number
   readonly pruneHeadChars: number
@@ -161,9 +162,10 @@ export const participantIdOf = (agentId: string) => `agent:${agentId}`
 /** Compaction settings with their defaults filled; a thread's own `compaction` goes through it too. */
 const compactionOf = (compactionSettings: CompactionSettings = {}): ResolvedCompaction => {
   const contextWindow = compactionSettings.contextWindow ?? 200_000
+  const threshold = compactionSettings.threshold ?? 0.8
   return {
     enabled: compactionSettings.enabled ?? true,
-    threshold: compactionSettings.threshold ?? 0.8,
+    thresholdOf: model => compactionSettings.thresholds?.[model] ?? threshold,
     keepRecentTurns: compactionSettings.keepRecentTurns ?? 2,
     pruneMinChars: compactionSettings.pruneMinChars ?? 8_192,
     pruneHeadChars: compactionSettings.pruneHeadChars ?? 4_096,

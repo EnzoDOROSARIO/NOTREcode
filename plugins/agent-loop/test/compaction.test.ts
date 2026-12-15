@@ -11,6 +11,7 @@ import { runsGet } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Option, type Scope, Schema } from 'effect'
 import { Conversation } from '../src/history.ts'
+import { resolveSettings } from '../src/settings.ts'
 import { agentContext, agentRun, contextCompact } from '../src/index.ts'
 import { fixtureTools, scratch, session } from './harness.ts'
 
@@ -533,4 +534,17 @@ describe('context compaction', () => {
       )
     }),
   )
+})
+
+describe('per-model compaction thresholds', () => {
+  it("uses a model's own threshold and falls back to the single threshold for other models", () => {
+    const settings = resolveSettings({ compaction: { threshold: 0.6, thresholds: { 'provider/small': 0.3, 'provider/large': 0.9 } } })
+    assert.strictEqual(settings.compaction.thresholdOf('provider/small'), 0.3)
+    assert.strictEqual(settings.compaction.thresholdOf('provider/large'), 0.9)
+    assert.strictEqual(settings.compaction.thresholdOf('provider/other'), 0.6)
+    // A thread's own compaction replaces the plugin's whole, thresholds map included.
+    const thread = settings.compactionOf({ thresholds: { 'provider/small': 0.5 } })
+    assert.strictEqual(thread.thresholdOf('provider/small'), 0.5)
+    assert.strictEqual(thread.thresholdOf('provider/other'), 0.8)
+  })
 })

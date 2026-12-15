@@ -188,6 +188,8 @@ export const CompactionSettings = Schema.Struct({
   contextWindows: Schema.optionalKey(Schema.Record(Schema.String, PositiveCount)),
   /** Fraction of the window the estimated prompt may fill before compaction runs. */
   threshold: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 0.05, maximum: 1 }))),
+  /** Model id → threshold fraction, over `threshold` for the models it names (next to `contextWindows`). */
+  thresholds: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number.check(Schema.isBetween({ minimum: 0.05, maximum: 1 })))),
   /** User turns kept verbatim at the end of the prompt. */
   keepRecentTurns: Schema.optionalKey(PositiveCount),
   /** Older tool results longer than this (JSON characters) are pruned before anything is summarized. */

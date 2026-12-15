@@ -440,7 +440,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         let assembled = yield* assemblePrompt(options)
         const window = yield* invoke(modelsLimits, { model: input.model })
         const windowTokens = compaction.windowOf(input.model, window?.contextWindow ?? null)
-        const limit = Math.floor(windowTokens * compaction.threshold)
+        const limit = Math.floor(windowTokens * compaction.thresholdOf(input.model))
         /** Provider usage of the previous step plus this step's new tail, else the four-characters-per-token estimate. */
         const promptTokens = (messages: ReadonlyArray<ModelMessage>, estimated: number) => {
           if (lastUsage === undefined || messages.length < lastUsage.messages) return estimated
