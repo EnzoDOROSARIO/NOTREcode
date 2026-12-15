@@ -17,6 +17,23 @@ export const defaultWatched: ReadonlyArray<KeepAwakeWatch> = [
   { operation: 'tests.run', label: 'a test run across workers' },
 ]
 
+const Millis = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }))
+
+/** Detecting a host sleep from the gap between wall time and monotonic time, and telling running agent threads. */
+export const SleepWatchSettings = Schema.Struct({
+  enabled: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Watch for host sleeps and tell running agent threads in their next step. Default true.',
+  }),
+  intervalMs: Schema.optionalKey(Millis(1_000, 3_600_000)).annotate({ description: 'How often both clocks are sampled, in milliseconds. Default 30 s.' }),
+  thresholdMs: Schema.optionalKey(Millis(1_000, 86_400_000)).annotate({
+    description: 'A wall-minus-monotonic gap at or above this many milliseconds is a sleep. Default 60 s.',
+  }),
+  noticeMs: Schema.optionalKey(Millis(1_000, 86_400_000)).annotate({
+    description: 'How long a resumption stays a pending reminder for the next model step of running threads. Default 10 minutes.',
+  }),
+})
+export type SleepWatchSettings = typeof SleepWatchSettings.Type
+
 /** What `plugins.builtin.keep-awake.config` holds. */
 export const KeepAwakeSettings = Schema.Struct({
   /** `auto` (default): hold only while a run, a fleet command or a test run is in flight; `on`: the whole process; `off`: never. */
@@ -43,6 +60,10 @@ export const KeepAwakeSettings = Schema.Struct({
     }),
   ).annotate({
     description: 'The programs to run instead of the ones on PATH, by platform: `caffeinate` (macOS), `systemdInhibit` (Linux), `powershell` (Windows).',
+  }),
+  /** Detecting host sleeps and telling running agent threads. On by default. */
+  sleepWatch: Schema.optionalKey(SleepWatchSettings).annotate({
+    description: 'Detect a host sleep (wall time running ahead of monotonic time) and remind running agent threads after it. On by default.',
   }),
 })
 export type KeepAwakeSettings = typeof KeepAwakeSettings.Type

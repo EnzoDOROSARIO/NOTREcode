@@ -17,6 +17,7 @@ const labelOf = (entry: { readonly kind: string; readonly key: string }): string
   if (entry.kind === 'skill-loaded') return `skill ${entry.key}`
   if (entry.kind === 'child-settled') return `subagent ${entry.key}`
   if (entry.kind === 'file-changed' || entry.kind === 'mention') return entry.key
+  if (entry.kind === 'host-resumed') return 'host resumed after sleep'
   return entry.kind
 }
 

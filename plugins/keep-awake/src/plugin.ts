@@ -3,12 +3,13 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { Context, Effect, Layer, Option, Schema } from 'effect'
+import { Clock, Context, Effect, Layer, Option, Ref, Schema } from 'effect'
 import { keepAwakeRelease, keepAwakeStatus } from './contracts.ts'
 import { type KeepAwakeShape, makeKeepAwake } from './counter.ts'
 import { keepAwakeExposureEntries } from './exposures.ts'
 import { type InhibitorCommands, SleepInhibitor, systemInhibitorLayer } from './inhibitor.ts'
-import { defaultWatched, type KeepAwakeWatch } from './settings.ts'
+import { defaultWatched, type KeepAwakeWatch, type SleepWatchSettings } from './settings.ts'
+import { hostResumedEntries, type HostResumption, type InjectedEntry, type SleepSample, sleepWatchDefaults, watchSleep } from './sleep-resume.ts'
 import { keepAwakeChip, keepAwakeStatusItem } from './ui-metadata.ts'
 
 /**
@@ -23,6 +24,8 @@ export interface KeepAwakeOptions {
   readonly keepDisplayAwake?: boolean | undefined
   readonly systemSleepOnAc?: boolean | undefined
   readonly watched?: ReadonlyArray<KeepAwakeWatch> | undefined
+  /** Detecting host sleeps and reminding running agent threads after one. On by default; `sample` lets a test hand in the readings. */
+  readonly sleepWatch?: (SleepWatchSettings & { readonly sample?: Effect.Effect<SleepSample> | undefined }) | undefined
 }
 
 const SubjectFields = Schema.Struct({
@@ -102,6 +105,22 @@ export const keepAwakePlugin = (options: KeepAwakeOptions = {}) =>
         yield* keepAwake.retain({ key: 'keep-awake:on', label: 'the plugin is set to on', operation: 'keep-awake', subject: null })
       }
 
+      // Recent host resumptions, bounded: each reaches the next model step of a running thread as one reminder.
+      const resumptions = yield* Ref.make<ReadonlyArray<HostResumption>>([])
+      const sleepWatch = options.sleepWatch
+      if (sleepWatch?.enabled !== false) {
+        yield* Effect.forkScoped(
+          watchSleep({
+            options: sleepWatch ?? {},
+            onResume: resumption => Ref.update(resumptions, list => [...list.slice(-3), resumption]),
+          }).pipe(
+            Effect.catchCause(cause =>
+              Effect.logWarning('the keep-awake sleep watch stopped; running threads do not learn of a host sleep until a restart', cause),
+            ),
+          ),
+        )
+      }
+
       return [
         contribute(keepAwakeStatus).impl({ name: 'status', run: () => keepAwake.status }),
         contribute(keepAwakeRelease).impl({ name: 'release', run: () => keepAwake.letSleep }),
@@ -109,6 +128,24 @@ export const keepAwakePlugin = (options: KeepAwakeOptions = {}) =>
         contributeUi({ plugin: 'keep-awake', entries: [keepAwakeChip, keepAwakeStatusItem] }),
         whenLoaded(exposeTools({ name: 'keep-awake', entries: keepAwakeExposureEntries })),
         ...(options.watched ?? defaultWatched).map(watch => observe({ watch, keepAwake })),
+        // The agent loop is another plugin: `contributeEach` selects its operation by id, so keep-awake loads without
+        // it. Only the newest resumption inside its notice window is offered, and the loop posts what changed once.
+        contributeEach({
+          select: operation => operation.id === 'agent.context.inject',
+          build: () => ({
+            phase: 'finalize',
+            name: 'host-resumed',
+            map: (entries: ReadonlyArray<InjectedEntry>) =>
+              Effect.gen(function* () {
+                const pending = hostResumedEntries({
+                  resumptions: yield* Ref.get(resumptions),
+                  now: yield* Clock.currentTimeMillis,
+                  noticeMs: sleepWatch?.noticeMs ?? sleepWatchDefaults.noticeMs,
+                })
+                return pending.length === 0 ? entries : [...entries, ...pending]
+              }),
+          }),
+        }),
         // The doctor is another plugin: `contributeEach` selects it by id, so this plugin loads without it (no cycle).
         contributeEach({
           select: operation => operation.id === 'installation.doctor',

@@ -27,6 +27,7 @@ export const keepAwakeBuiltin = {
           keepDisplayAwake: config.keepDisplayAwake ?? false,
           systemSleepOnAc: config.systemSleepOnAc ?? false,
           watched: config.watched,
+          sleepWatch: config.sleepWatch,
         },
         config.commands,
       ),

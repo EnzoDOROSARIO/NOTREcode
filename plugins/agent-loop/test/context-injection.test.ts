@@ -227,6 +227,12 @@ live('typed plugin snapshots coalesce, persist across restart, and never count a
       { kind: 'child-settled', key: 'build', text: 'Build child completed.', source: 'test/delegation' },
       { kind: 'file-changed', key: 'a.txt', text: 'Old file value.', source: 'test/files' },
       { kind: 'file-changed', key: 'a.txt', text: 'File a.txt changed.', source: 'test/files' },
+      {
+        kind: 'host-resumed',
+        key: 'sleep-60000',
+        text: 'The host resumed after sleeping 5 minutes: work that was in flight may have missed timers or leases while it slept.',
+        source: 'keep-awake/sleep',
+      },
     ]
     const snapshot = yield* Ref.make(initial)
     const plugin = definePlugin({
@@ -277,12 +283,14 @@ live('typed plugin snapshots coalesce, persist across restart, and never count a
     assert.include(reminder, '14:00 UTC')
     assert.include(reminder, 'Build child completed.')
     assert.include(reminder, 'File a.txt changed.')
+    assert.include(reminder, 'The host resumed after sleeping 5 minutes', 'a host sleep reaches the next step as a reminder')
     assert.notInclude(reminder, 'Old file value.')
     assert.deepStrictEqual(reminders(unchanged), [reminder])
     const deltas = reminders(changed)
     assert.lengthOf(deltas, 2)
     assert.include(deltas[1], '15:00 UTC')
     assert.include(deltas[1], 'No longer supplied: child-settled (build).')
+    assert.include(deltas[1], 'No longer supplied: host-resumed (sleep-60000).', 'a sleep reminder is one-off: once expired it is dropped')
     assert.deepStrictEqual(changed.messages.slice(0, unchanged.messages.length), unchanged.messages)
     assert.deepStrictEqual(unchanged.messages.slice(0, first.messages.length), first.messages)
   }),
