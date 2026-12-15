@@ -84,6 +84,16 @@ const adoptWindowsEnvironment = () => {
   const host = globalThis.process
   if (host?.platform !== 'win32') return
   const env = host.env
+  // Started from PowerShell or cmd.exe the search path is named `Path`, and Effect's `Config` reads a copy of the
+  // environment, where names are case-sensitive: `Config.String('PATH')` then found nothing, so no CLI was ever found on
+  // PATH (Claude Code "not installed", no model to pick). Windows names are case-insensitive, so one spelling is kept.
+  for (const name of ['PATH', 'PATHEXT']) {
+    const spelled = Object.keys(env).find(key => key !== name && key.toUpperCase() === name)
+    if (spelled === undefined) continue
+    const value = env[spelled]
+    delete env[spelled]
+    env[name] = value
+  }
   if ((env.HOME ?? '') === '' && (env.USERPROFILE ?? '') !== '') env.HOME = env.USERPROFILE
   const temporary = env.TEMP ?? env.TMP
   if ((env.TMPDIR ?? '') === '' && temporary !== undefined && temporary !== '') env.TMPDIR = temporary
