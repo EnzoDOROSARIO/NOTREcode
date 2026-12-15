@@ -402,11 +402,21 @@ export type TitleSuggestion = typeof TitleSuggestion.Type
 export const backlogSuggestTitle = defineOperation({
   id: 'backlog.suggestTitle',
   kind: 'mutation',
+  exposure: ['ui'],
   description:
     "Suggests a short title for an item from its title and body; it renames nothing. Asks the routes the board's `titleRoutes` setting names (a model, and the account that pays for it or any), in order, and refuses when none is configured. Spends a model call: runs only when the user asked, or when the backlog titles an item it just captured.",
   input: Schema.Struct({ id: Schema.String }),
   output: TitleSuggestion,
   error: ReadError,
+})
+
+export const backlogTitling = defineOperation({
+  id: 'backlog.titling',
+  kind: 'query',
+  exposure: ['ui'],
+  description: "Whether backlog.suggestTitle can answer: true once the board's `titleRoutes` setting names a model. Names no model or account. Read-only.",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ configured: Schema.Boolean }),
 })
 
 export const TriageOutcome = Schema.Literals(['accepted', 'kept', 'duplicate', 'skipped'])
@@ -833,4 +843,5 @@ export const operations = [
   backlogTrackerPush,
   backlogDispatchOrder,
   backlogSuggestTitle,
+  backlogTitling,
 ]

@@ -4,7 +4,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { Effect, type Scope } from 'effect'
-import { backlogCapture, backlogGet, backlogSuggestTitle } from '../src/contracts.ts'
+import { backlogCapture, backlogGet, backlogSuggestTitle, backlogTitling } from '../src/contracts.ts'
 import { scratch, session, untilItem } from './harness.ts'
 
 /**
@@ -31,6 +31,7 @@ describe('generated titles', () => {
         { home: dirs.home, workspace: dirs.workspace, turns: [titler, titler], backlog: { titleRoutes: [{ model: 'scripted/default' }] } },
         Effect.gen(function* () {
           const kernel = yield* Kernel
+          assert.deepStrictEqual(yield* kernel.invoke(backlogTitling, {}), { configured: true })
           const [short] = yield* kernel.invoke(backlogCapture, { text: 'Dark board' })
           const [long] = yield* kernel.invoke(backlogCapture, { text: `${longFirstLine}\nseen on the web shell` })
           assert.isDefined(short)
@@ -63,6 +64,7 @@ describe('generated titles', () => {
           const refused = yield* kernel.invoke(backlogSuggestTitle, { id: long.id }).pipe(Effect.flip)
           assert.include(refused.hint, 'Title routes')
           assert.strictEqual((yield* kernel.invoke(backlogGet, { id: long.id })).item.title, longFirstLine)
+          assert.deepStrictEqual(yield* kernel.invoke(backlogTitling, {}), { configured: false })
           assert.lengthOf(requests, 0)
         }),
       )

@@ -35,6 +35,7 @@ import {
   backlogSplit,
   backlogStart,
   backlogSuggestTitle,
+  backlogTitling,
   backlogSync,
   backlogTrackerFetch,
   backlogTrackerPush,
@@ -123,7 +124,12 @@ const exposures = exposeTools({
     {
       _tag: 'Internal' as const,
       operation: backlogSuggestTitle.id,
-      reason: 'a model spend the capture observer starts when the owner configured title routes, never an agent tool',
+      reason: "a model spend the capture observer or the item page's Generate title starts when the owner configured title routes, never an agent tool",
+    },
+    {
+      _tag: 'Internal' as const,
+      operation: backlogTitling.id,
+      reason: "the item page's Generate title asks it to show the action disabled until title routes are configured",
     },
     {
       _tag: 'Internal' as const,

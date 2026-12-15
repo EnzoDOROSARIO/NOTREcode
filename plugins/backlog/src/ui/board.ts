@@ -26,6 +26,8 @@ import {
   backlogList,
   backlogMove,
   backlogReconcile,
+  backlogSuggestTitle,
+  backlogTitling,
   backlogReorder,
   backlogStart,
   backlogTriage,
@@ -96,6 +98,8 @@ export const BacklogMessage = UiSchema.TaggedEnum({
     /** The column the panel was opened to add to (the palette's Add to backlog): its composer opens on the first read. */
     capture: Schema.optionalKey(Schema.String),
     at: Schema.optionalKey(Schema.Number),
+    /** Whether `titleRoutes` names a model, so the item menu's Generate title can answer. */
+    titling: Schema.optionalKey(Schema.Boolean),
   },
   Failed: { message: Schema.String },
   Selected: { id: Schema.String },
@@ -124,6 +128,11 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   RetitleCommitted: {},
   /** Escape: the title reads as it did, and the item stays open. */
   RetitleCancelled: {},
+  /** The open item's own menu (its ⋯ in the header): Rename and Generate title. */
+  ItemMenuToggled: {},
+  /** Generate title: the configured title routes suggest one, which opens in the rename field to keep or edit. */
+  TitleAsked: {},
+  TitleSuggested: { id: Schema.String, title: Schema.String },
   Started: { id: Schema.String },
   StartChose: { route: ThreadModelRoute },
   StartCancelled: {},
@@ -181,12 +190,20 @@ const readBoard = (
   client: Context.Service.Shape<typeof KernelClient>,
   asked: { readonly item: string; readonly capture: string } = { item: '', capture: '' },
 ) =>
-  Effect.zip(client.invoke(backlogList, {}), Clock.currentTimeMillis).pipe(
-    Effect.map(([board, at]) =>
+  Effect.all([
+    client.invoke(backlogList, {}),
+    Clock.currentTimeMillis,
+    client.invoke(backlogTitling, {}).pipe(
+      Effect.map(titling => titling.configured),
+      Effect.orElseSucceed(() => false),
+    ),
+  ]).pipe(
+    Effect.map(([board, at, titling]) =>
       BacklogMessage.Loaded({
         columns: board.columns,
         items: board.items,
         at,
+        titling,
         ...(asked.item === '' ? {} : { item: asked.item }),
         ...(asked.capture === '' ? {} : { capture: asked.capture }),
       }),
@@ -317,6 +334,24 @@ export class StartItem extends Command.Service<StartItem>()('backlog-island/Star
   )
 }
 
+/** Generate title: one suggestion along the owner's title routes; it renames nothing until the person keeps it. */
+export class SuggestTitle extends Command.Service<SuggestTitle>()('backlog-island/SuggestTitle', {
+  args: { id: Schema.String },
+  success: BacklogMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ id }: { readonly id: string }) =>
+        client.invoke(backlogSuggestTitle, { id }).pipe(
+          Effect.map(suggested => BacklogMessage.TitleSuggested({ id, title: suggested.title })),
+          Effect.catch(error => Effect.succeed<BacklogReply>(BacklogMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
 class ReconcileBoard extends Command.Service<ReconcileBoard>()('backlog-island/ReconcileBoard', {
   args: {},
   success: BacklogMessage,
@@ -421,6 +456,7 @@ type BacklogService =
   | CommentItem
   | StartItem
   | ReconcileBoard
+  | SuggestTitle
   | AskAccept
   | WriteItems
   | CaptureItems
@@ -648,6 +684,7 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover' },
     phone: { minHeight: '44px' },
   }),
+  menuRowOff: css.class({ color: 'fg-subtle', cursor: 'default', _hover: { backgroundColor: 'transparent' } }),
   optionRow: css.class({ display: 'grid', gridTemplateColumns: '88px minmax(0, 1fr)', alignItems: 'center', gap: 1 }),
   optionLabel: css.class({ color: 'fg-muted' }),
   check: css.class({
@@ -1420,6 +1457,10 @@ const BacklogModel = Schema.Struct({
   display: Schema.Boolean,
   /** The overflow menu (Reconcile) is open. */
   overflow: Schema.Boolean,
+  /** The open item's menu (Rename, Generate title) is open. */
+  itemMenu: Schema.Boolean,
+  /** `titleRoutes` names a model: Generate title can answer, else it says which setting to fill. */
+  titling: Schema.Boolean,
   /** The composer's draft, in the feed or over the board. */
   dump: Schema.String,
   /** The composer over the board is open, its items landing in this column ('' for the inbox); null when closed. */
@@ -1620,7 +1661,7 @@ const onKey = (current: BacklogModel, key: { key: string; shift: boolean; mod: b
   const board = key.at === '' || key.at === current.caret ? current : { ...current, caret: key.at }
   if (key.key === 'Escape') {
     if (board.capture !== null) return stay({ ...board, capture: null })
-    if (board.display || board.overflow) return stay({ ...board, display: false, overflow: false })
+    if (board.display || board.overflow || board.itemMenu) return stay({ ...board, display: false, overflow: false, itemMenu: false })
     if (board.menu !== null) return stay({ ...board, menu: null, menuText: '' })
     if (board.confirming !== null) return stay({ ...board, confirming: null })
     if (board.selected !== '') return stay({ ...board, selected: '', detail: null })
@@ -1695,7 +1736,7 @@ const openCapture = (board: BacklogModel, status: string): BoardStep => ({
 const openItem = (board: BacklogModel, id: string, open: BacklogModel['open']): BoardStep => {
   if (id === '') return stay({ ...board, selected: '', detail: null })
   if (id === board.selected) return stay({ ...board, open })
-  return { model: { ...board, selected: id, open, detail: null, comment: '' }, commands: [LoadItem.make({ id })] }
+  return { model: { ...board, selected: id, open, detail: null, comment: '', itemMenu: false }, commands: [LoadItem.make({ id })] }
 }
 
 /**
@@ -2622,6 +2663,36 @@ const titleView = (h: Html.H<BacklogMessage>, item: Item, retitling: BacklogMode
           : []),
       ]
 
+/** Where Generate title points while no model is picked: the setting, never a default model. */
+const titlingOff = 'Pick a model under Settings › Plugins › Backlog › Title routes'
+
+/** The open item's ⋯ menu, beside its rename (DSH's thread menu, Linear's issue menu). */
+const itemMenu = (h: Html.H<BacklogMessage>, titling: boolean) =>
+  h.div
+    .key('item-menu')
+    .attr('id', 'backlog-item-menu')
+    .class(classes(styles.popover, styles.menu))
+    .attr('role', 'menu')
+    .children(
+      h.button
+        .attr('type', 'button')
+        .attr('id', 'backlog-item-rename')
+        .attr('role', 'menuitem')
+        .class(styles.menuRow)
+        .attr('aria-keyshortcuts', 'F2')
+        .on('click', () => BacklogMessage.RetitleBegan())
+        .children('Rename', h.span.class(styles.spacer).children(), h.span.class(styles.kbd).children('F2')),
+      h.button
+        .attr('type', 'button')
+        .attr('id', 'backlog-item-generate-title')
+        .attr('role', 'menuitem')
+        .class(classes(styles.menuRow, !titling && styles.menuRowOff))
+        .attr('aria-disabled', titling ? undefined : 'true')
+        .attr('data-tip', titling ? undefined : titlingOff)
+        .on('click', () => (titling ? BacklogMessage.TitleAsked() : undefined))
+        .children('Generate title'),
+    )
+
 const sheet = ({ h, model }: Board) => {
   const detail = model.detail
   if (model.selected === '' || detail === null) return h.div.attr('hidden', '')
@@ -2741,6 +2812,16 @@ const sheet = ({ h, model }: Board) => {
                 .on('click', () => BacklogMessage.Expanded())
                 .children(h.span.class(iconMasks.expand).children()),
             ]),
+        h.button
+          .attr('type', 'button')
+          .attr('id', 'backlog-item-more')
+          .class(styles.iconButton)
+          .attr('aria-label', 'Item actions')
+          .attr('aria-haspopup', 'menu')
+          .attr('aria-expanded', String(model.itemMenu))
+          .on('click', () => BacklogMessage.ItemMenuToggled())
+          .children(h.span.class(iconMasks.dots).children()),
+        ...(model.itemMenu ? [itemMenu(h, model.titling)] : []),
         h.button
           .attr('type', 'button')
           .attr('id', 'backlog-sheet-close')
@@ -3144,6 +3225,8 @@ export const BacklogNoDeps = BacklogDef.make({
       folded: [],
       display: false,
       overflow: false,
+      itemMenu: false,
+      titling: false,
       dump: '',
       capture: null,
       captureAsk: 'none',
@@ -3156,7 +3239,7 @@ export const BacklogNoDeps = BacklogDef.make({
     Refresh: $ => ($.model.busy ? $ : $.run(LoadBoard.make(), ...($.model.selected === '' ? [] : [LoadItem.make({ id: $.model.selected })]))),
     // A write reloads the board; an open peek follows that reload, so the comment it just sent (or the status a move
     // changed) is drawn without reopening the item. A pick of an item that is gone is dropped.
-    Loaded: ($, { columns, items, item, capture, at }) => {
+    Loaded: ($, { columns, items, item, capture, at, titling }) => {
       const asked = $.model.opened || item === undefined || item === '' ? $.model.selected : item
       const ids = new Set(items.map(entry => entry.id))
       const loaded = {
@@ -3164,6 +3247,7 @@ export const BacklogNoDeps = BacklogDef.make({
         columns,
         items,
         readAt: at ?? $.model.readAt,
+        titling: titling ?? $.model.titling,
         busy: false,
         error: '',
         picked: $.model.picked.filter(id => ids.has(id)),
@@ -3203,7 +3287,7 @@ export const BacklogNoDeps = BacklogDef.make({
     OverflowToggled: $ => $.evolve({ overflow: !$.model.overflow, display: false }),
     UrlViewOpened: ($, { view }) => ($.model.viewPicked ? $ : step($, showUrlView($.model, view))),
     UrlViewChanged: ($, { view }) => step($, showUrlView($.model, view)),
-    ClosedSheet: $ => $.evolve({ selected: '', detail: null }),
+    ClosedSheet: $ => $.evolve({ selected: '', detail: null, itemMenu: false }),
     Expanded: $ => $.evolve({ open: 'page' }),
     Browsed: ($, { menuId }) => $.run(BrowseComposer.make({ menuId })),
     LoadedDetail: ($, { detail }) => (detail.item.id === $.model.selected ? $.evolve({ detail }) : $),
@@ -3219,10 +3303,17 @@ export const BacklogNoDeps = BacklogDef.make({
         ? $
         : $.evolve({ comment: '', busy: true }).run(CommentItem.make({ id: $.model.selected, body: comment }))
     },
-    RetitleBegan: $ => ($.model.detail === null ? $ : $.evolve({ retitling: { id: $.model.detail.item.id, title: $.model.detail.item.title } })),
+    RetitleBegan: $ =>
+      $.model.detail === null ? $ : $.evolve({ itemMenu: false, retitling: { id: $.model.detail.item.id, title: $.model.detail.item.title } }),
     RetitleTyped: ($, { value }) => ($.model.retitling === null ? $ : $.evolve({ retitling: { ...$.model.retitling, title: value } })),
     RetitleCommitted: $ => step($, retitled($.model)),
     RetitleCancelled: $ => $.evolve({ retitling: null }),
+    ItemMenuToggled: $ => $.evolve({ itemMenu: !$.model.itemMenu }),
+    TitleAsked: $ =>
+      $.model.detail === null || !$.model.titling
+        ? $
+        : $.evolve({ itemMenu: false, busy: true, error: '' }).run(SuggestTitle.make({ id: $.model.detail.item.id })),
+    TitleSuggested: ($, { id, title }) => ($.model.selected === id ? $.evolve({ busy: false, retitling: { id, title } }) : $.evolve({ busy: false })),
     Started: ($, { id }) => $.evolve({ starting: id }),
     StartChose: ($, { route }) => ($.model.starting === '' ? $ : $.evolve({ busy: true, starting: '' }).run(StartItem.make({ id: $.model.starting, route }))),
     StartCancelled: $ => $.evolve({ starting: '' }),
@@ -3284,6 +3375,7 @@ export const Backlog = BacklogNoDeps.pipe(
       CommentItem.layer,
       StartItem.layer,
       ReconcileBoard.layer,
+      SuggestTitle.layer,
       WriteItems.layer,
       CaptureItems.layer,
       SuggestTriage.layer,

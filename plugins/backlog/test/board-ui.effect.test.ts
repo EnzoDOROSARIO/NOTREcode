@@ -20,6 +20,7 @@ import {
   MoveItem,
   SelectTitle,
   StartItem,
+  SuggestTitle,
   SuggestTriage,
   WriteItems,
 } from '../src/ui/board.ts'
@@ -372,6 +373,57 @@ describe('the backlog board on Effect UI', () => {
         .toExist()
         .expect(Locator.attr('id', 'backlog-sheet-title'))
         .toHaveText('Fix login')
+    }),
+  )
+
+  it.effect("the item menu's Generate title fills the rename field with the routes' suggestion; with no route it is disabled and names the setting", () =>
+    Effect.gen(function* () {
+      const shown = item({ id: 'x2ct', title: 'the board header still says Kanban after the rename', status: 'todo' })
+      const off = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
+      off
+        .resolve(LoadBoard, BacklogMessage.Loaded({ columns: [todo], items: [shown], titling: false }))
+        .click(cardAt('x2ct'))
+        .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
+        .expectMount(PluginComposer.Completion({}))
+        .click(Locator.attr('id', 'backlog-item-more'))
+        .expect(Locator.attr('id', 'backlog-item-generate-title'))
+        .toHaveAttribute('aria-disabled', 'true')
+        .expect(Locator.attr('id', 'backlog-item-generate-title'))
+        .toHaveAttribute('data-tip', 'Pick a model under Settings › Plugins › Backlog › Title routes')
+        .click(Locator.attr('id', 'backlog-item-generate-title'))
+        .expectIgnored()
+      const on = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
+      on.resolve(LoadBoard, BacklogMessage.Loaded({ columns: [todo], items: [shown], titling: true }))
+        .click(cardAt('x2ct'))
+        .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
+        .expectMount(PluginComposer.Completion({}))
+        .click(Locator.attr('id', 'backlog-item-more'))
+        .click(Locator.attr('id', 'backlog-item-generate-title'))
+        .expectExact(SuggestTitle.make({ id: 'x2ct' }))
+        .expect(Locator.attr('id', 'backlog-item-menu'))
+        .toBeAbsent()
+        .resolve(SuggestTitle, BacklogMessage.TitleSuggested({ id: 'x2ct', title: 'Rename the board header' }))
+        .expectMount(SelectTitle({}))
+        .expect(Locator.attr('id', 'backlog-sheet-title-field'))
+        .toHaveValue('Rename the board header')
+        .keydown(Locator.attr('id', 'backlog-sheet-title-field'), 'Enter')
+        .expectExact(WriteItems.make({ writes: [{ id: 'x2ct', change: { _tag: 'Title', title: 'Rename the board header' } }], reorder: null }))
+        .resolve(WriteItems, loaded({ items: [{ ...shown, title: 'Rename the board header' }] }))
+        .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail({ ...shown, title: 'Rename the board header' }) }))
+        .expect(Locator.attr('id', 'backlog-sheet-title'))
+        .toHaveText('Rename the board header')
+      // The menu's Rename opens the same field on the current title.
+      const renamed = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
+      renamed
+        .resolve(LoadBoard, loaded({ items: [shown] }))
+        .click(cardAt('x2ct'))
+        .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
+        .expectMount(PluginComposer.Completion({}))
+        .click(Locator.attr('id', 'backlog-item-more'))
+        .click(Locator.attr('id', 'backlog-item-rename'))
+        .expectMount(SelectTitle({}))
+        .expect(Locator.attr('id', 'backlog-sheet-title-field'))
+        .toHaveValue(shown.title)
     }),
   )
 

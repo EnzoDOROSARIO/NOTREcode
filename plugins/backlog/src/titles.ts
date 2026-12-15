@@ -3,7 +3,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsInvoke } from '@notrecode/models/contracts'
 import { readTitle } from '@notrecode/thread-titles/prompt'
 import { Cause, Effect, Stream } from 'effect'
-import { BacklogFailure, backlogCapture, backlogGet, backlogSuggestTitle, backlogUpdate, type Item, type TitleSuggestion } from './contracts.ts'
+import { BacklogFailure, backlogCapture, backlogGet, backlogSuggestTitle, backlogTitling, backlogUpdate, type Item, type TitleSuggestion } from './contracts.ts'
 import type { TitleRoute } from './settings.ts'
 
 /**
@@ -104,6 +104,7 @@ const retitle = (captured: Item) =>
 /** The seam's default and the capture observer; none while no route is configured, so a capture never spends a token. */
 export const titleContributions = (routes: ReadonlyArray<TitleRoute>): ReadonlyArray<Contribution> => [
   contribute(backlogSuggestTitle).impl({ name: 'model', strength: 'default', run: suggestion(routes) }),
+  contribute(backlogTitling).impl({ name: 'settings', strength: 'default', run: () => Effect.succeed({ configured: routes.length > 0 }) }),
   ...(routes.length === 0
     ? []
     : [

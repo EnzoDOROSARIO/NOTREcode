@@ -314,6 +314,8 @@
     "agentPresets.set",
     "agents.list",
     "agents.ofThread",
+    "backlog.suggestTitle",
+    "backlog.titling",
     "catchUp.recap",
     "checkpoints.diff",
     "checkpoints.list",
