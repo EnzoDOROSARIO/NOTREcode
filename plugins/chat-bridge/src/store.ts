@@ -112,6 +112,19 @@ export const migrations: ReadonlyArray<Migration> = [
       )`.pipe(Effect.asVoid),
     ),
   },
+  {
+    /** The digest of the call each posted approval button was shown for: a press answers that call only, never another. */
+    id: '007-chat-bridge-approval-buttons',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      sql`CREATE TABLE chat_approval_buttons (
+        run TEXT NOT NULL,
+        key TEXT NOT NULL,
+        digest TEXT NOT NULL,
+        posted_at INTEGER NOT NULL,
+        PRIMARY KEY (run, key)
+      )`.pipe(Effect.asVoid),
+    ),
+  },
 ]
 
 const BindingRow = Schema.Struct({
@@ -360,6 +373,18 @@ export const makeBridgeStore = (sql: SqlClient.SqlClient) => {
         Effect.flatMap(decodeClaimed),
         Effect.map(rows => rows.length > 0),
         Effect.mapError(failure('claim a chat relay')),
+      ),
+    recordApproval: (run: string, key: string, digest: string, at: number) =>
+      sql`INSERT INTO chat_approval_buttons (run, key, digest, posted_at) VALUES (${run}, ${key}, ${digest}, ${at})
+          ON CONFLICT (run, key) DO UPDATE SET digest = excluded.digest, posted_at = excluded.posted_at`.pipe(
+        Effect.asVoid,
+        Effect.mapError(failure('record a chat approval button')),
+      ),
+    approvalDigest: (run: string, key: string) =>
+      sql`SELECT digest FROM chat_approval_buttons WHERE run = ${run} AND key = ${key}`.pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ digest: Schema.String })))),
+        Effect.map(rows => rows[0]?.digest),
+        Effect.mapError(failure('read a chat approval button')),
       ),
   }
 }

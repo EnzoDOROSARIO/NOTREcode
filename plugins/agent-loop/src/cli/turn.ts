@@ -238,7 +238,12 @@ const settle = Effect.fn('agent-loop settle')(function* <R>(calls: ReplCalls, ru
               ? { runId: run.runId, approval: pending.key }
               : { runId: run.runId, approval: pending.key, request: pending.request.digest },
           )
-        : yield* calls.invoke(runsReject, { runId: run.runId, approval: pending.key, reason: 'rejected by the operator from the CLI' })
+        : yield* calls.invoke(runsReject, {
+            runId: run.runId,
+            approval: pending.key,
+            ...(pending.request === undefined ? {} : { request: pending.request.digest }),
+            reason: 'rejected by the operator from the CLI',
+          })
     run = signalled.run
     // A live wait (an agent CLI asking mid-turn) hands the answer to the drive that asked, which keeps going on its
     // own: follow the journal past the answered wait to the next rest instead of reading a run that has not moved yet.
@@ -275,7 +280,12 @@ const answer = (
         ...(options.shown?.request === undefined ? {} : { request: options.shown.request }),
         ...(options.remember === undefined ? {} : { remember: options.remember }),
       })
-    : calls.invoke(runsReject, { runId: options.runId, reason: options.reason ?? 'rejected by the operator from the CLI' })
+    : calls.invoke(runsReject, {
+        runId: options.runId,
+        ...(options.shown === undefined ? {} : { approval: options.shown.key }),
+        ...(options.shown?.request === undefined ? {} : { request: options.shown.request }),
+        reason: options.reason ?? 'rejected by the operator from the CLI',
+      })
 
 /** The journal entry that ended the wait is a park on an approval: the run waits for a person to decide a tool call. */
 const isParkedOnApproval = (resting: Option.Option<RunEvent>): boolean =>
@@ -427,6 +437,20 @@ const runTurn = Effect.fn('turn run')(function* <R>(options: TurnOptions<R>): Ef
   // The wait an answer takes: its journal is followed from past that park, which the terminal already showed (QA
   // 2026-12-12: `[run waitingApproval]` came back after `y`, as if the run still waited).
   const answered = start._tag === 'answer' ? (start.shown?.key ?? (yield* calls.invoke(runsGet, { runId })).pendingApproval?.key) : undefined
+  // A caller that answered without naming the digest still binds the answer to the call pending now, never to a later one.
+  const shown =
+    start._tag === 'answer' && start.shown?.request === undefined
+      ? yield* calls.invoke(runsGet, { runId }).pipe(
+          Effect.map(detail => {
+            const pending = detail.pendingApproval
+            if (pending?.request === undefined) return start.shown
+            return { key: start.shown?.key ?? pending.key, request: pending.request.digest }
+          }),
+          Effect.orElseSucceed(() => start.shown),
+        )
+      : start._tag === 'answer'
+        ? start.shown
+        : undefined
 
   const following = yield* (answered === undefined ? calls.stream(runsWatch, { runId }) : afterWait(calls, runId, answered)).pipe(
     Stream.runForEach(entry =>
@@ -451,7 +475,7 @@ const runTurn = Effect.fn('turn run')(function* <R>(options: TurnOptions<R>): Ef
   // Detached from this fiber's interruption: on Ctrl-C the driver keeps going until `agent.interrupt` ends the run.
   const driver = yield* Effect.gen(function* () {
     if (start._tag === 'answer') {
-      yield* answer(calls, { runId, answer: start.answer, reason: start.reason, shown: start.shown, remember: start.remember })
+      yield* answer(calls, { runId, answer: start.answer, reason: start.reason, shown, remember: start.remember })
       // A live wait (an agent CLI that asked mid-turn) goes on in the drive that asked, not in `runs.approve`: follow the
       // journal to the turn's next rest, so the answer it writes is printed here (the REPL's `/approve`).
       if (answered !== undefined) yield* pastWait(calls, runId, answered)

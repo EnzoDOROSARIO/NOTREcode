@@ -177,9 +177,17 @@ const settle = Effect.fn('acp settle')(function* (options: AcpPromptOptions, run
               )
               .pipe(Effect.mapError(rpcErrorOf))
           )
-        : yield* options.kernel
-            .invoke(runsReject, { runId, approval: pending.key, reason: 'rejected by the operator from the ACP client' })
-            .pipe(Effect.mapError(rpcErrorOf))
+        : yield* (
+            options.kernel
+              // Bound to the call the client was asked about (multiplayer M6), a rejection too.
+              .invoke(runsReject, {
+                runId,
+                approval: pending.key,
+                ...(pending.request === undefined ? {} : { request: pending.request.digest }),
+                reason: 'rejected by the operator from the ACP client',
+              })
+              .pipe(Effect.mapError(rpcErrorOf))
+          )
     run = signalled.run
   }
 

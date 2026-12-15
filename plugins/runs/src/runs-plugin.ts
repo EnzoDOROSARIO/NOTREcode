@@ -2486,7 +2486,18 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         }),
         contribute(runsReject).impl({
           name: 'journal',
-          run: input => withRunId(input.runId, runId => engine.answer({ ...input, runId, kind: 'reject' })),
+          run: input =>
+            withRunId(input.runId, runId =>
+              Effect.gen(function* () {
+                yield* engine.boundTo(runId, input.request)
+                return yield* engine.answer({
+                  runId,
+                  kind: 'reject',
+                  ...(input.approval === undefined ? {} : { approval: input.approval }),
+                  ...(input.reason === undefined ? {} : { reason: input.reason }),
+                })
+              }),
+            ),
         }),
         contribute(runsDecideMany).impl({
           name: 'journal',

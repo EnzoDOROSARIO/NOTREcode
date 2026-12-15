@@ -404,15 +404,20 @@ export const runsReject = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Rejects the approval a run waits for. A body that asked to handle rejections gets `{ _tag: "Rejected", by, reason? }` and continues; otherwise the run fails with the reason and runs.retry asks again. Idempotent. Runs only when the user asked.',
+    'Rejects the approval a run waits for. A body that asked to handle rejections gets `{ _tag: "Rejected", by, reason? }` and continues; otherwise the run fails with the reason and runs.retry asks again. With `request`, the rejection holds only for the call whose digest it names: a wait that now asks for another call is refused with ApprovalChanged and nothing is recorded. Idempotent. Runs only when the user asked.',
   input: Schema.Struct({
     runId: Schema.String,
     approval: approvalKey,
+    request: Schema.optionalKey(
+      Schema.String.annotate({
+        description: 'The digest of the call the person read (`pendingApproval.request.digest` from runs.get): the rejection binds to it.',
+      }),
+    ),
     reason: Schema.optionalKey(Schema.String),
     idempotencyKey: idempotencyKeyField,
   }),
   output: Answered,
-  error: RunError,
+  error: Schema.Union([RunError, ApprovalChanged]),
   idempotencyKey: input => input.idempotencyKey,
 })
 

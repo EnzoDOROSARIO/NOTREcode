@@ -597,13 +597,18 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           )
         }).pipe(Effect.catch(error => Effect.logWarning(`a ${where} message was not added to its thread`, { error: error._tag })))
 
-      /** A parked run's pending wait: its key, and the sentence that says what it asks. */
+      /** A parked run's pending wait: its key, the sentence that says what it asks, and the digest of the call it asks for. */
       const pendingOf = (runId: string) =>
         Effect.gen(function* () {
           const kernel = yield* handle.ready
           const detail = yield* kernel.invoke(runsGet, { runId }).pipe(Effect.orElseSucceed(() => undefined))
 
-          return { state: detail?.state ?? null, key: detail?.pendingApproval?.key ?? null, reason: detail?.pendingApproval?.reason ?? null }
+          return {
+            state: detail?.state ?? null,
+            key: detail?.pendingApproval?.key ?? null,
+            reason: detail?.pendingApproval?.reason ?? null,
+            digest: detail?.pendingApproval?.request?.digest ?? null,
+          }
         })
 
       /**
@@ -615,6 +620,8 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           if (ended.state === 'failed') return yield* adapter.post({ place: binding.place, text: failedNote(ended.runId) })
           if (ended.state !== 'waitingApproval') return
           const pending = yield* pendingOf(ended.runId)
+          if (pending.key !== null && pending.digest !== null)
+            yield* store.recordApproval(ended.runId, pending.key, pending.digest, yield* Clock.currentTimeMillis)
           yield* adapter.post({ place: binding.place, text: approvalNote(ended.runId, pending.reason), buttons: approvalButtons(ended.runId, pending.key) })
         }).pipe(Effect.ignore)
 
@@ -651,6 +658,11 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           const pending = yield* pendingOf(runId)
           if (pending.state !== 'waitingApproval' || (approval !== undefined && pending.key !== approval))
             return { _tag: 'Update', text: 'This approval was already answered; `notre runs show` has the outcome.' } as const
+          // The digest of the call the buttons were posted for: a wait that now asks for another call refuses the press.
+          const shownDigest =
+            approval === undefined
+              ? pending.digest
+              : ((yield* store.approvalDigest(runId, approval).pipe(Effect.orElseSucceed(() => undefined))) ?? pending.digest)
           const kernel = yield* handle.ready
           const person: Invocation = {
             participant: { id: `chat:${adapter.platform}:${press.authorId}`, kind: 'human' },
@@ -658,10 +670,11 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             correlationId: `chat:${press.id}`,
           }
           const reason = `Denied in ${where}`
+          const request = shownDigest === null ? {} : { request: shownDigest }
           const answered =
             answer === 'approve'
-              ? yield* kernel.invoke(runsApprove, approval === undefined ? { runId } : { runId, approval }).pipe(withInvocation(person))
-              : yield* kernel.invoke(runsReject, approval === undefined ? { runId, reason } : { runId, reason, approval }).pipe(withInvocation(person))
+              ? yield* kernel.invoke(runsApprove, { runId, ...(approval === undefined ? {} : { approval }), ...request }).pipe(withInvocation(person))
+              : yield* kernel.invoke(runsReject, { runId, reason, ...(approval === undefined ? {} : { approval }), ...request }).pipe(withInvocation(person))
           if (!answered.recorded || answered.decision === null)
             return { _tag: 'Update', text: 'This approval was already answered; `notre runs show` has the outcome.' } as const
           yield* followResumed(binding, runId, answered.decision.at)

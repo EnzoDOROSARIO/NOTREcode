@@ -5,7 +5,7 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { Effect, Exit, Schema } from 'effect'
 import { approvalDigest } from '../src/approval-digest.ts'
 import { awaitApproval, runKind } from '../src/authoring.ts'
-import { runsApprove, runsGet, runsStart } from '../src/index.ts'
+import { runsApprove, runsGet, runsReject, runsStart } from '../src/index.ts'
 import { platform, restart, scratch } from './fixtures.ts'
 
 /**
@@ -75,6 +75,16 @@ describe('an approval binds to the request it was asked for', () => {
             assert.include(JSON.stringify(stale), 'ApprovalChanged')
             assert.include(JSON.stringify(stale), 'changed since you read it')
             assert.strictEqual((yield* session.kernel.invoke(runsGet, { runId: 'bound' })).state, 'waitingApproval', 'a refused approval changes nothing')
+            const staleReject = yield* Effect.exit(
+              session.kernel.invoke(runsReject, { runId: 'bound', request: approvalDigest(shown) }).pipe(withInvocation(human('bea'))),
+            )
+            assert.isTrue(Exit.isFailure(staleReject))
+            assert.include(JSON.stringify(staleReject), 'ApprovalChanged')
+            assert.strictEqual(
+              (yield* session.kernel.invoke(runsGet, { runId: 'bound' })).state,
+              'waitingApproval',
+              'a refused rejection changes nothing either',
+            )
 
             const approved = yield* session.kernel.invoke(runsApprove, { runId: 'bound', request: request?.digest ?? '' }).pipe(withInvocation(human('bea')))
             assert.isTrue(approved.recorded)

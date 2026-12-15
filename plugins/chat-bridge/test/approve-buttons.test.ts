@@ -3,9 +3,9 @@ import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
-import { runsGet, runsList } from '@notrecode/runs/contracts'
+import { runsApprove, runsGet, runsList, runsReject } from '@notrecode/runs/contracts'
 import { threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, Schema } from 'effect'
+import { Effect, Option, Ref, Schema } from 'effect'
 import { chatBridgeBind } from '../src/index.ts'
 import { serving, session } from './harness.ts'
 
@@ -48,6 +48,51 @@ const parked = () => ({
 const say = (id: string) => ({ id, place: 'place-1', guild: 'guild-1', authorId: owner, authorName: owner, text: 'deploy it' })
 
 describe('approving a chat-started turn from its buttons', () => {
+  it.live(
+    'a button press sends the digest of the call the ask was posted for',
+    () =>
+      Effect.gen(function* () {
+        const seen = yield* Ref.make<ReadonlyArray<unknown>>([])
+        const recorder = definePlugin({
+          id: 'fixture-approval-inputs',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(runsApprove).observe({
+              name: 'record-approve',
+              tap: event => (event._tag === 'Started' ? Ref.update(seen, list => [...list, event.input]) : Effect.void),
+            }),
+            contribute(runsReject).observe({
+              name: 'record-reject',
+              tap: event => (event._tag === 'Started' ? Ref.update(seen, list => [...list, event.input]) : Effect.void),
+            }),
+          ]),
+        })
+        yield* session({ ...parked(), plugins: [asks, recorder] }, ({ kernel, chat }) =>
+          Effect.gen(function* () {
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'Deploys' })
+            yield* kernel.invoke(chatBridgeBind, { thread: thread.id })
+            yield* chat.nextPost
+            yield* serving(kernel)
+            yield* chat.say(say('d-digest'))
+            const ask = yield* chat.nextPost
+            const run = (yield* kernel.invoke(runsList, { threadId: thread.id, kind: 'agent.turn' }))[0]
+            assert.isDefined(run)
+            const digest = (yield* kernel.invoke(runsGet, { runId: run.runId })).pendingApproval?.request?.digest
+            assert.isDefined(digest)
+            const approved = yield* chat.press({ id: 'p-digest', button: ask.buttons?.[0]?.id ?? '', place: 'place-1', authorId: owner })
+            assert.strictEqual(approved._tag, 'Update')
+            const Requested = Schema.Struct({ request: Schema.optionalKey(Schema.String) })
+            const requests = (yield* Ref.get(seen)).map(input => {
+              const decoded = Schema.decodeUnknownOption(Requested)(input)
+              return Option.getOrUndefined(Option.map(decoded, value => value.request))
+            })
+            assert.deepStrictEqual(requests, [digest], 'the press carries the digest of the request the ask showed')
+          }),
+        )
+      }),
+    timeout,
+  )
+
   it.live(
     'a parked turn posts Approve and Deny; a stranger’s press changes nothing, a prompter’s approves it as that person',
     () =>
