@@ -25,8 +25,8 @@ const renameAccount = Effect.fn('ai accounts rename account')(function* (options
   readonly receipts: boolean
 }) {
   const sql = options.sql
-  yield* sql`INSERT INTO ai_accounts (id, kind, display_name, host, profile_dir, profile_owned, secret, provider, enabled, priority, labels, models, allow_extra_usage, created_at)
-      SELECT ${options.to}, kind, display_name, host, profile_dir, profile_owned, secret, provider, enabled, priority, labels, models, allow_extra_usage, created_at FROM ai_accounts WHERE id = ${options.from}`
+  yield* sql`INSERT INTO ai_accounts (id, kind, display_name, host, profile_dir, profile_owned, secret, provider, enabled, priority, labels, allow_extra_usage, created_at)
+      SELECT ${options.to}, kind, display_name, host, profile_dir, profile_owned, secret, provider, enabled, priority, labels, allow_extra_usage, created_at FROM ai_accounts WHERE id = ${options.from}`
   yield* sql`UPDATE ai_accounts_state SET account_id = ${options.to} WHERE account_id = ${options.from}`
   yield* sql`UPDATE ai_accounts_sticky SET account_id = ${options.to} WHERE account_id = ${options.from}`
   yield* sql`UPDATE ai_accounts_model_settings SET account_id = ${options.to} WHERE account_id = ${options.from}`
