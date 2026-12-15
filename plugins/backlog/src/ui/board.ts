@@ -88,7 +88,14 @@ type ItemWrite = typeof ItemWrite.Type
 
 export const BacklogMessage = UiSchema.TaggedEnum({
   /** `item`: the card the panel was opened on (its `item` param), whose sheet the first read opens. */
-  Loaded: { columns: Schema.Array(Column), items: Schema.Array(Item), item: Schema.optionalKey(Schema.String), at: Schema.optionalKey(Schema.Number) },
+  Loaded: {
+    columns: Schema.Array(Column),
+    items: Schema.Array(Item),
+    item: Schema.optionalKey(Schema.String),
+    /** The column the panel was opened to add to (the palette's Add to backlog): its composer opens on the first read. */
+    capture: Schema.optionalKey(Schema.String),
+    at: Schema.optionalKey(Schema.Number),
+  },
   Failed: { message: Schema.String },
   Selected: { id: Schema.String },
   /** The open item's page: the item before (-1) or after (1) it in the view. */
@@ -162,10 +169,19 @@ const dragType = 'application/x-notrecode-backlog'
 type BacklogReply = typeof BacklogMessage.Type
 
 /** The board read, as one Message: the columns and items, the plugin's off state, or why the read failed. */
-const readBoard = (client: Context.Service.Shape<typeof KernelClient>, item = '') =>
+const readBoard = (
+  client: Context.Service.Shape<typeof KernelClient>,
+  asked: { readonly item: string; readonly capture: string } = { item: '', capture: '' },
+) =>
   Effect.zip(client.invoke(backlogList, {}), Clock.currentTimeMillis).pipe(
     Effect.map(([board, at]) =>
-      BacklogMessage.Loaded(item === '' ? { columns: board.columns, items: board.items, at } : { columns: board.columns, items: board.items, item, at }),
+      BacklogMessage.Loaded({
+        columns: board.columns,
+        items: board.items,
+        at,
+        ...(asked.item === '' ? {} : { item: asked.item }),
+        ...(asked.capture === '' ? {} : { capture: asked.capture }),
+      }),
     ),
     Effect.catch(error => Effect.succeed(BacklogMessage.Failed({ message: describeError(error) }))),
   )
@@ -203,9 +219,10 @@ export class LoadBoard extends Command.Service<LoadBoard>()('backlog-island/Load
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      const item = (yield* IslandParams).item ?? ''
+      const params = yield* IslandParams
+      const asked = { item: params.item ?? '', capture: params.capture ?? '' }
 
-      return (): Effect.Effect<BacklogReply> => readBoard(client, item)
+      return (): Effect.Effect<BacklogReply> => readBoard(client, asked)
     }),
   )
 }
@@ -1378,6 +1395,11 @@ const BacklogModel = Schema.Struct({
   dump: Schema.String,
   /** The composer over the board is open, its items landing in this column ('' for the inbox); null when closed. */
   capture: Schema.NullOr(Schema.String),
+  /**
+   * The panel's `capture` param (the palette's Add to backlog): `open` while its composer is up, `release` once its items
+   * were sent and the board reads again, then the param is cleared so the next Add opens the composer anew.
+   */
+  captureAsk: Schema.Literals(['none', 'open', 'release']),
   /** What triage would do with the inbox, read for the feed's inline suggestions. */
   suggestions: Schema.Array(TriageEntry),
 })
@@ -1398,6 +1420,13 @@ const step = (apply: BoardSetter, next: BoardStep): Component.Step<BacklogModel,
   apply.set(next.model).run(...next.commands)
 
 const stay = (model: BacklogModel): BoardStep => ({ model, commands: [] })
+
+/**
+ * The palette's composer is done (sent and read back, or closed): the panel clears its `capture` param, so a reload does
+ * not open it again and the next Add to backlog, naming the param anew, mounts the board with its composer open.
+ */
+const releaseCapture = <R, L>(next: Component.Step<BacklogModel, BacklogMessage, IslandEvents, R, L>) =>
+  next.evolve({ captureAsk: 'none' }).emit(IslandEvents.ParamsChanged({ params: { capture: '' } }))
 
 /** Done while the item's review waits for a decision asks first: the move accepts that review (`acceptReview`). */
 /** Done while its review waits: only a person's accept moves it, so the board asks first. */
@@ -3026,6 +3055,7 @@ export const BacklogNoDeps = BacklogDef.make({
       overflow: false,
       dump: '',
       capture: null,
+      captureAsk: 'none',
       suggestions: [],
     }).run(
       LoadBoard.make(),
@@ -3035,7 +3065,7 @@ export const BacklogNoDeps = BacklogDef.make({
     Refresh: $ => ($.model.busy ? $ : $.run(LoadBoard.make(), ...($.model.selected === '' ? [] : [LoadItem.make({ id: $.model.selected })]))),
     // A write reloads the board; an open peek follows that reload, so the comment it just sent (or the status a move
     // changed) is drawn without reopening the item. A pick of an item that is gone is dropped.
-    Loaded: ($, { columns, items, item, at }) => {
+    Loaded: ($, { columns, items, item, capture, at }) => {
       const asked = $.model.opened || item === undefined || item === '' ? $.model.selected : item
       const ids = new Set(items.map(entry => entry.id))
       const loaded = {
@@ -3053,6 +3083,12 @@ export const BacklogNoDeps = BacklogDef.make({
       }
       // The feed draws triage's suggestions: they are read again with the board, since any write may change them.
       const follow = [...(asked === '' ? [] : [LoadItem.make({ id: asked })]), ...($.model.view.layout === 'feed' ? [SuggestTriage.make()] : [])]
+      // Opened to add an item (the palette's Add to backlog): the composer opens on its column, as New does.
+      if (!$.model.opened && capture !== undefined) {
+        const composing = openCapture({ ...$.model, ...loaded }, columns.some(column => column.id === capture) ? capture : '')
+        return $.set({ ...composing.model, captureAsk: 'open' }).run(...follow, ...composing.commands)
+      }
+      if ($.model.captureAsk === 'release') return releaseCapture($.evolve(loaded).run(...follow))
       return $.evolve(loaded).run(...follow)
     },
     Suggested: ($, { entries }) => $.evolve({ suggestions: entries }),
@@ -3071,7 +3107,7 @@ export const BacklogNoDeps = BacklogDef.make({
       step($, writeView($.model, { ...$.model.view, attention: false, priorities: [], assignees: [], labels: [], statuses: [], search: '' })),
     GroupToggled: ($, { key }) => $.evolve({ folded: toggled($.model.folded, key) }),
     CaptureOpened: ($, { status }) => step($, openCapture($.model, status)),
-    CaptureClosed: $ => $.evolve({ capture: null }).run(focusNew),
+    CaptureClosed: $ => ($.model.captureAsk === 'open' ? releaseCapture($.evolve({ capture: null })) : $.evolve({ capture: null }).run(focusNew)),
     CardMenu: ($, { id }) => $.evolve({ caret: id, picked: [id], menu: null, menuText: '' }),
     OverflowToggled: $ => $.evolve({ overflow: !$.model.overflow, display: false }),
     UrlViewOpened: ($, { view }) => ($.model.viewPicked ? $ : step($, showUrlView($.model, view))),
@@ -3103,7 +3139,11 @@ export const BacklogNoDeps = BacklogDef.make({
         : $.evolve({ busy: true, confirming: null }).run(MoveItem.make({ id: $.model.confirming.id, status: $.model.confirming.status, acceptReview: true })),
     AcceptCancelled: $ => $.evolve({ confirming: null }),
     Focused: $ => $,
-    Keyed: ($, key) => step($, onKey($.model, key)),
+    Keyed: ($, key) => {
+      const next = onKey($.model, key)
+      // Escape closed the composer the palette opened: the panel lets go of its param.
+      return $.model.captureAsk === 'open' && $.model.capture !== null && next.model.capture === null ? releaseCapture(step($, next)) : step($, next)
+    },
     Clicked: ($, click) => step($, onClick($.model, click)),
     Picked: ($, { id }) => $.evolve({ picked: toggled($.model.picked, id) }),
     ClearedPicks: $ => $.evolve({ picked: [], menu: null, menuText: '' }),
@@ -3117,7 +3157,7 @@ export const BacklogNoDeps = BacklogDef.make({
     Dumped: $ =>
       $.model.dump.trim() === ''
         ? $
-        : $.evolve({ dump: '', busy: true, capture: null }).run(
+        : $.evolve({ dump: '', busy: true, capture: null, captureAsk: $.model.captureAsk === 'open' ? 'release' : $.model.captureAsk }).run(
             CaptureItems.make({ text: $.model.dump.trim(), status: $.model.capture ?? '' }),
             // Over the board the composer closes as it sends: the focus goes back to New, not to the page.
             ...($.model.capture === null ? [] : [focusNew]),

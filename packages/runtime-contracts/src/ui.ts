@@ -386,11 +386,6 @@ const PageCommandRow = Schema.Struct({
    * plate (council 2026-12-14: "Add to backlog" was grey on desktop while the same row was tinted on a phone).
    */
   tone: Schema.optionalKey(DisplayName),
-  /**
-   * An exposed operation whose form this row opens instead of running the command as typed (`Add to backlog` with no
-   * title): Raycast's argument form for a command whose arguments are not filled yet.
-   */
-  form: Schema.optionalKey(Schema.NonEmptyString),
 })
 
 /**

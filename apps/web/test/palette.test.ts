@@ -50,26 +50,17 @@ const context: PaletteContext = {
   pluginsLoaded: false,
 }
 
-/** A plugin's command row that wears a tone and opens a form, as the backlog's Add to backlog does. */
+/** A plugin's command row that wears a tone, as the backlog's Add to backlog does. */
 const addToBacklogCommand = {
   _tag: 'PageCommand' as const,
   plugin: 'backlog',
-  id: 'page.backlog.add',
-  title: 'Add to backlog',
-  description: 'Add a backlog item with this title and body to the first column.',
-  input: { type: 'object' as const, properties: { title: { type: 'string' as const } }, required: ['title'] },
-  authority: 'human' as const,
-  run: { _tag: 'Operation' as const, operation: 'backlog.create', input: { title: '{input.title}' } },
-  palette: [
-    {
-      label: 'Add to backlog',
-      icon: 'kanban' as const,
-      tone: 'backlog',
-      keywords: 'add create new backlog item task todo inbox board',
-      input: {},
-      form: 'backlog.create',
-    },
-  ],
+  id: 'page.backlog.compose',
+  title: 'New backlog item',
+  description: "Open the board with its composer, to write a backlog item that lands in the board's first column.",
+  input: { type: 'object' as const, properties: {} },
+  authority: 'any' as const,
+  run: { _tag: 'OpenPanel' as const, kind: 'backlog.board', params: { capture: 'inbox' } },
+  palette: [{ label: 'Add to backlog', icon: 'kanban' as const, tone: 'backlog', keywords: 'add create new backlog item task todo inbox board', input: {} }],
 }
 
 /** The palette's rows with the shell actions loaded, as the page has them from right after boot. */
@@ -269,14 +260,14 @@ describe('command palette rows', () => {
     assert.include(labels('Settings: General', { pluginsLoaded: true, enabledPlugins: [] }), 'Settings: General')
   })
 
-  it('wears the tone a command declares, and opens the form it names when its input is not filled (council r4)', () => {
+  it('wears the tone a command declares, and runs the command itself (council r4; owner 2026-12-15: no create form)', () => {
     const remove = pageRegistry.registerPageCommand(addToBacklogCommand)
     try {
       const rows = PaletteRows.rows({ query: '', context, actions: pageActions() })
       const row = rows.find(candidate => candidate.label === 'Add to backlog')
       assert.isDefined(row, 'listed at rest, among the commands')
       assert.strictEqual(row?.tone, 'backlog', 'the plate takes the backlog tone, on desktop and phone alike')
-      assert.deepStrictEqual(row?.action, { _tag: 'OpenTool', operation: 'backlog.create' }, 'an unfilled row opens the title form')
+      assert.deepStrictEqual(row?.action, { _tag: 'Page', name: 'backlog.compose', input: {} }, 'the row opens the board’s composer')
       // Its words find it too, so it is searchable and not only visible.
       assert.isTrue(PaletteRows.rows({ query: 'add backlog', context, actions: pageActions() }).some(candidate => candidate.label === 'Add to backlog'))
     } finally {

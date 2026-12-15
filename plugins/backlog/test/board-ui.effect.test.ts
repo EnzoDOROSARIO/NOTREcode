@@ -2,6 +2,7 @@ import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { PluginComposer } from '@notrecode/web-plugin/composer'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect, Schema } from 'effect'
@@ -449,6 +450,37 @@ describe('the board as Linear does it', () => {
         .drop(cardAt('a1'), { data: { 'application/x-notrecode-backlog': 'b2' }, y: 2, height: 40 })
         .expectExact(WriteItems.make({ writes: [{ id: 'b2', change: { _tag: 'Priority', priority: 'low' } }], reorder: { ids: ['b2'], after: null } }))
         .resolve(WriteItems, loaded({ columns: [todo, doing], items: three }))
+    }),
+  )
+
+  // Owner 2026-12-15: the palette's Add to backlog opened a generic create form; it opens this composer instead.
+  it.effect('opened to add (capture param), the composer is up on its column; once its items land the panel lets go of the param', () =>
+    Effect.gen(function* () {
+      const inbox = column('inbox', 'Inbox', 'backlog')
+      const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
+      s.resolve(LoadBoard, BacklogMessage.Loaded({ columns: [inbox, todo], items: [], capture: 'inbox' }))
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expectMount(PluginComposer.Completion({}))
+        .expect(Locator.attr('id', 'backlog-capture-popover'))
+        .toExist()
+        .expect(Locator.attr('id', 'backlog-dump'))
+        .toHaveAttribute('placeholder', 'Title, then a description')
+        .fireElement(PluginComposer.Editor, Locator.attr('id', 'backlog-dump'), 'draft-input', { value: 'Fix the login\nIt loops' })
+        .keydown(Locator.attr('id', 'backlog-dump'), 'Enter')
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expectExact(CaptureItems.make({ text: 'Fix the login\nIt loops', status: 'inbox' }))
+        .resolve(CaptureItems, loaded({ columns: [inbox, todo], items: [item({ id: 'k3f9', title: 'Fix the login', status: 'inbox' })] }))
+        .emitted(IslandEvents.ParamsChanged({ params: { capture: '' } }))
+      // Closed without sending, it lets go at once; a board opened without the param never emits it.
+      const closed = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
+      closed
+        .resolve(LoadBoard, BacklogMessage.Loaded({ columns: [inbox, todo], items: [], capture: 'inbox' }))
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expectMount(PluginComposer.Completion({}))
+        .keydown(Locator.attr('id', 'backlog-dump'), 'Escape')
+        .emitted(IslandEvents.ParamsChanged({ params: { capture: '' } }))
+        .expect(Locator.attr('id', 'backlog-capture-popover'))
+        .toBeAbsent()
     }),
   )
 

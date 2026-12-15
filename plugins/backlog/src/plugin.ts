@@ -56,6 +56,7 @@ import {
   backlogPaletteScope,
   boardLauncher,
   boardPanel,
+  composeCommand,
   readyPanel,
   threadItemChip,
 } from './ui-metadata.ts'
@@ -369,6 +370,7 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
             backlogPaletteScope(settings.columns ?? defaultColumns),
             backlogItemRowKind,
             addCommand,
+            composeCommand(settings.columns ?? defaultColumns),
             addMessageMenuItem,
             threadItemChip,
           ],

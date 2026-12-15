@@ -19,10 +19,10 @@ export const readyPanel = {
   description: 'Open backlog items, and what each one still waits on.',
   icon: 'listChecks',
   multiple: false,
-  // The view's own actions on its title row or sidebar bar (Linear's view header): a new item through the create form
-  // every channel shares, and the board. The board draws its own toolbar (with its own New), so it declares none.
+  // The view's own actions on its title row or sidebar bar (Linear's view header): a new item in the board's composer,
+  // and the board. The board draws its own toolbar (with its own New), so it declares none.
   actions: [
-    { id: 'new', title: 'New item', icon: 'plus', command: 'page.palette.tool', input: { operation: 'backlog.create' }, primary: true },
+    { id: 'new', title: 'New item', icon: 'plus', command: 'page.backlog.compose', input: {}, primary: true },
     { id: 'board', title: 'Open the board', icon: 'kanban', command: 'page.panel.open', input: { kind: 'backlog.board' }, primary: true },
   ],
   source: { _tag: 'Island', module: '@notrecode/backlog/ui/ready' },
@@ -43,8 +43,11 @@ export const boardPanel = {
   multiple: false,
   // A board's columns share the pane's width; a centered page would squeeze the last column.
   pageColumn: false,
-  /** `item`: the card whose sheet opens with the board (the palette's Backlog row); omitted opens the board alone. */
-  params: ['item'],
+  /**
+   * `item`: the card whose sheet opens with the board (the palette's Backlog row); `capture`: the column whose composer
+   * opens over it (Add to backlog), cleared once that composer is done. Omitted, the board opens alone.
+   */
+  params: ['item', 'capture'],
   paletteLabel: 'Open the board',
   source: { _tag: 'Island', module: '@notrecode/backlog/ui/board' },
 } satisfies UiContribution
@@ -178,7 +181,7 @@ export const backlogPaletteScope = (columns: ReadonlyArray<Column>) =>
 
 /**
  * Add to backlog: one item from a title and a body, a person's call (an agent creates items through `backlog.create`,
- * which asks its own approval). Also a palette row and the run behind the message menu's entry.
+ * which asks its own approval): the run behind the message menu's entry.
  */
 export const addCommand = {
   _tag: 'PageCommand',
@@ -189,19 +192,27 @@ export const addCommand = {
   input: PageCommands.input(Schema.Struct({ title: Schema.NonEmptyString, body: Schema.optionalKey(Schema.String) })),
   authority: 'human',
   run: { _tag: 'Operation', operation: 'backlog.create', input: { title: '{input.title}', body: '{input.body}' } },
-  // At rest in Commands (council 2026-12-14): the plate wears the backlog's own tone, and with nothing typed the row opens
-  // the title form, as Raycast fills the arguments of a command it cannot run yet.
-  palette: [
-    {
-      label: 'Add to backlog',
-      icon: 'kanban',
-      tone: 'backlog',
-      keywords: 'add create new backlog item task todo inbox board',
-      input: {},
-      form: 'backlog.create',
-    },
-  ],
 } satisfies UiContribution
+
+/**
+ * Add to backlog from the palette (owner 2026-12-15: "a single rich composer input like the feed view", not the create
+ * form): the board opens with its composer over it, landing in the first column, as Linear's ⌘K Create issue opens its
+ * composer over the view. The same composer as the feed's, so the title is its first line, the body the rest, and `@`,
+ * `bug:`, `!1` and `#tag` read as they do there.
+ */
+export const composeCommand = (columns: ReadonlyArray<Column>) =>
+  ({
+    _tag: 'PageCommand',
+    plugin: 'backlog',
+    id: 'page.backlog.compose',
+    title: 'New backlog item',
+    description: "Open the board with its composer, to write a backlog item that lands in the board's first column.",
+    input: PageCommands.input(Schema.Struct({})),
+    authority: 'any',
+    run: { _tag: 'OpenPanel', kind: 'backlog.board', params: { capture: statusesOf(columns)[0].value } },
+    // At rest in Commands (council 2026-12-14): the plate wears the backlog's own tone.
+    palette: [{ label: 'Add to backlog', icon: 'kanban', tone: 'backlog', keywords: 'add create new backlog item task todo inbox board', input: {} }],
+  }) satisfies UiContribution
 
 /**
  * Add to backlog on a message's ⋯ (additions A1, Linear's "Create issue from message"): the message's first line is the
