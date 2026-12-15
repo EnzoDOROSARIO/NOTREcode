@@ -46,7 +46,7 @@ export const agentQueueList = defineOperation({
   exposure: ['ui', 'guest'],
   description: "The thread's queued messages, oldest first: what is sent, one per turn, after the turn that runs now completes. Read-only.",
   input: Schema.Struct({ threadId: Schema.String }),
-  output: Schema.Struct({ messages: Schema.Array(QueuedMessage) }),
+  output: Schema.Struct({ messages: Schema.Array(QueuedMessage), paused: Schema.Boolean }),
   error: QueueFailure,
 })
 
@@ -105,4 +105,26 @@ export const agentQueueSend = defineOperation({
   error: QueueFailure,
 })
 
-export const queueOperations = [agentQueueList, agentQueueAdd, agentQueueRemove, agentQueueMove, agentQueueSend] as const
+export const agentQueuePause = defineOperation({
+  id: 'agent.queue.pause',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    "Pauses a thread's queue: completed turns, the boot recovery and adds leave it alone until it resumes. Send now still sends. Runs only when the user asked.",
+  input: Schema.Struct({ threadId: Schema.String }),
+  output: Schema.Struct({ paused: Schema.Boolean }),
+  error: QueueFailure,
+})
+
+export const agentQueueResume = defineOperation({
+  id: 'agent.queue.resume',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    "Resumes a thread's queue and sends its next message once the thread is idle (`sent` names the turn). Send now still sends. Runs only when the user asked.",
+  input: Schema.Struct({ threadId: Schema.String }),
+  output: Schema.Struct({ paused: Schema.Boolean, sent: Schema.NullOr(Schema.Struct({ runId: Schema.String })) }),
+  error: QueueFailure,
+})
+
+export const queueOperations = [agentQueueList, agentQueueAdd, agentQueueRemove, agentQueueMove, agentQueueSend, agentQueuePause, agentQueueResume] as const

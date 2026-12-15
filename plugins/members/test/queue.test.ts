@@ -39,19 +39,31 @@ const decide = (snapshot: Snapshot, subject: string, threadId: string, operation
 }
 
 describe('the thread message queue under members (multiplayer M9)', () => {
-  it('needs read to list, queue to add, remove and move, and steer to send now', () => {
+  it('needs read to list, queue to add, remove and move, and steer to send now, pause and resume', () => {
     assert.deepStrictEqual(
-      ['agent.queue.list', 'agent.queue.add', 'agent.queue.remove', 'agent.queue.move', 'agent.queue.send'].map(operation => rightOf.get(operation)),
-      ['read', 'queue', 'queue', 'queue', 'steer'],
+      ['agent.queue.list', 'agent.queue.add', 'agent.queue.remove', 'agent.queue.move', 'agent.queue.send', 'agent.queue.pause', 'agent.queue.resume'].map(
+        operation => rightOf.get(operation),
+      ),
+      ['read', 'queue', 'queue', 'queue', 'steer', 'steer', 'steer'],
     )
   })
 
   it('a member guest queues on its thread and nowhere else; a viewer guest only reads the queue', () => {
-    for (const operation of ['agent.queue.list', 'agent.queue.add', 'agent.queue.move', 'agent.queue.remove', 'agent.queue.send']) {
+    for (const operation of [
+      'agent.queue.list',
+      'agent.queue.add',
+      'agent.queue.move',
+      'agent.queue.remove',
+      'agent.queue.send',
+      'agent.queue.pause',
+      'agent.queue.resume',
+    ]) {
       assert.isTrue(decide(memberGuest, 'guest:inv_m:1', 't1', operation), `${operation} on the invited thread`)
       assert.isFalse(decide(memberGuest, 'guest:inv_m:1', 't2', operation), `${operation} on another thread`)
     }
     assert.isTrue(decide(viewerGuest, 'guest:inv_v:1', 't1', 'agent.queue.list'))
     assert.isFalse(decide(viewerGuest, 'guest:inv_v:1', 't1', 'agent.queue.add'))
+    assert.isFalse(decide(viewerGuest, 'guest:inv_v:1', 't1', 'agent.queue.pause'))
+    assert.isFalse(decide(viewerGuest, 'guest:inv_v:1', 't1', 'agent.queue.resume'))
   })
 })

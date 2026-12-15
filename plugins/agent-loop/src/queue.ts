@@ -12,7 +12,9 @@ import {
   agentQueueAdd,
   agentQueueList,
   agentQueueMove,
+  agentQueuePause,
   agentQueueRemove,
+  agentQueueResume,
   agentQueueSend,
   type QueuedMessage,
   QueuedState,
@@ -68,6 +70,13 @@ const migrations: ReadonlyArray<Migration> = [
     // The running turn that refused a row on Send now: the row offers to stop it and send.
     id: '005-held-by',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE message_queue ADD COLUMN held_by TEXT`)),
+  },
+  {
+    // A thread whose queue is paused: completed turns, recovery and adds leave the queue alone until it resumes.
+    id: '006-paused',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE TABLE message_queue_paused (thread_id TEXT PRIMARY KEY, paused_at INTEGER NOT NULL)`),
+    ),
   },
 ]
 
@@ -159,6 +168,15 @@ export const queueContributions = Effect.gen(function* () {
     sql<Row>`SELECT id, thread_id, text, created_at, state, error, attachments, sender, held_by FROM message_queue WHERE thread_id = ${threadId} ORDER BY seq`.pipe(
       Effect.map(rows => rows.map(toMessage)),
     )
+
+  /** The thread's persisted pause: nothing moves a paused queue but a resume or a Send now. */
+  const isPaused = (threadId: string) => Effect.map(sql`SELECT 1 FROM message_queue_paused WHERE thread_id = ${threadId}`, rows => rows.length > 0)
+
+  const pause = (threadId: string) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      yield* sql`INSERT INTO message_queue_paused (thread_id, paused_at) VALUES (${threadId}, ${now}) ON CONFLICT (thread_id) DO NOTHING`
+    })
 
   /**
    * Takes one row for sending: only the caller whose UPDATE moved it to `sending` sends it. The follower takes the first
@@ -345,12 +363,13 @@ export const queueContributions = Effect.gen(function* () {
       })
     })
 
-  /** The next queued message of a thread whose turn just completed. */
+  /** The next queued message of a thread whose turn just completed; `null` when nothing was sent. */
   const sendNext = (threadId: string) =>
     Effect.gen(function* () {
+      if (yield* isPaused(threadId)) return null
       const claimed = yield* claim(threadId, undefined)
-      if (Option.isNone(claimed)) return
-      yield* send(claimed.value)
+      if (Option.isNone(claimed)) return null
+      return yield* send(claimed.value)
     })
 
   /** Sends the next row when the thread's last turn is `runId` (or any, when undefined) and it completed. */
@@ -361,6 +380,14 @@ export const queueContributions = Effect.gen(function* () {
       if (Option.isNone(last) || last.value.state !== 'completed' || (runId !== undefined && last.value.runId !== runId)) return
       if (!(yield* lastPostAnswered(threadId, last))) return
       yield* sendNext(threadId)
+    })
+
+  /** Sends the next queued message unless the thread's turn still runs (a resume on a busy thread waits for its end). */
+  const kick = (threadId: string) =>
+    Effect.gen(function* () {
+      const last = yield* lastTurn(threadId)
+      if (Option.isSome(last) && activeStates.includes(last.value.state)) return null
+      return yield* sendNext(threadId)
     })
 
   /**
@@ -417,8 +444,8 @@ export const queueContributions = Effect.gen(function* () {
         name: 'native',
         strength: 'default',
         run: input =>
-          list(input.threadId).pipe(
-            Effect.map(messages => ({ messages })),
+          Effect.all([list(input.threadId), isPaused(input.threadId)]).pipe(
+            Effect.map(([messages, paused]) => ({ messages, paused })),
             Effect.mapError(failure('reading the queue')),
           ),
       }),
@@ -463,6 +490,7 @@ export const queueContributions = Effect.gen(function* () {
             // Queued first, checked second: a turn that ended in between is caught here, the follower catches the rest.
             const last = yield* lastTurn(input.threadId)
             if (Option.isSome(last) && activeStates.includes(last.value.state)) return queued
+            if (yield* isPaused(input.threadId)) return queued
             // The person's press is answered once the row is stored: posting it and starting its turn can take as long as
             // the runtime does (owner 2026-12-15: an external turn's composer held the sent words until then). A send
             // that fails marks the row `failed` with the reason, as the follower's does.
@@ -501,6 +529,22 @@ export const queueContributions = Effect.gen(function* () {
             if (Option.isNone(claimed)) return { sent: null }
             return { sent: yield* send(claimed.value) }
           }).pipe(Effect.mapError(failure('sending the message'))),
+      }),
+      contribute(agentQueuePause).impl({
+        name: 'native',
+        strength: 'default',
+        run: input => pause(input.threadId).pipe(Effect.as({ paused: true }), Effect.mapError(failure('pausing the queue'))),
+      }),
+      contribute(agentQueueResume).impl({
+        name: 'native',
+        strength: 'default',
+        run: input =>
+          Effect.gen(function* () {
+            yield* sql`DELETE FROM message_queue_paused WHERE thread_id = ${input.threadId}`
+            const sent = yield* kick(input.threadId)
+
+            return { paused: false, sent }
+          }).pipe(Effect.mapError(failure('resuming the queue'))),
       }),
     ],
   }

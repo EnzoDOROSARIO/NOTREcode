@@ -110,6 +110,8 @@ export const defaultOperationRights = {
   'agent.queue.remove': 'queue',
   'agent.queue.move': 'queue',
   'agent.queue.send': 'steer',
+  'agent.queue.pause': 'steer',
+  'agent.queue.resume': 'steer',
   'threads.create': 'queue',
   'agent.run': 'steer',
   'agent.steer': 'steer',
