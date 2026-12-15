@@ -87,7 +87,7 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/work-panel.system.test.ts",
+          "file": "plugins/workstream/test/work-panel.system.test.ts",
           "test": "shows every item and ask by stage, the person\u2019s asks, the board, the changelog and the thread\u2019s card"
         },
         {
@@ -139,7 +139,7 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/work-panel.system.test.ts",
+          "file": "plugins/workstream/test/work-panel.system.test.ts",
           "test": "shows every item and ask by stage, the person\u2019s asks, the board, the changelog and the thread\u2019s card"
         },
         {

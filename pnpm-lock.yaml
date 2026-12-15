@@ -9799,12 +9799,18 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@notrecode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
       '@notrecode/workstream':
         specifier: workspace:*
         version: link:..

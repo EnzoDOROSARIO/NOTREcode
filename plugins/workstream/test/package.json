@@ -9,8 +9,10 @@
     "@effect/vitest": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "@notrecode/workstream": "workspace:*",
     "effect": "catalog:"
   }

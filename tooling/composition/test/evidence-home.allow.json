@@ -39,6 +39,6 @@
     "plugins/web-app": 39,
     "plugins/web-auth": 46,
     "plugins/workspace": 31,
-    "plugins/workstream": 10
+    "plugins/workstream": 8
   }
 }

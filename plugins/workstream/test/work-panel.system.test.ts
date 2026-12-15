@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { jj } from '@notrecode/kernel-test/child'
 import { Clock, Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { fill, openSession, platform, pressKey, seeAttached, seeText, type Viewport, waitStep, writeScreenshotReported } from '@notrecode/web-testing'
+import { fill, openSession, platform, pressKey, seeAttached, seeText, type Viewport, waitStep, writeScreenshotReported } from '@notrecode/web-plugin/testing'
 
 /**
  * The Workstreams panel and the thread's Workstream card on the real dev app, at 1280 and 390 px
@@ -28,7 +28,7 @@ const viewports: ReadonlyArray<Viewport> = [
 ]
 
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
-const cli = `${import.meta.dirname}/../../cli/src/main.ts`
+const cli = `${import.meta.dirname}/../../../apps/cli/src/main.ts`
 
 const notre = (options: { readonly home: string; readonly cwd: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {

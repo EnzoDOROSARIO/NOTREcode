@@ -319,7 +319,6 @@
     "apps/web/test/webmcp-generations.system.test.ts": 1,
     "apps/web/test/webmcp-strip-phone.system.test.ts": 1,
     "apps/web/test/webmcp.system.test.ts": 1,
-    "apps/web/test/work-panel.system.test.ts": 2,
     "apps/web/test/workbench.system.test.ts": 1,
     "apps/web/test/workspaces-design.system.test.ts": 1,
     "apps/web/test/workstream-width.system.test.ts": 1,
