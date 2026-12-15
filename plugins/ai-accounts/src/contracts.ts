@@ -403,6 +403,8 @@ export const SelectInput = Schema.Struct({
   kind: AccountKind,
   /** API keys: the models provider prefix. */
   provider: Schema.optionalKey(Schema.String),
+  /** The `<provider>/<model>` id the call is for: an account whose `models` allow-list omits it is skipped. */
+  model: Schema.optionalKey(Schema.String),
   /** Defaults to `local`: CLIs that run in this process need a local profile. */
   host: Schema.optionalKey(AccountHost),
   /** Sticky routing and round-robin bookkeeping are per thread. */

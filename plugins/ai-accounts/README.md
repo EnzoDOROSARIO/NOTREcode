@@ -227,6 +227,13 @@ A subscription is not a model route: its turns run through the official CLI as a
    records the refusal and tries the next key, inside the models fallback chain (every key of a model before another
    model).
 
+An API-key account may be limited to named models (`models`, a list of `<provider>/<model>` ids set with
+`accounts.update` and stored in the `models` column; `null` clears it and every model of the provider is allowed).
+`accounts.select` skips an account whose list omits the requested `model`, `pinRefusal` refuses a pin on it naming what
+it allows and the command to change the list, and `models.list` marks a model unavailable when every local enabled
+account for its provider has a list that omits it. The list is enforced at routing, not in `accounts.modelSettings`,
+which stays display-only curation.
+
 ## Turns on a remote worker
 
 An account whose CLI profile lives on a fleet worker (`accounts.add { host: 'w1', profileDir }`) can run the turn there:
@@ -428,14 +435,12 @@ NOTRECODE_SMOKE_ACCOUNTS=1 node plugins/ai-accounts/smoke.ts
 5. **Codex quota against a real login is unverified here.** The app-server framing is verified against codex 0.159.2
    on a fresh profile (it answers `authentication required`); on the signed-in `~/.codex` of the development machine the
    app-server failed to open its state database, independent of notrecode.
-6. **No `accounts.update`.** Priority, labels, display name and `allowExtraUsage` are set at `accounts.add`; change them
-   by removing and re-adding (the profile can be adopted back with `profileDir`).
-7. **Process-local leases and reads.** In-flight reads are shared per process only. Selection is a read-then-record per call; two processes on one database can pick the same
+6. **Process-local leases and reads.** In-flight reads are shared per process only. Selection is a read-then-record per call; two processes on one database can pick the same
    account concurrently (no semaphore yet, plans/06 capacity pools).
-8. **Refusal classification is textual.** agent-runtimes recognizes quota/sign-in refusals by message patterns
+7. **Refusal classification is textual.** agent-runtimes recognizes quota/sign-in refusals by message patterns
    (`usage limit`, `rate limit`, `not logged in`, …); a CLI that words them differently fails the turn instead of
    falling back.
-9. **Mistral billing stays separate.** Notrecode cannot read quota from a Vibe sign-in; use its interactive footer or the
+8. **Mistral billing stays separate.** Notrecode cannot read quota from a Vibe sign-in; use its interactive footer or the
    Mistral console. For a local `api` account with provider `mistral`, `accounts.quota` reads both buckets at Mistral's
    billing endpoint with the account's own key. A missing bucket is reported as unavailable; only API credit affects
    whether routing skips that API-key account. The Vibe account never uses that key.

@@ -16,6 +16,7 @@ import {
 import { Effect, Redacted, Stream, Tracer } from 'effect'
 import { AiError, LanguageModel, type Response } from 'effect/ai'
 import { accountsAdd, accountsList, accountsMarkRefused } from '../src/contracts.ts'
+import { accountsUpdate } from '../src/panel-contracts.ts'
 import { aiAccountsModelsPlugin } from '../src/models-routing.ts'
 import { accountsKernel, recordingTracer, sentinel, withEnv } from './harness.ts'
 
@@ -314,6 +315,104 @@ describe('native account routing stays on this installation', () => {
       // A pin on an id ai-accounts does not manage keeps the settings behaviour.
       assert.strictEqual(yield* paid(kernel, { account: 'settings-key' }), 'paid by settings-key')
       assert.deepStrictEqual(hits, ['local-key', 'local-key', 'settings-key'])
+    }),
+  )
+})
+
+describe('API-key account model allow-lists', () => {
+  /** The same provider as `keyed`, with two catalog models to choose between. */
+  const keyedPair = (hits: Array<string> = []) =>
+    defineProvider({
+      id: 'keyed',
+      version: '1.0.0',
+      needsAccount: true,
+      catalog: [{ name: 'm' }, { name: 'n' }],
+      languageModel: call =>
+        LanguageModel.make({
+          generateText: () =>
+            Effect.fail(AiError.make({ module: 'Keyed', method: 'generateText', reason: new AiError.InvalidUserInputError({ description: 'stream only' }) })),
+          streamText: () => {
+            hits.push(call.account?.id ?? 'nobody')
+            const parts: Array<Response.StreamPartEncoded> = [
+              { type: 'text-start', id: 't' },
+              { type: 'text-delta', id: 't', delta: `paid by ${call.account?.id ?? 'nobody'}` },
+              { type: 'text-end', id: 't' },
+              { type: 'finish', reason: 'stop', usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } } },
+            ]
+            return Stream.fromIterable(parts)
+          },
+        }),
+    })
+  const okEnv = { KEY_A: `${sentinel}-ok`, KEY_B: `${sentinel}-ok` }
+  const paid = (kernel: KernelShape, model: string, extra: { readonly account?: string } = {}) =>
+    Stream.runCollect(kernel.stream(modelsInvoke, { model, ...extra, messages: [{ role: 'user', content: 'hi' }] })).pipe(
+      Effect.map(parts => parts.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join('')),
+      withEnv(okEnv),
+    )
+
+  it.effect('a model outside the list fails as missing-account naming what the account allows, before any provider call', () =>
+    Effect.gen(function* () {
+      const hits: Array<string> = []
+      const { kernel } = yield* accountsKernel({ plugins: [modelsPlugin({ usage: false }), keyedPair(hits), aiAccountsModelsPlugin()] })
+      yield* kernel.invoke(accountsAdd, { id: 'key-a', kind: 'api', provider: 'keyed', secret: 'secret:KEY_A' })
+      yield* kernel.invoke(accountsUpdate, { account: 'key-a', models: ['keyed/m'] })
+      const error = yield* Effect.flip(paid(kernel, 'keyed/n'))
+      assert(error._tag === 'ModelError')
+      assert.strictEqual(error.reason, 'missing-account')
+      assert.include(error.message, 'keyed/m')
+      assert.deepStrictEqual(hits, [])
+    }),
+  )
+
+  it.effect('an unlimited account still pays for the models a limited sibling does not allow', () =>
+    Effect.gen(function* () {
+      const hits: Array<string> = []
+      const { kernel } = yield* accountsKernel({ plugins: [modelsPlugin({ usage: false }), keyedPair(hits), aiAccountsModelsPlugin()] })
+      yield* kernel.invoke(accountsAdd, { id: 'key-a', kind: 'api', provider: 'keyed', secret: 'secret:KEY_A', priority: 0 })
+      yield* kernel.invoke(accountsAdd, { id: 'key-b', kind: 'api', provider: 'keyed', secret: 'secret:KEY_B', priority: 1 })
+      yield* kernel.invoke(accountsUpdate, { account: 'key-a', models: ['keyed/m'] })
+      assert.strictEqual(yield* paid(kernel, 'keyed/n'), 'paid by key-b')
+      assert.strictEqual(yield* paid(kernel, 'keyed/m'), 'paid by key-a')
+      const listed = yield* kernel.invoke(modelsList, {})
+      assert.isTrue(listed.find(model => model.id === 'keyed/n')?.available, 'the unlimited account keeps every model available')
+    }),
+  )
+
+  it.effect('pinning a limited account for a model it does not allow is refused, naming the models it allows', () =>
+    Effect.gen(function* () {
+      const hits: Array<string> = []
+      const { kernel } = yield* accountsKernel({ plugins: [modelsPlugin({ usage: false }), keyedPair(hits), aiAccountsModelsPlugin()] })
+      yield* kernel.invoke(accountsAdd, { id: 'key-a', kind: 'api', provider: 'keyed', secret: 'secret:KEY_A' })
+      yield* kernel.invoke(accountsUpdate, { account: 'key-a', models: ['keyed/m'] })
+      const error = yield* Effect.flip(paid(kernel, 'keyed/n', { account: 'key-a' }))
+      assert(error._tag === 'ModelError')
+      assert.strictEqual(error.reason, 'missing-account')
+      assert.include(error.message, 'keyed/m')
+      assert.deepStrictEqual(hits, [])
+    }),
+  )
+
+  it.effect('models.list marks a model unavailable when every local enabled account limits it away', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel({ plugins: [modelsPlugin({ usage: false }), keyedPair(), aiAccountsModelsPlugin()] })
+      yield* kernel.invoke(accountsAdd, { id: 'key-a', kind: 'api', provider: 'keyed', secret: 'secret:KEY_A' })
+      yield* kernel.invoke(accountsUpdate, { account: 'key-a', models: ['keyed/m'] })
+      const listed = yield* kernel.invoke(modelsList, {})
+      assert.isFalse(listed.find(model => model.id === 'keyed/n')?.available)
+      assert.isTrue(listed.find(model => model.id === 'keyed/m')?.available)
+    }),
+  )
+
+  it.effect('with no allow-list anywhere routing and models.list answer as before', () =>
+    Effect.gen(function* () {
+      const hits: Array<string> = []
+      const { kernel } = yield* accountsKernel({ plugins: [modelsPlugin({ usage: false }), keyedPair(hits), aiAccountsModelsPlugin()] })
+      yield* kernel.invoke(accountsAdd, { id: 'key-a', kind: 'api', provider: 'keyed', secret: 'secret:KEY_A' })
+      assert.strictEqual(yield* paid(kernel, 'keyed/m'), 'paid by key-a')
+      assert.strictEqual(yield* paid(kernel, 'keyed/n'), 'paid by key-a')
+      const listed = yield* kernel.invoke(modelsList, {})
+      assert.isTrue(listed.every(model => model.available))
+      assert.deepStrictEqual(hits, ['key-a', 'key-a'])
     }),
   )
 })

@@ -1170,6 +1170,10 @@ export const makeAccounts = (deps: AccountsDeps) => {
       const account = stored.account
       if (input.provider !== undefined && account.provider !== input.provider) continue
       if ((input.labels ?? []).some(label => !account.labels.includes(label))) continue
+      if (input.model !== undefined && account.models !== undefined && !account.models.includes(input.model)) {
+        skipped.push({ account: account.id, reason: `allows only ${account.models.join(', ')}` })
+        continue
+      }
       if (exclude.has(account.id)) tried.push(account.id)
       else if (!account.enabled) skipped.push({ account: account.id, reason: 'disabled; enable it with accounts.enable' })
       else considered.push(stored)

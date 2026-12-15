@@ -39,8 +39,16 @@ interface PinRefusal {
  * model's own provider, enabled, signed in and unspent. Never carries the account's secret reference or a key: ids and
  * counts only, plus the host a nonlocal row lives on.
  */
-const pinRefusal = (provider: string, view: AccountView): PinRefusal | null => {
+const pinRefusal = (provider: string, view: AccountView, model: string): PinRefusal | null => {
   const account = view.account
+  if (account.models !== undefined && !account.models.includes(model)) {
+    const list = account.models.join(', ')
+    return {
+      reason: 'missing-account',
+      message: `account ${account.id} allows only ${list}, not ${model}`,
+      hint: `Route to one of ${list}, or change the list with notre accounts update ${account.id} --models …`,
+    }
+  }
   if (account.host !== localHost)
     return {
       reason: 'missing-account',
@@ -106,7 +114,7 @@ const routePinned = (next: Next, request: ModelRequest, account: string): Stream
       const view = yield* managedView(request, account)
 
       if (Option.isNone(view)) return next(request)
-      const refusal = pinRefusal(providerOf(request.model), view.value)
+      const refusal = pinRefusal(providerOf(request.model), view.value, request.model)
       return refusal === null ? next(request) : Stream.fail(pinnedError(request, refusal))
     }),
   )
@@ -127,7 +135,7 @@ const routeAccounts = (next: Next, request: ModelRequest): Stream.Stream<ModelPa
       const attempt = (exclude: ReadonlyArray<string>): Stream.Stream<ModelPart, ModelError | InvokeError, Kernel> =>
         Stream.unwrap(
           Effect.gen(function* () {
-            const selection = yield* kernel.invoke(accountsSelect, { kind: 'api', provider, exclude: [...exclude] }).pipe(
+            const selection = yield* kernel.invoke(accountsSelect, { kind: 'api', provider, model: request.model, exclude: [...exclude] }).pipe(
               Effect.catchTag('NoAccountAvailable', error =>
                 Effect.fail(
                   new ModelError({
@@ -254,10 +262,10 @@ export const aiAccountsModelsPlugin = () =>
                 const pinned = (yield* apiAccountRows).find(view => view.account.id === input.account)
                 if (pinned === undefined) return yield* fallThrough
                 // A refused pin resolves to no account: its secret reference is never handed out for a call it cannot pay.
-                return pinRefusal(input.provider, pinned) === null ? modelAccountOf(pinned.account) : null
+                return pinRefusal(input.provider, pinned, input.model) === null ? modelAccountOf(pinned.account) : null
               }
               if ((yield* apiAccountsFor(input.provider)).length === 0) return yield* fallThrough
-              const selection = yield* Effect.option(kernel.invoke(accountsSelect, { kind: 'api', provider: input.provider }))
+              const selection = yield* Effect.option(kernel.invoke(accountsSelect, { kind: 'api', provider: input.provider, model: input.model }))
 
               return Option.isNone(selection) ? null : modelAccountOf(selection.value.account)
             }),
@@ -284,8 +292,14 @@ export const aiAccountsModelsPlugin = () =>
             // Only a local enabled key makes a provider available here: a remote row's key is not on this installation.
             const local = apiAccountRows.pipe(Effect.map(views => views.filter(view => view.account.enabled && view.account.host === localHost)))
             return Effect.map(local, views => {
-              const providers = new Set(views.flatMap(view => (view.account.provider === null ? [] : [view.account.provider])))
-              return models.map(model => (providers.has(model.provider) ? { ...model, available: true } : model))
+              const rowsFor = (provider: string) => views.filter(view => view.account.provider === provider)
+              return models.map(model => {
+                const rows = rowsFor(model.provider)
+                if (rows.length === 0) return model
+                const allLimited = rows.every(view => view.account.models !== undefined)
+                const allowed = !allLimited || rows.some(view => view.account.models?.includes(model.id) === true)
+                return allowed ? { ...model, available: true } : { ...model, available: false }
+              })
             })
           },
         }),
