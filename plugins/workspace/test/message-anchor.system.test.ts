@@ -41,6 +41,10 @@ describe('an agent message carries the revision it was written against', () => {
         assert.deepStrictEqual(anchors, [[], [{ changeId, commitId }], []])
         const files = yield* repo.jj.text(['file', 'list', '-r', commitId, '--ignore-working-copy'], { cwd: repo.root })
         assert.include(files, 'notes.md', 'the stamped commit holds the file written before the answer')
+
+        // What the timeline asks for the answer, by thread and revision: the exact commit, the change as its fallback.
+        const later = yield* kernel.invokeEncoded('vcs.paths', { thread, revision: commitId, fallback: changeId, paths: ['notes.md', 'README.md', 'later.md'] })
+        assert.deepInclude(later, { commitId, present: ['notes.md', 'README.md'] })
       }).pipe(Effect.provide(services)),
     60_000,
   )

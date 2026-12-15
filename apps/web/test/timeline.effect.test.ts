@@ -952,6 +952,38 @@ describe('a file an answer links to', () => {
       )
     }).pipe(Effect.scoped),
   )
+  // Owner, 2026-12-15: a file an answer names opens as the answer saw it (a permalink), and a path that was no file at that
+  // revision stays code, as a revision that resolves to nothing does.
+  it.effect('in an anchored answer, opens a file at the commit the answer saw, and leaves a path that was no file then as code', () =>
+    Effect.gen(function* () {
+      const dispose = pageRegistry.registerPathOpener({
+        _tag: 'PathOpener',
+        plugin: 'tools-core',
+        id: 'files',
+        title: 'Open in Files',
+        command: 'page.toolscore.files.open',
+        input: { thread: '{threadId}', path: '{path}', line: '{line}', revision: '{revision}' },
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(dispose))
+      const anchored: Item = {
+        ...prose,
+        key: 'm9:0',
+        messageId: 'm9',
+        text: 'Changed [add](./src/add.ts:42), `src/later.ts` and `/tmp/out.log:3`.',
+        anchor: { changeId: 'kxqpmzvw', commitId: 'c0ffee12' },
+      }
+      const s = yield* opened('t-path-anchored', { items: [anchored] })
+      s.expect(Locator.attr('data-path-open', './src/add.ts')).toBeAbsent()
+      s.subscription('anchored-paths::m9', TimelineMessage.ReadAnchors({ reads: { m9: { commitId: 'c0ffee1234', present: ['src/add.ts'] } } }))
+      s.expect(Locator.attr('data-path-open', './src/add.ts')).toHaveAttribute('data-path-revision', 'c0ffee1234')
+      s.expect(Locator.attr('data-path-open', 'src/later.ts')).toBeAbsent()
+      s.expect(Locator.attr('data-path-open', '/tmp/out.log')).toExist()
+      s.click(Locator.attr('data-path-open', './src/add.ts'))
+      s.expectHas(
+        RunPageCommand.make({ command: 'toolscore.files.open', input: { thread: 't1', path: 'src/add.ts', line: 42, revision: 'c0ffee1234' } }),
+      ).resolve(RunPageCommand, TimelineMessage.SentCommand())
+    }).pipe(Effect.scoped),
+  )
 })
 
 /** A fenced block's bar draws the buttons plugins declare for its language (additions A6); with none it has Copy only. */

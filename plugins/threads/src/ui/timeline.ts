@@ -2,6 +2,8 @@ import {
   Interrupts,
   interruptPartKind,
   type Message as ThreadMessage,
+  MessageAnchor,
+  messageAnchorKind,
   type MessagePart,
   ModelChanges,
   modelChangePartKind,
@@ -108,6 +110,8 @@ export const TimelineItem = Schema.Union([
     unshown: Schema.Record(Schema.String, Schema.String),
     /** The pixel size of each copy that has one, by `artifact:` uri: the page reserves the picture's box before it loads. */
     sizes: Schema.Record(Schema.String, Schema.Struct({ width: Schema.Number, height: Schema.Number })),
+    /** The workspace revision its message was written against (`workspace.anchor`): a file it names opens as it was then. */
+    anchor: Schema.optionalKey(MessageAnchor),
   }),
   ToolItem,
   /**
@@ -276,6 +280,17 @@ const namedMediaOf = (message: ThreadMessage) => ({
     ),
   ),
 })
+const decodeAnchor = Schema.decodeUnknownOption(MessageAnchor)
+
+/** The revision a message was written against, when the workspace stamped one. */
+const anchorOf = (message: ThreadMessage): MessageAnchor | undefined => {
+  for (const part of message.parts) {
+    const anchor = part._tag === 'Extension' && part.kind === messageAnchorKind ? Option.getOrUndefined(decodeAnchor(part.data)) : undefined
+    if (anchor !== undefined) return anchor
+  }
+  return undefined
+}
+
 const StepStamp = Schema.Struct({ runId: Schema.String, step: Schema.Number })
 const decodeStamp = Schema.decodeUnknownOption(StepStamp)
 
@@ -428,7 +443,8 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     }
     const drawsPart = (part: ThreadMessage['parts'][number]) => part._tag === 'Extension' && (input.partViews?.(part.kind) ?? false)
     const viewed = message.parts.some(drawsPart)
-    const mediaNamed = namedMediaOf(message)
+    const anchor = anchorOf(message)
+    const mediaNamed = { ...namedMediaOf(message), ...(anchor === undefined ? {} : { anchor }) }
     message.parts.forEach((part, index) => {
       const key = `${message.id}:${index}`
       if (part._tag === 'Extension' && drawsPart(part))

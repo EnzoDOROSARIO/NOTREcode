@@ -476,7 +476,9 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 152. ◐ A diff or patch block in an answer reads as a diff: added and removed lines tinted with a bar on their edge, hunk and file lines muted, tight padding, and Copy hands over the patch as written. missing: syntax colours inside the diff rows, the visual council and a browser screenshot.
 
-153. ◐ Inline code in an answer that names something real reads as a reference: a revision (`a8c03454`, a jj change id) is the revision chip once the thread's repository finds it, a thread id is the thread's chip once the thread is found, a file with a line (`src/a.ts:12`) opens it in Files, an operation id the page serves (`runs.list`) opens the Operations panel on it, a bare UUID no thread answers is the run chip once the run is found and opens the Runs panel on it; anything that does not resolve stays code. missing: a check that a named file exists before it reads as a link, the visual council and a browser screenshot.
+153. ◐ Inline code in an answer that names something real reads as a reference: a revision (`a8c03454`, a jj change id) is the revision chip once the thread's repository finds it, a thread id is the thread's chip once the thread is found, a file with a line (`src/a.ts:12`) opens it in Files, an operation id the page serves (`runs.list`) opens the Operations panel on it, a bare UUID no thread answers is the run chip once the run is found and opens the Runs panel on it; anything that does not resolve stays code. missing: the visual council and a browser screenshot.
+
+154. ◐ A file an agent's answer names opens as the answer saw it: the answer carries the jj revision its thread's workspace was at, the link opens Files read-only at that commit with "At <rev> · Open current", and a path that was no file then stays code. A git or multi-repository workspace, or an absolute path, opens the current file. missing: browser evidence, the visual council, and an anchor for git and multi-repository workspaces.
 
 ## 11. Distribution: federation, fleet, relay and pools
 

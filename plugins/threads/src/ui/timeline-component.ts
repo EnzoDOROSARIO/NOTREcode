@@ -26,6 +26,7 @@ import type { IslandEvents } from '@notrecode/web-plugin'
 import { Attachments } from '@notrecode/threads/web/attachments'
 import { chipStyles, MentionChips, MentionLabels } from '@notrecode/threads/web/mention-chips'
 import { MentionLabelReads } from '@notrecode/threads/web/mention-labels'
+import { AnchorRead, AnchoredPaths } from './anchored-paths.ts'
 import { type MarkdownRefs, markdownNodes, refNodes } from '@notrecode/web-plugin/markdown'
 import type { Embed } from '@notrecode/web-plugin/inline-refs'
 import { TimelineFacts, timelineChannels } from './timeline-facts.ts'
@@ -92,6 +93,8 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   QuoteShown: { found: Schema.Boolean },
   /** What the references the person's messages name turned out to be: their chips redraw with it. */
   LabeledMentions: { labels: MentionLabels },
+  /** Which files anchored answers name were files at their revision, by message id: their links redraw with it. */
+  ReadAnchors: { reads: Schema.Record(Schema.String, AnchorRead) },
 })
 
 /** Whether `copyRich` can put a picture on this page's clipboard: plain HTTP has no `navigator.clipboard`. */
@@ -1099,7 +1102,25 @@ const TimelineModel = Schema.Struct({
   preview: Preview,
   /** What each reference the person's messages name turned out to be, by `MentionChips.key`. */
   mentionLabels: MentionLabels,
+  /** Each anchored answer's files at its revision, by message id (`vcs.paths`). */
+  anchors: Schema.Record(Schema.String, AnchorRead),
 })
+
+/** The posted answers stamped with a revision whose files nobody has read yet, each with its whole text. */
+const unreadAnchors = (model: typeof TimelineModel.Type) => {
+  const answers = new Map<string, { messageId: string; threadId: string; anchor: { changeId: string; commitId: string }; text: string }>()
+  for (const item of model.facts.items) {
+    if (item._tag !== 'Prose' || item.live || item.anchor === undefined || model.anchors[item.messageId] !== undefined) continue
+    const known = answers.get(item.messageId)
+    answers.set(item.messageId, {
+      messageId: item.messageId,
+      threadId: model.facts.threadId,
+      anchor: item.anchor,
+      text: known === undefined ? item.text : `${known.text}\n${item.text}`,
+    })
+  }
+  return [...answers.values()]
+}
 
 /**
  * The references the messages name (a person's or an answer's) that the model has no label for yet: their `@` tokens,
@@ -1240,9 +1261,11 @@ export const Timeline = TimelineDef.make({
       registry: pageRegistry.of().version(),
       preview: { uri: '', open: false, trigger: null },
       mentionLabels: {},
+      anchors: {},
     }),
   subscriptions: $ => {
     const unread = unlabelled($.model)
+    const anchored = unreadAnchors($.model)
     return [
       Subscription.make('registry', registryChanges),
       Subscription.make('facts', timelineChannels.of($.props.panel).changes.pipe(Stream.map(facts => TimelineMessage.Received({ facts })))),
@@ -1260,6 +1283,13 @@ export const Timeline = TimelineDef.make({
         : Subscription.make(
             `mention-labels:${unread.map(MentionChips.key).join(' ')}`,
             Stream.fromEffect(MentionLabelReads.resolve(unread)).pipe(Stream.map(labels => TimelineMessage.LabeledMentions({ labels }))),
+          ),
+      // The files anchored answers name, read at their revisions: one read, restarted when another anchored answer posts.
+      anchored.length === 0
+        ? false
+        : Subscription.make(
+            `anchored-paths:${anchored.map(answer => answer.messageId).join(' ')}`,
+            Stream.fromEffect(AnchoredPaths.read(anchored)).pipe(Stream.map(reads => TimelineMessage.ReadAnchors({ reads }))),
           ),
     ]
   },
@@ -1289,6 +1319,7 @@ export const Timeline = TimelineDef.make({
     RevealedQuote: ($, { root, text, messageId }) => $.run(RevealQuote.make({ root, text, messageId })),
     QuoteShown: $ => $.evolve({}),
     LabeledMentions: ($, { labels }) => $.evolve({ mentionLabels: { ...$.model.mentionLabels, ...labels } }),
+    ReadAnchors: ($, { reads }) => $.evolve({ anchors: { ...$.model.anchors, ...reads } }),
   },
   view: (h, model) => {
     const facts = model.facts
@@ -1302,10 +1333,27 @@ export const Timeline = TimelineDef.make({
      * `markdown.inline:<scheme>` (the revision chip), an image as its preview's trigger. Each ref takes the message's key
      * and its place in the message, so a ref keeps its instance while the answer streams.
      */
-    const refsOf = (itemKey: string, triggerOf: Trigger, named: NamedMedia = noNamedMedia): MarkdownRefs<typeof TimelineMessage.Type> => {
+    const refsOf = (
+      itemKey: string,
+      triggerOf: Trigger,
+      named: NamedMedia = noNamedMedia,
+      anchoredTo?: { readonly messageId: string; readonly anchored: boolean },
+    ): MarkdownRefs<typeof TimelineMessage.Type> => {
       let index = 0
       /** What the page loads for a path the text names: the copy its message carries, when there is one. */
       const resolved = (uri: string) => named.media[uri] ?? uri
+      /**
+       * Where a file the text names opens: an anchored answer's as the answer saw it (`revision`), `null` (stays code) for
+       * one that was no file then or is still being read; an absolute path, or an anchor whose revision is gone, as now.
+       */
+      const openedAt = (path: string): { readonly path: string; readonly revision?: string } | null => {
+        const relative = anchoredTo?.anchored === true ? AnchoredPaths.repoPath(path) : undefined
+        if (anchoredTo === undefined || relative === undefined) return { path }
+        const read = model.anchors[anchoredTo.messageId]
+        if (read === undefined) return null
+        if (read.commitId === null) return { path }
+        return read.present.includes(relative) ? { path: relative, revision: read.commitId } : null
+      }
       return {
         threadId: facts.threadId,
         key: itemKey,
@@ -1327,13 +1375,16 @@ export const Timeline = TimelineDef.make({
         codePaths: true,
         // A file the answer links to or names in inline code, as a button running the opener a plugin declares for it (`PathOpener`).
         path: (target, label) => {
-          const opening = pagePathOpeners.opening({ path: target.path, line: target.line, threadId: facts.threadId })
+          const at = openedAt(target.path)
+          if (at === null) return null
+          const opening = pagePathOpeners.opening({ path: at.path, line: target.line, threadId: facts.threadId, revision: at.revision })
           if (opening === undefined) return null
           return [
             h.button
               .attr('type', 'button')
               .class(classes(codeSpan, styles.pathOpen))
               .attr('data-path-open', target.path)
+              .attr('data-path-revision', at.revision)
               .attr('data-tip', opening.title)
               .attr('aria-label', `${opening.title}: ${target.path}${target.line === undefined ? '' : `:${target.line}`}`)
               .on('click', TimelineMessage.RanCommand({ command: opening.command.replace(/^page\./u, ''), input: opening.input }))
@@ -2082,7 +2133,15 @@ export const Timeline = TimelineDef.make({
                   h,
                   item.text,
                   // An agent's single newlines are line breaks (QA 2026-12-12 #3: a 3-line answer drew on one line).
-                  { ...refsOf(item.key, triggerOf, { media: item.media, unshown: item.unshown, live: item.live, sizes: item.sizes }), breaks: true },
+                  {
+                    ...refsOf(
+                      item.key,
+                      triggerOf,
+                      { media: item.media, unshown: item.unshown, live: item.live, sizes: item.sizes },
+                      { messageId: item.messageId, anchored: item.anchor !== undefined && !item.live },
+                    ),
+                    breaks: true,
+                  },
                 ),
               ),
               ...(item.live ? [] : [actionsView(item, 'agent')]),
