@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { ConfigProvider, Effect, Layer, Path } from 'effect'
+import { ConfigProvider, Effect, Layer, Path, Schema } from 'effect'
+import { instructionsBuiltin } from '../src/builtin.ts'
 import { nativeHarnessOf, nativeRulesFile, type NativeHarness } from '../src/native-rules.ts'
 import { instructions, platform, tree } from './fixtures.ts'
 
@@ -80,6 +81,67 @@ describe('native harness global rules', () => {
       )
     }).pipe(Effect.provide(platform)),
   )
+
+  it.effect('globalRules: false turns the shared file off, keeping the OS root', () =>
+    Effect.gen(function* () {
+      const root = yield* tree({
+        'home/Library/Application Support/notrecode/AGENTS.md': 'os',
+        'home/.agents/AGENTS.md': 'agents',
+        'repo/.jj/repo': '',
+        'repo/AGENTS.md': 'project',
+      })
+      const service = yield* instructions({ home: `${root}/home`, platform: 'darwin', globalRules: false })
+      const resolved = yield* service.resolve({ cwd: `${root}/repo` })
+      assert.deepStrictEqual(
+        resolved.documents.map(document => document.content),
+        ['os', 'project'],
+      )
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('globalRules moves the shared file, replacing the agents folder', () =>
+    Effect.gen(function* () {
+      const root = yield* tree({
+        'home/Library/Application Support/notrecode/AGENTS.md': 'os',
+        'home/.agents/AGENTS.md': 'agents',
+        'elsewhere/RULES.md': 'elsewhere',
+        'repo/.jj/repo': '',
+        'repo/AGENTS.md': 'project',
+      })
+      const service = yield* instructions({
+        home: `${root}/home`,
+        platform: 'darwin',
+        globalRules: `${root}/elsewhere/RULES.md`,
+      })
+      const resolved = yield* service.resolve({ cwd: `${root}/repo` })
+      assert.deepStrictEqual(
+        resolved.documents.map(document => document.content),
+        ['os', 'elsewhere', 'project'],
+      )
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('the default global rules file is the shared agents file', () =>
+    Effect.gen(function* () {
+      const root = yield* tree({
+        'home/Library/Application Support/notrecode/AGENTS.md': 'os',
+        'home/.agents/AGENTS.md': 'agents',
+        'repo/.jj/repo': '',
+        'repo/AGENTS.md': 'project',
+      })
+      const service = yield* instructions({ home: `${root}/home`, platform: 'darwin' })
+      const resolved = yield* service.resolve({ cwd: `${root}/repo` })
+      assert.deepStrictEqual(
+        resolved.documents.map(document => document.content),
+        ['os', 'agents', 'project'],
+      )
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it('the built-in config accepts a rules path or false, not another value', () => {
+    const decode = Schema.decodeUnknownSync(instructionsBuiltin.config)
+    assert.throws(() => decode({ globalRules: 1 }))
+  })
 
   it.effect('the harness home comes from the environment when the plugin names no home', () =>
     Effect.gen(function* () {

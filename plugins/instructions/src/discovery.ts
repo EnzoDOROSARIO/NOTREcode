@@ -15,6 +15,8 @@ import type { NativeHarness } from './native-rules.ts'
 export interface DiscoveryOptions {
   /** Directories searched for `fileNames` before the project; `~/` expands to `home`. */
   readonly globalRoots: ReadonlyArray<string>
+  /** The shared rules file every agent reads, between the global roots and the project. */
+  readonly globalRules: string | undefined
   /** Instruction file names checked in each directory, in this order. */
   readonly fileNames: ReadonlyArray<string>
   /** Directories, relative to each project directory, whose `.md` files (recursively) are rules. */
@@ -197,8 +199,19 @@ const discoveryWith = (options: DiscoveryOptions, fs: FileSystem.FileSystem, pat
             base: workspaceRoot,
             depth: 0,
           } satisfies Candidate)
+    const globalRulesFile: Candidate | undefined =
+      options.globalRules === undefined
+        ? undefined
+        : {
+            path: options.globalRules,
+            scope: 'global',
+            reason: { _tag: 'GlobalRoot', root: path.dirname(options.globalRules) },
+            base: workspaceRoot,
+            depth: 0,
+          }
+    const globalRulesRoot = globalRulesFile === undefined ? [] : [path.dirname(globalRulesFile.path)]
     const nativeRoot = native === undefined ? [] : [path.dirname(native.path)]
-    const trustedRoots = yield* Effect.forEach([workspaceRoot, ...globalRoots, ...nativeRoot], value => realOrSelf(fs, value), {
+    const trustedRoots = yield* Effect.forEach([workspaceRoot, ...globalRoots, ...globalRulesRoot, ...nativeRoot], value => realOrSelf(fs, value), {
       concurrency: 'unbounded',
     })
     const ancestors = chain(path, workspaceRoot, cwd)
@@ -221,6 +234,7 @@ const discoveryWith = (options: DiscoveryOptions, fs: FileSystem.FileSystem, pat
       [
         ...(native === undefined ? [] : [Effect.succeed([native])]),
         ...globalRoots.map(root => candidatesIn(fs, path, root, 'global', { _tag: 'GlobalRoot', root }, workspaceRoot)),
+        ...(globalRulesFile === undefined ? [] : [Effect.succeed([globalRulesFile])]),
         ...ancestors.map(directory => candidatesIn(fs, path, directory, 'project', { _tag: 'Ancestor', directory, cwd }, directory)),
         ...nestedOrder.map(directory =>
           candidatesIn(fs, path, directory, 'directory', { _tag: 'Nested', directory, touched: nested.get(directory) ?? directory }, directory),

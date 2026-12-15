@@ -13,7 +13,7 @@ import { type InstructionDocument, InstructionsError, instructionsList, instruct
 import { type DiscoveryOptions, type DiscoveryView, makeDiscovery, type ProjectTrust } from './discovery.ts'
 import { nativeHarnessOf, nativeRulesFile } from './native-rules.ts'
 
-export interface InstructionsOptions extends Partial<Omit<DiscoveryOptions, 'nativeRules'>> {
+export interface InstructionsOptions extends Partial<Omit<DiscoveryOptions, 'nativeRules' | 'globalRules'>> {
   /**
    * The OS whose config layout the default `globalRoots` follow (`darwin`, `linux`, `win32`). Default: this runtime's
    * `Host`. A test passes it to prove the layout it asserts.
@@ -25,9 +25,11 @@ export interface InstructionsOptions extends Partial<Omit<DiscoveryOptions, 'nat
    * follows that file in its own harness, and a turn that ignored it would contradict what the person configured there.
    */
   readonly nativeRules?: boolean | undefined
+  /** The shared rules file every agent reads. Default `~/.agents/AGENTS.md`; another path moves it; `false` turns it off. */
+  readonly globalRules?: string | false | undefined
 }
 
-const defaults: Omit<DiscoveryOptions, 'home' | 'globalRoots' | 'nativeRules'> = {
+const defaults: Omit<DiscoveryOptions, 'home' | 'globalRoots' | 'globalRules' | 'nativeRules'> = {
   fileNames: ['AGENTS.md', 'CLAUDE.md', 'CLAUDE.local.md'],
   ruleDirectories: ['.claude/rules'],
   workspaceMarkers: ['.jj', '.git'],
@@ -82,8 +84,8 @@ const environmentOf = Effect.fn('installation environment')(function* (input: {
 
 /**
  * The default global roots: this installation's own config directory for the platform (`~/.config/notrecode` on Linux,
- * `~/Library/Application Support/notrecode` on macOS, `%APPDATA%\notrecode` on Windows), then the shared `~/.agents`
- * folder other harnesses already keep their skills and rules in. A root no environment names is skipped.
+ * `~/Library/Application Support/notrecode` on macOS, `%APPDATA%\notrecode` on Windows). A root no environment names is
+ * skipped.
  */
 const defaultGlobalRoots = Effect.fn('installation config roots')(function* (input: {
   readonly home: string | undefined
@@ -92,10 +94,8 @@ const defaultGlobalRoots = Effect.fn('installation config roots')(function* (inp
 }) {
   const { env, platform, path } = yield* environmentOf(input)
   const config = InstallationDirectories.configOf({ env, platform, path })
-  const home = InstallationDirectories.platformOf({ env, platform, path }).home
-  const shared = home === undefined ? undefined : path.join(home, '.agents')
 
-  return [...new Set([config, shared].filter((root): root is string => root !== undefined))]
+  return config === undefined ? [] : [config]
 })
 
 /**
@@ -116,6 +116,15 @@ export const instructionsPlugin = (options: InstructionsOptions = {}) =>
       // variables are read, so a harness's `CLAUDE_CONFIG_DIR` or `CODEX_HOME` reaches the native rules lookup.
       const environment = yield* environmentOf({ home: options.home, platform: options.platform, path })
       const globalRoots = configured ?? (yield* defaultGlobalRoots({ home: options.home, platform: options.platform, path }))
+      const configuredGlobalRules: string | false = options.globalRules ?? '~/.agents/AGENTS.md'
+      const globalRules =
+        configuredGlobalRules === false
+          ? undefined
+          : configuredGlobalRules === '~' || configuredGlobalRules.startsWith('~/')
+            ? home === undefined
+              ? undefined
+              : path.join(home, configuredGlobalRules.slice(1))
+            : path.resolve(configuredGlobalRules)
       // The account that serves a model call is chosen later, per call, so the harness's home is read from the
       // environment here: the native global file of the model's harness lives in that harness's own directory.
       const homes = InstallationDirectories.harnessesOf(environment)
@@ -126,7 +135,7 @@ export const instructionsPlugin = (options: InstructionsOptions = {}) =>
         const file = nativeRulesFile(harness, homes, path)
         return file === undefined ? undefined : { harness, file }
       }
-      const settings: DiscoveryOptions = { ...defaults, ...options, globalRoots, home, nativeRules }
+      const settings: DiscoveryOptions = { ...defaults, ...options, globalRoots, globalRules, home, nativeRules }
       const { discover } = yield* makeDiscovery(settings)
 
       /**
