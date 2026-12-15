@@ -17,6 +17,9 @@ const model = 'scripted/default'
 /** A plan round, a trigger or a notice: not a person starting the thread. */
 const automation: Invocation = { participant: { id: 'trigger:nightly', kind: 'automation' }, scope: {}, correlationId: 'no-default-route' }
 
+/** An MCP client acting for nobody: it never gets a person's start choice. */
+const mcp: Invocation = { participant: { id: 'mcp:editor', kind: 'mcp' }, scope: {}, correlationId: 'no-default-route-mcp' }
+
 /** Every test boots the real local runtime (SQLite, the built-ins, config): over 2 s at load 30. */
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), 20_000)
@@ -52,6 +55,31 @@ describe('no turn starts on a default', () => {
           assert.include(refused._tag === 'TurnRouteMissing' ? refused.hint : '', 'agent.run { model | agent | route }')
           const named = yield* kernel.invoke(agentRun, { threadId: thread, model, wait: true }).pipe(withInvocation(automation))
           assert.deepInclude(named, { started: true, state: 'completed' }, 'a waker that names its model still runs')
+        }),
+      )
+    }),
+  )
+
+  live('an MCP client never runs on Use for new threads: it names a route, or the thread has one', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      // The client is approved for everything, so only the route rule stands between it and a turn.
+      const booted = { ...(yield* boot({ modelRoute: { model, account: null, effort: null } }, 2)), approvals: { defaultMode: 'full-access' as const } }
+      yield* session(
+        { ...booted, home: dirs.home, workspace: dirs.workspace },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'from an MCP client' }).pipe(withInvocation(mcp))
+          const unrouted = yield* kernel.invoke(configResolve, { key: 'agent-loop.modelRoute', threadId: thread.id })
+          assert.notStrictEqual(unrouted.source, 'thread', 'creating the thread gave it no route of its own')
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'say ok' }] }).pipe(withInvocation(mcp))
+          const refused = yield* Effect.flip(kernel.invoke(agentRun, { threadId: thread.id, wait: true }).pipe(withInvocation(mcp)))
+          assert.strictEqual(refused._tag, 'TurnRouteMissing', 'Use for new threads is a person’s own start choice')
+          const named = yield* kernel.invoke(agentRun, { threadId: thread.id, model, wait: true }).pipe(withInvocation(mcp))
+          assert.deepInclude(named, { started: true, state: 'completed' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'again' }] }).pipe(withInvocation(mcp))
+          const threadRouted = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true }).pipe(withInvocation(mcp))
+          assert.deepInclude(threadRouted, { started: true, state: 'completed' }, 'the route the client named is the thread’s now')
         }),
       )
     }),

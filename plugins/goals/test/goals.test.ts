@@ -473,6 +473,37 @@ describe('goals', () => {
   )
 
   it.live(
+    'an MCP client never fills a goal thread from Use for new threads: it names a route, saved as the thread’s',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          yield* session({
+            home,
+            unrouted: true,
+            script: () => ({ text: ['working'] }),
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const mcp = { participant: { id: 'mcp:editor', kind: 'mcp' as const }, scope: {}, correlationId: 'goals-mcp' }
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'mcp' })
+              // Full access lets the client's writes through, so its goal reaches the route check.
+              yield* kernel.invokeEncoded('config.set', { key: 'approvals.mode', value: 'full-access' })
+              const refused = yield* Effect.flip(
+                kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Run on nothing.', start: false }).pipe(withInvocation(mcp)),
+              )
+              assert.strictEqual(refused._tag, 'GoalRouteMissing', 'Use for new threads is a person’s own start choice')
+              const route = { model: 'scripted/default', account: null, effort: 'low' }
+              yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Run on mine.', start: false, route }).pipe(withInvocation(mcp))
+              const saved = yield* kernel.invokeEncoded('config.resolve', { key: 'agent-loop.modelRoute', threadId: thread.id })
+              assert.include(JSON.stringify(saved), '"value":{"model":"scripted/default","account":null,"effort":"low"}')
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
     "a person's goal on a thread with no route fills it from Use for new threads",
     () =>
       live(
