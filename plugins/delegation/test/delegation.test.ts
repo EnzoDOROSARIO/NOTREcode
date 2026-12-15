@@ -24,7 +24,7 @@ import {
   threadsTree,
 } from '@notrecode/threads/contracts'
 import { threadsFacts } from '@notrecode/threads/facts'
-import { runsList, runsWatch } from '@notrecode/runs'
+import { runsCancel, runsList, runsWatch } from '@notrecode/runs'
 import { type Fire, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
 import {
@@ -749,6 +749,59 @@ describe('the subagents of each running turn', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in) and runs one held lead turn and one held subagent turn.
+    20_000,
+  )
+})
+
+describe('the CLI subagents of a stopped turn', () => {
+  // 2026-12-15: a warm turn cancelled after its CLI died kept its two background subagents "Still running after the turn".
+  it.live(
+    "settles a background CLI subagent once its turn is cancelled: the turn's CLI stopped with it",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-stopped-' })
+        const released = yield* Deferred.make<void>()
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'lead' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Lead both kinds.' }] })
+            const turn = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'lead' })
+            yield* kernel.invoke(messagesSend, {
+              thread: thread.id,
+              parts: [
+                { _tag: 'Extension', kind: 'agent.step', data: { runId: turn.runId, step: 99 } },
+                { _tag: 'ToolCall', callId: 'cli-bg', tool: 'Agent', input: { description: 'Plan the fixes', run_in_background: true } },
+                {
+                  _tag: 'Extension',
+                  kind: 'agent.subagent',
+                  data: { parent: 'cli-bg', activity: { _tag: 'Started', background: true, name: 'Plan the fixes', task: null, model: 'opus' } },
+                },
+              ],
+            })
+            const markOf = Effect.map(kernel.invoke(delegationThreadSubagents, { threadId: thread.id }), column =>
+              column.rows.filter(row => row.callId === 'cli-bg').map(row => [row.mark, row.result]),
+            )
+            assert.deepStrictEqual(yield* markOf, [['running', null]])
+            yield* kernel.invoke(runsCancel, { runId: turn.runId, reason: 'the owner stopped it' })
+            yield* kernel.stream(runsWatch, { runId: turn.runId }).pipe(
+              Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'cancelled'),
+              Stream.runHead,
+            )
+            assert.deepStrictEqual(yield* markOf, [], 'nothing is left to report it: the column no longer lists it as running')
+            const rows = yield* kernel.invoke(delegationTurnChildren, { threadId: thread.id, runId: turn.runId })
+            assert.deepStrictEqual(
+              rows.filter(row => row.callId === 'cli-bg').map(row => [row.state, row.result]),
+              [['failed', 'Cancelled']],
+            )
+            yield* Deferred.succeed(released, undefined)
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [holdFixture(released)],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) and runs one held lead turn.
     20_000,
   )
 })

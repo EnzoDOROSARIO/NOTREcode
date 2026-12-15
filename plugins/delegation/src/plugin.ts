@@ -855,6 +855,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             messages,
             runId: input.runId,
             turnSettled: Option.match(turn, { onNone: () => true, onSome: found => RunStates.isTerminal(found.state) }),
+            turnStopped: Option.match(turn, { onNone: () => false, onSome: found => found.state === 'cancelled' || found.state === 'failed' }),
             // A CLI subagent's steps read through the tool views, read only when the turn has one.
             views: messages.some(message => message.parts.some(part => part._tag === 'Extension' && part.kind === 'agent.subagent')) ? yield* views : new Map(),
             now: yield* Clock.currentTimeMillis,
@@ -956,20 +957,24 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const messages = yield* turnMessages(input.threadId, 0, 2)
-          const settled = new Map(
+          const states = new Map(
             yield* Effect.forEach(
               CallSubagents.launchingRuns(messages),
-              runId =>
-                Effect.map(
-                  Effect.option(kernel.invoke(runsGet, { runId })),
-                  run => [runId, Option.match(run, { onNone: () => true, onSome: found => RunStates.isTerminal(found.state) })] as const,
-                ),
+              runId => Effect.map(Effect.option(kernel.invoke(runsGet, { runId })), run => [runId, Option.map(run, found => found.state)] as const),
               { concurrency: 4 },
             ),
           )
+          const stateOf = (runId: string) => Option.flatten(Option.fromNullishOr(states.get(runId)))
           const now = yield* Clock.currentTimeMillis
 
-          return { calls: CallSubagents.of({ messages, settled: runId => settled.get(runId) ?? true, now }) }
+          return {
+            calls: CallSubagents.of({
+              messages,
+              settled: runId => Option.match(stateOf(runId), { onNone: () => true, onSome: RunStates.isTerminal }),
+              stopped: runId => Option.exists(stateOf(runId), state => state === 'cancelled' || state === 'failed'),
+              now,
+            }),
+          }
         }).pipe(Effect.withSpan('subagent calls read', { attributes: { thread: input.threadId } }))
 
       return [

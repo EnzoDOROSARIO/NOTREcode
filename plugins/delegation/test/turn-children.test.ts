@@ -251,6 +251,18 @@ describe('the CLI subagents of a turn', () => {
       }),
     )
 
+    /**
+     * 2026-12-15: a warm session's turn cancelled after its CLI died left its two background subagents "Still running
+     * after the turn" for the four-hour ceiling. Leaving a turn that did not complete stops its CLI, so nothing reports
+     * them any more.
+     */
+    it.effect('a background one stops with a turn that was cancelled or failed: its CLI is gone, so nothing will report it', () =>
+      Effect.sync(() => {
+        const [row] = cliTurnChildren({ messages: launched, runId: 'run-1', turnSettled: true, turnStopped: true, now: 60_000 })
+        assert.deepStrictEqual([row?.state, row?.result, row?.current], ['failed', 'Cancelled', null])
+      }),
+    )
+
     it.effect('a finished one keeps its steps and reads no current step', () =>
       Effect.sync(() => {
         const done = [

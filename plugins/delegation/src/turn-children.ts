@@ -226,6 +226,11 @@ export const cliTurnChildren = (input: {
   readonly messages: ReadonlyArray<Message>
   readonly runId: string
   readonly turnSettled: boolean
+  /**
+   * The turn settled without completing (cancelled or failed): leaving it stopped its CLI, so a background subagent it
+   * started never reports and is no longer running.
+   */
+  readonly turnStopped?: boolean
   /** Tool views by tool id, so a step reads as its timeline row (`Run sleep 30`); empty reads every tool generically. */
   readonly views?: ReadonlyMap<string, ToolView>
   /** Now, in epoch milliseconds: a background subagent silent past the ceiling is no longer running. */
@@ -304,9 +309,11 @@ export const cliTurnChildren = (input: {
     const answer = ended === undefined ? (result === undefined ? null : answerText(result.output)) : ended.text
     const background = started?.background === true
     const lastAt = own.at(-1)?.at ?? call.at
-    // A background subagent outlives its turn: it reports later, in a wake run, unless it went silent past the ceiling.
+    // A background subagent outlives its turn: it reports later, in a wake run, unless it went silent past the ceiling
+    // or its turn stopped with its CLI.
     const turnBound = background && started.outlivesTurn === false
-    const outlives = background && !turnBound && (input.now ?? lastAt) - lastAt < backgroundCeilingMs
+    const stoppedWithTurn = background && !turnBound && input.turnStopped === true && ended === undefined && result === undefined
+    const outlives = background && !turnBound && !stoppedWithTurn && (input.now ?? lastAt) - lastAt < backgroundCeilingMs
     const ranInBackground = turnBound && input.turnSettled && !parentRunning && ended === undefined && result === undefined
     // Claude Code reports a background subagent `completed` each time it stops for now: one still waiting on its own
     // background command, or started again after it reported, is still at work (owner 2026-12-11: four live forks read
@@ -325,7 +332,7 @@ export const cliTurnChildren = (input: {
     const closing = written.at(-1)
     const steps = closing?.kind === 'text' && answer !== null && closing.text === answer.trim() ? written.slice(0, -1) : written
     // A CLI's failed subagent reports in words (`lychee is not installed…`), not an error tag: its row says them.
-    const verdict = ChildOutcome.verdict({ cancelled: ended?.state === 'cancelled', error: answer })
+    const verdict = ChildOutcome.verdict({ cancelled: ended?.state === 'cancelled' || stoppedWithTurn, error: answer })
     const failure = verdict === 'Failed' && answer !== null ? `Failed · ${oneLine(answer)}` : verdict
     const summary = ranInBackground ? 'Ran in the background' : answer
     const name = started?.name == null ? asked.name : oneLine(started.name, 60) || asked.name

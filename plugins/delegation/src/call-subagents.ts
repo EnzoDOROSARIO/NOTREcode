@@ -61,6 +61,8 @@ const of = (input: {
   readonly messages: ReadonlyArray<Message>
   /** Whether the turn `runId` settled: a launch with no answer runs while its turn does. */
   readonly settled: (runId: string) => boolean
+  /** Whether the turn `runId` settled without completing: its CLI stopped with it, so its background launches ended. */
+  readonly stopped?: (runId: string) => boolean
   readonly now: number
 }): ReadonlyArray<CallSubagent> => {
   const calls = new Map<string, { readonly tool: string; readonly input: Schema.Json; readonly runId: string | null; readonly order: number }>()
@@ -90,7 +92,7 @@ const of = (input: {
   }
   const runs = new Set([...calls.entries()].flatMap(([callId, call]) => (call.runId !== null && isLaunch(callId) ? [call.runId] : [])))
   const launches = [...runs].flatMap(runId =>
-    cliTurnChildren({ messages: input.messages, runId, turnSettled: input.settled(runId), now: input.now })
+    cliTurnChildren({ messages: input.messages, runId, turnSettled: input.settled(runId), turnStopped: input.stopped?.(runId) === true, now: input.now })
       .filter(child => child.parent === null && child.callId !== null)
       .map((child): Extract<CallSubagent, { readonly _tag: 'Launch' }> => ({
         _tag: 'Launch',
