@@ -40,14 +40,19 @@ export const InstructionDocument = Schema.Struct({
 export type InstructionDocument = typeof InstructionDocument.Type
 
 export const ResolveInput = Schema.Struct({
-  /** Absolute directory the work happens in. */
-  cwd: Schema.String,
+  cwd: Schema.String.annotate({ description: 'Absolute directory the work happens in.' }),
   /** Files read or written so far, absolute or relative to `cwd`. They select nested instructions and `applyTo` rules. */
   paths: Schema.optionalKey(Schema.Array(Schema.String)),
-  /** Where the upward walk stops. Defaults to the nearest ancestor of `cwd` holding a workspace marker (`.jj`, `.git`), else `cwd`. */
-  workspaceRoot: Schema.optionalKey(Schema.String),
-  /** The `<provider>/<name>` a native turn runs on: adds that harness's own global rules file (CLAUDE.md, Codex or opencode AGENTS.md). */
-  model: Schema.optionalKey(Schema.String),
+  workspaceRoot: Schema.optionalKey(
+    Schema.String.annotate({
+      description: 'Where the upward walk stops. Defaults to the nearest ancestor of `cwd` holding a workspace marker (`.jj`, `.git`), else `cwd`.',
+    }),
+  ),
+  model: Schema.optionalKey(
+    Schema.String.annotate({
+      description: "The `<provider>/<name>` a native turn runs on: adds that harness's own global rules file (CLAUDE.md, Codex or opencode AGENTS.md).",
+    }),
+  ),
 })
 export type ResolveInput = typeof ResolveInput.Type
 

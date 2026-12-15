@@ -211,7 +211,9 @@ export const InstallInput = Schema.Struct({
    * fetched tree hashes differently is refused before the lockfile or the plugin directory changes, so a registry
    * cannot serve bytes other than the ones it hashed.
    */
-  expectedIntegrity: Schema.optionalKey(Schema.String),
+  expectedIntegrity: Schema.optionalKey(
+    Schema.String.annotate({ description: 'The `sha256-…` hash the registry published: an install whose fetched tree hashes differently is refused.' }),
+  ),
 })
 
 export const InstallResult = Schema.Struct({
@@ -999,7 +1001,12 @@ export const onboardingStatus = defineOperation({
   exposure: ['default'],
   description:
     "What setup is still missing (a model account, trust for this project, a first thread…) and each enabled plugin's onboarding steps, each with its check result, a hint and the operation that fixes it. `plugin` limits it to one plugin; `required` leaves out the optional steps, whose checks may scan the catalog or run each official CLI.",
-  input: Schema.Struct({ plugin: Schema.optionalKey(Schema.String), required: Schema.optionalKey(Schema.Boolean) }),
+  input: Schema.Struct({
+    plugin: Schema.optionalKey(Schema.String.annotate({ description: 'Only this plugin’s onboarding steps.' })),
+    required: Schema.optionalKey(
+      Schema.Boolean.annotate({ description: 'Leave out the optional steps, whose checks may scan the catalog or run each official CLI.' }),
+    ),
+  }),
   output: OnboardingReport,
   error: PluginManagerError,
 })

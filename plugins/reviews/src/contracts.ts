@@ -195,7 +195,7 @@ export const reviewsWaiting = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description: "The thread's newest review waiting for a decision, or `review: null` when none waits. Read-only.",
-  input: Schema.Struct({ threadId: Schema.String }),
+  input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'The thread whose waiting review to read.' }) }),
   output: Schema.Struct({ review: Schema.NullOr(ReviewSummary) }),
   error: ReviewsFailure,
 })
