@@ -88,11 +88,6 @@
           "file": "plugins/skills/test/skills-ui.effect.test.ts",
           "test": "the import links a shared ~/.agents skill (Nix manages it) and copies any other harness"
         },
-        {
-          "kind": "unit",
-          "file": "packages/runtime-contracts/test/installation-directories.test.ts",
-          "test": "comes from its documented variable first, then its documented default"
-        },
         { "kind": "cli", "recording": "plugins/skills/artifacts/skills-importable-agents.txt" }
       ]
     }
