@@ -517,6 +517,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 13. ○ Plan, apply and check a deployment from the CLI. missing: planning, applying and checking a deployment from the CLI are not built.
 14. ✗ Kubernetes, mandatory Postgres, Redis, VPN or cluster (rejected).
 15. ◐ Interface and adapter contracts let portable cores run on Workers and Durable Objects without importing desktop, Node-only or process providers. Local edge smoke tests and SQLite adapters exist, and a local workerd fixture now proves a hosted composition end to end: a kernel built from an explicit SQL-only allowlist answers bearer-authenticated thread, message and prompt-stash calls, keeps them across a Durable Object restart, separates installations, and the emitted graph carries no host adapter, while the turn core runs with no FileSystem. missing: the artifacts source and usage producers are still pending (adapters chunks C and D), the production Worker allowlist stays threads-only until a separate rollout decision, the router mounts no multipart or disk route, and no live edge deployment has run.
+16. ◐ NOTREcode runs natively on Windows, without WSL: the CLI, `notre serve`, the web UI, agent turns through the official CLIs, the shell tool and the processes supervisor work from a checkout or from a Windows binary one PowerShell line installs. missing: a Windows CI job, the TUI checked in Windows Terminal, Credential Manager secrets and an OS sandbox for shell commands.
 
 ## 13. Security and trust
 
