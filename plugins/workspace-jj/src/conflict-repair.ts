@@ -1,3 +1,4 @@
+import { PortablePaths } from '@notrecode/host/paths'
 import { Kernel } from '@notrecode/kernel'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Config, Duration, Effect, FileSystem, Option, Path, Schema } from 'effect'
@@ -41,7 +42,7 @@ const decodePathJson = Schema.decodeUnknownOption(PathJson)
  */
 const safeConflictPath = (value: string): boolean =>
   value.length > 0 &&
-  !value.startsWith('/') &&
+  !PortablePaths.isAbsolute(value) &&
   !value.includes('\\') &&
   !value.split('/').some(segment => segment === '' || segment === '.' || segment === '..')
 

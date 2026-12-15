@@ -194,7 +194,7 @@ export const startContributions = ({ sql, jj, git, fs, path, base }: StartDepend
       const byHead = new Map(rows(revisions).map(cells => [cells[0] ?? '', revisionAt(cells, 1)]))
       return yield* Effect.forEach(trees, tree =>
         Effect.map(real(tree.path), path => ({
-          name: tree.branch ?? path.split('/').at(-1) ?? path,
+          name: tree.branch ?? path.split(/[\\/]/u).at(-1) ?? path,
           path,
           ...(byHead.get(tree.head) ?? { date: null, author: '', description: '' }),
         })),

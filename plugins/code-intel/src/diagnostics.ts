@@ -1,5 +1,5 @@
 import type { InvokeError } from '@notrecode/kernel'
-import { FileUrls } from '@notrecode/host/file-url'
+import { FileUrls } from '@notrecode/host/paths'
 import { Diagnostic } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { type CodeSymbol, type CodeIntelSettings, defaults, symbolKinds, type Unchecked } from './contracts.ts'

@@ -30,6 +30,7 @@
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
+    "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/leftovers": "workspace:*",
     "@notrecode/runs": "workspace:*",

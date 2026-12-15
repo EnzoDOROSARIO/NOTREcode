@@ -1,3 +1,4 @@
+import { PortablePaths } from '@notrecode/host/paths'
 import { CallerGrant, CallerOwner, contribute, CurrentInvocation, type Participant } from '@notrecode/kernel'
 import { Clock, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -49,9 +50,10 @@ const decodeUsageRows = Schema.decodeUnknownEffect(Schema.Array(UsageRow))
 const storageFailure = (cause: { readonly message: string }) =>
   new ThreadsStorageFailure({ message: cause.message, hint: 'Check the server can write its database, then retry.' })
 
+/** A folder's last name, whichever separator its platform wrote (`/home/me/app`, `C:\Users\me\app`). */
 const nameOf = (path: string): string =>
   path
-    .split('/')
+    .split(/[\\/]/u)
     .filter(segment => segment !== '')
     .at(-1) ?? path
 
@@ -60,7 +62,7 @@ const listProjects = (sql: SqlClient.SqlClient) =>
   Effect.gen(function* () {
     const rows = yield* sql`SELECT path, added_at, removed_at, position FROM projects`.pipe(Effect.flatMap(decodeProjectRows))
     const usage = yield* sql`SELECT project AS path, max(updated_at) AS last_used, sum(CASE WHEN archived_at IS NULL THEN 1 ELSE 0 END) AS open
-      FROM threads WHERE project LIKE '/%' GROUP BY project`.pipe(Effect.flatMap(decodeUsageRows))
+      FROM threads WHERE project LIKE '/%' OR project GLOB '[A-Za-z]:*' OR project LIKE '\\%' GROUP BY project`.pipe(Effect.flatMap(decodeUsageRows))
     const used = new Map(usage.map(row => [row.path, row]))
     const marked = new Map(rows.map(row => [row.path, row]))
     const projects: Array<KnownProject> = []
@@ -172,10 +174,13 @@ const directoryAt = Effect.fn('projects directory')(function* (files: Files, typ
 const splitTyped = (files: Files, typed: string) => {
   const trimmed = typed.trim()
   if (trimmed === '' || trimmed === '~') return { directory: files.home, filter: '' }
-  if (!trimmed.startsWith('/') && !trimmed.startsWith('~/')) return { directory: files.home, filter: trimmed }
-  if (trimmed.endsWith('/')) return { directory: trimmed, filter: '' }
-  const cut = trimmed.lastIndexOf('/')
-  return { directory: cut === 0 ? '/' : trimmed.slice(0, cut), filter: trimmed.slice(cut + 1) }
+  // A Windows path (`C:\Users\me\dev`, `C:/Users/me`) is typed as absolute too, and either separator splits it.
+  if (!PortablePaths.isAbsolute(trimmed) && !trimmed.startsWith('~/') && !trimmed.startsWith('~\\')) return { directory: files.home, filter: trimmed }
+  if (trimmed.endsWith('/') || trimmed.endsWith('\\')) return { directory: trimmed, filter: '' }
+  const cut = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
+  // `/x` lists the root `/`; `C:\x` lists the drive's root `C:\`.
+  const directory = cut === 0 ? '/' : /^[A-Za-z]:$/u.test(trimmed.slice(0, cut)) ? trimmed.slice(0, cut + 1) : trimmed.slice(0, cut)
+  return { directory, filter: trimmed.slice(cut + 1) }
 }
 
 const rank = (name: string, filter: string) => {

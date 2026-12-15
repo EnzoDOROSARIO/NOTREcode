@@ -1,3 +1,4 @@
+import { PortablePaths } from '@notrecode/host/paths'
 import { Clock, Duration, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { CloneFailed, InvalidReferenceSource, NotADirectory, type Reference } from './contracts.ts'
@@ -14,7 +15,7 @@ const maxStderrCharacters = 400
 /** A git URL (scheme or scp-like `user@host:path`) is cloned; an absolute or `~/` path is read where it is. */
 export const kindOf = (source: string): Reference['kind'] | undefined => {
   if (gitSource.test(source)) return 'git'
-  if (source.startsWith('/') || source.startsWith('~/')) return 'directory'
+  if (PortablePaths.isAbsolute(source) || source.startsWith('~/') || source.startsWith('~\\')) return 'directory'
   return undefined
 }
 

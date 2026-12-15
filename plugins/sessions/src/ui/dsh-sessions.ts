@@ -122,7 +122,7 @@ const styles = {
 }
 
 /** The folder's last name, as the list's second line names a project. */
-const folderName = (cwd: string | null): string => (cwd === null ? '' : (cwd.split('/').findLast(part => part !== '') ?? cwd))
+const folderName = (cwd: string | null): string => (cwd === null ? '' : (cwd.split(/[\\/]/u).findLast(part => part !== '') ?? cwd))
 
 const DshSessionsDef = Html.component({ name: 'DshSessions', model: Model, message: DshSessionsMessage, events: IslandEvents })
 

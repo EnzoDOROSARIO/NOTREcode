@@ -1,3 +1,4 @@
+import { PortablePaths } from '@notrecode/host/paths'
 import { Host } from '@notrecode/host'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import {
@@ -58,8 +59,8 @@ export interface ToolsCoreOptions {
 /** `~` and `~/…` against the user's home; anything not absolute afterwards is dropped, never resolved against a cwd. */
 const expandedRoots = (roots: ReadonlyArray<string>, home: string | undefined) =>
   roots.flatMap(root => {
-    const expanded = root === '~' || root.startsWith('~/') ? (home === undefined ? undefined : home + root.slice(1)) : root
-    return expanded !== undefined && expanded.startsWith('/') ? [expanded.replace(/(?<=.)\/+$/u, '')] : []
+    const expanded = root === '~' || root.startsWith('~/') || root.startsWith('~\\') ? (home === undefined ? undefined : home + root.slice(1)) : root
+    return expanded !== undefined && PortablePaths.isAbsolute(expanded) ? [expanded.replace(/(?<=[^:\\/])[\\/]+$/u, '')] : []
   })
 
 /**
@@ -84,7 +85,8 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
         run: () =>
           Effect.map(CurrentInvocation, invocation => {
             const project = invocation.scope.project
-            return { root: project !== undefined && project.startsWith('/') ? project : workspace.root }
+            // An absolute project on any platform: `/home/…`, or `C:\Users\…` on Windows.
+            return { root: project !== undefined && PortablePaths.isAbsolute(project) ? project : workspace.root }
           }),
       })
       const reads = contribute(workspaceReadRoots).impl({

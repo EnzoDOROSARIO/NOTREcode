@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/host": "workspace:*",
     "@notrecode/instructions": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/mcp": "workspace:*",

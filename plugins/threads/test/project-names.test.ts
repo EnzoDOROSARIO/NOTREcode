@@ -9,6 +9,13 @@ describe('project names', () => {
     expect(names.get('/home/me/dev/notes')).toEqual({ name: 'notes', suffix: '' })
   })
 
+  // A Windows server names its folders with `\`: a row still reads the folder, never the whole path.
+  it('names a Windows folder by its own name, telling namesakes apart the same way', () => {
+    const names = projectNames(['C:\\Users\\me\\a\\project', 'C:\\Users\\me\\b\\project', 'D:\\notrecode'])
+    expect(names.get('C:\\Users\\me\\a\\project')).toEqual({ name: 'project', suffix: 'a' })
+    expect(names.get('D:\\notrecode')).toEqual({ name: 'notrecode', suffix: '' })
+  })
+
   it('tells two namesakes apart by the parent folder that differs', () => {
     const names = projectNames(['/home/me/a/project', '/home/me/b/project'])
     expect(names.get('/home/me/a/project')).toEqual({ name: 'project', suffix: 'a' })

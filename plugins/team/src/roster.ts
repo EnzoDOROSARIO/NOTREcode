@@ -1,3 +1,4 @@
+import { PortablePaths } from '@notrecode/host/paths'
 import { KeyIdentities, type KeyIdentity } from '@notrecode/federation'
 import { ResourceIds } from '@notrecode/federation/contracts'
 import { Effect, Option, Stream } from 'effect'
@@ -117,7 +118,7 @@ export const readRepoKey = (options: {
 const keyPattern = /^[^/:@\s]+\/\S+$/u
 
 /** A value that names a directory to read a remote from, rather than a key `team.list` already shows. */
-const isPath = (value: string) => value.startsWith('/') || value.startsWith('./') || value.startsWith('../')
+const isPath = (value: string) => PortablePaths.isAbsolute(value) || value.startsWith('./') || value.startsWith('../')
 
 /**
  * One repository a `team.repos` change names: an absolute (or `./`, `../`) project path, whose remote is normalised into

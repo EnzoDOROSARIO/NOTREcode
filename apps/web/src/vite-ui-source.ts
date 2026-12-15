@@ -1,4 +1,4 @@
-import { FileUrls } from '@notrecode/host/file-url'
+import { FileUrls } from '@notrecode/host/paths'
 import { UiSource } from '@notrecode/webmcp/ui-source'
 import type { Plugin } from 'vite'
 

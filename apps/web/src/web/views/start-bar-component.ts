@@ -319,7 +319,7 @@ interface Row {
 const metaOf = (entry: { readonly author: string; readonly description: string }) =>
   [entry.author, entry.description === '' ? '(no description)' : entry.description].filter(part => part !== '').join(' · ')
 
-const folderName = (project: string) => project.split('/').findLast(part => part !== '') ?? project
+const folderName = (project: string) => project.split(/[\\/]/u).findLast(part => part !== '') ?? project
 
 const whereRows = (model: StartBarModel, props: typeof StartBarProps.Type): ReadonlyArray<Row> => {
   const options = model.options

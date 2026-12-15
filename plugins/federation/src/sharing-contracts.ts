@@ -1,3 +1,4 @@
+import { PortablePaths } from '@notrecode/host/paths'
 import { defineOperation } from '@notrecode/kernel'
 import { Schema } from 'effect'
 import { FederationStorageFailure, HostUnreachable, InvalidRecord, PeerCallFailed, ShareTargetMissing, UnknownResource } from './errors.ts'
@@ -200,7 +201,7 @@ export const workersRemoteDescribe = defineOperation({
  * resolves it against a root (a shared worker's temp directory, a spread's workspace) writes inside that root. It is a
  * check on the schema, not a test each consumer has to remember.
  */
-const workspaceRelative = (file: string) => !file.startsWith('/') && !file.split(/[\\/]/).includes('..') && !file.includes('\0')
+const workspaceRelative = (file: string) => !PortablePaths.isAbsolute(file) && !file.split(/[\\/]/).includes('..') && !file.includes('\0')
 
 export const ShippedFile = Schema.Struct({
   path: Schema.String.check(

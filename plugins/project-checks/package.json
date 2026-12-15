@@ -16,6 +16,7 @@
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/docklayout": "workspace:*",
+    "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/mcp": "workspace:*",
     "@notrecode/memory": "workspace:*",

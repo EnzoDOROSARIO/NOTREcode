@@ -3323,6 +3323,9 @@ importers:
       '@notrecode/fleet':
         specifier: workspace:*
         version: link:../fleet
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -3838,6 +3841,9 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -4231,6 +4237,9 @@ importers:
       '@notrecode/compute':
         specifier: workspace:*
         version: link:../compute
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -4355,6 +4364,9 @@ importers:
       '@notrecode/compute':
         specifier: workspace:*
         version: link:../compute
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -5036,6 +5048,9 @@ importers:
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -6901,6 +6916,9 @@ importers:
       '@notrecode/docklayout':
         specifier: workspace:*
         version: link:../../packages/docklayout
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -7053,6 +7071,9 @@ importers:
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@notrecode/instructions':
         specifier: workspace:*
         version: link:../instructions
@@ -7169,6 +7190,9 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -7737,6 +7761,9 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -8215,6 +8242,9 @@ importers:
       '@notrecode/federation':
         specifier: workspace:*
         version: link:../federation
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -8523,6 +8553,9 @@ importers:
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -9374,6 +9407,9 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

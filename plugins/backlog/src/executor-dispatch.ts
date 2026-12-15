@@ -1,3 +1,4 @@
+import { PortablePaths } from '@notrecode/host/paths'
 import { CurrentInvocation, Kernel, contribute } from '@notrecode/kernel'
 import { fleetWorkers } from '@notrecode/fleet/contracts'
 import { type OrdersPreview, plansPreviewOrders, OrdersRequest } from '@notrecode/plans/contracts'
@@ -192,7 +193,7 @@ const makeExecutorDispatch = (options: { readonly lanes: ReadonlyArray<DispatchL
             reason: `the packet's base moved to ${packet.base}; a new main needs a new reviewed packet, not a refreshed base`,
           }),
         )
-      if (!lane.project.startsWith('/'))
+      if (!PortablePaths.isAbsolute(lane.project))
         return heldPreview(held({ lane: lane.lane, digest: lane.digest, reason: `the lane's project is not an absolute path: ${lane.project}` }))
       const bound = new Set(lane.orders.map(binding => binding.key))
       const unbound = packet.orders.filter(order => !bound.has(order.key)).map(order => order.key)

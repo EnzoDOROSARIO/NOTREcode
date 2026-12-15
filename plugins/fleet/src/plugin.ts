@@ -1,3 +1,4 @@
+import { PortablePaths } from '@notrecode/host/paths'
 import {
   contribute,
   contributeEach,
@@ -461,8 +462,8 @@ const fleetUi = contributeUi({
 
 /** A relative command working directory; `undefined` when it could escape the workspace. */
 const normalizeCwd = (cwd: string) => {
-  if (cwd.startsWith('/')) return undefined
-  const parts = cwd.split('/').filter(part => part !== '' && part !== '.')
+  if (PortablePaths.isAbsolute(cwd)) return undefined
+  const parts = cwd.split(/[\\/]/u).filter(part => part !== '' && part !== '.')
   if (parts.some(part => part === '..')) return undefined
   return parts.length === 0 ? '.' : parts.join('/')
 }

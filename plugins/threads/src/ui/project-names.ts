@@ -13,8 +13,8 @@ export interface ProjectName {
   readonly suffix: string
 }
 
-/** A path's folders, shortest last (`~/a/project` → `['~', 'a', 'project']`). */
-const segmentsOf = (path: string): ReadonlyArray<string> => path.split('/').filter(segment => segment !== '')
+/** A path's folders, shortest last (`~/a/project` → `['~', 'a', 'project']`), whichever separator its platform wrote. */
+const segmentsOf = (path: string): ReadonlyArray<string> => path.split(/[\\/]/u).filter(segment => segment !== '')
 
 /** The last `depth` folders, joined: the shortest form that can name one folder among several. */
 const suffixOf = (segments: ReadonlyArray<string>, depth: number): string =>

@@ -1,3 +1,4 @@
+import { PortablePaths } from '@notrecode/host/paths'
 import { Schema } from 'effect'
 import type { EnvelopeScope } from './contracts.ts'
 
@@ -76,7 +77,7 @@ const outsideScope = (scope: EnvelopeScope, call: { readonly operationId: string
     const globs = scope.paths.map(globToRegExp)
     const outside = fields.paths.find(path => {
       const clean = normalize(path)
-      return clean.startsWith('/') || clean.split('/').includes('..') || !globs.some(glob => glob.test(clean))
+      return PortablePaths.isAbsolute(clean) || clean.split('/').includes('..') || !globs.some(glob => glob.test(clean))
     })
     if (outside !== undefined) return `path ${outside} is outside the envelope's paths (${scope.paths.join(', ')})`
   }

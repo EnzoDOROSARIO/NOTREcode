@@ -1,3 +1,4 @@
+import { PortablePaths } from '@notrecode/host/paths'
 import { contribute, CurrentInvocation, definePlugin, type Invocation, KernelHandle, Verdict, whenLoaded, withInvocation } from '@notrecode/kernel'
 import { agentRun, agentsList } from '@notrecode/agent-loop/contracts'
 import { discordReplyProfile } from '@notrecode/agent-loop/settings'
@@ -376,7 +377,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           const tracked: Tracking =
             links.length === 0
               ? { _tag: 'None' }
-              : recordIn === null || !recordIn.startsWith('/')
+              : recordIn === null || !PortablePaths.isAbsolute(recordIn)
                 ? { _tag: 'NoProject' }
                 : { _tag: 'Tracked', links: yield* trackLinks({ thread: thread.id, project: recordIn, links, postedBy: inbound.authorName }) }
           const binding = yield* openMirror({
@@ -1065,7 +1066,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               })
             const profileRefusal = yield* refusedProfile(input.profile)
             if (profileRefusal !== undefined) return yield* profileRefusal
-            if (input.project !== undefined && input.project !== '' && !input.project.startsWith('/'))
+            if (input.project !== undefined && input.project !== '' && !PortablePaths.isAbsolute(input.project))
               return yield* new ChatBridgeRefused({
                 message: `${input.project} is not an absolute path`,
                 hint: 'Pass the repository’s full path, such as `/home/me/dev/maocode`.',

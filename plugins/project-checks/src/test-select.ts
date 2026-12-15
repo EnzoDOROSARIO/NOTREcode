@@ -1,3 +1,4 @@
+import { PortablePaths } from '@notrecode/host/paths'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Duration, Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
@@ -573,7 +574,7 @@ const moduleFile = (path: string) => /\.(ts|tsx|mts|cts|js|mjs|cjs)$/.test(path)
  * `cwd` and a path the VCS or the record printed as one absolute path. Both print `/`-joined paths relative to the
  * checkout, and the checkouts this reads are the ones it runs on, so joining is the whole of the resolution.
  */
-const absolute = (cwd: string, file: string) => (file.startsWith('/') ? file : `${cwd.replace(/\/+$/, '')}/${file}`)
+const absolute = (cwd: string, file: string) => (PortablePaths.isAbsolute(file) ? file : `${cwd.replace(/[\\/]+$/, '')}/${file}`)
 
 /**
  * Whether one decoded record can answer for itself: every dependency index it holds is a whole number inside its own

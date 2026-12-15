@@ -1,3 +1,4 @@
+import { PortablePaths } from '@notrecode/host/paths'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { deniedDirectory, deniedFile } from './snapshot.ts'
 
@@ -163,7 +164,7 @@ const canonicalPath = (stored: string) => {
   const portable = stored.replaceAll('\\', '/')
   const segments = portable.split('/')
   const canonical =
-    portable === stored && portable !== '' && !portable.startsWith('/') && segments.every(segment => segment !== '' && segment !== '.' && segment !== '..')
+    portable === stored && portable !== '' && !PortablePaths.isAbsolute(portable) && segments.every(segment => segment !== '' && segment !== '.' && segment !== '..')
   return canonical ? portable : undefined
 }
 

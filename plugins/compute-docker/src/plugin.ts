@@ -1,3 +1,4 @@
+import { PortablePaths } from '@notrecode/host/paths'
 import { type ComputeAdapter, notConfigured, registerAdapter } from '@notrecode/compute/adapter'
 import { ComputeNotConfigured, type ComputeSpec, type ProviderInfo } from '@notrecode/compute/contracts'
 import { Shell } from '@notrecode/compute/shell'
@@ -79,7 +80,7 @@ export const dockerComputePlugin = (options: DockerComputeOptions = {}) =>
     version: '1.0.0',
     setup: Effect.gen(function* () {
       const dockerPath = options.dockerPath
-      if (dockerPath === undefined || !dockerPath.startsWith('/'))
+      if (dockerPath === undefined || !PortablePaths.isAbsolute(dockerPath))
         return registerAdapter(
           notConfigured(describeInfo(options, false, `dockerPath must be an absolute path (got ${dockerPath ?? 'nothing'}). ${configHint}`)),
         )

@@ -1,3 +1,4 @@
+import { PortablePaths } from '@notrecode/host/paths'
 import { defineOperation } from '@notrecode/kernel'
 import { Schema } from 'effect'
 
@@ -16,7 +17,7 @@ export const SkillName = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9.
 const isSkillFilePath = (path: string) =>
   path.length > 0 &&
   path.length <= 256 &&
-  !path.startsWith('/') &&
+  !PortablePaths.isAbsolute(path) &&
   !/[\0\\]/.test(path) &&
   !path.split('/').some(segment => segment === '..' || segment === '' || segment === '.') &&
   !path.startsWith('.notrecode-skill')

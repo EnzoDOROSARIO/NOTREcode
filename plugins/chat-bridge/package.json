@@ -16,6 +16,7 @@
     "@effect/ui-kit": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/design": "workspace:*",
+    "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/mcp": "workspace:*",
     "@notrecode/models": "workspace:*",

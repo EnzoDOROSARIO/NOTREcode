@@ -1,4 +1,4 @@
-import { FileUrls } from '@notrecode/host/file-url'
+import { FileUrls } from '@notrecode/host/paths'
 
 /**
  * A plugin package's directory, or `undefined` when this build cannot name one: a compiled `notre` embeds its modules in

@@ -1,5 +1,5 @@
 import { DevToolsVite } from '@effect/ui-devtools/node'
-import { FileUrls } from '@notrecode/host/file-url'
+import { FileUrls } from '@notrecode/host/paths'
 import type { InlineConfig, Plugin } from 'vite'
 import { yumcssExtractVite } from 'yumcss/vite'
 import { ViewManifests } from './view-manifest.ts'

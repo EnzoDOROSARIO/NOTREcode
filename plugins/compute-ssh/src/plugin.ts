@@ -1,3 +1,4 @@
+import { PortablePaths } from '@notrecode/host/paths'
 import { type ComputeAdapter, notConfigured, registerAdapter } from '@notrecode/compute/adapter'
 import { ComputeFailure, type ProviderInfo } from '@notrecode/compute/contracts'
 import { Shell } from '@notrecode/compute/shell'
@@ -74,7 +75,7 @@ export const sshComputePlugin = (options: SshComputeOptions = {}) =>
     setup: Effect.gen(function* () {
       const hosts = options.hosts ?? []
       const sshPath = options.sshPath
-      if (sshPath === undefined || !sshPath.startsWith('/'))
+      if (sshPath === undefined || !PortablePaths.isAbsolute(sshPath))
         return registerAdapter(notConfigured(describeInfo(options, false, `sshPath must be an absolute path (got ${sshPath ?? 'nothing'}). ${configHint}`)))
       if (hosts.length === 0) return registerAdapter(notConfigured(describeInfo(options, false, `no hosts are configured. ${configHint}`)))
       const services = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner>()

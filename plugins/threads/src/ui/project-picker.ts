@@ -70,7 +70,11 @@ const cloneValue = 'clone'
 const pick = (path: string) => `pick:${path}`
 const open = (path: string) => `open:${path}`
 
-const isTypedPath = (query: string) => query.startsWith('/') || query.startsWith('~')
+/** `/…`, `~…`, or a Windows path (`C:\…`, `\\server\share`). */
+const isTypedPath = (query: string) => query.startsWith('/') || query.startsWith('~') || query.startsWith('\\') || /^[A-Za-z]:/u.test(query)
+
+/** The last separator of a typed path, `/` or the `\` a Windows path uses. */
+const lastSeparator = (path: string) => Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
 
 /** A pasted clone address (t3code's Git URL source): the picker offers to clone it instead of searching for it. */
 const isCloneAddress = (query: string) => /^(?:https?:\/\/|ssh:\/\/|git@)\S+$/u.test(query)
@@ -79,7 +83,7 @@ const isCloneAddress = (query: string) => /^(?:https?:\/\/|ssh:\/\/|git@)\S+$/u.
 const cloneParent = (model: { readonly projects: ReadonlyArray<KnownProject>; readonly home: string }) => {
   const recent = model.projects[0]?.path
   if (recent === undefined) return '~'
-  const parent = recent.slice(0, Math.max(recent.lastIndexOf('/'), 1))
+  const parent = recent.slice(0, Math.max(lastSeparator(recent), 1))
   return tilde(parent, model.home)
 }
 
@@ -89,7 +93,7 @@ const cloneParent = (model: { readonly projects: ReadonlyArray<KnownProject>; re
  */
 const splitTyped = (query: string) => {
   if (query === '~') return { directory: '~/', leaf: '' }
-  const cut = query.lastIndexOf('/')
+  const cut = lastSeparator(query)
   return { directory: query.slice(0, cut + 1), leaf: query.slice(cut + 1) }
 }
 
@@ -104,7 +108,7 @@ const browseRequest = (query: string) => {
 const tilde = (path: string, home: string) => {
   if (home === '' || home === '/') return path
   if (path === home) return '~'
-  return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path
+  return path.startsWith(`${home}/`) || path.startsWith(`${home}\\`) ? `~${path.slice(home.length)}` : path
 }
 
 /** What `runtime.info` says of the server's own folder, the one field the picker reads. */

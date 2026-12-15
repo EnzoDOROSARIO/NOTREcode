@@ -27,3 +27,17 @@ export class FileUrls {
   static readonly toPath = toPath
   static readonly toPathOption = toPathOption
 }
+
+/**
+ * Whether `path` is absolute on macOS, Linux or Windows: `/…`, `\…` (a UNC path or the current drive's root) or a drive
+ * letter (`C:\…`, `C:/…`, and the drive-relative `C:…`, which is never relative to a workspace either). A check written
+ * as `startsWith('/')` calls a Windows path relative, so it refuses a real folder there or, worse, lets `C:\…` through a
+ * "stays inside the workspace" test that only looked for a leading slash and `..`. Pure, so a Schema filter or a contract
+ * can use it on any host, whatever platform wrote the path.
+ */
+const isAbsolute = (path: string): boolean => /^(?:[\\/]|[A-Za-z]:)/u.test(path)
+
+/** Paths that are written on one platform and read on any. */
+export class PortablePaths {
+  static readonly isAbsolute = isAbsolute
+}

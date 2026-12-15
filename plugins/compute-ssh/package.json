@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@notrecode/compute": "workspace:*",
+    "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "effect": "catalog:"
   },
