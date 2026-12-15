@@ -256,7 +256,7 @@
         {
           "kind": "unit",
           "file": "plugins/inbox/test/bell.effect.test.ts",
-          "test": "wears every unread notice, in danger while something needs the person"
+          "test": "wears the unread For you and Needs action rows, in danger while something needs the person"
         },
         {
           "kind": "unit",

@@ -16,17 +16,17 @@ describe('the bell’s first frame', () => {
       const s = yield* HtmlScene.make(InboxBellNoDeps, {})
       s.resolve(Configure, BellMessage.Configured({ compact: true }))
         .expect(Locator.attr('data-badge', 'open-notifications'))
-        .toHaveText('40')
+        .toHaveText('31')
         .resolve(Count, BellMessage.Counted({ unread: 3, forYou: 2, needsAction: 0, agents: 1 }))
         .expect(Locator.attr('data-badge', 'open-notifications'))
-        .toHaveText('3')
+        .toHaveText('2')
       // The Count command keeps each answer it reads for the next load.
       yield* rememberCounts({ unread: 3, forYou: 2, needsAction: 0, agents: 1 })
       const next = yield* HtmlScene.make(InboxBellNoDeps, {})
       next
         .resolve(Configure, BellMessage.Configured({ compact: true }))
         .expect(Locator.attr('data-badge', 'open-notifications'))
-        .toHaveText('3')
+        .toHaveText('2')
         .resolve(Count, BellMessage.Counted({ unread: 3, forYou: 2, needsAction: 0, agents: 1 }))
       globalThis.localStorage.removeItem('notrecode.inbox.bell-counts')
     }),

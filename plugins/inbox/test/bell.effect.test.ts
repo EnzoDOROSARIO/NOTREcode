@@ -9,8 +9,8 @@ import { BellMessage, Configure, Count, InboxBellNoDeps, List, Write } from '../
 import { notificationsLauncher } from '../src/ui-metadata.ts'
 
 /**
- * The rail foot's bell as an inbox popover (owner round 11; Linear's and Notion's inbox): the pill counts every unread
- * notice the Notifications view lists, agents' runs included, a press lists For you, Needs action or Agents (multiplayer
+ * The rail foot's bell as an inbox popover (owner round 11; Linear's and Notion's inbox): the pill counts the unread
+ * For you and Needs action rows, never the agents' runs, a press lists For you, Needs action or Agents (multiplayer
  * M10) grouped by day, a row opens its thread and reads it, its hover actions read or archive it, and "Open in a tab"
  * opens the Notifications panel. The wide list is the kit's Menu, a child a scene does not run: `childEmit` stands in for
  * its open and its pick; `apps/web/test/inbox-popover.system.test.ts` presses it.
@@ -62,12 +62,12 @@ describe('the inbox bell', () => {
     assert.strictEqual(notificationsLauncher.slot, 'shell.rail-foot')
   })
 
-  it.effect('wears every unread notice, in danger while something needs the person', () =>
+  it.effect('wears the unread For you and Needs action rows, in danger while something needs the person', () =>
     Effect.gen(function* () {
       const s = yield* mounted(true)
-      s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveText('5')
+      s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveText('3')
       s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveAttribute('data-tone', 'danger')
-      s.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications, 5 waiting')
+      s.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications, 3 waiting')
       const quiet = (yield* HtmlScene.make(InboxBellNoDeps, {}))
         .resolve(Configure, BellMessage.Configured({ compact: true }))
         .resolve(Count, BellMessage.Counted({ unread: 0, forYou: 0, needsAction: 0, agents: 0 }))
@@ -76,14 +76,18 @@ describe('the inbox bell', () => {
     }),
   )
 
-  it.effect('badges the unread runs the Notifications view lists, not only For you and Needs action (owner 2026-12-12)', () =>
+  it.effect('never badges the Agents tab: 56 unread runs and nothing for you leave the bell bare (owner 2026-12-15)', () =>
     Effect.gen(function* () {
       const s = (yield* HtmlScene.make(InboxBellNoDeps, {}))
         .resolve(Configure, BellMessage.Configured({ compact: true }))
-        .resolve(Count, BellMessage.Counted({ unread: 36, forYou: 0, needsAction: 0, agents: 36 }))
-      s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveText('36')
-      s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveAttribute('data-tone', 'accent')
-      s.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications, 36 waiting')
+        .resolve(Count, BellMessage.Counted({ unread: 56, forYou: 0, needsAction: 0, agents: 56 }))
+      s.expect(Locator.attr('data-badge', 'open-notifications')).toBeAbsent()
+      s.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications')
+      const mixed = (yield* HtmlScene.make(InboxBellNoDeps, {}))
+        .resolve(Configure, BellMessage.Configured({ compact: true }))
+        .resolve(Count, BellMessage.Counted({ unread: 59, forYou: 2, needsAction: 1, agents: 56 }))
+      mixed.expect(Locator.attr('data-badge', 'open-notifications')).toHaveText('3')
+      mixed.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications, 3 waiting')
     }),
   )
 

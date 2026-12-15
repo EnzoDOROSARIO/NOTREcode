@@ -16,7 +16,7 @@ import { unreadInbox } from './inbox-feed.ts'
  * The rail foot's Notifications (owner round 11): the bell keeps its unread pill and opens the inbox in place, as
  * Linear's and Notion's inbox popovers do, instead of a whole panel. Three tabs (multiplayer M10, Linear's For you beside
  * its agents): For you (mentions, notices), Needs action (approvals you may decide) and Agents (finished and failed
- * runs); the pill counts every unread notice, agents' runs included, as the Notifications view's own badge does. Rows
+ * runs); the pill counts the unread For you and Needs action rows, never the agents' runs, which keep their tab count. Rows
  * grouped by day, each with its kind, title, thread, age and an unread dot; a row opens its thread and reads it, and its
  * hover actions mark it read or archive it. "Mark all read" heads the list and "Open in a tab" opens the full
  * Notifications panel.
@@ -550,10 +550,8 @@ export const InboxBellNoDeps = Def.make({
   },
   view: (h, model) => {
     if (model.compact === null) return h.span.attr('hidden', '')
-    // Every unread notice, agents' runs included, exactly as the Notifications view badges them (`PanelKind.badge` reads
-    // `inbox.counts`' `unread`): an inbox of finished runs is 36 rows there and nothing on the rail if the pill counted a
-    // narrower subset.
-    const count = model.unread
+    // What is for the person (owner 2026-12-15): For you and Needs action. Agents' runs keep their count in their tab.
+    const count = model.forYou + model.needsAction
     const label = count === 0 ? 'Notifications' : `Notifications, ${count} waiting`
     const pill = (placement: string) =>
       count === 0

@@ -31,8 +31,8 @@ export const needsYou = (kind: AttentionKind): boolean => needsYouKinds.has(kind
 /**
  * The inbox's three tabs (multiplayer M10, Linear's For you beside its agents): what is addressed to you (mentions,
  * notices), what waits on your decision (approvals), and what your agents' runs did (finished, failed). Every kind sits
- * in exactly one tab, so the three lists cover the inbox; the rail's pill counts every unread row (`unread`), agents' runs
- * included, as this view badges them.
+ * in exactly one tab, so the three lists cover the inbox; the rail's pill counts For you and Needs action, never the
+ * agents' runs.
  */
 export const inboxTabs = {
   'for-you': ['mentioned', 'notification'],
@@ -245,7 +245,7 @@ const InboxCounts = Schema.Struct({
   unseen: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   unread: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   needsYou: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  /** Unread rows per tab (`inboxTabs`): a tab's own count. The rail's pill and the view's badge use `unread`, all three. */
+  /** Unread rows per tab (`inboxTabs`): a tab's own count. The rail's pill adds For you and Needs action. */
   forYou: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   needsAction: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   agents: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
