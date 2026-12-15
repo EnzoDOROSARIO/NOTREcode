@@ -825,6 +825,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
       Effect.gen(function* () {
         const retryNow = ModelRetry.retryNowEvent(runId)
         for (let attempt = 1; ; attempt++) {
+          if (attempt > 1) yield* deps.publish({ _tag: 'PartialDropped', ...base, step })
           const name = attempt === 1 ? `step:${step}:model` : `step:${step}:model:${attempt}`
           const journaled = scope.mode === 'forward' && (yield* scope.lookup(name))._tag === 'Some'
           const tried = yield* activity(
@@ -858,6 +859,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
                         pruned: result.pruned.length,
                         summarizedThrough: result.summarizedThrough,
                       })
+                    yield* deps.publish({ _tag: 'PartialDropped', ...base, step })
                     continue
                   }
                   if (error._tag === 'ModelError') {

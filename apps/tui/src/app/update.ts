@@ -107,6 +107,7 @@ const applyAgentEvent = (model: Model, event: AgentEvent): Model => {
       live: { ...emptyLive, runId: event.runId, step: event.step },
       run: model.run !== null && model.run.runId === event.runId ? { ...model.run, step: event.step } : model.run,
     }),
+    PartialDropped: (event): Model => ({ ...model, live: { ...live, step: event.step, text: '' } }),
     TextDelta: (event): Model => ({ ...model, live: { ...live, step: event.step, text: live.text + event.delta } }),
     ToolCalled: (event): Model => ({
       ...model,

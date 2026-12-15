@@ -6,9 +6,9 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { ModelError, modelsInvoke } from '@notrecode/models/contracts'
 import { runsApprove, runsSignal, runsWatch, RunWaits } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, Option, Ref, Result, Stream } from 'effect'
+import { Effect, Fiber, Option, Ref, Result, Stream } from 'effect'
 import { ModelRetry, modelRetryDefaults } from '../src/model-retry.ts'
-import { agentRun } from '../src/index.ts'
+import { agentEvents, agentRun, isAgentProgress } from '../src/index.ts'
 import { fixtureApproval, type RecordedCall, scratch, session } from './harness.ts'
 
 /**
@@ -188,6 +188,44 @@ describe('a model step a rate limit stops', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime profile and drives one scripted turn through an approval, a wait and a park.
+    20_000,
+  )
+
+  it.live(
+    "drops a dead attempt's partial text from the live preview before the retry streams the answer",
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { agents: [{ id: 'default', model: 'scripted/default', tools: [] }], modelRetry: { maxAttempts: 2 } },
+            turns: [{ text: ['dead partial '], failAfterParts: 'overloaded', retryAfterSeconds: 0 }, { text: ['live answer'] }],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = (yield* kernel.invoke(threadsCreate, { title: 'retry preview' })).id
+            yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'answer me' }] })
+            const events = yield* kernel.stream(agentEvents, { threadId }).pipe(
+              Stream.filter(isAgentProgress),
+              Stream.map(delivery => delivery.event),
+              Stream.takeUntil(event => event._tag === 'TurnFinished'),
+              Stream.runCollect,
+              Effect.forkChild,
+            )
+            const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
+            assert.strictEqual(run.state, 'completed')
+            const seen = Array.from(yield* Fiber.join(events))
+            const tags = seen.flatMap(event => (event._tag === 'TextDelta' || event._tag === 'PartialDropped' ? [event._tag] : []))
+            assert.deepStrictEqual(tags, ['TextDelta', 'PartialDropped', 'TextDelta'], "the dead attempt's partial is dropped before the retry streams")
+            const liveText = seen
+              .filter(event => event._tag === 'TextDelta' || event._tag === 'PartialDropped')
+              .reduce((text, event) => (event._tag === 'PartialDropped' ? '' : event._tag === 'TextDelta' ? text + event.delta : text), '')
+            assert.strictEqual(liveText, 'live answer', 'the final live preview holds only the retried answer')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     20_000,
   )
 })

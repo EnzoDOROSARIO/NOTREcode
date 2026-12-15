@@ -403,6 +403,8 @@ export const AgentEvent = Schema.Union([
   Schema.TaggedStruct('StepStarted', EventBase),
   Schema.TaggedStruct('TextDelta', { ...EventBase, delta: Schema.String }),
   Schema.TaggedStruct('ReasoningDelta', { ...EventBase, delta: Schema.String }),
+  /** A failed model attempt's streamed partial is dropped from live previews before the step is retried. */
+  Schema.TaggedStruct('PartialDropped', EventBase),
   Schema.TaggedStruct('ToolCalled', { ...EventBase, callId: Schema.String, operationId: Schema.String, input: Schema.Json }),
   Schema.TaggedStruct('ToolFinished', { ...EventBase, callId: Schema.String, isError: Schema.Boolean }),
   Schema.TaggedStruct('ApprovalNeeded', { ...EventBase, callId: Schema.String, reason: Schema.String }),

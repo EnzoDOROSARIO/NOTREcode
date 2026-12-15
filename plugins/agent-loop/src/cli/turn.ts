@@ -95,6 +95,7 @@ const fromAgentEvent = (event: AgentEvent): TurnEvent | undefined =>
     TurnFinished: (finished): TurnEvent => ({ type: 'turn_finish', stopReason: finished.stopReason }),
     SteerDelivery: (delivery): TurnEvent => ({ type: 'steer', messageId: delivery.messageId, mode: delivery.mode, state: delivery.state }),
     Interrupted: () => undefined,
+    PartialDropped: () => undefined,
   })
 
 const fromRunEvent = (entry: RunEvent): TurnEvent | undefined =>

@@ -1566,6 +1566,10 @@ const idleTurn = (model: ThreadViewModel): ThreadViewModel => ({
 const onAgentEvent = (model: ThreadViewModel, event: AgentEvent): ThreadViewModel => {
   return Match.valueTags(event, {
     StepStarted: (event): ThreadViewModel => ({ ...model, live: stepOf(idleStep, event) }),
+    PartialDropped: (event): ThreadViewModel => {
+      const live = stepOf(model.live, event)
+      return { ...model, live: { ...live, text: '', reasoning: '' } }
+    },
     TextDelta: (event): ThreadViewModel => {
       const live = stepOf(model.live, event)
       return { ...model, live: { ...live, text: `${live.text}${event.delta}` } }
