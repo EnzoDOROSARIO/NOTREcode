@@ -2,6 +2,7 @@ import type { ModelMessage, ToolSpec, UserAttachment } from '@notrecode/models/c
 import { type Message, type MessagePart, ModelRef, Quotes } from '@notrecode/threads/contracts'
 import { Option, Schema } from 'effect'
 import { contextInjectionRecipient } from './context-injection-delta.ts'
+import { escapeHarnessTags } from './harness-tags.ts'
 import { toolNameOf } from './tool-name.ts'
 
 /** Extension part kinds the loop writes into its own messages. */
@@ -100,6 +101,16 @@ export const prunedResult = (output: Schema.Json, keep: PruneKeep) => {
 }
 
 const missingResult = { error: 'No result: the turn stopped before this tool ran. Call it again if it is still needed.' }
+
+/** Escapes harness tags inside tool result text so no tool output can forge a `<system-reminder>` block for the model. */
+const escapeResult = (value: Schema.Json): Schema.Json => {
+  if (typeof value === 'string') return escapeHarnessTags(value)
+  if (Array.isArray(value)) return value.map(escapeResult)
+  if (value === null || typeof value !== 'object') return value
+  const escaped: { [key: string]: Schema.Json } = {}
+  for (const [key, item] of Object.entries(value)) escaped[key] = escapeResult(item)
+  return escaped
+}
 
 type Entry =
   | { readonly _tag: 'Self'; readonly seq: number; readonly message: Message }
@@ -308,7 +319,7 @@ const toModelMessages = (
           _tag: 'ToolResult',
           id: part.callId,
           name,
-          result: keep === undefined ? part.output : prunedResult(part.output, keep),
+          result: escapeResult(keep === undefined ? part.output : prunedResult(part.output, keep)),
           isError: part.isError,
         })
       }
@@ -424,7 +435,9 @@ const transcriptOf = (messages: ReadonlyArray<ModelMessage>) =>
     .flatMap(message => {
       if (message.role === 'user') return [`User: ${message.content}`]
       if (message.role === 'tool')
-        return message.content.map(part => `Tool result (${part.name}${part.isError ? ', error' : ''}): ${clip(JSON.stringify(part.result), 4_000)}`)
+        return message.content.map(
+          part => `Tool result (${part.name}${part.isError ? ', error' : ''}): ${escapeHarnessTags(clip(JSON.stringify(part.result), 4_000))}`,
+        )
       return message.content.map(part => {
         if (part._tag === 'Text') return `Assistant: ${part.text}`
         if (part._tag === 'Reasoning') return `Assistant (thinking): ${clip(part.text, 2_000)}`

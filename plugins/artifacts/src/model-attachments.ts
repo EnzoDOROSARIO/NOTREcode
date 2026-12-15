@@ -110,10 +110,16 @@ const sizeLabel = (size: number) => (size < 1024 ? `${size} B` : size < 1024 * 1
  * artifacts become a one-line description with what to do. Images a tool result points at (a screenshot the agent
  * stored) are attached in a user turn right after that result, so the model sees what its tool produced.
  */
-export const modelsAttachments = (options: { readonly get: Get; readonly maxInlineTextChars: number; readonly maxImagesPerRequest: number }) => {
+export const modelsAttachments = (options: {
+  readonly get: Get
+  readonly maxInlineTextChars: number
+  readonly maxImagesPerRequest: number
+  /** Operation ids or model tool names whose results may attach the artifact images they carry. */
+  readonly toolAllowlist: ReadonlyArray<string>
+}) => {
   const resolveRequest = (request: ModelRequest) =>
     Effect.gen(function* () {
-      const withToolImages = attachToolArtifacts(request.messages)
+      const withToolImages = attachToolArtifacts(request.messages, options.toolAllowlist)
       const refs = withToolImages.flatMap(message =>
         message.role === 'user'
           ? (message.attachments ?? []).filter(attachment => attachment._tag === 'Ref' && artifactIdOf(attachment.uri) !== undefined)
@@ -221,9 +227,15 @@ export const modelsAttachments = (options: { readonly get: Get; readonly maxInli
   return [contribute(modelsInvoke).prepare({ name: 'resolve-attachments', map: resolveRequest })]
 }
 
-/** After each tool message whose results point at viewable artifacts, a user turn carrying them as references. */
-const attachToolArtifacts = (messages: ReadonlyArray<ModelMessage>): ReadonlyArray<ModelMessage> => {
+const asToolName = (operationId: string) => operationId.replaceAll(/[^A-Za-z0-9_-]/g, '_').slice(0, 64)
+
+/**
+ * After each tool message whose results point at viewable artifacts, a user turn carrying them as references. Only
+ * allowlisted tools' results are scanned: an artifact-like object in any other tool output is data, never attached.
+ */
+const attachToolArtifacts = (messages: ReadonlyArray<ModelMessage>, allowed: ReadonlyArray<string>): ReadonlyArray<ModelMessage> => {
   if (!messages.some(message => message.role === 'tool')) return messages
+  const allowedNames = new Set(allowed.flatMap(entry => [entry, asToolName(entry)]))
   const out: Array<ModelMessage> = []
   let changed = false
   let pending: { readonly content: string; readonly attachments: ReadonlyArray<UserAttachment> } | undefined
@@ -237,7 +249,9 @@ const attachToolArtifacts = (messages: ReadonlyArray<ModelMessage>): ReadonlyArr
       if (message.role === 'user') continue
     } else out.push(message)
     if (message.role !== 'tool') continue
-    const found = message.content.flatMap(result => artifactsIn(result.result).map(artifact => ({ tool: result.name, artifact })))
+    const found = message.content.flatMap(result =>
+      allowedNames.has(result.name) ? artifactsIn(result.result).map(artifact => ({ tool: result.name, artifact })) : [],
+    )
     const refs = found.filter(item => viewable.has(item.artifact.mediaType))
     if (refs.length === 0) continue
     changed = true

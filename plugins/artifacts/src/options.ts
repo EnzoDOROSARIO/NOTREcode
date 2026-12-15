@@ -171,6 +171,11 @@ export const ArtifactsOptions = Schema.Struct({
       'Draw a stored `text/html` page or `text/vnd.mermaid` diagram as a sandboxed card under its `artifacts.put` tool row in the web timeline. Default true. A diagram draws through the diagrams plugin, and shows its source while that plugin is off.',
     default: true,
   }),
+  /** Tool operation ids or model tool names whose results may attach the artifact images they carry; artifact-like objects in any other tool output are ignored. Default `artifacts.put`, `artifacts.get`, `artifacts.list`, `tweets.context`, `animations.frames`. */
+  toolAttachments: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({
+    description:
+      'Tool operation ids or model tool names whose results may attach the artifact images they carry; artifact-like objects in other tool outputs are ignored. Default: artifacts.put, artifacts.get, artifacts.list, tweets.context, animations.frames.',
+  }),
 })
 export type ArtifactsOptions = typeof ArtifactsOptions.Type
 
@@ -189,10 +194,12 @@ export type ResolvedOptions = { readonly [K in keyof typeof defaults]: number } 
   readonly allowPrivateUrls: boolean
   readonly allowRemotePaths: boolean
   readonly allowHosts: ReadonlyArray<string>
+  readonly toolAttachments: ReadonlyArray<string>
   readonly namedMedia: { readonly enabled: boolean; readonly maxBytes: number; readonly maxPerMessage: number; readonly extraRoots: ReadonlyArray<string> }
 }
 
 const namedMediaDefaults = { enabled: true, maxBytes: 50 * MiB, maxPerMessage: 20, extraRoots: ['/tmp', '/var/tmp', '/var/folders'] } as const
+const defaultToolAttachments = ['artifacts.put', 'artifacts.get', 'artifacts.list', 'tweets.context', 'animations.frames'] as const
 
 /**
  * Every bound with its default. `named` is the `namedMedia` block, given apart by a caller that decodes the rest from a
@@ -210,6 +217,7 @@ export const resolveOptions = (options: ArtifactsOptions, named: NamedMediaOptio
   allowPrivateUrls: options.allowPrivateUrls ?? false,
   allowRemotePaths: options.allowRemotePaths ?? false,
   allowHosts: options.allowHosts ?? [],
+  toolAttachments: options.toolAttachments ?? defaultToolAttachments,
   namedMedia: {
     enabled: named?.enabled ?? namedMediaDefaults.enabled,
     maxBytes: named?.maxBytes ?? namedMediaDefaults.maxBytes,

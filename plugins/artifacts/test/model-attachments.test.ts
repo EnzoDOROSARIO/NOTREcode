@@ -105,14 +105,54 @@ describe('attachments reach the model', () => {
       yield* run(kernel, {
         model: 'scripted/default',
         messages: [
-          { role: 'user', content: 'take a screenshot' },
-          { role: 'assistant', content: [{ _tag: 'ToolCall', id: 'c1', name: 'browser_screenshot', params: {} }] },
-          { role: 'tool', content: [{ _tag: 'ToolResult', id: 'c1', name: 'browser_screenshot', result: { artifact: { ...shot } }, isError: false }] },
+          { role: 'user', content: 'store a screenshot' },
+          { role: 'assistant', content: [{ _tag: 'ToolCall', id: 'c1', name: 'artifacts_put', params: {} }] },
+          { role: 'tool', content: [{ _tag: 'ToolResult', id: 'c1', name: 'artifacts_put', result: { artifact: { ...shot } }, isError: false }] },
         ],
       })
       const roles = prompts[0]!.content.map(message => message.role)
       assert.deepStrictEqual(roles, ['user', 'assistant', 'tool', 'user'])
-      assert.deepStrictEqual(userParts(prompts[0]!).slice(1), ['text:Files produced by browser_screenshot:', `file:image/png:${pngBase64}`])
+      assert.deepStrictEqual(userParts(prompts[0]!).slice(1), ['text:Files produced by artifacts_put:', `file:image/png:${pngBase64}`])
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('an artifact-like object in a tool result outside the allowlist is not attached', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const prompts: Array<Prompt.Prompt> = []
+      const kernel = yield* artifactsKernel({ scratch: dir, providers: [scripted({ vision: true, prompts })] })
+      const shot = yield* kernel.invoke(artifactsPut, { base64: pngBase64, name: 'page.png' })
+      yield* run(kernel, {
+        model: 'scripted/default',
+        messages: [
+          { role: 'user', content: 'read a file' },
+          { role: 'assistant', content: [{ _tag: 'ToolCall', id: 'c1', name: 'fs_read', params: {} }] },
+          { role: 'tool', content: [{ _tag: 'ToolResult', id: 'c1', name: 'fs_read', result: { artifact: { ...shot } }, isError: false }] },
+        ],
+      })
+      const roles = prompts[0]!.content.map(message => message.role)
+      assert.deepStrictEqual(roles, ['user', 'assistant', 'tool'], 'an arbitrary tool result never adds an attachment turn')
+      assert.isFalse(userParts(prompts[0]!).some(part => part.startsWith('file:')))
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a configured allowlist lets another tool name attach the artifacts it carries', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const prompts: Array<Prompt.Prompt> = []
+      const kernel = yield* artifactsKernel({ scratch: dir, artifacts: { toolAttachments: ['fs.read'] }, providers: [scripted({ vision: true, prompts })] })
+      const shot = yield* kernel.invoke(artifactsPut, { base64: pngBase64, name: 'page.png' })
+      yield* run(kernel, {
+        model: 'scripted/default',
+        messages: [
+          { role: 'user', content: 'read a file' },
+          { role: 'assistant', content: [{ _tag: 'ToolCall', id: 'c1', name: 'fs_read', params: {} }] },
+          { role: 'tool', content: [{ _tag: 'ToolResult', id: 'c1', name: 'fs_read', result: { artifact: { ...shot } }, isError: false }] },
+        ],
+      })
+      const roles = prompts[0]!.content.map(message => message.role)
+      assert.deepStrictEqual(roles, ['user', 'assistant', 'tool', 'user'])
+      assert.deepStrictEqual(userParts(prompts[0]!).slice(1), ['text:Files produced by fs_read:', `file:image/png:${pngBase64}`])
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

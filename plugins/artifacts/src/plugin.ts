@@ -816,6 +816,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           get: id => invoke(artifactsGet, { id, include: 'base64' }),
           maxInlineTextChars: settings.maxInlineTextChars,
           maxImagesPerRequest: settings.maxImagesPerRequest,
+          toolAllowlist: settings.toolAttachments,
         }).map(whenLoaded),
         ...(options.expose === false ? [] : [whenLoaded(exposures)]),
         // Its leftover kind: contributed only when the leftovers plugin is in the generation too.
@@ -845,4 +846,5 @@ const configOf = (options: ArtifactsPluginOptions): ArtifactsOptions => ({
   ...(options.maxRedirects === undefined ? {} : { maxRedirects: options.maxRedirects }),
   ...(options.allowRemotePaths === undefined ? {} : { allowRemotePaths: options.allowRemotePaths }),
   ...(options.fetchTimeoutSeconds === undefined ? {} : { fetchTimeoutSeconds: options.fetchTimeoutSeconds }),
+  ...(options.toolAttachments === undefined ? {} : { toolAttachments: options.toolAttachments }),
 })

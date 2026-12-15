@@ -6,6 +6,7 @@ import { Context, Effect } from 'effect'
 import { agentContextInject, ContextInjection } from './context-injection-contracts.ts'
 import { authorId, deltaOf, Identity, partKind } from './context-injection-delta.ts'
 import { postOnce } from './engine.ts'
+import { escapeHarnessTags } from './harness-tags.ts'
 
 const SnapshotRequest = Context.Reference<
   | {
@@ -31,7 +32,6 @@ export const contextInjectionContributions = [
 
 const identityOf = (entry: typeof Identity.Type) => JSON.stringify([entry.kind, entry.key])
 const label = (entry: typeof Identity.Type) => `${entry.kind} (${entry.key})`
-const escapeReminderTags = (text: string) => text.replaceAll(/<(?=\/?system-reminder\b)/gi, '&lt;')
 
 const postContextInjection = Effect.fn('post context injection')(function* (input: {
   readonly threadId: string
@@ -72,7 +72,7 @@ const postContextInjection = Effect.fn('post context injection')(function* (inpu
     key: input.key,
     as: { ...input.as, participant: { kind: 'service', id: authorId } },
     parts: [
-      { _tag: 'Text', text: `<system-reminder>\n${escapeReminderTags(body)}\n</system-reminder>` },
+      { _tag: 'Text', text: `<system-reminder>\n${escapeHarnessTags(body)}\n</system-reminder>` },
       { _tag: 'Extension', kind: partKind, data: { agent: recipient, changed, removed } },
     ],
   })
