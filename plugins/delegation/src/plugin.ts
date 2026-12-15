@@ -619,6 +619,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           if (finished.length === 0) return { messageId: message.id, runId: null, reported: reportedIds }
           // Wake the coordinator with the agent and model it delegated from.
           const [latest] = yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId: input.parentThreadId, limit: 1 }).pipe(Effect.orElseSucceed(() => []))
+          // A coordinator parked on a person (an approval card, a pause) is never woken: the results message already sits
+          // in its thread for when the wait resolves, and starting or joining a turn beside the decision it owes steals it.
+          if (latest !== undefined && (latest.state === 'waitingApproval' || latest.state === 'paused'))
+            return { messageId: message.id, runId: null, reported: reportedIds }
           const coordinator = latest === undefined ? Option.none() : yield* Effect.option(kernel.invoke(runsGet, { runId: latest.runId }))
           const remembered = Option.flatMap(coordinator, detail => decodeTurnInput(detail.input))
           const woken = yield* kernel
