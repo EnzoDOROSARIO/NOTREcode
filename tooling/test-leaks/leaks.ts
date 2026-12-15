@@ -105,9 +105,11 @@ const namedByRun = (created: ReadonlySet<string> | undefined, home: string): boo
 
 /**
  * The absolute paths one command line names, quoted or not: the files a process runs, which is where the checkout it
- * belongs to shows. A command with none (`/bin/sh -c 'exec daemon'`) names no checkout, and its pid stays unjudged.
+ * belongs to shows (`/…` on macOS and Linux, `C:\\…` on Windows). A command with none (`/bin/sh -c 'exec daemon'`) names
+ * no checkout, and its pid stays unjudged.
  */
-const commandPaths = (command: string): ReadonlyArray<string> => [...command.matchAll(/(?:^|[\s"'=])(\/[^\s"']*)/gu)].map(match => match[1] ?? '')
+const commandPaths = (command: string): ReadonlyArray<string> =>
+  [...command.matchAll(/(?:^|[\s"'=])(\/[^\s"']*|[A-Za-z]:[\\/][^\s"']*)/gu)].map(match => match[1] ?? '')
 
 const lastSegment = (child: string) => pathSegments(child).at(-1) ?? ''
 
@@ -141,21 +143,47 @@ const filesMatching = (root: string, pattern: string) =>
     return found.map(file => path.join(root, file))
   })
 
+/**
+ * The process snapshot as `pid command` lines: `ps` on macOS and Linux; on Windows, PowerShell's CIM view of
+ * `Win32_Process` (`tasklist` shows no command line), in UTF-8 so a non-ASCII path reads the same.
+ */
+const processListing = (platform: string): { readonly label: string; readonly command: ChildProcess.StandardCommand } | undefined => {
+  if (platform === 'darwin' || platform === 'linux')
+    return { label: '`ps`', command: ChildProcess.make('ps', ['-A', '-ww', '-o', 'pid=', '-o', 'command='], { forceKillAfter: '2 seconds' }) }
+  if (platform === 'win32')
+    return {
+      label: 'PowerShell `Get-CimInstance Win32_Process`',
+      command: ChildProcess.make(
+        'powershell.exe',
+        [
+          '-NoLogo',
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance Win32_Process | Where-Object { $_.CommandLine } | ForEach-Object { '{0} {1}' -f $_.ProcessId, ($_.CommandLine -replace '[\\r\\n]+', ' ') }",
+        ],
+        { forceKillAfter: '2 seconds' },
+      ),
+    }
+  return undefined
+}
+
 const listProcesses = Effect.scoped(
   Effect.gen(function* () {
     const host = yield* Host
-    if (host.platform !== 'darwin' && host.platform !== 'linux')
+    const listing = processListing(host.platform)
+    if (listing === undefined)
       return yield* new TestLeakScanFailed({
         message: `the test-leak check has no process listing for ${host.platform}`,
         hint: 'Add the platform command to tooling/test-leaks/leaks.ts. Until then a run on it cannot prove what it left behind, so it fails instead of passing.',
       })
     const failure = (reason: string) =>
       new TestLeakScanFailed({
-        message: `could not list the running processes with \`ps\`: ${reason}`,
-        hint: 'A run whose leftovers the check cannot see is not a pass; fix `ps` on this machine and re-run.',
+        message: `could not list the running processes with ${listing.label}: ${reason}`,
+        hint: 'A run whose leftovers the check cannot see is not a pass; fix that command on this machine and re-run.',
       })
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const handle = yield* spawner.spawn(ChildProcess.make('ps', ['-A', '-ww', '-o', 'pid=', '-o', 'command='], { forceKillAfter: '2 seconds' })).pipe(
+    const handle = yield* spawner.spawn(listing.command).pipe(
       Effect.timeout('30 seconds'),
       Effect.mapError(error => failure(String(error))),
     )
@@ -220,7 +248,7 @@ const prefixesOf = (repoRoot: string) =>
 export class TestLeaks {
   /** `ps -A -o pid= -o command=` output, one process per pid line; a header or an empty line is not a process. */
   static readonly namedProcesses = (output: string): ReadonlyArray<NamedProcess> =>
-    output.split('\n').flatMap(line => {
+    output.split(/\r?\n/u).flatMap(line => {
       const match = processLine.exec(line)
       const pid = Number(match?.[1] ?? Number.NaN)
       const command = match?.[2]
