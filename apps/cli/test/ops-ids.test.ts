@@ -500,8 +500,10 @@ vcs.diff
 vcs.duplicate
 vcs.edit
 vcs.fetch
+vcs.file
 vcs.log
 vcs.new
+vcs.paths
 vcs.push
 vcs.rebase
 vcs.revert

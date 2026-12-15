@@ -19,6 +19,8 @@ export interface GitRunOptions {
   readonly environment?: Readonly<Record<string, string | undefined>>
   /** Overrides the 64 KiB stdout bound for this call: `git ls-files` on a large repository prints far more. */
   readonly maxOutputBytes?: number
+  /** Keeps stdout as git printed it: a file's bytes (`cat-file blob`) end where the file does, trailing newline included. */
+  readonly untrimmed?: boolean
 }
 
 export interface GitOptions {
@@ -162,7 +164,7 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
   const tolerant = (args: ReadonlyArray<string>, runOptions: GitRunOptions) =>
     Effect.flatMap(raw(args, runOptions), result =>
       result.exitCode === 0 || result.exitCode === 1
-        ? Effect.succeed({ ...result, stdout: result.stdout.trim() })
+        ? Effect.succeed(runOptions.untrimmed === true ? result : { ...result, stdout: result.stdout.trim() })
         : Effect.fail(
             failure(
               args,

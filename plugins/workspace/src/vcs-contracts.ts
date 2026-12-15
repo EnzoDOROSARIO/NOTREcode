@@ -265,6 +265,64 @@ export const vcsDiff = defineOperation({
   error: VcsError,
 })
 
+/** Neither the revision nor its fallback names a revision of the repository (abandoned, garbage-collected, never fetched). */
+export class VcsRevisionNotFound extends Schema.TaggedError<VcsRevisionNotFound>()('VcsRevisionNotFound', {
+  revision: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** The path is no file of the revision: it did not exist yet, was removed, or names a folder. */
+export class VcsPathNotFound extends Schema.TaggedError<VcsPathNotFound>()('VcsPathNotFound', {
+  path: Schema.String,
+  revision: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const AtRevisionError = Schema.Union([VcsRepositoryNotFound, VcsRevisionNotFound, JjCommandFailed, GitCommandFailed])
+
+const RepoPath = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(4_096), Schema.isPattern(/^[^-]/)).annotate({
+  description: 'A file, relative to the repository root.',
+})
+
+const AtRevision = {
+  root: Root,
+  thread: Thread,
+  revision: RevisionRef,
+  fallback: Schema.optionalKey(RevisionRef).annotate({
+    description:
+      'Read here when `revision` names nothing any more: the commit id beside a jj change id, for a change that was abandoned. A change id survives a rebase, a commit id does not.',
+  }),
+}
+
+/** The revision a read answered at: the one asked for, or its fallback. */
+const Answered = { ...Located, changeId: Schema.String, commitId: Schema.String }
+
+/** A file as a revision held it: what an answer's link opens, the version the answer was written against. */
+export const vcsFile = defineOperation({
+  id: 'vcs.file',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    "One file's text as a revision of a jj or git repository held it (`jj file show`, `git show <rev>:<path>`), whatever the working copy holds now. Bounded: a file over 1 MB is `truncated` and a file that is not text is `binary`; either way `text` is empty. Read-only.",
+  input: Schema.Struct({ ...AtRevision, path: RepoPath }),
+  output: Schema.Struct({ ...Answered, path: Schema.String, text: Schema.String, binary: Schema.Boolean, truncated: Schema.Boolean }),
+  error: Schema.Union([AtRevisionError, VcsPathNotFound]),
+})
+
+/** Which of some paths were files at a revision: one read for every file a message names. */
+export const vcsPaths = defineOperation({
+  id: 'vcs.paths',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    'Which of `paths` were files at a revision of a jj or git repository (`jj file list`, `git ls-tree`): `present` lists them in the order asked; a folder, a path added later or one removed before is left out. Read-only.',
+  input: Schema.Struct({ ...AtRevision, paths: Schema.Array(RepoPath).check(Schema.isMinLength(1), Schema.isMaxLength(200)) }),
+  output: Schema.Struct({ ...Answered, present: Schema.Array(Schema.String) }),
+  error: AtRevisionError,
+})
+
 /** A name a bookmark or a tag takes: what jj accepts, never a flag. */
 const RefName = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200), Schema.isPattern(/^[^-\s][^\s]*$/)).annotate({
   description: 'A bookmark or tag name, such as `main` or `v1.2`.',
@@ -391,6 +449,8 @@ export const vcsOperations = [
   vcsLog,
   vcsShow,
   vcsDiff,
+  vcsFile,
+  vcsPaths,
   vcsFetch,
   vcsPush,
   vcsUndo,

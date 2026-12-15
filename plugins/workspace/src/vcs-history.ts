@@ -29,6 +29,10 @@ import {
   vcsDescribe,
   vcsDiff,
   vcsDuplicate,
+  vcsFile,
+  VcsPathNotFound,
+  vcsPaths,
+  VcsRevisionNotFound,
   vcsEdit,
   vcsNew,
   vcsRebase,
@@ -149,6 +153,9 @@ const rebaseFlag = { revision: '-r', source: '-s', branch: '-b' } as const
 
 /** The most patch `vcs.diff` returns, and the most `vcs.show` reads to count lines. */
 const patchBytes = 512 * 1024
+
+/** The most of one file `vcs.file` hands back: a viewer reads it, and a longer file says it was cut. */
+const fileBytes = 1024 * 1024
 
 /**
  * Added and removed lines per file of a git-format patch, by its `+++ b/<path>` (or `--- a/<path>` for a deletion).
@@ -677,6 +684,64 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
       maxOutputBytes: logOutputBytes,
     })
 
+  /** A path as a jj fileset names it exactly, whatever characters it holds. */
+  const rootFile = (path: string) => `root-file:${JSON.stringify(path)}`
+
+  /** The revision a read answers at: `revision`, else `fallback` when the first names nothing any more. */
+  const atRevision = Effect.fn('vcs at revision')(function* (
+    located: { readonly root: string; readonly vcs: 'jj' | 'git' },
+    input: { readonly revision: string; readonly fallback?: string | undefined },
+  ) {
+    const resolve = (revision: string) =>
+      located.vcs === 'jj'
+        ? jj
+            .text(['log', '--no-graph', '-r', revision, '--limit', '1', '-T', 'change_id ++ " " ++ commit_id'], {
+              cwd: located.root,
+              ignoreWorkingCopy: true,
+            })
+            .pipe(
+              Effect.map(line => {
+                const [changeId = '', commitId = ''] = line.split(' ')
+                return commitId === '' ? null : { changeId, commitId }
+              }),
+              Effect.orElseSucceed(() => null),
+            )
+        : git
+            .raw(['rev-parse', '--verify', '--quiet', '--end-of-options', `${revision}^{commit}`], { cwd: located.root })
+            .pipe(Effect.map(result => (result.exitCode === 0 ? { changeId: result.stdout.trim(), commitId: result.stdout.trim() } : null)))
+    const first = yield* resolve(input.revision)
+    if (first !== null) return first
+    const second = input.fallback === undefined ? null : yield* resolve(input.fallback)
+    if (second !== null) return second
+    return yield* new VcsRevisionNotFound({
+      revision: input.revision,
+      message: `No revision ${input.revision}${input.fallback === undefined ? '' : ` or ${input.fallback}`} in ${located.root}.`,
+      hint: 'The change was abandoned or its commit collected: open the current version instead.',
+    })
+  })
+
+  /** Which of `paths` the commit holds as files, in the order asked. */
+  const filesAt = Effect.fn('vcs files at')(function* (
+    located: { readonly root: string; readonly vcs: 'jj' | 'git' },
+    commitId: string,
+    paths: ReadonlyArray<string>,
+  ) {
+    const listed =
+      located.vcs === 'jj'
+        ? yield* jj.text(['file', 'list', '-r', commitId, '--', ...paths.map(rootFile)], {
+            cwd: located.root,
+            maxOutputBytes: logOutputBytes,
+            ignoreWorkingCopy: true,
+          })
+        : yield* git.text(['ls-tree', '-r', '-z', '--name-only', '--end-of-options', commitId, '--', ...paths], {
+            cwd: located.root,
+            maxOutputBytes: logOutputBytes,
+          })
+    const files = new Set(listed.split(located.vcs === 'jj' ? '\n' : '\u0000'))
+
+    return paths.filter(path => files.has(path))
+  })
+
   const jjShow = Effect.fn('vcs show jj')(function* (root: string, revision: string) {
     // A row of the graph names a frozen revision: three reads, none of which may snapshot. The uncommitted row is `@`.
     const frozen = revision !== workingCopyId
@@ -846,6 +911,48 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
           const patch = located.vcs === 'jj' ? yield* jjPatch(located.root, input.revision, input.path) : yield* gitRead()
 
           return { root: located.root, vcs: located.vcs, patch: patch.slice(0, patchBytes), truncated: patch.length > patchBytes }
+        }),
+    }),
+    contribute(vcsPaths).impl({
+      name: 'vcs-paths',
+      run: input =>
+        Effect.gen(function* () {
+          const located = yield* locate(input)
+          const at = yield* atRevision(located, input)
+          const present = yield* filesAt(located, at.commitId, input.paths)
+
+          return { ...located, ...at, present }
+        }),
+    }),
+    contribute(vcsFile).impl({
+      name: 'vcs-file',
+      run: input =>
+        Effect.gen(function* () {
+          const located = yield* locate(input)
+          const at = yield* atRevision(located, input)
+          // `jj file show` of a folder prints every file under it: only a path the revision holds as a file is read.
+          const [present] = yield* filesAt(located, at.commitId, [input.path])
+          if (present === undefined)
+            return yield* new VcsPathNotFound({
+              path: input.path,
+              revision: input.revision,
+              message: `${input.path} is no file of revision ${input.revision}.`,
+              hint: 'It was added later, removed before, or is a folder: open the current version instead.',
+            })
+          const text =
+            located.vcs === 'jj'
+              ? yield* jj.raw(['file', 'show', '-r', at.commitId, '--', rootFile(input.path)], {
+                  cwd: located.root,
+                  maxOutputBytes: fileBytes + 1,
+                  ignoreWorkingCopy: true,
+                })
+              : (yield* git.raw(['cat-file', 'blob', `${at.commitId}:${input.path}`], { cwd: located.root, maxOutputBytes: fileBytes + 1, untrimmed: true }))
+                  .stdout
+          // Over the bound the reader keeps the tail behind a marker: no part of it is the file's start, so none is shown.
+          const truncated = new TextEncoder().encode(text).length > fileBytes
+          const binary = !truncated && text.includes('\u0000')
+
+          return { ...located, ...at, path: input.path, text: truncated || binary ? '' : text, binary, truncated }
         }),
     }),
     contribute(vcsFetch).impl({
