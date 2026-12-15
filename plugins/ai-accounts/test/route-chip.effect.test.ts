@@ -161,7 +161,7 @@ describe('the route chip', () => {
         'Runs on vibe/deepseek-v4-1-flash with Mistral Vibe 1 at high effort, after 2 other models',
       )
       s.childEmit(Menu, 'route-menu', opened).resolve(LoadRoutes, routes)
-      s.childEmit(Menu, 'route-menu', MenuEvents.Picked({ value: 'pick' })).emitted(IslandEvents.RunCommand({ command: 'page.picker.open', input: {} }))
+      s.childEmit(Menu, 'route-menu', MenuEvents.Picked({ value: 'pick' })).emitted(IslandEvents.RunCommand({ command: 'picker.open', input: {} }))
     }),
   )
 

@@ -130,7 +130,7 @@ describe('the Open in editor picker', () => {
         const s = yield* HtmlScene.make(OpenInEditorPickerNoDeps, {})
         s.resolve(Load, loaded({ editors: [...loaded().editors, { id: 'file-manager', label: 'File manager' }] }))
         s.childEmit(Menu, 'open-in-editor-menu', MenuEvents.Picked({ value: 'file-manager' })).emitted(
-          IslandEvents.RunCommand({ command: 'page.toolscore.reveal', input: { path: '.' } }),
+          IslandEvents.RunCommand({ command: 'toolscore.reveal', input: { path: '.' } }),
         )
       }),
     ),

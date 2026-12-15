@@ -111,7 +111,7 @@ export const OpenInEditorPickerNoDeps = Def.make({
     Failed: $ => $.evolve({ loaded: true, editors: [], preferred: null }),
     Toggled: ($, { open }) => (open ? $.evolve({ open: true }).run(Load.make()) : $.evolve({ open: false })),
     Picked: ($, { value }) => {
-      if (value === 'file-manager') return $.evolve({ open: false }).emit(IslandEvents.RunCommand({ command: 'page.toolscore.reveal', input: { path: '.' } }))
+      if (value === 'file-manager') return $.evolve({ open: false }).emit(IslandEvents.RunCommand({ command: 'toolscore.reveal', input: { path: '.' } }))
       const row = $.model.editors.find(editor => editor.id === value)
       // A value the menu could not hold (a stale page) closes it and starts nothing.
       return row === undefined ? $.evolve({ open: false }) : $.evolve({ open: false, error: '' }).run(Open.make({ editor: row.id }))

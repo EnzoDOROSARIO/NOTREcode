@@ -357,7 +357,7 @@ export const RouteChipNoDeps = Def.make({
       return $.evolve({ rows: named, error: '' })
     },
     RoutesFailed: ($, { message }) => $.evolve({ error: message }),
-    PickedModel: $ => $.evolve({ open: false, sheetOpen: false }).emit(IslandEvents.RunCommand({ command: 'page.picker.open', input: {} })),
+    PickedModel: $ => $.evolve({ open: false, sheetOpen: false }).emit(IslandEvents.RunCommand({ command: 'picker.open', input: {} })),
     // The AI accounts panel on the row's account; a route without one opens the panel on its first account.
     Picked: ($, { index }) => {
       const account = $.model.rows?.[index]?.accountId ?? null
