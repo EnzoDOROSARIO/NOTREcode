@@ -50,6 +50,7 @@
     "apps/web/test/config-history.system.test.ts": 1,
     "apps/web/test/config.system.test.ts": 2,
     "apps/web/test/context-chrome.system.test.ts": 1,
+    "apps/web/test/context-column-stuck.system.test.ts": 1,
     "apps/web/test/context-column.system.test.ts": 1,
     "apps/web/test/context-popover.system.test.ts": 1,
     "apps/web/test/deliverables-panel.system.test.ts": 1,
