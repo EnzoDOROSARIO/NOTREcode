@@ -43,6 +43,7 @@
   "notrecode": {
     "id": "runs",
     "extends": [
+      "./run-states",
       "./web/run-control-part"
     ],
     "cli": [

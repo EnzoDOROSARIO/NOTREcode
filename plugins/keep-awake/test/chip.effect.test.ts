@@ -8,14 +8,16 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Layer, Option } from 'effect'
 import { type KeepAwakeHolder, type KeepAwakeStatus } from '../src/contracts.ts'
 import { keepAwakePlugin, SleepInhibitor, type SleepInhibitorShape } from '../src/index.ts'
-import { KeepAwakeChipMessage, KeepAwakeChipNoDeps, LoadStatus } from '../src/ui/chip.ts'
-import { Popover, PopoverEvents } from '@effect/ui-kit'
+import { KeepAwakeChipMessage, KeepAwakeChipNoDeps, LoadStatus, Release } from '../src/ui/chip.ts'
+import { Menu, MenuEvents } from '@effect/ui-kit'
+import { IslandEvents } from '@notrecode/web-plugin'
 
 /**
- * The keep-awake status chip (`statusbar.items`): "Keeping awake · N" while one OS sleep inhibitor is held, nothing at
- * all while nothing holds it, and a popover naming the work on click — the holder's kind, never a command line or a
- * path (`keepAwake.status`). The chip asks once at mount and again each time the person opens it, and refreshes on the
- * run events the page already receives: no timer anywhere, so a machine with nothing in flight costs nothing.
+ * The keep-awake status chip (`statusbar.items`): "Keeping awake · N" while work holds the OS sleep inhibitor, N the
+ * threads and other work holding it, nothing at all while nothing holds it, and Amphetamine's menu on click: one row per
+ * thread at the Runs panel's marks, a press opening it, then "Let this Mac sleep" (`keepAwake.release`). The chip asks
+ * once at mount and again each time the person opens it, and refreshes on the run events the page already receives: no
+ * timer anywhere, so a machine with nothing in flight costs nothing.
  */
 
 const holder = (over: Partial<KeepAwakeHolder> = {}): KeepAwakeHolder => ({
@@ -39,9 +41,37 @@ const status = (over: Partial<KeepAwakeStatus> = {}): KeepAwakeStatus => ({
 
 const chip = Locator.attr('data-keep-awake', 'chip')
 const popover = Locator.attr('data-keep-awake', 'popover')
-const holdersShown = Locator.attr('data-keep-awake-holder', '')
-/** The kit's Popover is a child a scene does not run: its press on the chip is the open it asks for. */
-const pressed = PopoverEvents.RequestedOpen({ triggerId: 'keep-awake-chip', reason: 'trigger-press' })
+const releaseRow = Locator.attr('data-keep-awake', 'release')
+const holdersShown = Locator.attr('data-keep-awake-holder')
+/** The kit's Menu is a child a scene does not run: its press on the chip is the open it asks for. */
+const pressed = MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: 'keep-awake-chip' })
+
+const now = 1_750_000_600_000
+
+/** A turn on thread t1, the wake run of the same thread's session, a run the list did not name, and a fleet command. */
+const turn = holder({ key: 'runs.drive:run-turn', subject: 'run-turn', since: now - 5 * 60_000 })
+const wake = holder({ key: 'runs.drive:wake-session-k1-12', subject: 'wake-session-k1-12', since: now - 2 * 60_000 })
+const unnamed = holder({ key: 'runs.drive:e479ce99-0000-4000-8000-000000000001', subject: 'e479ce99-0000-4000-8000-000000000001', since: now - 60_000 })
+const fleet = holder({ key: 'fleet.run:mini', label: 'a command on a fleet worker', operation: 'fleet.run', subject: 'mini', since: now - 3 * 3_600_000 })
+const runs = [
+  { runId: 'run-turn', kind: 'agent.turn', threadId: 't1', state: 'running' as const },
+  { runId: 'wake-session-k1-12', kind: 'agent.wake', threadId: 't1', state: 'running' as const },
+]
+const titles = [{ id: 't1', title: 'Fix the login page' }]
+
+const loaded = (over: Partial<KeepAwakeStatus>, read: { readonly titles?: typeof titles } = {}) =>
+  KeepAwakeChipMessage.Loaded({ status: status(over), runs, titles: read.titles ?? [], now })
+
+const opened = (over: Partial<KeepAwakeStatus>) =>
+  Effect.gen(function* () {
+    const s = yield* HtmlScene.make(KeepAwakeChipNoDeps, {})
+    s.resolve(LoadStatus, loaded(over))
+    s.childEmit(Menu, 'keep-awake', pressed)
+    s.expectHas(LoadStatus.make({ withTitles: true }))
+    s.resolve(LoadStatus, loaded(over, { titles }))
+
+    return s
+  })
 
 /** The inhibitor a kernel the test boots needs to load the plugin: this test draws the chip, it holds nothing. */
 const noInhibitor: SleepInhibitorShape = {
@@ -73,68 +103,98 @@ describe('the keep-awake status chip', () => {
   it.effect('draws nothing, and no pill, while no work holds the machine awake', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(KeepAwakeChipNoDeps, {})
-      // `init` asks `keepAwake.status` once: the chip has no other source, and no timer.
-      s.expectHas(LoadStatus.make())
-      s.resolve(LoadStatus, KeepAwakeChipMessage.Loaded({ status: status() }))
+      // `init` asks `keepAwake.status` once, without the titles a closed menu does not draw: no other source, no timer.
+      s.expectHas(LoadStatus.make({ withTitles: false }))
+      s.resolve(LoadStatus, loaded({}))
       s.expect(Locator.text('Keeping awake')).toBeAbsent()
       s.expect(chip).toBeAbsent()
       s.expect(popover).toBeAbsent()
     }),
   )
 
-  it.effect('counts the holders: one run in flight reads "Keeping awake · 1"', () =>
+  it.effect("counts threads, not holders: a turn and its session's wake run are one, a fleet command another", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(KeepAwakeChipNoDeps, {})
-      s.resolve(LoadStatus, KeepAwakeChipMessage.Loaded({ status: status({ holders: [holder()] }) }))
+      s.resolve(LoadStatus, loaded({ holders: [turn, wake] }))
       s.expect(chip).toHaveText('Keeping awake · 1')
-      // The count is what is held, not what is clicked: the popover stays shut until someone opens it.
-      s.expect(popover).toBeAbsent()
-    }),
-  )
-
-  it.effect('names the work holding it on click, and asks the status again on that open', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(KeepAwakeChipNoDeps, {})
-      s.resolve(LoadStatus, KeepAwakeChipMessage.Loaded({ status: status({ holders: [holder()] }) }))
-      s.childEmit(Popover, 'keep-awake', pressed)
-      // Opening the chip is the refresh: one read per open, never a poll.
-      s.expectHas(LoadStatus.make())
-      s.resolve(
-        LoadStatus,
-        KeepAwakeChipMessage.Loaded({
-          status: status({ holders: [holder(), holder({ key: 'fleet.run', label: 'a command on a fleet worker', operation: 'fleet.run', subject: null })] }),
-        }),
-      )
-      s.expect(popover).toExist()
-      s.expect(chip).toHaveText('Keeping awake · 2')
-      s.expect(holdersShown).toHaveCount(2)
-      s.expect(Locator.text('a run in flight')).toExist()
-      s.expect(Locator.text('a command on a fleet worker')).toExist()
-      // Never a command line or a path: the popover says what the work is, nothing about how it runs.
-      s.expect(Locator.text('caffeinate')).toBeAbsent()
-      s.expect(Locator.text('systemd-inhibit')).toBeAbsent()
-      s.expect(Locator.text('powershell')).toBeAbsent()
-    }),
-  )
-
-  it.effect('closes the popover when the kit asks (the chip, a press outside, Escape), and drops the pill when the last holder lets go', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(KeepAwakeChipNoDeps, {})
-      s.resolve(LoadStatus, KeepAwakeChipMessage.Loaded({ status: status({ holders: [holder()] }) }))
-      s.expect(chip).toHaveText('Keeping awake · 1')
-      s.childEmit(Popover, 'keep-awake', pressed)
-      s.resolve(LoadStatus, KeepAwakeChipMessage.Loaded({ status: status({ holders: [holder()] }) }))
-      s.expect(popover).toExist()
-      s.childEmit(Popover, 'keep-awake', PopoverEvents.RequestedClose({ reason: 'outside-press' }))
-      s.expect(popover).toBeAbsent()
-      s.childEmit(Popover, 'keep-awake', pressed)
-      s.resolve(LoadStatus, KeepAwakeChipMessage.Loaded({ status: status({ holders: [holder()] }) }))
-      s.childEmit(Popover, 'keep-awake', PopoverEvents.RequestedClose({ reason: 'escape-key' }))
-      // The last holder released, as a run's lifecycle event says: the status bar carries no pill at all again.
       s.subscription('runs', KeepAwakeChipMessage.Refreshed())
-      s.resolve(LoadStatus, KeepAwakeChipMessage.Loaded({ status: status({ inhibited: false }) }))
-      s.expect(popover).toBeAbsent()
+      s.resolve(LoadStatus, loaded({ holders: [turn, wake, fleet] }))
+      s.expect(chip).toHaveText('Keeping awake · 2')
+      // The count is what is held, not what is clicked: the menu stays shut until someone opens it.
+      s.expect(chip).toHaveAttribute('aria-expanded', 'false')
+    }),
+  )
+
+  it.effect('opens on one row per thread, named by its title, its run kind or its short id, with the state mark and age', () =>
+    Effect.gen(function* () {
+      const s = yield* opened({ holders: [fleet, turn, wake, unnamed] })
+      s.expect(chip).toHaveAttribute('aria-expanded', 'true')
+      s.expect(chip).toHaveText('Keeping awake · 3')
+      s.expect(holdersShown).toHaveCount(3)
+      // No title and no footer sentence: the rows are the whole menu.
+      s.expect(Locator.text('Keeping this machine awake')).toBeAbsent()
+      s.expect(Locator.text('lets go')).toBeAbsent()
+      s.expect(Locator.attr('data-keep-awake-holder', turn.key)).toHaveText('●Fix the login page5m')
+      s.expect(Locator.attr('data-keep-awake-holder', wake.key)).toBeAbsent()
+      s.expect(Locator.attr('data-keep-awake-holder', fleet.key)).toHaveText('●fleet.run · mini3h')
+      s.expect(Locator.attr('data-keep-awake-holder', unnamed.key)).toHaveText('●e479ce991m')
+      s.expect(Locator.attr('data-tip', 'e479ce99-0000-4000-8000-000000000001')).toHaveText('e479ce99')
+      s.expect(Locator.attr('data-keep-awake-state', 'running')).toHaveCount(3)
+      // Never a command line or a path: the menu says what the work is, nothing about how it runs.
+      s.expect(Locator.text('caffeinate')).toBeAbsent()
+    }),
+  )
+
+  it.effect('names a run by its kind when its thread has no title', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(KeepAwakeChipNoDeps, {})
+      s.resolve(LoadStatus, loaded({ holders: [turn] }))
+      s.childEmit(Menu, 'keep-awake', pressed)
+      s.resolve(LoadStatus, loaded({ holders: [turn] }))
+      s.expect(Locator.attr('data-keep-awake-holder', turn.key)).toHaveText('●agent.turn5m')
+    }),
+  )
+
+  it.effect('a row opens its thread and closes the menu; a run with no thread opens the Runs panel on it', () =>
+    Effect.gen(function* () {
+      const s = yield* opened({ holders: [turn, wake, unnamed] })
+      s.childEmit(Menu, 'keep-awake', MenuEvents.Picked({ value: turn.key })).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 't1' } }))
+      s.expect(chip).toHaveAttribute('aria-expanded', 'false')
+      s.childEmit(Menu, 'keep-awake', pressed).resolve(LoadStatus, loaded({ holders: [turn, wake, unnamed] }, { titles }))
+      s.childEmit(Menu, 'keep-awake', MenuEvents.Picked({ value: unnamed.key })).emitted(
+        IslandEvents.OpenPanel({ kind: 'runs', params: { runId: 'e479ce99-0000-4000-8000-000000000001' } }),
+      )
+    }),
+  )
+
+  it.effect('"Let this Mac sleep" releases the hold, and the pill goes once nothing holds the machine', () =>
+    Effect.gen(function* () {
+      const s = yield* opened({ holders: [turn] })
+      s.expect(releaseRow).toHaveText('Let this Mac sleep')
+      s.childEmit(Menu, 'keep-awake', MenuEvents.Picked({ value: 'keep-awake:release' }))
+      s.expectHas(Release.make())
+      s.resolve(Release, KeepAwakeChipMessage.Refreshed())
+      s.expectHas(LoadStatus.make({ withTitles: false }))
+      s.resolve(LoadStatus, KeepAwakeChipMessage.Loaded({ status: status({ inhibited: false }), runs, titles: [], now }))
       s.expect(chip).toBeAbsent()
+      s.expect(popover).toBeAbsent()
+    }),
+  )
+
+  it.effect('says "Let this machine sleep" off macOS', () =>
+    Effect.gen(function* () {
+      const s = yield* opened({ inhibitor: 'systemd-inhibit', holders: [turn] })
+      s.expect(releaseRow).toHaveText('Let this machine sleep')
+    }),
+  )
+
+  it.effect('closes the menu when the kit asks (the chip, a press outside, Escape)', () =>
+    Effect.gen(function* () {
+      const s = yield* opened({ holders: [turn] })
+      s.expect(chip).toHaveAttribute('aria-expanded', 'true')
+      s.childEmit(Menu, 'keep-awake', MenuEvents.RequestedClose({ reason: 'outside-press' }))
+      s.expect(chip).toHaveAttribute('aria-expanded', 'false')
+      s.expect(chip).toHaveText('Keeping awake · 1')
     }),
   )
 })
