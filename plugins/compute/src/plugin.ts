@@ -3,7 +3,18 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { invoke, Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { fleetAcquire, fleetAwaitWorker, fleetDrain, FleetFailure, fleetEnroll, fleetRun, fleetWorkers, testsRun } from '@notrecode/fleet/contracts'
+import {
+  fleetAcquire,
+  fleetAwaitWorker,
+  fleetDrain,
+  FleetFailure,
+  fleetEnroll,
+  fleetHosts,
+  fleetHostSet,
+  fleetRun,
+  fleetWorkers,
+  testsRun,
+} from '@notrecode/fleet/contracts'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { activity, runKind, runsCancel, runsStart } from '@notrecode/runs'
@@ -17,6 +28,7 @@ import {
   computeAdapterDestroy,
   computeAdapterFork,
   computeAdapterForkBatch,
+  computeAdapterProbe,
   computeAdapterStart,
   computeGet,
   computeList,
@@ -42,6 +54,10 @@ export interface ComputeOptions {
   readonly enrollTimeoutMs?: number | undefined
   /** How long a release waits for the worker's outstanding work before it destroys the machine. Default 30 s. */
   readonly drainTimeoutMs?: number | undefined
+  /** How often ready machines are health-probed. Default 30 s. */
+  readonly healthCheckMs?: number | undefined
+  /** Consecutive missed health probes before a machine is reported unhealthy. Default 2. */
+  readonly healthMisses?: number | undefined
   /** `fleet.run --labels` provisioning. Default off. */
   readonly onDemand?: OnDemandPolicy | undefined
 }
@@ -59,6 +75,9 @@ const Joined = Schema.Struct({ workerId: Schema.String })
 
 /** Who the idle reaper acts as: a service, so budgets and audits never mistake it for a person. */
 const reaper = { participant: { id: 'compute:idle', kind: 'service' }, scope: {}, correlationId: 'compute:idle' } as const
+
+/** Who the health probe acts as. */
+const prober = { participant: { id: 'compute:health', kind: 'service' }, scope: {}, correlationId: 'compute:health' } as const
 
 const describe = (error: unknown) =>
   typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string' ? error.message : String(error)
@@ -80,6 +99,8 @@ export const computePlugin = (options: ComputeOptions = {}) =>
       const idleCheckMs = options.idleCheckMs ?? 30_000
       const enrollTimeoutMs = options.enrollTimeoutMs ?? 120_000
       const drainTimeoutMs = options.drainTimeoutMs ?? 30_000
+      const healthCheckMs = options.healthCheckMs ?? 30_000
+      const healthMisses = options.healthMisses ?? 2
       const onDemand = options.onDemand
 
       const step = (machineId: string, event: LifecycleEvent) => Effect.flatMap(Clock.currentTimeMillis, at => store.step(machineId, event, at))
@@ -324,10 +345,10 @@ export const computePlugin = (options: ComputeOptions = {}) =>
         return (yield* machineOf(machine.id)).machine
       })
 
-      /** Releases every ready machine idle past its TTL; a machine with outstanding work is never idle. */
+      /** Releases every ready or unhealthy machine idle past its TTL; a machine with outstanding work is never idle. */
       const reapIdle = Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis
-        const ready = yield* store.list({ states: ['ready'] }, now)
+        const ready = yield* store.list({ states: ['ready', 'unhealthy'] }, now)
         if (ready.length === 0) return
         const busy = new Map((yield* invoke(fleetWorkers, {})).map(worker => [worker.id, worker.outstanding]))
         yield* Effect.forEach(
@@ -347,6 +368,73 @@ export const computePlugin = (options: ComputeOptions = {}) =>
           { discard: true },
         )
       })
+
+      /** Consecutive health-probe misses per machine, and the workers this probe paused in the fleet. */
+      const missesByMachine = new Map<string, number>()
+      const pausedByProbe = new Set<string>()
+
+      /** Keeps new fleet work off an unhealthy worker, unless a person already paused its host. */
+      const pauseWorker = (workerId: string | null) =>
+        Effect.gen(function* () {
+          if (workerId === null) return
+          const kernel = yield* Kernel
+          if (Option.isNone(yield* Effect.option(kernel.operation(fleetHostSet.id)))) return
+          const hosts = yield* Effect.option(kernel.invoke(fleetHosts, {}))
+          if (Option.isNone(hosts)) return
+          if (hosts.value.hosts.find(host => host.id === workerId)?.paused === true) return
+          yield* Effect.ignore(kernel.invoke(fleetHostSet, { host: workerId, pauseMinutes: 0 }))
+          pausedByProbe.add(workerId)
+        }).pipe(Effect.catchCause(cause => Effect.logWarning(`compute could not pause ${workerId ?? 'a machine'} in the fleet; it may still take work`, cause)))
+
+      /** Lets a worker this probe paused take new work again once its machine answers. */
+      const resumeWorker = (workerId: string | null) =>
+        Effect.gen(function* () {
+          if (workerId === null || !pausedByProbe.delete(workerId)) return
+          const kernel = yield* Kernel
+          yield* Effect.ignore(kernel.invoke(fleetHostSet, { host: workerId, resume: true }))
+        }).pipe(
+          Effect.catchCause(cause =>
+            Effect.logWarning(`compute could not resume ${workerId ?? 'a machine'} in the fleet; it takes no new work until resumed by hand`, cause),
+          ),
+        )
+
+      /**
+       * Probes every ready or unhealthy machine whose provider answers probes: N missed probes mark it unhealthy and
+       * pause its fleet host so no new work lands on it; an answer brings it back to ready and resumes the host.
+       */
+      const probeHealth = Effect.gen(function* () {
+        const entries = yield* store.list({ states: ['ready', 'unhealthy'] }, yield* Clock.currentTimeMillis)
+        if (entries.length === 0) return
+        const probeable = new Set((yield* invoke(computeProviders, {})).filter(info => (info.capabilities ?? []).includes('probe')).map(info => info.provider))
+        yield* Effect.forEach(
+          entries.filter(entry => probeable.has(entry.machine.provider) && entry.handle !== null),
+          stored =>
+            Effect.gen(function* () {
+              const machine = stored.machine
+              const handle = stored.handle
+              if (handle === null) return
+              const answered = yield* invoke(computeAdapterProbe, { provider: machine.provider, machineId: machine.id, handle }).pipe(
+                Effect.timeout(Duration.millis(healthCheckMs)),
+                Effect.match({ onSuccess: () => true, onFailure: () => false }),
+              )
+              if (!answered) {
+                const misses = (missesByMachine.get(machine.id) ?? 0) + 1
+                missesByMachine.set(machine.id, misses)
+                if (machine.state === 'ready' && misses >= healthMisses) {
+                  yield* step(machine.id, { type: 'unhealthy', reason: `health probe missed ${misses} times in a row` })
+                  yield* pauseWorker(machine.workerId)
+                  yield* Effect.logWarning(`compute marked ${machine.id} unhealthy after ${misses} missed health probes`)
+                }
+                return
+              }
+              missesByMachine.delete(machine.id)
+              if (machine.state !== 'unhealthy') return
+              yield* step(machine.id, { type: 'healthy' })
+              yield* resumeWorker(machine.workerId)
+            }),
+          { discard: true },
+        )
+      }).pipe(Effect.withSpan('compute health probe'))
 
       /** A crash between drain and destroy leaves a machine draining: finish it once the kernel is live. */
       const finishDraining = Effect.gen(function* () {
@@ -374,6 +462,14 @@ export const computePlugin = (options: ComputeOptions = {}) =>
         ).pipe(
           withInvocation(reaper),
           Effect.catchCause(cause => Effect.logWarning('the compute idle reaper stopped; idle machines stay up until released or a restart', cause)),
+        ),
+      )
+      yield* Effect.forkScoped(
+        Effect.flatMap(handle.ready, kernel =>
+          Effect.provideService(Effect.forever(Effect.andThen(Effect.sleep(Duration.millis(healthCheckMs)), probeHealth)), Kernel, kernel),
+        ).pipe(
+          withInvocation(prober),
+          Effect.catchCause(cause => Effect.logWarning('the compute health probe stopped; machines stay ready without a check', cause)),
         ),
       )
 

@@ -23,6 +23,14 @@ export const ComputeSettings = Schema.Struct({
   drainTimeoutMs: Schema.optionalKey(Millis(0, 3_600_000)).annotate({
     description: "How long a release waits for the worker's outstanding work before it destroys the machine, in milliseconds. Default 30 s.",
   }),
+  /** How often ready machines are health-probed. Default 30 s. */
+  healthCheckMs: Schema.optionalKey(Millis(100, 3_600_000)).annotate({
+    description: 'How often ready machines are health-probed, in milliseconds. Default 30 s.',
+  }),
+  /** Consecutive missed health probes before a machine is reported unhealthy. Default 2. */
+  healthMisses: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))).annotate({
+    description: 'Consecutive missed health probes before a machine is reported unhealthy and takes no new work. Default 2.',
+  }),
   /** `fleet.run --labels` provisioning. Default off. */
   onDemand: Schema.optionalKey(OnDemandPolicy).annotate({
     description: 'Let `fleet.run --labels` provision a matching worker when none is free. Default off.',

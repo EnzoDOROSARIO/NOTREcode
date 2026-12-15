@@ -22,6 +22,8 @@ const withReason = Schema.toStandardSchemaV1(Schema.Struct({ reason: Schema.Stri
  * requested → booting → enrolling → ready → draining → released, and failed from any live state. `drain` is accepted
  * before ready too: releasing a machine that is still provisioning cleans it up. `destroyFailed` records a teardown the
  * provider did not confirm: it only rewrites the reason, so the machine stays draining and `destroyed` can still arrive.
+ * A ready machine whose health probe misses stops taking new work (`unhealthy`) and returns to ready (`healthy`) once the
+ * probe answers again.
  */
 const computeMachine = setup({
   schemas: {
@@ -35,6 +37,8 @@ const computeMachine = setup({
       destroyFailed: withReason,
       destroyed: noPayload,
       fail: withReason,
+      unhealthy: withReason,
+      healthy: noPayload,
     },
   },
 }).createMachine({
@@ -66,6 +70,14 @@ const computeMachine = setup({
     },
     ready: {
       on: {
+        unhealthy: ({ context, event }) => ({ target: 'unhealthy', context: { ...context, reason: event.reason } }),
+        drain: ({ context, event }) => ({ target: 'draining', context: { ...context, reason: event.reason } }),
+        fail: ({ context, event }) => ({ target: 'failed', context: { ...context, reason: event.reason } }),
+      },
+    },
+    unhealthy: {
+      on: {
+        healthy: ({ context }) => ({ target: 'ready', context: { ...context, reason: null } }),
         drain: ({ context, event }) => ({ target: 'draining', context: { ...context, reason: event.reason } }),
         fail: ({ context, event }) => ({ target: 'failed', context: { ...context, reason: event.reason } }),
       },

@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { fleetEnroll, fleetRun, fleetWorkers, runWorker } from '@notrecode/fleet'
+import { fleetHosts } from '@notrecode/fleet/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
@@ -9,6 +10,7 @@ import { TestClock } from 'effect/testing'
 import {
   ComputeFailure,
   computeAdapterCreate,
+  computeAdapterProbe,
   computeAdapterStart,
   computeGet,
   computeList,
@@ -330,5 +332,69 @@ describe('compute', () => {
       ),
     // 4 s: two kernel lifetimes on one sqlite file.
     4_000,
+  )
+
+  it.effect('a machine that stops answering the health probe turns unhealthy, takes no new work, and returns to ready when it answers', () =>
+    live(
+      Effect.gen(function* () {
+        const dir = yield* scratch
+        const answers = yield* Ref.make(true)
+        // The local adapter has no probe of its own: this fixture answers the adapter seam and advertises the capability.
+        const fakeProbe = definePlugin({
+          id: 'zz-fixture-probe',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(computeAdapterProbe).impl({
+              name: 'fixture',
+              match: { keys: ['local'] },
+              run: () =>
+                Effect.flatMap(Ref.get(answers), ok =>
+                  ok ? Effect.succeed({}) : Effect.fail(new ComputeFailure({ message: 'the machine did not answer', hint: 'retry the probe' })),
+                ),
+            }),
+            contribute(computeProviders).finalize({
+              name: 'probe-capable',
+              map: providers =>
+                Effect.succeed(
+                  providers.map(provider =>
+                    provider.provider === 'local' ? { ...provider, capabilities: [...(provider.capabilities ?? []), 'probe' as const] } : provider,
+                  ),
+                ),
+            }),
+          ]),
+        })
+        const kernel = yield* boot({
+          dir,
+          coordinator: yield* coordinator,
+          compute: { healthCheckMs: 10_000, healthMisses: 2 },
+          extra: [fakeProbe],
+        })
+        const machine = yield* kernel.invoke(computeProvision, { provider: 'local', machineId: 'm7', spec: { labels: ['gpu'], idleTtlMs: 3_600_000 } })
+        assert.strictEqual(machine.state, 'ready')
+
+        // One missed probe: still ready, still handed work.
+        yield* Ref.set(answers, false)
+        yield* TestClock.adjust('10 seconds')
+        assert.strictEqual((yield* kernel.invoke(computeGet, { machineId: 'm7' })).state, 'ready')
+
+        // N misses: unhealthy, and its fleet host paused so placement offers it no new work.
+        yield* TestClock.adjust('10 seconds')
+        const unhealthy = yield* kernel.invoke(computeGet, { machineId: 'm7' })
+        assert.deepStrictEqual([unhealthy.state, unhealthy.reason], ['unhealthy', 'health probe missed 2 times in a row'])
+        assert.isTrue((yield* kernel.invoke(fleetHosts, {})).hosts.find(host => host.id === 'm7')?.paused, 'the unhealthy worker is paused')
+        const refused = yield* Effect.flip(kernel.invoke(fleetRun, { command: 'true', labels: ['gpu'] }))
+        assert.strictEqual(refused._tag, 'PlacementFailed')
+
+        // An answer brings it back to ready and resumes its host.
+        yield* Ref.set(answers, true)
+        yield* TestClock.adjust('10 seconds')
+        const healthy = yield* kernel.invoke(computeGet, { machineId: 'm7' })
+        assert.deepStrictEqual([healthy.state, healthy.reason], ['ready', null])
+        assert.isFalse((yield* kernel.invoke(fleetHosts, {})).hosts.find(host => host.id === 'm7')?.paused ?? true)
+        const ran = yield* kernel.invoke(fleetRun, { command: readHello, labels: ['gpu'], workspace: dir.workspace })
+        assert.deepStrictEqual([ran.placement.reason, ran.placement.workerId], ['auto-picked-worker', 'm7'])
+        yield* kernel.invoke(computeRelease, { machineId: 'm7', confirm: true })
+      }),
+    ),
   )
 })

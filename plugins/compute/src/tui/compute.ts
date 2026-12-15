@@ -13,7 +13,7 @@ const machineIdOf = (row: ScreenRow) => {
   return { machineId: ScreenSpecs.decode(MachineRef, data).machineId }
 }
 
-const glyphs = { requested: '◌', booting: '◌', enrolling: '◌', ready: '●', draining: '◐', released: '○', failed: '✗' } satisfies Record<
+const glyphs = { requested: '◌', booting: '◌', enrolling: '◌', ready: '●', unhealthy: '▲', draining: '◐', released: '○', failed: '✗' } satisfies Record<
   Machine['state'],
   string
 >

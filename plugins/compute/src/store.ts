@@ -172,7 +172,7 @@ export const makeStore = Effect.gen(function* () {
             handle = ${view.handle},
             worker_id = ${view.workerId},
             reason = ${view.reason},
-            ready_at = ${view.state === 'ready' ? at : row.value.ready_at},
+            ready_at = ${row.value.ready_at === null && view.state === 'ready' ? at : row.value.ready_at},
             last_used_at = ${view.state === 'ready' ? at : row.value.last_used_at},
             released_at = ${final ? at : row.value.released_at},
             cost_micros = ${final ? accrued(row.value.cost_rate, at - row.value.created_at) : row.value.cost_micros}

@@ -81,7 +81,7 @@ export const sshComputePlugin = (options: SshComputeOptions = {}) =>
       const timeoutSeconds = options.connectTimeoutSeconds ?? 10
       const tools = options.tools ?? ['node']
 
-      const ssh = (host: SshHost, script: string, what: string, stdin?: Redacted.Redacted<string>) =>
+      const ssh = (host: SshHost, script: string, what: string, stdin?: Redacted.Redacted<string>, timeoutMs?: number) =>
         Ssh.run({
           sshPath,
           connectTimeoutSeconds: timeoutSeconds,
@@ -89,6 +89,7 @@ export const sshComputePlugin = (options: SshComputeOptions = {}) =>
           script,
           what,
           stdin,
+          timeoutMs,
           failureHint: `Run it by hand on ${host.target} to see the failure; worker.log in the machine directory has the worker's output.`,
         }).pipe(Effect.provideContext(services))
 
@@ -145,6 +146,12 @@ export const sshComputePlugin = (options: SshComputeOptions = {}) =>
             const handle = yield* handleOf(input.handle)
             const host = yield* hostOf(handle.host)
             yield* ssh(host, SshScripts.stop(handle.home), 'stop the worker and remove the machine directory')
+          }),
+        probe: input =>
+          Effect.gen(function* () {
+            const handle = yield* handleOf(input.handle)
+            const host = yield* hostOf(handle.host)
+            yield* ssh(host, 'true', 'check that the machine answers', undefined, (timeoutSeconds + 5) * 1_000)
           }),
       }
       return registerAdapter(adapter)

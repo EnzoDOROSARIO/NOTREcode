@@ -10,6 +10,7 @@ import {
   computeAdapterDestroy,
   computeAdapterFork,
   computeAdapterForkBatch,
+  computeAdapterProbe,
   computeAdapterStart,
   computeProviders,
   type ProviderInfo,
@@ -53,6 +54,11 @@ export interface ComputeAdapter {
   }) => Effect.Effect<void, AdapterError>
   /** Stops the worker and removes the machine. Must succeed when it is already gone. */
   readonly destroy: (input: { readonly machineId: string; readonly handle: string | null }) => Effect.Effect<void, AdapterError>
+  /**
+   * Optional capability `probe`: answers whether the running machine still responds (a ping or exec on it). A probe
+   * that fails or times out counts as a miss; a provider without it is never marked unhealthy.
+   */
+  readonly probe?: (input: { readonly machineId: string; readonly handle: string }) => Effect.Effect<void, AdapterError>
 }
 
 const toCreated = (created: string | Created): Created => (typeof created === 'string' ? { handle: created } : created)
@@ -78,7 +84,12 @@ export const registerAdapter = (adapter: ComputeAdapter): ReadonlyArray<EachCont
   const provider = adapter.info.provider
   const fork = adapter.fork
   const forkBatch = adapter.forkBatch
-  const capabilities = [...(fork === undefined ? [] : ['fork' as const]), ...(forkBatch === undefined ? [] : ['fork-batch' as const])]
+  const probe = adapter.probe
+  const capabilities = [
+    ...(fork === undefined ? [] : ['fork' as const]),
+    ...(forkBatch === undefined ? [] : ['fork-batch' as const]),
+    ...(probe === undefined ? [] : ['probe' as const]),
+  ]
   const contributions: ReadonlyArray<Contribution> = [
     contribute(computeProviders).finalize({
       name: `provider-${provider}`,
@@ -103,6 +114,15 @@ export const registerAdapter = (adapter: ComputeAdapter): ReadonlyArray<EachCont
       match: { keys: [provider] },
       run: input => Effect.as(adapter.destroy({ machineId: input.machineId, handle: input.handle }), {}),
     }),
+    ...(probe === undefined
+      ? []
+      : [
+          contribute(computeAdapterProbe).impl({
+            name: provider,
+            match: { keys: [provider] },
+            run: input => Effect.as(probe({ machineId: input.machineId, handle: input.handle }), {}),
+          }),
+        ]),
     ...(fork === undefined
       ? []
       : [

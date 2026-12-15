@@ -154,7 +154,7 @@ export const computeListCommand = defineCliCommand({
   args: Schema.Struct({}),
   flags: Schema.Struct({
     state: Schema.optionalKey(
-      Schema.Literals(['requested', 'booting', 'enrolling', 'ready', 'draining', 'released', 'failed']).annotate({
+      Schema.Literals(['requested', 'booting', 'enrolling', 'ready', 'unhealthy', 'draining', 'released', 'failed']).annotate({
         description: 'Only machines in this state.',
       }),
     ),

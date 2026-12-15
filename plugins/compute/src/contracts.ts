@@ -40,7 +40,7 @@ export const OnDemandPolicy = Schema.Struct({
 })
 export type OnDemandPolicy = typeof OnDemandPolicy.Type
 
-const machineStates = ['requested', 'booting', 'enrolling', 'ready', 'draining', 'released', 'failed'] as const
+const machineStates = ['requested', 'booting', 'enrolling', 'ready', 'unhealthy', 'draining', 'released', 'failed'] as const
 export const MachineState = Schema.Literals(machineStates)
 export type MachineState = typeof MachineState.Type
 
@@ -92,8 +92,8 @@ export const ProviderInfo = Schema.Struct({
   costMicrosPerHour: Schema.Number,
   /** Spec fields this provider honours; the others are ignored. */
   supports: Schema.Array(Schema.String),
-  /** Optional abilities beyond create/start/destroy: `fork` copies a running machine (`compute.fork`). */
-  capabilities: Schema.optionalKey(Schema.Array(Schema.Literals(['fork', 'fork-batch']))),
+  /** Optional abilities beyond create/start/destroy: `fork` copies a running machine (`compute.fork`), `probe` answers the health check. */
+  capabilities: Schema.optionalKey(Schema.Array(Schema.Literals(['fork', 'fork-batch', 'probe']))),
 })
 export type ProviderInfo = typeof ProviderInfo.Type
 
@@ -297,6 +297,18 @@ export const computeAdapterDestroy = defineOperation({
   matchKey: input => input.provider,
 })
 
+/** Adapter seam (optional capability `probe`): answers whether the running machine still responds, for compute's health probe. */
+export const computeAdapterProbe = defineOperation({
+  id: 'compute.adapter.probe',
+  kind: 'query',
+  description:
+    'Adapter seam: answers whether a provisioned machine still responds (a ping or exec on it). Called only by the compute health probe; a provider without this capability is never marked unhealthy.',
+  input: Schema.Struct({ provider: Schema.String, machineId: Schema.String, handle: Schema.String }),
+  output: Schema.Struct({}),
+  error: Schema.Union([ComputeNotConfigured, ComputeFailure]),
+  matchKey: input => input.provider,
+})
+
 export const operations = [
   computeProviders,
   computeProvision,
@@ -307,6 +319,7 @@ export const operations = [
   computeAdapterCreate,
   computeAdapterStart,
   computeAdapterDestroy,
+  computeAdapterProbe,
   computeAdapterFork,
   computeAdapterForkBatch,
 ] as const
