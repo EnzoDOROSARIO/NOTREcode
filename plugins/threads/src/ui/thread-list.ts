@@ -637,6 +637,9 @@ class PurgeThread extends Command.Service<PurgeThread>()('thread-list-island/Pur
  */
 const maxSelected = 50
 
+/** The opened rows this device keeps: ids outlive their threads, so only the most recent ones are remembered. */
+const maxOpenedParents = 200
+
 /**
  * Archives the rows a person picked: the existing `threads.archive`, one call per id and in the order the list drew
  * them, and it stops at the first refusal. A batch that raced ahead would hide rows nobody watched succeed, which is
@@ -1872,7 +1875,7 @@ const makeThreadList = (compact: boolean) =>
       ToggledChildren: ($, { threadId }) => {
         const expandedParents = $.model.expandedParents.includes(threadId)
           ? $.model.expandedParents.filter(id => id !== threadId)
-          : [...$.model.expandedParents, threadId]
+          : [...$.model.expandedParents, threadId].slice(-maxOpenedParents)
         return $.evolve({ expandedParents }).run(RememberListFolds.make({ folds: { collapsed: $.model.collapsed, expandedParents } }))
       },
       ArchiveGroup: ($, { threadIds }) => {

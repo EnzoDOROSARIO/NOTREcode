@@ -1106,4 +1106,28 @@ describe('the thread list remembers what was folded on this device', () => {
       globalThis.localStorage.clear()
     }).pipe(Effect.scoped),
   )
+
+  // The opened rows are thread ids that outlive their threads: the store keeps the most recent 200, not every one ever opened.
+  it.effect('scene: opening one more subagent row past 200 forgets the oldest', () =>
+    Effect.gen(function* () {
+      const older = Array.from({ length: 200 }, (_, index) => `old-${index}`)
+      globalThis.localStorage.setItem('notrecode.thread-list.folds', JSON.stringify({ collapsed: [], expandedParents: older }))
+      const s = yield* loadedScene([thread('lead', 2), thread('sub', 1)])
+      s.subscription(
+        Subscription.keyOf('facts', ['lead,sub', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), state: 'working', activity: 'Thinking' },
+            { ...fact('sub', false), parent: 'lead' },
+          ],
+        }),
+      )
+      s.click(Locator.attr('data-row-children', 'lead'))
+      s.expectExact(RememberListFolds.make({ folds: { collapsed: [], expandedParents: [...older.slice(1), 'lead'] } })).resolve(
+        RememberListFolds,
+        Component.noop,
+      )
+      globalThis.localStorage.clear()
+    }).pipe(Effect.scoped),
+  )
 })
