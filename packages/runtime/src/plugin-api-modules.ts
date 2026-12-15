@@ -32,6 +32,7 @@ export const pluginApiModules: ReadonlyArray<PluginApiModule> = [
   { specifier: '@notrecode/kernel/hash', load: () => import('@notrecode/kernel/hash') },
   { specifier: '@notrecode/kernel/hints', load: () => import('@notrecode/kernel/hints') },
   { specifier: '@notrecode/kernel/id-prefix', load: () => import('@notrecode/kernel/id-prefix') },
+  { specifier: '@notrecode/kernel/idempotency', load: () => import('@notrecode/kernel/idempotency') },
   { specifier: '@notrecode/kernel/idempotency-key', load: () => import('@notrecode/kernel/idempotency-key') },
   { specifier: '@notrecode/kernel/invocation', load: () => import('@notrecode/kernel/invocation') },
   { specifier: '@notrecode/kernel/kernel', load: () => import('@notrecode/kernel/kernel') },

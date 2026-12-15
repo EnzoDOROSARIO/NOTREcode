@@ -24,6 +24,7 @@ const loaders = new Map<string, () => Promise<object>>([
   ['@notrecode/kernel/hash', () => import('@notrecode/kernel/hash')],
   ['@notrecode/kernel/hints', () => import('@notrecode/kernel/hints')],
   ['@notrecode/kernel/id-prefix', () => import('@notrecode/kernel/id-prefix')],
+  ['@notrecode/kernel/idempotency', () => import('@notrecode/kernel/idempotency')],
   ['@notrecode/kernel/idempotency-key', () => import('@notrecode/kernel/idempotency-key')],
   ['@notrecode/kernel/invocation', () => import('@notrecode/kernel/invocation')],
   ['@notrecode/kernel/kernel', () => import('@notrecode/kernel/kernel')],

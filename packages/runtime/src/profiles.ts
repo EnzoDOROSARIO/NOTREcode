@@ -35,6 +35,7 @@ import { FederationPeerClient } from '@notrecode/federation/services'
 import { type RecoveryReport, runsRecover } from '@notrecode/runs/contracts'
 import { openStorage, type StorageDriver } from '@notrecode/storage'
 import { sqliteDriver } from '@notrecode/storage-sqlite'
+import { sqlIdempotencyStore } from '@notrecode/storage-sqlite/idempotency-store'
 import type { PluginHost, PluginHostOptions, PluginSource } from '@notrecode/plugin-host'
 import { makeConnectionRegistry, type RunningServer } from '@notrecode/transport'
 import { ServerConnections } from '@notrecode/server-clients/contracts'
@@ -491,6 +492,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         // Persisted, so `decisions.recent` (and `notre decisions`) also lists what another process recorded.
         sqlDecisionRing(),
         sqlUsageStore,
+        // An idempotency key answered before a restart still answers the first result instead of running the write again.
+        sqlIdempotencyStore,
         Layer.succeed(FederationMount, federationMount),
         // Federation's peer calls to a `relays://` host go through its relay, signed in as this installation (VT8); others
         // stay plain HTTP. Imported only when the federation built-in sets up, so a default boot never evaluates the relay.

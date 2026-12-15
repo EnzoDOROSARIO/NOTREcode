@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Deferred, Effect, Fiber, Ref, Schema } from 'effect'
+import { Deferred, Effect, Fiber, Option, Ref, Schema } from 'effect'
 import { contribute } from '../src/contribution.ts'
+import { IdempotencyStore, type IdempotencyStoreShape, type IdempotencyRecord } from '../src/idempotency.ts'
 import { idempotencyKeyField } from '../src/idempotency-key.ts'
 import { withInvocation } from '../src/invocation.ts'
 import { makeKernel } from '../src/kernel.ts'
@@ -80,6 +81,32 @@ describe('an idempotency key on a write', () => {
       yield* kernel.invoke(add, { text: 'b', idempotencyKey: 'k2' }).pipe(caller('ann'))
       yield* kernel.invoke(add, { text: 'b', idempotencyKey: 'k2' }).pipe(caller('bob'))
       assert.deepStrictEqual(yield* Ref.get(store), ['a', 'b', 'b'])
+    }),
+  )
+
+  it.live('a provided store answers a repeat from a new kernel, and a store that fails never fails the call', () =>
+    Effect.gen(function* () {
+      const records = new Map<string, IdempotencyRecord>()
+      const kept: IdempotencyStoreShape = {
+        get: key => Effect.sync(() => Option.fromUndefinedOr(records.get(key))),
+        put: (key, record) => Effect.sync(() => void records.set(key, record)),
+      }
+      const first = yield* Ref.make<ReadonlyArray<string>>([])
+      const booted = yield* makeKernel([notes(first)]).pipe(Effect.provideService(IdempotencyStore, kept))
+      assert.strictEqual(yield* booted.invoke(add, { text: 'a', idempotencyKey: 'k1' }), 1)
+      // A restarted server: a new kernel with its own memory, over the same store.
+      const second = yield* Ref.make<ReadonlyArray<string>>([])
+      const restarted = yield* makeKernel([notes(second)]).pipe(Effect.provideService(IdempotencyStore, kept))
+      assert.strictEqual(yield* restarted.invoke(add, { text: 'a', idempotencyKey: 'k1' }), 1, 'the answer the store kept')
+      assert.deepStrictEqual(yield* Ref.get(first), ['a'])
+      assert.deepStrictEqual(yield* Ref.get(second), [], 'the write did not run again')
+      const broken: IdempotencyStoreShape = {
+        get: () => Effect.die('the store is down'),
+        put: () => Effect.die('the store is down'),
+      }
+      const subject = yield* Ref.make<ReadonlyArray<string>>([])
+      const degraded = yield* makeKernel([notes(subject)]).pipe(Effect.provideService(IdempotencyStore, broken))
+      assert.strictEqual(yield* degraded.invoke(add, { text: 'b', idempotencyKey: 'k2' }), 1, 'a store that fails never fails the call')
     }),
   )
 })

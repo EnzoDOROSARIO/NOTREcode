@@ -19,6 +19,7 @@
     "./hash": "./src/hash.ts",
     "./hints": "./src/hints.ts",
     "./id-prefix": "./src/id-prefix.ts",
+    "./idempotency": "./src/idempotency.ts",
     "./idempotency-key": "./src/idempotency-key.ts",
     "./invocation": "./src/invocation.ts",
     "./kernel": "./src/kernel.ts",

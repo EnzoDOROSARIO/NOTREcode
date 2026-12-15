@@ -1,4 +1,4 @@
-import { Context, Deferred, Effect, Exit, Layer, Scope, Semaphore, Stream, SubscriptionRef } from 'effect'
+import { Context, Deferred, Effect, Exit, Layer, Option, Scope, Semaphore, Stream, SubscriptionRef } from 'effect'
 import { type ApprovalIssuerShape, makeApprovalIssuer } from './approval.ts'
 import { IssuerClaimRef, makeIssuerClaim } from './approval-claim.ts'
 import { ArrangementSlotRef, type ArrangementSpec, rearrangeSpec } from './arrangement.ts'
@@ -7,7 +7,7 @@ import { erase, type ErasedValue } from './erase.ts'
 import type { Contribution, EachContribution } from './contribution.ts'
 import { GenerationRejected, generationRejectedMessage, type InvokeError, PlanDrift, ResolutionError, resolutionError } from './errors.ts'
 import { errorHints } from './hints.ts'
-import { makeIdempotency } from './idempotency.ts'
+import { IdempotencyStore, makeIdempotency, makeMemoryIdempotencyStore } from './idempotency.ts'
 import { CurrentInvocation, type Invocation, type ScopeLevel, type ScopeRanking, scopeRanking } from './invocation.ts'
 import {
   type GenerationInfo,
@@ -654,7 +654,8 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
       }),
     )
 
-  const idempotency = makeIdempotency()
+  // A plugin's store (storage-sqlite's) keeps answers across a restart; without one the kernel keeps them in memory.
+  const idempotency = makeIdempotency(Option.getOrElse(yield* Effect.serviceOption(IdempotencyStore), makeMemoryIdempotencyStore))
   const kernel: KernelShape = {
     invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I, options?: InvokeOptions): Effect.Effect<O, E | InvokeError> => {
       const execute = (generation: Generation, plan: CompiledPlan | ResolutionError, pin: PinRef | undefined): Effect.Effect<O, E | InvokeError> => {
@@ -693,7 +694,11 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
       if (key === undefined) return dispatched
       return Effect.flatMap(Effect.service(CurrentInvocation), invocation => {
         const caller = invocation.participant
-        return idempotency.once(JSON.stringify([caller.installation ?? '', caller.id, operation.id, key]), dispatched)
+        return idempotency.once({
+          key: JSON.stringify([caller.installation ?? '', caller.id, operation.id, key]),
+          run: dispatched,
+          output: operation.output,
+        })
       })
     },
 
