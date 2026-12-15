@@ -1,9 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { configSet } from '@notrecode/config/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { runKind, runsCancel, runsGet, runsList, runsStart, runsWatch } from '@notrecode/runs'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, Option, Ref, Schedule, Schema, type Scope, Stream } from 'effect'
@@ -598,6 +600,33 @@ describe('the message queue', () => {
           yield* Deferred.succeed(posting.release, undefined)
           yield* Fiber.join(done)
           assert.deepStrictEqual(yield* messagesOf(thread.id), ['human:hello', 'agent:hello back'])
+        }),
+      )
+    }),
+  )
+
+  // Council 2026-12-15: the thread route is the only source a queued message runs on. The queue copied the last turn's
+  // bare model, so a pick made in the picker after that turn was ignored and its account and effort dropped.
+  live("a queued message runs on the thread's route, not on the model the last turn ran on", () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, config: true, agentLoop: {}, turns: [{ text: ['first done'] }, { text: ['second done'] }] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'route' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          yield* kernel.invoke(agentRun, { threadId: thread.id, model: 'scripted/a', wait: true })
+          const route = { model: 'scripted/b', account: null, effort: 'low' as const }
+          yield* kernel.invoke(configSet, { key: 'agent-loop.modelRoute', value: route, scope: 'thread', thread: thread.id })
+          const done = yield* nextCompleted('')
+          yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })
+          yield* Fiber.join(done)
+          const [last] = yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId: thread.id, limit: 1 })
+          const input = (yield* kernel.invoke(runsGet, { runId: last?.runId ?? '' })).input
+          assert.include(JSON.stringify(input), '"route":{"model":"scripted/b","account":null,"effort":"low"}')
+          const kept = yield* kernel.invoke(configResolve, { key: 'agent-loop.modelRoute', threadId: thread.id })
+          assert.deepStrictEqual(kept.value, route, 'the thread keeps the route it picked')
         }),
       )
     }),

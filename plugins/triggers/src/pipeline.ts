@@ -29,7 +29,7 @@ const triggerParticipant = (trigger: Trigger): Participant => ({
   onBehalfOf: trigger.creator ?? { id: trigger.createdBy, kind: trigger.createdBy.startsWith('agent:') ? 'agent' : 'human' },
 })
 
-const TurnInput = Schema.Struct({ agent: Schema.optionalKey(Schema.String), model: Schema.optionalKey(Schema.String) })
+const TurnInput = Schema.Struct({ agent: Schema.optionalKey(Schema.String) })
 const decodeTurnInput = Schema.decodeUnknownOption(TurnInput)
 const AgentRunOutput = Schema.Struct({ runId: Schema.String, started: Schema.Boolean, state: Schema.String, messageId: Schema.optionalKey(Schema.String) })
 const decodeAgentRun = Schema.decodeUnknownEffect(AgentRunOutput)
@@ -96,7 +96,10 @@ export const makePipeline = (options: {
   const store = options.store
 
   const none: typeof TurnInput.Type = {}
-  /** The agent and model that last ran on the thread, so a wake resumes the same agent unless the action names one. */
+  /**
+   * The agent that last ran on the thread, so a wake resumes the same agent unless the action names one. The model is
+   * the action's, else the thread route alone (council 2026-12-15), never the last turn's bare model.
+   */
   const lastAgent = (threadId: string) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
@@ -130,7 +133,7 @@ export const makePipeline = (options: {
             ] satisfies Json
             const remembered = yield* lastAgent(wake.threadId)
             const agent = wake.agent ?? remembered.agent
-            const model = wake.model ?? remembered.model
+            const model = wake.model
             // agent.run posts the wake only once the turn starts or joins one, so a refused wake leaves no message behind.
             const started = yield* kernel
               .invokeEncoded('agent.run', Template.present({ threadId: wake.threadId, agent, model, message: { parts } }))

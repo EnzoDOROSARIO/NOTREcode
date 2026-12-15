@@ -401,7 +401,7 @@ export const WakeInput = Schema.Struct({
   message: Schema.optionalKey(Schema.String),
   agent: Schema.optionalKey(Schema.String),
   model: Schema.optionalKey(Schema.String).annotate({
-    description: "The model the woken turn runs on (`provider/model`); default: the thread's last turn, else its own route.",
+    description: "The model the woken turn runs on (`provider/model`); default: the thread's route.",
   }),
   once: Schema.optionalKey(Schema.Boolean),
 })

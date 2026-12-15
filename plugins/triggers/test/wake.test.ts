@@ -1,11 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
+import { agentLoopPlugin, AgentLoopSettings, agentRun, ThreadSettings } from '@notrecode/agent-loop'
+import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
+import { runsGet } from '@notrecode/runs'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { human } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Queue, Schema, type Scope, Stream } from 'effect'
@@ -33,14 +35,17 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
       id: 'agent-loop',
       description: 'Native agent loop.',
       enabledByDefault: true,
-      config: NoConfig,
+      // Its settings declare the thread-scoped keys (`agent-loop.modelRoute`) config.set may write for a thread.
+      config: AgentLoopSettings,
+      threadSettings: ThreadSettings.fields,
+      threadOnlySettings: ThreadSettings.threadOnlyFields,
       plugins: () => [agentLoopPlugin({ defaultModel: 'scripted/default', agents: [{ id: 'default', tools: [] }] })],
     }),
   ]
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: distribution => [...distribution.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
+    builtins: distribution => withConfigBuiltin([...distribution.filter(entry => !['triggers', 'delegation', 'config'].includes(entry.id)), ...extra]),
     plugins: [triggersPlugin({ reconcileInterval: '1 minute' })],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
@@ -136,6 +141,31 @@ describe('wake', () => {
           const named = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', model: 'scripted/default', message: 'Check it.' })
           const fire = yield* kernel.invoke(triggersFire, { id: named.trigger.id })
           assert.strictEqual(fire.outcome, 'fired', 'a wake that names its model runs on it')
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect("a wake runs on the thread's route, not on the model the thread's last turn ran on", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'route' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          yield* kernel.invoke(agentRun, { threadId: thread.id, model: 'scripted/a', wait: true })
+          // Council 2026-12-15: the thread route is a wake's only source; a pick made since the last turn wins.
+          const route = { model: 'scripted/b', account: null, effort: null }
+          yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: route, scope: 'thread', thread: thread.id })
+          const woken = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the deploy.' })
+          const fire = yield* kernel.invoke(triggersFire, { id: woken.trigger.id })
+          assert.strictEqual(fire.outcome, 'fired')
+          const started = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.String }))(fire.result)
+          const input = (yield* kernel.invoke(runsGet, { runId: started.runId })).input
+          assert.include(JSON.stringify(input), '"model":"scripted/b"')
         }),
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

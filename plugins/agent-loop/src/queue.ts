@@ -115,8 +115,8 @@ const decodeAttachments = Schema.decodeUnknownOption(Schema.fromJsonString(Schem
 const encodeAttachments = Schema.encodeSync(Schema.fromJsonString(Schema.Array(MessagePart)))
 const attachmentsOf = (row: Row): ReadonlyArray<MessagePart> => (row.attachments === null ? [] : Option.getOrElse(decodeAttachments(row.attachments), () => []))
 
-/** The request a turn was started with, read loosely: the agent and model its next turn keeps. */
-const TurnRequest = Schema.Struct({ agent: Schema.optionalKey(Schema.String), model: Schema.optionalKey(Schema.String) })
+/** The request a turn was started with, read loosely: the agent its next turn keeps. */
+const TurnRequest = Schema.Struct({ agent: Schema.optionalKey(Schema.String) })
 const decodeTurnRequest = Schema.decodeUnknownOption(TurnRequest)
 
 /** A wake run's input (agent-runtimes): it reads a background task's late output, never the thread's new input. */
@@ -281,7 +281,7 @@ export const queueContributions = Effect.gen(function* () {
       const attachments = attachmentsOf(row)
       const parts: ReadonlyArray<MessagePart> = row.text === '' ? attachments : [{ _tag: 'Text', text: row.text }, ...attachments]
       const last = yield* lastTurn(row.thread_id)
-      /** Posts the whole message, pictures included, then starts the turn that answers it on the last turn's agent and model. */
+      /** Posts the whole message, pictures included, then starts the turn that answers it on the last turn's agent and the thread's route. */
       const postAndRun = (previous: Option.Option<{ readonly runId: string; readonly kind: string }>) =>
         Effect.gen(function* () {
           const request = Option.isNone(previous)
@@ -295,19 +295,13 @@ export const queueContributions = Effect.gen(function* () {
               : Option.isSome(previous) && previous.value.kind.startsWith(externalPrefix)
                 ? previous.value.kind.slice(externalPrefix.length)
                 : undefined
-          const model = 'model' in request ? request.model : undefined
           const message = yield* kernel.invoke(messagesSend, { thread: row.thread_id, parts }).pipe(posted)
           yield* awaitAnswer(row.thread_id, message.seq)
 
+          // The model is the thread's route alone (council 2026-12-15): the last turn's bare model would drop its account
+          // and effort, and outvote a pick made since.
           const threadId = row.thread_id
-          const turn: typeof agentRun.input.Type =
-            agent === undefined
-              ? model === undefined
-                ? { threadId }
-                : { threadId, model }
-              : model === undefined
-                ? { threadId, agent }
-                : { threadId, agent, model }
+          const turn: typeof agentRun.input.Type = agent === undefined ? { threadId } : { threadId, agent }
           return (yield* kernel.invoke(agentRun, turn).pipe(posted)).runId
         })
       // A steer carries text only: a message with pictures or annotations waits for the running turn to end, then posts whole.

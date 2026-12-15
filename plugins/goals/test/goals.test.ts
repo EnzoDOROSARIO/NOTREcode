@@ -381,6 +381,39 @@ describe('goals', () => {
   )
 
   it.live(
+    "a round runs on the thread's route, not on the model the thread's last turn ran on",
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          const asked: Array<string> = []
+          yield* session({
+            home,
+            unrouted: true,
+            script: request => {
+              asked.push(request.model)
+              return { text: ['working'] }
+            },
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* supervise(kernel)
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'route' })
+              yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+              yield* kernel.invoke(agentRun, { threadId: thread.id, model: 'scripted/a', wait: true })
+              // Council 2026-12-15: the thread route is a goal round's only source; a pick made since the last turn wins.
+              const route = { model: 'scripted/b', account: null, effort: null }
+              yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: route, scope: 'thread', thread: thread.id })
+              yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'One round.', maxRounds: 1 })
+              yield* goalWhere(kernel, thread.id, goal => goal.phase !== 'active')
+              assert.deepStrictEqual(asked.slice(1, 2), ['scripted/b'])
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
     'a round on a thread nothing picked a model for pauses the goal with the way to pick one',
     () =>
       live(

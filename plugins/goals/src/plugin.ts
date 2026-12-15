@@ -74,7 +74,7 @@ const goalsUi = contributeUi({ plugin: 'goals', entries: [goalsPanel, goalRowIte
 const activeStates: ReadonlyArray<RunState> = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
 const triggerPrefix = 'goal-'
 
-const TurnInput = Schema.Struct({ agent: Schema.optionalKey(Schema.String), model: Schema.optionalKey(Schema.String) })
+const TurnInput = Schema.Struct({ agent: Schema.optionalKey(Schema.String) })
 const decodeTurnInput = Schema.decodeUnknownOption(TurnInput)
 const AgentRunOutput = Schema.Struct({ runId: Schema.String })
 const decodeAgentRun = Schema.decodeUnknownEffect(AgentRunOutput)
@@ -253,7 +253,11 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           return Option.flatMap(DecisionAdvice.reasoned(answer.value), verdict => (verdict.verdict === 'pass' ? Option.some(verdict.reason) : Option.none()))
         }).pipe(Effect.withSpan('goal stall advice', { attributes: { goalId: stored.goal.id } }))
 
-      /** The agent and model of the thread's last turn, so every round runs with what the person chose. */
+      /**
+       * The agent of the thread's last turn, so every round runs with the agent the person chose. The model is the thread
+       * route alone (council 2026-12-15): the last turn's bare model dropped its account and effort and outvoted a pick
+       * made since.
+       */
       const lastTurn = (threadId: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel

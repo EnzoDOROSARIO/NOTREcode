@@ -5321,6 +5321,9 @@ importers:
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../../packages/cli-plugin
+      '@notrecode/config':
+        specifier: workspace:*
+        version: link:../../config
       '@notrecode/goals':
         specifier: workspace:*
         version: link:..
@@ -9024,6 +9027,9 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
+      '@notrecode/config':
+        specifier: workspace:*
+        version: link:../../config
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../events-bus

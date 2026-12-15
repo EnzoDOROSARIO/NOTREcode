@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { agentLoopPlugin } from '@notrecode/agent-loop'
+import { agentLoopPlugin, AgentLoopSettings, ThreadSettings } from '@notrecode/agent-loop'
 import { budgetsPlugin } from '@notrecode/budgets'
 import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
@@ -7,6 +7,7 @@ import { agent, human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { runsWatch } from '@notrecode/runs'
+import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { builtin, local } from '@notrecode/runtime'
 import { type Fire, triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Effect, Layer, Option, Queue, Schema, type Scope, Stream } from 'effect'
@@ -64,7 +65,10 @@ export const session = <A, E>(input: {
       id: 'agent-loop',
       description: 'Native agent loop.',
       enabledByDefault: true,
-      config: NoConfig,
+      // Its settings declare the thread-scoped keys (`agent-loop.modelRoute`) config.set may write for a thread.
+      config: AgentLoopSettings,
+      threadSettings: ThreadSettings.fields,
+      threadOnlySettings: ThreadSettings.threadOnlyFields,
       plugins: () => [
         agentLoopPlugin({
           defaultModel: 'scripted/default',
@@ -82,7 +86,8 @@ export const session = <A, E>(input: {
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: distribution => [...distribution.filter(entry => !['triggers', 'delegation', 'goals'].includes(entry.id)), ...extra],
+    // The config built-in writes a thread's route (`agent-loop.modelRoute`), the one a goal round runs on.
+    builtins: distribution => withConfigBuiltin([...distribution.filter(entry => !['triggers', 'delegation', 'goals', 'config'].includes(entry.id)), ...extra]),
     plugins: [
       triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }),
       goalsPlugin(input.goals),
