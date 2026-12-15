@@ -198,6 +198,29 @@ describe.concurrent('background jobs', () => {
   )
 
   it.live(
+    'refuses a background job past the configured limit, naming how many run and how to free one',
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* workspace({ tools: { limits: { shellMaxBackgroundJobs: 1 } } })
+        const first = yield* kernel.invoke(shellRun, { command: '/bin/sleep 30', background: true })
+        if (first._tag !== 'Started') return assert.fail('expected the first job to start')
+        const refused = yield* Effect.flip(kernel.invoke(shellRun, { command: '/bin/sleep 30', background: true }))
+        assert.isTrue(refused._tag === 'JobLimitReached', 'a second job past the cap is refused')
+        if (refused._tag !== 'JobLimitReached') return
+        assert.strictEqual(refused.running, 1)
+        assert.strictEqual(refused.limit, 1)
+        assert.include(refused.hint, 'shell.output')
+        assert.include(refused.hint, 'shell.kill')
+        yield* kernel.invoke(shellKill, { jobId: first.jobId })
+
+        const next = yield* kernel.invoke(shellRun, { command: '/bin/sleep 30', background: true })
+        if (next._tag !== 'Started') return assert.fail('a stopped job frees its slot')
+        yield* kernel.invoke(shellKill, { jobId: next.jobId })
+      }),
+    spawns(2) + 2_000,
+  )
+
+  it.live(
     'strips terminal notification escapes from the output and publishes each as one neutral event, sourced to the command and the thread',
     () =>
       Effect.gen(function* () {

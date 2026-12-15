@@ -17,6 +17,9 @@ export const ToolsConfig = Schema.Struct({
     description:
       'A foreground `shell.run` past its timeout keeps running as a background job instead of being killed, returning its job id and output so far (read it with shell.output, stop it with shell.kill). A call can choose either with `onTimeout`. Default false.',
   }),
+  shellMaxBackgroundJobs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))).annotate({
+    description: 'Background shell jobs allowed to run at once. Another `shell.run` past it fails with JobLimitReached, naming how many run. Default 16.',
+  }),
 })
 export type ToolsConfig = typeof ToolsConfig.Type
 

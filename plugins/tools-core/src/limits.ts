@@ -20,6 +20,8 @@ export interface ToolLimits {
   readonly shellOutputBytes: number
   readonly shellTimeoutMs: number
   readonly shellMaxTimeoutMs: number
+  /** Background shell jobs allowed to run at once; another shell.run past it fails with JobLimitReached. */
+  readonly shellMaxBackgroundJobs: number
 }
 
 export const defaultLimits: ToolLimits = {
@@ -35,6 +37,7 @@ export const defaultLimits: ToolLimits = {
   shellOutputBytes: 30_000,
   shellTimeoutMs: 120_000,
   shellMaxTimeoutMs: 600_000,
+  shellMaxBackgroundJobs: 16,
 }
 
 /** NUL in the first 8 KiB: the heuristic git and ripgrep use. */

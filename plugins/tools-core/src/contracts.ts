@@ -118,6 +118,13 @@ export class JobNotFound extends Schema.TaggedError<JobNotFound>()('JobNotFound'
   hint: Schema.String,
 }) {}
 
+/** Too many background shell jobs already run: wait for one or stop one before starting another. */
+export class JobLimitReached extends Schema.TaggedError<JobLimitReached>()('JobLimitReached', {
+  running: Count,
+  limit: Count,
+  hint: Schema.String,
+}) {}
+
 const ReadError = Schema.Union([PathOutsideWorkspace, FileNotFound, NotAFile, BinaryFile, FileTooLarge, FsFailure])
 const WriteError = Schema.Union([PathOutsideWorkspace, NotAFile, FileNotRead, FsFailure])
 const EditError = Schema.Union([PathOutsideWorkspace, FileNotFound, NotAFile, BinaryFile, FileTooLarge, FileNotRead, EditFailed, FsFailure])
@@ -125,7 +132,7 @@ const PatchError = Schema.Union([PathOutsideWorkspace, FileNotFound, NotAFile, F
 const GlobError = Schema.Union([PathOutsideWorkspace, FileNotFound, FsFailure])
 const ListError = Schema.Union([PathOutsideWorkspace, FileNotFound, NotAFile, FsFailure])
 const GrepError = Schema.Union([PathOutsideWorkspace, FileNotFound, InvalidPattern, FsFailure])
-const ShellError = Schema.Union([PathOutsideWorkspace, ShellFailure, FsFailure])
+const ShellError = Schema.Union([PathOutsideWorkspace, ShellFailure, FsFailure, JobLimitReached])
 const JobError = Schema.Union([JobNotFound])
 
 export const workspaceRoot = defineOperation({

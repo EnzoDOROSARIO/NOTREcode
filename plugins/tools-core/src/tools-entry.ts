@@ -50,6 +50,7 @@ export const toolsPlugins = (config: ToolsConfig) => {
         localParticipant: participant,
         turnContext: { project },
         ...(config.shellTimedOutToBackground === undefined ? {} : { shell: { timedOutToBackground: config.shellTimedOutToBackground } }),
+        ...(config.shellMaxBackgroundJobs === undefined ? {} : { limits: { shellMaxBackgroundJobs: config.shellMaxBackgroundJobs } }),
       }
       const plugin = toolsCorePlugin(config.sandbox === undefined ? settings : { ...settings, sandbox: config.sandbox })
       const services = yield* Layer.build(Layer.mergeAll(Workspace.layer(project), ShellJobs.layer))

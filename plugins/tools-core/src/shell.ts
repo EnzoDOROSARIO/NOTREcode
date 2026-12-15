@@ -3,9 +3,19 @@ import { type WireError } from '@notrecode/kernel/errors'
 import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
-import { Clock, Context, Deferred, Duration, Effect, Fiber, Layer, Option, type PlatformError, Record, type Scope, Stream } from 'effect'
+import { Clock, Context, Deferred, Duration, Effect, Fiber, Layer, Option, type PlatformError, Record, type Scope, Semaphore, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { JobNotFound, type ShellJob, shellEnvironment, shellKill, shellOutput, shellRun, type shellStatuses, ShellFailure } from './contracts.ts'
+import {
+  JobLimitReached,
+  JobNotFound,
+  type ShellJob,
+  shellEnvironment,
+  shellKill,
+  shellOutput,
+  shellRun,
+  type shellStatuses,
+  ShellFailure,
+} from './contracts.ts'
 import type { ToolLimits } from './limits.ts'
 import { publishShellOsc } from './notification.ts'
 import type { Resolver } from './workspace.ts'
@@ -128,14 +138,15 @@ interface Job {
  * Background jobs and the scope they run in. Provided once at the entry point, so a job outlives plugin reloads; the
  * scope closes with the runtime and kills whatever still runs.
  */
-export class ShellJobs extends Context.Service<ShellJobs, { readonly scope: Scope.Scope; readonly jobs: Map<string, Job>; readonly nextId: () => string }>()(
-  'notrecode/tools-core/ShellJobs',
-) {
+export class ShellJobs extends Context.Service<
+  ShellJobs,
+  { readonly scope: Scope.Scope; readonly jobs: Map<string, Job>; readonly nextId: () => string; readonly lock: Semaphore.Semaphore }
+>()('notrecode/tools-core/ShellJobs') {
   static readonly layer: Layer.Layer<ShellJobs> = Layer.effect(
     ShellJobs,
     Effect.gen(function* () {
       let counter = 0
-      return { scope: yield* Effect.scope, jobs: new Map<string, Job>(), nextId: () => `job-${++counter}` }
+      return { scope: yield* Effect.scope, jobs: new Map<string, Job>(), nextId: () => `job-${++counter}`, lock: Semaphore.makeUnsafe(1) }
     }),
   )
 }
@@ -294,6 +305,15 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
     return timeout === undefined ? undefined : Math.min(timeout, limits.shellMaxTimeoutMs)
   }
 
+  const runningJobs = () => Array.from(registry.jobs.values()).filter(job => job.status === 'running').length
+
+  const jobLimitError = (running: number) =>
+    new JobLimitReached({
+      running,
+      limit: limits.shellMaxBackgroundJobs,
+      hint: `${running} background job(s) already run (the limit is ${limits.shellMaxBackgroundJobs}). Wait for one with shell.output (wait: true) or stop one with shell.kill, then start this again.`,
+    })
+
   const startJob = (params: {
     readonly command: string
     readonly cwd: string
@@ -379,17 +399,35 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
             if (outcome.exitCode !== null) yield* Effect.annotateCurrentSpan('shell.exit_code', outcome.exitCode)
             return { _tag: 'Completed', ...outcome, ...output(tails) } as const
           }
-          registry.jobs.set(start.job.id, start.job)
+          const capacity = yield* registry.lock.withPermit(
+            Effect.sync(() => {
+              const running = runningJobs()
+              if (running >= limits.shellMaxBackgroundJobs) return { kept: false as const, running }
+              registry.jobs.set(start.job.id, start.job)
+              return { kept: true as const, running }
+            }),
+          )
+          if (!capacity.kept) {
+            if (start.job.fiber !== undefined) yield* Fiber.interrupt(start.job.fiber)
+            start.job.stderr.push(new TextEncoder().encode(`\n${jobLimitError(capacity.running).hint}\n`))
+            return { _tag: 'Completed', status: 'timedOut', exitCode: null, ...output(tails) } as const
+          }
           return { _tag: 'Backgrounded', jobId: start.job.id, status: start.job.status, exitCode: start.job.exitCode, ...output(tails) } as const
         }
-        const start = yield* startJob({ command: input.command, cwd, ...tails, timeoutMs: timeoutOf(input.timeoutMs, undefined) })
-        // Returns once the process runs, so a job id always names a live or finished process and a spawn failure reaches the caller.
-        yield* Effect.raceFirst(Deferred.await(start.spawned), Deferred.await(start.job.done))
-        const failure = start.failure()
-        if (failure !== undefined && !(yield* Deferred.isDone(start.spawned))) return yield* failure
+        return yield* registry.lock.withPermit(
+          Effect.gen(function* () {
+            const running = runningJobs()
+            if (running >= limits.shellMaxBackgroundJobs) return yield* jobLimitError(running)
+            const start = yield* startJob({ command: input.command, cwd, ...tails, timeoutMs: timeoutOf(input.timeoutMs, undefined) })
+            // Returns once the process runs, so a job id always names a live or finished process and a spawn failure reaches the caller.
+            yield* Effect.raceFirst(Deferred.await(start.spawned), Deferred.await(start.job.done))
+            const failure = start.failure()
+            if (failure !== undefined && !(yield* Deferred.isDone(start.spawned))) return yield* failure
 
-        registry.jobs.set(start.job.id, start.job)
-        return { _tag: 'Started', jobId: start.job.id } as const
+            registry.jobs.set(start.job.id, start.job)
+            return { _tag: 'Started', jobId: start.job.id } as const
+          }),
+        )
       }),
   })
 
