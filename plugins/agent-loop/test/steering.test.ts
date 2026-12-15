@@ -3,10 +3,10 @@ import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ModelMessage, ModelRequest } from '@notrecode/models/contracts'
-import { type RunEventBody, runsWatch, type RunState } from '@notrecode/runs'
+import { type RunEventBody, runsGet, runsWatch, type RunState } from '@notrecode/runs'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, Option, type Scope, Stream } from 'effect'
-import { type AgentEvent, agentEvents, agentRun, agentSteer, isAgentProgress } from '../src/index.ts'
+import { type AgentEvent, agentEvents, agentInterrupt, agentRun, agentSteer, isAgentProgress } from '../src/index.ts'
 import { fixtureTools, modelHold, scratch, session } from './harness.ts'
 
 const model = 'scripted/default'
@@ -250,6 +250,39 @@ describe('steering', () => {
           )
           yield* Deferred.succeed(gates.release, undefined)
           assert.strictEqual((yield* settled(run.runId)).state, 'completed')
+        }),
+      )
+    }),
+  )
+
+  live('a stop naming an old run leaves the turn that runs now alone', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.wait'] }] },
+          plugins: [fixtureTools(gates)],
+          turns: [{ text: ['first done'] }, { toolCalls: [{ name: 'fixture_wait', params: {} }] }, { text: ['second done'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('first')
+          const first = yield* kernel.invoke(agentRun, { threadId })
+          assert.strictEqual((yield* settled(first.runId)).state, 'completed')
+          yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'second' }] })
+          const next = yield* kernel.invoke(agentRun, { threadId })
+          assert.notStrictEqual(next.runId, first.runId)
+          yield* Deferred.await(gates.reached)
+          // A Stop pressed on the first turn that reaches the server only once the next one runs.
+          const stopped = yield* kernel.invoke(agentInterrupt, { runId: first.runId })
+          assert.deepStrictEqual(stopped, { runId: first.runId, state: 'completed' }, 'the old run is over: the stop changes nothing')
+          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: next.runId })).state, 'running', 'the turn running now goes on')
+          yield* Deferred.succeed(gates.release, undefined)
+          assert.strictEqual((yield* settled(next.runId)).state, 'completed')
+          assert.deepStrictEqual(texts(yield* messagesOf(threadId)), ['human:first', 'agent:first done', 'human:second', 'agent:second done'])
         }),
       )
     }),

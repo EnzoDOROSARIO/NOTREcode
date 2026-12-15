@@ -791,6 +791,50 @@ describe('the message queue', () => {
     }),
   )
 
+  // A stopped turn is not a completed one: what waited behind it stays on hold, neither sent nor failed.
+  live('a stopped turn leaves the messages queued behind it on hold until Send now sends one', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.wait'] }] },
+          plugins: [fixtureTools(gates)],
+          turns: [{ toolCalls: [{ name: 'fixture_wait', params: {} }] }, { text: ['second done'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'stopped' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id })
+          yield* Deferred.await(gates.reached)
+          const queued = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })
+          assert.isNull(queued.sent, 'the running turn holds it')
+          yield* kernel.invoke(agentInterrupt, { runId: run.runId, force: true })
+          yield* kernel.stream(runsWatch, { runId: run.runId }).pipe(
+            Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'cancelled'),
+            Stream.runHead,
+          )
+          assert.deepStrictEqual(
+            (yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages.map(message => [message.text, message.state]),
+            [['second', 'queued']],
+            'still queued, neither sent nor failed',
+          )
+          assert.notInclude(yield* messagesOf(thread.id), 'human:second', 'a stop sends nothing on its own')
+          const sent = yield* kernel.invoke(agentQueueSend, { threadId: thread.id, id: queued.queued?.id ?? '' })
+          assert.isNotNull(sent.sent, 'Send now sends it as the next turn')
+          yield* messagesOf(thread.id).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: texts => texts.includes('agent:second done') }),
+            Effect.timeout('5 seconds'),
+          )
+          assert.deepStrictEqual(yield* messagesOf(thread.id), ['human:first', 'human:second', 'agent:second done'])
+        }),
+      )
+    }),
+  )
+
   live('holds a message while an external runtime’s turn runs and sends it through that runtime once the turn completes', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
