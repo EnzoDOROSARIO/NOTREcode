@@ -140,6 +140,42 @@ describe('portable commands on Windows', () => {
       ),
     )
 
+    it('reads the interpreter a #! line names', () => {
+      assert.deepStrictEqual(PortableCommands.shebangOf('#!/usr/bin/env node\nconsole.log(1)'), { program: 'node', args: [] })
+      assert.deepStrictEqual(PortableCommands.shebangOf('#!/bin/sh\nexit 0'), { program: 'sh', args: [] })
+      assert.deepStrictEqual(PortableCommands.shebangOf('#!/usr/bin/env -S node --no-warnings\n'), { program: 'node', args: ['--no-warnings'] })
+      assert.deepStrictEqual(PortableCommands.shebangOf('#!/usr/bin/python3 -u\r\n'), { program: 'python3', args: ['-u'] })
+      assert.isUndefined(PortableCommands.shebangOf('echo no shebang'))
+    })
+
+    it.effect('runs a #! script found first on PATH through its interpreter, never a same-named .exe further down', () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const root = yield* tree(['real/claude.exe', 'node/node.exe', 'Git/cmd/git.exe', 'Git/bin/bash.exe'])
+          yield* fs.makeDirectory(path.join(root, 'fake'))
+          yield* fs.writeFileString(path.join(root, 'fake', 'claude'), '#!/usr/bin/env node\nconsole.log("fake")\n')
+          yield* fs.writeFileString(path.join(root, 'fake', 'gh'), '#!/bin/sh\necho fake gh\n')
+          yield* fs.writeFileString(path.join(root, 'fake', 'notes'), 'plain text, no interpreter\n')
+          const { seen, spawner } = yield* recording
+          const inherited = { Path: ['fake', 'real', 'node', 'Git/cmd'].map(each => path.join(root, each)).join(';'), PATHEXT: '.EXE;.CMD' }
+          const portable = portableCommands({ spawner, platform: 'win32', fs, path, inherited: Effect.succeed(inherited) })
+          const spawn = (command: ChildProcess.StandardCommand) => Effect.exit(Effect.scoped(portable.spawn(command)))
+          yield* spawn(ChildProcess.make('claude', ['-p']))
+          yield* spawn(ChildProcess.make('gh', ['pr', 'view']))
+          yield* spawn(ChildProcess.make('notes', []))
+          const [claude, gh, notes] = yield* Ref.get(seen)
+          assert.strictEqual(claude?.command, path.join(root, 'node', 'node.exe'))
+          assert.deepStrictEqual(claude?.args, [path.join(root, 'fake', 'claude'), '-p'])
+          assert.strictEqual(gh?.command, path.join(root, 'Git', 'bin', 'bash.exe'))
+          assert.deepStrictEqual(gh?.args, [path.join(root, 'fake', 'gh'), 'pr', 'view'])
+          // No interpreter: the script itself, which fails to start, rather than anything else answering for it.
+          assert.strictEqual(notes?.command, path.join(root, 'fake', 'notes'))
+        }),
+      ),
+    )
+
     it.effect('is the platform spawner itself off Windows', () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem

@@ -60,7 +60,16 @@ const isFile = (fs: FileSystem.FileSystem, candidate: string) =>
  * directory part resolves against `cwd` only. `None` when nothing matches.
  */
 const findWindowsExecutable = (deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path }) =>
-  Effect.fnUntraced(function* (input: { readonly command: string; readonly env: Environment; readonly cwd?: string | undefined }) {
+  Effect.fnUntraced(function* (input: {
+    readonly command: string
+    readonly env: Environment
+    readonly cwd?: string | undefined
+    /**
+     * Also answer a directory's extensionless file when it has no `PATHEXT` match (a `#!` script, as Git Bash and a POSIX
+     * shell would run it): the spawner runs it through its interpreter (`shebangOf`).
+     */
+    readonly scripts?: boolean | undefined
+  }) {
     const extensions = (environmentValue(input.env, 'PATHEXT') ?? '')
       .split(';')
       .map(extension => extension.trim().toUpperCase())
@@ -80,9 +89,30 @@ const findWindowsExecutable = (deps: { readonly fs: FileSystem.FileSystem; reado
         const candidate = deps.path.resolve(directory, name)
         if (yield* isFile(deps.fs, candidate)) return Option.some(candidate)
       }
+      if (input.scripts === true && !names.includes(input.command)) {
+        const script = deps.path.resolve(directory, input.command)
+        if (yield* isFile(deps.fs, script)) return Option.some(script)
+      }
     }
     return Option.none<string>()
   })
+
+/**
+ * The interpreter a `#!` line names, as words to put before the script: `#!/usr/bin/env node` and `#!/usr/bin/node`
+ * name `node`, a POSIX shell (`sh`, `bash`, `/usr/bin/env bash`) is the resolved POSIX shell, and `#!/usr/bin/env -S x
+ * -y` keeps its flags. `undefined` when the file has no `#!` line.
+ */
+const shebangOf = (text: string): { readonly program: string; readonly args: ReadonlyArray<string> } | undefined => {
+  const line = /^#!([^\r\n]*)/u.exec(text)?.[1]?.trim()
+  if (line === undefined || line === '') return undefined
+  const words = line.split(/\s+/u)
+  const named = words[0] ?? ''
+  const viaEnv = named.endsWith('/env')
+  const rest = viaEnv ? words.slice(1).filter(word => word !== '-S') : words.slice(1)
+  const program = viaEnv ? (rest[0] ?? '') : named.slice(named.lastIndexOf('/') + 1)
+  if (program === '') return undefined
+  return { program, args: viaEnv ? rest.slice(1) : rest }
+}
 
 /** Which language the resolved shell speaks: a command string is handed to it accordingly. */
 export type ShellKind = 'posix' | 'powershell' | 'cmd'
@@ -309,10 +339,32 @@ const portableStandard = (deps: {
     }
     const typed = extensionOf(command.command)
     if (typed === '.EXE' || typed === '.COM') return ChildProcess.make(command.command, [...command.args], base)
-    const found = yield* find({ command: command.command, env: lookupEnv, cwd: options.cwd })
+    const found = yield* find({ command: command.command, env: lookupEnv, cwd: options.cwd, scripts: true })
     if (Option.isNone(found)) return ChildProcess.make(command.command, [...command.args], base)
     const kind = extensionOf(found.value)
-    if (kind !== '.CMD' && kind !== '.BAT') return ChildProcess.make(found.value, [...command.args], base)
+    // Anything else found first is a script (`#!`), which a POSIX shell would run here: a test's fake CLI, a script in
+    // ~/bin, a `.mjs` named as typed. Its interpreter runs it, rather than Windows going on to a same-named `.exe` further
+    // down PATH or refusing a file it cannot execute.
+    if (kind !== '.EXE' && kind !== '.COM' && kind !== '.CMD' && kind !== '.BAT') {
+      const head = yield* deps.fs.readFileString(found.value).pipe(
+        Effect.map(text => text.slice(0, 256)),
+        Effect.orElseSucceed(() => ''),
+      )
+      // The first match stands, as on macOS and Linux: a script nothing can run fails to start rather than letting a
+      // same-named program further down PATH answer in its place.
+      const unrunnable = ChildProcess.make(found.value, [...command.args], base)
+      const shebang = shebangOf(head)
+      if (shebang === undefined) return unrunnable
+      if (shebang.program === 'sh' || shebang.program === 'bash' || shebang.program === 'dash') {
+        const shell = yield* resolveShell(lookupEnv)
+        if (shell.kind !== 'posix') return unrunnable
+        return ChildProcess.make(shell.path, [...shebang.args, found.value, ...command.args], throughShell)
+      }
+      const interpreter = yield* find({ command: shebang.program, env: lookupEnv })
+      if (Option.isNone(interpreter)) return unrunnable
+      return ChildProcess.make(interpreter.value, [...shebang.args, found.value, ...command.args], base)
+    }
+    if (kind === '.EXE' || kind === '.COM') return ChildProcess.make(found.value, [...command.args], base)
     // An npm or pnpm shim only starts Node on a script: run that directly, so no argument passes through cmd.exe (which
     // cannot carry a newline, the multi-line prompt a CLI is handed) and a stop reaches the CLI itself.
     const shim = yield* nodeShimOf(deps, { file: found.value, env: lookupEnv, find })
@@ -365,4 +417,5 @@ export class PortableCommands {
   static readonly findWindowsExecutable = findWindowsExecutable
   static readonly cmdCommandLine = cmdCommandLine
   static readonly environmentValue = environmentValue
+  static readonly shebangOf = shebangOf
 }
