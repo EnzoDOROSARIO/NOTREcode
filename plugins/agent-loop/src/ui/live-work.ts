@@ -15,7 +15,9 @@ import { agentEvents, isAgentProgress } from '../contracts.ts'
  * DSH's Working row above the composer, the top of its stack: while a turn runs, what it does now (the running tool call
  * or command, from `agent.events`), how long it has run, and Open in Runs; it unfolds into the steps so far. The first
  * item of the Working line (`thread.composer.working`), which the thread panel draws only while the turn works (not
- * parked on a person), with the turn as its `runId` param; the line's other items (subagents) follow it.
+ * parked on a person), with the turn as its `runId` param; the line's other items (subagents) follow it. Drawn only
+ * once the turn has made a tool call: before the first one the card holds no row, and the composer's own spinner and
+ * Stop already say the turn runs.
  */
 
 const StepStatus = Schema.Literals(['running', 'approval', 'done', 'failed'])
@@ -230,7 +232,11 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
     ToggledWorking: $ => $.evolve({ working: !$.model.working }),
     PressedRuns: $ => $.emit(IslandEvents.OpenPanel({ kind: 'runs', params: {} })),
   },
-  view: (h, model) => h.div.attr('data-part', 'live-work').children(model.runId !== '' && workingView(h, model)),
+  view: (h, model) => {
+    const turn = model.turn.runId === model.runId ? model.turn : undefined
+    // A card with no tool call yet holds only a spinner and its word: the composer's own seat says the turn runs.
+    return h.div.attr('data-part', 'live-work').children(model.runId !== '' && (turn?.steps.length ?? 0) > 0 && workingView(h, model))
+  },
 })
 
 /**
@@ -282,22 +288,20 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkMode
           .class(working.steps)
           .attr('data-part', 'working-steps')
           .children(
-            ...(steps.length === 0
-              ? [h.li.class(working.step).children('Thinking')]
-              : steps.map(step =>
-                  h.li
-                    .key(step.callId)
-                    .class(working.step)
-                    .attr('data-step', step.callId)
-                    .attr('data-status', step.status)
-                    .children(
-                      h.span.class(stepMarks[step.status]).attr('aria-hidden', 'true'),
-                      h.span.class(srOnly).children(step.status),
-                      h.span.class(working.stepTool).children(toolLabel(step.tool)),
-                      h.span.class(classes(stackRow.detail, stackText)).attrs(stackReadable(step.detail)).children(step.detail),
-                      h.span.class(stackRow.duration).children(stepTime(step, model.now)),
-                    ),
-                )),
+            ...steps.map(step =>
+              h.li
+                .key(step.callId)
+                .class(working.step)
+                .attr('data-step', step.callId)
+                .attr('data-status', step.status)
+                .children(
+                  h.span.class(stepMarks[step.status]).attr('aria-hidden', 'true'),
+                  h.span.class(srOnly).children(step.status),
+                  h.span.class(working.stepTool).children(toolLabel(step.tool)),
+                  h.span.class(classes(stackRow.detail, stackText)).attrs(stackReadable(step.detail)).children(step.detail),
+                  h.span.class(stackRow.duration).children(stepTime(step, model.now)),
+                ),
+            ),
           ),
     )
 }

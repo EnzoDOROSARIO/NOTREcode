@@ -619,10 +619,22 @@ describe('timeline model changes', () => {
   it('does not count the previous turn while a new run is ahead of its prompt on another page', () => {
     const previous = [message(1_000, me, [{ _tag: 'Text', text: 'First' }]), stamped(2_000, 'r1', 1, 'Done')]
     const working = (messages: ReadonlyArray<ThreadMessage>) => rows(input({ busy: true, runId: 'r2', messages })).at(-1)
-    assert.deepInclude(working(previous), { _tag: 'Working', since: 0 })
+    // A bare Working line (no clock, no thinking) is the empty placeholder: it is dropped.
+    assert.notInclude(
+      rows(input({ busy: true, runId: 'r2', messages: previous })).map(item => item._tag),
+      'Working',
+    )
     const next = message(120_000, me, [{ _tag: 'Text', text: 'Next' }])
     assert.deepInclude(working([...previous, next]), { _tag: 'Working', since: next.at })
     assert.deepInclude(working([...previous, next, stamped(121_000, 'r2', 1, 'Started')]), { _tag: 'Working', since: next.at })
+  })
+
+  it('keeps the Working line once it has a thinking line, and drops the bare placeholder', () => {
+    const previous = [message(1_000, me, [{ _tag: 'Text', text: 'First' }]), stamped(2_000, 'r1', 1, 'Done')]
+    const thought = rows(
+      input({ busy: true, runId: 'r2', messages: previous, live: { runId: 'r2', step: 1, text: '', reasoning: 'Reading the diff\n', calls: [] } }),
+    )
+    assert.deepInclude(thought.at(-1), { _tag: 'Working', thought: 'Reading the diff', since: 0 })
   })
 
   it('draws the working line with the newest thinking line while a turn runs, and a finished turn’s thought inside its fold', () => {

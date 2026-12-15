@@ -74,6 +74,21 @@ describe('the Working row', () => {
     }),
   )
 
+  it.effect('draws no Working row until the turn has a tool call to name', () =>
+    Effect.gen(function* () {
+      const s = yield* placed('r1')
+      const calls = Subscription.keyOf('calls', ['t1'])
+      const turn = Subscription.keyOf('turn', ['r1'])
+      s.subscription(turn, LiveWorkMessage.TurnStarted({ runId: 'r1', startedAt: 1_000 }))
+      s.expect(Locator.attr('data-part', 'working')).toBeAbsent()
+      s.subscription(calls, LiveWorkMessage.Called({ runId: 'r1', callId: 'c0', tool: 'shell.run', detail: 'ls -la', at: 1_500 }))
+      s.expect(Locator.attr('data-part', 'working')).toExist()
+      s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('ls -la')
+      s.click(Locator.attr('data-part', 'working-toggle'))
+      s.expect(Locator.attr('data-part', 'working-steps')).toHaveText(/ls -la/u)
+    }),
+  )
+
   it.effect('a call parked on an approval marks the row, so the stack above the composer may grow for it', () =>
     Effect.gen(function* () {
       const s = yield* placed('r1')

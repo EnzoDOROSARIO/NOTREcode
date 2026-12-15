@@ -564,15 +564,13 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     })
   }
   // A turn parked on a person does no work: the approval card is the one signal, not a "Working" clock beside it.
-  if (input.busy && !pending && input.waiting !== true && !TimelineRead.parked(input.toolStatus))
-    shown.push({
-      _tag: 'Working',
-      key: 'working',
-      since: TimelineRead.workingSince({ messages: input.messages, runId: running }),
-      thought: lastLine(input.live.reasoning ?? ''),
-      runId: running,
-    })
-  else if (!input.busy && sending === undefined && input.subagentSince !== undefined)
+  // A bare "Working" line with no clock and no thinking is the empty placeholder (owner 2026-12-15): it goes, the
+  // composer's spinner and Stop already say the turn runs.
+  if (input.busy && !pending && input.waiting !== true && !TimelineRead.parked(input.toolStatus)) {
+    const since = TimelineRead.workingSince({ messages: input.messages, runId: running })
+    const thought = lastLine(input.live.reasoning ?? '')
+    if (since > 0 || thought !== '') shown.push({ _tag: 'Working', key: 'working', since, thought, runId: running })
+  } else if (!input.busy && sending === undefined && input.subagentSince !== undefined)
     shown.push({ _tag: 'Working', key: 'working', since: input.subagentSince, thought: '', runId: '' })
   const pinned = input.pinned ?? (() => false)
   const grouped = groupCalls({
