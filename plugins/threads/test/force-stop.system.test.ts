@@ -47,6 +47,28 @@ describe('web: Stop becomes Force stop on a turn that runs on', () => {
             yield* fill(page, '#message-draft', `Hang on ${viewport.name}`)
             yield* press(page, '#message-draft', 'Enter')
             yield* Effect.promise(() => page.locator('[data-part="calls-head"][data-status="running"]', { hasText: 'while' }).waitFor({ timeout: 60_000 }))
+            // While a tool runs, nothing in the composer row passes the card's edge (the phone row used to spill out).
+            const row = yield* Effect.promise(() =>
+              page.evaluate(() => {
+                const card = document.querySelector('[data-part="composer-card"]')?.getBoundingClientRect()
+                if (card === undefined) return null
+                const past = [...document.querySelectorAll<HTMLElement>('[data-part="composer-bar"] *')]
+                  .filter(element => element.getClientRects().length > 0)
+                  .map(element => ({ element, box: element.getBoundingClientRect() }))
+                  .filter(({ box }) => box.width > 0 && box.height > 0 && (box.right > card.right + 1 || box.left < card.left - 1))
+                  .map(({ element, box }) => ({
+                    part: element.getAttribute('data-part') ?? element.id ?? element.getAttribute('aria-label') ?? element.tagName,
+                    left: Math.round(box.left),
+                    right: Math.round(box.right),
+                    cardRight: Math.round(card.right),
+                    text: (element.textContent ?? '').slice(0, 40),
+                  }))
+                return { cardRight: Math.round(card.right), past: past.slice(0, 12) }
+              }),
+            )
+            yield* paths.shoot(page, `force-stop/${viewport.name}-00-running.png`)
+            assert.isNotNull(row, 'the composer card is drawn')
+            assert.deepStrictEqual(row?.past ?? [], [], `nothing passes the composer card's edge (card right ${row?.cardRight})`)
 
             yield* Effect.promise(() => page.locator('#interrupt[aria-label="Stop"]').click())
             const force = page.locator('#interrupt[aria-label="Force stop"]')

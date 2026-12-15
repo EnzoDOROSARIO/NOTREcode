@@ -1035,6 +1035,8 @@ const styles = {
     paddingTop: 0.5,
     paddingBottom: 1,
     paddingInline: 1,
+    // A phone-wide pane keeps every control inside the card's rounded edge, 4 px off the border.
+    '@container (inline-size < 480px)': { paddingInline: 0.5 },
   }),
   // The start group gives way first: on a phone it scrolls sideways under the model chip, the ring and Send.
   // DSH's back-to-bottom (owner round 5): a 36 px round button floating above the stack's right edge, in line with the
@@ -1166,7 +1168,8 @@ const styles = {
     // The row's controls are lazy islands: the row keeps their height while they load, so the card never grows under them.
     minHeight: '32px',
     // A phone's busy row holds Stop, Send now, Steer and the seat at 44 px each: the model chip gives way, never the seat.
-    phone: { gap: 0.5, minHeight: '44px' },
+    // The gaps fold a step tighter there so the running-tool chip fits beside them.
+    phone: { gap: 0.25, minHeight: '44px' },
     paneTight: { gap: 0.5 },
   }),
   // The folder chip's seat (`core:folder`): a tight pane folds it into ⋯ (`composer-more-component.ts`). It stays laid

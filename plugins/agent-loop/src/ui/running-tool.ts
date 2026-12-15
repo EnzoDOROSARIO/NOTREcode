@@ -83,6 +83,8 @@ const styles = {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 0.75,
+    // It gives way inside the composer row before the row can pass the card's edge: the label cuts to its ellipsis.
+    minWidth: 0,
     maxWidth: '200px',
     height: '28px',
     paddingInline: 1,
