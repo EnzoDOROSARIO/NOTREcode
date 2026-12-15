@@ -53,7 +53,9 @@ const mounted = (compact: boolean) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(InboxBellNoDeps, {})
 
-    return s.resolve(Configure, BellMessage.Configured({ compact })).resolve(Count, BellMessage.Counted({ unread: 5, forYou: 2, needsAction: 1, agents: 2 }))
+    return s
+      .resolve(Configure, BellMessage.Configured({ compact }))
+      .resolve(Count, BellMessage.Counted({ unread: 5, forYou: 2, needsAction: 1, agents: 2, forYouAndNeedsAction: 3 }))
   })
 
 describe('the inbox bell', () => {
@@ -70,7 +72,7 @@ describe('the inbox bell', () => {
       s.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications, 3 waiting')
       const quiet = (yield* HtmlScene.make(InboxBellNoDeps, {}))
         .resolve(Configure, BellMessage.Configured({ compact: true }))
-        .resolve(Count, BellMessage.Counted({ unread: 0, forYou: 0, needsAction: 0, agents: 0 }))
+        .resolve(Count, BellMessage.Counted({ unread: 0, forYou: 0, needsAction: 0, agents: 0, forYouAndNeedsAction: 0 }))
       quiet.expect(Locator.attr('data-badge', 'open-notifications')).toBeAbsent()
       quiet.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications')
     }),
@@ -80,12 +82,12 @@ describe('the inbox bell', () => {
     Effect.gen(function* () {
       const s = (yield* HtmlScene.make(InboxBellNoDeps, {}))
         .resolve(Configure, BellMessage.Configured({ compact: true }))
-        .resolve(Count, BellMessage.Counted({ unread: 56, forYou: 0, needsAction: 0, agents: 56 }))
+        .resolve(Count, BellMessage.Counted({ unread: 56, forYou: 0, needsAction: 0, agents: 56, forYouAndNeedsAction: 0 }))
       s.expect(Locator.attr('data-badge', 'open-notifications')).toBeAbsent()
       s.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications')
       const mixed = (yield* HtmlScene.make(InboxBellNoDeps, {}))
         .resolve(Configure, BellMessage.Configured({ compact: true }))
-        .resolve(Count, BellMessage.Counted({ unread: 59, forYou: 2, needsAction: 1, agents: 56 }))
+        .resolve(Count, BellMessage.Counted({ unread: 59, forYou: 2, needsAction: 1, agents: 56, forYouAndNeedsAction: 3 }))
       mixed.expect(Locator.attr('data-badge', 'open-notifications')).toHaveText('3')
       mixed.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications, 3 waiting')
     }),

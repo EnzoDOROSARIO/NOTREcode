@@ -34,7 +34,7 @@ type Row = typeof Row.Type
 export const BellMessage = UiSchema.TaggedEnum({
   Configured: { compact: Schema.Boolean },
   Changed: {},
-  Counted: { unread: Schema.Number, forYou: Schema.Number, needsAction: Schema.Number, agents: Schema.Number },
+  Counted: { unread: Schema.Number, forYou: Schema.Number, needsAction: Schema.Number, agents: Schema.Number, forYouAndNeedsAction: Schema.Number },
   Toggled: { open: Schema.Boolean },
   Filtered: { filter: Filter },
   /** `now` is when the list was read: the day headings count from it, so a redraw never moves a row to another day. */
@@ -47,11 +47,18 @@ export const BellMessage = UiSchema.TaggedEnum({
 })
 type BellMessage = typeof BellMessage.Type
 
-const Counts = Schema.Struct({ unread: Schema.Number, forYou: Schema.Number, needsAction: Schema.Number, agents: Schema.Number })
+const Counts = Schema.Struct({
+  unread: Schema.Number,
+  forYou: Schema.Number,
+  needsAction: Schema.Number,
+  agents: Schema.Number,
+  // A device that kept counts before the field existed draws no pill until inbox.counts answers.
+  forYouAndNeedsAction: Schema.Number.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
+})
 type Counts = typeof Counts.Type
 
 const countsKey = 'notrecode.inbox.bell-counts'
-const noCounts: Counts = { unread: 0, forYou: 0, needsAction: 0, agents: 0 }
+const noCounts: Counts = { unread: 0, forYou: 0, needsAction: 0, agents: 0, forYouAndNeedsAction: 0 }
 const decodeCounts = Schema.decodeUnknownOption(Schema.fromJsonString(Counts))
 
 /**
@@ -93,10 +100,16 @@ export class Count extends Command.Service<Count>()('inbox-bell/Count', { args: 
       KernelClient,
       client => () =>
         client.invoke(inboxCounts, {}).pipe(
-          Effect.map(counts => ({ unread: counts.unread, forYou: counts.forYou, needsAction: counts.needsAction, agents: counts.agents })),
+          Effect.map(counts => ({
+            unread: counts.unread,
+            forYou: counts.forYou,
+            needsAction: counts.needsAction,
+            agents: counts.agents,
+            forYouAndNeedsAction: counts.forYouAndNeedsAction,
+          })),
           Effect.tap(rememberCounts),
           Effect.map(counts => BellMessage.Counted(counts)),
-          Effect.orElseSucceed(() => BellMessage.Counted({ unread: 0, forYou: 0, needsAction: 0, agents: 0 })),
+          Effect.orElseSucceed(() => BellMessage.Counted(noCounts)),
         ),
     ),
   )
@@ -383,6 +396,7 @@ const Model = Schema.Struct({
   forYou: Schema.Number,
   needsAction: Schema.Number,
   agents: Schema.Number,
+  forYouAndNeedsAction: Schema.Number,
   open: Schema.Boolean,
   filter: Filter,
   rows: Schema.NullOr(Schema.Array(Row)),
@@ -524,7 +538,7 @@ export const InboxBellNoDeps = Def.make({
   update: {
     Configured: ($, { compact }) => $.evolve({ compact }),
     Changed: $ => ($.model.open ? $.run(Count.make()).run(List.make({ filter: $.model.filter })) : $.run(Count.make())),
-    Counted: ($, { unread, forYou, needsAction, agents }) => $.evolve({ unread, forYou, needsAction, agents }),
+    Counted: ($, { unread, forYou, needsAction, agents, forYouAndNeedsAction }) => $.evolve({ unread, forYou, needsAction, agents, forYouAndNeedsAction }),
     // Opening reads the list again: a notice may have landed since the last look.
     Toggled: ($, { open }) => (open ? $.evolve({ open, error: '' }).run(List.make({ filter: $.model.filter })) : $.evolve({ open })),
     Filtered: ($, { filter }) => ($.model.filter === filter ? $ : $.evolve({ filter, rows: null, error: '' }).run(List.make({ filter }))),
@@ -550,8 +564,8 @@ export const InboxBellNoDeps = Def.make({
   },
   view: (h, model) => {
     if (model.compact === null) return h.span.attr('hidden', '')
-    // What is for the person (owner 2026-12-15): For you and Needs action. Agents' runs keep their count in their tab.
-    const count = model.forYou + model.needsAction
+    // What is for the person (owner 2026-12-15), as the Notifications panel badges it. Agents' runs keep their tab count.
+    const count = model.forYouAndNeedsAction
     const label = count === 0 ? 'Notifications' : `Notifications, ${count} waiting`
     const pill = (placement: string) =>
       count === 0
