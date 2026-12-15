@@ -159,7 +159,10 @@ export const assemblePrompt = Effect.fn('assemble prompt')(function* (input: {
     mode: PromptPrefix.modeBlock(mode),
   }
   const system = systemPromptOf(systemParts)
-  const modelMessages = yield* withMentions({ messages: Conversation.toModelMessages(history), threadId: input.threadId })
+  const modelMessages = yield* withMentions({
+    messages: Conversation.toModelMessages(history, { known: name => toolset.operationOf.has(name) }),
+    threadId: input.threadId,
+  })
 
   const lineageMessage = PromptPrefix.threadsBlock(lineage)
   // The lineage rides as its own user turn, so a child sends the agent prompt and tool schemas byte-identical to its

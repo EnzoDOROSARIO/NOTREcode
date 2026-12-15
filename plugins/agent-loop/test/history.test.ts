@@ -173,6 +173,36 @@ describe('history', () => {
     )
   })
 
+  it('replays tool calls from another runtime as text, keeping known tools as calls', () => {
+    const history = Conversation.of(
+      [
+        message(1, 'user', [text('go')]),
+        message(2, 'self', [
+          step(1),
+          { _tag: 'ToolCall', callId: 'x1', tool: 'shell', input: { command: 'ls' } },
+          { _tag: 'ToolResult', callId: 'x1', output: { output: 'a.ts' }, isError: false },
+        ]),
+        message(3, 'self', [step(1), call('c1')]),
+        message(4, 'self', [step(1), result('c1')]),
+      ],
+      self,
+    )
+    const messages = Conversation.toModelMessages(history, { known: name => name === 'fs_read' })
+    const toolNames = messages.flatMap(entry =>
+      entry.role === 'assistant' ? entry.content.filter(part => part._tag === 'ToolCall').map(part => part.name) : [],
+    )
+    const results = messages.flatMap(entry => (entry.role === 'tool' ? entry.content.map(part => part.name) : []))
+    assert.notInclude(toolNames, 'shell')
+    assert.notInclude(results, 'shell')
+    const assistantTexts = messages.flatMap(entry =>
+      entry.role === 'assistant' ? entry.content.flatMap(part => (part._tag === 'Text' ? [part.text] : [])) : [],
+    )
+    const joined = assistantTexts.join('\n')
+    assert(joined.includes('shell') && joined.includes('a.ts'), `expected assistant text naming shell and its output, got ${joined}`)
+    assert.include(toolNames, 'fs_read')
+    assert.include(results, 'fs_read')
+  })
+
   it('moves the compaction cut to an earlier turn when a kept message has a lower seq than a summarized one', () => {
     // The steer (seq 5) is ordered after the step's result (seq 6): cutting before it would summarize seq 6 but keep seq 5.
     const history = Conversation.of(

@@ -234,9 +234,14 @@ const summaryPreface = (summary: { readonly text: string; readonly skills: Reado
 }
 
 /** Converts entries to model messages, closing tool calls that never got a result so the prompt stays valid. */
-const toModelMessages = (history: Pick<ThreadHistory, 'entries' | 'summary' | 'pruned'>): Array<ModelMessage> => {
+const toModelMessages = (
+  history: Pick<ThreadHistory, 'entries' | 'summary' | 'pruned'>,
+  options: { readonly known?: (toolName: string) => boolean } = {},
+): Array<ModelMessage> => {
+  const known = options.known ?? (() => true)
   const out: Array<ModelMessage> = []
   const open = new Map<string, string>()
+  const foreign = new Set<string>()
   const closeOpen = () => {
     if (open.size === 0) return
     const content = [...open].map(([id, name]) => ({ _tag: 'ToolResult' as const, id, name, result: missingResult, isError: true }))
@@ -277,8 +282,24 @@ const toModelMessages = (history: Pick<ThreadHistory, 'entries' | 'summary' | 'p
         const reasoning = Option.getOrUndefined(decodeReasoning(part.data))
         if (reasoning) assistant.push({ _tag: 'Reasoning', text: reasoning.text })
       }
-      if (part._tag === 'ToolCall') assistant.push({ _tag: 'ToolCall', id: part.callId, name: toolNameOf(part.tool), params: part.input })
+      if (part._tag === 'ToolCall') {
+        const name = toolNameOf(part.tool)
+        if (!known(name)) {
+          foreign.add(part.callId)
+          assistant.push({ _tag: 'Text', text: `[earlier runtime] called ${part.tool} with ${clip(JSON.stringify(part.input), 2_000)}` })
+          continue
+        }
+        assistant.push({ _tag: 'ToolCall', id: part.callId, name, params: part.input })
+      }
       if (part._tag === 'ToolResult') {
+        if (foreign.has(part.callId)) {
+          const output = typeof part.output === 'string' ? part.output : JSON.stringify(part.output)
+          assistant.push({
+            _tag: 'Text',
+            text: `[earlier runtime] ${part.isError ? 'error' : 'result'}: ${clip(output, 4_000)}`,
+          })
+          continue
+        }
         const name = open.get(part.callId)
         if (name === undefined) continue
         open.delete(part.callId)
