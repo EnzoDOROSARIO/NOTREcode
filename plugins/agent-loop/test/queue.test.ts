@@ -528,6 +528,17 @@ describe('the message queue', () => {
             .invoke(agentQueueAdd, { threadId: thread.id, text: 'look at this', attachments: [picture] })
             .pipe(withInvocation({ participant: { id: 'person-a', kind: 'human' }, scope: {}, correlationId: 'queue-person-a' }))
           assert.deepStrictEqual(queued.queued?.attachments, [picture], 'the queue keeps the picture with the text')
+          // Owner 2026-12-15: Send now refused a picture into the running turn and left the row `failed`, so the turn's end
+          // never sent it although the hint said it would.
+          const refused = yield* kernel.invoke(agentQueueSend, { threadId: thread.id, id: queued.queued?.id ?? '' }).pipe(Effect.flip)
+          assert.deepStrictEqual(
+            (yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages.map(message => [message.id, message.state]),
+            [[queued.queued?.id, 'queued']],
+            'refused into the running turn, the message stays queued in its place',
+          )
+          assert(refused._tag === 'QueueFailure')
+          assert.match(refused.hint, /sent as the next turn when this one completes/)
+          assert.match(refused.hint, /Send now/)
           const next = yield* nextCompleted(run.runId)
           yield* Deferred.succeed(gates.release, undefined)
           yield* Fiber.join(next)
@@ -588,7 +599,7 @@ describe('the message queue', () => {
 
           const refused = yield* kernel.invoke(agentQueueSend, { threadId: thread.id, id: second.queued?.id ?? '' }).pipe(Effect.flip)
           assert(refused._tag === 'QueueFailure')
-          assert.match(refused.hint, /Stop the turn/)
+          assert.match(refused.hint, /stopped or fails, it stays queued: press Send now/)
           const waiting = (yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages
           assert.deepStrictEqual(
             waiting.map(message => [message.id, message.text, message.state]),

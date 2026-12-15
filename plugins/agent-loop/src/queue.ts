@@ -302,9 +302,10 @@ export const queueContributions = Effect.gen(function* () {
         })
       // A steer carries text only: a message with pictures or annotations waits for the running turn to end, then posts whole.
       if (Array.isReadonlyArrayNonEmpty(attachments) && Option.isSome(last) && activeStates.includes(last.value.state))
-        return yield* new QueueFailure({
-          message: 'a message with pictures, files or annotations is sent as the next turn, not into the running one',
-          hint: 'Wait for the turn to end (it is sent then), or Stop the turn and press Send now.',
+        return yield* stillQueued({
+          row,
+          copy: undefined,
+          why: 'a message with pictures, files or annotations is sent as the next turn, not into the running one',
         })
       const started =
         Array.isReadonlyArrayNonEmpty(attachments) || Option.isNone(last)
@@ -312,7 +313,11 @@ export const queueContributions = Effect.gen(function* () {
           : yield* kernel.invoke(agentSteer, { runId: last.value.runId, text: row.text }).pipe(
               posted,
               Effect.tap(steered => (steered.messageSeq === undefined ? Effect.void : awaitAnswer(row.thread_id, steered.messageSeq))),
-              Effect.flatMap(steered => (steered.delivered === 'queued' ? stillQueued(row, steered.queuedId) : Effect.succeed(steered.runId))),
+              Effect.flatMap(steered =>
+                steered.delivered === 'queued'
+                  ? stillQueued({ row, copy: steered.queuedId, why: 'the running turn reads a new message only when it ends, so Send now cannot reach it' })
+                  : Effect.succeed(steered.runId),
+              ),
             )
       yield* sql`DELETE FROM message_queue WHERE id = ${row.id}`
 
@@ -325,18 +330,19 @@ export const queueContributions = Effect.gen(function* () {
     )
 
   /**
-   * A runtime that reads no message until its turn ends stored the steer in this queue again (agent-runtimes' CLI turns):
-   * Send now cannot reach that turn. The copy goes and the row keeps its place, so it is still sent once the turn
-   * completes, and the person learns that stopping the turn is how to send it now.
+   * Send now could not reach the running turn: a message with pictures, files or annotations never goes into it, and a
+   * runtime that reads no message until its turn ends stored the steer in this queue again (`copy`, agent-runtimes' CLI
+   * turns), which goes. The row keeps its place as `queued`, so the turn's completion sends it like any other, and the
+   * refusal says what happens either way.
    */
-  const stillQueued = (row: Row, copy: string | undefined) =>
+  const stillQueued = (options: { readonly row: Row; readonly copy: string | undefined; readonly why: string }) =>
     Effect.gen(function* () {
-      if (copy !== undefined) yield* sql`DELETE FROM message_queue WHERE id = ${copy} AND thread_id = ${row.thread_id}`
-      yield* sql`UPDATE message_queue SET state = 'queued', error = NULL WHERE id = ${row.id} AND state = 'sending'`
+      if (options.copy !== undefined) yield* sql`DELETE FROM message_queue WHERE id = ${options.copy} AND thread_id = ${options.row.thread_id}`
+      yield* sql`UPDATE message_queue SET state = 'queued', error = NULL WHERE id = ${options.row.id} AND state = 'sending'`
 
       return yield* new QueueFailure({
-        message: 'the running turn reads a new message only when it ends, so Send now cannot reach it; the message stays queued for the next turn',
-        hint: 'Wait for the turn to end (it is sent then), or Stop the turn and press Send now.',
+        message: `${options.why}; the message stays queued in its place`,
+        hint: 'It is sent as the next turn when this one completes. If the turn is stopped or fails, it stays queued: press Send now then.',
       })
     })
 
