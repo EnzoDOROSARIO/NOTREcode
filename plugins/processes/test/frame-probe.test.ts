@@ -36,6 +36,21 @@ describe('frame policy', () => {
     assert.strictEqual(PreviewAddress.normalize('file:///etc/passwd'), undefined)
     assert.strictEqual(PreviewAddress.normalize('   '), undefined)
   })
+
+  it('rewrites a non-loopback address to the server loopback, so a probe can tell a loopback-only listener', () => {
+    assert.strictEqual(PreviewAddress.loopbackUrl('http://192.168.1.44:5173/docs?a=1'), 'http://localhost:5173/docs?a=1')
+    assert.isUndefined(PreviewAddress.loopbackUrl('http://localhost:5173/'))
+    assert.isUndefined(PreviewAddress.loopbackUrl('http://127.0.0.1:5173/'))
+    assert.isUndefined(PreviewAddress.loopbackUrl('file:///etc/passwd'))
+  })
+
+  it('names the loopback-only listener with what to change', () => {
+    const hint = FramePolicy.loopbackOnlyHint('http://192.168.1.44:5173/')
+    assert.include(hint, '192.168.1.44:5173')
+    assert.include(hint, 'localhost:5173')
+    assert.include(hint, '--host 0.0.0.0')
+    assert.include(hint, 'notre portals open <thread> --port 5173')
+  })
 })
 
 /** A dev server stand-in: `/open` answers plainly, `/deny` and `/none` refuse framing the two ways a site does. */
@@ -73,6 +88,32 @@ describe('processes.probe', () => {
         assert.deepStrictEqual(gone, { url: 'http://127.0.0.1:1/', verdict: 'unreachable', status: null, detail: '' })
         const invalid = yield* kernel.invoke(processesProbe, { url: 'file:///etc/passwd' }).pipe(Effect.flip)
         assert.strictEqual(invalid._tag, 'ProcessRequestInvalid')
+      }),
+    ),
+  )
+
+  it.live('names a dev server that answers on loopback only instead of a broken URL', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const base = yield* devServer
+        const port = new URL(base).port
+        const { home } = yield* installation
+        const kernel = yield* kernelWith(home)
+        // The page rewrote localhost to another hostname that nothing answers on; the same port answers on loopback.
+        const origin = 'http://notrecode-probe.invalid:7340'
+        const loopbackOnly = yield* kernel.invoke(processesProbe, { url: `http://notrecode-probe.invalid:${port}/open`, origin })
+        assert.strictEqual(loopbackOnly.verdict, 'unreachable')
+        assert.isNull(loopbackOnly.status)
+        assert.include(loopbackOnly.hint ?? '', `localhost:${port}`)
+        assert.include(loopbackOnly.hint ?? '', '--host 0.0.0.0')
+        assert.include(loopbackOnly.hint ?? '', `notre portals open <thread> --port ${port}`)
+        // Another host's unreachable address takes no loopback hint, even when the server's loopback answers that port.
+        const otherHost = yield* kernel.invoke(processesProbe, { url: `http://notrecode-elsewhere.invalid:${port}/open`, origin })
+        assert.strictEqual(otherHost.verdict, 'unreachable')
+        assert.isUndefined(otherHost.hint)
+        // A port that answers nothing on loopback either carries no hint: the dev server is simply down.
+        const down = yield* kernel.invoke(processesProbe, { url: 'http://127.0.0.1:1/', origin: page })
+        assert.isUndefined(down.hint)
       }),
     ),
   )

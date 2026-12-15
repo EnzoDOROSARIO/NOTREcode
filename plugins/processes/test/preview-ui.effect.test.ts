@@ -9,6 +9,7 @@ import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import { processesPlugin } from '../src/index.ts'
+import { FramePolicy } from '../src/frame-probe.ts'
 import { PreviewAddress } from '../src/preview-address.ts'
 import Island, { LoadServers, PreviewMessage, PreviewNoDeps, Probe, ReadParams } from '../src/ui/preview.ts'
 import { installation } from './harness.ts'
@@ -118,6 +119,18 @@ describe('the preview panel on Effect UI', () => {
         .resolve(Probe, PreviewMessage.Probed({ url: 'http://localhost:4000/', verdict: 'open', detail: '' }))
         .expect(frame)
         .toHaveAttribute('src', 'http://localhost:4000/')
+    }),
+  )
+
+  it.effect('scene: a dev server on loopback only is named with what to change, not left as a broken URL', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted(restored({ url: 'http://192.168.1.44:5173/' }))
+      const hint = FramePolicy.loopbackOnlyHint('http://192.168.1.44:5173/')
+      s.resolve(Probe, PreviewMessage.Probed({ url: 'http://192.168.1.44:5173/', verdict: 'unreachable', detail: '', hint }))
+        .expect(frame)
+        .toBeAbsent()
+        .expect(notice('unreachable'))
+        .toHaveText(/listens only on its loopback.*--host 0\.0\.0\.0.*notre portals open <thread> --port 5173/)
     }),
   )
 

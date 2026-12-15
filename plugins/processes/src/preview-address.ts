@@ -47,6 +47,18 @@ const reach = (options: { readonly input: string; readonly page: PreviewPage }):
 /** A dev server on `port` of the server's machine, as this page reaches it. */
 const serverUrl = (options: { readonly port: number; readonly page: PreviewPage }) => reach({ input: `localhost:${options.port}`, page: options.page }) ?? ''
 
+/**
+ * The same address on this machine's loopback: what the server-side probe asks when an address on another hostname
+ * does not answer, to tell a dead server from one bound only to 127.0.0.1. `undefined` when it already is loopback.
+ */
+const loopbackUrl = (url: string): string | undefined => {
+  if (!URL.canParse(url)) return undefined
+  const parsed = new URL(url)
+  if (!webProtocols.has(parsed.protocol) || isLoopback(parsed.hostname)) return undefined
+  parsed.hostname = 'localhost'
+  return parsed.href
+}
+
 /** Why a frame of `url` cannot work in this page before anyone asks the network: mixed content, or nothing. */
 const blocked = (options: { readonly url: string; readonly page: PreviewPage }): 'mixed' | undefined =>
   options.page.protocol === 'https:' && new URL(options.url).protocol === 'http:' ? 'mixed' : undefined
@@ -58,6 +70,7 @@ export class PreviewAddress {
   static readonly normalize = normalize
   static readonly reach = reach
   static readonly serverUrl = serverUrl
+  static readonly loopbackUrl = loopbackUrl
   static readonly blocked = blocked
   static readonly hostOf = hostOf
   /** Same origin as the page: framed without `allow-same-origin`, so the page's own storage stays out of its reach. */

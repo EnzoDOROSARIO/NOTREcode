@@ -245,6 +245,11 @@ export const FrameProbe = Schema.Struct({
   status: Schema.NullOr(Schema.Int),
   /** The header that refused framing (`X-Frame-Options: deny`), or `''`. */
   detail: Schema.String,
+  /**
+   * Why the asked host answered nothing although the server's own loopback answers the same port (a dev server bound to
+   * 127.0.0.1 only), with what to change; absent otherwise.
+   */
+  hint: Schema.optionalKey(Schema.String),
 })
 export type FrameProbe = typeof FrameProbe.Type
 
@@ -253,7 +258,7 @@ export const processesProbe = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Whether a web address answers and lets a page at `origin` show it in a frame: `open`, `refused` (the X-Frame-Options or CSP frame-ancestors header that refuses it is in `detail`) or `unreachable`. One GET from the server, headers only, 3 s, no cookies. The preview panel asks before every address it frames. Read-only.',
+    'Whether a web address answers and lets a page at `origin` show it in a frame: `open`, `refused` (the X-Frame-Options or CSP frame-ancestors header that refuses it is in `detail`) or `unreachable`, with `hint` when the server reaches the same port on loopback only. One GET from the server, headers only, 3 s, no cookies. The preview panel asks before every address it frames. Read-only.',
   input: Schema.Struct({
     url: Schema.String.annotate({ description: 'The address: `http://localhost:5173/`, or a bare `localhost:5173`.' }),
     origin: Schema.optionalKey(Schema.String).annotate({

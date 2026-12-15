@@ -45,7 +45,7 @@ export const PreviewMessage = UiSchema.TaggedEnum({
   Restored: { threadId: Schema.String, url: Schema.String, back: Schema.Array(Schema.String), forward: Schema.Array(Schema.String), width: Width },
   ServersLoaded: { servers: Schema.Array(Server) },
   ServersFailed: { message: Schema.String },
-  Probed: { url: Schema.String, verdict: Verdict, detail: Schema.String },
+  Probed: { url: Schema.String, verdict: Verdict, detail: Schema.String, hint: Schema.optionalKey(Schema.String) },
   Typed: { value: Schema.String },
   Submitted: {},
   PickedServer: { url: Schema.String },
@@ -123,7 +123,13 @@ export class Probe extends Command.Service<Probe>()('preview/Probe', { args: { u
       return ({ url }) =>
         client.invoke(processesProbe, { url, origin: pageOf().origin }).pipe(
           Effect.match({
-            onSuccess: answer => PreviewMessage.Probed({ url, verdict: answer.verdict, detail: answer.detail }),
+            onSuccess: answer =>
+              PreviewMessage.Probed({
+                url,
+                verdict: answer.verdict,
+                detail: answer.detail,
+                ...(answer.hint === undefined ? {} : { hint: answer.hint }),
+              }),
             onFailure: error => PreviewMessage.Probed({ url, verdict: 'unknown', detail: describeError(error) }),
           }),
         )
@@ -140,6 +146,8 @@ const Model = Schema.Struct({
   draft: Schema.String,
   verdict: Verdict,
   detail: Schema.String,
+  /** Why an unreachable address likely answers nothing: the probe found the port on the server's loopback only. */
+  hint: Schema.String,
   /** Bumped by Reload: the frame is keyed by it, so a reload is a new frame of the same address. */
   loads: Schema.Int,
   loading: Schema.Boolean,
@@ -232,7 +240,7 @@ type Step = Component.Step<Model, typeof PreviewMessage.Type, IslandEvents, any,
 /** Load `url`: the check before the frame, the title the tab shows, and the params a reload restores. */
 const load = ($: Step, model: Model, next: { readonly url: string; readonly back: ReadonlyArray<string>; readonly forward: ReadonlyArray<string> }): Step => {
   const blocked = PreviewAddress.blocked({ url: next.url, page: pageOf() })
-  const moved = $.evolve({ ...next, draft: next.url, error: '', verdict: blocked ?? 'checking', detail: '', loading: false })
+  const moved = $.evolve({ ...next, draft: next.url, error: '', verdict: blocked ?? 'checking', detail: '', hint: '', loading: false })
   const persisted = moved
     .emit(IslandEvents.ParamsChanged({ params: { url: next.url, back: [...next.back], forward: [...next.forward], width: model.width } }))
     .emit(IslandEvents.TitleChanged({ title: PreviewAddress.hostOf(next.url) }))
@@ -250,6 +258,7 @@ export const PreviewNoDeps = Def.make({
       draft: '',
       verdict: 'checking',
       detail: '',
+      hint: '',
       loads: 0,
       loading: false,
       servers: null,
@@ -258,7 +267,7 @@ export const PreviewNoDeps = Def.make({
   update: {
     Restored: ($, restored) => {
       const blocked = restored.url === '' ? undefined : PreviewAddress.blocked({ url: restored.url, page: pageOf() })
-      const next = $.evolve({ ...restored, draft: restored.url, verdict: blocked ?? 'checking' })
+      const next = $.evolve({ ...restored, draft: restored.url, verdict: blocked ?? 'checking', hint: '' })
         .emit(IslandEvents.TitleChanged({ title: PreviewAddress.hostOf(restored.url) }))
         .run(LoadServers.make({ threadId: restored.threadId }))
       return restored.url === '' || blocked !== undefined ? next : next.run(Probe.make({ url: restored.url }))
@@ -266,13 +275,14 @@ export const PreviewNoDeps = Def.make({
     ServersLoaded: ($, { servers }) => $.evolve({ servers }),
     ServersFailed: ($, { message }) => $.evolve({ servers: [], error: message }),
     // An answer for an address the panel already left is dropped.
-    Probed: ($, { url, verdict, detail }) => (url === $.model.url ? $.evolve({ verdict, detail, loading: verdict === 'open' || verdict === 'unknown' }) : $),
+    Probed: ($, { url, verdict, detail, hint }) =>
+      url === $.model.url ? $.evolve({ verdict, detail, hint: hint ?? '', loading: verdict === 'open' || verdict === 'unknown' }) : $,
     Typed: ($, { value }) => $.evolve({ draft: value, error: '' }),
     Submitted: $ => {
       const model = $.model
       const url = PreviewAddress.reach({ input: model.draft, page: pageOf() })
       if (url === undefined) return $.evolve({ error: `${model.draft.trim() || 'An empty address'} is not a web address: type one such as localhost:5173.` })
-      if (url === model.url) return $.evolve({ loads: model.loads + 1, verdict: 'checking', draft: url }).run(Probe.make({ url }))
+      if (url === model.url) return $.evolve({ loads: model.loads + 1, verdict: 'checking', draft: url, hint: '' }).run(Probe.make({ url }))
       return load($, model, { url, back: model.url === '' ? model.back : [...model.back, model.url].slice(-historyLimit), forward: [] })
     },
     PickedServer: ($, { url }) => {
@@ -293,7 +303,7 @@ export const PreviewNoDeps = Def.make({
       const model = $.model
       if (model.url === '') return $.run(LoadServers.make({ threadId: model.threadId }))
       const blocked = PreviewAddress.blocked({ url: model.url, page: pageOf() })
-      const reloaded = $.evolve({ loads: model.loads + 1, verdict: blocked ?? 'checking', detail: '', loading: false })
+      const reloaded = $.evolve({ loads: model.loads + 1, verdict: blocked ?? 'checking', detail: '', hint: '', loading: false })
       return blocked === undefined ? reloaded.run(Probe.make({ url: model.url })) : reloaded
     },
     FrameLoaded: $ => $.evolve({ loading: false }),
@@ -385,9 +395,11 @@ export const PreviewNoDeps = Def.make({
             h.p
               .class(settingsNote)
               .children(
-                PreviewAddress.hostOf(model.url).startsWith('localhost') || page.hostname === 'localhost'
-                  ? 'The dev server stopped or listens on another port. Start it again, then reload.'
-                  : 'The dev server stopped, or listens only on localhost: start it on every interface (vite --host 0.0.0.0), then reload.',
+                model.hint !== ''
+                  ? model.hint
+                  : PreviewAddress.hostOf(model.url).startsWith('localhost') || page.hostname === 'localhost'
+                    ? 'The dev server stopped or listens on another port. Start it again, then reload.'
+                    : 'The dev server stopped, or listens only on localhost: start it on every interface (vite --host 0.0.0.0), then reload.',
               ),
             h.div.class(styles.actions).children(
               Button(h, { props: { type: 'button' }, onPress: PreviewMessage.Reloaded() })
