@@ -9,7 +9,7 @@ import type { ModelRequest } from '@notrecode/models/contracts'
 import { scriptedModels } from '@notrecode/models'
 import { runsGet } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Deferred, Effect, Option, type Scope, Schema } from 'effect'
+import { Deferred, Effect, FileSystem, Option, type Scope, Schema } from 'effect'
 import { Conversation } from '../src/history.ts'
 import { resolveSettings } from '../src/settings.ts'
 import { agentContext, agentRun, contextCompact } from '../src/index.ts'
@@ -433,6 +433,47 @@ describe('context compaction', () => {
             return marker === undefined ? [] : [marker]
           })
           assert.deepStrictEqual(markers.at(-1)?.skills, ['tdd'])
+        }),
+      )
+    }),
+  )
+
+  live('compacts a thread whose mentioned file and attached artifact were both deleted', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      yield* dirs.write('notes.txt', 'mentioned content\n')
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: {
+            agents: [{ id: 'default', model, tools: [] }],
+            compaction: { ...compaction, ...summarizer, keepRecentTurns: 1, pruneMinChars: 100_000 },
+          },
+          turns: [{ text: ['SUM'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'deleted references' })
+          const artifact = yield* Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String, uri: Schema.String }))(
+            yield* kernel.invokeEncoded('artifacts.put', { text: 'attached bytes', name: 'attached.txt', thread: thread.id }),
+          )
+          yield* kernel.invoke(messagesSend, {
+            thread: thread.id,
+            parts: [
+              { _tag: 'Text', text: `first ${'a'.repeat(2_400)} @file:notes.txt` },
+              { _tag: 'AttachmentRef', uri: artifact.uri, mediaType: 'text/plain', name: 'attached.txt' },
+            ],
+          })
+          yield* say(thread.id, 'second')
+          yield* fs.remove(dirs.file('notes.txt'))
+          yield* kernel.invokeEncoded('artifacts.remove', { id: artifact.id, confirm: true })
+
+          const compacted = yield* kernel.invoke(contextCompact, { threadId: thread.id, agent: 'default', model, force: true })
+          assert.isTrue(compacted.compacted, 'compaction survives a deleted mentioned file and artifact')
+          const context = yield* kernel.invoke(agentContext, { threadId: thread.id })
+          assert.isAtLeast(context.messages.length, 1)
         }),
       )
     }),
