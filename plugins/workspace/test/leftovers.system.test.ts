@@ -364,6 +364,30 @@ describe.concurrent('leftovers kind jj-workspace', () => {
       }).pipe(Effect.provide(services)),
     30_000,
   )
+
+  it.live(
+    'a workspace whose folder is gone is listed and forgotten within the grace period, while a fresh present one is not listed',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* kernelWith()
+        const fs = yield* FileSystem.FileSystem
+        yield* kernel.invoke(workspacesCreate, { thread: 't-known', project: root })
+        const gone = yield* addAgentWorkspace(jj, root, 'agent-gone')
+        yield* addAgentWorkspace(jj, root, 'agent-fresh')
+        yield* fs.remove(gone, { recursive: true, force: true })
+
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['jj-workspace'] })
+        assert.deepStrictEqual(
+          listed.items.map(entry => [entry.title, entry.removable]),
+          [['agent-gone', true]],
+        )
+        const removed = yield* kernel.invoke(leftoversRemove, { ids: listed.items.map(entry => entry.id), confirm: true })
+        assert.strictEqual(removed.outcomes[0]?.message, 'Workspace forgotten.')
+        assert.notInclude(yield* jj.text(['workspace', 'list'], { cwd: root }), 'agent-gone')
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
 })
 
 describe.concurrent('leftovers kind jj-workspace sees ignored files', () => {

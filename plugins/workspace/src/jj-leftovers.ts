@@ -173,9 +173,18 @@ const scanStale = Effect.fn('stale scan')(function* (
     project => Effect.map(listIn(deps.jj, project), entries => ({ project, entries: entries.filter(entry => !owned.has(entry.name)) })),
     { concurrency: 2 },
   )
-  const stale = perProject.flatMap(({ project, entries }) =>
-    // A time that cannot be parsed says nothing about age: such a workspace is not stale.
-    entries.filter(entry => entry.at !== undefined && entry.at <= cutoff).map(entry => ({ project, entry })),
+  // A time that cannot be parsed says nothing about age, but a folder that is gone is stale at any age: nothing works in
+  // it, and the record alone keeps the workspace listed. A folder that cannot be checked is not called gone.
+  const stale = yield* Effect.filter(
+    perProject.flatMap(({ project, entries }) => entries.map(entry => ({ project, entry }))),
+    ({ entry }) =>
+      entry.at !== undefined && entry.at <= cutoff
+        ? Effect.succeed(true)
+        : deps.fs.exists(entry.root).pipe(
+            Effect.map(exists => !exists),
+            Effect.orElseSucceed(() => false),
+          ),
+    { concurrency: 4 },
   )
   return yield* Effect.forEach(
     stale,
