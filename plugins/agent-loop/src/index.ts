@@ -14,7 +14,6 @@ export {
   contextCompact,
   isAgentProgress,
   NothingToRun,
-  SteerUnsupported,
   turnRunKind,
 } from './contracts.ts'
 export { AgentLoopSettings } from './settings-contracts.ts'

@@ -1,4 +1,4 @@
-import { AgentLoopFailure, agentRun, agentSteer, SteerUnsupported } from '@notrecode/agent-loop/contracts'
+import { AgentLoopFailure, agentRun, agentSteer } from '@notrecode/agent-loop/contracts'
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -13,8 +13,9 @@ import type { ContributionDomain, RuntimeSources } from './sources.ts'
  * A CLI turn reads its prompt once, at spawn (stdin is closed after it), so its next safe point is the end of the turn:
  * while it runs, the message goes into the thread's queue (`agent.queue.add`, stored before this answers) and is sent as
  * the next turn, resuming the same CLI session, once this one completes, also after a restart. A turn that already ended
- * gets its new turn at once. `now` would need the CLI to accept input mid-turn, which `claude -p` and `codex exec` do not
- * here (plans/work/claude-runtime.md D1); a warm Claude Code session's running turn reads it on its live stdin (S9).
+ * gets its new turn at once. `now` needs the CLI to accept input mid-turn, which `claude -p` and `codex exec` do not
+ * here (plans/work/claude-runtime.md D1), so on a turn this process does not hold warm it queues the message as
+ * `next-step` does (`delivered: "queued"`); a warm Claude Code session's running turn reads it on its live stdin (S9).
  */
 const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
   contribute(agentSteer).around({
@@ -31,13 +32,6 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
         const warm = activeStates.some(state => state === detail.state) ? ClaudeSessions.turnOf(input.runId) : undefined
         const live = warm === undefined ? Option.none() : yield* sources.steerLive({ runId: input.runId, warm, text: input.text, mode })
         if (Option.isSome(live)) return live.value
-        // A warm turn that settled before the steer joined it reads nothing more: the message waits for the next turn.
-        if (mode === 'now' && warm === undefined)
-          return yield* new SteerUnsupported({
-            runId: input.runId,
-            mode,
-            hint: `${sources.definition.id} reads its prompt only when it starts; steer with mode "next-step" (the message starts the next turn), or agent.interrupt the run and send it.`,
-          })
         const turn = sources.decodeTurnInput(detail.input)
         if (turn._tag === 'None') return yield* next(input)
         const threadId = turn.value.threadId

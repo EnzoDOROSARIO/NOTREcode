@@ -273,12 +273,6 @@ export type SteerMode = typeof SteerMode.Type
 const SteerState = Schema.Literals(['queued', 'delivered', 'applied'])
 type SteerState = typeof SteerState.Type
 
-export class SteerUnsupported extends Schema.TaggedError<SteerUnsupported>()('SteerUnsupported', {
-  runId: Schema.String,
-  mode: SteerMode,
-  hint: Schema.String,
-}) {}
-
 export const agentSteer = defineOperation({
   id: 'agent.steer',
   kind: 'mutation',
@@ -305,7 +299,6 @@ export const agentSteer = defineOperation({
     TurnRouteLost,
     NothingToRun,
     AgentLoopFailure,
-    SteerUnsupported,
     ...ThreadErrors,
   ]),
   idempotencyKey: input => input.idempotencyKey,

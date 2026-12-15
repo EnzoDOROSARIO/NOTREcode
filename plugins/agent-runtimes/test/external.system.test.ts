@@ -76,15 +76,13 @@ const promptsIn = (text: string) => text.split('prompt:').length - 1
 
 describe.concurrent('external agent runtimes', () => {
   live(
-    'agent.steer on an external run: next-step starts the follow-up turn on the same CLI session, now is refused with a way out',
+    'agent.steer on an external run: next-step starts the follow-up turn on the same CLI session',
     () =>
       withSession('claude', () =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const threadId = yield* threadWith('first task')
           const first = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
-          const refused = yield* Effect.flip(kernel.invoke(agentSteer, { runId: first.runId, text: 'right now', mode: 'now' }))
-          assert.strictEqual(refused._tag, 'SteerUnsupported')
           const steer = yield* kernel.invoke(agentSteer, { runId: first.runId, text: 'and a follow-up' })
           assert.deepInclude(steer, { delivered: 'new-run', mode: 'next-step' })
           assert.notStrictEqual(steer.runId, first.runId)
@@ -123,8 +121,14 @@ describe.concurrent('external agent runtimes', () => {
           yield* Fiber.interrupt(watch)
           const steer = yield* kernel.invoke(agentSteer, { runId: started.runId, text: 'and a follow-up' })
           assert.deepInclude(steer, { runId: started.runId, delivered: 'queued' })
+          // `now` would need the CLI to take input mid-turn: the message is queued as the next turn rather than refused.
+          const now = yield* kernel.invoke(agentSteer, { runId: started.runId, text: 'right now', mode: 'now' })
+          assert.deepInclude(now, { runId: started.runId, delivered: 'queued' })
           const listed = () => Effect.map(kernel.invoke(agentQueueList, { threadId }), found => found.messages.map(message => [message.text, message.state]))
-          assert.deepStrictEqual(yield* listed(), [['and a follow-up', 'queued']])
+          assert.deepStrictEqual(yield* listed(), [
+            ['and a follow-up', 'queued'],
+            ['right now', 'queued'],
+          ])
           assert.notInclude(textOf(yield* messagesOf(threadId)), 'and a follow-up', 'stored for the next turn, not posted into the running one')
           // A stopped turn sends nothing on its own: the message waits for the person's Send now or Remove.
           yield* kernel.invoke(agentInterrupt, { runId: started.runId })
@@ -132,7 +136,10 @@ describe.concurrent('external agent runtimes', () => {
             Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'cancelled'),
             Stream.runHead,
           )
-          assert.deepStrictEqual(yield* listed(), [['and a follow-up', 'queued']])
+          assert.deepStrictEqual(yield* listed(), [
+            ['and a follow-up', 'queued'],
+            ['right now', 'queued'],
+          ])
         }),
       ),
     spawns(1),
