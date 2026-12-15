@@ -543,7 +543,12 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
               ]),
             ).pipe(Effect.asVoid),
           logFile,
-          deleteLanded: Option.map(config.deleteLanded, script => ({ script, repo: config.repo, log: path.join(config.fleet, 'delete-landed.log') })),
+          deleteLanded: Option.map(config.deleteLanded, script => ({
+            script,
+            repo: config.repo,
+            log: path.join(config.fleet, 'delete-landed.log'),
+            jjRepo: Option.getOrElse(config.deleteLandedJj, () => ''),
+          })),
         })
         const trailer = yield* landing.land(mode, lines)
         if (Option.isSome(trailer)) {

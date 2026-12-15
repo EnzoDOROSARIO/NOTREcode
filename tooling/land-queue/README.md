@@ -261,7 +261,9 @@ from): each landed line's branch and its `autofix-<line>`, `agent-imp-<line>` an
 deleted on origin, like GitHub's "delete branch on merge" (owner, 2026-12-07). A refused line keeps its branches.
 Branches origin no longer has are skipped, `main` never goes, and a failure is logged in
 `$NOTRECODE_FLEET_DIR/delete-landed.log` without touching the verdict. `test/delete-landed-stub.sh` drives it against a
-scratch bare origin; deploy the script beside `landq.sh`.
+scratch bare origin; deploy the script beside `landq.sh`. With `delete_landed_jj=<jj checkout>` in landq.conf
+(`setup-lander.sh --queue --delete-landed-jj <dir>`, or `LANDQ_DELETE_LANDED_JJ`), the same names' local bookmarks in that
+checkout are forgotten once origin no longer has them (`FORGOT …` in the log); unset, local bookmarks are left alone.
 
 ## Gate records
 

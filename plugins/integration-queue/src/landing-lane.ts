@@ -62,8 +62,11 @@ interface LaneInput {
   readonly appendRemote: (file: string, text: string) => Effect.Effect<void>
   /** `<fleet>/land-queue.log`. */
   readonly logFile: string
-  /** `DELETE_LANDED`, `REPO` and `<fleet>/delete-landed.log`, when branches are deleted on merge. */
-  readonly deleteLanded: Option.Option<{ readonly script: string; readonly repo: string; readonly log: string }>
+  /**
+   * `DELETE_LANDED`, `REPO` and `<fleet>/delete-landed.log`, when branches are deleted on merge, and the jj checkout whose
+   * local bookmarks of the line go too (`delete_landed_jj`, empty for none).
+   */
+  readonly deleteLanded: Option.Option<{ readonly script: string; readonly repo: string; readonly log: string; readonly jjRepo: string }>
 }
 
 /** The lane's text rules. */
@@ -235,11 +238,12 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           const hook = input.deleteLanded.value
           yield* shell([
             '-c',
-            '( cd "$1" 2>/dev/null && { printf "%s " "$(date "+%F %T")"; timeout 60 bash "$2" origin "${@:4}"; } ) >>"$3" 2>&1; true',
+            '( cd "$1" 2>/dev/null && { printf "%s " "$(date "+%F %T")"; DELETE_LANDED_JJ_REPO="$4" timeout 60 bash "$2" origin "${@:5}"; } ) >>"$3" 2>&1; true',
             'landq-delete-landed',
             hook.repo,
             hook.script,
             hook.log,
+            hook.jjRepo,
             ...lines.map(line => line.branch),
           ])
         }

@@ -69,7 +69,10 @@ const fixture = Effect.gen(function* () {
   )
   const sent: Array<string> = []
   const ledger = yield* makeLandingLedger({ directory: queue })
-  const lane = (overrides: Partial<typeof limits> = {}) =>
+  const lane = (
+    overrides: Partial<typeof limits> = {},
+    deleteLanded: Option.Option<{ readonly script: string; readonly repo: string; readonly log: string; readonly jjRepo: string }> = Option.none(),
+  ) =>
     Effect.gen(function* () {
       const pusher = yield* makeLandingPush({
         directory: queue,
@@ -98,13 +101,13 @@ const fixture = Effect.gen(function* () {
         remote: clone => clone,
         appendRemote: () => Effect.void,
         logFile: path.join(root, 'land-queue.log'),
-        deleteLanded: Option.none(),
+        deleteLanded,
       })
     })
   const scenario = (name: string) => fs.writeFileString(path.join(root, 'scenario'), name)
   const events = (seq: number) => Effect.map(ledger.rows, rows => Array.filter(rows, row => row.seq === seq).map(row => `${row.state} ${row.detail}`))
 
-  return { fs, path, root, queue, git, origin, lane, scenario, events, sent }
+  return { fs, path, root, queue, git, origin, lander, lane, scenario, events, sent, spawner }
 })
 
 const live = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope>) =>
@@ -133,6 +136,44 @@ describe('fleet lane', () => {
         assert.strictEqual((yield* fs.readFileString(path.join(root, 'gates.jsonl'))).trim(), '{"v":1,"verdict":"PUSHED"}')
         assert.isTrue(Option.isSome(trailer) && (yield* fs.readFileString(trailer.value)).includes(' PUSHED '))
         assert.isFalse(yield* fs.exists(path.join(queue, 'push.lane1.lock')))
+      }),
+    ),
+  )
+
+  it.live('delete_landed deletes a pushed line on origin and, with delete_landed_jj, forgets its local jj bookmarks', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, root, git, origin, lander, lane, scenario, spawner } = yield* fixture
+        const jj = (cwd: string, args: ReadonlyArray<string>) =>
+          Effect.gen(function* () {
+            const handle = yield* spawner.spawn(
+              ChildProcess.make('jj', [...args], {
+                cwd,
+                stdin: 'ignore',
+                env: { JJ_USER: 't', JJ_EMAIL: 't@t', JJ_CONFIG: path.join(root, 'no-jj-config.toml') },
+                extendEnv: true,
+              }),
+            )
+            const out = yield* Stream.mkString(Stream.decodeText(handle.stdout))
+            yield* handle.exitCode
+
+            return out.trim()
+          }).pipe(Effect.scoped)
+        for (const branch of ['l-a', 'autofix-l-a', 'l-other']) yield* git(lander, ['push', '-q', 'origin', `main:refs/heads/${branch}`])
+        const local = path.join(root, 'local')
+        yield* fs.makeDirectory(local)
+        yield* jj(local, ['git', 'init'])
+        for (const bookmark of ['l-a', 'autofix-l-a', 'l-other']) yield* jj(local, ['bookmark', 'create', bookmark, '-r', '@'])
+        yield* scenario('green')
+        const script = new URL('../../../tooling/land-queue/delete-landed.sh', import.meta.url).pathname
+        const log = path.join(root, 'delete-landed.log')
+        yield* (yield* lane({}, Option.some({ script, repo: lander, log, jjRepo: local }))).land('selected', [{ seq: 9, branch: 'l-a' }])
+
+        const heads = yield* git(origin, ['for-each-ref', '--format=%(refname:short)', 'refs/heads'])
+        assert.deepStrictEqual(heads.split('\n').toSorted(), ['l-other', 'main'])
+        const bookmarks = yield* jj(local, ['bookmark', 'list', '-T', 'name ++ "\\n"'])
+        assert.deepStrictEqual(bookmarks.split('\n'), ['l-other'], yield* fs.readFileString(log))
+        assert.include(yield* fs.readFileString(log), 'FORGOT l-a autofix-l-a')
       }),
     ),
   )

@@ -26,6 +26,8 @@ export interface QueueConfig {
   readonly repo: string
   readonly origin: Option.Option<string>
   readonly deleteLanded: Option.Option<string>
+  /** `delete_landed_jj`: a jj checkout whose local bookmarks of a landed line `delete_landed` forgets too. Unset = remote only. */
+  readonly deleteLandedJj: Option.Option<string>
   readonly mainCheck: Option.Option<string>
   /**
    * `main_system_workers` (a test-workers.json): opt-in, the consumer's tick keeps the nightly SYSTEM baseline fresh by
@@ -130,6 +132,7 @@ export const configEnvironmentNames = [
   'LANDQ_BATCH',
   'LANDQ_BATCH_SECONDS',
   'LANDQ_DELETE_LANDED',
+  'LANDQ_DELETE_LANDED_JJ',
   'LANDQ_DEPLOY_LANDER',
   'LANDQ_DEPLOY_REPO',
   'LANDQ_DIR',
@@ -338,6 +341,7 @@ export class QueueConfigRules {
       repo,
       origin: value('LANDQ_ORIGIN_URL', 'origin'),
       deleteLanded: value('LANDQ_DELETE_LANDED', 'delete_landed'),
+      deleteLandedJj: value('LANDQ_DELETE_LANDED_JJ', 'delete_landed_jj'),
       mainCheck: value('LANDQ_MAIN_CHECK', 'main_check'),
       mainSystem: Option.map(systemWorkers, workers => ({
         workers,
