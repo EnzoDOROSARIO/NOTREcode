@@ -80,6 +80,7 @@ const runQueueChange = (
     // The person asked to stop it: a turn that hung never reaches the boundary a plain stop waits for, so it is forced.
     StopAndSend: change =>
       Effect.as(Effect.andThen(agentReads.of().interrupt(client, { runId: change.runId, force: true }), agentReads.of().queue.send(client, target)), done),
+    Transfer: change => Effect.as(agentReads.of().queue.transfer(client, { ...target, toThreadId: change.toThreadId }), done),
     SendAgain: () =>
       dialogs
         .confirm({

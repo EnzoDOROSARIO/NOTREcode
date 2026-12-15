@@ -21,6 +21,7 @@ type QueueChange =
   | { readonly _tag: 'Retry' }
   | { readonly _tag: 'SendAgain' }
   | { readonly _tag: 'StopAndSend'; readonly runId: string }
+  | { readonly _tag: 'Transfer'; readonly toThreadId: string }
 
 /** One picture a queued message carries, in the order its words name it. */
 interface QueuedImage {

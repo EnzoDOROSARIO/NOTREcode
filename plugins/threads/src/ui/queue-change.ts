@@ -17,5 +17,6 @@ export const QueueChange = Schema.Union([
   Schema.TaggedStruct('Retry', {}),
   Schema.TaggedStruct('SendAgain', {}),
   Schema.TaggedStruct('StopAndSend', { runId: Schema.String }),
+  Schema.TaggedStruct('Transfer', { toThreadId: Schema.String }),
 ])
 export type QueueChange = typeof QueueChange.Type

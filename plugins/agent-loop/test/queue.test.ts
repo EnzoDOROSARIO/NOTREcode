@@ -916,9 +916,11 @@ describe('moving a queued message to another thread', () => {
             .invoke(agentQueueAdd, { threadId: a.id, text: 'carry' })
             .pipe(withInvocation({ participant: { id: 'person-a', kind: 'human' }, scope: {}, correlationId: 'queue-transfer-a' }))
           const pics = yield* kernel.invoke(agentQueueAdd, { threadId: a.id, text: 'pics', attachments: [picture] })
+          const carryId = carry.queued?.id ?? ''
+          const picsId = pics.queued?.id ?? ''
 
-          const movedCarry = yield* kernel.invoke(agentQueueTransfer, { threadId: a.id, id: carry.queued?.id ?? '', toThreadId: b.id })
-          const movedPics = yield* kernel.invoke(agentQueueTransfer, { threadId: a.id, id: pics.queued?.id ?? '', toThreadId: b.id })
+          const movedCarry = yield* kernel.invoke(agentQueueTransfer, { threadId: a.id, id: carryId, toThreadId: b.id })
+          const movedPics = yield* kernel.invoke(agentQueueTransfer, { threadId: a.id, id: picsId, toThreadId: b.id })
           assert.deepStrictEqual([movedCarry.moved?.threadId, movedCarry.drafted], [b.id, false])
           assert.deepStrictEqual([movedPics.moved?.threadId, movedPics.drafted], [b.id, false])
 
@@ -926,13 +928,13 @@ describe('moving a queued message to another thread', () => {
           assert.deepStrictEqual(
             onB.map(message => [message.id, message.text, message.attachments]),
             [
-              [carry.queued?.id, 'carry', []],
-              [pics.queued?.id, 'pics', [picture]],
+              [carryId, 'carry', []],
+              [picsId, 'pics', [picture]],
             ],
           )
           assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: a.id })).messages, [], 'nothing waits on the source')
 
-          assert.strictEqual((yield* kernel.invoke(agentQueueRemove, { threadId: b.id, id: pics.queued?.id ?? '' })).removed?.id, pics.queued?.id)
+          assert.strictEqual((yield* kernel.invoke(agentQueueRemove, { threadId: b.id, id: picsId })).removed?.id, picsId)
           yield* Deferred.succeed(gates.release, undefined)
           yield* messagesOf(b.id).pipe(
             Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: texts => texts.includes('human:carry') }),

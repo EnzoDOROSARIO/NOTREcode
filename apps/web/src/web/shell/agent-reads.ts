@@ -93,6 +93,7 @@ const views: AgentReads = {
     send: (client, input) => Effect.flatMap(queueContracts(), queue => client.invoke(queue.agentQueueSend, input)),
     pause: (client, input) => Effect.flatMap(queueContracts(), queue => client.invoke(queue.agentQueuePause, input)),
     resume: (client, input) => Effect.flatMap(queueContracts(), queue => client.invoke(queue.agentQueueResume, input)),
+    transfer: (client, input) => Effect.flatMap(queueContracts(), queue => client.invoke(queue.agentQueueTransfer, input)),
   },
 }
 

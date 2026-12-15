@@ -153,6 +153,7 @@ interface AgentQueueReads {
   send(client: TransportClient, input: { readonly threadId: string; readonly id: string }): Effect.Effect<unknown, unknown>
   pause(client: TransportClient, input: { readonly threadId: string }): Effect.Effect<unknown, unknown>
   resume(client: TransportClient, input: { readonly threadId: string }): Effect.Effect<unknown, unknown>
+  transfer(client: TransportClient, input: { readonly threadId: string; readonly id: string; readonly toThreadId: string }): Effect.Effect<unknown, unknown>
 }
 
 /**
@@ -225,6 +226,7 @@ const empty: AgentReads = {
     send: unavailable,
     pause: unavailable,
     resume: unavailable,
+    transfer: unavailable,
   },
 }
 
