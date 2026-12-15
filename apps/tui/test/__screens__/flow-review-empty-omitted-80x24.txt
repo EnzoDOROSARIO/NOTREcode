@@ -15,8 +15,8 @@
 │                      ││                                                      │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ context ────────────────────────────────────────────┐
-│                      ││ Where · <machine> · notrecode-review-empty-repo-<id… │
 │                      ││ Changes · main · 0 to land                           │
+│                      ││ Where · <machine> · notrecode-review-empty-repo-<id… │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
