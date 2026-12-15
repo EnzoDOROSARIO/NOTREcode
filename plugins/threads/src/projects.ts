@@ -126,10 +126,20 @@ const noFiles = (path: string) =>
     hint: 'Start threads in a folder from a server running on a machine (`notre serve`), or pass a project label.',
   })
 
+/** `~`, `~/…` and (on Windows) `~\…` against the home folder; anything else as typed. */
 const expand = (files: Files, typed: string): string => {
   if (typed === '~') return files.home
-  if (typed.startsWith('~/')) return files.path.join(files.home, typed.slice(2))
+  if (typed.startsWith('~/') || typed.startsWith('~\\')) return files.path.join(files.home, typed.slice(2))
   return typed
+}
+
+/**
+ * A folder path without the separator a person typed at its end (`~/dev/app/`, `C:\Users\me\app\`), so one folder is
+ * one project whatever was typed; a root (`/`, `C:\`) keeps it.
+ */
+const withoutTrailingSeparator = (path: string): string => {
+  const trimmed = path.replace(/[\\/]+$/u, '')
+  return trimmed === '' || /^[A-Za-z]:$/u.test(trimmed) ? path : trimmed
 }
 
 const isInside = (files: Files, root: string, candidate: string) => {
@@ -166,7 +176,7 @@ const directoryAt = Effect.fn('projects directory')(function* (files: Files, typ
       message: Option.isNone(info) ? `${named} does not exist on the server` : `${named} is not a folder`,
       hint: 'Pick an existing folder on the server: browse from ~ or type its full path.',
     })
-  const trimmed = named.length > 1 && named.endsWith('/') ? named.slice(0, -1) : named
+  const trimmed = withoutTrailingSeparator(named)
   return { named: trimmed, real: Option.getOrElse(real, () => trimmed) }
 })
 
@@ -252,13 +262,18 @@ const add = Effect.fn('projects add')(function* (context: ProjectsContext, typed
 
 const remove = Effect.fn('projects remove')(function* (context: ProjectsContext, typed: string) {
   const files = yield* filesOf(context.localFolders)
-  const path = Option.match(files, { onNone: () => typed.trim(), onSome: each => each.path.normalize(expand(each, typed.trim())) })
+  const path = Option.match(files, {
+    onNone: () => typed.trim(),
+    onSome: each => withoutTrailingSeparator(each.path.normalize(expand(each, typed.trim()))),
+  })
   const known = yield* listProjects(context.sql)
-  if (!known.some(project => project.path === path)) return { path, removed: false }
+  // A project an earlier build stored with its trailing separator (`C:\…\app\`) is the same folder.
+  const stored = known.find(project => project.path === path || withoutTrailingSeparator(project.path) === path)?.path
+  if (stored === undefined) return { path, removed: false }
   const at = yield* Clock.currentTimeMillis
-  yield* context.sql`INSERT INTO projects (path, added_at, removed_at) VALUES (${path}, NULL, ${at})
+  yield* context.sql`INSERT INTO projects (path, added_at, removed_at) VALUES (${stored}, NULL, ${at})
       ON CONFLICT (path) DO UPDATE SET added_at = NULL, removed_at = ${at}`.pipe(Effect.mapError(storageFailure))
-  return { path, removed: true }
+  return { path: stored, removed: true }
 })
 
 /** Writes the whole order at once: every known project gets its index, so a later move never ties with a gap. */

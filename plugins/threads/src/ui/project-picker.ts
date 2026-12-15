@@ -465,7 +465,8 @@ export const ProjectPickerNoDeps = PickerDef.make({
       const opensOpenFolder = browsed !== null && isTypedPath(typed) && splitTyped(typed).leaf === '' && value === open(browsed.directory)
       if (value.startsWith('open:') && !opensOpenFolder) {
         const path = tilde(value.slice('open:'.length), $.model.home)
-        const query = path.endsWith('/') ? path : `${path}/`
+        // The folder's own separator ends it: `~/dev/`, or `~\dev\` for a Windows server's folder.
+        const query = path.endsWith('/') || path.endsWith('\\') ? path : `${path}${path.includes('\\') ? '\\' : '/'}`
         return $.evolve({ query, error: '' }).run(BrowseFolders.make({ query, host: $.props.host ?? '' }))
       }
       if (value === noFolderValue) return $.evolve({ open: false }).emit(ProjectPickerEvents.Chose({ project: '' }))

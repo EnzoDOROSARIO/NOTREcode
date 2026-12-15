@@ -121,6 +121,28 @@ describe('projects', () => {
     }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 
+  // A typed folder with its separator at the end, `/` or (on Windows) `\`, is the same project as without it.
+  it.live('a trailing separator and a ~\\ path name the same folder as the bare path', () =>
+    Effect.gen(function* () {
+      const { home, path } = yield* scratchHome
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const notes = path.join(home, 'dev', 'notes')
+      const typed = ['~/dev/notes/', ...(path.sep === '\\' ? ['~\\dev\\notes\\', `${notes}\\`] : [`${notes}/`])]
+      for (const each of typed) {
+        const added = yield* kernel.invoke(projectsAdd, { path: each }).pipe(Effect.provide(withHome(home)))
+        assert.strictEqual(added.path, notes, each)
+      }
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(projectsList, {})).projects.map(project => project.path),
+        [notes],
+        'one folder is one project',
+      )
+      const browsed = yield* kernel.invoke(projectsBrowse, { path: '~/dev/' }).pipe(Effect.provide(withHome(home)))
+      assert.strictEqual(browsed.directory, path.join(home, 'dev'), 'a listed folder carries no trailing separator')
+      assert.isTrue((yield* kernel.invoke(projectsRemove, { path: `${notes}${path.sep}` }).pipe(Effect.provide(withHome(home)))).removed)
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
   it.live('a remote caller browses and adds only inside the known projects', () =>
     Effect.gen(function* () {
       const { home, path } = yield* scratchHome
