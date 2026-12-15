@@ -1,3 +1,4 @@
+import { PortablePaths } from '@notrecode/host/paths'
 import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts'
 import { Host } from '@notrecode/host'
 import { Cause, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Schedule, type Scope, Stream } from 'effect'
@@ -58,7 +59,7 @@ const keeperCommand = Effect.gen(function* () {
   const source = yield* path.fromFileUrl(new URL('./keeper-main.ts', import.meta.url)).pipe(Effect.option)
   if (Option.isSome(source) && (yield* fs.exists(source.value).pipe(Effect.orElseSucceed(() => false)))) return [host.execPath, source.value]
   if (host.script === undefined) return undefined
-  if (host.script.includes('/$bunfs/')) return [host.execPath, '__keeper']
+  if (PortablePaths.isInsideBinary(host.script)) return [host.execPath, '__keeper']
   if (host.script.endsWith('.mjs')) return [host.execPath, host.script, '__keeper']
   return undefined
 })

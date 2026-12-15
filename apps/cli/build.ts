@@ -20,9 +20,15 @@ import { contributedLoaders } from './src/contributed-loaders.gen.ts'
 import { readUiFolders, uiAssetsPlugin } from './ui-assets.ts'
 import { prepareWebAssets, webAssetsPlugin } from './web-assets.ts'
 
-/** The release targets, named `<os>-<arch>` like the assets, `SHA256SUMS` and the one-liner in `apps/cli/README.md`. */
-const releaseTargets = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'] as const
+/**
+ * The release targets, named `<os>-<arch>` like the assets, `SHA256SUMS` and the one-liners in `apps/cli/README.md`
+ * (`install.sh` for macOS and Linux, `install.ps1` for Windows).
+ */
+const releaseTargets = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64', 'windows-x64'] as const
 type ReleaseTarget = (typeof releaseTargets)[number]
+
+/** A Windows program carries `.exe`, which Bun adds to the file it writes for a Windows target whether asked or not. */
+const executableName = (name: string, windows: boolean) => (windows ? `${name}.exe` : name)
 
 class BuildFailed extends Schema.TaggedError<BuildFailed>()('BuildFailed', { message: Schema.String, hint: Schema.String }) {}
 
@@ -207,7 +213,7 @@ const buildCli = Effect.fn('cli build')(function* () {
   // `--compile-executable-path` is not used: Bun downloads the target's own runtime (one ~80 MiB fetch per new target), so
   // a release build needs the network; it does not need the target's OS, which is what lets one host build every asset.
   const crossCompile = (target: ReleaseTarget) => {
-    const name = `notre-${target}`
+    const name = executableName(`notre-${target}`, target.startsWith('windows-'))
     const command = [
       'build',
       '--compile',
@@ -251,7 +257,7 @@ const buildCli = Effect.fn('cli build')(function* () {
     yield* Effect.forEach(targets, crossCompile, { discard: true })
     // `shasum -a 256 -c SHA256SUMS` and `sha256sum -c SHA256SUMS` both accept this format from inside `dist/`; the names
     // are relative so one file verifies the set wherever it is unpacked, and sorted so a rebuild produces the same file.
-    const names = targets.map(target => `notre-${target}`).sort()
+    const names = targets.map(target => executableName(`notre-${target}`, target.startsWith('windows-'))).sort()
     const lines = yield* Effect.forEach(names, name => Effect.map(sha256(name), hash => `${hash}  ${name}`))
     yield* fs.writeFileString(path.join(stage, 'SHA256SUMS'), `${lines.join('\n')}\n`)
     yield* Console.log(`dist/SHA256SUMS\t${names.length} file${names.length === 1 ? '' : 's'}\tverify with \`shasum -a 256 -c SHA256SUMS\` in ${dist}`)
@@ -263,8 +269,11 @@ const buildCli = Effect.fn('cli build')(function* () {
   // the entry's top-level await. It compiles rolldown's output, not the sources: Bun 1.4.2 drops the binding of `export * from
   // "ws"` in `@effect/platform-node-shared/NodeWS`, so `notre serve` died with `ReferenceError: ws is not defined`
   // (plans/upstream-issues.md row 4).
-  const bun = (name: string, args: ReadonlyArray<string>) =>
-    spawner
+  // Built on Windows, Bun writes `<name>.exe`: the file to measure and publish is that one.
+  const windowsHost = path.sep === '\\'
+  const bun = (bare: string, args: ReadonlyArray<string>) => {
+    const name = executableName(bare, windowsHost)
+    return spawner
       .exitCode(
         ChildProcess.make(
           'bun',
@@ -281,6 +290,7 @@ const buildCli = Effect.fn('cli build')(function* () {
         Effect.andThen(fs.stat(path.join(stage, name))),
         Effect.andThen(info => Console.log(`dist/${name}\t${(Number(info.size) / 1024 / 1024).toFixed(0)} MiB`)),
       )
+  }
   yield* Effect.andThen(bun('notre-bun-bytecode', ['--bytecode', '--format=esm']), plainBinary ? bun('notre-bun', []) : Effect.void).pipe(
     Effect.catch(() => Console.log('bun not available (nix run nixpkgs#bun -- node apps/cli/build.ts); skipped the compiled binary')),
   )

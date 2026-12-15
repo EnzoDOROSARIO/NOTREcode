@@ -1,3 +1,4 @@
+import { PortablePaths } from '@notrecode/host/paths'
 import { Host, type HostShape } from '@notrecode/host'
 import { ConfigStores, OwnerTokens, ProfileName, runtimePaths, UserProfiles } from '@notrecode/runtime'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
@@ -182,7 +183,7 @@ const runProcess = (argv: ReadonlyArray<string>) => {
 
 /** A compiled binary's argv[1] is its `$bunfs` entry (`/snapshot/` for an older Bun), never a script: the process
  * supervisor re-enters its own binary the same way. Passing it made the unit die with `Unrecognized flag: --host`. */
-const compiledScript = (script: string): boolean => script.includes('/$bunfs/') || script.includes('/snapshot/')
+const compiledScript = (script: string): boolean => PortablePaths.isInsideBinary(script) || script.includes('/snapshot/')
 
 /** The current executable as argv: a Node checkout passes its script, a compiled binary is its own argv[0]. */
 const currentCommand = (host: Pick<HostShape, 'execPath' | 'script'>, args: ReadonlyArray<string>): ServiceCommand => ({

@@ -52,8 +52,7 @@ describe('the pty adapter in each runtime notre ships on', () => {
 
   // The release binary is Bun: node-pty loads there but never delivers a byte (oven-sh/bun#25822), so this is the
   // runtime `processes start --terminal` runs in for every installed `notre`.
-  // Bun opens a pseudo-terminal on macOS and Linux only: the Windows binary reports PtyUnavailable instead.
-  it.live.skipIf(windows)('Bun: the same session, all of it delivered before the exit', context =>
+  it.live('Bun: the same session, all of it delivered before the exit', context =>
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const bun = yield* spawner.string(ChildProcess.make('bun', ['--version'])).pipe(Effect.option)

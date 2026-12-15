@@ -144,18 +144,10 @@ const bunPty = Effect.fn('pty spawn bun')(function* (bun: BunRuntime, options: P
   const terminal = spawned.terminal
   if (terminal === undefined) {
     spawned.kill('SIGKILL')
-    // Bun's pseudo-terminal is POSIX only: a Windows binary has none to give, whatever its version.
-    return yield* new PtyUnavailable(
-      (yield* Host).platform === 'win32'
-        ? {
-            message: 'the Windows binary has no pseudo-terminal (Bun opens one on macOS and Linux only)',
-            hint: 'Run `notre serve` from a checkout with Node (`node apps/cli/src/main.ts serve`) to open terminals on Windows; supervised processes run either way.',
-          }
-        : {
-            message: 'this Bun has no pseudo-terminal (Bun.spawn ignored the terminal option)',
-            hint: 'Upgrade notre (`notre upgrade`): its binary needs Bun 1.3.5 or newer to open a terminal.',
-          },
-    )
+    return yield* new PtyUnavailable({
+      message: 'this Bun has no pseudo-terminal (Bun.spawn ignored the terminal option)',
+      hint: 'Upgrade notre (`notre upgrade`): its binary needs Bun 1.3.5 or newer to open a terminal (1.4.5 on Windows, where it is ConPTY).',
+    })
   }
   closeTerminal = () => terminal.close()
   yield* Effect.promise(() => spawned.exited).pipe(

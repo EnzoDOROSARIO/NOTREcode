@@ -1,3 +1,4 @@
+import { PortablePaths } from '@notrecode/host/paths'
 import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
 import { Host } from '@notrecode/host'
 import { ByteSize, Cause, Duration, Effect, FileSystem, Option, Path, Schema, type PlatformError } from 'effect'
@@ -223,7 +224,7 @@ const daemonCommand = Effect.gen(function* () {
   const entry = yield* path.fromFileUrl(new URL('../main.ts', import.meta.url)).pipe(Effect.option)
   if (Option.isSome(entry) && (yield* fs.exists(entry.value).pipe(Effect.orElseSucceed(() => false))))
     return [host.execPath, entry.value, 'server', 'run'] as const
-  if (host.script !== undefined && /\.[cm]?[jt]s$/u.test(host.script) && !/[\\/]\$bunfs[\\/]|~BUN[\\/]/u.test(host.script))
+  if (host.script !== undefined && /\.[cm]?[jt]s$/u.test(host.script) && !PortablePaths.isInsideBinary(host.script))
     return [host.execPath, host.script, 'server', 'run'] as const
   return [host.execPath, 'server', 'run'] as const
 })

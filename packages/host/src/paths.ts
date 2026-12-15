@@ -37,7 +37,15 @@ export class FileUrls {
  */
 const isAbsolute = (path: string): boolean => /^(?:[\\/]|[A-Za-z]:)/u.test(path)
 
+/**
+ * Whether a path or a `file:` URL lies inside a Bun-compiled binary's embedded files: `/$bunfs/root/…` on macOS and
+ * Linux, `B:\~BUN\root\…` (`file:///B:/~BUN/root/…` as a URL) on Windows. Such a process has no script to pass to a
+ * child: it re-enters its own executable (`notre __supervisor`, `notre __keeper`).
+ */
+const isInsideBinary = (pathOrUrl: string): boolean => /[\\/]\$bunfs[\\/]|[\\/]~BUN[\\/]/u.test(pathOrUrl)
+
 /** Paths that are written on one platform and read on any. */
 export class PortablePaths {
   static readonly isAbsolute = isAbsolute
+  static readonly isInsideBinary = isInsideBinary
 }

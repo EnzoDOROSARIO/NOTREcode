@@ -1,3 +1,5 @@
+import { PortablePaths } from '@notrecode/host/paths'
+
 /** What the running build offers a spawner: the daemon beside it, or its own entry to re-enter. */
 export interface SupervisorEntryFacts {
   readonly daemonExists: boolean
@@ -20,7 +22,7 @@ export interface SupervisorEntry {
 export const supervisorEntry = (facts: SupervisorEntryFacts): SupervisorEntry | undefined => {
   if (facts.daemonExists) return { command: facts.execPath, args: [facts.daemonFile] }
   if (facts.script === undefined) return undefined
-  if (facts.script.includes('/$bunfs/')) return { command: facts.execPath, args: ['__supervisor'] }
+  if (PortablePaths.isInsideBinary(facts.script)) return { command: facts.execPath, args: ['__supervisor'] }
   if (facts.script.endsWith('.mjs')) return { command: facts.execPath, args: [facts.script, '__supervisor'] }
   return undefined
 }

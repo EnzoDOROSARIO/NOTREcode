@@ -1,13 +1,11 @@
+import { PortablePaths } from '@notrecode/host/paths'
 import { Host, type HostShape } from '@notrecode/host'
 import { hotSinceVariable, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { Clock, Config, Effect, FileSystem, Option, Path } from 'effect'
 
-/**
- * Node launches the source or bundle entry; a compiled binary launches itself. Bun names its embedded files
- * `/$bunfs/root/…` on macOS and Linux and `B:\~BUN\root\…` on Windows.
- */
+/** Node launches the source or bundle entry; a compiled binary (`/snapshot/` for an older Bun) launches itself. */
 const entryWords = (host: HostShape) =>
-  host.script === undefined || /[\\/]\$bunfs[\\/]|~BUN[\\/]|[\\/]snapshot[\\/]/u.test(host.script) ? [host.execPath] : [host.execPath, host.script]
+  host.script === undefined || PortablePaths.isInsideBinary(host.script) || host.script.includes('/snapshot/') ? [host.execPath] : [host.execPath, host.script]
 
 /** A local process starts its own entry, never executable words supplied over the operation wire. */
 export const startSuccessor = Effect.fn('serve restart start')(

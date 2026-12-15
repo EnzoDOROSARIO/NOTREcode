@@ -1,3 +1,5 @@
+import { PortablePaths } from '@notrecode/host/paths'
+
 /**
  * How this `notre` was installed, from where its code runs. Each kind upgrades differently: a binary cannot replace itself
  * on every install (nix, npm), so `notre upgrade` names the command for the kind instead of guessing (plans/13-cli.md open
@@ -62,7 +64,7 @@ export const detectInstallation = (facts: InstallFacts): Installation => {
       builds: false,
       run: ['nix', 'profile', 'upgrade', '--regex', '.*notrecode.*'],
     }
-  if (facts.moduleUrl.includes('/$bunfs/') || (facts.script === undefined && facts.checkout === undefined))
+  if (PortablePaths.isInsideBinary(facts.moduleUrl) || (facts.script === undefined && facts.checkout === undefined))
     return {
       kind: 'bun-binary',
       evidence: facts.execPath,
