@@ -2,7 +2,38 @@ import { Mac, SecureRandom } from 'effect/crypto'
 import { Effect, Layer } from 'effect'
 
 const allowed = ['HOME', 'USER', 'LOGNAME', 'SHELL', 'PATH', 'TMPDIR', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ'] as const
-const allowedNames = new Set<string>(allowed)
+/**
+ * What a Windows process needs to work at all: Node cannot open a socket without `SYSTEMROOT`, `cmd.exe` and every
+ * `.cmd` shim need `COMSPEC` and `PATHEXT`, and the user's folders are `USERPROFILE`, `APPDATA` and `LOCALAPPDATA`.
+ * None of them exists on macOS or Linux.
+ */
+const windowsAllowed = [
+  'SYSTEMROOT',
+  'SYSTEMDRIVE',
+  'WINDIR',
+  'COMSPEC',
+  'PATHEXT',
+  'USERPROFILE',
+  'USERNAME',
+  'USERDOMAIN',
+  'HOMEDRIVE',
+  'HOMEPATH',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'PROGRAMDATA',
+  'PROGRAMFILES',
+  'PROGRAMFILES(X86)',
+  'PROGRAMW6432',
+  'COMMONPROGRAMFILES',
+  'TEMP',
+  'TMP',
+  'OS',
+  'COMPUTERNAME',
+  'NUMBER_OF_PROCESSORS',
+  'PROCESSOR_ARCHITECTURE',
+] as const
+// Windows variable names are case-insensitive (`Path`, `SystemRoot`), so names are compared upper-cased.
+const allowedNames = new Set<string>([...allowed, ...windowsAllowed])
 
 /**
  * The shared server's own variables (`NOTRECODE_SHARED_SERVER`, the test overrides `NOTRECODE_SHARED_SERVER_*`) are about the
@@ -16,7 +47,7 @@ export const daemonEnvironment = (env: Readonly<Record<string, string | undefine
   const kept: Record<string, string> = {}
   for (const [name, value] of Object.entries(env)) {
     if (value === undefined || isOwnVariable(name)) continue
-    if (allowedNames.has(name) || name.startsWith('NOTRECODE_')) kept[name] = value
+    if (allowedNames.has(name.toUpperCase()) || name.startsWith('NOTRECODE_')) kept[name] = value
   }
   return kept
 }

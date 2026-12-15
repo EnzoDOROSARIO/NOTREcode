@@ -4,6 +4,9 @@ import { Effect, Queue, Stream } from 'effect'
 // oxlint-disable-next-line no-restricted-imports -- listNetworkAddresses, totalMemory and hostname have no Effect equivalent; Bun and Node both expose node:os
 import { hostname, networkInterfaces, totalmem } from 'node:os'
 import { type HostAddress, type HostShape, type HostSignal, HostSignalFailed } from './contracts.ts'
+import { ProcessControl } from './process-control.ts'
+
+const { mailboxSignal, mailboxSignals, postSignal, spawnDetached, terminateWindowsTree } = ProcessControl
 
 /**
  * The Node adapter, and the single place in NOTREcode source that touches `globalThis.process`: Effect has no service
@@ -27,6 +30,8 @@ const addresses = (): ReadonlyArray<HostAddress> => {
     return []
   }
 }
+
+const windows = (): boolean => current()?.platform === 'win32'
 
 const probe = (pid: number): boolean => {
   try {
@@ -78,24 +83,31 @@ export const nodeHost: HostShape = {
     }
   }),
   isAlive: pid => Effect.sync(() => probe(pid)),
-  // A negative pid addresses the group, which is what reaches the grandchildren of `pnpm dev`.
-  isGroupAlive: pid => Effect.sync(() => probe(-pid)),
+  // A negative pid addresses the group, which is what reaches the grandchildren of `pnpm dev`. Windows has no process
+  // groups: the leader stands for its tree there.
+  isGroupAlive: pid => Effect.sync(() => probe(windows() ? pid : -pid)),
+  // Windows delivers no signal but termination: `SIGTERM`, `SIGINT` and `SIGKILL` all end the process at once there,
+  // and the ones it cannot deliver at all go through the mailbox the receiving notrecode process watches.
   signal: input =>
     Effect.try({
       try: () => {
-        current()?.kill(input.pid, input.signal)
+        if (windows() && mailboxSignals.has(input.signal)) postSignal(input.pid, input.signal)
+        else current()?.kill(input.pid, input.signal)
       },
       catch: error => new HostSignalFailed({ pid: input.pid, signal: input.signal, message: messageOf(error) }),
     }),
   signalGroup: input =>
     Effect.try({
       try: () => {
-        current()?.kill(-input.pid, input.signal)
+        if (!windows()) current()?.kill(-input.pid, input.signal)
+        else if (mailboxSignals.has(input.signal)) postSignal(input.pid, input.signal)
+        else terminateWindowsTree(input.pid)
       },
       catch: error => new HostSignalFailed({ pid: input.pid, signal: input.signal, message: messageOf(error) }),
     }),
-  onSignal: (signal: HostSignal) =>
-    Stream.callback<HostSignal>(queue =>
+  spawnDetached,
+  onSignal: (signal: HostSignal) => {
+    const native = Stream.callback<HostSignal>(queue =>
       Effect.acquireRelease(
         Effect.sync(() => {
           const handler = () => Queue.offerUnsafe(queue, signal)
@@ -104,7 +116,10 @@ export const nodeHost: HostShape = {
         }),
         handler => Effect.sync(() => current()?.off(signal, handler)),
       ),
-    ),
+    )
+    // On Windows a `SIGHUP` still arrives natively when the console closes; one sent by another process uses the mailbox.
+    return windows() && mailboxSignals.has(signal) ? Stream.merge(native, mailboxSignal(current()?.pid ?? 0, signal)) : native
+  },
   setExitCode: code =>
     Effect.sync(() => {
       const host = current()

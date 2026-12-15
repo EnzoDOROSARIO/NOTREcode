@@ -42,6 +42,11 @@ const adapters = [
   "packages/host/src/file-stamp.ts: from 'node:fs/promises",
   // `Host.networkAddresses` and `Host.totalMemory`: no Effect service lists the machine's interfaces or its physical memory; a wildcard bind is reachable at each of them.
   "packages/host/src/node.ts: from 'node:os",
+  // `Host.spawnDetached`, the Windows tree kill and signal mailbox: Effect's spawner cannot hand a file to a child as its
+  // stdio, `taskkill` is how a Windows process tree stops, and Windows delivers no SIGUSR2 between processes.
+  "packages/host/src/process-control.ts: from 'node:child_process",
+  "packages/host/src/process-control.ts: from 'node:fs",
+  "packages/host/src/process-control.ts: from 'node:os",
   // `titleProcess`: Linux keeps a process's `comm` in `/proc/self/comm`, the only name a system monitor reads, and no Effect service writes a kernel file.
   "packages/host/src/process-name.ts: from 'node:fs",
   // `NodeHttpServer.make` needs the `node:http` server factory; every Node HTTP server binds through `makeNodeHttpServer`.
@@ -244,6 +249,8 @@ const hostAdapters = [
   'packages/host/src/file-stamp.ts',
   // `Host.networkAddresses` and `Host.totalMemory`: the machine's interfaces and its physical memory.
   'packages/host/src/node.ts',
+  // `Host.spawnDetached`, the Windows tree kill and the signal mailbox for the signals Windows cannot deliver.
+  'packages/host/src/process-control.ts',
   // `titleProcess`: a process's own name, written to `/proc/self/comm` on Linux.
   'packages/host/src/process-name.ts',
 ]

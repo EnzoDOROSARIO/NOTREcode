@@ -1,8 +1,8 @@
 import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
 import { Host } from '@notrecode/host'
-import { ByteSize, Cause, Duration, Effect, FileSystem, Option, Path, Result, Schema, type PlatformError } from 'effect'
+import { ByteSize, Cause, Duration, Effect, FileSystem, Option, Path, Schema, type PlatformError } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
-import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
+import type { ChildProcessSpawner } from 'effect/process'
 import { Output } from '../output.ts'
 import { buildKey, builtAtOf } from './build-id.ts'
 import { daemonEnvironment, envKey } from './environment.ts'
@@ -223,15 +223,15 @@ const daemonCommand = Effect.gen(function* () {
   const entry = yield* path.fromFileUrl(new URL('../main.ts', import.meta.url)).pipe(Effect.option)
   if (Option.isSome(entry) && (yield* fs.exists(entry.value).pipe(Effect.orElseSucceed(() => false))))
     return [host.execPath, entry.value, 'server', 'run'] as const
-  if (host.script !== undefined && /\.[cm]?[jt]s$/u.test(host.script) && !host.script.includes('/$bunfs/'))
+  if (host.script !== undefined && /\.[cm]?[jt]s$/u.test(host.script) && !/[\\/]\$bunfs[\\/]|~BUN[\\/]/u.test(host.script))
     return [host.execPath, host.script, 'server', 'run'] as const
   return [host.execPath, 'server', 'run'] as const
 })
 
 /**
  * Starts the daemon as a detached child whose stderr is appended to `<slot>/server.log`: the terminal that started it may
- * exit at once, and the hint a later failure prints has to name a file that holds the daemon's own words (shell
- * redirection, not a pipe, so a daemon outliving its starter never writes into a closed pipe).
+ * exit at once, and the hint a later failure prints has to name a file that holds the daemon's own words (the file is
+ * the child's stderr, not a pipe, so a daemon outliving its starter never writes into a closed pipe).
  */
 const spawnDaemon = (options: {
   readonly paths: SlotPaths
@@ -241,30 +241,19 @@ const spawnDaemon = (options: {
 }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const host = yield* Host
     yield* fs.makeDirectory(options.paths.directory, { recursive: true, mode: 0o700 })
     yield* capLog(options.paths.log)
-    const words = yield* daemonCommand
-    const command = Result.getOrThrow(CommandLine.join(words, { format: 'posix' }))
-    const log = Result.getOrThrow(CommandLine.quote(options.paths.log, { format: 'posix' }))
-    yield* Effect.scoped(
-      Effect.gen(function* () {
-        const child = yield* spawner.spawn(
-          ChildProcess.make(`exec ${command} 2>>${log}`, {
-            shell: '/bin/sh',
-            cwd: options.home,
-            env: { ...daemonEnvironment(options.env), ...options.daemonEnv },
-            extendEnv: false,
-            detached: true,
-            stdin: 'ignore',
-            stdout: 'ignore',
-            windowsHide: true,
-          }),
-        )
-        // `unref`: the daemon outlives this terminal's scope, which is the whole point of the shared server.
-        yield* child.unref
-      }),
-    )
+    const [command, ...args] = yield* daemonCommand
+    // Detached and never waited for: the daemon outlives this terminal, which is the whole point of the shared server.
+    yield* host.spawnDetached({
+      command,
+      args,
+      cwd: options.home,
+      env: { ...daemonEnvironment(options.env), ...options.daemonEnv },
+      log: options.paths.log,
+      stdout: 'ignore',
+    })
   })
 
 /** The URL a terminal connects to: the daemon's address plus the project whose runtime serves it. */
