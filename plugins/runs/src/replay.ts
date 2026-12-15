@@ -190,6 +190,7 @@ export const replayRun = (deps: { readonly journal: Journal; readonly load: (run
       progress: () => Effect.void,
       lookup: name => Effect.map(consume(name), Option.some),
       boundary: Effect.void,
+      stopRequested: Effect.never,
       started: () => never('starting an activity'),
       failed: () => never('failing an activity'),
       commit: () => never('committing an activity'),

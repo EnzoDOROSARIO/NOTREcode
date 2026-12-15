@@ -1,7 +1,7 @@
 import type { Contribution, EachContribution } from '@notrecode/kernel/contribution'
 import type { InvokeError } from '@notrecode/kernel/errors'
 import type { Kernel } from '@notrecode/kernel/kernel-service'
-import type { Deferred, Effect, Scope, Semaphore, Stream } from 'effect'
+import type { Effect, Scope, Semaphore, Stream } from 'effect'
 import type { AgentEvent, AgentModelMissing } from '../contracts.ts'
 import type { FrozenPrefixes } from '../prompt-prefix.ts'
 import type { QuestionsOptions } from '../question-contracts.ts'
@@ -11,16 +11,15 @@ import type { turnBody } from '../turn.ts'
 import type { TurnSummaryOptions } from '../turn-summary-contracts.ts'
 
 /**
- * The turn's bookkeeping this process shares across domains: the turns it started, the ones whose journal ended, the
- * locks that keep one thread to one turn and the abort handles `agent.interrupt` completes. `plugin.ts` makes it once;
- * the domain modules read it through the sources object, so no domain owns another domain's state.
+ * The turn's bookkeeping this process shares across domains: the turns it started, the ones whose journal ended and
+ * the locks that keep one thread to one turn. `plugin.ts` makes it once; the domain modules read it through the sources
+ * object, so no domain owns another domain's state.
  */
 export interface TurnState {
   /** Turns this process started and whose follow-up check has not finished, by thread. */
   readonly active: Map<string, string>
   /** Turns whose journal ended (their body is returning): `agent.run` never joins them, even before the run settles. */
   readonly ended: Set<string>
-  readonly aborts: Map<string, Deferred.Deferred<void>>
   readonly lockFor: (threadId: string) => Semaphore.Semaphore
 }
 

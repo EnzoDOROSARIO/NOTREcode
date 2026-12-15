@@ -2,7 +2,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsCancel, runsGet } from '@notrecode/runs/contracts'
 import { messagesSend } from '@notrecode/threads/contracts'
-import { Deferred, Effect } from 'effect'
+import { Effect } from 'effect'
 import { agentInterrupt, agentRun, agentSteer } from '../contracts.ts'
 import { activeStates, runErrorTags, runsFailure } from './run-common.ts'
 import type { ContributionDomain } from './sources.ts'
@@ -55,8 +55,6 @@ export const steeringDomain: ContributionDomain = {
             yield* Turns.loadTurn(input.runId)
             const cancel = { runId: input.runId, force: input.force === true }
             const cancelled = yield* kernel.invoke(runsCancel, input.reason === undefined ? cancel : { ...cancel, reason: input.reason })
-            const abort = sources.turnState.aborts.get(input.runId)
-            if (abort !== undefined) yield* Deferred.succeed(abort, undefined)
 
             return { runId: input.runId, state: cancelled.run.state }
           }).pipe(Effect.catchTag(runErrorTags, runsFailure)),

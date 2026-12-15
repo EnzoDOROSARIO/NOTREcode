@@ -5,7 +5,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { makeApprovalGrants } from '@notrecode/runs'
 import { runKind } from '@notrecode/runs/authoring'
-import { Cause, Deferred, Effect, Option, Schema, Semaphore } from 'effect'
+import { Cause, Effect, Option, Schema, Semaphore } from 'effect'
 import { makeCacheWarmer } from './cache-warm.ts'
 import { agentContext } from './context-contracts.ts'
 import { AgentEvent, contextCompact, operations } from './contracts.ts'
@@ -96,7 +96,6 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
       const settings = resolveSettings(decoded)
       const bus = yield* EventBus
       const forkScope = yield* Effect.scope
-      const aborts = new Map<string, Deferred.Deferred<void>>()
       /** Turns this process started and whose follow-up check has not finished, by thread. */
       const active = new Map<string, string>()
       const locks = new Map<string, Semaphore.Semaphore>()
@@ -146,14 +145,8 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
         prefixes,
         publish,
         steering,
-        registerAbort: runId =>
-          Effect.map(Deferred.make<void>(), deferred => {
-            aborts.set(runId, deferred)
-            return deferred
-          }),
-        unregisterAbort: runId => Effect.sync(() => aborts.delete(runId)),
       })
-      const turnState: TurnState = { active, ended, aborts, lockFor }
+      const turnState: TurnState = { active, ended, lockFor }
 
       /**
        * What the domain modules under `contributions/` read: the loop's settings and the bookkeeping this process shares.

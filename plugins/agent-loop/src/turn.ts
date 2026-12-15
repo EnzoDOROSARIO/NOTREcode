@@ -150,9 +150,6 @@ const agentInvocation = (input: {
 export interface TurnDeps {
   readonly settings: Settings
   readonly publish: (event: AgentEvent) => Effect.Effect<void>
-  /** In-process cut of a model call in flight; registered per drive, completed by agent.interrupt. */
-  readonly registerAbort: (runId: string) => Effect.Effect<Deferred.Deferred<void>>
-  readonly unregisterAbort: (runId: string) => Effect.Effect<void>
   /** Steering delivery states and the `now` cut (`agent.steer`). */
   readonly steering: Steering
   /** Mints the grant an approved tool call re-runs with; `undefined` when the kernel does not trust this plugin to approve. */
@@ -386,10 +383,10 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
       frozen: cache.enabled ? deps.prefixes : undefined,
       forModel: true,
     }
-    // A replay never calls the model, and must not take over the abort a live drive of the same run registered.
+    // A replay never calls the model; a live drive cuts an in-flight call when a cancel is recorded for this run.
     const replaying = scope.mode === 'replay'
-    const abort = replaying ? yield* Deferred.make<void>() : yield* deps.registerAbort(runId)
-    if (!replaying) yield* Effect.addFinalizer(() => deps.unregisterAbort(runId))
+    const abort = yield* Deferred.make<void>()
+    if (!replaying) yield* Effect.forkScoped(Effect.andThen(scope.stopRequested, Deferred.succeed(abort, undefined)))
     const base = { runId, threadId: input.threadId }
     const recorder = makeStepRecorder()
     // Set once a compaction this turn could not bring the prompt under the threshold: a retry each step would only burn
@@ -767,7 +764,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
       const answer = yield* answeredStep(step)
       seenThrough = Math.max(seenThrough, answer.promptThrough)
       if (answer.interrupted) {
-        // The cancel recorded by agent.interrupt applies at this boundary and suspends the run as cancelled.
+        // The recorded cancel applies at this boundary and suspends the run as cancelled.
         yield* activity(`step:${step}:interrupted`, deps.publish({ _tag: 'TurnFinished', ...base, step, stopReason: 'interrupted' }).pipe(Effect.as({})), {
           output: Nothing,
         })

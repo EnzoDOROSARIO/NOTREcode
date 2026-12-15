@@ -50,6 +50,8 @@ export interface RunScopeShape {
   readonly lookup: (name: string) => Effect.Effect<Option.Option<string>, RunControl>
   /** Applies pending signals; fails with `RunSuspended` once the run is no longer running (paused, cancelled). */
   readonly boundary: Effect.Effect<void, RunControl>
+  /** Completes once a cancel is recorded for this run; a body cuts in-flight work with it. Never in replay or compensate. */
+  readonly stopRequested: Effect.Effect<void>
   readonly started: (name: string, idempotencyKey: string, attempt: number) => Effect.Effect<void, JournalError>
   readonly failed: (name: string, idempotencyKey: string, error: string, attempt: number) => Effect.Effect<void, JournalError>
   readonly commit: (name: string, idempotencyKey: string, result: string, compensable: boolean) => Effect.Effect<void, JournalError | StaleEpoch>

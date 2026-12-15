@@ -10,7 +10,7 @@ import { fsRead } from '@notrecode/tools-core/contracts'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { offlineReply } from '@notrecode/models'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
-import { runsApprove, runsGet, runsReject } from '@notrecode/runs'
+import { runsApprove, runsCancel, runsGet, runsReject } from '@notrecode/runs'
 import { Runtime } from '@notrecode/runtime'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { memoryNote } from '@notrecode/memory/contracts'
@@ -618,6 +618,37 @@ describe('agent loop', () => {
           assert.strictEqual((yield* settled(steer.runId)).state, 'completed')
           const answer = (yield* messagesOf(threadId)).at(-1)?.parts.find(part => part._tag === 'Text')
           assert.deepStrictEqual(answer, { _tag: 'Text', text: 'fresh start' })
+        }),
+      )
+    }),
+  )
+
+  live('runs.cancel cuts a model call in flight', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const reached = yield* Deferred.make<void>()
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { defaultModel: model },
+          plugins: [modelHold({ holdOnCall: 1, reached })],
+          turns: [{ text: ['partial answer'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('long task')
+          const run = yield* kernel.invoke(agentRun, { threadId })
+          yield* Deferred.await(reached)
+          yield* kernel.invoke(runsCancel, { runId: run.runId, reason: 'user stopped it' })
+          const final = yield* settled(run.runId)
+          assert.deepInclude(final, { state: 'cancelled', reason: 'user stopped it' })
+          const messages = yield* messagesOf(threadId)
+          assert.deepStrictEqual(
+            messages.findLast(message => message.parts.some(part => part._tag === 'Text'))?.parts.filter(part => part._tag === 'Text'),
+            [{ _tag: 'Text', text: 'partial answer' }],
+            'the partial text is kept',
+          )
         }),
       )
     }),

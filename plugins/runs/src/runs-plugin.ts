@@ -485,6 +485,24 @@ const makeEngine = (options: {
       )
       const activityEvent = (name: string, idempotencyKey: string, status: 'started' | 'failed', error: string | null, attempt: number) =>
         journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey, status, error, attempt })
+      const stopRequested =
+        mode !== 'forward'
+          ? Effect.never
+          : Effect.scoped(
+              Effect.gen(function* () {
+                const subscription = yield* PubSub.subscribe(wake)
+                while (true) {
+                  const signals = yield* journal
+                    .pendingSignals(runId)
+                    .pipe(
+                      Effect.catch(error => Effect.logWarning(`run ${runId} could not read pending signals; waiting for a wake`, error).pipe(Effect.as([]))),
+                    )
+                  if (signals.some(signal => signal.kind === 'cancel')) return
+
+                  yield* Effect.raceFirst(PubSub.take(subscription), Effect.sleep(pollInterval))
+                }
+              }),
+            )
       return {
         runId,
         epoch,
@@ -507,6 +525,7 @@ const makeEngine = (options: {
         verify: () => Effect.void,
         lookup: name => journal.findActivity(runId, name),
         boundary,
+        stopRequested,
         started: (name, idempotencyKey, attempt) => activityEvent(name, idempotencyKey, 'started', null, attempt),
         failed: (name, idempotencyKey, error, attempt) => activityEvent(name, idempotencyKey, 'failed', error, attempt),
         commit: (name, idempotencyKey, result, compensable) => journal.commitActivity({ runId, epoch, name, idempotencyKey, result, compensable }),
@@ -1053,7 +1072,10 @@ const makeEngine = (options: {
       if (view.state === 'running') {
         // A live drive applies the signal at its next activity boundary; a run whose drive is gone has none, so the
         // signal is applied here or a cancel would be recorded and never seen.
-        if (row.lease_until !== null && row.lease_until > (yield* Clock.currentTimeMillis)) return summary(row)
+        if (row.lease_until !== null && row.lease_until > (yield* Clock.currentTimeMillis)) {
+          yield* PubSub.publish(wake, undefined)
+          return summary(row)
+        }
         return Option.getOrElse(yield* settleDriverless(runId, { failRunning: false }), () => summary(row))
       }
       if (view.state === 'waitingApproval' && view.pendingApproval?.live === true) {
