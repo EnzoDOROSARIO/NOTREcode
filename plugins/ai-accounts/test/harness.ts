@@ -31,6 +31,10 @@ export type FakeProfiles = Record<
   {
     readonly loggedIn: boolean
     readonly method?: string
+    /** Claude's `auth status --json` identity fields. */
+    readonly email?: string
+    readonly orgName?: string
+    readonly orgId?: string
     readonly fiveHour?: number
     readonly sevenDay?: number
     readonly resetsAt?: string

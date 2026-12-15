@@ -44,6 +44,8 @@ export const Account = Schema.Struct({
    * counts as exhausted even if the provider would bill extra usage.
    */
   allowExtraUsage: Schema.Boolean,
+  /** The identity this account must be signed in as (an email, an organization or a provider login); a login reporting another identity fails. */
+  expectedIdentity: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(320))),
   createdAt: Millis,
 })
 export type Account = typeof Account.Type
@@ -51,11 +53,21 @@ export type Account = typeof Account.Type
 export const AuthState = Schema.Literals(['authenticated', 'unauthenticated', 'unknown'])
 export type AuthState = typeof AuthState.Type
 
+/** The account a CLI reports as signed in: an email, an organization, or a provider login (a GitHub login). */
+export const Identity = Schema.Struct({
+  email: Schema.optionalKey(Schema.String),
+  organization: Schema.optionalKey(Schema.String),
+  login: Schema.optionalKey(Schema.String),
+})
+export type Identity = typeof Identity.Type
+
 export const AuthStatus = Schema.Struct({
   account: AccountId,
   state: AuthState,
   /** What the CLI reported as the login method (`claude.ai`, `chatgpt`, `api-key`, …); never a credential. */
   method: Schema.NullOr(Schema.String),
+  /** Who the CLI reported as signed in, when its status output names an email, an organization or a login. */
+  identity: Schema.optionalKey(Identity),
   /** Why, in words, with the next step when it is not authenticated. */
   detail: Schema.String,
   /** The subscription plan the CLI's status names (`max`, `team`); absent when it names none. */
@@ -137,6 +149,14 @@ export class InvalidAccount extends Schema.TaggedError<InvalidAccount>()('Invali
 }) {}
 
 /** A CLI could not be run or answered in a shape we do not know. Never carries its stdout (it may hold account details). */
+export class IdentityMismatch extends Schema.TaggedError<IdentityMismatch>()('IdentityMismatch', {
+  account: AccountId,
+  expected: Schema.String,
+  actual: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 export class AccountCliFailure extends Schema.TaggedError<AccountCliFailure>()('AccountCliFailure', {
   account: Schema.String,
   kind: AccountKind,
@@ -160,7 +180,15 @@ export class NoAccountAvailable extends Schema.TaggedError<NoAccountAvailable>()
   hint: Schema.String,
 }) {}
 
-export const AccountsError = Schema.Union([AccountNotFound, AccountExists, InvalidAccount, AccountCliFailure, AccountStoreFailure, NoAccountAvailable])
+export const AccountsError = Schema.Union([
+  AccountNotFound,
+  AccountExists,
+  InvalidAccount,
+  IdentityMismatch,
+  AccountCliFailure,
+  AccountStoreFailure,
+  NoAccountAvailable,
+])
 
 export const AccountRef = Schema.Struct({
   account: AccountId.annotate({ description: 'The account id, as `notre accounts list` prints it.' }),
@@ -196,6 +224,8 @@ export const AccountsAddInput = Schema.Struct({
   priority: Schema.optionalKey(Schema.Int),
   labels: Schema.optionalKey(Schema.Array(Label)),
   allowExtraUsage: Schema.optionalKey(Schema.Boolean),
+  /** The identity the account must be signed in as: an email, an organization or a provider login. A login reporting another identity fails with IdentityMismatch. */
+  expectedIdentity: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(320))),
   enabled: Schema.optionalKey(Schema.Boolean),
   idempotencyKey: idempotencyKeyField,
 })
@@ -518,6 +548,8 @@ export const DeclaredAccount = Schema.Struct({
   provider: Schema.String,
   /** The account id the declaration asks for. Kept as a plain string: a bad id is reported, not rejected at the boundary. */
   name: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(120)),
+  /** The identity the account must be signed in as, carried onto the created account. */
+  expectedIdentity: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(320))),
   secret: Schema.optionalKey(SecretReference),
   note: Schema.optionalKey(Schema.String),
 })

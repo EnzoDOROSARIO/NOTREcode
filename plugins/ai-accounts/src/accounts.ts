@@ -19,6 +19,7 @@ import {
   type Candidate,
   type DeclaredAccount,
   type DeclareResult,
+  IdentityMismatch,
   InvalidAccount,
   localHost,
   type LoginInstructions,
@@ -43,6 +44,7 @@ import { quotaResetLabel } from './quota-reset-label.ts'
 import { noLocalProfileReading, readVibeAccountStatus } from './vibe-account-status.ts'
 import { CopilotSignIn } from './copilot-account-status.ts'
 import { AccountNames } from './account-names.ts'
+import { describeIdentity, identityMatches } from './identity.ts'
 
 interface CliOverride {
   readonly binary: string
@@ -338,6 +340,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       priority: input.priority ?? 0,
       labels: input.labels ?? [],
       allowExtraUsage: input.allowExtraUsage ?? false,
+      ...(input.expectedIdentity === undefined ? {} : { expectedIdentity: input.expectedIdentity }),
       createdAt: now,
     }
     yield* deps.store.insert({ account, profileOwned })
@@ -470,6 +473,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
         kind,
         displayName: AccountNames.fromId({ kind, id, provider: null }),
         labels: login === undefined ? ['declared'] : ['adopted', 'declared'],
+        ...(declaration.expectedIdentity === undefined ? {} : { expectedIdentity: declaration.expectedIdentity }),
       }
       const declared: AccountsAddInput = login === undefined ? base : { ...base, profileDir: login.profileDir }
       const added = yield* Effect.result(add(declared))
@@ -880,6 +884,27 @@ export const makeAccounts = (deps: AccountsDeps) => {
     return view(stored, yield* deps.store.state(stored.account.id), now)
   })
 
+  /** An account that declares an expected identity refuses a sign-in that names another one. */
+  const assertIdentity = (account: Account, reading: AuthStatus) =>
+    Effect.gen(function* () {
+      const expected = account.expectedIdentity
+      if (expected === undefined || reading.state !== 'authenticated') return
+      if (identityMatches(expected, reading.identity)) return
+      const actual = describeIdentity(reading.identity)
+      yield* deps.store.saveAuth({
+        ...reading,
+        state: 'unauthenticated',
+        detail: `signed in as ${actual}, which does not match the expected identity ${expected}`,
+      })
+      return yield* new IdentityMismatch({
+        account: account.id,
+        expected,
+        actual,
+        message: `${account.id} signed in as ${actual}, which does not match its expected identity ${expected}`,
+        hint: `Sign in as ${expected}, or change the account's expectedIdentity to the identity the CLI reported: accounts.remove ${account.id}, then accounts.add with expectedIdentity, then run accounts.login again.`,
+      })
+    })
+
   const login = Effect.fn('accounts login')(function* (input: { readonly account: string; readonly mode?: 'instructions' | 'interactive' }) {
     const stored = yield* require(input.account)
     const account = stored.account
@@ -937,6 +962,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     }).pipe(Effect.mapError(error => cliFailure(account, error.message, error.hint, error.timedOut === true)))
     if (Option.isNone(exitCode)) {
       const checked = yield* status(account.id)
+      yield* assertIdentity(account, checked)
       return { ...base, status: checked, instructions: `The sign-in did not finish in time. ${base.instructions}` }
     }
     // A sign-in whose CLI exited nonzero did not sign anybody in: a declined browser flow or an expired device code
@@ -945,6 +971,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     // profile unknown: a retry that fails is not a revocation either.
     if (exitCode.value !== 0) {
       const checked = yield* status(account.id)
+      yield* assertIdentity(account, checked)
       return {
         ...base,
         status: checked,
@@ -963,6 +990,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       })
     }
     const checked = yield* status(account.id)
+    yield* assertIdentity(account, checked)
 
     return { ...base, status: checked }
   })

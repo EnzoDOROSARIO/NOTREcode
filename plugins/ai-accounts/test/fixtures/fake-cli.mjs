@@ -5,8 +5,9 @@
 // CLI runs in tests: they would touch the user's subscriptions.
 //
 // argv: --as <kind> --fixture <json> <the driver's own args…>
-// The fixture maps a profile directory's basename to { loggedIn, method, integration, rolling, weekly, monthly,
-// usageEndpoint, fiveHour, sevenDay, resetsAt, extra, primary, secondary, spawnLog }; `spawnLog` gets one line per start.
+// The fixture maps a profile directory's basename to { loggedIn, method, email, orgName, orgId, integration, rolling,
+// weekly, monthly, usageEndpoint, fiveHour, sevenDay, resetsAt, extra, primary, secondary, spawnLog }; `spawnLog`
+// gets one line per start.
 /* oxlint-disable no-restricted-imports -- a child script tests spawn, with no Effect runtime */
 import { appendFileSync } from 'node:fs'
 
@@ -61,6 +62,9 @@ const claude = () => {
       loggedIn: profile?.loggedIn === true,
       authMethod: profile?.loggedIn ? (profile.method ?? 'claude.ai') : 'none',
       configDirectory: profileDir ?? null,
+      email: profile?.email ?? null,
+      orgName: profile?.orgName ?? null,
+      orgId: profile?.orgId ?? null,
     })
     return
   }

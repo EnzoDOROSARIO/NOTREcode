@@ -14,7 +14,7 @@ const SignedIn = Schema.Struct({
 })
 const decodeSignedIn = Schema.decodeUnknownOption(Schema.fromJsonString(SignedIn))
 
-type Reading = Pick<AuthStatus, 'state' | 'method' | 'detail'>
+type Reading = Pick<AuthStatus, 'state' | 'method' | 'detail' | 'identity'>
 
 const signedInPrefix = 'The Copilot CLI is signed in as'
 
@@ -42,7 +42,7 @@ const readingOf = (text: string, profileDir: string): Reading => {
     }
   const user = decoded.value.lastLoggedInUser ?? decoded.value.loggedInUsers?.[0]
   if (user === undefined) return noUser(profileDir)
-  return { state: 'authenticated', method: user.login, detail: `${signedInPrefix} ${user.login} on ${user.host}.` }
+  return { state: 'authenticated', method: user.login, detail: `${signedInPrefix} ${user.login} on ${user.host}.`, identity: { login: user.login } }
 }
 
 /** Reads the profile's sign-in record on this machine; a missing file is a profile nobody signed in to yet. */

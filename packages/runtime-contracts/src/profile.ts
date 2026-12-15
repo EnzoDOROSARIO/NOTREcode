@@ -9,6 +9,8 @@ export const DeclaredAccount = Schema.Struct({
   provider: Schema.String,
   /** The account id `accounts.list` shows once the declaration is reconciled. */
   name: Schema.NonEmptyString,
+  /** The identity the account must be signed in as: an email, an organization or a provider login. */
+  expectedIdentity: Schema.optionalKey(Schema.NonEmptyString),
   secret: Schema.optionalKey(Schema.String),
   note: Schema.optionalKey(Schema.String),
 })

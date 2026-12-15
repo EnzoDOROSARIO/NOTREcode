@@ -1,6 +1,6 @@
 import { codexStateStoreHint } from '@notrecode/agent-runtime-contracts/codex-state-store'
 import { Option, Schema } from 'effect'
-import type { AccountKind, AuthState, ExtraUsage, QuotaWindow } from './contracts.ts'
+import type { AccountKind, AuthState, ExtraUsage, Identity, QuotaWindow } from './contracts.ts'
 
 /**
  * One subscription CLI: how its profile is selected (environment only), how to ask it for auth status, how to sign in,
@@ -22,6 +22,8 @@ interface StatusReading {
   readonly state: AuthState
   readonly method: string | null
   readonly detail: string
+  /** The signed-in email, organization or login the CLI's status names, when it names one. */
+  readonly identity?: Identity
   /** The subscription plan the CLI names (`max`, `team`), when it names one. */
   readonly plan?: string | undefined
 }
@@ -96,6 +98,9 @@ const epochSecondsMillis = (value: number | null | undefined): number | null =>
 const ClaudeStatus = Schema.Struct({
   loggedIn: Schema.Boolean,
   authMethod: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  email: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  orgId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  orgName: Schema.optionalKey(Schema.NullOr(Schema.String)),
   subscriptionType: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 const decodeClaudeStatus = Schema.decodeUnknownOption(ClaudeStatus)
@@ -218,10 +223,17 @@ const claudeDriver: Driver = {
       if (!decoded.value.loggedIn)
         return { state: 'unauthenticated', method: null, detail: 'Claude Code is not signed in for this profile; run accounts.login.' }
       const method = decoded.value.authMethod ?? null
+      const email = decoded.value.email ?? undefined
+      const organization = decoded.value.orgName ?? decoded.value.orgId ?? undefined
+      const identity =
+        email === undefined && organization === undefined
+          ? undefined
+          : { ...(email === undefined ? {} : { email }), ...(organization === undefined ? {} : { organization }) }
       return {
         state: 'authenticated',
         method,
         detail: `signed in${method === null ? '' : ` with ${method}`}`,
+        ...(identity === undefined ? {} : { identity }),
         plan: decoded.value.subscriptionType ?? undefined,
       }
     },
@@ -327,7 +339,13 @@ const codexDriver: Driver = {
         return { state: 'unauthenticated', method: null, detail: 'Codex is not signed in for this profile; run accounts.login.' }
       if (output.exitCode === 0 && /logged in/i.test(text)) {
         const method = /chatgpt/i.test(text) ? 'chatgpt' : /api key/i.test(text) ? 'api-key' : null
-        return { state: 'authenticated', method, detail: `signed in${method === null ? '' : ` with ${method}`}` }
+        const email = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/u.exec(text)?.[0]
+        return {
+          state: 'authenticated',
+          method,
+          detail: `signed in${method === null ? '' : ` with ${method}`}`,
+          ...(email === undefined ? {} : { identity: { email } }),
+        }
       }
       return { state: 'unknown', method: null, detail: `codex login status answered in an unknown shape (exit ${output.exitCode ?? 'signal'}); update Codex.` }
     },
