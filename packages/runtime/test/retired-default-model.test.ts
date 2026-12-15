@@ -29,3 +29,34 @@ describe('the retired agent-loop.defaultModel', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })
+
+/**
+ * Owner 2026-12-15: "there shouldn't be an agent without a model". A native agent saved before a model was required is
+ * given `opencode-go/deepseek-v4.1-flash` when the installation loads; a harness's agent and `default` keep theirs.
+ */
+describe('a saved agent with no model', () => {
+  it.effect('is given opencode-go/deepseek-v4.1-flash, and an agent with a model, a harness or the default one is kept', () =>
+    Effect.gen(function* () {
+      const agents = [
+        { id: 'default' },
+        { id: 'reviewer', instructions: 'Review.' },
+        { id: 'coder', model: 'mistral/codestral-latest' },
+        { id: 'cli', harness: 'codex' },
+      ]
+      const store = yield* ConfigStores.memory([[installation, loopConfig({ agents })]])
+      const loaded = yield* loadInstallation({ home: '/nowhere', store })
+      assert.deepStrictEqual(
+        loaded.raw,
+        loopConfig({
+          agents: [
+            { id: 'default' },
+            { id: 'reviewer', instructions: 'Review.', model: 'opencode-go/deepseek-v4.1-flash' },
+            { id: 'coder', model: 'mistral/codestral-latest' },
+            { id: 'cli', harness: 'codex' },
+          ],
+        }),
+      )
+      assert.deepStrictEqual(Option.getOrUndefined(yield* store.read(installation)), loaded.raw)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+})

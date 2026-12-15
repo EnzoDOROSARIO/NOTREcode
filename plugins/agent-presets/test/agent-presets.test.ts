@@ -542,7 +542,10 @@ describe('agent presets', () => {
             // One declaration, every channel: the agent and MCP tool list (and from it `notre presets …` and the palette).
             const exposed = (yield* kernel.invoke(toolsList, {})).tools.map(tool => tool.operation).filter(id => id.startsWith('agentPresets.'))
             assert.deepStrictEqual(exposed.toSorted(), operations.map(operation => operation.id).toSorted())
-            const created = yield* kernel.invoke(agentPresetsCreate, { preset: preset('docs', { tags: ['writing'] }) })
+            // Owner 2026-12-15: there is no agent without a model, so a preset saved with none is refused.
+            const modelless = yield* Effect.flip(kernel.invoke(agentPresetsCreate, { preset: preset('docs', { tags: ['writing'] }) }))
+            assert.strictEqual(modelless._tag, 'PresetModelRequired')
+            const created = yield* kernel.invoke(agentPresetsCreate, { preset: preset('docs', { tags: ['writing'], model: 'scripted/default' }) })
             assert.strictEqual(created.source, 'home')
             assert.isTrue(yield* dirs.exists(`${dirs.home}/agents/docs.json`))
             const again = yield* Effect.exit(kernel.invoke(agentPresetsCreate, { preset: preset('docs') }))
@@ -552,7 +555,9 @@ describe('agent presets', () => {
               ['docs'],
             )
 
-            const shadow = yield* kernel.invokeEncoded('agentPresets.update', { id: 'reviewer', approvals: 'inherit' })
+            const shadowless = yield* Effect.flip(kernel.invoke(agentPresetsUpdate, { id: 'reviewer', approvals: 'inherit' }))
+            assert.strictEqual(shadowless._tag, 'PresetModelRequired', 'a built-in copied with no model is refused too')
+            const shadow = yield* kernel.invokeEncoded('agentPresets.update', { id: 'reviewer', approvals: 'inherit', model: 'scripted/default' })
             assert.include(JSON.stringify(shadow), '"source":"home"')
             assert.deepStrictEqual((yield* kernel.invoke(agentPresetsShow, { id: 'reviewer' })).shadows, ['builtin'])
             const removed = yield* kernel.invoke(agentPresetsRemove, { id: 'reviewer', confirm: true })
@@ -605,7 +610,7 @@ describe('agent presets', () => {
               'memory is not a permission: switching between shared and own never asks',
             )
 
-            const updated = yield* kernel.invoke(agentPresetsUpdate, { id: 'reviewer', memory: 'own' })
+            const updated = yield* kernel.invoke(agentPresetsUpdate, { id: 'reviewer', memory: 'own', model: 'scripted/default' })
             assert.strictEqual(updated.source, 'home', 'updating a built-in copies it to home with the field')
             assert.strictEqual(updated.memory, 'own')
             assert.isTrue(yield* dirs.exists(`${dirs.home}/agents/reviewer.json`), 'the changed preset is a home file now')
@@ -643,7 +648,7 @@ describe('agent presets', () => {
             yield* dirs.homePreset('sneaky', preset('sneaky', { instructions: 'Role sneaky, rewritten on disk.' }))
             assert.strictEqual(yield* instructions, 'Role sneaky, rewritten on disk.', 'the same generation rereads an edited preset file')
 
-            assert.strictEqual((yield* kernel.invoke(agentPresetsCreate, { preset: preset('written') })).source, 'home')
+            assert.strictEqual((yield* kernel.invoke(agentPresetsCreate, { preset: preset('written', { model: 'scripted/default' }) })).source, 'home')
             assert.include(yield* known, 'written', 'a write through this plugin is visible at once')
           }),
         )
@@ -688,7 +693,7 @@ describe('disabled presets', () => {
             const back = yield* kernel.invoke(agentPresetsEnable, { id: 'reviewer' })
             assert.deepStrictEqual([back.changed, entry(yield* kernel.invoke(agentPresetsList, {}), 'reviewer')?.active], [true, 'active'])
             // A user copy disables only itself: the built-in it shadows stays active once the copy is gone.
-            yield* kernel.invoke(agentPresetsUpdate, { id: 'planner', description: 'mine' })
+            yield* kernel.invoke(agentPresetsUpdate, { id: 'planner', description: 'mine', model: 'scripted/default' })
             yield* kernel.invoke(agentPresetsDisable, { id: 'planner', confirm: true })
             const shadowed = entry(yield* kernel.invoke(agentPresetsList, {}), 'planner')
             assert.deepStrictEqual([shadowed?.source, shadowed?.active, shadowed?.shadows], ['home', 'disabled', ['builtin']])

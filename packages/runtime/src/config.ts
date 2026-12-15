@@ -616,41 +616,90 @@ const defaultStore = (home: string) => ConfigStores.file({ home })
 const JsonRecord = Schema.Record(Schema.String, Schema.Json)
 const recordAt = (value: Schema.Json | undefined): JsonObject | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(JsonRecord)(value))
 
+/** The model a saved native agent with none is given (owner 2026-12-15: "there shouldn't be an agent without a model"). */
+const modellessAgentModel = 'opencode-go/deepseek-v4.1-flash'
+
+/** One rewrite of the stored loop config: the config it leaves and one log line per change. */
+type LoopFold = (config: JsonObject) => { readonly config: JsonObject; readonly notes: ReadonlyArray<string> }
+
 /**
- * The installation document with the retired `agent-loop.defaultModel` folded into `agent-loop.modelRoute` (Use for new
- * threads), which becomes the one start setting: the model moves there when no route is set, and the key is dropped
- * either way. `undefined` when the document holds no `defaultModel`.
+ * The retired `agent-loop.defaultModel` folded into `agent-loop.modelRoute` (Use for new threads), the one start
+ * setting: the model moves there when no route is set, and the key is dropped either way.
  */
-const foldDefaultModel = (raw: JsonObject) => {
+const foldDefaultModel: LoopFold = config => {
+  const model = config['defaultModel']
+  if (typeof model !== 'string') return { config, notes: [] }
+  const rest = Record.remove(config, 'defaultModel')
+  if (config['modelRoute'] !== undefined)
+    return {
+      config: rest,
+      notes: [`agent-loop.defaultModel (${model}) dropped: agent-loop.modelRoute (Use for new threads) is already set and is the one start setting`],
+    }
+
+  return {
+    config: { ...rest, modelRoute: { model, account: null, effort: null } },
+    notes: [`agent-loop.defaultModel (${model}) moved to agent-loop.modelRoute: Use for new threads is the one start setting`],
+  }
+}
+
+/**
+ * Every saved agent the native loop runs gets a model: one saved before a model was required runs on
+ * `modellessAgentModel`. A harness's agent runs on its CLI's own model, and `default`'s model is Use for new threads.
+ */
+const modellessAgent = (entry: Schema.Json) => {
+  const agent = recordAt(entry)
+  const named = typeof agent?.['model'] === 'string' && agent['model'] !== ''
+
+  return agent === undefined || named || agent['id'] === 'default' || agent['harness'] !== undefined ? undefined : agent
+}
+
+const modelAgents: LoopFold = config => {
+  const agents = config['agents']
+  if (!Array.isArray(agents)) return { config, notes: [] }
+  const notes = agents.flatMap(entry => {
+    const agent = modellessAgent(entry)
+    return agent === undefined ? [] : [`agent @${String(agent['id'])} had no model: it now runs on ${modellessAgentModel} (change it with notre agents save)`]
+  })
+  if (notes.length === 0) return { config, notes }
+  const next = agents.map(entry => {
+    const agent = modellessAgent(entry)
+    return agent === undefined ? entry : { ...agent, model: modellessAgentModel }
+  })
+
+  return { config: { ...config, agents: next }, notes }
+}
+
+/** The installation document with every retired or incomplete loop setting rewritten, `undefined` when nothing changed. */
+const migrateLoopConfig = (raw: JsonObject) => {
   const plugins = recordAt(raw['plugins'])
   const builtin = recordAt(plugins?.['builtin'])
   const loop = recordAt(builtin?.['agent-loop'])
   const config = recordAt(loop?.['config'])
-  const model = config?.['defaultModel']
-  if (plugins === undefined || builtin === undefined || loop === undefined || config === undefined || typeof model !== 'string') return undefined
-  const rest = Record.remove(config, 'defaultModel')
-  const moved = config['modelRoute'] === undefined
-  const next = moved ? { ...rest, modelRoute: { model, account: null, effort: null } } : rest
-  const document: JsonObject = { ...raw, plugins: { ...plugins, builtin: { ...builtin, 'agent-loop': { ...loop, config: next } } } }
+  if (plugins === undefined || builtin === undefined || loop === undefined || config === undefined) return undefined
+  const folded = [foldDefaultModel, modelAgents].reduce(
+    (done: { readonly config: JsonObject; readonly notes: ReadonlyArray<string> }, fold) => {
+      const step = fold(done.config)
+      return { config: step.config, notes: [...done.notes, ...step.notes] }
+    },
+    { config, notes: [] },
+  )
+  if (folded.notes.length === 0) return undefined
+  const document: JsonObject = { ...raw, plugins: { ...plugins, builtin: { ...builtin, 'agent-loop': { ...loop, config: folded.config } } } }
 
-  return { document, model, moved }
+  return { document, notes: folded.notes }
 }
 
-/** Rewrites a stored installation document that still carries a retired setting, once, before it is decoded. */
+/** Rewrites a stored installation document that still carries a retired or incomplete setting, once, before it is decoded. */
 const migrateRetiredSettings = Effect.fn('runtime config retired settings')(
   function* (options: { readonly store: ConfigStoreShape; readonly target: ConfigTarget }) {
     const raw = yield* options.store.read(options.target)
     if (Option.isNone(raw)) return
-    const folded = foldDefaultModel(raw.value)
-    if (folded === undefined) return
-    yield* options.store.write(options.target, folded.document)
-    yield* Effect.logInfo(
-      folded.moved
-        ? `agent-loop.defaultModel (${folded.model}) moved to agent-loop.modelRoute: Use for new threads is the one start setting`
-        : `agent-loop.defaultModel (${folded.model}) dropped: agent-loop.modelRoute (Use for new threads) is already set and is the one start setting`,
-    )
+    const migrated = migrateLoopConfig(raw.value)
+    if (migrated === undefined) return
+    yield* options.store.write(options.target, migrated.document)
+    yield* Effect.forEach(migrated.notes, note => Effect.logInfo(note), { discard: true })
   },
-  Effect.catchCause(cause => Effect.logWarning('the retired agent-loop.defaultModel could not be folded into agent-loop.modelRoute', cause)),
+  Effect.catchCause(cause => Effect.logWarning('the stored agent-loop settings could not be migrated', cause)),
 )
 
 /**

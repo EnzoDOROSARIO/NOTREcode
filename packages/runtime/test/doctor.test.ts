@@ -218,14 +218,17 @@ const agentsGetFixture = defineOperation({
   error: FixtureAccountsFailure,
 })
 
-/** `agent-loop.defaultAgent: <id>`, with an agent registry that answers it only when `served`. */
-const selectedAgentPlugin = (options: { readonly agent: string; readonly served: boolean }) =>
+/** `agent-loop.defaultAgent: <id>` (and `agent-loop.agents` when given), with an agent registry that answers it only when `served`. */
+const selectedAgentPlugin = (options: { readonly agent: string | null; readonly served: boolean; readonly agents?: Schema.Json }) =>
   definePlugin({
     id: 'fixture-selected-agent',
     version: '1.0.0',
     operations: [configGetFixture, agentsGetFixture],
     setup: Effect.succeed([
-      contribute(configGetFixture).impl({ name: 'fixture', run: () => Effect.succeed({ settings: [{ value: options.agent }] }) }),
+      contribute(configGetFixture).impl({
+        name: 'fixture',
+        run: input => Effect.succeed({ settings: [{ value: input.key === 'agent-loop.agents' ? (options.agents ?? null) : options.agent }] }),
+      }),
       contribute(agentsGetFixture).impl({
         name: 'fixture',
         run: input =>
@@ -561,6 +564,36 @@ describe('installation.doctor', () => {
             assert.include(model?.summary ?? '', 'agent-loop.defaultAgent (codex) is retired')
             assert.include(model?.hint ?? '', 'Use for new threads')
             assert.include(model?.hint ?? '', 'notre config unset agent-loop.defaultAgent')
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime (SQLite, every built-in): ~0.4 s idle, over 2 s at load 30.
+    15_000,
+  )
+
+  it.live(
+    'the model check names a saved native agent with no model, since a turn that names it is refused',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const agents = [{ id: 'default' }, { id: 'reviewer' }, { id: 'coder', model: 'scripted/default' }, { id: 'cli', harness: 'codex' }]
+        yield* session({
+          home: dirs.home,
+          profile: {
+            project: dirs.project,
+            pluginLoad: 'off',
+            builtins: () => withoutModelBuiltins,
+            plugins: [selectedAgentPlugin({ agent: null, served: true, agents })],
+          },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
+            const model = report.findings.find(finding => finding.check === 'model')
+            assert.strictEqual(model?.status, 'warn')
+            assert.include(model?.summary ?? '', '@reviewer has no model')
+            assert.notInclude(model?.summary ?? '', '@coder')
+            assert.notInclude(model?.summary ?? '', '@cli')
+            assert.include(model?.hint ?? '', 'notre agents save --agent.handle reviewer --agent.model')
           }),
         })
       }).pipe(Effect.provide(platform)),

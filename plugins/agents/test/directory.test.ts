@@ -31,18 +31,21 @@ describe('the agent directory', () => {
           { home: dirs.home, turns: [] },
           Effect.gen(function* () {
             const kernel = yield* Kernel
-            const created = yield* kernel.invoke(agentsSave, { agent: reviewer, create: true })
+            // Owner 2026-12-15: there is no agent without a model, so a native agent saved with none is refused.
+            const modelless = yield* Effect.flip(kernel.invoke(agentsSave, { agent: reviewer, create: true }))
+            assert.strictEqual(modelless._tag, 'AgentModelRequired')
+            const created = yield* kernel.invoke(agentsSave, { agent: { ...reviewer, model: 'scripted/fast' }, create: true })
             assert.deepStrictEqual(created, {
               handle: 'reviewer',
               created: true,
-              changed: ['name', 'glyph', 'tone', 'description', 'instructions', 'reasoningEffort'],
+              changed: ['name', 'glyph', 'tone', 'description', 'instructions', 'model', 'reasoningEffort'],
             })
             const agents = yield* kernel.invoke(agentsList, {})
             const listed = agents.find(agent => agent.id === 'reviewer')
             const toolIds = (id: string) => agents.find(agent => agent.id === id)?.tools.map(tool => tool.operationId) ?? []
             assert.isAbove(toolIds('default').length, 9, 'the default agent has the plugins’ optional tools besides tools-core')
             assert.deepStrictEqual(toolIds('reviewer'), toolIds('default'), 'a new agent starts with @default’s tools')
-            assert.deepInclude(listed, { name: 'Code reviewer', glyph: 'search', tone: 2, enabled: true, reasoningEffort: 'high', model: null })
+            assert.deepInclude(listed, { name: 'Code reviewer', glyph: 'search', tone: 2, enabled: true, reasoningEffort: 'high', model: 'scripted/fast' })
             assert.include(listed?.systemPrompt ?? '', 'Role: review the change.', 'the brief follows the system prompt')
 
             const taken = yield* Effect.flip(kernel.invoke(agentsSave, { agent: reviewer, create: true }))
@@ -52,6 +55,8 @@ describe('the agent directory', () => {
 
             const edited = yield* kernel.invoke(agentsSave, { agent: { ...reviewer, instructions: 'Role: review.', model: 'scripted/default' } })
             assert.deepStrictEqual(edited.changed, ['instructions', 'model'])
+            const unset = yield* Effect.flip(kernel.invoke(agentsSave, { agent: { handle: 'reviewer', model: null } }))
+            assert.strictEqual(unset._tag, 'AgentModelRequired', 'clearing a native agent’s model is refused too')
             // Its routes: the account that pays for its model, then fallbacks in order, one kept but switched off.
             const routes = [
               { model: 'scripted/fast', account: 'api-2' },
@@ -113,7 +118,7 @@ describe('the agent directory', () => {
                 ['edited', 'account, fallbacks'],
                 ['edited', 'account, fallbacks'],
                 ['edited', 'instructions, model'],
-                ['created', 'name, glyph, tone, description, instructions, reasoningEffort'],
+                ['created', 'name, glyph, tone, description, instructions, model, reasoningEffort'],
               ],
             )
           }),

@@ -101,6 +101,11 @@ const ClisView = Schema.Array(
 /** What `config.get` answers for a setting: the first value, by scope precedence. */
 const SelectedAgent = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Unknown })) })
 
+/** What the model check reads of each saved agent: whether the native loop runs it on a model of its own. */
+const SavedAgents = Schema.Array(
+  Schema.Struct({ id: Schema.String, model: Schema.optionalKey(Schema.NullOr(Schema.String)), harness: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
+)
+
 /** `models.recommend` as much as this check needs: whether any route can answer a turn, and which one. */
 const ModelView = Schema.Struct({
   recommended: Schema.NullOr(Schema.String),
@@ -462,7 +467,23 @@ export const doctorPlugin = definePlugin({
         Effect.orElseSucceed(() => undefined),
       )
 
-      if (retired === undefined) return answers
+      if (retired === undefined) {
+        // Owner 2026-12-15: there is no agent without a model. Loading the installation gives a saved one a model, but a
+        // project's or a profile's agent is not rewritten: the check names each one whose turns would be refused.
+        const saved = yield* kernel.invokeEncoded('config.get', { key: 'agent-loop.agents' }).pipe(
+          Effect.flatMap(encoded => Schema.decodeUnknownEffect(SelectedAgent)(encoded)),
+          Effect.map(view => Option.getOrElse(Schema.decodeUnknownOption(SavedAgents)(view.settings[0]?.value), () => [])),
+          Effect.orElseSucceed(() => []),
+        )
+        const modelless = saved.filter(agent => agent.id !== 'default' && (agent.model ?? '') === '' && (agent.harness ?? null) === null)
+        if (modelless.length === 0) return answers
+        return warn(
+          'model',
+          `${modelless.map(agent => `@${agent.id}`).join(', ')} ${modelless.length === 1 ? 'has' : 'have'} no model: a turn that names ${modelless.length === 1 ? 'it' : 'one'} is refused`,
+          `Give each a model: notre agents save --agent.handle ${modelless[0]?.id ?? '<handle>'} --agent.model <provider/model> (\`notre models list\` shows the ids).`,
+        )
+      }
+
       return warn(
         'model',
         `agent-loop.defaultAgent (${retired}) is retired and ignored: a thread starts only on the model or agent it names`,

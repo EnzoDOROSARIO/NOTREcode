@@ -126,7 +126,14 @@ export class PresetWriteFailed extends Schema.TaggedError<PresetWriteFailed>()('
 /** Where `create` and `update` write: the person's home (default) or the project's `.notrecode/agents/`. */
 const WriteTarget = Schema.Literals(['home', 'project'])
 
-const Errors = Schema.Union([PresetNotFound, PresetWriteFailed])
+/** A preset saved with no model: a turn it runs would have nothing to run on, so the write is refused. */
+export class PresetModelRequired extends Schema.TaggedError<PresetModelRequired>()('PresetModelRequired', {
+  preset: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const Errors = Schema.Union([PresetNotFound, PresetWriteFailed, PresetModelRequired])
 
 /** What `remove` did, or (`confirmed: false`) what it would do: the copy it deletes and what shows instead. */
 const AgentPresetRemoval = Schema.Struct({
@@ -171,7 +178,7 @@ export const agentPresetsCreate = defineOperation({
   id: 'agentPresets.create',
   kind: 'mutation',
   description:
-    'Writes a new agent preset file (home by default, or the project). Run only when the user asked. Fails when the id already exists in that place.',
+    'Writes a new agent preset file (home by default, or the project). Run only when the user asked. Fails when the id already exists in that place, or when the preset names no model.',
   input: Schema.Struct({ preset: AgentPreset, where: Schema.optionalKey(WriteTarget) }),
   output: PresetEntry,
   error: Errors,
@@ -181,7 +188,7 @@ export const agentPresetsUpdate = defineOperation({
   id: 'agentPresets.update',
   kind: 'mutation',
   description:
-    'Changes fields of an agent preset. A home or project preset is rewritten in place; a config or built-in one is copied to the home with the change, shadowing it. Run only when the user asked.',
+    'Changes fields of an agent preset. A home or project preset is rewritten in place; a config or built-in one is copied to the home with the change, shadowing it. Refused when the preset would end with no model. Run only when the user asked.',
   input: Schema.Struct({
     id: PresetId,
     name: Schema.optionalKey(Schema.NonEmptyString),

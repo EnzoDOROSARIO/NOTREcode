@@ -60,10 +60,11 @@ export const AgentDraft = Schema.Struct({
       description: 'The brief added after the system prompt on every turn the agent runs.',
     }),
   ),
-  /** A model id (`provider/model`); `null` follows the loop's default model. */
+  /** A model id (`provider/model`); an agent the native loop runs cannot be saved without one. */
   model: Schema.optionalKey(
     Schema.NullOr(Schema.NonEmptyString).annotate({
-      description: 'The model it runs on (`provider/model`, `notre models list`); null uses the installation default.',
+      description:
+        'The model it runs on (`provider/model`, `notre models list`); an agent the native loop runs needs one, so null is refused unless a harness runs it.',
     }),
   ),
   /** Who pays for `model` (`notre accounts list`): an id, or several as `{ ids, order, rest }`; `null` is any account. */
@@ -147,6 +148,13 @@ export class AgentTemplateFailure extends Schema.TaggedError<AgentTemplateFailur
   hint: Schema.String,
 }) {}
 
+/** A native agent saved with no model: its turns would have nothing to run on, so the save is refused. */
+export class AgentModelRequired extends Schema.TaggedError<AgentModelRequired>()('AgentModelRequired', {
+  handle: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /** The configuration or the history store could not be read or written; `hint` says what to check. */
 export class AgentDirectoryFailure extends Schema.TaggedError<AgentDirectoryFailure>()('AgentDirectoryFailure', {
   message: Schema.String,
@@ -157,7 +165,7 @@ export const agentsSave = defineOperation({
   id: 'agents.save',
   kind: 'mutation',
   description:
-    'Creates or edits a saved agent: its name, glyph, colour, description, instructions, model, the account paying for it, its fallback models, reasoning effort, policy (tool preset), the harness that runs it and whether mentions reach it. Writes `agent-loop.agents` in the installation configuration, so the next turn that names the agent runs with it; running threads keep the turn they are in. `create: true` refuses a handle that exists; without it an unknown handle is refused, so a typo never creates an agent. Runs only when the user asked.',
+    'Creates or edits a saved agent: its name, glyph, colour, description, instructions, model, the account paying for it, its fallback models, reasoning effort, policy (tool preset), the harness that runs it and whether mentions reach it. Writes `agent-loop.agents` in the installation configuration, so the next turn that names the agent runs with it; running threads keep the turn they are in. `create: true` refuses a handle that exists; without it an unknown handle is refused, so a typo never creates an agent. An agent the native loop runs is refused without a model. Runs only when the user asked.',
   input: Schema.Struct({
     agent: AgentDraft,
     create: Schema.optionalKey(
@@ -171,7 +179,7 @@ export const agentsSave = defineOperation({
     ),
   }),
   output: Schema.Struct({ handle: Schema.String, created: Schema.Boolean, changed: Schema.Array(Schema.String) }),
-  error: Schema.Union([AgentUnknown, AgentHandleTaken, AgentTemplateFailure, AgentDirectoryFailure]),
+  error: Schema.Union([AgentUnknown, AgentHandleTaken, AgentModelRequired, AgentTemplateFailure, AgentDirectoryFailure]),
 })
 
 /** One template route as this install sees it: `ready` routes become the agent's model and fallbacks, in order. */

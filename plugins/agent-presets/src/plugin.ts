@@ -21,6 +21,7 @@ import {
   agentPresetsUpdate,
   operations,
   PresetChoice,
+  PresetModelRequired,
   PresetNotFound,
   type PresetResolution,
   PresetResolveFailed,
@@ -73,6 +74,13 @@ const notFound = (id: string, presets: ReadonlyArray<{ readonly id: string; read
       .filter(preset => preset.active !== 'disabled')
       .map(preset => preset.id)
       .join(', ')} (notre presets list), or create it with notre presets create.`,
+  })
+
+const modelRequired = (id: string) =>
+  new PresetModelRequired({
+    preset: id,
+    message: `preset ${id} names no model, and an agent runs only on a model`,
+    hint: `Name one with --model <provider/model> (\`notre models list\` shows the ids).`,
   })
 
 const writeFailed = (id: string, message: string, hint: string) => new PresetWriteFailed({ preset: id, message, hint })
@@ -464,6 +472,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
                   `${where} already has a preset ${input.preset.id}`,
                   `Change it with notre presets update ${input.preset.id}.`,
                 )
+              if (input.preset.model === undefined) return yield* modelRequired(input.preset.id)
               yield* writeFile({ preset: input.preset, where, locations: loaded.locations })
               yield* invalidate
               return yield* written(input.preset.id)
@@ -488,7 +497,8 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
                 description: input.description ?? found.description,
                 instructions: input.instructions ?? found.instructions,
               }
-              if (model !== undefined) preset.model = model
+              if (model === undefined) return yield* modelRequired(input.id)
+              preset.model = model
               if (tools !== undefined) preset.tools = tools
               if (approvals !== undefined) preset.approvals = approvals
               if (memory !== undefined) preset.memory = memory

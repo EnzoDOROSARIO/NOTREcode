@@ -7,6 +7,7 @@ import {
   AgentDirectoryFailure,
   type AgentDraft,
   AgentHandleTaken,
+  AgentModelRequired,
   agentLimits,
   AgentTemplateFailure,
   agentsEnable,
@@ -238,6 +239,12 @@ export const makeDirectory = (store: DirectoryStore, options: AgentsOptions) => 
     const before = ownsModel ? withModel(found, found['model'] ?? (yield* installationModel)) : found
     const after = withDraft(before, agent)
     const changed = changedKeys(before, after)
+    if ((after['model'] === undefined || after['model'] === null) && after['harness'] === undefined)
+      return yield* new AgentModelRequired({
+        handle: agent.handle,
+        message: `@${agent.handle} names no model, and an agent the native loop runs needs one`,
+        hint: `Name one with --agent.model <provider/model> (\`notre models list\` shows the ids), or a harness that runs it.`,
+      })
     const definition = ownsModel ? withModel(after, undefined) : after
     const next = stored.some(entry => entry['id'] === agent.handle)
       ? stored.map(entry => (entry['id'] === agent.handle ? definition : entry))
