@@ -46,3 +46,13 @@ export const keepAwakeStatus = defineOperation({
   input: Schema.Struct({}),
   output: KeepAwakeStatus,
 })
+
+export const keepAwakeRelease = defineOperation({
+  id: 'keepAwake.release',
+  kind: 'mutation',
+  idempotent: true,
+  description:
+    'Lets this machine sleep now while the work in flight keeps going: the OS inhibitor is released and the work holding it stops holding it. Work that starts after this holds it again. Answers the status that follows; calling it with nothing held changes nothing.',
+  input: Schema.Struct({}),
+  output: KeepAwakeStatus,
+})

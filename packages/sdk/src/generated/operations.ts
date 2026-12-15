@@ -161,6 +161,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "invites.list",
   "invites.reset",
   "invites.revoke",
+  "keepAwake.release",
   "keepAwake.status",
   "leftovers.abandon",
   "leftovers.inspect",
@@ -588,6 +589,8 @@ export type Matched = { readonly pattern: string; readonly path: string }
 export type JoinedItem = { readonly participant: string; readonly name: string | null; readonly at: number }
 export type Invite = { readonly id: string; readonly thread: string; readonly role: "viewer" | "commenter" | "member"; readonly target: "person" | "anyone"; readonly name: string | null; readonly rights: ReadonlyArray<"read" | "comment" | "queue" | "steer" | "approve">; readonly createdBy: string; readonly createdAt: number; readonly expiresAt: number; readonly maxUses: number; readonly uses: number; readonly revokedAt: number | null; readonly status: "pending" | "joined" | "revoked" | "expired"; readonly joined: ReadonlyArray<JoinedItem> }
 export type InvitesCreateOutput = { readonly invite: Invite; readonly link: string; readonly warnings: ReadonlyArray<string> }
+export type HoldersItem = { readonly key: string; readonly label: string; readonly operation: string; readonly subject: string | null; readonly since: number }
+export type KeepAwakeReleaseOutput = { readonly enabled: boolean; readonly inhibited: boolean; readonly inhibitor: "caffeinate" | "systemd-inhibit" | "powershell" | "none"; readonly keepDisplayAwake: boolean; readonly unavailable: string | null; readonly holders: ReadonlyArray<HoldersItem> }
 export type LeftoversAbandonInput = { readonly ids: ReadonlyArray<string>; readonly confirm: true; readonly expectedToken?: string; readonly olderThanDays?: number; readonly project?: string; readonly idempotencyKey?: string }
 export type ResultsItem = { readonly id: string; readonly done: boolean; readonly message: string }
 export type LeftoversAbandonOutput = { readonly results: ReadonlyArray<ResultsItem> }
@@ -983,7 +986,8 @@ export interface ExposedOperations {
   readonly "invites.list": { readonly kind: "query"; readonly input: { readonly thread: string }; readonly output: { readonly thread: string; readonly invites: ReadonlyArray<Invite> } }
   readonly "invites.reset": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: InvitesCreateOutput }
   readonly "invites.revoke": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: Invite }
-  readonly "keepAwake.status": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly enabled: boolean; readonly inhibited: boolean; readonly inhibitor: "caffeinate" | "systemd-inhibit" | "powershell" | "none"; readonly keepDisplayAwake: boolean; readonly unavailable: string | null; readonly holders: ReadonlyArray<{ readonly key: string; readonly label: string; readonly operation: string; readonly subject: string | null; readonly since: number }> } }
+  readonly "keepAwake.release": { readonly kind: "mutation"; readonly input: unknown; readonly output: KeepAwakeReleaseOutput }
+  readonly "keepAwake.status": { readonly kind: "query"; readonly input: unknown; readonly output: KeepAwakeReleaseOutput }
   readonly "leftovers.abandon": { readonly kind: "mutation"; readonly input: LeftoversAbandonInput; readonly output: LeftoversAbandonOutput }
   readonly "leftovers.inspect": { readonly kind: "query"; readonly input: { readonly ids: ReadonlyArray<string>; readonly olderThanDays?: number; readonly project?: string }; readonly output: { readonly details: ReadonlyArray<{ readonly id: string; readonly path: string | null; readonly target: string | null; readonly commits: ReadonlyArray<{ readonly changeId: string; readonly commitId: string; readonly description: string; readonly at: number; readonly filesChanged: number; readonly insertions: number; readonly deletions: number; readonly landed: "durable-ref" | "content" | "other-copy" | "no" | "unknown"; readonly pushed: boolean }>; readonly files: ReadonlyArray<{ readonly path: string; readonly sizeBytes: number | null; readonly looksSecret: boolean }>; readonly inUse: InUse | null; readonly sizeBytes: number | null; readonly error: string | null }> } }
   readonly "leftovers.land": { readonly kind: "mutation"; readonly input: LeftoversAbandonInput; readonly output: LeftoversAbandonOutput }

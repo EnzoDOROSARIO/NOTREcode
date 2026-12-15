@@ -30,13 +30,27 @@ export interface KeepAwakeShape {
   readonly release: (key: string) => Effect.Effect<void>
   /** Who holds the inhibitor and why, oldest first. */
   readonly status: Effect.Effect<KeepAwakeStatus>
+  /**
+   * Lets the machine sleep now: the assertion goes and the work holding it stops holding it, even as another start of
+   * the same work joins it. Work that starts after this holds it again. Answers the status that follows.
+   */
+  readonly letSleep: Effect.Effect<KeepAwakeStatus>
 }
 
 interface Held {
   readonly holder: KeepAwakeHolder
   /** How many pieces of work named this key; it goes when the last one releases. */
   readonly count: number
+  /** A person let the machine sleep while this work ran: it no longer holds the machine awake. */
+  readonly letGo: boolean
 }
+
+/** The work that holds the machine awake: what was not let go, oldest first. */
+const holdersOf = (held: ReadonlyMap<string, Held>): ReadonlyArray<KeepAwakeHolder> =>
+  [...held.values()]
+    .filter(item => !item.letGo)
+    .map(item => item.holder)
+    .sort((left, right) => left.since - right.since)
 
 /** The reason the platform tool records: the work's own words, never its command line or its paths. */
 const reasonOf = (holder: KeepAwakeHolder): string => `${holder.label} (${holder.operation})`
@@ -55,7 +69,7 @@ export const makeKeepAwake = Effect.fn('keep awake make')(function* (options: Ke
   const acquire = Effect.gen(function* () {
     if (!options.enabled) return
     if (Option.isSome(yield* Ref.get(handle))) return
-    const oldest = oldestHolder(yield* Ref.get(held))
+    const oldest = Option.fromUndefinedOr(holdersOf(yield* Ref.get(held))[0])
     if (Option.isNone(oldest)) return
     const started = yield* options.inhibitor.hold({
       reason: reasonOf(oldest.value),
@@ -67,7 +81,7 @@ export const makeKeepAwake = Effect.fn('keep awake make')(function* (options: Ke
 
   /** Releases the assertion when the last holder went. */
   const drop = Effect.gen(function* () {
-    if ((yield* Ref.get(held)).size > 0) return
+    if (holdersOf(yield* Ref.get(held)).length > 0) return
     const current = yield* Ref.get(handle)
     if (Option.isNone(current)) return
     yield* Ref.set(handle, Option.none())
@@ -88,7 +102,7 @@ export const makeKeepAwake = Effect.fn('keep awake make')(function* (options: Ke
         const current = yield* Ref.get(held)
         const existing = current.get(work.key)
         if (existing !== undefined) {
-          yield* Ref.set(held, new Map(current).set(work.key, { holder: existing.holder, count: existing.count + 1 }))
+          yield* Ref.set(held, new Map(current).set(work.key, { ...existing, count: existing.count + 1 }))
         } else {
           const holder: KeepAwakeHolder = {
             key: work.key,
@@ -97,7 +111,7 @@ export const makeKeepAwake = Effect.fn('keep awake make')(function* (options: Ke
             subject: work.subject,
             since: yield* Clock.currentTimeMillis,
           }
-          yield* Ref.set(held, new Map(current).set(work.key, { holder, count: 1 }))
+          yield* Ref.set(held, new Map(current).set(work.key, { holder, count: 1, letGo: false }))
         }
         yield* acquire
       }),
@@ -111,7 +125,7 @@ export const makeKeepAwake = Effect.fn('keep awake make')(function* (options: Ke
         if (existing === undefined) return
         const remaining = existing.count - 1
         const next = new Map(current)
-        if (remaining > 0) next.set(key, { holder: existing.holder, count: remaining })
+        if (remaining > 0) next.set(key, { ...existing, count: remaining })
         else next.delete(key)
         yield* Ref.set(held, next)
         yield* drop
@@ -128,13 +142,18 @@ export const makeKeepAwake = Effect.fn('keep awake make')(function* (options: Ke
       inhibitor: options.inhibitor.kind,
       keepDisplayAwake: options.keepDisplayAwake,
       unavailable: Option.getOrNull(Option.map(unavailable, failure => `${failure.summary} ${failure.hint}`)),
-      holders: [...current.values()].map(item => item.holder).sort((left, right) => left.since - right.since),
+      holders: holdersOf(current),
     } satisfies KeepAwakeStatus
   })
 
-  return { retain, release, status } satisfies KeepAwakeShape
-})
+  const letSleep = gate
+    .withPermits(1)(
+      Effect.gen(function* () {
+        yield* Ref.update(held, current => new Map([...current].map(([key, item]) => [key, { ...item, letGo: true }])))
+        yield* drop
+      }),
+    )
+    .pipe(Effect.andThen(status))
 
-/** The oldest holder's own words: the reason passed to the platform when the assertion starts. */
-const oldestHolder = (held: ReadonlyMap<string, Held>): Option.Option<KeepAwakeHolder> =>
-  Option.fromUndefinedOr([...held.values()].map(item => item.holder).sort((left, right) => left.since - right.since)[0])
+  return { retain, release, status, letSleep } satisfies KeepAwakeShape
+})

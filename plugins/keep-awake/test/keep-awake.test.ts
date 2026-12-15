@@ -8,7 +8,16 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Context, Deferred, Effect, Fiber, Layer, Logger, LogLevel, Option, Ref, Schema } from 'effect'
 import * as References from 'effect/References'
-import { type KeepAwakeStatus, invocationOf, keepAwakePlugin, keepAwakeStatus, makeKeepAwake, SleepInhibitor, type SleepInhibitorShape } from '../src/index.ts'
+import {
+  type KeepAwakeStatus,
+  invocationOf,
+  keepAwakePlugin,
+  keepAwakeRelease,
+  keepAwakeStatus,
+  makeKeepAwake,
+  SleepInhibitor,
+  type SleepInhibitorShape,
+} from '../src/index.ts'
 import { systemInhibitorLayer } from '../src/inhibitor.ts'
 
 const work = defineOperation({
@@ -146,6 +155,60 @@ describe('makeKeepAwake: one assertion, reference-counted', () => {
   )
 })
 
+describe('makeKeepAwake: letting the machine sleep', () => {
+  const aFleetCommand = { key: 'fleet.run:mini', label: 'a command on a fleet worker', operation: 'fleet.run', subject: 'mini' }
+
+  it.live('releases the assertion now, keeps the released work released, and holds again for new work', () =>
+    Effect.gen(function* () {
+      const fake = yield* fakeInhibitor()
+      const keepAwake = yield* counter({ enabled: true, inhibitor: fake.service })
+      yield* keepAwake.retain(aRun)
+      const released = yield* keepAwake.letSleep
+      assert.strictEqual(yield* fake.releases(), 1, 'the OS hold goes at once, with the run still in flight')
+      assert.strictEqual(released.inhibited, false)
+      assert.deepStrictEqual(released.holders, [], 'released work no longer holds the machine awake')
+
+      // The same run joined again (a second drive of it) is the work that was released: it does not hold again.
+      yield* keepAwake.retain(aRun)
+      assert.strictEqual(yield* fake.holds(), 1)
+      assert.deepStrictEqual((yield* keepAwake.status).holders, [])
+
+      // Work that starts after the release holds the machine awake again (Amphetamine's End Session).
+      yield* keepAwake.retain(aFleetCommand)
+      assert.strictEqual(yield* fake.holds(), 2)
+      const status = yield* keepAwake.status
+      assert.strictEqual(status.inhibited, true)
+      assert.deepStrictEqual(
+        status.holders.map(holder => holder.key),
+        [aFleetCommand.key],
+      )
+      assert.deepStrictEqual((yield* fake.reasons()).at(-1), 'a command on a fleet worker (fleet.run)')
+
+      // The released run ends, then runs again later: a fresh start of the key is new work, so it holds.
+      yield* keepAwake.release(aRun.key)
+      yield* keepAwake.release(aRun.key)
+      yield* keepAwake.retain(aRun)
+      assert.deepStrictEqual(
+        (yield* keepAwake.status).holders.map(holder => holder.key),
+        [aFleetCommand.key, aRun.key],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('is idempotent: a second release, or one with nothing held, asks the platform for nothing', () =>
+    Effect.gen(function* () {
+      const fake = yield* fakeInhibitor()
+      const keepAwake = yield* counter({ enabled: true, inhibitor: fake.service })
+      yield* keepAwake.letSleep
+      yield* keepAwake.retain(aRun)
+      yield* keepAwake.letSleep
+      yield* keepAwake.letSleep
+      assert.strictEqual(yield* fake.holds(), 1)
+      assert.strictEqual(yield* fake.releases(), 1)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
 /** Everything a region logs, so a test can say what a person would have seen on stderr. */
 const collected = () => {
   const entries: Array<{ readonly shown: boolean; readonly message: string }> = []
@@ -277,6 +340,37 @@ describe('the keep-awake plugin', () => {
       const after = yield* awaitStatus(kernel, status => status.holders.length === 0)
       assert.strictEqual(after.inhibited, false)
       assert.strictEqual(yield* fake.releases(), 1)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('keepAwake.release lets the machine sleep with the call still in flight, and the next call holds it again', () =>
+    Effect.gen(function* () {
+      const fake = yield* fakeInhibitor()
+      const first = { started: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      const kernel = yield* makeKernel([probePlugin(first), keepAwakePlugin({ watched })], {}).pipe(Effect.provide(Layer.succeed(SleepInhibitor, fake.service)))
+      const running = yield* Effect.forkChild(kernel.invoke(work, { runId: 'run-1' }))
+      yield* Deferred.await(first.started)
+      yield* awaitStatus(kernel, status => status.inhibited)
+
+      const released = yield* kernel.invoke(keepAwakeRelease, {})
+      assert.strictEqual(released.inhibited, false)
+      assert.deepStrictEqual(released.holders, [])
+      assert.strictEqual(yield* fake.releases(), 1)
+
+      // A new call is new work: it holds the machine awake again while the released one still runs.
+      const next = yield* Effect.forkChild(kernel.invoke(work, { runId: 'run-2' }))
+      const held = yield* awaitStatus(kernel, status => status.inhibited)
+      assert.deepStrictEqual(
+        held.holders.map(holder => holder.subject),
+        ['run-2'],
+      )
+      assert.strictEqual(yield* fake.holds(), 2)
+
+      yield* Deferred.succeed(first.release, undefined)
+      yield* Fiber.join(running)
+      yield* Fiber.join(next)
+      const after = yield* awaitStatus(kernel, status => status.holders.length === 0)
+      assert.strictEqual(after.inhibited, false)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

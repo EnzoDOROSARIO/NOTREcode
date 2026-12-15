@@ -57,6 +57,13 @@ log entry sits below the level a person sees.
 text and a test run's paths never reach the status. `unavailable` says why the platform tool could not start, with the
 fix to apply; `notre doctor` reports the same failure as its `inhibitor` finding.
 
+## Letting the machine sleep
+
+`keepAwake.release` (`notre keep-awake release`, and "Let this Mac sleep" in the status chip's menu) releases the OS
+assertion now while the work in flight keeps running, as Amphetamine's End Session does. The work that held it stays
+released, a second start of the same run included; work that starts after the release holds the machine awake again. It
+answers the status that follows, and calling it with nothing held changes nothing.
+
 ## Settings
 
 `plugins.builtin.keep-awake.config` (installation or project layer), on by default:
