@@ -88,6 +88,7 @@ import { quotaResetLabel } from './quota-reset-label.ts'
 import { strictAccount, strictQuota } from './strict-quota.ts'
 import { rankBy } from './strategies.ts'
 import { makeProvision } from './provision.ts'
+import { threadFactsContribution } from './thread-facts.ts'
 import { ProvisionCryptoLayer } from './provision-seal.ts'
 import { ProvisionTransport } from './provision-transport.ts'
 import {
@@ -1052,6 +1053,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         unmappedCli,
         contribute(accountsList).impl({ name: 'sqlite', run: input => reconciling.pipe(Effect.andThen(accounts.list(input))) }),
         contribute(accountsWatch).impl({ name: 'pubsub', run: () => Stream.fromPubSub(store.changes) }),
+        threadFactsContribution,
         contribute(accountsThread).impl({
           name: 'sqlite',
           run: input =>

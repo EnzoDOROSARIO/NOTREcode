@@ -65,6 +65,7 @@ const factsOf = (base: ThreadFacts, waits: ReadonlyMap<string, string>) =>
       host: Option.match(detail, { onNone: () => '', onSome: found => workerOf(found.input) }),
       startedAt: last.createdAt,
       endedAt: working.includes(last.state) || waiting.includes(last.state) ? null : last.updatedAt,
+      model: last.agent?.model ?? '',
     }
     if (working.includes(last.state)) return { ...facts, state: 'working' as const, activity: yield* activityOf(facts.thread) }
 

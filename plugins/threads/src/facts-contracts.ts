@@ -54,6 +54,10 @@ export const ThreadFacts = Schema.Struct({
   startedAt: Schema.NullOr(Schema.Number),
   /** When that work ended; `null` while it still runs, or when none is on record. */
   endedAt: Schema.NullOr(Schema.Number),
+  /** The model the last turn ran, as `<provider>/<name>`; `''` while unknown. */
+  model: Schema.String,
+  /** The display name of the account the last turn was routed to; `''` when none. */
+  account: Schema.String,
 })
 export type ThreadFacts = typeof ThreadFacts.Type
 
@@ -114,6 +118,8 @@ export const emptyFacts = (thread: string): ThreadFacts => ({
   waitingOn: '',
   startedAt: null,
   endedAt: null,
+  model: '',
+  account: '',
 })
 
 /**

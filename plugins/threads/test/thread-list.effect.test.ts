@@ -63,6 +63,8 @@ const fact = (id: string, unread: boolean, empty = false) => ({
   empty,
   host: '',
   waitingOn: '',
+  model: '',
+  account: '',
 })
 
 /** A story whose first page is already loaded: the init's read resolved, so later commands assert exactly. */
@@ -341,6 +343,25 @@ describe('the thread list project avatar', () => {
       const s = yield* loadedScene([inProject('a', '/home/me/project'), inProject('b', '/home/me/other')])
       s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-part', 'row-avatar'))).toHaveText('PR')
       s.expect(Locator.inside(Locator.attr('data-thread', 'b'), Locator.attr('data-part', 'row-avatar'))).toHaveText('OT')
+    }),
+  )
+})
+
+describe('the thread list row names its model and account', () => {
+  it.effect('scene: a row with a model shows its maker mark, model name and account; a row without one shows neither', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 1), thread('b', 1)], { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', ['a,b', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [{ ...fact('a', false), model: 'opencode-go/deepseek-v4.1-flash', account: 'opencode-go-mathias' }, fact('b', false)],
+        }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-part', 'row-model'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-part', 'row-model'))).toHaveText(/deepseek-v4\.1-flash/u)
+      s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-part', 'row-account'))).toHaveText('opencode-go-mathias')
+      s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-maker', 'deepseek'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-thread', 'b'), Locator.attr('data-part', 'row-model'))).toBeAbsent()
     }),
   )
 })

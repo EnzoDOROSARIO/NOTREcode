@@ -13,6 +13,7 @@ describe('the provider brand marks', () => {
     assert.strictEqual(brandOf({ kind: 'claude' }), 'claude')
     assert.strictEqual(brandOf({ kind: 'api', provider: 'anthropic' }), 'claude')
     assert.strictEqual(brandOf({ model: 'anthropic/claude-sonnet-4-5' }), 'claude')
+    assert.strictEqual(brandOf({ model: 'opencode-go/deepseek-v4.1-flash' }), 'deepseek')
     assert.strictEqual(brandOf({ agent: 'claude-code' }), 'claude')
     assert.strictEqual(brandOf({ kind: 'codex' }), 'codex')
     assert.strictEqual(brandOf({ model: 'openai/gpt-5' }), 'codex')

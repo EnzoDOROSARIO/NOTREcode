@@ -39,6 +39,7 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/threads": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/triggers": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
@@ -47,7 +48,6 @@
     "yaml": "catalog:"
   },
   "devDependencies": {
-    "@notrecode/threads": "workspace:*",
     "happy-dom": "catalog:"
   },
   "notrecode": {

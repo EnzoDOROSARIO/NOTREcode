@@ -46,6 +46,7 @@ describe('threads.facts', () => {
           const { facts } = yield* kernel.invoke(threadsFacts, { threads: [quick.id, held.id, 'no-such-thread'] })
           const byId = new Map(facts.map(fact => [fact.thread, fact]))
           assert.deepInclude(byId.get(quick.id), { state: 'idle', activity: '', unread: true, jobs: 0, subagents: 0 }, 'the answer came after the caller read')
+          assert.strictEqual(byId.get(quick.id)?.model, 'scripted/default', 'the row names the model its last turn ran')
           assert.deepInclude(byId.get(held.id), { state: 'working', activity: 'Using fixture.wait' })
           assert.deepInclude(byId.get('no-such-thread'), { state: 'idle', unread: false }, 'a missing thread keeps the defaults')
           // The list's counts, over every thread: one works, both have news since their reader's place, and marks move them.

@@ -30,6 +30,7 @@ import { PanelParts } from '@notrecode/web-plugin/panel'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
+import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -78,6 +79,8 @@ const Facts = Schema.Struct({
   empty: Schema.Boolean,
   host: Schema.String,
   waitingOn: Schema.String,
+  model: Schema.String,
+  account: Schema.String,
 })
 type Facts = typeof Facts.Type
 
@@ -1044,6 +1047,7 @@ const styles = {
   // A subagent's row under its parent: one step in, with a rule the eye follows back up.
   nested: css.class({ marginLeft: 2.5, borderLeftWidth: '1px', borderLeftStyle: 'solid', borderLeftColor: 'border', borderRadius: 0 }),
   metaHost: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0, maxWidth: '45%' }),
+  metaModel: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0, maxWidth: '50%' }),
   // The word must survive a narrow dock: the machine's name gives way first.
   metaHostOffline: css.class({ maxWidth: '80%' }),
   chevronUp: css.class({ transform: 'rotate(180deg)' }),
@@ -2045,6 +2049,27 @@ const makeThreadList = (compact: boolean) =>
                     .children(project.slice(0, 2).toUpperCase()),
                 ]),
             ...(what === '' ? [] : [h.span.class(classes(styles.metaText, truncate)).attr('data-part', 'row-activity').children(what)]),
+            ...((facts?.model ?? '') === ''
+              ? []
+              : [
+                  h.span
+                    .class(classes(styles.metaCount, styles.metaModel))
+                    .attr('data-part', 'row-model')
+                    .attr('data-tip', [facts?.model ?? '', facts?.account ?? ''].filter(s => s !== '').join(' · '))
+                    .children(
+                      providerIcon(h, { agent: '', provider: (facts?.model ?? '').split('/')[0] ?? '', model: facts?.model ?? '' }),
+                      h.span.class(truncate).children((facts?.model ?? '').slice((facts?.model ?? '').indexOf('/') + 1)),
+                      ...((facts?.account ?? '') === '' || model.compact
+                        ? []
+                        : [
+                            h.span.class(styles.metaCount).attr('aria-hidden', 'true').children('·'),
+                            h.span
+                              .class(truncate)
+                              .attr('data-part', 'row-account')
+                              .children(facts?.account ?? ''),
+                          ]),
+                    ),
+                ]),
             ...(state === 'failed' ? [h.span.class(styles.review).attr('data-part', 'row-review').children('Review')] : []),
             // The machine it lives on (a paired server's row, known from its id before any fact) or the fleet worker its last
             // turn ran on (DSH's machine on the row); nothing when it ran here.
