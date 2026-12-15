@@ -106,6 +106,8 @@ const Target = Schema.Struct({
   space: Schema.optionalKey(Schema.String),
   /** A page by uuid or path (`spaces.page.*`): its scope decides the call, resolved through `spaces.scopeOf`. */
   page: Schema.optionalKey(Schema.String),
+  /** The thread a call moves a queued message to (`agent.queue.transfer`): decided on the same right as its own. */
+  toThreadId: Schema.optionalKey(Schema.String),
   scope: Schema.optionalKey(
     Schema.Struct({
       kind: Schema.Literals(['thread', 'project', 'team']),
@@ -439,6 +441,14 @@ export const makeAccess = (options: AccessOptions) => {
       if (target.thread === undefined && (resolvesOwnThread.has(operation) || filteredWhenUnscoped.has(operation))) return Verdict.allow
       const decision = decide({ snapshot, invocation, operation, right, thread: target.thread, project: target.project })
       if (!decision.allowed) return Verdict.deny(decision.reason)
+      if (decoded?.toThreadId !== undefined) {
+        const to = yield* factsOf(decoded.toThreadId)
+        if (to !== undefined) {
+          const destination = decide({ snapshot, invocation, operation, right, thread: to, project: to.project })
+          if (!destination.allowed) return Verdict.deny(destination.reason)
+        }
+      }
+
       if (target.space === undefined) return Verdict.allow
       const page = decide({ snapshot, invocation, operation: 'spaces.get', right: 'read', thread: target.space.thread, project: target.space.project })
       return page.allowed ? Verdict.allow : Verdict.deny(page.reason)

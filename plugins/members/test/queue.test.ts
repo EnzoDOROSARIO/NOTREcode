@@ -39,12 +39,19 @@ const decide = (snapshot: Snapshot, subject: string, threadId: string, operation
 }
 
 describe('the thread message queue under members (multiplayer M9)', () => {
-  it('needs read to list, queue to add, remove and move, and steer to send now, pause and resume', () => {
+  it('needs read to list, queue to add, remove, move and transfer, and steer to send now, pause and resume', () => {
     assert.deepStrictEqual(
-      ['agent.queue.list', 'agent.queue.add', 'agent.queue.remove', 'agent.queue.move', 'agent.queue.send', 'agent.queue.pause', 'agent.queue.resume'].map(
-        operation => rightOf.get(operation),
-      ),
-      ['read', 'queue', 'queue', 'queue', 'steer', 'steer', 'steer'],
+      [
+        'agent.queue.list',
+        'agent.queue.add',
+        'agent.queue.remove',
+        'agent.queue.move',
+        'agent.queue.transfer',
+        'agent.queue.send',
+        'agent.queue.pause',
+        'agent.queue.resume',
+      ].map(operation => rightOf.get(operation)),
+      ['read', 'queue', 'queue', 'queue', 'queue', 'steer', 'steer', 'steer'],
     )
   })
 
@@ -54,6 +61,7 @@ describe('the thread message queue under members (multiplayer M9)', () => {
       'agent.queue.add',
       'agent.queue.move',
       'agent.queue.remove',
+      'agent.queue.transfer',
       'agent.queue.send',
       'agent.queue.pause',
       'agent.queue.resume',
