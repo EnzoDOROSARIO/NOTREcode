@@ -1,7 +1,9 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { leftoversPlugin } from '@notrecode/leftovers'
 import { leftoversOwnerGone } from '@notrecode/leftovers/contracts'
 import { Effect, FileSystem, Path } from 'effect'
@@ -62,6 +64,49 @@ describe('threads', () => {
       // A person starting a thread while another thread is open does not nest it under that thread.
       const byHuman = yield* kernel.invoke(threadsCreate, { title: 'Started by a person' }).pipe(from({ id: 'alice', kind: 'human' }))
       assert.isNull(yield* parentOf(byHuman.id))
+    }).pipe(Effect.provide(database)),
+  )
+
+  // Owner 2026-12-15: an outside lead's retries ("Fix (r3)…") were created as a person with no link, so the list drew them
+  // as roots. `parent` nests them; a missing or unreadable parent refuses the create and leaves no thread behind.
+  it.effect('a named parent nests the new thread; a missing or unreadable parent refuses it and creates nothing', () =>
+    Effect.gen(function* () {
+      const hidden = { value: '' }
+      const denyHidden = definePlugin({
+        id: 'fixture-deny-hidden',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(threadsGet).admit({
+            name: 'hidden-thread',
+            guard: input => Effect.succeed(input.thread === hidden.value ? Verdict.deny('not shared with you') : Verdict.allow),
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernelWithBus([threadsPlugin, denyHidden])
+      const lead = yield* createThread(kernel, { title: 'Lead' })
+      const other = yield* createThread(kernel, { title: 'Other' })
+      const secret = yield* createThread(kernel, { title: 'Secret' })
+      hidden.value = secret.id
+      const parentOf = (threadId: string) =>
+        Effect.map(kernel.invoke(threadsTree, { threadId }), tree => tree.nodes.find(node => node.thread.id === threadId)?.parent ?? null)
+      const create = (input: typeof threadsCreate.input.Type, as: Participant = { id: 'alice', kind: 'human' }) =>
+        kernel.invoke(threadsCreate, input).pipe(withInvocation({ participant: as, scope: { thread: other.id }, correlationId: 'call-1' }))
+
+      const retry = yield* create({ title: 'Fix (r3)', parent: lead.id })
+      assert.deepStrictEqual(yield* parentOf(retry.id), { threadId: lead.id, kind: 'subagent', seq: null }, 'a person naming a parent nests it')
+      const byPrefix = yield* create({ title: 'Fix (r4)', parent: lead.id.slice(0, 8) })
+      assert.strictEqual((yield* parentOf(byPrefix.id))?.threadId, lead.id, 'a unique prefix names the parent')
+      const byAgent = yield* create({ title: 'Delegated', parent: lead.id }, { id: 'agent:claude-code', kind: 'agent' })
+      assert.strictEqual((yield* parentOf(byAgent.id))?.threadId, lead.id, "the named parent wins over the agent's own thread")
+      const root = yield* create({ title: 'Plain' })
+      assert.isNull(yield* parentOf(root.id), 'no parent named: a person’s thread stays a root')
+
+      const before = (yield* kernel.invoke(threadsList, {})).threads.length
+      const missing = yield* Effect.flip(create({ title: 'Orphan', parent: 'f'.repeat(36) }))
+      assert.strictEqual(missing._tag, 'ThreadNotFound')
+      const unreadable = yield* Effect.flip(create({ title: 'Peeking', parent: secret.id }))
+      assert.strictEqual(unreadable._tag, 'ThreadNotFound', 'an unreadable parent reads as missing, never as denied')
+      assert.strictEqual((yield* kernel.invoke(threadsList, {})).threads.length, before, 'a refused parent creates no thread')
     }).pipe(Effect.provide(database)),
   )
 

@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { ModelsConfig } from '@notrecode/models'
-import { messagesSend, threadsCreate, threadsList } from '@notrecode/threads/contracts'
+import { messagesSend, threadsCreate, threadsList, threadsTree } from '@notrecode/threads/contracts'
 import { Effect, Exit, FileSystem, Layer } from 'effect'
 import { workspacesGet, workspacesStartDefault, workspacesStartOptions, workspacesStartThread } from '../src/contracts.ts'
 import { agentWorkspaceKernel, autoWorkspaceKernel, initGitRepo, initRepo, services } from './harness.ts'
@@ -144,6 +144,28 @@ describe.concurrent('new-thread start options', () => {
         assert.deepStrictEqual(
           (yield* kernel.invoke(workspacesStartOptions, { project: gitRoot })).bases.map(entry => entry.base),
           ['main'],
+        )
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'a named parent nests the started thread under it; a missing parent starts nothing',
+    () =>
+      Effect.gen(function* () {
+        const { root } = yield* initRepo
+        const kernel = yield* autoWorkspaceKernel()
+        const lead = yield* kernel.invoke(threadsCreate, { title: 'Lead' })
+        const started = yield* kernel.invoke(workspacesStartThread, { title: 'Fix (r3)', project: root, parent: lead.id })
+        const tree = yield* kernel.invoke(threadsTree, { threadId: started.thread.id })
+        assert.strictEqual(tree.nodes.find(node => node.thread.id === started.thread.id)?.parent?.threadId, lead.id)
+        const refused = yield* Effect.flip(kernel.invoke(workspacesStartThread, { title: 'Orphan', project: root, parent: 'f'.repeat(36) }))
+        assert.strictEqual(refused._tag, 'ThreadNotFound')
+        const all = yield* kernel.invoke(threadsList, { project: root, includeArchived: true })
+        assert.deepStrictEqual(
+          all.threads.map(thread => thread.id),
+          [started.thread.id],
+          'a refused parent creates no thread, archived or not',
         )
       }).pipe(Effect.provide(services)),
     30_000,

@@ -272,10 +272,10 @@ export const startContributions = ({ sql, jj, git, fs, path, base }: StartDepend
       run: input =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const thread = yield* kernel.invoke(
-            threadsCreate,
-            input.project === undefined ? { title: input.title } : { title: input.title, project: input.project },
-          )
+          const create: Types.Mutable<typeof threadsCreate.input.Type> = { title: input.title }
+          if (input.project !== undefined) create.project = input.project
+          if (input.parent !== undefined) create.parent = input.parent
+          const thread = yield* kernel.invoke(threadsCreate, create)
           const request: Types.Mutable<typeof workspacesCreate.input.Type> = { thread: thread.id }
           if (input.project !== undefined) request.project = input.project
           if (input.base !== undefined) request.base = input.base

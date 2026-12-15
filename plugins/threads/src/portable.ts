@@ -62,6 +62,7 @@ import {
   type ThreadSearchHit,
   threadsUnarchive,
   threadsWatch,
+  ThreadNotFound,
   ThreadsStorageFailure,
 } from './contracts.ts'
 import { seenOperations, threadsSee, threadsSeen, threadsSeenMany } from './seen-contracts.ts'
@@ -128,6 +129,25 @@ const toRef = (participant: Participant): ParticipantRef => ({
   kind: participant.kind,
   installation: participant.installation ?? null,
 })
+
+/**
+ * The parent `threads.create` was named, read as the caller through `threads.get`: one missing or not readable answers
+ * the same `ThreadNotFound`, so a refusal never tells a caller that a thread it may not read exists.
+ */
+const readableParent = (parent: string): Effect.Effect<Thread, ThreadNotFound | ThreadsStorageFailure, Kernel> =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    return yield* kernel.invoke(threadsGet, { thread: parent })
+  }).pipe(
+    Effect.mapError(error =>
+      error._tag === 'ThreadsStorageFailure'
+        ? error
+        : new ThreadNotFound({
+            thread: parent,
+            hint: 'Pass a thread you can read as `parent` (`notre threads list` prints their ids), or omit it to start a root thread.',
+          }),
+    ),
+  )
 
 /** A fork keeps the source title but must stay inside the 200-character contract. */
 const forkTitle = (title: string): string => `${title.slice(0, 190)} (fork)`
@@ -315,6 +335,9 @@ export const makePortableThreadsPlugin = (
               const invocation = yield* CurrentInvocation
               const project = options.checkProject === undefined ? input.project : yield* options.checkProject(input.project)
               yield* checkRemoteProject(projects, project)
+              // Read through `threads.get`, so its guards decide whether the caller may read the parent; checked before the
+              // create, so a refused parent leaves no thread behind.
+              const named = input.parent === undefined ? undefined : yield* readableParent(input.parent)
               const created = yield* changeThread(at => {
                 const thread: Types.Mutable<Thread> = {
                   id: WallClock.randomId(),
@@ -330,6 +353,10 @@ export const makePortableThreadsPlugin = (
                 if (project === undefined && input.folder === 'none') thread.folder = 'none'
                 return store.createThread(thread)
               })
+              if (named !== undefined) {
+                yield* store.link({ thread: created.id, parent: named.id, kind: 'subagent', seq: null, at: created.createdAt })
+                return created
+              }
               // A thread an agent or MCP caller creates from another thread is that thread's sub-thread, linked like a CLI
               // subagent's: the caller's scope thread (`fromThread`) is its parent, and a person's new thread stays a root.
               const parent = invocation.scope.thread

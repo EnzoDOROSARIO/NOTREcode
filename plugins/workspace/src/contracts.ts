@@ -1,5 +1,5 @@
 import { defineOperation } from '@notrecode/kernel/operation'
-import { Thread, ThreadProjectUnavailable, ThreadsStorageFailure } from '@notrecode/threads/contracts'
+import { Thread, ThreadNotFound, ThreadProjectUnavailable, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 import { GitCommandFailed, JjCommandFailed } from './command-errors.ts'
 import { threadPullRequestList, threadPullRequestOpen } from './pull-request-contracts.ts'
@@ -836,16 +836,21 @@ export const workspacesStartThread = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Create a thread that works in its own new workspace of a project: `threads.create`, then `workspaces.create` from `base`. When the workspace cannot be made the thread is archived again and the error names the repository problem. Runs only when the user asked.',
+    'Create a thread that works in its own new workspace of a project: `threads.create`, then `workspaces.create` from `base`. When the workspace cannot be made the thread is archived again and the error names the repository problem. `parent` nests the new thread under the thread it was made from: a lead agent starting a retry or a follow-up passes its own thread so the list shows it there, not as a root. Runs only when the user asked.',
   input: Schema.Struct({
     title: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)).annotate({ description: 'The thread title.' }),
     project: Schema.optionalKey(ProjectPath).annotate({
       description: 'The project the workspace branches; omitted uses the installation’s own workspace root.',
     }),
     base: Schema.optionalKey(Base).annotate({ description: 'The bookmark or branch to start from; omitted uses the plugin’s base (`main`).' }),
+    parent: Schema.optionalKey(Schema.NonEmptyString).annotate({
+      description:
+        'The thread this one is made from (id or unique prefix), recorded as its parent as `threads.create` does; it must exist and be readable by the caller.',
+    }),
   }),
   output: Schema.Struct({ thread: Thread, workspace: Workspace }),
   error: Schema.Union([
+    ThreadNotFound,
     ThreadsStorageFailure,
     ThreadProjectUnavailable,
     WorkspaceExists,

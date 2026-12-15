@@ -160,7 +160,7 @@ export const threadsCreate = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Create a thread, recorded as created by the calling participant. An absolute project path is checked on the machine that records the thread; a relative one is stored as a label. Runs only when the user asked.',
+    'Create a thread, recorded as created by the calling participant. An absolute project path is checked on the machine that records the thread; a relative one is stored as a label. `parent` nests it under the thread it was made from: a lead agent driving threads from outside (a retry, a follow-up task) passes its own thread so the list shows the new one under it, not as a root. Runs only when the user asked.',
   input: Schema.Struct({
     title: Title,
     /**
@@ -191,9 +191,15 @@ export const threadsCreate = defineOperation({
           'The first message, posted by the caller in the same call (messages.send), so the thread never exists without the words that named it. Starts no turn.',
       }),
     ),
+    parent: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({
+        description:
+          'The thread this one is made from (id or unique prefix): recorded as its parent (`threads.link`, kind `subagent`), so lists and `threads.tree` nest it there. It must exist and the caller must be able to read it. Omitted: an agent caller’s own thread, a person’s new thread stays a root.',
+      }),
+    ),
   }),
   output: Thread,
-  error: Schema.Union([ThreadsStorageFailure, ThreadProjectUnavailable]),
+  error: Schema.Union([ThreadNotFound, ThreadsStorageFailure, ThreadProjectUnavailable]),
 })
 
 export const threadsGet = defineOperation({
