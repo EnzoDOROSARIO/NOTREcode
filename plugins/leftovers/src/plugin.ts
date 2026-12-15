@@ -31,6 +31,7 @@ import {
   leftoversRemove,
   leftoversRescue,
   leftoversScan,
+  defaultIdleThreadHours,
   leftoverKinds,
   type Outcome,
 } from './contracts.ts'
@@ -46,6 +47,8 @@ export interface LeftoversOptions {
   readonly kinds?: ReadonlyArray<string>
   /** Grace period: a leftover younger than this many days is left alone. Default 7. */
   readonly olderThanDays?: number
+  /** Hours without a write before a live thread holding unlanded work is listed (`unlanded-thread`). Default 6. */
+  readonly idleThreadHours?: number
   /** Answer the last scan while it is younger than `autoScanIntervalMinutes`. Default off. */
   readonly autoScan?: boolean
   /** How long a scan stays fresh with `autoScan` on, and how often `autoReap` sweeps. Default 60. */
@@ -151,6 +154,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
       const criteriaOf = (input: { readonly olderThanDays?: number | undefined; readonly project?: string | undefined }) => ({
         olderThanDays: input.olderThanDays ?? threshold,
         project: input.project ?? null,
+        idleThreadHours: options.idleThreadHours ?? defaultIdleThreadHours,
       })
 
       /** The criteria as an operation input carries them: a null project is left out, never encoded. */
@@ -158,7 +162,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         criteria.project === null ? { olderThanDays: criteria.olderThanDays } : { olderThanDays: criteria.olderThanDays, project: criteria.project }
 
       /** One kind's scan: a missing owner or a failed scan is a report, never a failed preview. */
-      const readKind = (kind: string, criteria: { readonly olderThanDays: number; readonly project: string | null }) =>
+      const readKind = (kind: string, criteria: ReturnType<typeof criteriaOf>) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           return yield* kernel.invoke(leftoversScan, { kind, ...criteria }).pipe(
@@ -457,7 +461,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         })
 
       /** Reaps one kind's ids through its owner; every id the owner refuses still gets an outcome. */
-      const reapKind = (kind: string, ids: ReadonlyArray<string>, criteria: { readonly olderThanDays: number; readonly project: string | null }) =>
+      const reapKind = (kind: string, ids: ReadonlyArray<string>, criteria: ReturnType<typeof criteriaOf>) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           return yield* kernel.invoke(leftoversReap, { kind, ids, ...criteria }).pipe(

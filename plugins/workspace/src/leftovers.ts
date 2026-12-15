@@ -9,8 +9,9 @@ import type { Workspace } from './contracts.ts'
 import { workspacesList, workspacesRemove, workspacesStatus } from './contracts.ts'
 
 const dayMillis = 86_400_000
+const hourMillis = 3_600_000
 
-type Criteria = { readonly olderThanDays: number; readonly project: string | null }
+type Criteria = { readonly olderThanDays: number; readonly project: string | null; readonly idleThreadHours: number }
 
 /**
  * One recorded workspace and the thread it belongs to: `Some` with the thread, or `None` when the thread record is gone
@@ -113,14 +114,14 @@ const unlandedOf = (workspace: Workspace) =>
   )
 
 /**
- * The threads auto-archive keeps because their workspace holds unlanded revisions: a live thread with no write for the
- * grace period whose workspace still holds work above its base. Never removable: land or abandon the work (the same
+ * The threads auto-archive keeps because their workspace holds unlanded revisions: a live thread with no write for
+ * `idleThreadHours` (not the grace period) whose workspace still holds work above its base. Never removable: land or abandon the work (the same
  * `leftovers.land` / `leftovers.abandon` a thread copy takes), and the sweep archives the thread on its own.
  */
 const scanUnlanded = (criteria: Criteria) =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
-    const cutoff = now - criteria.olderThanDays * dayMillis
+    const cutoff = now - criteria.idleThreadHours * hourMillis
     const kernel = yield* Kernel
     const query: { readonly project?: string } = criteria.project === null ? {} : { project: criteria.project }
     const workspaces = yield* kernel.invoke(workspacesList, query)

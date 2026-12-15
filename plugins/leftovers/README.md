@@ -30,15 +30,15 @@ names the `owner` it was started for (thread, participant, test run, pid, since)
 
 ## Kinds
 
-| Kind              | Owner       | What it lists                                                                                                           | Removal goes through                                                               |
-| ----------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `process`         | `processes` | A process the supervisor recorded `orphaned`: alive, its output no longer captured                                      | `processes.stop`                                                                   |
-| `workspace`       | `workspace` | A recorded thread workspace whose thread is archived, or whose thread record is gone (purged)                           | `workspaces.remove` (without `force`)                                              |
-| `unlanded-thread` | `workspace` | A live thread with no write for the grace period that auto-archive keeps because its workspace holds unlanded revisions | never removed: `leftovers.land` or `leftovers.abandon`, then the sweep archives it |
-| `jj-workspace`    | `workspace` | A JJ workspace no thread record owns (`agent-<name>`), gone or older than the threshold                                 | `jj workspace forget`, then its folder                                             |
-| `run`             | `runs`      | A run parked in `waitingApproval`, `waiting` or `paused` longer than the threshold                                      | `runs.cancel`                                                                      |
-| `artifact`        | `artifacts` | An unpinned artifact past its `expiresAt`                                                                               | `artifacts.remove`                                                                 |
-| `worker-run`      | `fleet`     | A run directory a connected worker reported idle (no shard or command in it) and older than the threshold               | the worker's Release                                                               |
+| Kind              | Owner       | What it lists                                                                                                                  | Removal goes through                                                               |
+| ----------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| `process`         | `processes` | A process the supervisor recorded `orphaned`: alive, its output no longer captured                                             | `processes.stop`                                                                   |
+| `workspace`       | `workspace` | A recorded thread workspace whose thread is archived, or whose thread record is gone (purged)                                  | `workspaces.remove` (without `force`)                                              |
+| `unlanded-thread` | `workspace` | A live thread with no write for `idleThreadHours` (6 h) that auto-archive keeps because its workspace holds unlanded revisions | never removed: `leftovers.land` or `leftovers.abandon`, then the sweep archives it |
+| `jj-workspace`    | `workspace` | A JJ workspace no thread record owns (`agent-<name>`), gone or older than the threshold                                        | `jj workspace forget`, then its folder                                             |
+| `run`             | `runs`      | A run parked in `waitingApproval`, `waiting` or `paused` longer than the threshold                                             | `runs.cancel`                                                                      |
+| `artifact`        | `artifacts` | An unpinned artifact past its `expiresAt`                                                                                      | `artifacts.remove`                                                                 |
+| `worker-run`      | `fleet`     | A run directory a connected worker reported idle (no shard or command in it) and older than the threshold                      | the worker's Release                                                               |
 
 `worker-run` lists only directories on a worker connected right now: nobody here can delete one on a disconnected
 machine, and its next start prunes it. `process` ignores the age: an orphaned process is a leftover as soon as its output is lost. `artifact` ignores it too (its own
@@ -73,13 +73,14 @@ read are refusals naming the next step, never a guess.
 
 `plugins.builtin.leftovers.config`:
 
-| Field                     | Default                                                                                             | Meaning                                                              |
-| ------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `kinds`                   | `process`, `workspace`, `unlanded-thread`, `jj-workspace`, `run`, `artifact`, `owned`, `worker-run` | The kinds to fan out over                                            |
-| `olderThanDays`           | `7`                                                                                                 | Grace period: a younger leftover is left alone                       |
-| `autoScan`                | `false`                                                                                             | Answer the last scan while it is fresh instead of scanning on open   |
-| `autoScanIntervalMinutes` | `60`                                                                                                | How long a scan stays fresh with auto-scan on, and the sweep period  |
-| `autoReap`                | `false`                                                                                             | Remove removable `workspace` and `jj-workspace` leftovers on a timer |
+| Field                     | Default                                                                                             | Meaning                                                                                                                         |
+| ------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `kinds`                   | `process`, `workspace`, `unlanded-thread`, `jj-workspace`, `run`, `artifact`, `owned`, `worker-run` | The kinds to fan out over                                                                                                       |
+| `olderThanDays`           | `7`                                                                                                 | Grace period: a younger leftover is left alone                                                                                  |
+| `idleThreadHours`         | `6`                                                                                                 | Hours without a write before a live thread holding unlanded work is listed (`unlanded-thread`); auto-archive keeps its own week |
+| `autoScan`                | `false`                                                                                             | Answer the last scan while it is fresh instead of scanning on open                                                              |
+| `autoScanIntervalMinutes` | `60`                                                                                                | How long a scan stays fresh with auto-scan on, and the sweep period                                                             |
+| `autoReap`                | `false`                                                                                             | Remove removable `workspace` and `jj-workspace` leftovers on a timer                                                            |
 
 Nothing runs until an operation is called: loading the plugin registers the operations and the Settings section only. With `autoReap` on, a sweep every `autoScanIntervalMinutes` removes what a removal receipt says would go among `workspace` and `jj-workspace` leftovers, without force: unlanded work, ignored files and a live session still keep a workspace.
 

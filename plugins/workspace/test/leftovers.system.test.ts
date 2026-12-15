@@ -29,7 +29,7 @@ const executable = (name: string) =>
 const environment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
 /** Threads and workspaces in one kernel, plus the leftovers plugin that fans out over kind `workspace`. */
-const kernelWith = (options: { readonly jj?: string; readonly kinds?: ReadonlyArray<string> } = {}) =>
+const kernelWith = (options: { readonly jj?: string; readonly kinds?: ReadonlyArray<string>; readonly idleThreadHours?: number } = {}) =>
   Effect.gen(function* () {
     const jj = options.jj ?? (yield* executable('jj'))
     const git = yield* executable('git')
@@ -37,7 +37,10 @@ const kernelWith = (options: { readonly jj?: string; readonly kinds?: ReadonlyAr
       threadsPlugin,
       workspacePlugin({ command: jj, git: { command: git }, environment }),
       toolsCorePlugin(),
-      leftoversPlugin({ kinds: options.kinds ?? ['workspace', 'jj-workspace'] }),
+      leftoversPlugin({
+        kinds: options.kinds ?? ['workspace', 'jj-workspace'],
+        ...(options.idleThreadHours === undefined ? {} : { idleThreadHours: options.idleThreadHours }),
+      }),
     ])
   }).pipe(Effect.provide(services))
 
@@ -397,7 +400,8 @@ describe.concurrent('leftovers kind unlanded-thread', () => {
     () =>
       Effect.gen(function* () {
         const { root, jj } = yield* initRepo
-        const kernel = yield* kernelWith({ kinds: ['unlanded-thread', 'workspace'] })
+        // No idle threshold, so a thread written to just now is idle already.
+        const kernel = yield* kernelWith({ kinds: ['unlanded-thread', 'workspace'], idleThreadHours: 0 })
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const started = (title: string) =>
@@ -416,9 +420,8 @@ describe.concurrent('leftovers kind unlanded-thread', () => {
         yield* jj.text(['describe', '-m', 'archived work'], { cwd: archived.workspace.path })
         yield* kernel.invoke(threadsArchive, { thread: archived.thread.id })
 
-        // Written to just now: inside the grace period, so auto-archive would not have reached it yet.
-        assert.deepStrictEqual((yield* kernel.invoke(leftoversList, { kinds: ['unlanded-thread'] })).items, [])
-        const listed = yield* kernel.invoke(leftoversList, { kinds: ['unlanded-thread'], olderThanDays: 0 })
+        // The grace period is not its threshold: a month of it still lists a thread idle by `idleThreadHours`.
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['unlanded-thread'], olderThanDays: 30 })
         const id = `unlanded-thread:${holding.thread.id}`
         assert.deepStrictEqual(
           listed.items.map(item => [item.id, item.kind, item.title, item.removable, item.commits, item.reasons]),
@@ -439,6 +442,25 @@ describe.concurrent('leftovers kind unlanded-thread', () => {
         const landed = yield* kernel.invoke(leftoversLand, { ids: [id], confirm: true, olderThanDays: 0 })
         assert.isTrue(landed.results[0]?.done, landed.results[0]?.message)
         assert.deepStrictEqual((yield* kernel.invoke(leftoversList, { kinds: ['unlanded-thread'], olderThanDays: 0 })).items, [], 'landed, nothing holds it')
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  // Owner 2026-12-15: idle is t3code's six hours, its own setting; auto-archive keeps its week.
+  it.live(
+    'waits idleThreadHours (6 by default) before listing a thread, whatever the grace period',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* kernelWith({ kinds: ['unlanded-thread'] })
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'fresh work', project: root })
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: thread.id, project: root }).pipe(withInvocation(asThread(thread.id)))
+        yield* fs.writeFileString(path.join(workspace.path, 'work.txt'), 'unlanded\n')
+        yield* jj.text(['describe', '-m', 'fresh work'], { cwd: workspace.path })
+
+        assert.deepStrictEqual((yield* kernel.invoke(leftoversList, { kinds: ['unlanded-thread'], olderThanDays: 0 })).items, [])
       }).pipe(Effect.provide(services)),
     30_000,
   )
