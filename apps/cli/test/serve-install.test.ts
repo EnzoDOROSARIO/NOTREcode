@@ -41,6 +41,22 @@ describe('notre serve install', () => {
     assert.notInclude(text, 'User=')
   })
 
+  // `schtasks /Create /SC ONLOGON` answers "Access denied" without administrator rights; a per-user
+  // Register-ScheduledTask logon trigger does not. The line is pasted into PowerShell, so a path with a space or a quote
+  // must survive both PowerShell's single quotes and the task's Windows command line.
+  it('windows: prints a PowerShell logon task that needs no administrator and keeps paths with spaces whole', () => {
+    const line = serveUnit.windowsLogonTask({
+      executable: 'C:\\Program Files\\nodejs\\node.exe',
+      args: ["C:\\Users\\o'brien\\notre code\\main.ts", 'serve', '--host', '127.0.0.1', '--port', '7340'],
+    })
+    assert.notInclude(line, 'schtasks')
+    assert.include(line, "Register-ScheduledTask -TaskName 'notrecode-serve' -Force")
+    assert.include(line, "-Execute 'C:\\Program Files\\nodejs\\node.exe'")
+    assert.include(line, `-Argument '"C:\\Users\\o''brien\\notre code\\main.ts" serve --host 127.0.0.1 --port 7340'`)
+    assert.include(line, 'New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\\$env:USERNAME"')
+    assert.include(line, '-ExecutionTimeLimit ([TimeSpan]::Zero)', 'the default settings stop a task after 72 hours')
+  })
+
   it('systemd: a takeover keeps the server under the unit', () => {
     const text = unit()
     // The server records the unit it runs under, so `notre serve` asks it to start the next server inside the unit.

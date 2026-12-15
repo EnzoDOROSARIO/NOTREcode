@@ -24,7 +24,7 @@ Reference: how other harnesses run natively on Windows (adopt-from-reference, on
 | W4  | A detached child whose output goes to a log file is started by `Host.spawnDetached` with the file as its stdio, on every platform: no `/bin/sh -c 'exec … >>log'`, the pid is the child's own. | DECIDED |
 | W5  | `HOME` and `TMPDIR` are set from `USERPROFILE` and `TEMP` at the CLI entry on Windows when absent, so the ~60 readers of `HOME` need no branch. | DECIDED |
 | W6  | A checkout holds LF on every platform (`.gitattributes` `* text=auto eol=lf`). | DECIDED |
-| W7  | `notre serve install` on Windows registers a per-user Task Scheduler task at logon (no admin). Until then it prints that `schtasks` line. | OPEN |
+| W7  | `notre serve install` on Windows registers a per-user Task Scheduler task at logon (no admin). Until then it prints the PowerShell `Register-ScheduledTask` line that does it: `schtasks /Create /SC ONLOGON` answers "Access denied" without elevation, the per-user logon trigger does not (checked on Windows 11, 2026-12-15), and the line lifts the default 72-hour limit. | OPEN |
 | W8  | Release binaries for `windows-x64` (`notre-windows-x64.exe`) and `install.ps1` (`irm …/cli/install.ps1 \| iex`, no admin, user `PATH`); `windows.ps1` stays the WSL setup. | DECIDED |
 | W9  | An OS sandbox for `shell.run` on Windows (AppContainer / restricted token); `tools.sandbox` refuses there meanwhile. | DEFERRED |
 | W10 | Windows Credential Manager secret store; the plain-file store relies on the profile folder's ACL, and its mode check is skipped where the separator is `\`. | DEFERRED |

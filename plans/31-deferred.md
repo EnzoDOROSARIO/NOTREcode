@@ -260,7 +260,7 @@ tailnet) were decided on 2026-11-26 13:10 and 13:50.
 | Live path upgrade (relay → direct mid-session)                 | OPEN      | v1 or v2 after the ladder ships                                    | help-link.md      | 2026-11-26 |
 | Release signing: minisign key or SHA256SUMS only               | OPEN      | needs a key holder and its `secret:` alias                         | help-link.md      | 2026-11-26 |
 | Windows native (no WSL)                                        | DECIDED   | built: [work/windows-native.md](work/windows-native.md)            | windows-native.md | 2026-12-15 |
-| Windows `notre serve install` (Task Scheduler logon task)      | OPEN      | the command prints the `schtasks` line instead (W7)                | windows-native.md | 2026-12-15 |
+| Windows `notre serve install` (Task Scheduler logon task)      | OPEN      | the command prints the `Register-ScheduledTask` line instead (W7)  | windows-native.md | 2026-12-15 |
 | Windows OS sandbox for `shell.run` (AppContainer)              | DEFERRED  | `tools.sandbox` refuses on Windows rather than run unconfined (W9) | windows-native.md | 2026-12-15 |
 | Windows CI job running the system tests natively               | OPEN      | proven by hand on Windows 11 only; no Windows runner yet           | windows-native.md | 2026-12-15 |
 | `github` keys (upterm `--authorized-user github:x`)            | CANDIDATE | not in this plan, noted in the README                              | help-link.md      | 2026-11-26 |

@@ -236,6 +236,26 @@ const profileProblem = (input: { readonly home: string; readonly project: string
     return found.some(Boolean) ? null : `no profile is named ${input.profile}`
   })
 
+/** One Windows command-line word: as typed, or double-quoted when it holds a space or a quote (`CommandLineToArgvW`). */
+const windowsWord = (word: string): string => (/[\s"]/u.test(word) ? `"${word.replaceAll('"', '\\"')}"` : word)
+
+/** A PowerShell single-quoted string: the only character it escapes is `'`, doubled. */
+const powerShellString = (text: string): string => `'${text.replaceAll("'", "''")}'`
+
+/**
+ * The PowerShell line that starts `command` at each logon of this user, without administrator rights: a per-user
+ * Task Scheduler task. `schtasks /Create /SC ONLOGON` is refused ("Access denied") without elevation, while
+ * `Register-ScheduledTask` with a logon trigger for the current user is not (checked on Windows 11, 2026-12-15). The
+ * default task settings would stop the server after 72 hours and on battery, so the line lifts both.
+ */
+const windowsLogonTask = (command: ServiceCommand, taskName = 'notrecode-serve'): string =>
+  [
+    `Register-ScheduledTask -TaskName ${powerShellString(taskName)} -Force`,
+    `-Action (New-ScheduledTaskAction -Execute ${powerShellString(command.executable)} -Argument ${powerShellString(command.args.map(windowsWord).join(' '))})`,
+    '-Trigger (New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\\$env:USERNAME")',
+    '-Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)',
+  ].join(' ')
+
 /** `notre serve install`: resolve the address, write the unit, report linger, act only when `--now`/`--remove` asks. */
 export const installServe = (options: InstallOptions) =>
   Effect.gen(function* () {
@@ -247,10 +267,9 @@ export const installServe = (options: InstallOptions) =>
     if (flavor === undefined && host.platform === 'win32') {
       // No Windows service manager entry is written yet (plans/work/windows-native.md W7): the one next step is a logon task.
       const command = currentCommand(host, ['serve', '--host', options.host ?? '127.0.0.1', '--port', String(options.port ?? 7340)])
-      const run = [command.executable, ...command.args].map(word => (/[\s"]/u.test(word) ? `\\"${word}\\"` : word)).join(' ')
       return yield* failure(
         'notre serve install writes a systemd user unit or a launchd agent; on Windows it writes nothing yet',
-        `Start the server at each logon with Task Scheduler (no administrator): schtasks /Create /SC ONLOGON /TN notrecode-serve /TR "${run}" /F — or just run \`notre serve\`; a terminal's \`notre\` starts the shared server on its own.`,
+        `Start the server at each logon with a Task Scheduler task (no administrator), in PowerShell: ${windowsLogonTask(command)} — or just run \`notre serve\`; a terminal's \`notre\` starts the shared server on its own.`,
       )
     }
     if (flavor === undefined)
@@ -498,6 +517,7 @@ export const serveUnit = {
   launchdAgent,
   lingerCommand,
   commandFor: currentCommand,
+  windowsLogonTask,
   healthUrlFor,
   notStartedFailure,
   supervisorNotStoppedFailure,
