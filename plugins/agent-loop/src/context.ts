@@ -49,6 +49,22 @@ const instructionsFor = (threadId: string) =>
     return resolved.documents.map(document => ({ path: document.path, content: document.content }))
   })
 
+/**
+ * The agent's own prompt, led on Windows by what the machine is (the shell its commands run in, how paths look) when the
+ * thread works in a folder, where those commands run. Leading, so a preset appended to the agent's prompt still ends it
+ * and the block is the same bytes on every step.
+ */
+const agentPromptFor = (threadId: string, prompt: string) =>
+  Effect.gen(function* () {
+    const windows = yield* PromptPrefix.windowsHostBlock
+    if (windows === undefined || !(yield* registered(workspaceRoot.id))) return prompt
+    const invocation = yield* CurrentInvocation
+    const root = yield* (yield* Kernel)
+      .invoke(workspaceRoot, {})
+      .pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread: threadId } }), Effect.option)
+    return Option.isNone(root) ? prompt : `${windows}${separator}${prompt}`
+  })
+
 /** The system prompt's pieces, in order: what `agent.context` breaks down and what the frozen prefix is made of. */
 interface SystemParts {
   readonly agent: string
@@ -153,13 +169,9 @@ export const assemblePrompt = (input: {
     )
     const history = Conversation.of(messages, input.agent.participantId)
     const lineage = yield* PromptPrefix.lineage(input.threadId)
-    const windows = yield* PromptPrefix.windowsHostBlock
     const systemParts: SystemParts = {
-      agent: input.agent.systemPrompt,
-      instructions: [
-        ...(windows === undefined ? [] : [`About this machine:\n\n${windows}`]),
-        ...instructions.map(document => `Instructions from ${document.path}:\n\n${document.content.trim()}`),
-      ],
+      agent: yield* agentPromptFor(input.threadId, input.agent.systemPrompt),
+      instructions: instructions.map(document => `Instructions from ${document.path}:\n\n${document.content.trim()}`),
       memory: memory?.text,
       mode: PromptPrefix.modeBlock(mode),
     }

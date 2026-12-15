@@ -1,4 +1,6 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { Host } from '@notrecode/host'
 import { Effect } from 'effect'
 import type { MemoryPrompt } from '../src/memory.ts'
 import { PromptPrefix } from '../src/prompt-prefix.ts'
@@ -67,5 +69,26 @@ describe('frozen prompt prefixes', () => {
       prefixes.memory({ threadId: 'b' })
       assert.strictEqual(prefixes.reads(), 4)
     }),
+  )
+})
+
+describe('the Windows host block', () => {
+  /** This process's host, reporting `platform` and the shell `NOTRECODE_SHELL` names. */
+  const hostOn = (platform: string, shell: string) =>
+    Effect.gen(function* () {
+      const host = yield* Host
+      return { ...host, platform, env: Effect.succeed({ NOTRECODE_SHELL: shell }) }
+    })
+
+  it.effect('tells a model on Windows which shell its commands run in, and says nothing elsewhere', () =>
+    Effect.gen(function* () {
+      const block = (platform: string, shell: string) =>
+        Effect.flatMap(hostOn(platform, shell), host => PromptPrefix.windowsHostBlock.pipe(Effect.provideService(Host, host)))
+      assert.isUndefined(yield* block('linux', '/bin/bash'))
+      assert.isUndefined(yield* block('darwin', '/bin/zsh'))
+      assert.include(yield* block('win32', 'C:\\Program Files\\Git\\bin\\bash.exe'), 'Git Bash')
+      assert.include(yield* block('win32', 'C:\\Program Files\\PowerShell\\7\\pwsh.exe'), 'PowerShell, not a POSIX shell')
+      assert.include(yield* block('win32', 'C:\\Windows\\System32\\cmd.exe'), 'cmd.exe, not a POSIX shell')
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
 })
