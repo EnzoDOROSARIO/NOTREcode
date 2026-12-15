@@ -1109,15 +1109,16 @@ const TimelineModel = Schema.Struct({
 
 /** The posted answers stamped with a revision whose files nobody has read yet, each with its whole text. */
 const unreadAnchors = (model: typeof TimelineModel.Type) => {
-  const answers = new Map<string, { messageId: string; threadId: string; anchor: { changeId: string; commitId: string }; text: string }>()
+  const answers = new Map<string, { messageId: string; threadId: string; anchor: { changeId: string; commitId: string }; text: string; failures: number }>()
   for (const item of model.facts.items) {
-    if (item._tag !== 'Prose' || item.live || item.anchor === undefined || model.anchors[item.messageId] !== undefined) continue
+    if (item._tag !== 'Prose' || item.live || item.anchor === undefined || !AnchoredPaths.due(model.anchors[item.messageId])) continue
     const known = answers.get(item.messageId)
     answers.set(item.messageId, {
       messageId: item.messageId,
       threadId: model.facts.threadId,
       anchor: item.anchor,
       text: known === undefined ? item.text : `${known.text}\n${item.text}`,
+      failures: model.anchors[item.messageId]?.failures ?? 0,
     })
   }
   return [...answers.values()]
@@ -1285,11 +1286,12 @@ export const Timeline = TimelineDef.make({
             `mention-labels:${unread.map(MentionChips.key).join(' ')}`,
             Stream.fromEffect(MentionLabelReads.resolve(unread)).pipe(Stream.map(labels => TimelineMessage.LabeledMentions({ labels }))),
           ),
-      // The files anchored answers name, read at their revisions: one read, restarted when another anchored answer posts.
+      // The files anchored answers name, read at their revisions: one read, restarted when another anchored answer posts,
+      // and one retry after a failure; a second failure leaves that answer's links on the current files.
       anchored.length === 0
         ? false
         : Subscription.make(
-            `anchored-paths:${anchored.map(answer => answer.messageId).join(' ')}`,
+            `anchored-paths:${anchored.map(answer => (answer.failures === 0 ? answer.messageId : `${answer.messageId}:retry`)).join(' ')}`,
             Stream.fromEffect(AnchoredPaths.read(anchored)).pipe(Stream.map(reads => TimelineMessage.ReadAnchors({ reads }))),
           ),
     ]

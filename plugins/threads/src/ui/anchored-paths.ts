@@ -13,6 +13,8 @@ export const AnchorRead = Schema.Struct({
   /** `null`: the revision could not be read (gone, or no VCS plugin), and the answer's links open the current files. */
   commitId: Schema.NullOr(Schema.String),
   present: Schema.Array(Schema.String),
+  /** How many reads failed: the first failure is read once more after `retryAfter`, the second leaves the links live. */
+  failures: Schema.Number,
 })
 export type AnchorRead = typeof AnchorRead.Type
 
@@ -22,7 +24,12 @@ interface Anchored {
   readonly threadId: string
   readonly anchor: { readonly changeId: string; readonly commitId: string }
   readonly text: string
+  /** The read's failures so far: 1 makes this the one retry. */
+  readonly failures: number
 }
+
+/** How long a failed read waits before its one retry: long enough for a restarting server, short enough to notice. */
+const retryAfter = '3 seconds'
 
 /**
  * A workspace path as `vcs.paths` reads it: relative to the repository, with no `./`. An absolute path or one above the
@@ -54,22 +61,25 @@ const PathsAnswer = Schema.Struct({ commitId: Schema.String, present: Schema.Arr
 /** One answer's paths at its revision: the exact commit first, its change when that commit is gone. */
 const read = Effect.fn('anchored paths read one')(function* (anchored: Anchored) {
   const paths = pathsOf(anchored.text)
-  if (paths.length === 0) return { commitId: anchored.anchor.commitId, present: [] } satisfies AnchorRead
+  if (paths.length === 0) return { commitId: anchored.anchor.commitId, present: [], failures: 0 } satisfies AnchorRead
   const client = yield* KernelClient
   return yield* client
     .invokeById('vcs.paths', { thread: anchored.threadId, revision: anchored.anchor.commitId, fallback: anchored.anchor.changeId, paths: [...paths] })
     .pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(PathsAnswer)),
-      Effect.map((answer): AnchorRead => ({ commitId: answer.commitId, present: answer.present })),
-      Effect.orElseSucceed((): AnchorRead => ({ commitId: null, present: [] })),
+      Effect.map((answer): AnchorRead => ({ commitId: answer.commitId, present: answer.present, failures: 0 })),
+      Effect.orElseSucceed((): AnchorRead => ({ commitId: null, present: [], failures: anchored.failures + 1 })),
     )
 })
 
 export class AnchoredPaths {
   static readonly repoPath = repoPath
   static readonly pathsOf = pathsOf
+  /** Whether a message's paths are still to read: never read, or failed once and not retried yet. */
+  static readonly due = (read: AnchorRead | undefined): boolean => read === undefined || (read.commitId === null && read.failures === 1)
   /** Every answer's read, by message id, four at a time. */
   static readonly read = Effect.fn('anchored paths read')(function* (answers: ReadonlyArray<Anchored>) {
+    if (answers.some(answer => answer.failures > 0)) yield* Effect.sleep(retryAfter)
     const reads = yield* Effect.forEach(answers, answer => Effect.map(read(answer), result => [answer.messageId, result] as const), { concurrency: 4 })
 
     return Object.fromEntries(reads)

@@ -954,6 +954,31 @@ describe('a file an answer links to', () => {
   )
   // Owner, 2026-12-15: a file an answer names opens as the answer saw it (a permalink), and a path that was no file at that
   // revision stays code, as a revision that resolves to nothing does.
+  // A failed read retries once (the subscription waits a moment first), then the answer's links open the current files.
+  it.effect("retries a failed read of an anchored answer's files once, then leaves its links on the current files", () =>
+    Effect.gen(function* () {
+      const dispose = pageRegistry.registerPathOpener({
+        _tag: 'PathOpener',
+        plugin: 'tools-core',
+        id: 'files',
+        title: 'Open in Files',
+        command: 'page.toolscore.files.open',
+        input: { thread: '{threadId}', path: '{path}', line: '{line}', revision: '{revision}' },
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(dispose))
+      const anchored: Item = { ...prose, key: 'm8:0', messageId: 'm8', text: 'See `src/add.ts:4`.', anchor: { changeId: 'kxqpmzvw', commitId: 'c0ffee12' } }
+      const s = yield* opened('t-path-retry', { items: [anchored] })
+      const failed = (failures: number) => TimelineMessage.ReadAnchors({ reads: { m8: { commitId: null, present: [], failures } } })
+      s.subscription('anchored-paths::m8', failed(1))
+      s.expect(Locator.attr('data-path-open', 'src/add.ts')).toExist()
+      s.expect(Locator.attr('data-path-revision')).toBeAbsent()
+      s.subscription('anchored-paths::m8::retry', failed(2))
+      s.expect(Locator.attr('data-path-open', 'src/add.ts')).toExist()
+      s.expect(Locator.attr('data-path-revision')).toBeAbsent()
+      assert.throws(() => s.subscription('anchored-paths::m8::retry', failed(3)), /inactive/u)
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('in an anchored answer, opens a file at the commit the answer saw, and leaves a path that was no file then as code', () =>
     Effect.gen(function* () {
       const dispose = pageRegistry.registerPathOpener({
@@ -974,7 +999,7 @@ describe('a file an answer links to', () => {
       }
       const s = yield* opened('t-path-anchored', { items: [anchored] })
       s.expect(Locator.attr('data-path-open', './src/add.ts')).toBeAbsent()
-      s.subscription('anchored-paths::m9', TimelineMessage.ReadAnchors({ reads: { m9: { commitId: 'c0ffee1234', present: ['src/add.ts'] } } }))
+      s.subscription('anchored-paths::m9', TimelineMessage.ReadAnchors({ reads: { m9: { commitId: 'c0ffee1234', present: ['src/add.ts'], failures: 0 } } }))
       s.expect(Locator.attr('data-path-open', './src/add.ts')).toHaveAttribute('data-path-revision', 'c0ffee1234')
       s.expect(Locator.attr('data-path-open', 'src/later.ts')).toBeAbsent()
       s.expect(Locator.attr('data-path-open', '/tmp/out.log')).toExist()
