@@ -15,7 +15,7 @@ import { pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import type { KernelClient } from '../kernel-client.ts'
 import type { HistoryMenuNode } from './history-menu.ts'
-import { ThemeMessage } from '@notrecode/web-plugin/theme-part'
+import { ThemeMessage } from './theme-part.ts'
 
 /**
  * A launcher's tip with the key its command answers to (Linear's "Create issue  C"), and the chord for

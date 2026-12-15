@@ -30,7 +30,7 @@ import { RegionLayout, ShellMessage, type ShellMessages, type ShellModel } from 
 import { type Place, ShellRead } from './shell-read.ts'
 import type { ShellActions, ShellUpdate } from './shell-update.ts'
 import { TabMenu } from './tab-menu.ts'
-import { ThemeMessage, ThemePart } from '@notrecode/web-plugin/theme-part'
+import { ThemeMessage, ThemePart } from './theme-part.ts'
 import { ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { PaletteChild } from './children.ts'
 

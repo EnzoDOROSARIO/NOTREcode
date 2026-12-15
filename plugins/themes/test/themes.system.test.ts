@@ -16,13 +16,10 @@ const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
 const panel = '[data-settings-panel]'
 
-/** The themes fold under one row below Light, Dark and System (owner round 38 item 11): opens it once it is drawn. */
+/** Wait for the theme list in General’s Appearance section. */
 const openThemes = (page: Page) =>
   Effect.gen(function* () {
-    yield* seeVisible(page, `${panel} #config-themes`, 20_000)
-    if ((yield* Effect.promise(() => page.locator(`${panel} #config-themes`).getAttribute('aria-expanded'))) !== 'true')
-      yield* Effect.promise(() => page.locator(`${panel} #config-themes`).click())
-    yield* seeVisible(page, `${panel} [role="radiogroup"][aria-label="Theme"]`, 20_000)
+    yield* seeVisible(page, `${panel} [data-theme-name="default"]`, 20_000)
   })
 
 const openAppearance = <E = never, R = never>(page: Page, viewport: Viewport, folded: Effect.Effect<void, E, R> = Effect.void) =>
@@ -31,8 +28,8 @@ const openAppearance = <E = never, R = never>(page: Page, viewport: Viewport, fo
     yield* Effect.promise(() => page.getByRole('button', { name: 'Settings', exact: true }).click())
     yield* seeVisible(page, `${panel} [role="tablist"][aria-label="Settings sections"]`, 20_000)
     if (viewport.touch === true) yield* Effect.promise(() => page.locator(`${panel} [data-settings-section="general"]`).click())
-    yield* seeVisible(page, `${panel} #config-themes`, 20_000)
-    yield* Effect.promise(() => page.locator(`${panel} #config-themes`).evaluate(fold => fold.scrollIntoView({ block: 'center' })))
+    yield* seeVisible(page, `${panel} [data-theme-name="default"]`, 20_000)
+    yield* Effect.promise(() => page.locator(`${panel} [data-theme-name="default"]`).evaluate(fold => fold.scrollIntoView({ block: 'center' })))
     yield* folded
     yield* openThemes(page)
   })
@@ -82,7 +79,7 @@ describe('Settings › Appearance themes', () => {
 
           // Every built-in and contributed theme is a card; a theme made for one scheme previews only that one.
           yield* seeAttached(page, `${panel} [data-theme-name="koi-pond"]`)
-          const cards = yield* Effect.promise(() => page.locator(`${panel} [role="radiogroup"][aria-label="Theme"] [role="radio"]`).count())
+          const cards = yield* Effect.promise(() => page.locator(`${panel} [data-theme-name][role="radio"]`).count())
           assert.strictEqual(cards, 3 + themeCatalog.length)
           assert.strictEqual(yield* Effect.promise(() => page.locator(`${panel} [data-theme-name="night-reef"] [data-theme-preview]`).count()), 1)
           assert.strictEqual(yield* Effect.promise(() => page.locator(`${panel} [data-theme-name="dracula"] [data-theme-preview]`).count()), 2)
