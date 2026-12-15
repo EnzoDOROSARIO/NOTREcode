@@ -4,10 +4,12 @@ import { configSet } from '@notrecode/config/contracts'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
+import { runsGet, runsList } from '@notrecode/runs'
 import { messagesList, messagesSend, modelChangePartKind, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, type Scope } from 'effect'
 import type { AgentLoopSettings } from '../src/index.ts'
 import { agentRun } from '../src/index.ts'
+import { agentChangePartKind } from '../src/agent-change.ts'
 import { scratch, session } from './harness.ts'
 
 const model = 'scripted/default'
@@ -96,6 +98,31 @@ describe('no turn starts on a default', () => {
           yield* kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: 'and again' }] })
           yield* kernel.invoke(agentRun, { threadId: thread, route, wait: true })
           assert.deepStrictEqual(yield* routeOf, route, 'a whole route is kept as it was named')
+        }),
+      )
+    }),
+  )
+
+  live('a turn started on a named agent makes it the thread agent, so the next turn nobody names runs it', () =>
+    Effect.gen(function* () {
+      yield* session(
+        yield* boot({ agents: [{ id: 'reviewer', model }] }, 2),
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* prompted
+          yield* kernel.invoke(agentRun, { threadId: thread, agent: 'reviewer', wait: true })
+          // Owner 2026-12-15 (sticky agent): the agent a turn is explicitly started on is the thread's from then on.
+          const kept = yield* kernel.invoke(configResolve, { key: 'agent-loop.agent', threadId: thread })
+          assert.strictEqual(kept.value, 'reviewer')
+          const changes = (yield* kernel.invoke(messagesList, { thread, limit: 200 })).messages.flatMap(message =>
+            message.parts.flatMap(part => (part._tag === 'Extension' && part.kind === agentChangePartKind ? [part.data] : [])),
+          )
+          assert.deepStrictEqual(changes, [{ from: null, to: 'reviewer', by: 'local' }], 'the timeline records the change: agent changed to reviewer')
+          yield* kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: 'again' }] })
+          const woken = yield* kernel.invoke(agentRun, { threadId: thread, wait: true }).pipe(withInvocation(automation))
+          const [last] = yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId: thread, limit: 1 })
+          assert.strictEqual(last?.runId, woken.runId)
+          assert.include(JSON.stringify((yield* kernel.invoke(runsGet, { runId: woken.runId })).input), '"agent":"reviewer"')
         }),
       )
     }),

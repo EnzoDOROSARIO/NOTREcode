@@ -47,6 +47,16 @@ const personStarted = Effect.map(CurrentInvocation, invocation => invocation.par
  * account or effort of its own, so the thread's reasoning effort and account routing still apply. Best effort: without
  * the config plugin the turn still runs, the thread just keeps nothing.
  */
+/**
+ * Owner 2026-12-15 (sticky agent): an agent a turn is explicitly started on becomes the thread's `agent-loop.agent`, so a
+ * goal round, the queue or a wake runs it without copying the last turn's. Best effort, as `keepChoice`.
+ */
+const keepAgent = (threadId: string, agent: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.agent', value: agent, scope: 'thread', thread: threadId })
+  }).pipe(Effect.catchCause(cause => Effect.logDebug(`thread ${threadId} did not keep its agent`, cause)))
+
 const keepChoice = (threadId: string, route: ThreadModelRoute) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
@@ -343,7 +353,12 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
     // A profile on an external harness: the runtime serving that id runs the turn (a binding included), on its CLI's
     // own login and model.
     const harness = named === undefined ? undefined : settings.agents.find(entry => entry.id === named)?.harness
-    if (named !== undefined && harness !== undefined) return yield* kernel.invoke(agentRun, { ...request, agent: harness, profile: named })
+    // The agent the caller named when it is not the thread's: the thread's own from now on (sticky, like a model).
+    const switchedAgent = input.agent !== undefined && role !== undefined && input.agent !== threadAgent && !ownsNothing(input.agent) ? input.agent : undefined
+    if (named !== undefined && harness !== undefined) {
+      if (switchedAgent !== undefined) yield* keepAgent(input.threadId, switchedAgent)
+      return yield* kernel.invoke(agentRun, { ...request, agent: harness, profile: named })
+    }
     // A binding names one CLI profile on one worker: the native loop has neither, so it refuses the turn instead of
     // running it here under a login nobody checked.
     if (input.execution !== undefined)
@@ -384,6 +399,7 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
         const runId = input.runId ?? WallClock.randomId()
         turnState.active.set(thread.id, runId)
         if (kept !== undefined) yield* keepChoice(thread.id, kept)
+        if (switchedAgent !== undefined) yield* keepAgent(thread.id, switchedAgent)
 
         return { _tag: 'Claimed' as const, runId, posted }
       }),
@@ -401,6 +417,7 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
       project: thread.project,
       requestedModel: route?.model ?? input.model ?? null,
       ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }),
+      ...(switchedAgent === undefined ? {} : { agentChange: { from: threadAgent ?? null, to: switchedAgent, by: caller.participant.id } }),
     }
     const routed: TurnInput = route === undefined ? plain : { ...plain, route }
     const turn: TurnInput = preset === undefined ? routed : { ...routed, preset }

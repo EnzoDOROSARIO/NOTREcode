@@ -37,6 +37,7 @@ import type { ResolvedAgent, Settings } from './settings.ts'
 import { ThreadSettings } from './thread-settings.ts'
 import type { Steering } from './steering.ts'
 import { scheduleTools, type ToolSlot } from './tool-scheduler.ts'
+import { AgentChange, agentChangePartKind } from './agent-change.ts'
 
 export const TurnInput = Schema.Struct({
   threadId: Schema.String,
@@ -59,6 +60,8 @@ export const TurnInput = Schema.Struct({
    */
   reasoningEffort: Schema.optionalKey(ReasoningEffort),
   route: Schema.optionalKey(ThreadModelRoute),
+  /** The agent switch this turn makes the thread's own, recorded on its first answer. */
+  agentChange: Schema.optionalKey(AgentChange),
 })
 export type TurnInput = typeof TurnInput.Type
 
@@ -394,6 +397,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     const stalledCompaction = yield* Ref.make<string | undefined>(undefined)
     // The thread's last recorded model, read once per turn on the first answer: undefined until then.
     const lastModel = yield* Ref.make<ModelChange | null | undefined>(undefined)
+    const pendingAgentChange = yield* Ref.make(input.agentChange)
     const modelChangeFor = (finish: Finish) =>
       Effect.gen(function* () {
         const known = yield* Ref.get(lastModel)
@@ -565,6 +569,8 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         for (const call of toolCalls) content.push({ _tag: 'ToolCall', callId: call.callId, tool: call.operationId ?? call.toolName, input: call.input })
         const change = answer.finish === undefined ? undefined : yield* modelChangeFor(answer.finish)
         if (change !== undefined) content.unshift({ _tag: 'Extension', kind: modelChangePartKind, data: change })
+        const agentChange = content.length === 0 ? undefined : yield* Ref.getAndSet(pendingAgentChange, undefined)
+        if (agentChange !== undefined) content.unshift({ _tag: 'Extension', kind: agentChangePartKind, data: agentChange })
         const posted =
           content.length === 0
             ? null
