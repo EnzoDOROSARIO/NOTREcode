@@ -1849,13 +1849,17 @@ const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadV
   const pageStart = event._tag === 'Snapshot' ? event.earlier : undefined
   const reaches = pageStart === undefined || pageStart === null || model.messages.some(item => item.seq >= pageStart - 1)
   const kept = reaches ? model.messages : model.messages.filter(item => item.seq >= pageStart)
+  // A resumed watch (a redialed socket) pages from its cursor, so its `earlier` says nothing of the pages before the
+  // cached rows: while those rows stay the oldest loaded, the page before them is still theirs to read.
+  const cachedOldest = kept[0]?.seq
+  const keepsCursor = cachedOldest !== undefined && cachedOldest < (arrived[0]?.seq ?? Number.POSITIVE_INFINITY)
   // A resumed watch snapshots only the messages after its cursor, so merge by id instead of replacing. The notice stays:
   // a new thread's first snapshot can land after its send failed, and holds the very message that got no answer.
   const loaded = withThumbs(
     {
       ...model,
       messages: upsertAll(kept, arrived),
-      earlier: event._tag === 'Snapshot' ? (event.earlier ?? null) : model.earlier,
+      earlier: event._tag === 'Snapshot' && !keepsCursor ? (event.earlier ?? null) : model.earlier,
       thumbs: { ...sentThumbs(model, arrived), ...model.thumbs },
       snapshotted: model.snapshotted || event._tag === 'Snapshot',
     },
