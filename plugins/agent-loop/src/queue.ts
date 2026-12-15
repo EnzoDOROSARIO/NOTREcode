@@ -134,7 +134,11 @@ const reasonOf = (cause: Refusal) => (cause.message === undefined || cause.messa
 const failure = (what: string) => (cause: Refusal) =>
   new QueueFailure({
     message: `${what} failed: ${cause._tag}${cause.message === undefined || cause.message === '' ? '' : `: ${cause.message}`}`,
-    hint: 'Retry; if it keeps failing, check the thread with notre threads get and the runs plugin with notre plugins list.',
+    // The queue's own refusal already names the person's next step.
+    hint:
+      cause instanceof QueueFailure
+        ? cause.hint
+        : 'Retry; if it keeps failing, check the thread with notre threads get and the runs plugin with notre plugins list.',
   })
 
 /** Why a row is `uncertain`: in the person's words, with what to do. */
@@ -308,12 +312,33 @@ export const queueContributions = Effect.gen(function* () {
           : yield* kernel.invoke(agentSteer, { runId: last.value.runId, text: row.text }).pipe(
               posted,
               Effect.tap(steered => (steered.messageSeq === undefined ? Effect.void : awaitAnswer(row.thread_id, steered.messageSeq))),
-              Effect.map(steered => steered.runId),
+              Effect.flatMap(steered => (steered.delivered === 'queued' ? stillQueued(row, steered.queuedId) : Effect.succeed(steered.runId))),
             )
       yield* sql`DELETE FROM message_queue WHERE id = ${row.id}`
 
       return { runId: started }
-    }).pipe(Effect.tapError(error => sql`UPDATE message_queue SET state = 'failed', error = ${reasonOf(error)} WHERE id = ${row.id}`.pipe(Effect.ignore)))
+    }).pipe(
+      // Only a row this send still holds failed: one put back in the queue waits for its turn.
+      Effect.tapError(error =>
+        sql`UPDATE message_queue SET state = 'failed', error = ${reasonOf(error)} WHERE id = ${row.id} AND state = 'sending'`.pipe(Effect.ignore),
+      ),
+    )
+
+  /**
+   * A runtime that reads no message until its turn ends stored the steer in this queue again (agent-runtimes' CLI turns):
+   * Send now cannot reach that turn. The copy goes and the row keeps its place, so it is still sent once the turn
+   * completes, and the person learns that stopping the turn is how to send it now.
+   */
+  const stillQueued = (row: Row, copy: string | undefined) =>
+    Effect.gen(function* () {
+      if (copy !== undefined) yield* sql`DELETE FROM message_queue WHERE id = ${copy} AND thread_id = ${row.thread_id}`
+      yield* sql`UPDATE message_queue SET state = 'queued', error = NULL WHERE id = ${row.id} AND state = 'sending'`
+
+      return yield* new QueueFailure({
+        message: 'the running turn reads a new message only when it ends, so Send now cannot reach it; the message stays queued for the next turn',
+        hint: 'Wait for the turn to end (it is sent then), or Stop the turn and press Send now.',
+      })
+    })
 
   /** The next queued message of a thread whose turn just completed. */
   const sendNext = (threadId: string) =>

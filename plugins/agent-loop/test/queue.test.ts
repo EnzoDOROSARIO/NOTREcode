@@ -4,7 +4,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { runKind, runsGet, runsList, runsStart, runsWatch } from '@notrecode/runs'
+import { runKind, runsCancel, runsGet, runsList, runsStart, runsWatch } from '@notrecode/runs'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, Option, Ref, Schedule, Schema, type Scope, Stream } from 'effect'
 import { agentRun, agentSteer } from '../src/index.ts'
@@ -191,6 +191,62 @@ const stuckWakeRuntime = (hold: Deferred.Deferred<void>) => {
             const message = yield* kernel.invoke(messagesSend, { thread: run.threadId, parts: [{ _tag: 'Text', text: input.text }] })
 
             return { runId: input.runId, messageSeq: message.seq, delivered: 'new-run' as const }
+          }),
+      }),
+    ]),
+  })
+}
+
+/**
+ * An external runtime that cannot read a message mid-turn, as agent-runtimes steers a CLI turn that is not a live warm
+ * session of this server: a steer on its running turn stores the text in the thread's queue (`delivered: "queued"`); a
+ * steer on an ended turn posts it and starts the next one. Its first turn waits until it is cancelled.
+ */
+const queueingRuntime = (gates: { readonly reached: Deferred.Deferred<void>; readonly followed: Deferred.Deferred<void> }, turns: Ref.Ref<number>) => {
+  const kind = 'fixture.queueing.turn'
+  const start = (threadId: string) =>
+    Effect.flatMap(Effect.service(Kernel), kernel =>
+      kernel
+        .invoke(runsStart, { kind, input: { threadId }, threadId })
+        .pipe(Effect.forkDetach, Effect.as({ runId: 'pending', started: true, state: 'queued' as const })),
+    )
+  return definePlugin({
+    id: 'fixture-queueing-runtime',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      ...runKind({
+        kind,
+        description: 'A fixture turn that reads no message until it ends.',
+        input: Schema.Struct({ threadId: Schema.String }),
+        output: Schema.Struct({}),
+        startOperation: agentRun.id,
+        run: () =>
+          Effect.gen(function* () {
+            if ((yield* Ref.getAndUpdate(turns, count => count + 1)) > 0) return yield* Deferred.succeed(gates.followed, undefined).pipe(Effect.as({}))
+            yield* Deferred.succeed(gates.reached, undefined)
+
+            return yield* Effect.never
+          }),
+      }),
+      contribute(agentRun).impl({ name: 'qr', strength: 'normal', match: { keys: ['qr'] }, run: input => start(input.threadId) }),
+      contribute(agentSteer).around({
+        name: 'qr',
+        band: 'policy',
+        wrap: next => input =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const run = yield* kernel.invoke(runsGet, { runId: input.runId }).pipe(Effect.orDie)
+            if (run.kind !== kind || run.threadId === null) return yield* next(input)
+            if (run.state === 'running') {
+              const queued = yield* kernel.invoke(agentQueueAdd, { threadId: run.threadId, text: input.text }).pipe(Effect.orDie)
+              return queued.queued === null
+                ? { runId: input.runId, delivered: 'queued' as const }
+                : { runId: input.runId, queuedId: queued.queued.id, delivered: 'queued' as const }
+            }
+            const message = yield* kernel.invoke(messagesSend, { thread: run.threadId, parts: [{ _tag: 'Text', text: input.text }] })
+            const started = yield* start(run.threadId)
+
+            return { runId: started.runId, messageSeq: message.seq, delivered: 'new-run' as const }
           }),
       }),
     ]),
@@ -500,6 +556,58 @@ describe('the message queue', () => {
           assert.isNotNull(added.sent)
           yield* Fiber.join(done)
           assert.deepStrictEqual(yield* messagesOf(thread.id), ['human:hello', 'agent:hello back'])
+        }),
+      )
+    }),
+  )
+
+  // Owner 2026-12-15 (thread dbe0ea6f): Send now on a Claude Code turn that hung `running` only moved the message to the
+  // end of the queue, so nothing the person did sent it; stopping the turn was the way out.
+  live('Send now on a turn that reads nothing mid-turn keeps the message in its place and names Stop; after a stop it sends', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), followed: yield* Deferred.make<void>() }
+      const turns = yield* Ref.make(0)
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { defaultAgent: 'qr', agents: [{ id: 'qr', model: 'qr/unservable' }] },
+          plugins: [queueingRuntime(gates, turns)],
+          turns: [],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'send now on a hung turn' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'qr' })
+          yield* Deferred.await(gates.reached)
+          const [hung] = yield* kernel.invoke(runsList, { kind: 'fixture.queueing.turn', threadId: thread.id })
+          const second = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })
+          yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'third' })
+
+          const refused = yield* kernel.invoke(agentQueueSend, { threadId: thread.id, id: second.queued?.id ?? '' }).pipe(Effect.flip)
+          assert(refused._tag === 'QueueFailure')
+          assert.match(refused.hint, /Stop the turn/)
+          const waiting = (yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages
+          assert.deepStrictEqual(
+            waiting.map(message => [message.id, message.text, message.state]),
+            [
+              [second.queued?.id, 'second', 'queued'],
+              [waiting[1]?.id, 'third', 'queued'],
+            ],
+            'the message keeps its row and its place, and nothing was copied',
+          )
+
+          yield* kernel.invoke(runsCancel, { runId: hung?.runId ?? '', force: true })
+          const sent = yield* kernel.invoke(agentQueueSend, { threadId: thread.id, id: second.queued?.id ?? '' })
+          assert.isNotNull(sent.sent, 'after the stop, Send now starts the next turn')
+          yield* Deferred.await(gates.followed)
+          assert.deepStrictEqual(yield* messagesOf(thread.id), ['human:first', 'human:second'])
+          assert.deepStrictEqual(
+            (yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages.map(message => message.text),
+            ['third'],
+          )
         }),
       )
     }),

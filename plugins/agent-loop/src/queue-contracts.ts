@@ -94,7 +94,7 @@ export const agentQueueSend = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    'Sends one queued message now instead of waiting: as a steer the running turn reads at its next step, or as a new turn when none runs. `sent: null` when it was already sent or removed. Runs only when the user asked.',
+    'Sends one queued message now instead of waiting: as a steer the running turn reads at its next step, or as a new turn when none runs. A running turn that reads no message until it ends (an external CLI turn) refuses it and the message keeps its place in the queue: stop that turn first. `sent: null` when it was already sent or removed. Runs only when the user asked.',
   input: Schema.Struct({ threadId: Schema.String, id: Schema.String }),
   output: Schema.Struct({ sent: Schema.NullOr(Schema.Struct({ runId: Schema.String })) }),
   error: QueueFailure,
