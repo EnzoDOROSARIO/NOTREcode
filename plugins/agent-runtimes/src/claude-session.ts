@@ -1,4 +1,4 @@
-import { type Deferred, Effect, FileSystem, Option, Path } from 'effect'
+import { Deferred, Effect, FileSystem, Option, Path } from 'effect'
 import { KeeperClient } from './keeper/client.ts'
 
 /**
@@ -115,6 +115,14 @@ export interface WarmTurn {
 const turns = new Map<string, WarmTurn>()
 
 /**
+ * Wake turns reading a warm session now, by keeper: a live turn attaching to the same session folds them, so they settle
+ * quietly and the live turn, which already reads the session, posts what is left once.
+ */
+const foldSignals = new Map<string, Set<Deferred.Deferred<void>>>()
+/** The live turns reading each warm session now, by run: a wake run never attaches beside another one. */
+const liveTurns = new Map<string, Set<string>>()
+
+/**
  * The last line a turn of this process read from each warm session, under the keeper that printed it (`token`): a
  * keeper started again for the same session numbers its lines from 1, so another keeper's line says nothing.
  */
@@ -133,6 +141,42 @@ export const ClaudeSessions = {
   turnOf: (runId: string): WarmTurn | undefined => turns.get(runId),
   follow: (runId: string, turn: WarmTurn) => void turns.set(runId, turn),
   unfollow: (runId: string) => void turns.delete(runId),
+  /** A wake turn's stop signal: `folded` completes when a live turn takes the session over. */
+  wakeFold: (id: string) => {
+    const deferred = Deferred.makeUnsafe<void>()
+    const signals = foldSignals.get(id) ?? new Set<Deferred.Deferred<void>>()
+    signals.add(deferred)
+    foldSignals.set(id, signals)
+    return {
+      folded: Deferred.await(deferred),
+      end: () => {
+        signals.delete(deferred)
+        if (signals.size === 0) foldSignals.delete(id)
+      },
+    }
+  },
+  /** A live turn is attaching to the session: every wake turn reading it folds into it. */
+  foldWakes: (id: string) => {
+    for (const signal of foldSignals.get(id) ?? []) Deferred.doneUnsafe(signal, Effect.void)
+  },
+  /** A live turn of the session starts reading it, so a wake run must fold instead of attaching beside it. */
+  liveBegin: (id: string, runId: string) => {
+    const running = liveTurns.get(id) ?? new Set<string>()
+    running.add(runId)
+    liveTurns.set(id, running)
+  },
+  liveEnd: (id: string, runId: string) => {
+    const running = liveTurns.get(id)
+    if (running === undefined) return
+    running.delete(runId)
+    if (running.size === 0) liveTurns.delete(id)
+  },
+  /** Whether a live turn other than `exceptRunId` reads the session now (the watcher's own turn is not one). */
+  liveBusy: (id: string, exceptRunId?: string) => {
+    const running = liveTurns.get(id)
+    if (running === undefined) return false
+    return [...running].some(runId => runId !== exceptRunId)
+  },
   /** Notes that a turn read line `seq` of the session. */
   read: (input: { readonly keeperId: string; readonly token: string; readonly seq: number }) => {
     const known = lastReads.get(input.keeperId)

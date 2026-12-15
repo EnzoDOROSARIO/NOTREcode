@@ -39,7 +39,8 @@ import {
  * The keeper: one small process per external CLI turn (plans/03-harness.md, zero-downtime restart). It owns the CLI child
  * and keeps every stdout line it printed, numbered from 1, so the server that drives the turn can hand its port to a new
  * server and exit at once: the new one re-attaches here, replays the lines the old one acknowledged without repeating
- * their effects, and carries on live. One server is attached at a time; the newest wins.
+ * their effects, and carries on live. Several servers may read the session's lines at once (a live turn beside a wake
+ * turn or a background watcher); the newest that took stdin control is the only one that may write.
  *
  * The CLI starts only on a server's `Launch`, which a server sends once it durably recorded that this turn's CLI may
  * start: a server that gave up waiting for this keeper (a loaded host) never sends it, and a CLI started then would
@@ -183,7 +184,7 @@ const program = Effect.gen(function* () {
   }
   const acked = yield* Ref.make(0)
   const finished = yield* Deferred.make<void>()
-  /** Which connection is the attached server: each Hello takes the next number, and older sessions end on their own. */
+  /** Which connection controls stdin now: each controlling Hello takes the next number, and a reader-only does not. */
   const current = yield* SubscriptionRef.make(0)
   const attached = yield* Ref.make(0)
   const lastSeen = yield* Ref.make(yield* Clock.currentTimeMillis)
@@ -202,7 +203,8 @@ const program = Effect.gen(function* () {
         )
         const hello = decodeClientFrame(yield* Queue.take(frames).pipe(Effect.timeout('5 seconds')))
         if (Option.isNone(hello) || hello.value._tag !== 'Hello' || hello.value.token !== token) return
-        const me = yield* SubscriptionRef.updateAndGet(current, at => at + 1)
+        const controls = hello.value.control !== false
+        const me = controls ? yield* SubscriptionRef.updateAndGet(current, at => at + 1) : -1
         yield* Ref.update(attached, count => count + 1)
         yield* Effect.addFinalizer(() =>
           Effect.gen(function* () {
@@ -227,7 +229,7 @@ const program = Effect.gen(function* () {
               yield* Ref.set(acked, frame.seq)
               yield* appendSpool({ _tag: 'Ack', seq: frame.seq })
             }
-            const newest = (yield* SubscriptionRef.get(current)) === me
+            const newest = controls && (yield* SubscriptionRef.get(current)) === me
             if (frame._tag === 'Launch' && newest && !(yield* Deferred.isDone(launch))) {
               if (frame.input !== null) yield* Queue.offer(input, frame.input)
               if (frame.end) yield* Queue.end(input)
@@ -270,11 +272,7 @@ const program = Effect.gen(function* () {
           yield* send({ _tag: 'Exit', lines: lines.length, exitCode: exit.exitCode, signal: exit.signal, stderr: [...stderr] })
           return yield* Effect.never
         })
-        const superseded = SubscriptionRef.changes(current).pipe(
-          Stream.filter(at => at !== me),
-          Stream.runHead,
-        )
-        yield* Effect.raceAll([stream, listen, superseded])
+        yield* Effect.raceAll([stream, listen])
       }),
     ).pipe(Effect.ignore)
 

@@ -78,7 +78,14 @@ export const ExternalTurnInput = Schema.Struct({
    * after its keeper's line `after` (a background task finished after the turn that started it) up to the session's next
    * result, and posts it on the thread.
    */
-  wake: Schema.optionalKey(Schema.Struct({ keeperId: Schema.String, after: Count })),
+  wake: Schema.optionalKey(
+    Schema.Struct({
+      keeperId: Schema.String,
+      after: Count,
+      /** The run of the turn that armed the watcher: the wake folds only into another live turn, not that one. */
+      armedBy: Schema.optionalKey(Schema.String),
+    }),
+  ),
   /** The account that session was created under; a different account starts a fresh session (its profile lacks it). */
   sessionAccount: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /**

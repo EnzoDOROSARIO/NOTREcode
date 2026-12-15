@@ -285,6 +285,8 @@ export interface TurnDeps {
    */
   readonly onBackground: (wake: {
     readonly turn: ExternalTurnInput
+    /** The run of the turn that armed this watcher: it is not another live turn of the session. */
+    readonly runId: string
     readonly keeperId: string
     readonly after: number
     readonly taskIds: ReadonlyArray<string>
@@ -1143,7 +1145,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               ...warm,
               wake: input.wake,
               onBackground: (at: { readonly keeperId: string; readonly after: number; readonly taskIds: ReadonlyArray<string> }) =>
-                deps.onBackground({ turn: input, ...at }).pipe(Effect.provideService(Kernel, kernel)),
+                deps.onBackground({ turn: input, runId, ...at }).pipe(Effect.provideService(Kernel, kernel)),
               // The late output a wake turn posts is tied to the tasks whose end it reported.
               onTasks: (taskIds: ReadonlyArray<string>) => scope.record('external-wake', { keeperId: input.wake?.keeperId ?? '', taskIds: [...taskIds] }),
               onStart: (at: ExternalWarmTurn) => scope.record(warmStep, { keeperId: at.keeperId, after: at.after, uuids: [...at.uuids] }),
@@ -1243,7 +1245,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * started after (each message it posts is keyed by its line, so nothing posts twice) up to the result that answers its
      * messages; a keeper that is gone too is read from its spool. Nothing is written to the CLI again.
      */
-    const resumedWarm = (home: string, start: ExternalWarmTurn, wake?: { readonly keeperId: string; readonly after: number }) =>
+    const resumedWarm = (
+      home: string,
+      start: ExternalWarmTurn,
+      wake?: { readonly keeperId: string; readonly after: number; readonly armedBy?: string | undefined },
+    ) =>
       Effect.gen(function* () {
         const record = yield* KeeperClient.find({ home, runId: start.keeperId }).pipe(withPlatform)
         const account = Option.isSome(record) ? record.value.account : null
@@ -1295,7 +1301,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                     onTasks: (taskIds: ReadonlyArray<string>) => scope.record('external-wake', { keeperId: wake.keeperId, taskIds: [...taskIds] }),
                   }),
               onBackground: (at: { readonly keeperId: string; readonly after: number; readonly taskIds: ReadonlyArray<string> }) =>
-                deps.onBackground({ turn: input, ...at }).pipe(Effect.provideService(Kernel, kernel)),
+                deps.onBackground({ turn: input, runId, ...at }).pipe(Effect.provideService(Kernel, kernel)),
             },
           },
         }).pipe(withPlatform)

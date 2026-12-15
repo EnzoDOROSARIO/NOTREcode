@@ -60,7 +60,8 @@ export type KeeperRecord = typeof KeeperRecord.Type
  */
 const ClientFrame = Schema.Union([
   /** `after` null reads only the lines printed from now on: a warm session's next turn, not the ones it answered before. */
-  Schema.TaggedStruct('Hello', { token: Schema.String, after: Schema.NullOr(Schema.Int) }),
+  /** `control` false is a reader only (a wake turn or a background watcher): it never takes stdin control from a turn. */
+  Schema.TaggedStruct('Hello', { token: Schema.String, after: Schema.NullOr(Schema.Int), control: Schema.optionalKey(Schema.Boolean) }),
   Schema.TaggedStruct('Launch', { input: Schema.NullOr(Schema.String), end: Schema.Boolean }),
   Schema.TaggedStruct('Write', { text: Schema.String }),
   Schema.TaggedStruct('EndInput', {}),

@@ -313,7 +313,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        * wake (its turn, the session line and the running task ids) is written down first and removed once the wake run
        * exists, and the wake run's id is fixed by the session line, so a restart re-arms it and never starts it twice.
        */
-      const watchBackground = (wake: PendingWake) =>
+      const watchBackground = (wake: PendingWake, armedBy?: string) =>
         Effect.gen(function* () {
           const file = wakeFile(wake)
           if (keeperHome === null || file === null) return
@@ -335,6 +335,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 authorize: Effect.void,
                 launch: { input: null, end: false },
                 after: wake.after,
+                // A watcher only reads: it never takes stdin control from a live turn of the session.
+                control: false,
                 onAttached: () => Effect.void,
                 onLine: () => Effect.void,
                 until: text => Effect.succeed(wakesOn(wake.taskIds)(text)),
@@ -346,13 +348,20 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               )
           yield* settled
           if (Option.isSome(reported)) {
-            yield* kernel.invoke(runsStart, {
-              kind,
-              runId: WarmSpool.wakeRunIdOf(wake),
-              input: { ...wake.turn, wake: { keeperId: wake.keeperId, after: wake.after } },
-              threadId: wake.turn.threadId,
-            })
-            yield* followUp({ threadId: wake.turn.threadId, through: wake.turn.through })
+            // A live turn of the thread already reads this session: the wake folds into it instead of attaching over it.
+            if (!ClaudeSessions.liveBusy(wake.keeperId, armedBy)) {
+              const wakeInput = {
+                ...wake.turn,
+                wake: armedBy === undefined ? { keeperId: wake.keeperId, after: wake.after } : { keeperId: wake.keeperId, after: wake.after, armedBy },
+              }
+              yield* kernel.invoke(runsStart, {
+                kind,
+                runId: WarmSpool.wakeRunIdOf(wake),
+                input: wakeInput,
+                threadId: wake.turn.threadId,
+              })
+              yield* followUp({ threadId: wake.turn.threadId, through: wake.turn.through })
+            }
           }
           yield* fileSystem.remove(file).pipe(Effect.ignore)
         }).pipe(
@@ -484,7 +493,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         )
         yield* Effect.forEach(
           pending.flatMap(each => (Option.isSome(each) ? [each.value] : [])),
-          watchBackground,
+          wake => watchBackground(wake),
           { discard: true },
         )
       }).pipe(Effect.catchCause(cause => Effect.logWarning('the pending wakes of warm Claude Code sessions were not re-armed', { cause })))
@@ -582,7 +591,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         remoteStallMs: definition.remoteStallMs ?? 60_000,
         /** Two minutes: a keeper on a loaded host (load 27 seen) took longer than 10 s to listen. */
         keeperAttachTimeoutMs: definition.keeperAttachTimeoutMs ?? 120_000,
-        onBackground: wake => watchBackground({ turn: wake.turn, keeperId: wake.keeperId, after: wake.after, taskIds: [...wake.taskIds] }),
+        onBackground: wake => watchBackground({ turn: wake.turn, keeperId: wake.keeperId, after: wake.after, taskIds: [...wake.taskIds] }, wake.runId),
         warmSessions:
           definition.claudeSessions === true && protocol.id === claudeCodeProtocolId
             ? {

@@ -84,7 +84,7 @@ interface WarmSession {
   /** Idle sessions kept warm under this home at most: over it, the least recently used idle one stops first. */
   readonly maxWarmIdle: number
   /** A wake turn: no message, it reads the session `keeperId` printed after line `after`, up to its next result. */
-  readonly wake?: { readonly keeperId: string; readonly after: number } | undefined
+  readonly wake?: { readonly keeperId: string; readonly after: number; readonly armedBy?: string | undefined } | undefined
   /** The turn settled with background tasks of its CLI still running: their late output is read from line `after`. */
   readonly onBackground?:
     | ((at: { readonly keeperId: string; readonly after: number; readonly taskIds: ReadonlyArray<string> }) => Effect.Effect<void>)
@@ -650,6 +650,15 @@ export const runExternalProcess = <E>(
               : (session.resume?.keeperId ??
                 wake?.keeperId ??
                 ClaudeSessions.keeperIdOf({ threadId: session.threadId, account: keeper.account, args: [...request.extraArgs, ...args] }))
+          if (wake !== undefined && ClaudeSessions.liveBusy(keeperId, wake.armedBy)) {
+            // A live turn of the thread already reads this session: the wake folds into it instead of attaching beside it.
+            yield* Ref.set(sawResult, true)
+            yield* Ref.set(answered, true)
+            return { exitCode: 0, signal: null }
+          }
+          const fold = wake === undefined ? undefined : ClaudeSessions.wakeFold(keeperId)
+          if (fold !== undefined) yield* Effect.addFinalizer(() => Effect.sync(fold.end))
+          if (session !== undefined && wake === undefined) ClaudeSessions.foldWakes(keeperId)
           const warm = session === undefined ? Option.none<KeeperRecord>() : yield* KeeperClient.find({ home: keeper.home, runId: keeperId })
           // A wake turn reads a session that still runs: one that ended took its late output with it (S11 keeps it).
           if (wake !== undefined && Option.isNone(warm))
@@ -714,6 +723,10 @@ export const runExternalProcess = <E>(
           if (session !== undefined) {
             ClaudeSessions.begin(keeperId)
             yield* Effect.addFinalizer(() => Clock.currentTimeMillis.pipe(Effect.map(at => ClaudeSessions.end(keeperId, at))))
+            if (wake === undefined) {
+              ClaudeSessions.liveBegin(keeperId, keeper.runId)
+              yield* Effect.addFinalizer(() => Effect.sync(() => ClaudeSessions.liveEnd(keeperId, keeper.runId)))
+            }
           }
           const record =
             keeper.existing ??
@@ -770,6 +783,8 @@ export const runExternalProcess = <E>(
             // A warm session keeps its stdin open across turns: only the session's idle reap closes it.
             launch: lines === null ? { input: stdin, end: prompt === undefined } : { input: lines, end: false },
             after: wake?.after ?? resume?.after ?? (reused ? (readThrough ?? unread ?? null) : 0),
+            // A wake turn only reads the session; it never takes write control from a live turn on the same keeper.
+            control: wake === undefined,
             until: tracker?.observe,
             onConnected: controls =>
               Effect.gen(function* () {
@@ -827,7 +842,16 @@ export const runExternalProcess = <E>(
 
             return { exitCode: 0, signal: null, stderr: '' }
           })
-          const result = yield* wake === undefined ? attached : Effect.raceFirst(attached, idleWake)
+          const folded = Effect.gen(function* () {
+            if (fold === undefined) return yield* Effect.never
+            yield* fold.folded
+            leftQuietly = true
+            yield* Ref.set(sawResult, true)
+            yield* Ref.set(answered, true)
+
+            return { exitCode: 0, signal: null, stderr: '' }
+          })
+          const result = yield* wake === undefined ? attached : Effect.raceFirst(attached, Effect.raceFirst(idleWake, folded))
           yield* Ref.update(stderr, lines => [...lines, ...result.stderr.split('\n').filter(each => each !== '')].slice(-stderrLines))
           if (session !== undefined && tracker !== undefined && wake !== undefined && session.onTasks !== undefined) yield* session.onTasks(tracker.ended())
           // Background tasks outlive the turn on a warm CLI: their late output is read by a wake turn (S10).
