@@ -86,6 +86,15 @@ export const MessagePart = Schema.Union([
 ])
 export type MessagePart = typeof MessagePart.Type
 
+/**
+ * The `Extension` part kind an agent's message carries when its thread works in a jj workspace: the revision its text
+ * was written against, so a file it names opens as it read then (the workspace plugin stamps it as the message is posted).
+ */
+export const messageAnchorKind = 'workspace.anchor'
+
+export const MessageAnchor = Schema.Struct({ changeId: Schema.String, commitId: Schema.String })
+export type MessageAnchor = typeof MessageAnchor.Type
+
 /** Provenance (`author`, `onBehalfOf`, `correlationId`) is stamped from the invocation, never taken from the input. */
 export const Message = Schema.Struct({
   id: Schema.String,

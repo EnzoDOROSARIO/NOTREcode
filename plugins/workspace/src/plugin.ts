@@ -14,6 +14,7 @@ import { vcsOperations } from './vcs-contracts.ts'
 import { makeGit } from './git.ts'
 import { gitGuardContributions } from './git-guard.ts'
 import { landingContributions } from './landing.ts'
+import { messageAnchorContributions } from './message-anchor.ts'
 import { makeJj } from './jj.ts'
 import { jjWorkspaceLeftovers } from './jj-leftovers.ts'
 import { WorkspaceLeftovers } from './leftover-actions.ts'
@@ -221,6 +222,8 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
         ...shellTrailerContributions({ store, jj, fs, path, directory: trailerConfigs }),
         // A destructive git command in a colocated checkout is refused before it runs: jj could not undo it.
         ...gitGuardContributions({ fs, path }),
+        // An agent's message carries the revision it was written against, so a file it names opens as it read then.
+        ...messageAnchorContributions.map(whenLoaded),
         // Its leftover kinds: contributed only when the leftovers plugin is in the generation too.
         ...workspaceLeftovers,
         ...jjWorkspaceLeftovers({ jj, fs, path }),
