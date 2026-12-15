@@ -37,6 +37,7 @@ import { AccountSlug } from './account-slug.ts'
 import { type CliKind, type DefaultProfiles, Logins } from './detect.ts'
 import { type Driver, drivers, type ProfileEnvironment, quotaProbeFailure, ShellCommands, TurnWindows } from './drivers.ts'
 import { isMistralApi, readMistralBilling, unreadMistral } from './mistral-billing.ts'
+import { isOpencodeGoApi, readOpencodeGoUsage, unreadOpencodeGo } from './opencode-go-usage.ts'
 import type { AccountState, Store, StoredAccount } from './store.ts'
 import { quotaResetLabel } from './quota-reset-label.ts'
 import { noLocalProfileReading, readVibeAccountStatus } from './vibe-account-status.ts'
@@ -621,6 +622,19 @@ export const makeAccounts = (deps: AccountsDeps) => {
     return { ...value, reason: [value.reason, reading.reason].filter(reason => reason !== null).join('. ') || null }
   })
 
+  const opencodeGoQuota = Effect.fn('accounts quota read')(function* (account: Account, now: number) {
+    if (account.host !== localHost) return unknownQuota(account, unreadOpencodeGo('usage reads use local API-key accounts only'), now)
+    if (account.secret === null || Option.isNone(deps.secrets)) return unknownQuota(account, unreadOpencodeGo('no API key is configured for this account'), now)
+    if (Option.isNone(deps.http)) return unknownQuota(account, unreadOpencodeGo('no HTTP client is available'), now)
+    const key = yield* Effect.result(deps.secrets.value.resolve(account.secret))
+    if (key._tag === 'Failure') return unknownQuota(account, unreadOpencodeGo('the configured secret could not be resolved; check `notre secrets list`'), now)
+    const reading = yield* readOpencodeGoUsage({ client: deps.http.value, key: key.success, timeout: deps.settings.probeTimeout })
+
+    if (reading.windows.length === 0) return unknownQuota(account, reading.reason ?? unreadOpencodeGo('usage returned no windows'), now)
+    const value = quotaFrom(account, reading, now, deps.settings.exhaustedCooldownMs)
+    return { ...value, reason: [value.reason, reading.reason].filter(reason => reason !== null).join('. ') || null }
+  })
+
   const quota = Effect.fn('accounts quota')(function* (id: string) {
     const stored = yield* require(id)
     const account = stored.account
@@ -634,6 +648,11 @@ export const makeAccounts = (deps: AccountsDeps) => {
       })
     if (isMistralApi(account)) {
       const value = yield* mistralQuota(account, now)
+      if (value.exhausted) yield* deps.store.markExhausted(account.id, value.exhaustedUntil, value.reason)
+      return yield* save(value)
+    }
+    if (isOpencodeGoApi(account)) {
+      const value = yield* opencodeGoQuota(account, now)
       if (value.exhausted) yield* deps.store.markExhausted(account.id, value.exhaustedUntil, value.reason)
       return yield* save(value)
     }
@@ -1027,7 +1046,9 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const signedOut = !statusDue && state.auth?.state === 'unauthenticated'
     const driver = driverOf(stored.account)
     const readable =
-      driver === null ? stored.account.host === localHost && isMistralApi(stored.account) : driver.quota !== null || stored.account.kind === 'vibe'
+      driver === null
+        ? stored.account.host === localHost && (isMistralApi(stored.account) || isOpencodeGoApi(stored.account))
+        : driver.quota !== null || stored.account.kind === 'vibe'
     const quotaDue = readable && !exhausted && !signedOut && quotaStale(state.quota, now)
     return { status: statusDue && !exhausted, quota: quotaDue }
   }
@@ -1070,7 +1091,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
               state.auth?.state === 'authenticated'
                 ? state.auth.detail
                 : account.kind === 'api'
-                  ? 'Mistral billing accepted the account key'
+                  ? `${account.provider} accepted the account key`
                   : 'signed in (its CLI answered a usage read)',
             checkedAt: read.success.checkedAt,
           })
