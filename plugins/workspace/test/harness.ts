@@ -41,7 +41,7 @@ export const services = Layer.mergeAll(NodeServices.layer, database, Workspace.l
  * The absolute path of an installed binary, found on `PATH` without spawning a shell: a spawned command gets an absolute
  * executable, which is what keeps these tests fast on a Nix machine where a PATH exec can stall.
  */
-const executable = (name: string) =>
+export const executable = (name: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -61,10 +61,12 @@ export const workspaceKernel = (
     readonly pullRequests?: { readonly secret: string; readonly apiBase?: string | undefined; readonly http?: HttpClient.HttpClient | undefined } | undefined
     /** The VCS graph's jj backend; off reads a colocated checkout through git. */
     readonly vcsJj?: boolean | undefined
+    /** Overrides the jj executable, for a test that wraps the real binary. */
+    readonly command?: string | undefined
   } = {},
 ) =>
   Effect.gen(function* () {
-    const jj = yield* executable('jj')
+    const jj = options.command ?? (yield* executable('jj'))
     const git = yield* executable('git')
     return yield* makeKernelWithBus([
       workspacePlugin({

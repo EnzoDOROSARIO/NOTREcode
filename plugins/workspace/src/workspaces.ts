@@ -875,19 +875,24 @@ export const workspaceContributions = ({
           const plan = yield* planRecipe(project)
           const planned = yield* planRepos(project, root, requestedBase)
           const multi = project.kind === 'multi'
-          const made = yield* createRepos(input.thread, root, planned, multi)
-          const workspace = yield* store.insert({
-            thread: input.thread,
-            project: multi ? project.root : target.project,
-            name,
-            path: multi ? root : (made.created[0]?.path ?? root),
-            base: made.created[0]?.base ?? requestedBase,
-            vcs: multi ? 'multi' : (made.created[0]?.vcs ?? 'jj'),
-            createdAt: yield* Clock.currentTimeMillis,
-            repos: multi ? made.created : [],
-          })
+          const workspace = yield* Effect.uninterruptibleMask(restore =>
+            Effect.gen(function* () {
+              const made = yield* createRepos(input.thread, root, planned, multi)
+              const workspace = yield* store.insert({
+                thread: input.thread,
+                project: multi ? project.root : target.project,
+                name,
+                path: multi ? root : (made.created[0]?.path ?? root),
+                base: made.created[0]?.base ?? requestedBase,
+                vcs: multi ? 'multi' : (made.created[0]?.vcs ?? 'jj'),
+                createdAt: yield* Clock.currentTimeMillis,
+                repos: multi ? made.created : [],
+              })
+              yield* restore(provision(workspace, plan, made.created)).pipe(Effect.onInterrupt(() => discard(workspace, made.created)))
 
-          yield* provision(workspace, plan, made.created)
+              return workspace
+            }),
+          )
 
           // The workspace exists and works; what the recipe withheld rides its output, so the caller sees the skipped
           // setup and the one command that loads it instead of a log line nobody reads.

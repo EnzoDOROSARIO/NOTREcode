@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, Fiber, FileSystem, Path } from 'effect'
 import {
   workspacesCreate,
   workspacesGet,
@@ -12,7 +12,7 @@ import {
   workspacesSnapshot,
   workspacesStatus,
 } from '../src/contracts.ts'
-import { asThread, autoWorkspaceKernel, initRepo, installationRoot, services, testGit, workspaceKernel } from './harness.ts'
+import { asThread, autoWorkspaceKernel, executable, initRepo, installationRoot, services, testGit, workspaceKernel } from './harness.ts'
 import { threadsArchiveHolds } from '@notrecode/threads/contracts'
 
 describe.concurrent('jj thread workspaces', () => {
@@ -41,6 +41,37 @@ describe.concurrent('jj thread workspaces', () => {
       assert.include(listed, 'conflicted', 'the fixture leaves main conflicted')
       return c
     })
+
+  it.live(
+    'an interrupted first creation leaves no stray registration, so the next create succeeds',
+    () =>
+      Effect.gen(function* () {
+        const { root } = yield* initRepo
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const scratch = yield* fs.makeTempDirectoryScoped()
+        const target = path.join(`${root}-threads`, 'thread-cut')
+        const marker = path.join(scratch, 'added')
+        const wrapper = path.join(scratch, 'jj-wrapper')
+        const jj = yield* executable('jj')
+        // Holds after `jj workspace add` committed, so the test interrupts between the worktree and its record.
+        yield* fs.writeFileString(
+          wrapper,
+          `#!/bin/sh\n"${jj}" "$@"\nstatus=$?\nif [ "$status" -eq 0 ]; then\n  case " $* " in\n    *" workspace add "*) touch "${marker}"; sleep 1 ;;\n  esac\nfi\nexit $status\n`,
+        )
+        yield* fs.chmod(wrapper, 0o755)
+        const kernel = yield* workspaceKernel({ command: wrapper })
+        const creating = yield* kernel.invoke(workspacesCreate, { thread: 'cut', project: root }).pipe(Effect.forkChild)
+        while (!(yield* fs.exists(marker))) yield* Effect.yieldNow
+        assert.isTrue(yield* fs.exists(target), 'the jj workspace directory exists when the request is interrupted')
+        yield* Fiber.interrupt(creating)
+
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'cut', project: root })
+        assert.strictEqual(workspace.path, target)
+        assert.lengthOf(yield* kernel.invoke(workspacesList, { project: root }), 1)
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
 
   it.live(
     'a base bookmark conflicted along one line is settled forward and the workspace is created',
