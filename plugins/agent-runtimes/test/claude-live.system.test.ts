@@ -930,6 +930,105 @@ describe('a warm Claude Code turn across a server crash', () => {
     }),
   )
 
+  // Thread 77c9093f (2026-12-15): a `notre mcp serve` booted beside the live server, re-armed the server's pending wake
+  // and drove it with none of the server's live turns in view: it posted the live turn's lines a second time, and its run
+  // failed when that process exited.
+  live('a pending wake another live process watches is not re-armed here', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks })
+      const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } }
+      const keepers = path.join(dirs.home, 'agent-runtimes', 'keepers')
+      const wakesOf = fs.readDirectory(keepers).pipe(
+        Effect.map(names => names.filter(name => name.endsWith('.wake.json'))),
+        Effect.orElseSucceed((): ReadonlyArray<string> => []),
+      )
+      const threadId = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'wake watched elsewhere' })
+          assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
+          yield* wakesOf.pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: names => names.length > 0 }), Effect.timeout('10 seconds'))
+
+          return thread.id
+        }),
+      )
+      // The process that armed it (this test's parent stands in for the live server) still runs.
+      const [name] = yield* wakesOf
+      const file = path.join(keepers, name ?? '')
+      const pending = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))(yield* fs.readFileString(file))
+      yield* fs.writeFileString(file, JSON.stringify({ ...pending, armedPid: process.ppid }))
+      yield* fs.writeFileString(files.tasks, '')
+      const posted = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(runsRecover, {})
+          // A re-armed watcher reads the reported task at once and posts its output well within this bound.
+          return yield* messagesOf(threadId).pipe(
+            Effect.map(messages => JSON.stringify(messages)),
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: text => text.includes('background done') }),
+            Effect.timeoutOption('3 seconds'),
+          )
+        }),
+      )
+      assert.isTrue(Option.isNone(posted), 'the live process that armed the wake posts its output, not this one')
+      assert.lengthOf(yield* wakesOf, 1, 'the wake stays pending for the process that watches it')
+    }),
+  )
+
+  // Thread 77c9093f (2026-12-15): a message sent while a wake run read the session joined that run, which writes nothing to
+  // the CLI: the message was posted and never answered.
+  live('a message sent while a wake run reads the session starts a turn instead of joining the wake', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks })
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'message during a wake' })
+          const first = yield* turn(thread.id, 'start a BACKGROUND task')
+          assert.strictEqual(first.state, 'completed', first.reason ?? '')
+          const record = yield* sessionKeeper(dirs.home)
+          const after = Option.getOrElse(
+            yield* KeeperClient.readSpool({ home: dirs.home, runId: record.runId }).pipe(Effect.map(spool => Option.map(spool, each => each.lines.length))),
+            () => 0,
+          )
+          const base = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(first.input)
+          // The task has not reported: this wake waits for a turn of the CLI's own and reads nothing meanwhile.
+          const wakeRunId = 'wake-during-message'
+          yield* Effect.forkChild(
+            kernel.invoke(runsStart, {
+              kind: 'agent.external.claude-code',
+              runId: wakeRunId,
+              input: Schema.decodeUnknownSync(ExternalTurnInput)({ ...base, wake: { keeperId: record.runId, after } }),
+              threadId: thread.id,
+            }),
+          )
+          yield* kernel
+            .invoke(runsGet, { runId: wakeRunId })
+            .pipe(
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: run => run.state === 'running' }),
+              Effect.retry({ schedule: Schedule.spaced('50 millis'), times: 100 }),
+              Effect.timeout('10 seconds'),
+            )
+          const second = yield* turn(thread.id, 'second message').pipe(Effect.timeout('20 seconds'))
+          assert.notStrictEqual(second.runId, wakeRunId, 'the message did not join the wake run')
+          assert.strictEqual(second.state, 'completed', second.reason ?? '')
+          assert.include(textOf(yield* messagesOf(thread.id)), 'echo: second message')
+        }),
+      )
+    }),
+  )
+
   // Recovery for incident 2026-12-12-warm-unposted: answers a session printed that no run read are listed from its spool
   // and posted by a wake run from its last acknowledged line.
   live('answers no run read are listed from the spool, and a confirmed wake posts them', () =>

@@ -67,7 +67,17 @@ const decodeTurnInput = Schema.decodeUnknownOption(ExternalTurnInput)
  * work ended, so the thread reads as working meanwhile (owner 2026-12-11: a session still running tasks looked idle).
  * Its own kind, so `activeRun` never joins it and a new message still starts a turn.
  */
-const PendingWake = Schema.Struct({ turn: ExternalTurnInput, keeperId: Schema.String, after: Schema.Int, taskIds: Schema.Array(Schema.String) })
+const PendingWake = Schema.Struct({
+  turn: ExternalTurnInput,
+  keeperId: Schema.String,
+  after: Schema.Int,
+  taskIds: Schema.Array(Schema.String),
+  /**
+   * The process watching it: while that one lives, no other re-arms it. A `notre mcp serve` boot that re-armed the
+   * server's wake drove it with none of the server's live turns in view, beside one, and died with it (thread 77c9093f).
+   */
+  armedPid: Schema.optionalKey(Schema.Int),
+})
 type PendingWake = typeof PendingWake.Type
 const encodePendingWake = Schema.encodeSync(Schema.fromJsonString(PendingWake))
 const decodePendingWake = Schema.decodeUnknownOption(Schema.fromJsonString(PendingWake))
@@ -135,7 +145,9 @@ const activeRun = Effect.fn('active run')(function* (threadId: string, agent: st
   for (const run of runs) {
     const detail = yield* kernel.invoke(runsGet, { runId: run.runId }).pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
     const input = decodeTurnInput(detail.input)
-    if (input._tag === 'Some' && input.value.agent === agent)
+    // A wake run only reads its session and writes nothing to it: a message that joined one was never delivered (thread
+    // 77c9093f). A new turn folds the wake instead.
+    if (input._tag === 'Some' && input.value.agent === agent && input.value.wake === undefined)
       return { runId: run.runId, state: run.state, execution: input.value.execution } satisfies JoinedTurn
   }
 
@@ -214,6 +226,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       // contents are the caller's filesystem, once per attempt.
       const fileSystem = yield* FileSystem.FileSystem
       const path = yield* Path.Path
+      const host = yield* Host
       const forkScope = yield* Effect.scope
       // The protocols this boot resolves, from the layer (`Protocols` defaults to the five adapters), plus any a caller
       // hands this one runtime: a provider adds itself instead of editing the built-ins.
@@ -301,7 +314,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         Effect.gen(function* () {
           const file = wakeFile(wake)
           if (keeperHome === null || file === null) return
-          yield* fileSystem.writeFileString(file, encodePendingWake(wake), { mode: 0o600 })
+          yield* fileSystem.writeFileString(file, encodePendingWake({ ...wake, armedPid: host.pid }), { mode: 0o600 })
           const kernel = yield* Kernel
           // Shown while the work runs; a re-armed wake finds its run already started (its id is fixed by the session line).
           const work = { threadId: wake.turn.threadId, keeperId: wake.keeperId, after: wake.after, tasks: wake.taskIds.length }
@@ -462,7 +475,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem), Effect.provideService(Path.Path, path), Effect.orDie),
         }),
       ]
-      /** At boot: every wake a previous server of this home was waiting on is followed again. */
+      /** Whether another process that still runs watches this wake: its live turns are the ones the wake must fold into. */
+      const watchedElsewhere = (wake: PendingWake) =>
+        wake.armedPid === undefined || wake.armedPid === host.pid ? Effect.succeed(false) : host.isAlive(wake.armedPid)
+      /** At boot: every wake a previous server of this home was waiting on, and that no live process watches, is followed again. */
       const rearmWakes = Effect.gen(function* () {
         if (keeperHome === null || protocol.id !== claudeCodeProtocolId) return
         const directory = path.dirname(KeeperClient.recordOf({ path, home: keeperHome, runId: 'any' }))
@@ -477,7 +493,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         )
         yield* Effect.forEach(
           pending.flatMap(each => (Option.isSome(each) ? [each.value] : [])),
-          wake => watchBackground(wake),
+          wake => Effect.flatMap(watchedElsewhere(wake), elsewhere => (elsewhere ? Effect.void : watchBackground(wake))),
           { discard: true },
         )
       }).pipe(Effect.catchCause(cause => Effect.logWarning('the pending wakes of warm Claude Code sessions were not re-armed', { cause })))
