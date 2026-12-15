@@ -1,7 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { invoke, type Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Cause, Clock, Effect, Exit, Match, Option, type Redacted, Ref, Result, Schema, Stream } from 'effect'
+import { Cause, Clock, Effect, Exit, Match, Option, Redacted, Ref, Result, Schema, Stream } from 'effect'
 import { type AiError, LanguageModel, type Prompt, type Response, Tool, type Toolkit } from 'effect/ai'
 import { type Account } from './contracts.ts'
 import { currentSettings } from './config.ts'
@@ -10,6 +10,7 @@ import {
   type FinishReason,
   type ModelMessage,
   ModelError,
+  type ModelErrorReason,
   modelNameOf,
   modelsAccount,
   type ModelPart,
@@ -22,9 +23,72 @@ import {
   type UserAttachment,
 } from './contracts.ts'
 import { Base64 } from 'effect/encoding'
-import { fromAiError } from './errors.ts'
+import { fromAiError, scrub } from './errors.ts'
 import { boundStalls, streamTimeoutDefaults } from './stream-stall.ts'
 import { Secrets } from './secrets.ts'
+
+/** The error payload a provider puts in a 200 stream's error part: OpenAI Response error events, Anthropic error events or a bare message. */
+const StreamCode = Schema.Union([Schema.String, Schema.Number])
+const StreamErrorPayload = Schema.Struct({
+  message: Schema.optionalKey(Schema.String),
+  code: Schema.optionalKey(StreamCode),
+  type: Schema.optionalKey(Schema.String),
+  status: Schema.optionalKey(Schema.Number),
+  statusCode: Schema.optionalKey(Schema.Number),
+  raw_status_code: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  error: Schema.optionalKey(
+    Schema.Union([
+      Schema.String,
+      Schema.Struct({ message: Schema.optionalKey(Schema.String), type: Schema.optionalKey(Schema.String), code: Schema.optionalKey(StreamCode) }),
+    ]),
+  ),
+})
+const decodeStreamError = Schema.decodeUnknownOption(StreamErrorPayload)
+
+/**
+ * Classifies an error part inside a 200 stream by its type, code and status, so an overloaded or rate-limited stream is
+ * the same retryable failure as an HTTP 529 or 429 instead of an unknown error the loop never retries.
+ */
+const streamError = (input: {
+  readonly payload: unknown
+  readonly model: string
+  readonly provider: string
+  readonly secrets: ReadonlyArray<Redacted.Redacted<string>>
+}): ModelError => {
+  const decoded = decodeStreamError(input.payload)
+  const value = decoded._tag === 'Some' ? decoded.value : undefined
+  const nested = typeof value?.error === 'object' && value.error !== null && !Array.isArray(value.error) ? value.error : undefined
+  const code = value?.code ?? nested?.code
+  const rawStatus = value?.status ?? value?.statusCode ?? value?.raw_status_code ?? undefined
+  const status = rawStatus !== undefined && Number.isInteger(rawStatus) ? rawStatus : undefined
+  const detail = value?.message ?? nested?.message ?? (typeof value?.error === 'string' ? value.error : undefined)
+  const words = [String(code ?? ''), value?.type, nested?.type, nested?.code === undefined ? undefined : String(nested.code), detail, status ?? '']
+    .filter(part => part !== undefined)
+    .join(' ')
+  const reason: ModelErrorReason =
+    status === 429 || /rate.?limit|too many requests|\b429\b/iu.test(words)
+      ? 'rate-limited'
+      : status === 503 || status === 529 || /overload|server_is_overloaded|\b503\b|\b529\b/iu.test(words)
+        ? 'overloaded'
+        : status !== undefined && status >= 500 && status <= 599
+          ? 'server'
+          : /quota|insufficient_quota|usage limit/iu.test(words)
+            ? 'quota'
+            : /context[ _-]?length|too long/iu.test(words)
+              ? 'context-length'
+              : 'unknown'
+  const label = code === undefined ? '' : ` (${String(code)})`
+  const clipped = detail === undefined ? '' : `: ${detail.length > 240 ? `${detail.slice(0, 237)}…` : detail}`
+  const message = scrub(`${input.provider} reported an error mid-stream${label}${clipped}`, input.secrets)
+  const fields = {
+    model: input.model,
+    provider: input.provider,
+    reason,
+    message,
+    hint: reason === 'unknown' ? 'Retry the turn; if it keeps failing, switch models.' : 'Retry the turn.',
+  }
+  return new ModelError(status === undefined ? fields : { ...fields, status })
+}
 
 export interface CatalogEntry {
   /** The provider's own model name, without the provider prefix. */
@@ -412,9 +476,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
                   )
                 }
                 case 'error':
-                  return Effect.fail(
-                    new ModelError({ ...where, reason: 'unknown', message: `${spec.id} reported an error mid-stream`, hint: 'Retry the turn.' }),
-                  )
+                  return Effect.fail(streamError({ payload: part.error, model: request.model, provider: spec.id, secrets: target.secrets }))
                 default:
                   return Effect.succeed([])
               }

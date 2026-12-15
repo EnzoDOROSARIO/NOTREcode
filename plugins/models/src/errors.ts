@@ -12,7 +12,7 @@ interface Target {
   readonly now: number
 }
 
-const scrub = (text: string, secrets: ReadonlyArray<Redacted.Redacted<string>>): string =>
+export const scrub = (text: string, secrets: ReadonlyArray<Redacted.Redacted<string>>): string =>
   secrets.reduce((current, secret) => {
     const value = Redacted.value(secret)
     return value.length === 0 ? current : current.replaceAll(value, '<redacted>')
