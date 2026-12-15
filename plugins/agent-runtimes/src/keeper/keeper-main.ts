@@ -2,7 +2,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { claimProcessName, Host, titleProcess } from '@notrecode/host'
-import { PortableCommands } from '@notrecode/host/portable-commands'
+import { PortablePlatform } from '@notrecode/host/portable-platform'
 import {
   Cause,
   Clock,
@@ -361,7 +361,7 @@ const program = Effect.gen(function* () {
 })
 
 /** The keeper run to completion: from a source checkout below, or as `notre __keeper` from a bundle or a compiled binary. */
-export const runKeeper = (): void => NodeRuntime.runMain({})(Effect.scoped(program).pipe(Effect.provide(PortableCommands.layer(NodeServices.layer))))
+export const runKeeper = (): void => NodeRuntime.runMain({})(Effect.scoped(program).pipe(Effect.provide(PortablePlatform.layer(NodeServices.layer))))
 
 if (globalThis.process?.argv[1]?.endsWith('keeper-main.ts') === true) {
   claimProcessName()

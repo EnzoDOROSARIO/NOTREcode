@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { PortableCommands } from '@notrecode/host/portable-commands'
+import { PortablePlatform } from '@notrecode/host/portable-platform'
 import { defaultAgentCatalog, defaultTools } from '@notrecode/agent-loop/settings'
 import { capabilityBuiltins } from '@notrecode/capability-builtins/builtins'
 import { type Capability, serverCapabilities } from '@notrecode/capability-builtins'
@@ -52,7 +52,7 @@ export const webBuiltins = (options: WebProfileOptions): ReadonlyArray<BuiltinPl
     pluginManagerBuiltin,
     ...capabilityBuiltins({
       project: options.project,
-      platform: PortableCommands.layer(NodeServices.layer),
+      platform: PortablePlatform.layer(NodeServices.layer),
       enabled: webCapabilities,
       scriptedTurns: options.scriptedTurns,
       offlineModel: options.offlineModel === true,

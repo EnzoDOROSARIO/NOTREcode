@@ -1,6 +1,5 @@
-import { Effect, FileSystem, Layer, Option, Path, Redacted } from 'effect'
+import { Effect, FileSystem, Option, Path, Redacted } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { nodeHost } from './node.ts'
 import { type Environment, WindowsEnvironment } from './windows-environment.ts'
 
 const { environmentValue, essentials: windowsEssentials } = WindowsEnvironment
@@ -316,36 +315,12 @@ const portableCommands = (options: {
 }
 
 /**
- * The layer form, for an entry point that builds its platform from `NodeServices.layer` (or its own spawner, file system
- * and path layers): `platform`'s outputs, with its spawner decorated for `host.platform` (this process's by default).
- */
-const layerPortableCommands = <ROut, E, R>(
-  platform: Layer.Layer<ROut | ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path, E, R>,
-  host: { readonly platform: string; readonly env: Effect.Effect<Environment> } = nodeHost,
-): Layer.Layer<ROut | ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path, E, R> =>
-  host.platform !== 'win32'
-    ? platform
-    : Layer.effect(
-        ChildProcessSpawner.ChildProcessSpawner,
-        Effect.gen(function* () {
-          return portableCommands({
-            spawner: yield* ChildProcessSpawner.ChildProcessSpawner,
-            platform: host.platform,
-            fs: yield* FileSystem.FileSystem,
-            path: yield* Path.Path,
-            inherited: host.env,
-          })
-        }),
-      ).pipe(Layer.provideMerge(platform))
-
-/**
- * Starting commands written for macOS and Linux on Windows: the spawner decorator, the shell it runs `shell: true` in, and
- * the lookups behind both, for the entry points that build a platform and the plugins that start a shell themselves (a
- * pseudo-terminal).
+ * Starting commands written for macOS and Linux on Windows: the spawner decorator (`PortablePlatform.layer` applies it at
+ * each entry point), the shell it runs `shell: true` in, and the lookups behind both, for the plugins that start a shell
+ * themselves (a pseudo-terminal).
  */
 export class PortableCommands {
   static readonly portable = portableCommands
-  static readonly layer = layerPortableCommands
   static readonly resolveWindowsShell = resolveWindowsShell
   static readonly shellInvocation = shellInvocation
   static readonly findWindowsExecutable = findWindowsExecutable

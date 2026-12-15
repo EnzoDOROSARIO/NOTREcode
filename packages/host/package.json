@@ -10,6 +10,8 @@
     "./file-url": "./src/file-url.ts",
     "./host": "./src/host.ts",
     "./portable-commands": "./src/portable-commands.ts",
+    "./portable-file-system": "./src/portable-file-system.ts",
+    "./portable-platform": "./src/portable-platform.ts",
     "./process-name": "./src/process-name.ts"
   },
   "dependencies": {

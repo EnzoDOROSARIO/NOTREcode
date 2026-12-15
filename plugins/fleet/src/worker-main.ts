@@ -4,7 +4,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { Host } from '@notrecode/host'
-import { PortableCommands } from '@notrecode/host/portable-commands'
+import { PortablePlatform } from '@notrecode/host/portable-platform'
 import { Config, Console, Deferred, Effect, FileSystem, Layer, Option, Path, Ref, Schedule } from 'effect'
 import { Command, Flag } from 'effect/cli'
 import type { CleanupReport } from './move-cleanup.ts'
@@ -362,7 +362,7 @@ const join = Command.make(
 export const workerMain = (argv: ReadonlyArray<string>) => Command.runWith(join, { version: '0.0.0' })(argv)
 
 /** Node's layers, provided once. A CLI that embeds `workerMain` provides its own instead. */
-export const workerPlatformLayer = Layer.mergeAll(PortableCommands.layer(NodeServices.layer), NodeCrypto.layerDigest, NodeSocket.layerWebSocketConstructor)
+export const workerPlatformLayer = Layer.mergeAll(PortablePlatform.layer(NodeServices.layer), NodeCrypto.layerDigest, NodeSocket.layerWebSocketConstructor)
 
 // `Command.run` reads the arguments from `Stdio`, which `NodeServices.layer` provides.
 if (import.meta.main) Command.run(join, { version: '0.0.0' }).pipe(Effect.provide(workerPlatformLayer), NodeRuntime.runMain)

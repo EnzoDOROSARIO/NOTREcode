@@ -5,6 +5,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { HostSignal } from '../src/contracts.ts'
 import { nodeHost } from '../src/node.ts'
 import { PortableCommands } from '../src/portable-commands.ts'
+import { PortablePlatform } from '../src/portable-platform.ts'
 
 const windows = globalThis.process.platform === 'win32'
 
@@ -30,7 +31,7 @@ const gone = (pid: number) => nodeHost.isAlive(pid).pipe(Effect.repeat({ schedul
 
 describe('nodeHost across processes', () => {
   // The real clock: a wait polls a pid in real time.
-  it.layer(PortableCommands.layer(NodeServices.layer), { excludeTestServices: true })(it => {
+  it.layer(PortablePlatform.layer(NodeServices.layer), { excludeTestServices: true })(it => {
     // Spawns a Node child and waits for it to boot and exit; process startup takes longer than the 2 s default on a loaded machine.
     it.effect.skipIf(windows)(
       'signals a detached group, delivers it to onSignal, and exits with setExitCode',

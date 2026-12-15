@@ -1,7 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { claimProcessName, Host, testOwnerLoss, titleProcess } from '@notrecode/host'
-import { PortableCommands } from '@notrecode/host/portable-commands'
+import { PortablePlatform } from '@notrecode/host/portable-platform'
 import { migrate } from '@notrecode/storage'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Cause, Clock, Context, Deferred, Duration, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Ref, Schema, Scope, Semaphore, Stdio } from 'effect'
@@ -622,7 +622,7 @@ const homeFlag = (argv: ReadonlyArray<string>): string | undefined => {
 }
 
 const program = Effect.gen(function* () {
-  const base = yield* Layer.build(PortableCommands.layer(NodeServices.layer))
+  const base = yield* Layer.build(PortablePlatform.layer(NodeServices.layer))
   const home = homeFlag(yield* Context.get(base, Stdio.Stdio).args)
   if (home === undefined)
     return yield* Effect.fail(

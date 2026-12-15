@@ -29,7 +29,8 @@ const script = windows
   : 'stty size; read line; echo "got:$line"; stty size; [ -t 0 ] && [ -t 1 ] && echo both-tty; exit 7'
 
 const session = Effect.gen(function* () {
-  const env = windows ? { ...globalThis.process.env } : { PATH: '/usr/bin:/bin' }
+  const inherited = Object.entries(globalThis.process.env).flatMap(([name, value]) => (value === undefined ? [] : [[name, value] as const]))
+  const env = windows ? Object.fromEntries(inherited) : { PATH: '/usr/bin:/bin' }
   const pty = yield* spawnPty({ command: script, cwd: windows ? globalThis.process.cwd() : '/', env, cols: 91, rows: 33 })
   let output = ''
   let answered = false

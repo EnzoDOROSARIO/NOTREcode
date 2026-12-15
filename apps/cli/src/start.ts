@@ -6,6 +6,7 @@ import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem'
 import * as NodePath from '@effect/platform-node/NodePath'
 import * as NodeStdio from '@effect/platform-node/NodeStdio'
 import { Host, silenceWarnings } from '@notrecode/host'
+import { PortableFileSystem } from '@notrecode/host/portable-file-system'
 import { BootTrace } from '@notrecode/kernel'
 import { Cause, Config, Console, Context, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Scope, Stdio, Stream, Terminal } from 'effect'
 import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner'
@@ -125,6 +126,14 @@ const childProcesses = Layer.effect(
   }),
 )
 
+/** Node's file system, waiting out the transient locks Windows puts on a file being renamed or removed (`PortableFileSystem`). */
+const fileSystem = Layer.effect(
+  FileSystem.FileSystem,
+  Effect.gen(function* () {
+    return PortableFileSystem.portable(yield* FileSystem.FileSystem, (yield* Host).platform)
+  }),
+).pipe(Layer.provide(NodeFileSystem.layer))
+
 const terminal = Layer.effect(
   Terminal.Terminal,
   Effect.gen(function* () {
@@ -151,7 +160,7 @@ export const start = (options: { readonly onBootFailure: (error: unknown) => voi
   // Before the runtime exists: `pre-runtime` and the first rows are recorded by the work that follows.
   if (options.bootTrace) BootTrace.enable()
   const platform = Layer.mergeAll(childProcesses, terminal, stdioOutput).pipe(
-    Layer.provideMerge(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, NodeStdio.layer)),
+    Layer.provideMerge(Layer.mergeAll(fileSystem, NodePath.layer, NodeStdio.layer)),
   )
   Effect.runFork(main(options.onBootFailure).pipe(Effect.provide(platform)))
 }
