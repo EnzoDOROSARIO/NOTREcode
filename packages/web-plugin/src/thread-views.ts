@@ -32,6 +32,14 @@ interface QueuedImage {
 type QueueEvent =
   | { readonly _tag: 'Change'; readonly id: string; readonly change: QueueChange }
   | { readonly _tag: 'OpenImages'; readonly images: ReadonlyArray<QueuedImage> }
+  | { readonly _tag: 'Read' }
+
+/** A draft this page pressed into the queue, drawn as a pending row until the card reads it back. */
+interface PendingQueued {
+  readonly text: string
+  /** `agent.queue.add` answered: the stored row with the same words replaces it as soon as the card has it. */
+  readonly settled: boolean
+}
 
 /** The queue of one thread, as the panel draws it: read again on `version`, and idle or busy. */
 interface QueueAdd<M> {
@@ -43,6 +51,7 @@ interface QueueAdd<M> {
     readonly busy: boolean
     /** Why the queue sends nothing on its own: the thread's last turn was stopped or failed; null while it moves. */
     readonly paused: 'stopped' | 'failed' | null
+    readonly pending: ReadonlyArray<PendingQueued>
   }
   readonly onEmit: (event: QueueEvent) => M
 }

@@ -68,6 +68,19 @@ describe('a message with pictures sent while a turn runs', () => {
     }
   })
 
+  it('a queued draft is a pending row of the queue card from the press until the card read its stored row', () => {
+    const typedOnly: ThreadViewModel = { ...running(), draft: 'check the subagents', pending: [] }
+    const pressed = send(typedOnly, ThreadViewMessage.SubmittedQueue())
+    assert.deepStrictEqual(pressed.model.queuing, [{ text: 'check the subagents', files: [], settled: false }], 'shown at the press')
+    const answered = send(pressed.model, ThreadViewMessage.QueuedMessage())
+    assert.deepStrictEqual(answered.model.queuing, [{ text: 'check the subagents', files: [], settled: true }], 'kept until the card read it')
+    assert.deepStrictEqual(send(answered.model, ThreadViewMessage.ReadQueue()).model.queuing, [], 'the stored row takes its place')
+
+    const refused = send(pressed.model, ThreadViewMessage.SteerFailed({ message: 'Could not queue it: the queue is offline' }))
+    assert.deepStrictEqual(refused.model.queuing, [], 'a refused draft leaves the card')
+    assert.strictEqual(refused.model.draft, 'check the subagents', 'and goes back into the composer')
+  })
+
   it('a refused queue puts the draft and its picture back, with the reason', () => {
     const sending = send(running(), ThreadViewMessage.Submitted({}))
     const refused = send(sending.model, ThreadViewMessage.SteerFailed({ message: 'Could not queue it: the queue is offline' }))

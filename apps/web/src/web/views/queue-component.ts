@@ -31,6 +31,8 @@ const QueueProps = Schema.Struct({
   version: Schema.String,
   busy: Schema.Boolean,
   paused: Schema.NullOr(Schema.Literals(['stopped', 'failed'])),
+  /** Drafts this page pressed into the queue and the card has not read back: drawn at once, marked pending. */
+  pending: Schema.Array(Schema.Struct({ text: Schema.String, settled: Schema.Boolean })),
 })
 
 const pausedWords = { stopped: 'Queue paused after Stop', failed: 'Queue paused after the turn failed' } as const
@@ -59,6 +61,8 @@ export const QueueEvents = UiSchema.TaggedEnum({
   Change: { id: Schema.String, change: QueueChange },
   /** The pictures a queued message carries, the one to open first. */
   OpenImages: { images: Schema.Array(QueuedImage) },
+  /** The stored queue was read again: the panel's answered pending rows can go. */
+  Read: {},
 })
 
 /** A queued message's pictures in the order its words name them, `first` leading. */
@@ -260,6 +264,8 @@ const styles = {
     phone: { width: '32px', height: '44px' },
   }),
   text: css.class({ minWidth: 0, flex: 1 }),
+  /** A draft the server has not stored yet: muted, no grip and no actions until its stored row replaces it. */
+  pending: css.class({ color: 'fg-muted' }),
   actions: css.class({
     display: 'flex',
     flex: 'none',
@@ -354,6 +360,21 @@ const iconButton = (
     .on('click', options.message)
     .children(h.span.class(options.icon).attr('aria-hidden', 'true'))
 
+/**
+ * The pending rows to draw: every draft the server has not answered yet, and every answered one the last read does not
+ * hold yet (its stored row, same words, takes its place; one stored row stands for one pending draft).
+ */
+const pendingRows = (pending: (typeof QueueProps.Type)['pending'], stored: ReadonlyArray<QueuedMessage>) => {
+  const unclaimed = stored.map(message => message.text)
+  return pending.filter(entry => {
+    if (!entry.settled) return true
+    const at = unclaimed.indexOf(entry.text)
+    if (at === -1) return true
+    unclaimed.splice(at, 1)
+    return false
+  })
+}
+
 const dropSide = (model: typeof QueueModel.Type, id: string, index: number): string | null => {
   const drag = model.drag
   if (drag === null || drag.id === id) return null
@@ -371,7 +392,11 @@ export const Queue = QueueDef.make({
   init: $ => $.set({ messages: [], error: '', folded: false, drag: null }),
   subscriptions: $ => [Subscription.make('queue', [$.props.threadId, $.props.version] as const, watchQueue)],
   update: {
-    Loaded: ($, { messages }) => $.evolve({ messages, error: '' }),
+    // Only an answered pending row waits for a read: the panel hears of one then, and of none otherwise.
+    Loaded: ($, { messages }) => {
+      const loaded = $.evolve({ messages, error: '' })
+      return $.props.pending.some(entry => entry.settled) ? loaded.emit(QueueEvents.Read()) : loaded
+    },
     Failed: ($, { message }) => $.evolve({ error: message }),
     Toggled: $ => $.evolve({ folded: !$.model.folded }),
     Pressed: ($, { id, change }) => {
@@ -399,8 +424,9 @@ export const Queue = QueueDef.make({
     },
   },
   view: (h, model) => {
-    if (model.messages.length === 0 && model.error === '') return h.div.attr('data-part', 'queue')
-    const count = model.messages.length
+    const pending = pendingRows(h.props.pending, model.messages)
+    if (model.messages.length === 0 && pending.length === 0 && model.error === '') return h.div.attr('data-part', 'queue')
+    const count = model.messages.length + pending.length
     const last = count - 1
     const top = model.messages[0]
     // Claude Code puts the queued text back in the input after Esc; here it stays queued, so the card says so (QA 2026-12-12).
@@ -562,6 +588,18 @@ export const Queue = QueueDef.make({
           ),
         )
     })
+    // Linear's optimistic rows: the words leave the composer and show here at the press, dimmed until the server stored them.
+    const pendingItems = pending.map((entry, index) =>
+      h.li
+        .key(`pending:${index}`)
+        .class(classes(styles.row, styles.pending))
+        .attr('data-queue-pending', '')
+        .attr('aria-label', `Queued ${model.messages.length + index + 1} of ${count} (Queuing…): ${entry.text}`)
+        .children(
+          h.span.class(classes(styles.text, stackText)).attrs(stackReadable(entry.text)).children(entry.text),
+          h.span.class(styles.state).attr('data-state', 'pending').children('Queuing…'),
+        ),
+    )
     return h.div
       .class(stackCard)
       .attr('data-part', 'queue')
@@ -587,7 +625,7 @@ export const Queue = QueueDef.make({
             .class(styles.list)
             .attr('data-part', 'queue-list')
             .onMount(DragQueued({}).pipe(Mount.map(drag => QueueMessage.Dragged({ drag }))))
-            .children(...rows),
+            .children(...rows, ...pendingItems),
         model.error !== '' && h.p.class(inlineError).attr('role', 'alert').children(model.error),
       )
   },

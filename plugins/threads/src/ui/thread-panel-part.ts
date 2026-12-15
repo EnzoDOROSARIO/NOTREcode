@@ -1481,14 +1481,23 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                   return h.div.key(`queue:${inputs.panel}:${view.threadId}`).children(
                                     pageThreadViews.of().queue(h, {
                                       key: `queue:${inputs.panel}:${view.threadId}`,
-                                      props: { threadId: view.threadId, version, busy: view.busy, paused: queuePausedBy(model.runControl.state) },
+                                      props: {
+                                        threadId: view.threadId,
+                                        version,
+                                        busy: view.busy,
+                                        paused: queuePausedBy(model.runControl.state),
+                                        pending: view.queuing.map(entry => ({ text: entry.text, settled: entry.settled })),
+                                      },
                                       onEmit: event =>
                                         inputs.wrap(
-                                          event._tag === 'OpenImages'
-                                            ? ThreadPanelMessage.GotThreadViewMessage({
-                                                message: ThreadViewMessage.OpenedQueuedImages({ images: event.images }),
-                                              })
-                                            : ThreadPanelMessage.ChangedQueue({ id: event.id, change: event.change }),
+                                          event._tag === 'Change'
+                                            ? ThreadPanelMessage.ChangedQueue({ id: event.id, change: event.change })
+                                            : ThreadPanelMessage.GotThreadViewMessage({
+                                                message:
+                                                  event._tag === 'Read'
+                                                    ? ThreadViewMessage.ReadQueue()
+                                                    : ThreadViewMessage.OpenedQueuedImages({ images: event.images }),
+                                              }),
                                         ),
                                     }),
                                   )
