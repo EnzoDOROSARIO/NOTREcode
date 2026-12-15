@@ -588,6 +588,9 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   // negative steps stop at -12 px.
   { file: '../../plugins/mcp/src/ui/servers.ts', recipe: 'styles.detailsBar.phone', property: 'marginInline', value: '-16px', count: 1 },
   // The wake menu is anchored under a 48 px header and hangs over the phone sheet's gutter.
+  // A backlog item's title, renamed in place, grows with its text like the heading it replaces; the preset has no
+  // `field-sizing`.
+  { file: '../../plugins/backlog/src/ui/board.ts', recipe: 'styles.titleField', property: 'fieldSizing', value: 'content', count: 1 },
 ]
 
 describe('raw css escapes', () => {

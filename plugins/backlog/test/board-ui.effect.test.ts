@@ -18,6 +18,7 @@ import {
   LoadBoard,
   LoadItem,
   MoveItem,
+  SelectTitle,
   StartItem,
   SuggestTriage,
   WriteItems,
@@ -324,6 +325,53 @@ describe('the backlog board on Effect UI', () => {
         .expectIgnored()
         .expect(board)
         .toExist()
+    }),
+  )
+
+  // Owner 2026-12-15: "double-click on the title to rename it inline (like DSH / Linear)".
+  it.effect('the item title renames in place: F2 (or a double-click) opens it as a field, Enter saves, Escape cancels, empty stays open', () =>
+    Effect.gen(function* () {
+      const shown = item({ id: 'x2ct', title: 'Fix login', status: 'todo' })
+      const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
+      s.resolve(LoadBoard, loaded({ items: [shown] }))
+        .click(cardAt('x2ct'))
+        .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
+        .expectMount(PluginComposer.Completion({}))
+        .expect(Locator.attr('id', 'backlog-sheet-title'))
+        .toHaveText('Fix login')
+        .keydown(Locator.attr('id', 'backlog-sheet-title'), 'F2')
+        .expectMount(SelectTitle({}))
+        .expect(Locator.attr('id', 'backlog-sheet-title-field'))
+        .toHaveValue('Fix login')
+        .type(Locator.attr('id', 'backlog-sheet-title-field'), '   ')
+        .keydown(Locator.attr('id', 'backlog-sheet-title-field'), 'Enter')
+        .expect(Locator.attr('id', 'backlog-sheet-title-empty'))
+        .toHaveText('An item needs a title.')
+        .type(Locator.attr('id', 'backlog-sheet-title-field'), 'Fix the\nOAuth login ')
+        .keydown(Locator.attr('id', 'backlog-sheet-title-field'), 'Enter')
+        .expectExact(WriteItems.make({ writes: [{ id: 'x2ct', change: { _tag: 'Title', title: 'Fix the OAuth login' } }], reorder: null }))
+        .expect(Locator.attr('id', 'backlog-sheet-title-field'))
+        .toBeAbsent()
+        .resolve(WriteItems, loaded({ items: [{ ...shown, title: 'Fix the OAuth login' }] }))
+        .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail({ ...shown, title: 'Fix the OAuth login' }) }))
+        .expect(Locator.attr('id', 'backlog-sheet-title'))
+        .toHaveText('Fix the OAuth login')
+      // Escape gives the title back unchanged and keeps the sheet open: it closes the field, not the item.
+      const cancelled = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
+      cancelled
+        .resolve(LoadBoard, loaded({ items: [shown] }))
+        .click(cardAt('x2ct'))
+        .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
+        .expectMount(PluginComposer.Completion({}))
+        .keydown(Locator.attr('id', 'backlog-sheet-title'), 'F2')
+        .expectMount(SelectTitle({}))
+        .type(Locator.attr('id', 'backlog-sheet-title-field'), 'Something else')
+        .keydown(Locator.attr('id', 'backlog-sheet-title-field'), 'Escape')
+        .expectNone()
+        .expect(Locator.attr('id', 'backlog-sheet'))
+        .toExist()
+        .expect(Locator.attr('id', 'backlog-sheet-title'))
+        .toHaveText('Fix login')
     }),
   )
 

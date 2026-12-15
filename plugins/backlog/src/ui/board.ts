@@ -80,6 +80,7 @@ const Change = Schema.Union([
   Schema.TaggedStruct('Parent', { parent: Schema.NullOr(Schema.String) }),
   Schema.TaggedStruct('Estimate', { estimate: Schema.NullOr(Schema.Number) }),
   Schema.TaggedStruct('Due', { dueOn: Schema.NullOr(Schema.String) }),
+  Schema.TaggedStruct('Title', { title: Schema.NonEmptyString }),
 ])
 type Change = typeof Change.Type
 
@@ -116,6 +117,13 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   CommentDrafted: { value: Schema.String },
   Commented: {},
   /** Start agent: the item's sheet asks what runs (`start-route.ts`) before anything starts. */
+  /** A double-click (or F2) on the open item's title: the title becomes its own field (DSH, Linear). */
+  RetitleBegan: {},
+  RetitleTyped: { value: Schema.String },
+  /** Enter or a click away saves the title; an empty one keeps the field open. */
+  RetitleCommitted: {},
+  /** Escape: the title reads as it did, and the item stays open. */
+  RetitleCancelled: {},
   Started: { id: Schema.String },
   StartChose: { route: ThreadModelRoute },
   StartCancelled: {},
@@ -208,6 +216,7 @@ const changeOne = (client: Context.Service.Shape<typeof KernelClient>, write: It
   if (change._tag === 'Labels') return client.invoke(backlogUpdate, { id, tags: change.tags })
   if (change._tag === 'Parent') return client.invoke(backlogUpdate, { id, parent: change.parent })
   if (change._tag === 'Estimate') return client.invoke(backlogUpdate, { id, estimate: change.estimate })
+  if (change._tag === 'Title') return client.invoke(backlogUpdate, { id, title: change.title })
   return client.invoke(backlogUpdate, { id, dueOn: change.dueOn })
 }
 
@@ -1262,6 +1271,24 @@ const styles = {
   sheetBody: css.class({ display: 'flex', flexDirection: 'column' }),
   /** The item's own title, wrapped rather than clipped: a long name never pans the board sideways. */
   sheetTitle: css.class({ margin: 0, minWidth: 0, fontSize: 'lg', fontWeight: 'semibold', lineHeight: 'snug', overflowWrap: 'anywhere' }),
+  /** The title as its own field: the same text where it was, in a thin accent outline, growing with what it holds. */
+  titleField: css.class({
+    display: 'block',
+    boxSizing: 'border-box',
+    width: '100%',
+    padding: 0,
+    border: 0,
+    borderRadius: 'xs',
+    outlineWidth: '1px',
+    outlineStyle: 'solid',
+    outlineColor: 'accent',
+    outlineOffset: '2px',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    fontFamily: 'inherit',
+    resize: 'none',
+    $raw: { fieldSizing: 'content' },
+  }),
   attention: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -1376,6 +1403,8 @@ const BacklogModel = Schema.Struct({
   dragging: Schema.Array(Schema.String),
   dragFrom: Schema.String,
   comment: Schema.String,
+  /** The open item's title being renamed in place, as typed; null when its title reads as text. */
+  retitling: Schema.NullOr(Schema.Struct({ id: Schema.String, title: Schema.String })),
   /** A write the board waits for: the controls that would send another stay disabled. */
   busy: Schema.Boolean,
   /** The item whose Start agent asks what runs; '' when none does. */
@@ -1667,6 +1696,20 @@ const openItem = (board: BacklogModel, id: string, open: BacklogModel['open']): 
   if (id === '') return stay({ ...board, selected: '', detail: null })
   if (id === board.selected) return stay({ ...board, open })
   return { model: { ...board, selected: id, open, detail: null, comment: '' }, commands: [LoadItem.make({ id })] }
+}
+
+/**
+ * The renamed title, saved through the same write as every other field: a line break typed or pasted reads as a space,
+ * an unchanged one only closes the field, and an empty one keeps it open (the sheet says why).
+ */
+const retitled = (board: BacklogModel): BoardStep => {
+  const retitling = board.retitling
+  if (retitling === null) return stay(board)
+  const title = retitling.title.replace(/\s+/gu, ' ').trim()
+  if (title === '') return stay(board)
+  const item = board.items.find(each => each.id === retitling.id)
+  if (item === undefined || item.title === title) return stay({ ...board, retitling: null })
+  return writeAll({ ...board, retitling: null }, [{ id: retitling.id, change: { _tag: 'Title', title } }], null)
 }
 
 /** A property menu opens on the targets; one that takes text focuses its field. */
@@ -2532,6 +2575,53 @@ const propertyRow = (h: Html.H<BacklogMessage>, options: { name: string; kind: M
       .children(...options.value),
   )
 
+/** A rename field opens with the whole title selected, so typing replaces it (the thread list's rename, Linear). */
+export const SelectTitle = Mount.make('BacklogTitleSelectAll', { args: {} }, (element: Element) =>
+  Effect.sync(() => {
+    if (element instanceof HTMLTextAreaElement) {
+      element.focus()
+      element.select()
+    }
+  }),
+)
+const selectTitle = SelectTitle({}).pipe(Mount.map(() => Component.noop))
+
+/** The keys the title field answers itself; any other is typing. */
+const retitleKeys: Readonly<Record<string, BacklogMessage>> = { Enter: BacklogMessage.RetitleCommitted(), Escape: BacklogMessage.RetitleCancelled() }
+
+/**
+ * The item's title, renamed in place as DSH's thread header and Linear's issue title are: a double-click (or F2 on the
+ * focused title) turns it into a field of the same size and weight, Enter or a click away saves, Escape cancels.
+ */
+const titleView = (h: Html.H<BacklogMessage>, item: Item, retitling: BacklogModel['retitling']) =>
+  retitling === null || retitling.id !== item.id
+    ? [
+        h.h3
+          .attr('id', 'backlog-sheet-title')
+          .class(styles.sheetTitle)
+          .attr('tabindex', '0')
+          .attr('aria-keyshortcuts', 'F2')
+          .on('dblclick', BacklogMessage.RetitleBegan())
+          .on('keydown', ({ key }) => (key === 'F2' ? BacklogMessage.RetitleBegan() : undefined), { preventDefault: true })
+          .children(item.title),
+      ]
+    : [
+        h.textarea
+          .attr('id', 'backlog-sheet-title-field')
+          .class(classes(styles.sheetTitle, styles.titleField))
+          .attr('rows', '1')
+          .attr('maxlength', '200')
+          .attr('aria-label', `Rename ${item.title}`)
+          .value(retitling.title)
+          .onMount(selectTitle)
+          .on('input', ({ value }) => BacklogMessage.RetitleTyped({ value }))
+          .on('keydown', ({ key, composing }) => (composing ? undefined : retitleKeys[key]), { preventDefault: true })
+          .on('blur', () => BacklogMessage.RetitleCommitted()),
+        ...(retitling.title.trim() === ''
+          ? [h.span.attr('id', 'backlog-sheet-title-empty').class(inlineError).attr('role', 'alert').children('An item needs a title.')]
+          : []),
+      ]
+
 const sheet = ({ h, model }: Board) => {
   const detail = model.detail
   if (model.selected === '' || detail === null) return h.div.attr('hidden', '')
@@ -2662,7 +2752,7 @@ const sheet = ({ h, model }: Board) => {
       h.div.class(page ? styles.pageGrid : styles.sheetBody).children(
         // The title first everywhere, then the properties (beside the text on a wide page, under the title elsewhere).
         h.div.class(classes(styles.sheetMain, styles.titleArea)).children(
-          h.h3.class(styles.sheetTitle).children(item.title),
+          ...titleView(h, item, model.retitling),
           ...(startable && model.starting === item.id
             ? [
                 StartRoute(h, {
@@ -3044,6 +3134,7 @@ export const BacklogNoDeps = BacklogDef.make({
       dragging: [],
       dragFrom: '',
       comment: '',
+      retitling: null,
       busy: false,
       starting: '',
       error: '',
@@ -3128,6 +3219,10 @@ export const BacklogNoDeps = BacklogDef.make({
         ? $
         : $.evolve({ comment: '', busy: true }).run(CommentItem.make({ id: $.model.selected, body: comment }))
     },
+    RetitleBegan: $ => ($.model.detail === null ? $ : $.evolve({ retitling: { id: $.model.detail.item.id, title: $.model.detail.item.title } })),
+    RetitleTyped: ($, { value }) => ($.model.retitling === null ? $ : $.evolve({ retitling: { ...$.model.retitling, title: value } })),
+    RetitleCommitted: $ => step($, retitled($.model)),
+    RetitleCancelled: $ => $.evolve({ retitling: null }),
     Started: ($, { id }) => $.evolve({ starting: id }),
     StartChose: ($, { route }) => ($.model.starting === '' ? $ : $.evolve({ busy: true, starting: '' }).run(StartItem.make({ id: $.model.starting, route }))),
     StartCancelled: $ => $.evolve({ starting: '' }),
