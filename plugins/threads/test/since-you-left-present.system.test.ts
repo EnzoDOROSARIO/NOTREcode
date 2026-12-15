@@ -2,7 +2,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { Effect, Schedule, Schema } from 'effect'
-import { fill, openSession, phone, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, openSession, phone, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+
+const artifacts = `${import.meta.dirname}/../artifacts`
 
 /**
  * "Since you left" only for a reader who left (owner 2026-12-14: the line and the recap row showed up between two live
@@ -115,7 +117,7 @@ describe('web: no "Since you left" while the reader stays', () => {
       'a report a server handoff cut is sent again, and the next reply draws no line',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors, paths } = yield* openSession(script)
+          const { open, pageErrors, paths } = yield* openSession(script, { artifacts })
           const page = yield* open(desktop)
           const link: Link = { cutOnSee: false, cut: 0 }
           yield* proxied(page, link)
@@ -141,7 +143,7 @@ describe('web: no "Since you left" while the reader stays', () => {
       'a reply that lands during a glance at another tab draws no line when the tab comes back',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors } = yield* openSession(script)
+          const { open, pageErrors } = yield* openSession(script, { artifacts })
           const page = yield* open(desktop)
           const thread = yield* firstTurn(page)
 
@@ -161,7 +163,7 @@ describe('web: no "Since you left" while the reader stays', () => {
       'a second tab and a phone on the same thread, with another panel focused, draw no line',
       () =>
         Effect.gen(function* () {
-          const { open, openAt, pageErrors, paths } = yield* openSession(script)
+          const { open, openAt, pageErrors, paths } = yield* openSession(script, { artifacts })
           const page = yield* open(desktop)
           const thread = yield* firstTurn(page)
           const path = `/?panel=p1&view=thread&thread=${thread.thread}`

@@ -1,14 +1,16 @@
 import { assert, describe, it } from '@effect/vitest'
 import { runChild } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, notreCli, openSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, notreCli, openSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+
+const artifacts = `${import.meta.dirname}/../artifacts`
 
 /**
  * The first message of a new thread switches to the thread at once: `threads.create` does no workspace work, and the
  * first turn's `agent.run` provisions the workspace inside the thread, so the setup wait (a gate file the test releases
  * only after it saw the thread view) never holds the switch.
  *
- * Screenshots under `apps/web/artifacts/new-thread-switch/` (desktop and phone) with `NOTRECODE_SCREENSHOTS=1`.
+ * Screenshots under `plugins/threads/artifacts/new-thread-switch/` (desktop and phone) with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -69,6 +71,7 @@ describe('web: a new thread switches at once while its workspace is set up', () 
             devArgs: ['--project', project],
             env: { NOTRECODE_TRUST_ALL: '1' },
             lastFolder: '',
+            artifacts,
           })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-switch'), { recursive: true })
@@ -135,6 +138,7 @@ describe('web: a new thread switches at once while its workspace is set up', () 
             devArgs: ['--project', project],
             env: { NOTRECODE_TRUST_ALL: '1' },
             lastFolder: '',
+            artifacts,
           })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-switch'), { recursive: true })
