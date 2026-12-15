@@ -132,7 +132,8 @@ const resolutions = () => {
       // rolldown's native resolver instead of a call into JavaScript each.
       filter: [include(and(id(/^@notrecode\//u), importerId(/contributed-loaders\.gen\.ts$/u)))],
       async handler(source, importer, extra) {
-        if (extra.kind !== 'dynamic-import' || importer === undefined || !importer.endsWith(loaderTableFile)) return null
+        // Rolldown hands the importer with the platform's separator (`\` on Windows).
+        if (extra.kind !== 'dynamic-import' || importer === undefined || !importer.replaceAll('\\', '/').endsWith(loaderTableFile)) return null
         const result = await this.resolve(source, importer, { kind: 'dynamic-import', skipSelf: true })
         if (result !== null) resolved.set(source, result.id)
         return result
@@ -154,12 +155,17 @@ const manifest = Effect.fn('forge manifest')(function* (options: {
   const encoder = new TextEncoder()
   const sha256 = (text: string) => digest.digestHex(Digest.sha256, encoder.encode(text))
 
+  // Rolldown names a module with the platform's separator and a resolution may use `/`: on Windows the two spell one
+  // file two ways, so every module id is compared in its `/` form.
+  const slashed = (id: string) => id.replaceAll('\\', '/')
+  const root = slashed(options.root)
   // A module's plugin is its `plugins/<dir>/` prefix: keyed by directory, so each module is one lookup, once per chunk.
-  const pluginByDirectory = new Map(options.plugins.map(plugin => [plugin.directory, plugin.name]))
+  const pluginByDirectory = new Map(options.plugins.map(plugin => [slashed(plugin.directory), plugin.name]))
   const pluginOf = (module: string): string | undefined => {
-    if (!module.startsWith(`${options.root}/plugins/`)) return undefined
-    const directory = module
-      .slice(options.root.length + 1)
+    const id = slashed(module)
+    if (!id.startsWith(`${root}/plugins/`)) return undefined
+    const directory = id
+      .slice(root.length + 1)
       .split('/', 2)
       .join('/')
     return pluginByDirectory.get(directory)
@@ -176,7 +182,7 @@ const manifest = Effect.fn('forge manifest')(function* (options: {
     { concurrency: 'unbounded' },
   )
   const byName = new Map(options.chunks.map(chunk => [chunk.fileName, chunk]))
-  const byModule = new Map(options.chunks.flatMap(chunk => chunk.moduleIds.map(module => [module, chunk] as const)))
+  const byModule = new Map(options.chunks.flatMap(chunk => chunk.moduleIds.map(module => [slashed(module), chunk] as const)))
   const bytesOf = new Map(rows.map(row => [row.chunk.fileName, row.bytes]))
   const totals = (chunks: ReadonlyArray<ForgeChunk>) => ({
     chunks: chunks.length,
@@ -195,7 +201,7 @@ const manifest = Effect.fn('forge manifest')(function* (options: {
 
   const commands = options.commands.map(row => {
     const module = options.resolved.get(row.specifier)
-    const home = module === undefined ? undefined : byModule.get(module)
+    const home = module === undefined ? undefined : byModule.get(slashed(module))
     if (home === undefined)
       return {
         ...row,
