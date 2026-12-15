@@ -24,7 +24,7 @@ import { Deferred, Duration, Effect, Ref, Schema } from 'effect'
 import { type Exposure, toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { toolsSearch } from '@notrecode/mcp/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { assemblePrompt } from './context.ts'
+import { assemblePrompt, threadMessages } from './context.ts'
 import { StoredContextInjection } from './context-injection.ts'
 import { contextInjectionRecipient } from './context-injection-delta.ts'
 import { type AgentEvent, AgentLoopFailure, type AgentMode, contextCompact, ThreadModelRoute } from './contracts.ts'
@@ -40,7 +40,7 @@ import { memoryForPrompt } from './memory.ts'
 import type { FrozenPrefixes } from './prompt-prefix.ts'
 import { AgentPresets } from './presets.ts'
 import { agentStopCheck, PresetOverlay, StopCheckOutput, ToolFeedback, type ToolFeedbackNote } from './seams.ts'
-import { makeStepRecorder, replayModelStep } from './step-record.ts'
+import { makeStepRecorder, missingJournalMessages, replayModelStep } from './step-record.ts'
 import type { ResolvedAgent, Settings } from './settings.ts'
 import { ThreadSettings } from './thread-settings.ts'
 import type { Steering } from './steering.ts'
@@ -795,6 +795,18 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         }
       })
 
+    /** Refuses a resumed step whose journal saw thread messages the thread no longer holds. */
+    const verifyResumed = (seqs: ReadonlyArray<number | null | undefined>) =>
+      Effect.gen(function* () {
+        if (replaying) return
+        const missing = missingJournalMessages({ messages: yield* threadMessages(input.threadId), seqs })
+        if (missing.length === 0) return
+        return yield* new AgentLoopFailure({
+          message: `This run's journal references thread messages ${missing.join(', ')} that thread ${input.threadId} no longer holds, so its committed steps cannot resume on this conversation.`,
+          hint: 'The thread history changed after the run journaled its steps. Start a new turn, or call runs.replay to inspect the journal.',
+        })
+      })
+
     let seenThrough = 0
     let reviewRound = 0
     let stopContinues = 0
@@ -813,8 +825,10 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
       Effect.gen(function* () {
         const retryNow = ModelRetry.retryNowEvent(runId)
         for (let attempt = 1; ; attempt++) {
+          const name = attempt === 1 ? `step:${step}:model` : `step:${step}:model:${attempt}`
+          const journaled = scope.mode === 'forward' && (yield* scope.lookup(name))._tag === 'Some'
           const tried = yield* activity(
-            attempt === 1 ? `step:${step}:model` : `step:${step}:model:${attempt}`,
+            name,
             ({ idempotencyKey }) =>
               Effect.gen(function* () {
                 // A provider that rejects the prompt as too long gets one forced compaction and one retry of the step.
@@ -855,6 +869,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
               }),
             { output: ModelAttempt, replayCheck: committed => ('_tag' in committed ? Effect.succeed({}) : replayModelStep(promptOptions)(committed)) },
           )
+          if (journaled && !('_tag' in tried)) yield* verifyResumed([tried.promptThrough, tried.messageSeq])
           if (!('_tag' in tried)) return tried
           const next = ModelRetry.plan({ limited: tried, attempt, settings: deps.settings.modelRetry, retryNow })
           const key = `step:${step}:retry:${attempt}`
@@ -970,13 +985,16 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           }),
       })
       const meta: StepMeta = { runId, step, promptThrough: answer.promptThrough }
-      yield* activity(
-        `step:${step}:results`,
+      const resultsName = `step:${step}:results`
+      const resultsJournaled = scope.mode === 'forward' && (yield* scope.lookup(resultsName))._tag === 'Some'
+      const resultsSeq = yield* activity(
+        resultsName,
         ({ idempotencyKey }) =>
           postOnce({ threadId: input.threadId, parts: [{ _tag: 'Extension', kind: partKinds.step, data: meta }, ...results], key: idempotencyKey, as }).pipe(
             Effect.map(message => message.seq),
           ),
         { output: Seq },
       )
+      if (resultsJournaled) yield* verifyResumed([resultsSeq])
     }
   }).pipe(Effect.scoped)

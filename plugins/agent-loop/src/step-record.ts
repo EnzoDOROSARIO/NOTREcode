@@ -1,6 +1,7 @@
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { RunScope, StepRecords } from '@notrecode/runs/authoring'
+import type { Message } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
 import { assemblePrompt, type Prompt, threadMessages } from './context.ts'
 import { registered } from './registry.ts'
@@ -96,6 +97,18 @@ export const makeStepRecorder = () => {
     }).pipe(Effect.catchCause(cause => Effect.logWarning(`could not record ${input.name}; runs.record will miss it`, cause)))
 
   return { record }
+}
+
+/**
+ * The journal seqs a thread no longer holds: a committed step that saw messages up to `promptThrough` (or posted its
+ * results at `messageSeq`) cannot be resumed on a thread that lost those messages.
+ */
+export const missingJournalMessages = (input: {
+  readonly messages: ReadonlyArray<Message>
+  readonly seqs: ReadonlyArray<number | null | undefined>
+}): ReadonlyArray<number> => {
+  const known = new Set(input.messages.map(message => message.seq))
+  return input.seqs.flatMap(seq => (seq === null || seq === undefined || seq <= 0 || known.has(seq) ? [] : [seq]))
 }
 
 /**

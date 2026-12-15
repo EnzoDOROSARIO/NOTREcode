@@ -190,8 +190,19 @@ export const refusalOf = (text: string): 'quota' | 'auth' | null => {
 
 const noAccount: ExternalAccountLease = { account: null, environment: {} }
 
-/** What Claude Code prints, before any output, when `--resume` names a session its profile does not hold. */
-const lostSessionPattern = /No conversation found with session ID/u
+/**
+ * What a CLI prints, before any output, when `--resume` names a session its profile no longer holds: Claude Code's
+ * wording, Codex's missing thread/rollout, and the session-not-found wording OpenCode, Copilot, pi, Vibe and Command
+ * Code use.
+ */
+const lostSessionPatterns: ReadonlyArray<RegExp> = [
+  /No conversation found with session ID/u,
+  /thread not found|no rollout found for (?:thread|session)|session rollout .* not found/iu,
+  /session (?:id )?not found|no session found|unknown session|session (?:does not exist|has expired|is no longer valid)/iu,
+]
+
+/** True when a CLI's output says the stored session it was asked to resume is gone. */
+export const lostSessionIn = (text: string) => lostSessionPatterns.some(pattern => pattern.test(text))
 
 const artifactScheme = 'artifact:'
 
@@ -1508,7 +1519,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           (reported !== null || result.exitCode !== 0) && silent && result.signal === null ? refusalOf(`${reported ?? ''}\n${result.stderr}`) : null
         // Once per turn: a session that is gone (a carried copy the CLI cannot load, a profile wiped) is not a failure of the
         // turn, which runs again in a fresh session told what it continues.
-        if (resumable !== null && silent && result.signal === null && lostSessionPattern.test(`${reported ?? ''}\n${result.stderr}`)) {
+        if (resumable !== null && silent && result.signal === null && lostSessionIn(`${reported ?? ''}\n${result.stderr}`)) {
           sessionLost = true
           yield* Effect.logWarning('the CLI could not find the session it was asked to resume; starting a fresh one', {
             agent: input.agent,
