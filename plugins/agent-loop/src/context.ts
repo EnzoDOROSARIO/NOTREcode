@@ -35,7 +35,7 @@ export const threadMessages = Effect.fn('thread messages')(function* (threadId: 
  * prompt under the run's caller (often scoped to the project only), and `agent.context` under whoever asks, yet both
  * must read the AGENTS.md the thread's tools see.
  */
-const instructionsFor = Effect.fn('instructions for')(function* (threadId: string) {
+const instructionsFor = Effect.fn('instructions for')(function* (threadId: string, model: string) {
   const kernel = yield* Kernel
   if (!(yield* registered(workspaceRoot.id)) || !(yield* registered(instructionsResolve.id))) return []
   const invocation = yield* CurrentInvocation
@@ -44,7 +44,7 @@ const instructionsFor = Effect.fn('instructions for')(function* (threadId: strin
   // A plain chat has no folder (the threads plugin refuses its root): no instruction files, never the server's own.
   const root = yield* kernel.invoke(workspaceRoot, {}).pipe(inThread, Effect.option)
   if (Option.isNone(root)) return []
-  const resolved = yield* kernel.invoke(instructionsResolve, { cwd: root.value.root }).pipe(inThread)
+  const resolved = yield* kernel.invoke(instructionsResolve, { cwd: root.value.root, model }).pipe(inThread)
 
   return resolved.documents.map(document => ({ path: document.path, content: document.content }))
 })
@@ -128,7 +128,7 @@ export const assemblePrompt = Effect.fn('assemble prompt')(function* (input: {
   readonly forModel?: boolean
 }) {
   const messages = input.messages ?? (yield* threadMessages(input.threadId).pipe(Effect.provideService(PromptRead, input.forModel === true)))
-  const instructions = yield* instructionsFor(input.threadId)
+  const instructions = yield* instructionsFor(input.threadId, input.model)
   const readMemory =
     input.readMemory ?? memoryForPrompt({ threadId: input.threadId, project: input.project, role: input.role, maxBytes: input.memory.maxBytes })
   const memory = !input.memory.enabled

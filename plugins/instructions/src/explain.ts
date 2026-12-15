@@ -9,6 +9,7 @@ const baseOf = (reason: InstructionReason): string =>
     Ancestor: ancestor => `project instructions in ${ancestor.directory}, on the way from the workspace root to ${ancestor.cwd}`,
     Nested: nested => `directory instructions in ${nested.directory}, for touched path ${nested.touched}`,
     Imported: imported => `imported by ${imported.by} (${TextKit.plural({ count: imported.depth, one: 'hop' })})`,
+    NativeGlobal: native => `${native.harness}'s global rules, for ${native.model}`,
   })
 
 /** One line saying why a document loaded, for `explain`-style views and agent-facing context headers. */

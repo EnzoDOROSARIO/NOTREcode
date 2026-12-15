@@ -11,16 +11,23 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { Config, Effect, Option, Path, Schema } from 'effect'
 import { type InstructionDocument, InstructionsError, instructionsList, instructionsResolve, type ResolveInput } from './contracts.ts'
 import { type DiscoveryOptions, type DiscoveryView, makeDiscovery, type ProjectTrust } from './discovery.ts'
+import { nativeHarnessOf, nativeRulesFile } from './native-rules.ts'
 
-export interface InstructionsOptions extends Partial<DiscoveryOptions> {
+export interface InstructionsOptions extends Partial<Omit<DiscoveryOptions, 'nativeRules'>> {
   /**
    * The OS whose config layout the default `globalRoots` follow (`darwin`, `linux`, `win32`). Default: this runtime's
    * `Host`. A test passes it to prove the layout it asserts.
    */
   readonly platform?: string | undefined
+  /**
+   * Whether a native turn also reads the global rules file of the harness whose model it runs on
+   * (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`). Default `true`: the model already
+   * follows that file in its own harness, and a turn that ignored it would contradict what the person configured there.
+   */
+  readonly nativeRules?: boolean | undefined
 }
 
-const defaults: Omit<DiscoveryOptions, 'home' | 'globalRoots'> = {
+const defaults: Omit<DiscoveryOptions, 'home' | 'globalRoots' | 'nativeRules'> = {
   fileNames: ['AGENTS.md', 'CLAUDE.md', 'CLAUDE.local.md'],
   ruleDirectories: ['.claude/rules'],
   workspaceMarkers: ['.jj', '.git'],
@@ -59,11 +66,10 @@ const projectTrust = Effect.fn('project trust')(function* (): Effect.fn.Return<P
 })
 
 /**
- * The default global roots: this installation's own config directory for the platform (`~/.config/notrecode` on Linux,
- * `~/Library/Application Support/notrecode` on macOS, `%APPDATA%\notrecode` on Windows). An explicit `home` is a whole
- * person — a test's scratch home — so the layout follows it and the real environment's directories are never read.
+ * The environment the default directories read: an explicit `home` is a whole person — a test's scratch home — so the
+ * layout follows it and the real environment's directories are never read.
  */
-const defaultGlobalRoots = Effect.fn('installation config roots')(function* (input: {
+const environmentOf = Effect.fn('installation environment')(function* (input: {
   readonly home: string | undefined
   readonly platform: string | undefined
   readonly path: Path.Path
@@ -71,8 +77,25 @@ const defaultGlobalRoots = Effect.fn('installation config roots')(function* (inp
   const host = yield* Host
   const env = input.home === undefined ? yield* InstallationDirectories.environment : { HOME: input.home }
 
-  const root = InstallationDirectories.configOf({ env, platform: input.platform ?? host.platform, path: input.path })
-  return root === undefined ? [] : [root]
+  return { env, platform: input.platform ?? host.platform, path: input.path }
+})
+
+/**
+ * The default global roots: this installation's own config directory for the platform (`~/.config/notrecode` on Linux,
+ * `~/Library/Application Support/notrecode` on macOS, `%APPDATA%\notrecode` on Windows), then the shared `~/.agents`
+ * folder other harnesses already keep their skills and rules in. A root no environment names is skipped.
+ */
+const defaultGlobalRoots = Effect.fn('installation config roots')(function* (input: {
+  readonly home: string | undefined
+  readonly platform: string | undefined
+  readonly path: Path.Path
+}) {
+  const { env, platform, path } = yield* environmentOf(input)
+  const config = InstallationDirectories.configOf({ env, platform, path })
+  const home = InstallationDirectories.platformOf({ env, platform, path }).home
+  const shared = home === undefined ? undefined : path.join(home, '.agents')
+
+  return [...new Set([config, shared].filter((root): root is string => root !== undefined))]
 })
 
 /**
@@ -86,10 +109,24 @@ export const instructionsPlugin = (options: InstructionsOptions = {}) =>
     version: '1.0.0',
     operations: [instructionsResolve, instructionsList],
     setup: Effect.gen(function* () {
+      const path = yield* Path.Path
       const home = options.home ?? Option.getOrUndefined(yield* Config.option(Config.String('HOME')))
       const configured = options.globalRoots
-      const globalRoots = configured ?? (yield* defaultGlobalRoots({ home, platform: options.platform, path: yield* Path.Path }))
-      const settings = { ...defaults, globalRoots, ...options, home }
+      // An explicit `home` isolates the whole installation (a test's scratch home); without one, the environment's own
+      // variables are read, so a harness's `CLAUDE_CONFIG_DIR` or `CODEX_HOME` reaches the native rules lookup.
+      const environment = yield* environmentOf({ home: options.home, platform: options.platform, path })
+      const globalRoots = configured ?? (yield* defaultGlobalRoots({ home: options.home, platform: options.platform, path }))
+      // The account that serves a model call is chosen later, per call, so the harness's home is read from the
+      // environment here: the native global file of the model's harness lives in that harness's own directory.
+      const homes = InstallationDirectories.harnessesOf(environment)
+      const nativeRules = (model: string) => {
+        if (options.nativeRules === false) return undefined
+        const harness = nativeHarnessOf(model)
+        if (harness === undefined) return undefined
+        const file = nativeRulesFile(harness, homes, path)
+        return file === undefined ? undefined : { harness, file }
+      }
+      const settings: DiscoveryOptions = { ...defaults, ...options, globalRoots, home, nativeRules }
       const { discover } = yield* makeDiscovery(settings)
 
       /**

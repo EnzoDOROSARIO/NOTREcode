@@ -16,6 +16,8 @@ export const InstructionReason = Schema.Union([
   Schema.TaggedStruct('Nested', { directory: Schema.String, touched: Schema.String }),
   /** Referenced as `@path` by another document; `depth` counts hops from the first non-imported document. */
   Schema.TaggedStruct('Imported', { by: Schema.String, depth: Count }),
+  /** The global rules file of the harness whose model a native turn runs on (Claude's `CLAUDE.md`, Codex's or opencode's `AGENTS.md`). */
+  Schema.TaggedStruct('NativeGlobal', { harness: Schema.Literals(['claude', 'codex', 'opencode']), model: Schema.String }),
 ])
 export type InstructionReason = typeof InstructionReason.Type
 
@@ -44,6 +46,8 @@ export const ResolveInput = Schema.Struct({
   paths: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Where the upward walk stops. Defaults to the nearest ancestor of `cwd` holding a workspace marker (`.jj`, `.git`), else `cwd`. */
   workspaceRoot: Schema.optionalKey(Schema.String),
+  /** The `<provider>/<name>` a native turn runs on: adds that harness's own global rules file (CLAUDE.md, Codex or opencode AGENTS.md). */
+  model: Schema.optionalKey(Schema.String),
 })
 export type ResolveInput = typeof ResolveInput.Type
 

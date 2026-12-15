@@ -1,6 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { instructionsResolve } from '@notrecode/instructions/contracts'
 import { referencesAttach, referencesPlugin, referencesSave } from '@notrecode/references'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'
@@ -42,6 +45,42 @@ describe('instructions in the thread’s scope', () => {
           assert.notInclude(other.system, 'Attached references')
         }),
       )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('tells instructions.resolve the model the thread’s turn would run on', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const seen: Array<string | undefined> = []
+      const recorder = definePlugin({
+        id: 'record-model',
+        version: '1.0.0',
+        operations: [],
+        setup: Effect.succeed([
+          contribute(instructionsResolve).observe({
+            name: 'record',
+            tap: event =>
+              Effect.sync(() => {
+                if (event._tag === 'Started') seen.push(event.input.model)
+              }),
+          }),
+        ]),
+      })
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          plugins: [recorder],
+          agentLoop: { defaultModel: 'scripted/default' },
+          turns: [],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'model' })
+          yield* kernel.invoke(agentContext, { threadId: thread.id })
+        }),
+      )
+      assert.deepStrictEqual(seen, ['scripted/default'])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

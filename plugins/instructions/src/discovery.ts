@@ -10,6 +10,7 @@ import {
 import { type FileRead, makeDocumentCache } from './document-cache.ts'
 import type { Frontmatter } from './frontmatter.ts'
 import { Glob } from './glob.ts'
+import type { NativeHarness } from './native-rules.ts'
 
 export interface DiscoveryOptions {
   /** Directories searched for `fileNames` before the project; `~/` expands to `home`. */
@@ -33,6 +34,12 @@ export interface DiscoveryOptions {
   readonly racyWindowMillis: number
   /** Expands `~/`; global roots and imports starting with `~/` are skipped without it. */
   readonly home: string | undefined
+  /**
+   * The global rules file of the harness whose model a native turn runs on, from its `<provider>/<name>`; `undefined`
+   * when the model names no harness this installation knows. The file is the outermost document, before every global
+   * root, and absent when it does not exist — the user never wrote one.
+   */
+  readonly nativeRules: (model: string) => { readonly harness: NativeHarness; readonly file: string } | undefined
 }
 
 interface DiscoveredEntry {
@@ -179,7 +186,21 @@ const discoveryWith = (options: DiscoveryOptions, fs: FileSystem.FileSystem, pat
       const root = expandHome(configured, path)
       return root === undefined ? [] : [root]
     })
-    const trustedRoots = yield* Effect.forEach([workspaceRoot, ...globalRoots], value => realOrSelf(fs, value), { concurrency: 'unbounded' })
+    const knownNative = input.model === undefined ? undefined : options.nativeRules(input.model)
+    const native =
+      input.model === undefined || knownNative === undefined
+        ? undefined
+        : ({
+            path: knownNative.file,
+            scope: 'global',
+            reason: { _tag: 'NativeGlobal', harness: knownNative.harness, model: input.model },
+            base: workspaceRoot,
+            depth: 0,
+          } satisfies Candidate)
+    const nativeRoot = native === undefined ? [] : [path.dirname(native.path)]
+    const trustedRoots = yield* Effect.forEach([workspaceRoot, ...globalRoots, ...nativeRoot], value => realOrSelf(fs, value), {
+      concurrency: 'unbounded',
+    })
     const ancestors = chain(path, workspaceRoot, cwd)
 
     const leaves = yield* Effect.forEach(
@@ -198,6 +219,7 @@ const discoveryWith = (options: DiscoveryOptions, fs: FileSystem.FileSystem, pat
 
     const groups = yield* Effect.forEach(
       [
+        ...(native === undefined ? [] : [Effect.succeed([native])]),
         ...globalRoots.map(root => candidatesIn(fs, path, root, 'global', { _tag: 'GlobalRoot', root }, workspaceRoot)),
         ...ancestors.map(directory => candidatesIn(fs, path, directory, 'project', { _tag: 'Ancestor', directory, cwd }, directory)),
         ...nestedOrder.map(directory =>
