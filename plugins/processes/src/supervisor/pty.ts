@@ -43,7 +43,8 @@ const terminalEnv = (env: Readonly<Record<string, string>>) => ({ ...env, TERM: 
  * a supervised process agree. Git Bash started from Windows has no `SHELL`, so a login terminal (`exec "${SHELL:-…}" -l`)
  * is given bash rather than the bare `sh`.
  */
-const shellWords = Effect.fn('pty shell resolve')(function* (options: PtyOptions) {
+// Untraced: resolving the shell is part of the spawn, whose span (`pty spawn node` / `pty spawn bun`) is the one unit.
+const shellWords = Effect.fnUntraced(function* (options: PtyOptions) {
   const host = yield* Host
   if (host.platform !== 'win32') return { words: { command: '/bin/sh', args: ['-c', options.command] } satisfies ShellWords, env: options.env }
   const fs = yield* FileSystem.FileSystem
@@ -247,7 +248,7 @@ const nodePty = Effect.fn('pty spawn node')(function* (options: PtyOptions, word
  * A terminal from the runtime this process runs in: Bun's own PTY under Bun, `@lydell/node-pty` under Node. The scope
  * owns the Bun session's exit watch; close it once the terminal is done with (the supervisor's session scope does).
  */
-export const spawnPty = Effect.fn('pty spawn')(function* (options: PtyOptions) {
+export const spawnPty = Effect.fnUntraced(function* (options: PtyOptions) {
   const { words, env } = yield* shellWords(options)
   const bun = bunRuntime()
   return yield* bun === undefined ? nodePty({ ...options, env }, words) : bunPty(bun, { ...options, env }, words)

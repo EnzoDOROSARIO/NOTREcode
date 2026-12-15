@@ -114,15 +114,15 @@ const platformError =
     fail(`${what}: ${error.message}`, hint)
 
 /**
- * The only environment a scratch process sees: no provider key, no `~/.notrecode`, no signed-in CLI profile. `HOME` is a
- * directory inside the scratch dir, so a CLI login probe finds nothing to adopt.
- */
-/**
  * What a Windows process needs to run (Node opens no socket without `SystemRoot`) and where it keeps temporary files:
  * inherited like `PATH`, since they name the machine, not the person.
  */
 const windowsInherited = ['SystemRoot', 'windir', 'SystemDrive', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS']
 
+/**
+ * The only environment a scratch process sees: no provider key, no `~/.notrecode`, no signed-in CLI profile. `HOME` is a
+ * directory inside the scratch dir, so a CLI login probe finds nothing to adopt.
+ */
 const sealedEnvironment = (state: Pick<ScratchState, 'home' | 'user' | 'scriptFile'>) =>
   Effect.gen(function* () {
     const host = yield* Host
@@ -548,7 +548,8 @@ const strayProcesses = (options: { readonly processes: ReadonlyArray<ProcessLine
  */
 const listProcesses = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  // Windows has no `ps`: PowerShell reads the same three columns from `Win32_Process`, in UTF-8.
+  // Windows has no `ps`: PowerShell reads the same three columns from `Win32_Process`, in UTF-8. tooling/test-leaks lists
+  // processes the same way without the parent column; the two stay apart as their `ps` twins do, each next to its parser.
   const command =
     (yield* Host).platform === 'win32'
       ? ChildProcess.make(

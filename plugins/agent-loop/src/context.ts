@@ -54,16 +54,15 @@ const instructionsFor = (threadId: string) =>
  * thread works in a folder, where those commands run. Leading, so a preset appended to the agent's prompt still ends it
  * and the block is the same bytes on every step.
  */
-const agentPromptFor = (threadId: string, prompt: string) =>
-  Effect.gen(function* () {
-    const windows = yield* PromptPrefix.windowsHostBlock
-    if (windows === undefined || !(yield* registered(workspaceRoot.id))) return prompt
-    const invocation = yield* CurrentInvocation
-    const root = yield* (yield* Kernel)
-      .invoke(workspaceRoot, {})
-      .pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread: threadId } }), Effect.option)
-    return Option.isNone(root) ? prompt : `${windows}${separator}${prompt}`
-  })
+const agentPromptFor = Effect.fn('agent prompt resolve')(function* (threadId: string, prompt: string) {
+  const windows = yield* PromptPrefix.windowsHostBlock
+  if (windows === undefined || !(yield* registered(workspaceRoot.id))) return prompt
+  const invocation = yield* CurrentInvocation
+  const root = yield* (yield* Kernel)
+    .invoke(workspaceRoot, {})
+    .pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread: threadId } }), Effect.option)
+  return Option.isNone(root) ? prompt : `${windows}${separator}${prompt}`
+})
 
 /** The system prompt's pieces, in order: what `agent.context` breaks down and what the frozen prefix is made of. */
 interface SystemParts {
