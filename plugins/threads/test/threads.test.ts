@@ -1,12 +1,12 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { leftoversPlugin } from '@notrecode/leftovers'
 import { leftoversOwnerGone } from '@notrecode/leftovers/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { TestClock } from 'effect/testing'
-import { messagesList, threadsArchive, threadsGet, threadsList, threadsRename, threadsUnarchive } from '../src/contracts.ts'
+import { messagesList, threadsArchive, threadsCreate, threadsGet, threadsList, threadsRename, threadsTree, threadsUnarchive } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { makePortableThreadsPlugin } from '../src/portable.ts'
 import { alice, createThread, database, send, watchThreads } from './harness.ts'
@@ -45,6 +45,23 @@ describe('threads', () => {
       const page = yield* kernel.invoke(threadsList, {})
       assert.deepStrictEqual(page.empty, [draft.id], 'only the thread no message was sent in is a draft')
       assert.deepStrictEqual(page.threads.map(thread => thread.id).toSorted(), [draft.id, written.id].toSorted(), 'both threads stay on the page')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a thread an agent or MCP caller creates from another thread is linked under that thread', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const parent = yield* createThread(kernel, { title: 'Parent' })
+      const from = (participant: Participant) => withInvocation({ participant, scope: { thread: parent.id }, correlationId: 'call-1' })
+      const parentOf = (threadId: string) =>
+        Effect.map(kernel.invoke(threadsTree, { threadId }), tree => tree.nodes.find(node => node.thread.id === threadId)?.parent ?? null)
+      const byMcp = yield* kernel.invoke(threadsCreate, { title: 'Asked by an MCP client' }).pipe(from({ id: 'mcp:claude-code', kind: 'mcp' }))
+      assert.deepStrictEqual(yield* parentOf(byMcp.id), { threadId: parent.id, kind: 'subagent', seq: null })
+      const byAgent = yield* kernel.invoke(threadsCreate, { title: 'Asked by an agent' }).pipe(from({ id: 'agent:claude-code', kind: 'agent' }))
+      assert.strictEqual((yield* parentOf(byAgent.id))?.threadId, parent.id)
+      // A person starting a thread while another thread is open does not nest it under that thread.
+      const byHuman = yield* kernel.invoke(threadsCreate, { title: 'Started by a person' }).pipe(from({ id: 'alice', kind: 'human' }))
+      assert.isNull(yield* parentOf(byHuman.id))
     }).pipe(Effect.provide(database)),
   )
 

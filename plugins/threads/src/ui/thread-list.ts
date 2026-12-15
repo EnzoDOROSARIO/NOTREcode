@@ -1800,11 +1800,14 @@ const makeThreadList = (compact: boolean) =>
       ReceivedPage: ($, { threads, next, append, empty, refresh }) => {
         // A re-read of the first page under pages already loaded keeps them and their cursor.
         const keeps = refresh === true && !append && $.model.threads.length > threads.length
+        // A row this page re-read that now has messages leaves Empty drafts: keep the older rows' empties only.
+        const pageIds = new Set(threads.map(thread => thread.id))
+        const keptEmpty = append || keeps ? $.model.empty.filter(id => !pageIds.has(id) || empty.includes(id)) : []
         return $.evolve({
           threads: append ? mergePage($.model.threads, threads) : keeps ? refreshedRows($.model.threads, threads, $.model.firstPage ?? []) : threads,
           firstPage: append ? ($.model.firstPage ?? []) : threads.map(thread => thread.id),
           // The page's own empties, kept with the rows it answers: a fresh page replaces the set, an appended one adds to it.
-          empty: append || keeps ? [...new Set([...$.model.empty, ...empty])] : empty,
+          empty: [...new Set([...keptEmpty, ...empty])],
           next: keeps ? $.model.next : next,
           loadingMore: append ? false : $.model.loadingMore,
           slowMore: append ? false : $.model.slowMore,
@@ -2748,8 +2751,10 @@ const makeThreadList = (compact: boolean) =>
         const open = thread.id === model.activeThreadId || model.openThreadIds.includes(thread.id)
         // A thread the reader marked (pinned, done) is theirs to keep in its section, however empty.
         const marked = facts?.pinned === true || facts?.done === true
-        // The page it was read on says it: no message was ever sent in it, so it is a draft from the first frame.
-        return model.empty.includes(thread.id) && !open && !marked && thread.archivedAt === null ? 'draft' : 'row'
+        // The page it was read on says it: no message was ever sent in it. Facts can overrule it: a thread with an
+        // agent message or a running or recorded turn was used, and is never an empty draft.
+        const used = facts !== undefined && (facts.empty === false || facts.state !== 'idle')
+        return model.empty.includes(thread.id) && !used && !open && !marked && thread.archivedAt === null ? 'draft' : 'row'
       }
 
       /**

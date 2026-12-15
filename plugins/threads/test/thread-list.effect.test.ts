@@ -376,6 +376,69 @@ describe('the thread list empty drafts', () => {
     }),
   )
 
+  it.effect('scene: a thread with a running turn or an agent message is never drawn as an empty draft', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ThreadListNoDeps, {})
+      s.resolve(
+        LoadThreadsPage,
+        ThreadListMessage.ReceivedPage({
+          threads: [thread('running', 3), thread('answered', 2), thread('draft', 1)],
+          next: null,
+          append: false,
+          empty: ['running', 'answered', 'draft'],
+        }),
+      )
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.subscription(
+        Subscription.keyOf('facts', ['running,answered,draft', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [{ ...fact('running', false, true), state: 'working', activity: 'Thinking' }, fact('answered', false), fact('draft', false, true)],
+        }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-section', 'active'), Locator.attr('data-thread', 'running'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'answered'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.text('1'))).toExist()
+      s.click(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.attr('aria-expanded')))
+      s.expect(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.attr('data-thread', 'draft'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.attr('data-thread', 'running'))).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.attr('data-thread', 'answered'))).toBeAbsent()
+    }),
+  )
+
+  it.effect('a refreshed page drops a thread that gained a message from Empty drafts', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(ThreadListNoDeps, {})
+      s.resolve(
+        LoadThreadsPage,
+        ThreadListMessage.ReceivedPage({
+          threads: [thread('a', 3), thread('b', 2), thread('c', 1)],
+          next: 'cursor-1',
+          append: false,
+          empty: ['b'],
+        }),
+      )
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      assert.deepStrictEqual(s.model.empty, ['b'])
+      // A later refresh re-reads the first page only (the second page stays loaded) and b now has messages.
+      s.send(ThreadListMessage.Refresh())
+        .expectExact(LoadThreadsPage.make({ append: false, refresh: true }))
+        .resolve(
+          LoadThreadsPage,
+          ThreadListMessage.ReceivedPage({
+            threads: [thread('a', 4), thread('b', 3)],
+            next: 'cursor-1',
+            append: false,
+            empty: [],
+            refresh: true,
+          }),
+        )
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 11_000 }))
+        .check(current => assert.deepStrictEqual(current.model.empty, [], 'b left Empty drafts'))
+    }),
+  )
+
   it.effect('scene: a thread whose run waits on the person sits under Needs you, first, never under Idle or Active', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('asks', 2), thread('works', 1)])

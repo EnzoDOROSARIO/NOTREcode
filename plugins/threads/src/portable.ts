@@ -315,7 +315,7 @@ export const makePortableThreadsPlugin = (
               const invocation = yield* CurrentInvocation
               const project = options.checkProject === undefined ? input.project : yield* options.checkProject(input.project)
               yield* checkRemoteProject(projects, project)
-              return yield* changeThread(at => {
+              const created = yield* changeThread(at => {
                 const thread: Types.Mutable<Thread> = {
                   id: WallClock.randomId(),
                   title: input.title,
@@ -330,6 +330,25 @@ export const makePortableThreadsPlugin = (
                 if (project === undefined && input.folder === 'none') thread.folder = 'none'
                 return store.createThread(thread)
               })
+              // A thread an agent or MCP caller creates from another thread is that thread's sub-thread, linked like a CLI
+              // subagent's: the caller's scope thread (`fromThread`) is its parent, and a person's new thread stays a root.
+              const parent = invocation.scope.thread
+              if (parent !== undefined && parent !== created.id && (invocation.participant.kind === 'agent' || invocation.participant.kind === 'mcp'))
+                yield* Effect.gen(function* () {
+                  const found = yield* store.linkedThread(parent)
+                  if (found === undefined) return
+                  yield* ThreadLineage.refuseCycle(store, { thread: created.id, parent })
+                  yield* store.link({ thread: created.id, parent, kind: 'subagent', seq: null, at: created.createdAt })
+                }).pipe(
+                  Effect.catchTag('ThreadLinkCycle', () =>
+                    Effect.logDebug(`thread ${created.id}: caller thread ${parent} would cycle, so no parent was recorded`),
+                  ),
+                  Effect.catchTag('ThreadNotFound', () =>
+                    Effect.logDebug(`thread ${created.id}: caller thread ${parent} is not readable, so no parent was recorded`),
+                  ),
+                )
+
+              return created
             }),
         }),
         // A first message travels with the create (QA 2026-12-11 codex-b E): a page closed between two calls left a titled

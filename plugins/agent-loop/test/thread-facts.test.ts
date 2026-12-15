@@ -1,10 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { messagesSend, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { runKind, runsStart } from '@notrecode/runs'
+import { messagesSend, threadsCreate, threadsLink, threadsList } from '@notrecode/threads/contracts'
 import { threadsCounts, threadsFacts, threadsMark } from '@notrecode/threads/facts'
 import { threadsSee } from '@notrecode/threads/seen'
-import { Deferred, Effect, type Scope } from 'effect'
+import { Deferred, Effect, Schema, type Scope } from 'effect'
 import { agentRun } from '../src/index.ts'
 import { fixtureTools, scratch, session, settled } from './harness.ts'
 
@@ -62,6 +64,48 @@ describe('threads.facts', () => {
           assert.deepInclude(yield* kernel.invoke(threadsCounts, { project: '' }), { all: 3 })
           yield* Deferred.succeed(gates.release, undefined)
           yield* settled(held.run.runId)
+        }),
+      )
+    }),
+  )
+
+  live('a thread with a running run or an agent turn and no message is never an empty draft', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      const runId = 'fixture-used-run'
+      const used = definePlugin({
+        id: 'fixture-used-run',
+        version: '1.0.0',
+        setup: Effect.succeed(
+          runKind({
+            kind: 'fixture.used',
+            description: 'A fixture run that marks its thread used.',
+            input: Schema.Struct({}),
+            output: Schema.Struct({ ok: Schema.Boolean }),
+            run: () =>
+              Effect.gen(function* () {
+                yield* Deferred.succeed(gates.reached, undefined)
+                yield* Deferred.await(gates.release)
+
+                return { ok: true }
+              }),
+          }),
+        ),
+      })
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [], agentLoop: { defaultModel: 'scripted/default' }, plugins: [used] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'Running work' })
+          yield* kernel.invoke(runsStart, { kind: 'fixture.used', input: {}, threadId: thread.id, runId }).pipe(Effect.forkDetach)
+          yield* Deferred.await(gates.reached)
+          assert.notInclude((yield* kernel.invoke(threadsList, {})).empty, thread.id, 'a running run keeps a thread out of Empty drafts')
+          assert.isFalse((yield* kernel.invoke(threadsFacts, { threads: [thread.id] })).facts[0]?.empty)
+          yield* Deferred.succeed(gates.release, undefined)
+          yield* settled(runId)
+          assert.notInclude((yield* kernel.invoke(threadsList, {})).empty, thread.id, 'a finished run still keeps it out of Empty drafts')
+          assert.isFalse((yield* kernel.invoke(threadsFacts, { threads: [thread.id] })).facts[0]?.empty, 'a thread with a turn on record is not empty')
         }),
       )
     }),
