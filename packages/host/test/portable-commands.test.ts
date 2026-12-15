@@ -97,6 +97,39 @@ describe('portable commands on Windows', () => {
       assert.deepStrictEqual(shellInvocation({ kind: 'posix', path: 'bash.exe' }, 'echo $HOME'), { command: 'bash.exe', args: ['-c', 'echo $HOME'] })
     })
 
+    it.effect('runs an npm or pnpm shim as Node on its script, so no argument goes through cmd.exe', () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const root = yield* tree(['npm/node_modules/@acme/cli/bin/cli.js', 'pnpm/.bin/tool.CMD', 'pnpm/tool/bin/tool', 'node/node.exe'])
+          // npm's cmd-shim, as `npm install -g` writes it.
+          yield* fs.writeFileString(
+            path.join(root, 'npm', 'acme.cmd'),
+            '@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE (\r\n  SET "_prog=node"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@acme\\cli\\bin\\cli.js" %*\r\n',
+          )
+          // pnpm's, which also sets NODE_PATH.
+          yield* fs.writeFileString(
+            path.join(root, 'pnpm', '.bin', 'tool.CMD'),
+            '@SETLOCAL\r\n@IF NOT DEFINED NODE_PATH (\r\n  @SET "NODE_PATH=C:\\store\\node_modules"\r\n) ELSE (\r\n  @SET "NODE_PATH=C:\\store\\node_modules;%NODE_PATH%"\r\n)\r\n@IF EXIST "%~dp0\\node.exe" (\r\n  "%~dp0\\node.exe"  "%~dp0\\..\\tool\\bin\\tool" %*\r\n) ELSE (\r\n  @SET PATHEXT=%PATHEXT:;.JS;=;%\r\n  node  "%~dp0\\..\\tool\\bin\\tool" %*\r\n)\r\n',
+          )
+          const { seen, spawner } = yield* recording
+          const inherited = { Path: [path.join(root, 'npm'), path.join(root, 'pnpm', '.bin'), path.join(root, 'node')].join(';'), PATHEXT: '.EXE;.CMD' }
+          const portable = portableCommands({ spawner, platform: 'win32', fs, path, inherited: Effect.succeed(inherited) })
+          const spawn = (command: ChildProcess.StandardCommand) => Effect.exit(Effect.scoped(portable.spawn(command)))
+          yield* spawn(ChildProcess.make('acme', ['--append-system-prompt', 'line one\nline two']))
+          yield* spawn(ChildProcess.make('tool', ['a&b']))
+          const [npm, pnpm] = yield* Ref.get(seen)
+          assert.strictEqual(npm?.command, path.join(root, 'node', 'node.exe'))
+          assert.deepStrictEqual(npm?.args, [path.join(root, 'npm', 'node_modules', '@acme', 'cli', 'bin', 'cli.js'), '--append-system-prompt', 'line one\nline two'])
+          assert.isUndefined(npm?.options.shell)
+          assert.strictEqual(pnpm?.command, path.join(root, 'node', 'node.exe'))
+          assert.deepStrictEqual(pnpm?.args, [path.join(root, 'pnpm', 'tool', 'bin', 'tool'), 'a&b'])
+          assert.strictEqual(pnpm?.options.env?.['NODE_PATH'], 'C:\\store\\node_modules')
+        }),
+      ),
+    )
+
     it.effect('is the platform spawner itself off Windows', () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem

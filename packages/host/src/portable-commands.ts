@@ -233,6 +233,37 @@ const withEssentials = (inherited: Environment, own: Readonly<ChildEnvironment> 
 const plainEnvironment = (env: ChildEnvironment): Environment =>
   Object.fromEntries(Object.entries(env).flatMap(([name, value]) => (value === undefined ? [] : [[name, unwrap(value)] as const])))
 
+/**
+ * The program an npm or pnpm `.cmd` shim starts, read from the shim: npm's cmd-shim ends with
+ * `"%_prog%" "%dp0%\node_modules\…\cli.js" %*`, pnpm's with `node "%~dp0\..\pkg\bin\cli" %*` after setting
+ * `NODE_PATH`. Node is the one beside the shim when there is one (`%dp0%\node.exe`), else the one on `PATH`; a shim whose
+ * target is itself a program runs that program. `undefined` for any other batch file, which `cmd.exe` then runs.
+ */
+const nodeShimOf = Effect.fnUntraced(function* (
+  deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path },
+  input: {
+    readonly file: string
+    readonly env: Environment
+    readonly find: (input: { readonly command: string; readonly env: Environment }) => Effect.Effect<Option.Option<string>>
+  },
+) {
+  const text = yield* deps.fs.readFileString(input.file).pipe(Effect.orElseSucceed(() => ''))
+  if (text.length > 16_384) return undefined
+  const target = /"%(?:~dp0|dp0%)\\?([^"%]+)"\s+%\*/iu.exec(text)?.[1]
+  if (target === undefined) return undefined
+  const directory = deps.path.dirname(input.file)
+  const script = deps.path.resolve(directory, target)
+  const nodePath = /SET "NODE_PATH=([^"%]*)"/iu.exec(text)?.[1]
+  const typed = extensionOf(script)
+  if (typed === '.EXE' || typed === '.COM') return { command: script, args: [], nodePath }
+  if (!/%_prog%|\bnode(?:\.exe)?"?\s/iu.test(text)) return undefined
+  const beside = deps.path.join(directory, 'node.exe')
+  const besideExists = yield* isFile(deps.fs, beside)
+  const node = besideExists ? beside : Option.getOrUndefined(yield* input.find({ command: 'node', env: input.env }))
+  if (node === undefined) return undefined
+  return { command: node, args: [script], nodePath }
+})
+
 /** One standard command, rewritten to start on Windows the way it starts on macOS and Linux. */
 const portableStandard = (deps: {
   readonly fs: FileSystem.FileSystem
@@ -283,6 +314,15 @@ const portableStandard = (deps: {
     if (Option.isNone(found)) return ChildProcess.make(command.command, [...command.args], base)
     const kind = extensionOf(found.value)
     if (kind !== '.CMD' && kind !== '.BAT') return ChildProcess.make(found.value, [...command.args], base)
+    // An npm or pnpm shim only starts Node on a script: run that directly, so no argument passes through cmd.exe (which
+    // cannot carry a newline, the multi-line prompt a CLI is handed) and a stop reaches the CLI itself.
+    const shim = yield* nodeShimOf(deps, { file: found.value, env: lookupEnv, find })
+    if (shim !== undefined) {
+      let options = base
+      if (shim.nodePath !== undefined && environmentValue(lookupEnv, 'NODE_PATH') === undefined)
+        options = { ...options, env: { ...options.env, NODE_PATH: shim.nodePath } }
+      return ChildProcess.make(shim.command, [...shim.args, ...command.args], options)
+    }
     // `cmd.exe /d /s /c "<line>"`, verbatim: Node passes the line untouched when `shell` names cmd.exe.
     const comspec = environmentValue(lookupEnv, 'ComSpec') ?? 'C:\\Windows\\System32\\cmd.exe'
     return ChildProcess.make(cmdCommandLine(found.value, command.args.map(unwrap)), [], { ...throughShell, shell: comspec })
