@@ -4,7 +4,7 @@ $ notre skills importable --source agents --json
     "source": "agents",
     "name": "antislop",
     "description": "Remove slop from prose.",
-    "path": "/Users/astahmer/dev/maocode-threads/skills-agents-source/.tmp/skills-agents-cli/.agents/skills/antislop",
+    "path": "/home/someone/.agents/skills/antislop",
     "files": [
       "SKILL.md"
     ],
