@@ -1,4 +1,6 @@
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { Schema } from 'effect'
 
 /**
  * The Operations browser: every operation of the live registry, what implements it and what contributes to it, with one
@@ -12,7 +14,36 @@ export const operationsPanel = {
   description: 'Every operation, what implements it and contributes to it.',
   icon: 'plan',
   multiple: false,
+  /** `operation`: the one the panel opens on, filtered to it with its plan open (an operation chip, `page.compositions.operation`). */
+  params: ['operation'],
   source: { _tag: 'Island', module: '@notrecode/compositions/ui/operations' },
+} satisfies UiContribution
+
+/** Open the Operations panel on one operation: filtered to it, its plan open. The palette, WebMCP and agents run it too. */
+export const operationOpenCommand = {
+  _tag: 'PageCommand',
+  plugin: 'compositions',
+  id: 'page.compositions.operation',
+  title: 'Show operation…',
+  description: 'Open the Operations panel on one operation (`runs.list`): filtered to it, with what implements it and contributes to it.',
+  input: PageCommands.input(Schema.Struct({ id: Schema.NonEmptyString })),
+  authority: 'any',
+  readOnly: true,
+  run: { _tag: 'OpenPanel', kind: 'compositions.operations', params: { operation: '{input.id}' } },
+} satisfies UiContribution
+
+/**
+ * An operation id an answer writes as inline code (`runs.list`) as a link to it in the Operations panel: a slot item of
+ * `markdown.inline:code` for dotted lower-camel ids; the chip stays code for one the page does not serve.
+ */
+export const operationChip = {
+  _tag: 'SlotItem',
+  plugin: 'compositions',
+  slot: 'markdown.inline:code',
+  id: 'compositions.operation',
+  title: 'Operation',
+  when: [{ param: 'value', matches: '^[a-z][a-zA-Z0-9]*(?:\\.[a-z][a-zA-Z0-9]*)+$' }],
+  source: { _tag: 'Island', module: '@notrecode/compositions/ui/operation-chip' },
 } satisfies UiContribution
 
 /**

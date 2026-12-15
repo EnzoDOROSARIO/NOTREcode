@@ -33,7 +33,7 @@ import {
 import { type CompositionDocument, emptyComposition, parseComposition } from './format.ts'
 import { type CompositionLayer, CompositionRules, type CompositionSource, type ResolvedComposition } from './resolve.ts'
 import { makeProposalStore, makeVersionStore, migrations } from './store.ts'
-import { compositionsPanel, operationsPanel } from './ui-metadata.ts'
+import { compositionsPanel, operationChip, operationOpenCommand, operationsPanel } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface CompositionsPluginOptions<R = never> {
@@ -752,7 +752,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
         contributeEach({ select: operation => operation.id === exposures.operationId, build: () => exposures.spec }),
 
         // `contributeUi` is `whenLoaded` already, so a kernel without the layout plugin still loads this one.
-        contributeUi({ plugin: 'compositions', entries: [operationsPanel, compositionsPanel] }),
+        contributeUi({ plugin: 'compositions', entries: [operationsPanel, compositionsPanel, operationOpenCommand, operationChip] }),
       ]
     }),
   })

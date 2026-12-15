@@ -2,7 +2,7 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
-import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -55,7 +55,8 @@ type PlanState = typeof PlanState.Type
 
 export const OperationsMessage = UiSchema.TaggedEnum({
   ReadUrl: { query: Schema.String, kind: Schema.String, only: Schema.String, view: Schema.String },
-  Loaded: { operations: Schema.Array(OperationRow) },
+  /** `focus`: the operation the panel was opened on (its `operation` param), filtered to and its plan open. */
+  Loaded: { operations: Schema.Array(OperationRow), focus: Schema.optionalKey(Schema.String) },
   LoadFailed: { message: Schema.String },
   ClickedRetry: {},
   TypedQuery: { value: Schema.String },
@@ -80,12 +81,13 @@ export class LoadOperations extends Command.Service<LoadOperations>()('operation
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      const focus = (yield* IslandParams)['operation'] ?? ''
 
       return () =>
         client.invokeById('operations.list', {}).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(OperationsListing)),
           Effect.match({
-            onSuccess: listing => OperationsMessage.Loaded({ operations: listing.operations }),
+            onSuccess: listing => OperationsMessage.Loaded(focus === '' ? { operations: listing.operations } : { operations: listing.operations, focus }),
             onFailure: error => OperationsMessage.LoadFailed({ message: describeError(error) }),
           }),
         )
@@ -611,7 +613,11 @@ export const OperationsNoDeps = OperationsDef.make({
     ),
   update: {
     ReadUrl: ($, values) => $.evolve(fromUrl(values)),
-    Loaded: ($, { operations }) => $.evolve({ operations, error: '' }),
+    Loaded: ($, { operations, focus }) => {
+      const loaded = $.evolve({ operations, error: '' })
+      if (focus === undefined || !operations.some(operation => operation.id === focus)) return loaded
+      return loaded.evolve({ query: focus, open: [focus], plans: { ...$.model.plans, [focus]: { _tag: 'Reading' } } }).run(ExplainOperation.make({ id: focus }))
+    },
     LoadFailed: ($, { message }) => $.evolve({ error: message }),
     ClickedRetry: $ => $.evolve({ error: '' }).run(LoadOperations.make()),
     TypedQuery: ($, { value }) => $.evolve({ query: value }).run(operationsUrl.save({ query: value })),
@@ -669,6 +675,6 @@ export const OperationsNoDeps = OperationsDef.make({
 export const OperationsEvents = IslandEvents
 
 /** The Operations panel on Effect UI: its two reads go through the page's connection. */
-export const Operations = OperationsNoDeps.pipe(Component.provide([LoadOperations.layer, ExplainOperation.layer]))
+export const Operations = OperationsNoDeps.pipe(Component.provide([LoadOperations.layer, ExplainOperation.layer], { local: true }))
 
 export default { component: Operations, events: OperationsEvents } satisfies IslandModule

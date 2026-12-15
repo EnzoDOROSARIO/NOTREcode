@@ -476,7 +476,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 152. ◐ A diff or patch block in an answer reads as a diff: added and removed lines tinted with a bar on their edge, hunk and file lines muted, tight padding, and Copy hands over the patch as written. missing: syntax colours inside the diff rows, the visual council and a browser screenshot.
 
-153. ◐ Inline code in an answer that names something real reads as a reference: a revision (`a8c03454`, a jj change id) is the revision chip once the thread's repository finds it, a thread id is the thread's chip once the thread is found, a file with a line (`src/a.ts:12`) opens it in Files; anything that does not resolve stays code. missing: operations (`runs.list`) and run ids, a check that a named file exists before it reads as a link, the visual council and a browser screenshot.
+153. ◐ Inline code in an answer that names something real reads as a reference: a revision (`a8c03454`, a jj change id) is the revision chip once the thread's repository finds it, a thread id is the thread's chip once the thread is found, a file with a line (`src/a.ts:12`) opens it in Files, an operation id the page serves (`runs.list`) opens the Operations panel on it; anything that does not resolve stays code. missing: run ids, a check that a named file exists before it reads as a link, the visual council and a browser screenshot.
 
 ## 11. Distribution: federation, fleet, relay and pools
 

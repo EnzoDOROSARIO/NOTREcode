@@ -163,6 +163,7 @@ describe('operations browser panel', () => {
         description: 'Every operation, what implements it and contributes to it.',
         icon: 'plan',
         multiple: false,
+        params: ['operation'],
         source: { _tag: 'Island', module: '@notrecode/compositions/ui/operations' },
       })
     }).pipe(Effect.scoped, Effect.provide(services)),

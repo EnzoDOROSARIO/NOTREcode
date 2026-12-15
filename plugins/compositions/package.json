@@ -11,7 +11,8 @@
     "./format": "./src/format.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/compositions": "./src/ui/compositions.ts",
-    "./ui/operations": "./src/ui/operations.ts"
+    "./ui/operations": "./src/ui/operations.ts",
+    "./ui/operation-chip": "./src/ui/operation-chip.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
@@ -27,6 +28,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@notrecode/kernel-test": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*"
+    "@notrecode/storage-sqlite": "workspace:*",
+    "happy-dom": "catalog:"
   }
 }
