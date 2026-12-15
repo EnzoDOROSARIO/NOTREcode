@@ -74,6 +74,22 @@ const bootFailed = (error: unknown) =>
     },
   )
 
+/**
+ * Windows names the user's home `USERPROFILE` and the temporary directory `TEMP`; a shell started from `cmd.exe` or
+ * PowerShell sets neither `HOME` nor `TMPDIR`, which every reader of the installation home (`~/.notrecode`) and every
+ * child expects. Filling them here, before anything reads them, gives this process and everything it starts the same
+ * environment Git Bash, macOS and Linux provide (plans/work/windows-native.md W5). A value already set is kept.
+ */
+const adoptWindowsEnvironment = () => {
+  const host = globalThis.process
+  if (host?.platform !== 'win32') return
+  const env = host.env
+  if ((env.HOME ?? '') === '' && (env.USERPROFILE ?? '') !== '') env.HOME = env.USERPROFILE
+  const temporary = env.TEMP ?? env.TMP
+  if ((env.TMPDIR ?? '') === '' && temporary !== undefined && temporary !== '') env.TMPDIR = temporary
+}
+adoptWindowsEnvironment()
+
 const args = globalThis.process?.argv.slice(2) ?? []
 // Named before anything else loads: `ps -o comm=` and a desktop monitor read the kernel's name, not argv, so an unnamed
 // process shows `MainThread` (Node's main thread) or the executable's file name (Bun). Each command refines this once it
