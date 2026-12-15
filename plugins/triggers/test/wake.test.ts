@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, AgentLoopSettings, agentRun, ThreadSettings } from '@notrecode/agent-loop'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
@@ -62,6 +62,7 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
 }
 
 const alice = human('alice', { correlationId: 'test' })
+const automation: Invocation = { participant: { id: 'trigger:nightly', kind: 'automation' }, scope: {}, correlationId: 'wake-test' }
 const textOf = (message: Message) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
 
 describe('wake', () => {
@@ -110,8 +111,8 @@ describe('wake', () => {
         )
         assert.strictEqual(textOf(reply), 'awake: Time to check the deploy.')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime twice on one SQLite home.
-    10_000,
+    // Boots the local runtime twice on one SQLite home, with the config built-in: near 30 s at load 30.
+    60_000,
   )
 
   it.effect('a wake whose turn cannot start posts nothing to the thread and records why in the fire', () =>
@@ -134,7 +135,7 @@ describe('wake', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
-  it.effect('a wake that names no model, on a thread nothing picked one for, is refused when it is created', () =>
+  it.effect('a wake that names no model, on a thread nothing picked one for, is refused when no creator route fills it', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
@@ -143,13 +144,34 @@ describe('wake', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const thread = yield* kernel.invoke(threadsCreate, { title: 'no model yet' })
-          const refused = yield* Effect.flip(kernel.invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the deploy.' }))
+          // Council 2026-12-15: an automation has no route of its own to give the thread, so its wake is refused.
+          const refused = yield* Effect.flip(
+            kernel.invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the deploy.' }).pipe(withInvocation(automation)),
+          )
           assert.strictEqual(refused._tag, 'InvalidTrigger')
           assert.include(refused.message, 'names no agent or model')
           assert.include(refused.hint, "pick a model in that thread's composer")
           const named = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', model: 'scripted/default', message: 'Check it.' })
           const fire = yield* kernel.invoke(triggersFire, { id: named.trigger.id })
           assert.strictEqual(fire.outcome, 'fired', 'a wake that names its model runs on it')
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect("a person's wake on a thread with no route fills it from Use for new threads", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'no model yet' })
+          yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the deploy.' })
+          const route = yield* kernel.invokeEncoded('config.resolve', { key: 'agent-loop.modelRoute', threadId: thread.id })
+          assert.include(JSON.stringify(route), '"model":"scripted/default"')
+          assert.include(JSON.stringify(route), '"source":"thread"')
         }),
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

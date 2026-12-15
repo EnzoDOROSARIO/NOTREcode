@@ -35,6 +35,7 @@ import {
   type PlanDefinition,
   type PlanDetail,
   PlanNotFound,
+  PlanRouteMissing,
   type PlanRow,
   PlanRunInput,
   PlansRefused,
@@ -72,6 +73,11 @@ export const PlansOptions = Schema.Struct({
 export type PlansOptions = typeof PlansOptions.Type
 
 /** The person a plan works for: a person calling, or the one an agent or automation acts for. */
+/** A failure's tag and hint as `invokeEncoded` answers it; an `OperationFailed` carries the operation's own error. */
+const decodeErrorDetail = Schema.decodeUnknownOption(
+  Schema.Struct({ _tag: Schema.String, hint: Schema.optionalKey(Schema.String), error: Schema.optionalKey(Schema.Unknown) }),
+)
+
 const ownerOf = (participant: Participant): string => (participant.kind === 'human' ? participant.id : (participant.onBehalfOf?.id ?? participant.id))
 
 /** A plan's steps run while its run is in one of these: a second plan on the thread would fight it for its turns. */
@@ -288,6 +294,31 @@ export const plansPlugin = (options: PlansOptions = {}) =>
             )
         })
 
+      /**
+       * Council 2026-12-15: a plan's steps run on the thread's route alone, so the thread gets one now from its creator
+       * (`agent.threadRoute`), or the plan is refused instead of parking at its first step. Without the agent loop no
+       * step runs a turn, so nothing is settled.
+       */
+      const settleRoute = (threadId: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const settled = yield* Effect.result(kernel.invokeEncoded('agent.threadRoute', { threadId }))
+          if (settled._tag === 'Success') return
+          const detail = Option.getOrUndefined(decodeErrorDetail(settled.failure))
+          const inner = detail?._tag === 'OperationFailed' ? Option.getOrUndefined(decodeErrorDetail(detail.error)) : detail
+          if (inner?._tag === 'ResolutionError') return
+          if (inner?._tag !== 'TurnRouteMissing')
+            return yield* refused(
+              `the plan's route could not be settled: ${inner?._tag ?? 'unknown failure'}`,
+              inner?.hint ?? 'Retry once the agent loop answers.',
+            )
+          return yield* new PlanRouteMissing({
+            thread: threadId,
+            message: `thread ${threadId} has no route for the plan's steps to run on`,
+            hint: inner?.hint ?? 'Pick a model in the thread’s composer first, then start the plan.',
+          })
+        })
+
       const start = (input: typeof plansStart.input.Type) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -307,6 +338,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           const draft = input.stepsFrom === 'todos' ? yield* fromTodos(threadId) : input.plan
           if (draft === undefined) return yield* refused('plans.start needs a plan', 'Pass `plan`, or `stepsFrom: "todos"` to promote the todos.')
           const definition = yield* validated(draft)
+          yield* settleRoute(threadId)
           const at = yield* Clock.currentTimeMillis
           const id = WallClock.randomId()
           const runId = WallClock.randomId()

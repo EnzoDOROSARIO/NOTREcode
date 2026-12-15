@@ -110,7 +110,14 @@ export class GoalIdInvalid extends Schema.TaggedError<GoalIdInvalid>()('GoalIdIn
   hint: Schema.String,
 }) {}
 
-const GoalsError = Schema.Union([GoalNotFound, GoalsRefused, GoalIdInvalid, GoalsStorageFailure])
+/** A goal on a thread nothing gives a route (council 2026-12-15): its rounds would have nothing to run on, so it is not created. */
+export class GoalRouteMissing extends Schema.TaggedError<GoalRouteMissing>()('GoalRouteMissing', {
+  thread: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const GoalsError = Schema.Union([GoalNotFound, GoalsRefused, GoalIdInvalid, GoalsStorageFailure, GoalRouteMissing])
 
 /** Which goal: `id`, else the newest goal of `threadId`, else of the calling thread (an agent's turn). */
 const Target = {
@@ -133,6 +140,12 @@ export const goalsCreate = defineOperation({
       description: 'Spend limit of the goal’s rounds in micro-dollars (a `trigger` budget); needs the budgets plugin.',
     }),
     start: Schema.optionalKey(Schema.Boolean),
+    route: Schema.optionalKey(
+      Schema.Struct({ model: Schema.NonEmptyString, account: Schema.NullOr(Schema.String), effort: Schema.NullOr(Schema.String) }),
+    ).annotate({
+      description:
+        "The route its rounds run on, saved as the thread's; default: the thread's own, else its creator's (a person's Use for new threads, an agent's own route). An MCP client names one when the thread has none.",
+    }),
   }),
   output: Goal,
   error: GoalsError,

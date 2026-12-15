@@ -482,6 +482,23 @@ export const agentTools = defineOperation({
   error: Schema.Union([AgentNotFound, AgentLoopFailure, ...ThreadErrors]),
 })
 
+/** Where the route a thread's automation runs on came from: already the thread's, named by the call, or its creator's. */
+export const ThreadRouteSource = Schema.Literals(['thread', 'call', 'person', 'agent'])
+
+export const agentThreadRoute = defineOperation({
+  id: 'agent.threadRoute',
+  kind: 'mutation',
+  description:
+    "Gives a thread the route its automation (a goal, a trigger, a plan) runs on, before that automation is created: `route` when the call names one, else the thread's own, else its creator's: a person's Use for new threads, the route an agent's own turn runs on. An MCP client names one or uses the thread's. Saved as the thread's `agent-loop.modelRoute`; refused with TurnRouteMissing when nothing resolves.",
+  input: Schema.Struct({ threadId: Schema.String, route: Schema.optionalKey(ThreadModelRoute) }),
+  output: Schema.Struct({
+    source: ThreadRouteSource,
+    /** Null when the thread runs its own agent, whose model the turn takes. */
+    route: Schema.NullOr(ThreadModelRoute),
+  }),
+  error: Schema.Union([TurnRouteMissing, AgentLoopFailure]),
+})
+
 /**
  * The operations of this module. `agent.context` (`./context`) and the plan-mode operations (`./modes`) live in their own
  * modules so a client that imports these contracts (the web entry) does not carry their schemas; the plugin registers all.
@@ -497,4 +514,5 @@ export const operations = [
   contextCompact,
   agentEvents,
   agentContextInject,
+  agentThreadRoute,
 ] as const

@@ -230,7 +230,15 @@ export class PlanIdInvalid extends Schema.TaggedError<PlanIdInvalid>()('PlanIdIn
  * What a plan operation can refuse with: this plugin's own refusals, plus the runs errors its calls keep their meaning
  * from (`RunNotFound` stays `RunNotFound`, never a storage failure) — a caller reads the tag and its hint.
  */
+/** A plan on a thread nothing gives a route (council 2026-12-15): its steps would have nothing to run on, so it is not started. */
+export class PlanRouteMissing extends Schema.TaggedError<PlanRouteMissing>()('PlanRouteMissing', {
+  thread: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 export const PlansError = Schema.Union([
+  PlanRouteMissing,
   PlanNotFound,
   PlansRefused,
   PlanIdInvalid,

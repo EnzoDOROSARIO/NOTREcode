@@ -123,7 +123,7 @@ describe('the step engine', () => {
   )
 
   scenario(
-    'a round whose turn is refused (no model picked for the thread) parks the step before its condition judges work that never happened',
+    'a plan on a thread nothing gives a route is refused at start, instead of parking at its first step',
     kernel =>
       Effect.gen(function* () {
         const thread = yield* threadOf(kernel, 'no model picked')
@@ -131,15 +131,10 @@ describe('the step engine', () => {
           title: 'Fix it on a thread with no model',
           steps: [{ key: 'fix', title: 'Fix the duplicate charge', do: 'Fix the duplicate charge.', condition: { _tag: 'Checks', checks: ['green'] } }],
         }
-        const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan }).pipe(withInvocation(alice))
-        assert.strictEqual(started.state, 'waiting', 'checks that pass anyway do not make a step done that no turn worked on')
-
-        const read = yield* kernel.invoke(plansGet, { id: started.id }).pipe(withInvocation(alice))
-        assert.deepStrictEqual(
-          read.steps.map(entry => [entry.key, entry.state, entry.rounds]),
-          [['fix', 'waiting', 1]],
-        )
-        assert.include(read.plan?.run.activities.map(entry => entry.name) ?? [], 'step:fix:parked-1')
+        // Council 2026-12-15: an automation has no route of its own to give the thread, so its plan is never started.
+        const automation = { participant: { id: 'trigger:nightly', kind: 'automation' as const }, scope: {}, correlationId: 'plans-test' }
+        const refused = yield* Effect.flip(kernel.invoke(plansStart, { threadId: thread.id, plan }).pipe(withInvocation(automation)))
+        assert.strictEqual(refused._tag, 'PlanRouteMissing')
         assert.lengthOf(yield* kernel.invoke(checksRuns, { threadId: thread.id }).pipe(withInvocation(alice)), 0, 'the condition never ran')
       }),
     [{ id: 'green', command: 'echo', args: ['ok'] }],

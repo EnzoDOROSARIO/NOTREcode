@@ -22,6 +22,7 @@ import {
   type GoalEvent,
   GoalIdInvalid,
   GoalNotFound,
+  GoalRouteMissing,
   type GoalReason,
   goalsBlock,
   goalsComplete,
@@ -428,6 +429,19 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           yield* kernel
             .invoke(threadsGet, { thread: threadId })
             .pipe(Effect.mapError(error => refused(`thread ${threadId} cannot take a goal: ${error._tag}`, 'Check the thread id with notre threads list.')))
+          // Council 2026-12-15: rounds run on the thread's route alone, so the thread gets one now, from the call or the
+          // creator, or the goal is refused instead of pausing at round 1. A kernel without the agent loop has no rounds.
+          yield* kernel.invokeEncoded('agent.threadRoute', input.route === undefined ? { threadId } : { threadId, route: input.route }).pipe(
+            Effect.catch(error => {
+              const detail = detailOf(error)
+              if (detail.tag === 'ResolutionError') return Effect.void
+              return Effect.fail(
+                detail.tag === 'TurnRouteMissing'
+                  ? new GoalRouteMissing({ thread: threadId, message: `thread ${threadId} has no route for the goal's rounds to run on`, hint: detail.text })
+                  : refused(`the goal's route could not be settled: ${detail.text}`, 'Give the thread a model in its composer, then retry.'),
+              )
+            }),
+          )
           const created = yield* lock.withPermit(
             Effect.gen(function* () {
               const open = yield* store.latest(threadId)

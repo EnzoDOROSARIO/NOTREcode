@@ -445,7 +445,7 @@ describe('goals', () => {
   )
 
   it.live(
-    'a round on a thread nothing picked a model for pauses the goal with the way to pick one',
+    'a goal on a thread nothing gives a route is refused at creation, with the way to pick one, instead of pausing at round 1',
     () =>
       live(
         Effect.gen(function* () {
@@ -458,11 +458,40 @@ describe('goals', () => {
               const kernel = yield* Kernel
               yield* supervise(kernel)
               const thread = yield* kernel.invoke(threadsCreate, { title: 'no model' })
-              yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Run on nothing.' })
-              const paused = yield* goalWhere(kernel, thread.id, goal => goal.phase === 'paused')
-              assert.strictEqual(paused.rounds, 0)
-              assert.match(paused.reason?.message ?? '', /^round 1 could not start: TurnRouteMissing: /u)
-              assert.include(paused.reason?.message ?? '', 'give the thread a route first')
+              // An agent acting for alice on a thread it runs no turn in: no creator route to fill the thread's from.
+              const refused = yield* Effect.flip(
+                kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Run on nothing.' }).pipe(withInvocation(agentIn(thread.id))),
+              )
+              assert.strictEqual(refused._tag, 'GoalRouteMissing')
+              assert.include(refused._tag === 'GoalRouteMissing' ? refused.hint : '', 'give the thread a route first')
+              assert.isNull((yield* kernel.invoke(goalsGet, { threadId: thread.id })).goal, 'no goal was created')
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    "a person's goal on a thread with no route fills it from Use for new threads",
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          yield* session({
+            home,
+            unrouted: true,
+            script: () => ({ text: ['working'] }),
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* supervise(kernel)
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'person' })
+              yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'One round.', maxRounds: 1 })
+              const route = yield* kernel.invokeEncoded('config.resolve', { key: 'agent-loop.modelRoute', threadId: thread.id })
+              assert.include(JSON.stringify(route), '"source":"thread"')
+              assert.include(JSON.stringify(route), '"model":"scripted/default"')
+              const ended = yield* goalWhere(kernel, thread.id, goal => goal.phase !== 'active')
+              assert.isAtLeast(ended.rounds, 1, 'its first round ran instead of pausing')
             }),
           })
         }),

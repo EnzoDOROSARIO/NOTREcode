@@ -4,9 +4,7 @@ import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel
 import { raiseNotice } from '@notrecode/kernel/notices'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
-import { runsList } from '@notrecode/runs/contracts'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { threadsGet } from '@notrecode/threads/contracts'
@@ -232,18 +230,19 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
        * Whether a wake naming no agent or model has something to run on: the thread's own route, model or agent, or an
        * earlier turn whose agent and model the wake reuses. Nothing else picks one (plans/09-decisions.md).
        */
+      /**
+       * Council 2026-12-15: a wake runs on its thread's route alone, so creating one on a thread with none fills that route
+       * from its creator (`agent.threadRoute`: a person's Use for new threads, an agent's own route), or is refused.
+       */
       const threadNamesARoute = (threadId: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           // A process that boots without the agent loop (a CLI command narrowed to the triggers it needs) cannot read the
           // thread's settings: it lets the wake through, and a fire with nothing to run on is refused and recorded then.
-          if (Option.isNone(yield* Effect.option(kernel.operation('agent.run')))) return true
-          for (const key of ['agent-loop.modelRoute', 'agent-loop.agent', 'agent-loop.defaultModel']) {
-            if (Option.isSome(yield* resolveSetting({ key, threadId, schema: Schema.Unknown, threadOnly: true }))) return true
-          }
-          const turns = yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId, limit: 1 }).pipe(Effect.orElseSucceed(() => []))
+          if (Option.isNone(yield* Effect.option(kernel.operation('agent.threadRoute')))) return true
+          const settled = yield* Effect.result(kernel.invokeEncoded('agent.threadRoute', { threadId }))
 
-          return turns.length > 0
+          return settled._tag === 'Success'
         })
 
       const validateRest = (spec: { readonly where?: Trigger['where'] | undefined; readonly action: Trigger['action'] }) =>

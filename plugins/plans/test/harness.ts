@@ -6,10 +6,11 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { type CheckDefinition, ProjectChecksOptions } from '@notrecode/project-checks/contracts'
 import { projectChecksPlugin } from '@notrecode/project-checks'
+import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { builtin, local } from '@notrecode/runtime'
 import { runsWatch } from '@notrecode/runs'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { ConfigProvider, Effect, Layer, Ref, Result, Schema, type Scope, Stream } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Ref, Result, Schema, type Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { plansPlugin } from '../src/index.ts'
 
@@ -90,49 +91,64 @@ export const session = <A, E>(input: {
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: distribution => [
-      ...distribution.filter(
-        entry =>
-          !['plans', 'goals', 'decide', 'triggers', 'delegation', 'advisor', 'project-checks'].includes(entry.id) &&
-          !(agent !== undefined && entry.id === 'agent-loop'),
-      ),
-      builtin({ id: 'plans', description: 'Plans under test.', enabledByDefault: true, config: NoConfig, plugins: () => [plansPlugin()] }),
-      ...(agent === undefined
-        ? []
-        : [
-            builtin({
-              id: 'plans-test-agent',
-              description: 'A counting agent loop, not a model.',
-              enabledByDefault: true,
-              config: NoConfig,
-              plugins: () => [countingAgent(agent)],
-            }),
-          ]),
-      ...(input.checks === undefined
-        ? []
-        : [
-            builtin({
-              id: 'project-checks',
-              description: 'Project checks under test.',
-              enabledByDefault: true,
-              config: ProjectChecksOptions,
-              plugins: () => [projectChecksPlugin({ checks: [...(input.checks?.definitions ?? [])] })],
-            }),
-            // `checks.run` spawns in the thread's workspace, which a thread of a project-less home has none of: this
-            // fixture says where it works, the way tools-core or workspace does in an installation.
-            builtin({
-              id: 'plans-test-workspace',
-              description: 'A scratch workspace for the checks a scenario declares.',
-              enabledByDefault: true,
-              config: NoConfig,
-              plugins: () => [scratchWorkspace(input.checks?.root ?? '')],
-            }),
-          ]),
-    ],
+    builtins: distribution =>
+      withConfigBuiltin([
+        ...distribution.filter(
+          entry =>
+            !['plans', 'goals', 'decide', 'triggers', 'delegation', 'advisor', 'project-checks', 'config'].includes(entry.id) &&
+            !(agent !== undefined && entry.id === 'agent-loop'),
+        ),
+        builtin({ id: 'plans', description: 'Plans under test.', enabledByDefault: true, config: NoConfig, plugins: () => [plansPlugin()] }),
+        ...(agent === undefined
+          ? []
+          : [
+              builtin({
+                id: 'plans-test-agent',
+                description: 'A counting agent loop, not a model.',
+                enabledByDefault: true,
+                config: NoConfig,
+                plugins: () => [countingAgent(agent)],
+              }),
+            ]),
+        ...(input.checks === undefined
+          ? []
+          : [
+              builtin({
+                id: 'project-checks',
+                description: 'Project checks under test.',
+                enabledByDefault: true,
+                config: ProjectChecksOptions,
+                plugins: () => [projectChecksPlugin({ checks: [...(input.checks?.definitions ?? [])] })],
+              }),
+              // `checks.run` spawns in the thread's workspace, which a thread of a project-less home has none of: this
+              // fixture says where it works, the way tools-core or workspace does in an installation.
+              builtin({
+                id: 'plans-test-workspace',
+                description: 'A scratch workspace for the checks a scenario declares.',
+                enabledByDefault: true,
+                config: NoConfig,
+                plugins: () => [scratchWorkspace(input.checks?.root ?? '')],
+              }),
+            ]),
+      ]),
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: input.home } })))
-  return input.use.pipe(Effect.provideService(CurrentInvocation, alice), Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))
+  // A plan's steps run on its thread's route, which plans.start fills from the person's Use for new threads: the
+  // installation picks one, as setup does, unless a counting agent stands in for the loop.
+  const picked = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const file = `${input.home}/config.json`
+    if (agent !== undefined || (yield* fs.exists(file))) return
+    yield* fs.makeDirectory(input.home, { recursive: true })
+    yield* fs.writeFileString(file, JSON.stringify({ plugins: { builtin: { 'agent-loop': { config: { modelRoute: startRoute } } } } }))
+  }).pipe(Effect.provide(NodeServices.layer), Effect.orDie)
+  return Effect.andThen(
+    picked,
+    input.use.pipe(Effect.provideService(CurrentInvocation, alice), Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment)))),
+  )
 }
+
+const startRoute = { model: 'scripted/default', account: null, effort: null }
 
 /**
  * A plan parks in `waiting` before and after every wait, so a test cannot tell "the signal landed" from "it did not" by

@@ -68,7 +68,7 @@ const keptOf = (choice: { readonly route: ThreadModelRoute | undefined; readonly
   choice.route ?? (choice.model === undefined ? undefined : { model: choice.model, account: null, effort: null })
 
 /** The refusal of a turn nothing names a model or an agent for. */
-const routeMissing = (threadId: string, person: boolean) =>
+export const routeMissing = (threadId: string, person: boolean) =>
   new TurnRouteMissing({
     thread: threadId,
     hint: person

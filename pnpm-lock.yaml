@@ -6512,6 +6512,9 @@ importers:
       '@notrecode/agent-plan':
         specifier: workspace:*
         version: link:../../agent-plan
+      '@notrecode/config':
+        specifier: workspace:*
+        version: link:../../config
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
