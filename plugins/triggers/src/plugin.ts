@@ -235,6 +235,9 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
       const threadNamesARoute = (threadId: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
+          // A process that boots without the agent loop (a CLI command narrowed to the triggers it needs) cannot read the
+          // thread's settings: it lets the wake through, and a fire with nothing to run on is refused and recorded then.
+          if (Option.isNone(yield* Effect.option(kernel.operation('agent.run')))) return true
           for (const key of ['agent-loop.modelRoute', 'agent-loop.agent', 'agent-loop.defaultModel']) {
             if (Option.isSome(yield* resolveSetting({ key, threadId, schema: Schema.Unknown, threadOnly: true }))) return true
           }
