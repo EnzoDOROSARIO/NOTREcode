@@ -221,6 +221,41 @@ describe.concurrent('leftovers kind jj-workspace fails closed', () => {
   )
 
   it.live(
+    'held commits whose content trunk already carries under a rewritten commit are landed, so the workspace is removable',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* kernelWith()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* jj.text(['config', 'set', '--repo', 'revset-aliases."trunk()"', 'main'], { cwd: root })
+        yield* kernel.invoke(workspacesCreate, { thread: 't-known', project: root })
+        const landed = yield* addAgentWorkspace(jj, root, 'agent-landed')
+        yield* fs.writeFileString(path.join(landed, 'work.txt'), 'landed\n')
+        yield* jj.text(['describe', '-m', 'landed work'], { cwd: landed })
+        const pending = yield* addAgentWorkspace(jj, root, 'agent-pending')
+        yield* fs.writeFileString(path.join(pending, 'other.txt'), 'pending\n')
+        yield* jj.text(['describe', '-m', 'pending work'], { cwd: pending })
+        // The land queue's squash: the same content on main under a new commit id.
+        yield* jj.text(['new', 'main'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'work.txt'), 'landed\n')
+        yield* jj.text(['describe', '-m', 'feat: landed work (#1)'], { cwd: root })
+        yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+        yield* jj.text(['new'], { cwd: root })
+
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['jj-workspace'], olderThanDays: 0 })
+        assert.deepStrictEqual(
+          listed.items.map(entry => [entry.title, entry.removable]).toSorted(([left], [right]) => String(left).localeCompare(String(right))),
+          [
+            ['agent-landed', true],
+            ['agent-pending', false],
+          ],
+        )
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
     'a failed read of what a workspace holds is a blocker with the reason, and removal deletes nothing',
     () =>
       Effect.gen(function* () {

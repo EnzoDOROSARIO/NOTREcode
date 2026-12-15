@@ -30,6 +30,18 @@ export const gitVcsBackend = (git: Git): VcsBackend => ({
       Effect.flatMap(value => (value.changeId === '' ? Effect.map(git.head(cwd), head => ({ changeId: head, description: message })) : Effect.succeed(value))),
     ),
   log: (repo, _options) => git.revisions({ cwd: repo.cwd, base: repo.base }),
+  reachedBase: repo =>
+    Effect.gen(function* () {
+      if ((yield* untrackedFiles(git, repo.cwd)).length > 0) return false
+      const forkPoint = yield* git.text(['merge-base', repo.base, 'HEAD'], { cwd: repo.cwd })
+      const touched = FileChanges.exactFromGitNameStatus(yield* git.text(['diff', '--name-status', '-M', forkPoint], { cwd: repo.cwd })).flatMap(change =>
+        change.previousPath === null ? [change.path] : [change.path, change.previousPath],
+      )
+      if (touched.length === 0) return false
+      const differing = yield* git.text(['diff', '--name-only', repo.base, '--', ...touched.map(file => `:(literal)${file}`)], { cwd: repo.cwd })
+
+      return differing.length === 0
+    }),
   revision: ({ cwd }) => Effect.map(git.head(cwd), head => ({ changeId: head, commitId: head })),
   changedFiles: repo =>
     Effect.gen(function* () {

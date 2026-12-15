@@ -5,6 +5,28 @@ import { fileListLimit } from './ignored-files.ts'
 import type { Jj } from './jj.ts'
 import { truncatedListing, type VcsBackend } from './vcs-backend.ts'
 
+/** A repository-relative path as a jj fileset naming exactly that file, whatever characters it holds. */
+const exactFile = (file: string) => `root-file:"${file.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+
+/**
+ * Whether what `tip` changed since it forked from `base` already reads the same at `base`. The land queue rewrites and
+ * squashes, so landed work keeps no ancestry link to the base and `base..tip` still lists it. Comparing each touched path's
+ * content is the sound test: a path the base later changed again, or a range with no net change to compare, stays pending.
+ */
+export const jjContentReachedBase = Effect.fn('jj content reached base')(function* (
+  jj: Jj,
+  options: { readonly cwd: string; readonly base: string; readonly tip: string; readonly ignoreWorkingCopy: boolean },
+) {
+  const run = { cwd: options.cwd, ignoreWorkingCopy: options.ignoreWorkingCopy }
+  const touched = FileChanges.exactFromJjSummary(
+    yield* jj.text(['diff', '--summary', '--from', `fork_point((${options.base}) | (${options.tip}))`, '--to', options.tip], run),
+  ).flatMap(change => (change.previousPath === null ? [change.path] : [change.path, change.previousPath]))
+  if (touched.length === 0) return false
+  const differing = yield* jj.text(['diff', '--summary', '--from', options.base, '--to', options.tip, ...touched.map(exactFile)], run)
+
+  return differing.length === 0
+})
+
 /**
  * The jj implementation of the workspace VCS seam: each verb is one scripted `jj` command over the repository, with the
  * working-copy snapshot taken where a read has to see edits no command recorded yet.
@@ -29,6 +51,8 @@ export const jjVcsBackend = (jj: Jj): VcsBackend => ({
       return { changeId: current.changeId, description: message }
     }),
   log: (repo, options) => jj.log(`(${repo.base})..@`, { cwd: repo.cwd, ignoreWorkingCopy: options?.ignoreWorkingCopy === true }),
+  reachedBase: (repo, options) =>
+    jjContentReachedBase(jj, { cwd: repo.cwd, base: repo.base, tip: '@', ignoreWorkingCopy: options?.ignoreWorkingCopy === true }),
   revision: ({ cwd }) =>
     Effect.map(jj.text(['log', '--no-graph', '-r', '@', '-T', String.raw`change_id ++ "\t" ++ commit_id`], { cwd }), line => {
       const [changeId = '', commitId = ''] = line.split('\t')

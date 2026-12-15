@@ -66,6 +66,7 @@ const contract = (
       [message],
     )
     assert.include(yield* backend.diff({ cwd, base: repo.base }), 'thread work', 'the change is still diffed after the snapshot')
+    assert.isFalse(yield* backend.reachedBase({ cwd, base: repo.base }), 'work the base does not hold has not reached it')
 
     const after = yield* backend.revision({ cwd })
     assert.isNotEmpty(after.changeId)
@@ -93,6 +94,15 @@ describe('the VCS backend seam', () => {
         // A thread's worktree is on its own branch, so the base branch stays where it was: what `workspaces.create` makes.
         yield* repo.git.text(['checkout', '-b', 'thread-seam'], { cwd: repo.root })
         yield* contract(gitVcsBackend(repo.git), { root: repo.root, base: 'main' }, { tracksEveryPath: false })
+
+        // A squash merge lands the same content on main under another commit: the thread's work reached its base.
+        yield* repo.git.text(['checkout', 'main'], { cwd: repo.root })
+        yield* fs.writeFileString(`${repo.root}/README.md`, 'base\nthread change\n')
+        yield* fs.writeFileString(`${repo.root}/work.txt`, 'thread work\n')
+        yield* repo.git.text(['add', '-A'], { cwd: repo.root })
+        yield* repo.git.text(['commit', '-m', 'feat: squashed (#1)'], { cwd: repo.root })
+        yield* repo.git.text(['checkout', 'thread-seam'], { cwd: repo.root })
+        assert.isTrue(yield* gitVcsBackend(repo.git).reachedBase({ cwd: repo.root, base: 'main' }))
       }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
     60_000,
   )

@@ -351,7 +351,7 @@ export const workspaceContributions = ({
   const exactChangedFiles = (repo: WorkspaceRepo, from: string): Effect.Effect<ReadonlyArray<WorkspacePathChange>, JjCommandFailed | GitCommandFailed> =>
     vcsOf(repo.vcs).exactChangedFiles({ cwd: repo.path }, from)
 
-  /** The workspace's own non-empty revisions above its base, working-copy edits included, for every repository. */
+  /** The workspace's own non-empty revisions above its base, working-copy edits included, for every repository, unless their content already reached the base. */
   const pendingRevisions = (
     workspace: Workspace,
   ): Effect.Effect<ReadonlyArray<{ readonly repo: WorkspaceRepo; readonly revisions: ReadonlyArray<Revision> }>, JjCommandFailed | GitCommandFailed> =>
@@ -359,7 +359,15 @@ export const workspaceContributions = ({
       // A submodule's commits are recorded by the superproject's gitlink, so the superproject is what holds unintegrated
       // work; counting the submodule too would refuse a removal the integration already covered.
       workspaceRepos(workspace).filter(repo => repo.role !== 'submodule'),
-      repo => Effect.map(revisionsOf(repo), revisions => ({ repo, revisions: revisions.filter(revision => !revision.empty) })),
+      repo =>
+        Effect.gen(function* () {
+          const revisions = (yield* revisionsOf(repo)).filter(revision => !revision.empty)
+          if (revisions.length === 0) return { repo, revisions }
+          // The land queue rewrites what it lands: content already in the base is landed work under new commit ids.
+          const landed = yield* vcsOf(repo.vcs).reachedBase({ cwd: repo.path, base: repo.base }, { ignoreWorkingCopy: true })
+
+          return { repo, revisions: landed ? [] : revisions }
+        }),
       { concurrency: 1 },
     )
 

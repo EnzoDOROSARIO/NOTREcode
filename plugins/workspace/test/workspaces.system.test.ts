@@ -72,6 +72,56 @@ describe.concurrent('jj thread workspaces', () => {
   )
 
   it.live(
+    'work the land queue rewrote into main is landed: no hold, and remove needs no force; unlanded work stays pending',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* autoWorkspaceKernel()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const landed = yield* kernel.invoke(workspacesCreate, { thread: 'landed', project: root })
+        const unlanded = yield* kernel.invoke(workspacesCreate, { thread: 'unlanded', project: root })
+        yield* fs.writeFileString(path.join(landed.path, 'feature.txt'), 'work\n')
+        yield* fs.writeFileString(path.join(landed.path, 'README.md'), 'thread readme\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 'landed', message: 'feature work' })
+        yield* fs.writeFileString(path.join(unlanded.path, 'other.txt'), 'other\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 'unlanded', message: 'other work' })
+
+        // The queue lands a squashed copy under a new commit id, beside an unrelated change, and main moves to it.
+        yield* fs.writeFileString(path.join(root, 'feature.txt'), 'work\n')
+        yield* fs.writeFileString(path.join(root, 'README.md'), 'thread readme\n')
+        yield* fs.writeFileString(path.join(root, 'unrelated.txt'), 'unrelated\n')
+        yield* jj.text(['describe', '-m', 'feat: feature work (#1)'], { cwd: root })
+        yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+        yield* jj.text(['new'], { cwd: root })
+        const stillAbove = yield* jj.log('main..@', { cwd: landed.path })
+        assert.isTrue(
+          stillAbove.some(revision => revision.description.includes('feature work')),
+          'the landed revision is still not an ancestor of main',
+        )
+
+        assert.deepStrictEqual((yield* kernel.invoke(threadsArchiveHolds, { thread: 'landed' })).holds, [], 'landed content releases the thread')
+        assert.deepStrictEqual(
+          (yield* kernel.invoke(threadsArchiveHolds, { thread: 'unlanded' })).holds.map(hold => hold.by),
+          ['workspace'],
+        )
+        const blocked = yield* Effect.flip(kernel.invoke(workspacesRemove, { thread: 'unlanded', confirm: true }))
+        assert.strictEqual(blocked._tag, 'WorkspaceHasChanges')
+
+        // An edit after the landing is pending again.
+        yield* fs.writeFileString(path.join(landed.path, 'feature.txt'), 'more work\n')
+        assert.deepStrictEqual(
+          (yield* kernel.invoke(threadsArchiveHolds, { thread: 'landed' })).holds.map(hold => hold.by),
+          ['workspace'],
+        )
+        yield* fs.writeFileString(path.join(landed.path, 'feature.txt'), 'work\n')
+        yield* kernel.invoke(workspacesRemove, { thread: 'landed', confirm: true })
+        assert.isFalse(yield* fs.exists(landed.path))
+      }).pipe(Effect.provide(services)),
+    45_000,
+  )
+
+  it.live(
     'unlanded revisions hold the thread out of auto-archive until they are integrated',
     () =>
       Effect.gen(function* () {

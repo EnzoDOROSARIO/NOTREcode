@@ -9,6 +9,7 @@ import type { Workspace } from './contracts.ts'
 import { workspacesList, workspaceRepos } from './contracts.ts'
 import { ignoredFilesIn, type IgnoredFiles } from './ignored-files.ts'
 import { commandText, type Jj } from './jj.ts'
+import { jjContentReachedBase } from './vcs-jj.ts'
 
 const dayMillis = 86_400_000
 
@@ -43,13 +44,16 @@ const listTemplate = `stringify(name) ++ "${field}" ++ root ++ "${field}" ++ tar
 /** The held-change template, ported from the same file (`heldTemplate`): change id, commit id and the description. */
 const heldTemplate = `change_id.short(12) ++ "${field}" ++ commit_id.short(12) ++ "${field}" ++ description.first_line() ++ "\\n"`
 
+/** A workspace's `@` as a revset, its name quoted. */
+const workingCopyOf = (name: string) => `"${name.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"@`
+
 /**
  * The commits that would become unreachable work if this workspace were forgotten, ported from the agent-workspace tool
  * (`heldChanges`): everything reachable from the workspace's `@` but not from a bookmark or another workspace's `@`, minus
  * empty commits. A fresh workspace holds none, which is what makes it removable.
  */
 const heldRevset = (name: string) => {
-  const workingCopy = `"${name.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"@`
+  const workingCopy = workingCopyOf(name)
   return `(::${workingCopy} ~ ::(bookmarks() | remote_bookmarks() | (working_copies() ~ ${workingCopy}))) ~ empty()`
 }
 
@@ -136,7 +140,15 @@ const inspect = Effect.fn('workspace inspect')(function* (
       _tag: 'Doubt',
       reason: `Could not read what ${entry.name} holds: ${commandText(held.failure)}. Fix that \`jj log\` error in ${project}, then run leftovers.list again.`,
     } satisfies Inspection
-  return { _tag: 'Read', present: present.success, held: held.success, ignored: ignored.ignored } satisfies Inspection
+  // The land queue rewrites what it lands, so held commits whose content trunk already carries are landed work. A read
+  // that fails proves nothing: the commits stay held.
+  const landed =
+    held.success.length > 0 &&
+    (yield* jjContentReachedBase(deps.jj, { cwd: project, base: 'trunk()', tip: workingCopyOf(entry.name), ignoreWorkingCopy: true }).pipe(
+      Effect.orElseSucceed(() => false),
+    ))
+
+  return { _tag: 'Read', present: present.success, held: landed ? [] : held.success, ignored: ignored.ignored } satisfies Inspection
 })
 
 /**
