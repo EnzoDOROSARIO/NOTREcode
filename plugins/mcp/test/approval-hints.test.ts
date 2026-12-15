@@ -83,6 +83,7 @@ describe('an MCP refusal names a recovery its caller has', () => {
         assert.match(next, /tools\/list/)
         assert.match(next, /inputSchema/)
         assert.match(next, /`notre ops describe notes\.add` prints it/)
+        assert.include(textOf(invalid), '(argument text)', 'the tool error names the failing argument')
       }),
     ).pipe(Effect.provide(services())),
   )

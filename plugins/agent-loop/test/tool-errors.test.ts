@@ -21,11 +21,22 @@ const odd = defineOperation({
   output: Schema.Any,
 })
 
+const city = defineOperation({
+  id: 'fixture.city',
+  kind: 'query',
+  description: 'Looks up a city by name.',
+  input: Schema.Struct({ city: Schema.String }),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+})
+
 const oddPlugin = definePlugin({
   id: 'fixture-odd',
   version: '1.0.0',
-  operations: [odd],
-  setup: Effect.succeed([contribute(odd).impl({ name: 'nan', run: () => Effect.succeed(Number.NaN) })]),
+  operations: [odd, city],
+  setup: Effect.succeed([
+    contribute(odd).impl({ name: 'nan', run: () => Effect.succeed(Number.NaN) }),
+    contribute(city).impl({ name: 'ok', run: () => Effect.succeed({ ok: true }) }),
+  ]),
 })
 
 const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>
@@ -81,6 +92,42 @@ describe('tool failures', () => {
           assert.include(JSON.stringify(output), 'fixture.odd')
           assert.match(JSON.stringify(output), /could not be encoded/)
           assert.include(JSON.stringify(requests[1]?.messages.at(-1)), 'could not be encoded', 'the model sees the encode failure')
+        }),
+      )
+    }),
+  )
+
+  live('a schema failure names the failing argument in the tool error the model reads', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const requests: Array<ModelRequest> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          plugins: [oddPlugin],
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.city'] }] },
+          turns: [
+            request => {
+              requests.push(request)
+              return { toolCalls: [{ name: 'fixture_city', params: { city: 3 } }] }
+            },
+            request => {
+              requests.push(request)
+              return { text: ['Fixed.'] }
+            },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('look up Paris')
+          const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
+          assert.strictEqual(run.state, 'completed')
+          const [result] = yield* toolResults(threadId)
+          assert.strictEqual(result?.isError, true)
+          assert.include(JSON.stringify(result?.output), '"path":["city"]')
+          assert.include(JSON.stringify(result?.output), 'city')
+          assert.include(JSON.stringify(requests[1]?.messages.at(-1)), '"path":["city"]')
         }),
       )
     }),

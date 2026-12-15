@@ -185,7 +185,8 @@ const whatOf = (error: WireError, failed: typeof Schema.Json.Type | undefined): 
   Match.valueTags(error, {
     ApprovalRequired: approval => `${approval.operationId} needs a human's approval (${approval.reason.replace(/\.+$/u, '')}).`,
     OperationDenied: denied => `${denied.operationId} was denied by ${denied.by}: ${denied.reason}`,
-    InvalidInput: invalid => `invalid input for ${invalid.operationId}: ${invalid.message}`,
+    InvalidInput: invalid =>
+      `invalid input for ${invalid.operationId}: ${invalid.message}${invalid.path === undefined || invalid.path.length === 0 ? '' : ` (argument ${invalid.path.join('.')})`}`,
     OperationFailed: failure => `${failure.operationId} failed: ${failed === undefined ? 'the failure carries no JSON detail' : failureText(failed)}`,
     PlanDrift: () => 'the harness changed while this call was pinned; call the tool again',
     ResolutionError: unresolved => `${unresolved.operationId}: ${unresolved.message}`,

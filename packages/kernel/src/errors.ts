@@ -66,6 +66,8 @@ export class InvalidInput extends Schema.TaggedError<InvalidInput>()('InvalidInp
   operationId: Schema.String,
   by: Schema.String,
   message: Schema.String,
+  /** The argument path of the Schema issue (`['city']`, `['items', '0']`), when the failure points at one. */
+  path: Schema.optional(Schema.Array(Schema.String)),
   hint,
 }) {}
 

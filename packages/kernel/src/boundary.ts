@@ -1,14 +1,44 @@
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Option, Schema, type SchemaIssue } from 'effect'
 import { Codecs } from './codecs.ts'
 import { ApprovalRequired, InvalidInput, type InvokeError, OperationDenied, OperationFailed, PlanDrift, ResolutionError, type WireError } from './errors.ts'
 import { errorHints } from './hints.ts'
 import type { AnyOperation } from './operation.ts'
 
+/** The first argument path a Schema issue tree points at, if any (`['city']`). */
+const firstPath = (issue: SchemaIssue.Issue, prefix: ReadonlyArray<string> = []): ReadonlyArray<string> | undefined => {
+  switch (issue._tag) {
+    case 'Pointer': {
+      const path = [...prefix, ...issue.path.map(key => String(key))]
+      return firstPath(issue.issue, path) ?? (path.length > 0 ? path : undefined)
+    }
+    case 'Composite':
+    case 'AnyOf': {
+      for (const child of issue.issues) {
+        const found = firstPath(child, prefix)
+        if (found !== undefined) return found
+      }
+      return undefined
+    }
+    case 'Filter':
+    case 'Encoding':
+      return firstPath(issue.issue, prefix)
+    default:
+      return prefix.length > 0 ? prefix : undefined
+  }
+}
+
 const decodeInput = (operation: AnyOperation, input: unknown) =>
   Schema.decodeUnknownEffect(Codecs.json(operation.input))(input).pipe(
-    Effect.mapError(
-      error => new InvalidInput({ operationId: operation.id, by: 'boundary', message: error.message, hint: errorHints.boundaryInput(operation.id) }),
-    ),
+    Effect.mapError(error => {
+      const path = firstPath(error.issue)
+      return new InvalidInput({
+        operationId: operation.id,
+        by: 'boundary',
+        message: error.message,
+        ...(path === undefined ? {} : { path }),
+        hint: errorHints.boundaryInput(operation.id),
+      })
+    }),
   )
 
 /** The encoded form of an operation's output: canonical JSON, which is what every transport reads. */
