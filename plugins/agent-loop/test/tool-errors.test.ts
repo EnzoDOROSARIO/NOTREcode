@@ -1,0 +1,122 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import type { ModelRequest } from '@notrecode/models/contracts'
+import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { Effect, type Scope, Schema } from 'effect'
+import { agentRun } from '../src/index.ts'
+import { scratch, session } from './harness.ts'
+
+const model = 'scripted/default'
+
+/** `Schema.Any` lets a non-JSON value (NaN) pass the output codec and fail the JSON decode in the loop. */
+const odd = defineOperation({
+  id: 'fixture.odd',
+  kind: 'query',
+  description: 'Returns a value that is not JSON.',
+  input: Schema.Struct({}),
+  output: Schema.Any,
+})
+
+const oddPlugin = definePlugin({
+  id: 'fixture-odd',
+  version: '1.0.0',
+  operations: [odd],
+  setup: Effect.succeed([contribute(odd).impl({ name: 'nan', run: () => Effect.succeed(Number.NaN) })]),
+})
+
+const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>
+  it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)))
+
+const startThread = (text: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const thread = yield* kernel.invoke(threadsCreate, { title: 'task' })
+    yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+
+    return thread.id
+  })
+
+const toolResults = (threadId: string) =>
+  Effect.flatMap(Effect.service(Kernel), kernel =>
+    Effect.map(kernel.invoke(messagesList, { thread: threadId, limit: 500 }), page =>
+      page.messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'ToolResult' ? [part] : []))),
+    ),
+  )
+
+describe('tool failures', () => {
+  live('a tool output that fails JSON encoding becomes an error result the model reads, never a dead turn', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const requests: Array<ModelRequest> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          plugins: [oddPlugin],
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.odd'] }] },
+          turns: [
+            request => {
+              requests.push(request)
+              return { toolCalls: [{ name: 'fixture_odd', params: {} }] }
+            },
+            request => {
+              requests.push(request)
+              return { text: ['Recovered.'] }
+            },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('call the odd tool')
+          const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
+          assert.strictEqual(run.state, 'completed')
+          const [result] = yield* toolResults(threadId)
+          assert.strictEqual(result?.isError, true)
+          const output = result?.output
+          assert.isObject(output)
+          assert.include(JSON.stringify(output), 'fixture.odd')
+          assert.match(JSON.stringify(output), /could not be encoded/)
+          assert.include(JSON.stringify(requests[1]?.messages.at(-1)), 'could not be encoded', 'the model sees the encode failure')
+        }),
+      )
+    }),
+  )
+
+  live('calling a tool that is not offered returns an unknown-tool error result to the model', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const requests: Array<ModelRequest> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { defaultModel: model },
+          turns: [
+            request => {
+              requests.push(request)
+              return { toolCalls: [{ name: 'not_a_tool', params: {} }] }
+            },
+            request => {
+              requests.push(request)
+              return { text: ['Noted.'] }
+            },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('call a missing tool')
+          const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
+          assert.strictEqual(run.state, 'completed')
+          const [result] = yield* toolResults(threadId)
+          assert.strictEqual(result?.isError, true)
+          assert.include(JSON.stringify(result?.output), 'unknown tool not_a_tool')
+          assert.include(JSON.stringify(requests[1]?.messages.at(-1)), 'unknown tool not_a_tool')
+        }),
+      )
+    }),
+  )
+})

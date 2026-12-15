@@ -277,7 +277,12 @@ const runTool = Effect.fn('tool run')(function* (call: ToolCallRecord, as: Invoc
     Effect.catch(error =>
       Effect.gen(function* () {
         if (error._tag === 'ApprovalRequired') return { _tag: 'NeedsApproval', reason: error.reason } satisfies ToolOutcome
-        if (error._tag === 'SchemaError') return yield* Effect.die(error)
+        if (error._tag === 'SchemaError')
+          return {
+            _tag: 'Done',
+            output: { error: `tool ${call.operationId ?? call.toolName} returned a result that could not be encoded as JSON: ${error.message}` },
+            isError: true,
+          } satisfies ToolOutcome
         const output = yield* Effect.orDie(Effect.flatMap(encodeWireError(error), toJson))
 
         return { _tag: 'Done', output, isError: true } satisfies ToolOutcome
