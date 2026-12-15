@@ -538,6 +538,10 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   QueuedMessage: {},
   /** The queue card read the stored queue again: the drafts it now shows, or that went out at once, stop being pending. */
   ReadQueue: {},
+  /** A press while the last send was still unanswered: its words wait in the queue, the send in flight keeps its ack. */
+  QueuedMore: {},
+  /** That press was not queued: its words and files come back to the composer, the send in flight untouched. */
+  QueuedMoreFailed: { message: Schema.String, text: Schema.String, files: Schema.Array(Pending) },
   /** `web.toolCalls`, `web.busyEnter`, `web.fontSize` and `web.forceStopAfter` now, and after every settings change from any client. */
   ReceivedPreferences: {
     foldsOpen: Schema.Boolean,
@@ -1326,6 +1330,8 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
     files: Schema.Array(Pending),
     correlationId: Schema.String,
     claim: Schema.optionalKey(DraftClaim),
+    /** A press while the last send is still in flight: its answer leaves that send's own ack to settle the composer. */
+    whileSending: Schema.optionalKey(Schema.Boolean),
   },
   success: ThreadViewMessage,
 }) {
@@ -1333,7 +1339,7 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ threadId, text, files, correlationId, claim }) =>
+      return ({ threadId, text, files, correlationId, claim, whileSending }) =>
         Effect.gen(function* () {
           const lost = yield* claimFirst(client, claim)
           if (Option.isSome(lost)) return lost.value
@@ -1342,8 +1348,16 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
             files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId: clientId })))
           yield* agentReads.of().queue.add(client, { threadId, text, clientId, ...(attachments.length === 0 ? {} : { attachments }) }, correlated(clientId))
 
-          return ThreadViewMessage.QueuedMessage()
-        }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: `Could not queue it: ${describeError(error)}` }))))
+          return whileSending === true ? ThreadViewMessage.QueuedMore() : ThreadViewMessage.QueuedMessage()
+        }).pipe(
+          Effect.catch(error =>
+            Effect.succeed(
+              whileSending === true
+                ? ThreadViewMessage.QueuedMoreFailed({ message: `Could not queue it: ${describeError(error)}`, text, files })
+                : ThreadViewMessage.SteerFailed({ message: `Could not queue it: ${describeError(error)}` }),
+            ),
+          ),
+        )
     }),
   )
 }
@@ -1768,8 +1782,26 @@ const sentAgent = (model: ThreadViewModel): ThreadViewModel['agent'] => {
   return role === '' ? asked : { id: role, model: model.route === null ? '' : asked.model }
 }
 
+/**
+ * A press while the last send is still unanswered: the words typed after it (and any files added since) go to the thread's
+ * queue in order instead of being dropped, and the field keeps only what is being sent so its own ack clears it. A press
+ * with nothing new does nothing.
+ */
+const queuedWhileSending = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
+  const sent = model.sending
+  if (sent === null || model.threadId === '') return only(model)
+  const text = typedAfterSend({ sent: sent.draft, field: model.draft }).trim()
+  // Files the send in flight already carries stay its own, for its ack to clear.
+  const files = model.pending.filter(file => !sent.files.includes(file))
+  if (text === '' && files.length === 0) return only(model)
+  return {
+    model: { ...model, draft: sent.draft, pending: sent.files },
+    commands: [QueueTurn.make({ threadId: model.threadId, text, files, correlationId, whileSending: true })],
+  }
+}
+
 const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
-  if (model.sending !== null) return only(model)
+  if (model.sending !== null) return queuedWhileSending(model, correlationId)
   if (model.busy && (model.pending.length > 0 || annotationsAlone(model))) return queuedWithFiles(model, correlationId)
   const text = model.draft.trim()
   if ((text === '' && (model.busy || (model.pending.length === 0 && !sendsAlone(model)))) || (model.busy && model.runId === '')) return only(model)
@@ -2381,6 +2413,15 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       only({ ...sentFrom(model), queued: model.queued + 1, queuing: model.queuing.map(entry => ({ ...entry, settled: true })) }),
     ReadQueue: (): ThreadViewStep =>
       model.queuing.some(entry => entry.settled) ? only({ ...model, queuing: model.queuing.filter(entry => !entry.settled) }) : only(model),
+    QueuedMore: (): ThreadViewStep => only({ ...model, queued: model.queued + 1 }),
+    QueuedMoreFailed: (message): ThreadViewStep =>
+      only({
+        ...model,
+        draft: model.draft === '' ? message.text : `${model.draft}\n${message.text}`,
+        pending: [...model.pending, ...message.files],
+        error: message.message,
+        errorTag: '',
+      }),
     ReceivedPreferences: (message): ThreadViewStep =>
       only({
         ...model,

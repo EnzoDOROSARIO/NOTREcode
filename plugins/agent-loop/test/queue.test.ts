@@ -516,6 +516,60 @@ describe('the message queue', () => {
     }),
   )
 
+  live('several messages added in a row while a turn runs keep their order and go out one turn each', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.wait'] }] },
+          plugins: [fixtureTools(gates)],
+          turns: [
+            { toolCalls: [{ name: 'fixture_wait', params: {} }] },
+            { text: ['first done'] },
+            { text: ['second done'] },
+            { text: ['third done'] },
+            { text: ['fourth done'] },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'fast presses' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          yield* kernel.invoke(agentRun, { threadId: thread.id })
+          yield* Deferred.await(gates.reached)
+          // Three presses in a row, each with the sender id its own press made.
+          const pressed = yield* Effect.forEach(['second', 'third', 'fourth'], (text, at) =>
+            kernel.invoke(agentQueueAdd, { threadId: thread.id, text, clientId: `press-${at}` }),
+          )
+          assert.deepStrictEqual(
+            pressed.map(message => message.queued?.text),
+            ['second', 'third', 'fourth'],
+            'queued in the order they were pressed',
+          )
+          yield* Deferred.succeed(gates.release, undefined)
+          yield* messagesOf(thread.id).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: texts => texts.includes('agent:fourth done') }),
+            Effect.timeout('8 seconds'),
+          )
+          assert.deepStrictEqual(yield* messagesOf(thread.id), [
+            'human:first',
+            'agent:first done',
+            'human:second',
+            'agent:second done',
+            'human:third',
+            'agent:third done',
+            'human:fourth',
+            'agent:fourth done',
+          ])
+          assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages, [], 'each sent once, then gone')
+        }),
+      )
+    }),
+  )
+
   live('a message queued with a picture while the turn runs is posted with that picture as the next turn', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

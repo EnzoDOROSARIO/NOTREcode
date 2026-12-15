@@ -196,6 +196,37 @@ describe('thread view messages', () => {
     assert.strictEqual(send(failed.model, ThreadViewMessage.StartedRun({ runId: 'r1' })).model.sendKey, '')
   })
 
+  it('a press while the last send is unanswered queues the new words instead of dropping them', () => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Fix the login' }
+    const sent = send(model, { _tag: 'Submitted' })
+    assert.strictEqual(sent.commands[0]?.name, 'SendMessage')
+    const pressed = send({ ...sent.model, draft: 'Fix the login and the logout' }, { _tag: 'Submitted' })
+    assert.strictEqual(pressed.commands[0]?.name, 'QueueTurn')
+    assert.deepStrictEqual(argsOf(pressed.commands[0]), {
+      threadId: 't1',
+      text: 'and the logout',
+      files: [],
+      correlationId: '',
+      whileSending: true,
+    })
+    assert.strictEqual(pressed.model.draft, 'Fix the login', 'the field keeps what is being sent')
+    assert.lengthOf(send(pressed.model, { _tag: 'Submitted' }).commands, 0, 'a press with nothing new does nothing')
+
+    const queued = send(pressed.model, ThreadViewMessage.QueuedMore()).model
+    assert.strictEqual(queued.queued, 1, 'the dock’s queue part reads itself again')
+    assert.isNotNull(queued.sending, 'the send in flight keeps its own ack')
+    const acked = send(queued, ThreadViewMessage.StartedRun({ runId: 'run-1' })).model
+    assert.strictEqual(acked.draft, '', 'the first send’s ack clears what it sent')
+
+    const failed = send(
+      pressed.model,
+      ThreadViewMessage.QueuedMoreFailed({ message: 'Could not queue it: Disconnected', text: 'and the logout', files: [] }),
+    ).model
+    assert.strictEqual(failed.draft, 'Fix the login\nand the logout', 'a queue that failed gives the words back')
+    assert.strictEqual(failed.error, 'Could not queue it: Disconnected')
+    assert.isNotNull(failed.sending)
+  })
+
   it('an empty draft sends what the attachment row holds alone, for its own thread only, and nothing once it is gone', () => {
     const model = threadViewInitial('t1', 'Fix login')
     assert.lengthOf(send(model, { _tag: 'Submitted' }).commands, 0, 'nothing to send')
