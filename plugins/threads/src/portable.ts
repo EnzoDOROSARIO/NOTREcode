@@ -66,7 +66,7 @@ import {
   ThreadsStorageFailure,
 } from './contracts.ts'
 import { seenOperations, threadsSee, threadsSeen, threadsSeenMany } from './seen-contracts.ts'
-import { emptyFacts, threadsCounts, threadsFacts, threadsMark } from './facts-contracts.ts'
+import { emptyFacts, threadsCounts, threadsFacts, threadsMark, threadsPlacementFacts } from './facts-contracts.ts'
 import { ThreadSections } from './thread-sections.ts'
 import { ThreadLineage } from './lineage.ts'
 import { MessageViews } from './message-view.ts'
@@ -87,16 +87,15 @@ const defaultPurgeLimit = 200
 const dayMillis = 24 * 60 * 60 * 1000
 
 /**
- * `threads.counts`' sections: every listed thread's facts, read through `threads.facts` so each plugin's finalize fills
- * its part (the agent loop's state and waits), then placed by the list's own rules.
+ * `threads.counts`' sections: every thread's placement facts, read in bulk through `threads.placementFacts` so the agent
+ * loop's finalize fills its state and waits, then placed by the list's own rules.
  */
-const sectionCounts = Effect.fn('threads count sections')(function* (input: { readonly threads: ReadonlyArray<string>; readonly open: ReadonlyArray<string> }) {
+const sectionCounts = Effect.fn('threads count sections')(function* (input: { readonly project: string | undefined; readonly open: ReadonlyArray<string> }) {
   const kernel = yield* Kernel
-  const batches = Array.from({ length: Math.ceil(input.threads.length / 100) }, (_, index) => input.threads.slice(index * 100, index * 100 + 100))
-  const read = yield* Effect.forEach(batches, threads => kernel.invoke(threadsFacts, { threads }))
-  yield* Effect.annotateCurrentSpan({ threads: input.threads.length })
+  const read = yield* kernel.invoke(threadsPlacementFacts, input.project === undefined ? {} : { project: input.project })
+  yield* Effect.annotateCurrentSpan({ threads: read.facts.length })
 
-  return ThreadSections.count({ facts: read.flatMap(answer => answer.facts), open: input.open })
+  return ThreadSections.count({ facts: read.facts, open: input.open })
 })
 
 /**
@@ -225,7 +224,7 @@ export const makePortableThreadsPlugin = (
   definePlugin({
     id: 'threads',
     version: '0.3.0',
-    operations: [...operations, ...seenOperations, threadsFacts, threadsMark, threadsCounts, ...projectOperations],
+    operations: [...operations, ...seenOperations, threadsFacts, threadsMark, threadsCounts, threadsPlacementFacts, ...projectOperations],
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'threads', migrations: [...migrations, ...projectsMigrations] })
@@ -484,14 +483,25 @@ export const makePortableThreadsPlugin = (
               const invocation = yield* CurrentInvocation
               const now = yield* Clock.currentTimeMillis
               const counts = yield* store.counts({ participant: invocation.participant.id, project: input.project ?? null, settledBefore: now - settleMillis })
-              const listed = yield* store.listThreads(input.project === undefined ? {} : { project: input.project })
 
-              return {
-                ...counts,
-                working: 0,
-                attention: 0,
-                sections: yield* sectionCounts({ threads: listed.map(thread => thread.id), open: input.open ?? [] }),
-              }
+              return { ...counts, working: 0, attention: 0, sections: yield* sectionCounts({ project: input.project, open: input.open ?? [] }) }
+            }),
+        }),
+        contribute(threadsPlacementFacts).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const now = yield* Clock.currentTimeMillis
+              const rows = yield* store.placementRows({
+                participant: invocation.participant.id,
+                project: input.project ?? null,
+                settledBefore: now - settleMillis,
+                now,
+              })
+
+              return { facts: rows.map(row => ({ ...row, state: 'idle' as const, waitingOn: '' })) }
             }),
         }),
         contribute(threadsMark).impl({

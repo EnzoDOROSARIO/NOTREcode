@@ -116,6 +116,34 @@ export const threadsCounts = defineOperation({
   error: ReadError,
 })
 
+/**
+ * The facts the thread list places a row by (`thread-sections.ts`), for every unarchived thread at once: the threads
+ * plugin answers its marks, parent, settle and messages in one read; the agent loop fills `state`, `waitingOn` and `empty`
+ * from its runs in one `finalize`. What `threads.counts` counts the sections from.
+ */
+export const PlacementFacts = ThreadFacts.mapFields(fields => ({
+  thread: fields.thread,
+  state: fields.state,
+  pinned: fields.pinned,
+  done: fields.done,
+  snoozedUntil: fields.snoozedUntil,
+  settled: fields.settled,
+  parent: fields.parent,
+  empty: fields.empty,
+  waitingOn: fields.waitingOn,
+}))
+export type PlacementFacts = typeof PlacementFacts.Type
+
+export const threadsPlacementFacts = defineOperation({
+  id: 'threads.placementFacts',
+  kind: 'query',
+  description:
+    "Internal to `threads.counts`: every unarchived thread's placement facts (state, marks, settled, parent, empty, what it waits on the person for), or `project`'s, in one read per plugin. Not exposed. Read-only.",
+  input: Schema.Struct({ project: Schema.optionalKey(Schema.String) }),
+  output: Schema.Struct({ facts: Schema.Array(PlacementFacts) }),
+  error: ReadError,
+})
+
 /** A fact with nothing known yet: what each contributing plugin starts from. */
 export const emptyFacts = (thread: string): ThreadFacts => ({
   thread,

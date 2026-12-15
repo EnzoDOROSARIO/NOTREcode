@@ -3,7 +3,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { runsGet, runsList } from '@notrecode/runs/contracts'
 import { messagesList, threadsGet, threadsList } from '@notrecode/threads/contracts'
-import { type ThreadFacts, threadsCounts, threadsFacts } from '@notrecode/threads/facts'
+import { type PlacementFacts, type ThreadFacts, threadsCounts, threadsFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { ThreadSections } from '@notrecode/threads/thread-sections'
 import { Effect, Option, Schema } from 'effect'
 import { turnRunKind } from './contracts.ts'
@@ -50,55 +50,126 @@ const personWaits = Effect.gen(function* () {
 const goingOn: ReadonlyArray<'queued' | 'running' | 'waitingApproval' | 'waiting' | 'paused'> = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
 
 /**
- * The row state the thread's runs still going give it, by the list's own live reading: an external CLI's turn, or a
+ * The row state a thread's runs still going give it, by the list's own live reading: an external CLI's turn, or a
  * CLI session's background work, works as an agent loop turn does. `null` when none moves the row.
  */
+const liveOf = (runs: ReadonlyArray<{ readonly kind: string; readonly state: string }>) => {
+  const states = runs.map(ThreadSections.runRowState)
+
+  return states.includes('working') ? ('working' as const) : states.includes('waiting') ? ('waiting' as const) : null
+}
+
 const liveStateOf = (threadId: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
-    const runs = yield* kernel.invoke(runsList, { threadId, states: goingOn, limit: 20 })
-    const states = runs.map(ThreadSections.runRowState)
 
-    return states.includes('working') ? ('working' as const) : states.includes('waiting') ? ('waiting' as const) : null
+    return liveOf(yield* kernel.invoke(runsList, { threadId, states: goingOn, limit: 20 }))
   }).pipe(Effect.orElseSucceed(() => null))
 
-/** The words a row says for a run of another kind that moves it: what its thread is doing, or that it waits. */
-const liveFacts = (facts: ThreadFacts, state: 'working' | 'waiting') =>
-  Effect.map(state === 'working' ? activityOf(facts.thread) : Effect.succeed('Waiting'), activity => ({ ...facts, empty: false, state, activity }))
+/** What a thread's runs decide about its row's place: its state, what it waits on the person for, and whether it is empty. */
+type RunPlacement = Pick<ThreadFacts, 'state' | 'waitingOn' | 'empty'>
+
+/**
+ * A thread's state from its runs, one reading for a row's facts and for the counts' bulk read: waiting on the person
+ * unless its last turn works, else its last turn's state, a run of another kind still going (`liveOf`), or a failed
+ * last turn. `empty` stays the thread's own unless a run was ever recorded on it.
+ */
+const stateFromRuns = (input: {
+  readonly waitingOn: string | undefined
+  readonly last: { readonly state: string } | undefined
+  readonly live: 'working' | 'waiting' | null
+  readonly empty: boolean
+  readonly anyRun: boolean
+  /** What the thread says without its runs: an earlier finalize's (a mirrored subagent's state), or idle. */
+  readonly base: Pick<ThreadFacts, 'state' | 'waitingOn'>
+}): RunPlacement => {
+  const last = input.last
+  const waitingOn = input.base.waitingOn
+  if (input.waitingOn !== undefined && (last === undefined || !working.includes(last.state)))
+    return { state: 'waiting', waitingOn: input.waitingOn, empty: false }
+  if (last === undefined)
+    return input.live !== null ? { state: input.live, waitingOn, empty: false } : { state: input.base.state, waitingOn, empty: input.empty && !input.anyRun }
+  if (working.includes(last.state)) return { state: 'working', waitingOn, empty: false }
+  if (waiting.includes(last.state)) return { state: 'waiting', waitingOn, empty: false }
+  if (input.live !== null) return { state: input.live, waitingOn, empty: false }
+  return { state: last.state === 'failed' ? 'failed' : input.base.state, waitingOn, empty: false }
+}
+
+/** What a row says it does: what a working thread uses, what a waiting one waits for. */
+const activityFor = (input: {
+  readonly facts: ThreadFacts
+  readonly placed: ReturnType<typeof stateFromRuns>
+  readonly last: { readonly state: string; readonly pendingApproval: unknown } | undefined
+}) => {
+  if (input.placed.waitingOn !== '') return Effect.succeed('Waiting for you')
+  if (input.placed.state === 'working') return activityOf(input.facts.thread)
+  if (input.placed.state !== 'waiting') return Effect.succeed(input.facts.activity)
+  const approval = input.last !== undefined && waiting.includes(input.last.state) && input.last.pendingApproval !== null
+  return Effect.succeed(approval ? 'Waiting for approval' : 'Waiting')
+}
 
 const factsOf = (base: ThreadFacts, waits: ReadonlyMap<string, string>) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const waitingOn = waits.get(base.thread)
     const [last] = yield* kernel.invoke(runsList, { kind: turnRunKind, threadId: base.thread, limit: 1 })
-    if (waitingOn !== undefined && (last === undefined || !working.includes(last.state)))
-      return { ...base, empty: false, state: 'waiting' as const, activity: 'Waiting for you', waitingOn }
-    const live = last !== undefined && (working.includes(last.state) || waiting.includes(last.state)) ? null : yield* liveStateOf(base.thread)
-    if (last === undefined) {
-      if (live !== null) return yield* liveFacts(base, live)
-      if (!base.empty) return base
-      const [any] = yield* kernel.invoke(runsList, { threadId: base.thread, limit: 1 })
-      return any === undefined ? base : { ...base, empty: false }
-    }
+    const asksPerson = waitingOn !== undefined && (last === undefined || !working.includes(last.state))
+    const turnGoes = last !== undefined && (working.includes(last.state) || waiting.includes(last.state))
+    const live = asksPerson || turnGoes ? null : yield* liveStateOf(base.thread)
+    const anyRun =
+      last === undefined && live === null && base.empty && !asksPerson
+        ? (yield* kernel.invoke(runsList, { threadId: base.thread, limit: 1 })).length > 0
+        : false
+    const placed = stateFromRuns({ waitingOn, last, live, empty: base.empty, anyRun, base })
+    // No run says anything: the row keeps what it was given, a mirrored subagent's state and activity included.
+    if (last === undefined && live === null && !asksPerson) return { ...base, empty: placed.empty }
+    const activity = yield* activityFor({ facts: base, placed, last })
+    if (last === undefined || asksPerson) return { ...base, ...placed, activity }
     // The binding is the turn's input, which the summary leaves out: one read of the last turn per row.
     const detail = yield* kernel.invoke(runsGet, { runId: last.runId }).pipe(Effect.option)
-    const facts = {
+
+    return {
       ...base,
-      empty: false,
+      ...placed,
+      activity,
       host: Option.match(detail, { onNone: () => '', onSome: found => workerOf(found.input) }),
       startedAt: last.createdAt,
-      endedAt: working.includes(last.state) || waiting.includes(last.state) ? null : last.updatedAt,
+      endedAt: turnGoes ? null : last.updatedAt,
       model: last.agent?.model ?? '',
     }
-    if (working.includes(last.state)) return { ...facts, state: 'working' as const, activity: yield* activityOf(facts.thread) }
-
-    if (waiting.includes(last.state))
-      return { ...facts, state: 'waiting' as const, activity: last.pendingApproval === null ? 'Waiting' : 'Waiting for approval' }
-    if (live !== null) return yield* liveFacts(facts, live)
-
-    if (last.state === 'failed') return { ...facts, state: 'failed' as const }
-    return facts
   }).pipe(Effect.orElseSucceed(() => base))
+
+/**
+ * The placement facts of every thread at once (`threads.placementFacts`, what `threads.counts` counts): the same reading
+ * of runs as a row's facts (`stateFromRuns`), from four bulk reads instead of a few per thread.
+ */
+const placementsOf = (facts: ReadonlyArray<PlacementFacts>) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const [waits, lastTurns, going, anyRuns] = yield* Effect.all(
+      [
+        personWaits,
+        kernel.invoke(runsList, { kind: turnRunKind, latestPerThread: true, limit: 1000 }),
+        kernel.invoke(runsList, { states: goingOn, limit: 1000 }),
+        kernel.invoke(runsList, { latestPerThread: true, limit: 1000 }),
+      ],
+      { concurrency: 4 },
+    )
+    const lastOf = new Map(lastTurns.flatMap(run => (run.threadId === null ? [] : [[run.threadId, run] as const])))
+    const goingOf = Map.groupBy(going, run => run.threadId ?? '')
+    const used = new Set(anyRuns.flatMap(run => (run.threadId === null ? [] : [run.threadId])))
+
+    return facts.map(base => {
+      const waitingOn = waits.get(base.thread)
+      const last = lastOf.get(base.thread)
+      const asksPerson = waitingOn !== undefined && (last === undefined || !working.includes(last.state))
+      const turnGoes = last !== undefined && (working.includes(last.state) || waiting.includes(last.state))
+      const live = asksPerson || turnGoes ? null : liveOf(goingOf.get(base.thread) ?? [])
+      const placed = stateFromRuns({ waitingOn, last, live, empty: base.empty, anyRun: used.has(base.thread), base })
+
+      return { ...base, state: placed.state, waitingOn: placed.waitingOn, empty: placed.empty }
+    })
+  }).pipe(Effect.orElseSucceed(() => facts))
 
 /**
  * A thread's draft mark (`threads.list`): a thread with any run — a turn running, parked or finished without posting a
@@ -202,4 +273,11 @@ const threadCountsContribution = whenLoaded(
   }),
 )
 
-export const threadListContributions = [threadFactsContribution, threadCountsContribution, threadListEmptyContribution]
+const placementFactsContribution = whenLoaded(
+  contribute(threadsPlacementFacts).finalize({
+    name: 'agent-loop-state',
+    map: output => Effect.map(placementsOf(output.facts), facts => ({ facts })),
+  }),
+)
+
+export const threadListContributions = [threadFactsContribution, threadCountsContribution, threadListEmptyContribution, placementFactsContribution]

@@ -561,6 +561,18 @@ describe.concurrent('runs operations', () => {
             assert.deepStrictEqual((yield* session.kernel.invoke(runsList, {})).map(run => run.runId).sort(), ['bad', 'run-1', 'run-2', 'turn'])
             const failed = yield* session.kernel.invoke(runsList, { states: ['failed'] })
             assert.deepStrictEqual(failed.map(run => run.runId).sort(), ['bad', 'turn'])
+            // Each thread's newest run only, among the runs the other filters keep; a run with no thread is in none.
+            yield* session.kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['D'] }, runId: 'run-3', threadId: 'thread-1' })
+            yield* session.kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: 1 }, runId: 'bad-2', threadId: 'thread-2' })
+            assert.deepStrictEqual((yield* session.kernel.invoke(runsList, { latestPerThread: true })).map(run => run.runId).sort(), ['bad-2', 'run-3'])
+            assert.deepStrictEqual(
+              (yield* session.kernel.invoke(runsList, { latestPerThread: true, states: ['completed'] })).map(run => run.runId),
+              ['run-3'],
+            )
+            assert.deepStrictEqual(
+              (yield* session.kernel.invoke(runsList, { latestPerThread: true, threadId: 'thread-1', states: ['failed'] })).map(run => run.runId),
+              [],
+            )
             const missing = yield* Effect.flip(session.kernel.invoke(runsGet, { runId: 'missing' }))
             assert.strictEqual(missing._tag, 'RunNotFound')
           }),

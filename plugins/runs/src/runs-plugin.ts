@@ -2432,6 +2432,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
                 kind: input.kind,
                 threadId,
                 project: input.project,
+                latestPerThread: input.latestPerThread,
               })
 
               return rows.map(summary)

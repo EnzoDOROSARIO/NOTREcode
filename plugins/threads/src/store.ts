@@ -489,6 +489,43 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         Effect.mapError(storageFailure),
       ),
 
+    /**
+     * Every unarchived thread's placement facts for `participant` (or `project`'s), in one read: what `threads.facts`
+     * reads per row for its marks, parent, settle and emptiness. Done holds until someone else posts after the mark.
+     */
+    placementRows: (input: { readonly participant: string; readonly project: string | null; readonly settledBefore: number; readonly now: number }) =>
+      sql<{
+        readonly id: string
+        readonly parent: string | null
+        readonly pinned: number
+        readonly done: number
+        readonly snoozed_until: number | null
+        readonly settled: number
+        readonly empty: number
+      }>`SELECT t.id AS id, l.parent_thread AS parent, COALESCE(k.pinned, 0) AS pinned,
+          (k.done_seq IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id AND m.seq > k.done_seq AND json_extract(m.author, '$.id') != ${input.participant})) AS done,
+          CASE WHEN k.snoozed_until > ${input.now} THEN k.snoozed_until ELSE NULL END AS snoozed_until,
+          (COALESCE(k.pinned, 0) = 0 AND t.updated_at <= ${input.settledBefore}) AS settled,
+          NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id) AS empty
+        FROM threads t
+        LEFT JOIN thread_links l ON l.thread_id = t.id
+        LEFT JOIN thread_marks k ON k.thread_id = t.id AND k.participant = ${input.participant}
+        WHERE t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))`.pipe(
+        Effect.map(rows =>
+          rows.map(row => ({
+            thread: row.id,
+            parent: row.parent,
+            pinned: row.pinned === 1,
+            done: row.done === 1,
+            snoozedUntil: row.snoozed_until,
+            settled: row.settled === 1,
+            empty: row.empty === 1,
+          })),
+        ),
+        Effect.mapError(storageFailure),
+      ),
+
     /** `participant`'s marks on `thread`: unpinned, not done and not snoozed when never marked. */
     marksOf: (input: { readonly thread: string; readonly participant: string }) =>
       sql<{

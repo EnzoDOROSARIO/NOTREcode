@@ -396,21 +396,29 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
       readonly project?: string | undefined
       /** Recovery's project window: this project's runs plus the legacy ids it adopted; absent sees every run. */
       readonly scope?: ProjectScope | undefined
+      /** Only each thread's most recently updated run of the ones kept; runs with no thread are left out. */
+      readonly latestPerThread?: boolean | undefined
       readonly limit: number
-    }) =>
-      query('listRuns')(
+    }) => {
+      const where = sql.and([
+        ...(filter.states === undefined ? [] : [sql.in('state', filter.states)]),
+        ...(filter.compensations === undefined ? [] : [sql.in('compensation', filter.compensations)]),
+        ...(filter.kind === undefined ? [] : [sql`kind = ${filter.kind}`]),
+        ...(filter.threadId === undefined ? [] : [sql`thread_id = ${filter.threadId}`]),
+        ...(filter.project === undefined ? [] : [sql`project = ${filter.project}`]),
+        ...(filter.scope === undefined ? [] : [inScope(filter.scope)]),
+        ...(filter.latestPerThread === true ? [sql`thread_id IS NOT NULL`] : []),
+      ])
+      return query('listRuns')(
         Effect.flatMap(
-          sql`SELECT * FROM runs WHERE ${sql.and([
-            ...(filter.states === undefined ? [] : [sql.in('state', filter.states)]),
-            ...(filter.compensations === undefined ? [] : [sql.in('compensation', filter.compensations)]),
-            ...(filter.kind === undefined ? [] : [sql`kind = ${filter.kind}`]),
-            ...(filter.threadId === undefined ? [] : [sql`thread_id = ${filter.threadId}`]),
-            ...(filter.project === undefined ? [] : [sql`project = ${filter.project}`]),
-            ...(filter.scope === undefined ? [] : [inScope(filter.scope)]),
-          ])} ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`,
+          filter.latestPerThread === true
+            ? sql`SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY updated_at DESC, run_id) AS thread_rank FROM runs WHERE ${where})
+                WHERE thread_rank = 1 ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
+            : sql`SELECT * FROM runs WHERE ${where} ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`,
           decodeRuns,
         ),
-      ),
+      )
+    },
 
     /**
      * Takes ownership of a run for one drive, leased to `owner` for `leaseMillis`. Every later drive write is fenced on

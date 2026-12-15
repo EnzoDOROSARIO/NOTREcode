@@ -4,7 +4,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { awaitEvent, runKind, runsSignal, runsStart, WaitOutcome } from '@notrecode/runs'
 import { messagesSend, threadsCreate, threadsLink, threadsList } from '@notrecode/threads/contracts'
-import { threadsCounts, threadsFacts, threadsMark } from '@notrecode/threads/facts'
+import { threadsCounts, threadsFacts, threadsMark, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { threadsSee } from '@notrecode/threads/seen'
 import { Deferred, Effect, Schema, type Scope } from 'effect'
 import { agentRun } from '../src/index.ts'
@@ -214,6 +214,12 @@ describe('threads.facts', () => {
           assert.deepStrictEqual(
             facts.map(fact => fact.state),
             ['working', 'working', 'idle'],
+          )
+          // The counts' bulk read places each thread as its row's facts do.
+          const placed = new Map((yield* kernel.invoke(threadsPlacementFacts, {})).facts.map(each => [each.thread, each.state]))
+          assert.deepStrictEqual(
+            facts.map(fact => placed.get(fact.thread)),
+            facts.map(fact => fact.state),
           )
           const counts = yield* kernel.invoke(threadsCounts, {})
           assert.deepInclude(counts.sections, { active: 2, idle: 1 })
