@@ -52,7 +52,8 @@ describe('web: Stop becomes Force stop on a turn that runs on', () => {
             const force = page.locator('#interrupt[aria-label="Force stop"]')
             yield* Effect.promise(() => force.waitFor({ timeout: 30_000 }))
             yield* seeAttached(page, '#run-state[data-state="running"]')
-            assert.strictEqual(yield* Effect.promise(() => force.innerText()), 'Force stop')
+            // A desktop says it in words; a phone folds them to the icon seat, as the Answer seat does.
+            assert.strictEqual(yield* Effect.promise(() => force.innerText()), viewport.name === 'desktop' ? 'Force stop' : '')
             yield* paths.shoot(page, `force-stop/${viewport.name}-01-force-stop.png`)
 
             yield* Effect.promise(() => force.click())
