@@ -695,4 +695,22 @@ describe('the context column never waits forever', () => {
       scene.expect(Locator.attr('data-part', 'context-failed')).toBeAbsent()
     }),
   )
+
+  it.effect('a read that runs out of time says why even when another ask waited for it, and the next read keeps saying so', () =>
+    Effect.gen(function* () {
+      const scene = yield* opened()
+      // The viewer's last read (`threads.seen`) lands while the first read is out: one more read waits for it.
+      scene.subscription(Subscription.keyOf('changes', 't1'), ContextColumnMessage.Refresh())
+      scene.expectExact(LoadCards.make({ threadId: 't1', since: null }))
+      scene.resolve(LoadCards, ContextColumnMessage.LoadFailed({ threadId: 't1', message: 'the server did not answer within 15s' }))
+      scene.expect(Locator.attr('data-part', 'context-failed')).toHaveText(/did not answer within 15s/u)
+      scene.expect(Locator.attr('data-part', 'context-loading')).toBeAbsent()
+      // The waiting ask reads again in the background; the reason stays until a read answers.
+      scene.expectExact(LoadCards.make({ threadId: 't1', since: null }))
+      scene.expect(Locator.attr('data-part', 'context-failed')).toExist()
+      scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [where] }))
+      scene.expect(Locator.attr('data-part', 'context-failed')).toBeAbsent()
+      scene.expect(Locator.attr('data-context-card', 'host-open.where')).toExist()
+    }),
+  )
 })

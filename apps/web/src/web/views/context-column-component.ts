@@ -102,7 +102,7 @@ const ContextColumnModel = Schema.Struct({
   /** A read is out: another ask waits for it (`stale`) instead of cutting it, so a busy run cannot starve the column. */
   reading: Schema.Boolean,
   stale: Schema.Boolean,
-  /** Why the last read failed, `''` when it answered: drawn only while no card was ever drawn. */
+  /** Why the last read failed, `''` when it answered: drawn only while no card was ever drawn, also while a queued read runs. */
   failure: Schema.String,
   /** Card ids in the order first seen: a card that needs you later is marked, never moved, until the panel opens again. */
   order: Schema.Array(Schema.String),
@@ -1422,7 +1422,7 @@ const columnView = (h: H, model: ContextColumnModel, props: Props) => {
         ? cards.length === 0
           ? [emptyView(h)]
           : cardsView(h, model, { id, folded: foldedOf(model, props), phone: props.phone, answering: props.answering })
-        : [model.failure === '' || model.reading ? loadingView(h) : failedView(h, model.failure)]),
+        : [model.failure === '' ? loadingView(h) : failedView(h, model.failure)]),
     )
 }
 
