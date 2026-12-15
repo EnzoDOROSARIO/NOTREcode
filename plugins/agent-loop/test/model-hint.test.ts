@@ -3,9 +3,9 @@ import { Effect } from 'effect'
 import { resolveSettings } from '../src/settings.ts'
 
 /**
- * A fresh installation with no model account: a turn answers through the offline demo (see the agent loop's own test),
- * so `AgentModelMissing` is what a kernel without `models.recommend` leaves. The hint is the one place that failure can
- * guide a newcomer, so it names the setup step and the setting, not the config schema.
+ * The loop's own agent names no model, and no turn starts on a default (plans/09-decisions.md): a caller that names
+ * that agent with no model gets `AgentModelMissing`. The hint is the one place that failure can guide a newcomer, so it
+ * names the setup step and the picker, not the config schema.
  */
 describe('a run with no model', () => {
   it.effect('says which command connects a model', () =>
@@ -15,7 +15,7 @@ describe('a run with no model', () => {
       const missing = yield* Effect.flip(settings.modelFor(agent, undefined))
       assert.strictEqual(missing._tag, 'AgentModelMissing')
       assert.include(missing.hint, '`notre setup`')
-      assert.include(missing.hint, '`notre config set agent-loop.defaultModel')
+      assert.include(missing.hint, 'model picker')
       assert.include(missing.hint, '`notre models list`')
     }),
   )

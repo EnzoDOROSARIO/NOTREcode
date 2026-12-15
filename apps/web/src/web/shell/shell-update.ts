@@ -93,7 +93,7 @@ class RetryConnection extends Command.Service<RetryConnection>()('RetryConnectio
 }
 
 /**
- * The composer's agent select stores the thread's role as its `agent-loop.defaultAgent` (thread scope), so a reload and
+ * The composer's agent select stores the thread's role as its `agent-loop.agent` (thread scope), so a reload and
  * `agent.run` with no agent named keep it; `''` (the default profile) unsets it.
  */
 class KeepThreadAgent extends Command.Service<KeepThreadAgent>()('KeepThreadAgent', {
@@ -105,7 +105,7 @@ class KeepThreadAgent extends Command.Service<KeepThreadAgent>()('KeepThreadAgen
       const client = yield* KernelClient
 
       return ({ thread, agent }) => {
-        const target = { key: 'agent-loop.defaultAgent', scope: 'thread' as const, thread }
+        const target = { key: 'agent-loop.agent', scope: 'thread' as const, thread }
         return configContracts.pipe(
           Effect.flatMap(config => (agent === '' ? client.invoke(config.configUnset, target) : client.invoke(config.configSet, { ...target, value: agent }))),
           Effect.as(ShellMessage.PickerSaved()),
@@ -126,7 +126,7 @@ const pickedEffort = Schema.decodeUnknownOption(ReasoningEffort)
 /** A choice keeps the role the composer's agent select picked on this page, whichever control changed. */
 const roleKept = (role: string | null) => (role === null ? {} : { role })
 
-const roleSetting = 'agent-loop.defaultAgent'
+const roleSetting = 'agent-loop.agent'
 
 /**
  * A pick becomes what this browser's next new thread starts on: the shell keeps it and stores it for the next page

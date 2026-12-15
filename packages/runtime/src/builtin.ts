@@ -11,6 +11,7 @@ type BuiltinOptions<A> = {
   readonly config: Schema.Codec<A, unknown>
   readonly manifest?: BuiltinManifest
   readonly threadSettings?: ReadonlyArray<string>
+  readonly threadOnlySettings?: ReadonlyArray<string>
   readonly machineSettings?: ReadonlyArray<string>
   readonly profiles?: ReadonlyArray<BuiltinProfile>
   readonly serves?: ReadonlyArray<BuiltinServe>
@@ -92,6 +93,7 @@ export const builtin = <A>(options: BuiltinOptions<A>): BuiltinPlugin => {
   if (options.manifest !== undefined) entry.manifest = options.manifest
   if (options.enabledWhen !== undefined) entry.enabledWhen = options.enabledWhen
   if (options.threadSettings !== undefined) entry.threadSettings = options.threadSettings
+  if (options.threadOnlySettings !== undefined) entry.threadOnlySettings = options.threadOnlySettings
   if (options.machineSettings !== undefined) entry.machineSettings = options.machineSettings
   if (options.profiles !== undefined) entry.profiles = options.profiles
   if (options.serves !== undefined) entry.serves = options.serves

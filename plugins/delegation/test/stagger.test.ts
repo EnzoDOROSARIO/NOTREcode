@@ -113,7 +113,7 @@ const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel 
         agentLoopPlugin({
           defaultModel: 'scripted/default',
           defaultAgent: 'worker',
-          agents: [{ id: 'worker', systemPrompt: 'WORKER: do the task and answer briefly.', tools: [] }],
+          agents: [{ id: 'worker', model: 'scripted/default', systemPrompt: 'WORKER: do the task and answer briefly.', tools: [] }],
         }),
       ],
     }),

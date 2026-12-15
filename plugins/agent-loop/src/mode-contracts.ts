@@ -1,7 +1,7 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { ModelId } from '@notrecode/models/contracts'
 import { Schema } from 'effect'
-import { AgentLoopFailure, AgentMode, AgentModelMissing, AgentNotFound, NothingToRun, ThreadErrors } from './contracts.ts'
+import { AgentLoopFailure, AgentMode, AgentModelMissing, AgentNotFound, NothingToRun, ThreadErrors, TurnRouteMissing } from './contracts.ts'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
@@ -43,7 +43,7 @@ export const agentPlanApprove = defineOperation({
     messageSeq: Count,
     runId: Schema.NullOr(Schema.String),
   }),
-  error: Schema.Union([PlanNotFound, TurnActive, AgentNotFound, AgentModelMissing, NothingToRun, AgentLoopFailure, ...ThreadErrors]),
+  error: Schema.Union([PlanNotFound, TurnActive, AgentNotFound, AgentModelMissing, TurnRouteMissing, NothingToRun, AgentLoopFailure, ...ThreadErrors]),
 })
 
 /** The mode operations a CLI may call, in one list: what `notre ops list` shows for this module. */

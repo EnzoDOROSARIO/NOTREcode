@@ -288,8 +288,6 @@ const builtinFieldNotes = {
       'Retry a rate-limited or overloaded call: waits retry-after (else exponential), never longer than maxDelayMillis. On by default (2 retries); retries: 0 turns it off.',
   },
   'agent-loop.agents': { description: 'Agent presets: model, system prompt, tools, approval mode, steps.' },
-  'agent-loop.defaultAgent': { description: 'The agent agent.run uses without one.', default: 'default' },
-  'agent-loop.defaultModel': { description: 'The model a turn runs on when neither the thread nor the run picked one; an agent profile can name its own.' },
   'agent-loop.maxSteps': { description: 'Model calls per run before the loop stops; unset: no cap; use budgets to limit spend. Agents may set their own.' },
   'agent-loop.compaction': { description: 'Automatic compaction before a prompt outgrows the context window.' },
   'agent-loop.memory': { description: 'The memory digest included in every system prompt.' },
@@ -384,7 +382,7 @@ const builtinDefinitions = (entry: BuiltinPlugin): ReadonlyArray<SettingDefiniti
           plugin: entry.id,
           description: describedBy(fieldSchema) ?? note?.description ?? `${entry.id} ${field}.`,
           path: ['plugins', 'builtin', entry.id, 'config', field],
-          scopes: (entry.threadSettings ?? []).includes(field) ? [...both, 'thread'] : both,
+          scopes: (entry.threadOnlySettings ?? []).includes(field) ? ['thread'] : (entry.threadSettings ?? []).includes(field) ? [...both, 'thread'] : both,
           saves: (entry.machineSettings ?? []).includes(field) ? 'installation' : 'profile',
           // The runtime rebuilds the built-in with its new config in the next generation.
           apply: 'live',

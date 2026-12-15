@@ -206,10 +206,10 @@
     {
       "id": "agents",
       "title": "Several agents, each with its own model and tools",
-      "summary": "agents.list and agents.get show the configured agents (the default one always exists) with the tools each may call and which of them are loaded and unary; agents.ofThread names a thread's own agent (id, name, glyph, tone only) to any reader of the thread, so a guest who may not list the agents still reads Queue for Builder. A turn names its agent or uses the default; an agent's own model, approval mode, step limit and tool allowlist apply, and a missing model or agent fails with a hint naming the next step.",
+      "summary": "agents.list and agents.get show the configured agents (the default one always exists) with the tools each may call and which of them are loaded and unary; agents.ofThread names a thread's own agent (id, name, glyph, tone only) to any reader of the thread, so a guest who may not list the agents still reads Queue for Builder. A turn names its agent or runs the thread's own, on the route it or its thread names; an agent's own model, approval mode, step limit and tool allowlist apply, and a missing model or agent fails with a hint naming the next step.",
       "surfaces": ["agent"],
       "operations": ["agents.list", "agents.get", "agents.ofThread"],
-      "settings": ["agent-loop.agents", "agent-loop.defaultAgent"],
+      "settings": ["agent-loop.agents", "agent-loop.agent"],
       "proof": [
         {
           "kind": "unit",

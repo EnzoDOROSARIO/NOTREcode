@@ -8,7 +8,6 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { fsRead } from '@notrecode/tools-core/contracts'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { offlineReply } from '@notrecode/models'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { runsApprove, runsCancel, runsGet, runsReject } from '@notrecode/runs'
 import { Runtime } from '@notrecode/runtime'
@@ -320,7 +319,7 @@ describe('agent loop', () => {
     }),
   )
 
-  live('a turn naming no model starts on the model models.recommend calls usable', () =>
+  live('a turn naming no model is refused even when models.recommend names a usable one: nothing picks a model', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* session(
@@ -328,10 +327,9 @@ describe('agent loop', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const threadId = yield* startThread('hi')
-          const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
-          assert.deepInclude(run, { started: true, state: 'completed' })
-          const context = yield* kernel.invoke(agentContext, { threadId })
-          assert.strictEqual(context.model, model)
+          const refused = yield* Effect.flip(kernel.invoke(agentRun, { threadId, wait: true }))
+          assert.strictEqual(refused._tag, 'TurnRouteMissing')
+          assert.lengthOf(yield* messagesOf(threadId), 1, 'a refused turn answers nothing')
         }),
       )
     }),
@@ -357,26 +355,6 @@ describe('agent loop', () => {
         )
       }),
     15_000,
-  )
-
-  // The fallback is the loop's, not one channel's: a turn that names no model and finds none usable answers through
-  // the offline demo, whose reply says how to connect an account, instead of failing with AgentModelMissing.
-  live('with nothing usable, a turn naming no model answers through the offline demo', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      yield* session(
-        { home: dirs.home, workspace: dirs.workspace, turns: [], offlineOnly: true },
-        Effect.gen(function* () {
-          const kernel = yield* Kernel
-          const threadId = yield* startThread('hi')
-          const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
-          assert.strictEqual(run.state, 'completed')
-          const answer = (yield* messagesOf(threadId)).at(-1)?.parts.find(part => part._tag === 'Text')
-          assert.strictEqual(answer?._tag === 'Text' ? answer.text : '', offlineReply)
-          assert.include(offlineReply, 'Run `notre setup`')
-        }),
-      )
-    }),
   )
 
   live('lists configured agents with their tools; a missing model or agent fails with a hint', () =>

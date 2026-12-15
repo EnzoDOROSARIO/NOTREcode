@@ -20,18 +20,7 @@ export const agentNames: ReadonlyMap<string, string> = new Map([
 /** The middle of an answering sentence (`codex-default (codex) answers via the Codex CLI`): what names its agent. */
 export const answersVia = (agent: string) => ` (${agent}) answers via the `
 
-const DefaultAgent = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
-
 const decodeModelAvailability = Schema.decodeUnknownOption(Schema.Array(Schema.Struct({ provider: Schema.String, available: Schema.Boolean })))
-
-/** The configured `agent-loop.defaultAgent`; `default` (the native loop) when the config plugin is not loaded. */
-const defaultAgent = Effect.gen(function* () {
-  const kernel = yield* Kernel
-  const read = yield* Effect.option(kernel.invokeEncoded('config.get', { key: 'agent-loop.defaultAgent' }))
-
-  const value = Option.flatMap(read, Schema.decodeUnknownOption(DefaultAgent)).pipe(Option.flatMap(decoded => Option.fromNullishOr(decoded.settings[0]?.value)))
-  return Option.isSome(value) && typeof value.value === 'string' ? value.value : 'default'
-})
 
 /** The agent is loaded when `agents.get` answers for it (agent-runtimes registers `codex` and `claude-code`). */
 const isLoaded = (agent: string) => Effect.flatMap(Effect.service(Kernel), kernel => Effect.isSuccess(kernel.invokeEncoded('agents.get', { id: agent })))
@@ -61,8 +50,8 @@ const answersNoStatus = (kind: AccountKind) => kind !== 'api' && drivers[kind].s
  * Dogfooding F7: `notre setup --yes` adopted the Codex and OpenCode logins and still picked `offline/default`, because a
  * subscription is not a model route: its turns run through the official CLI as an external agent. `models.recommend`
  * now names those agents (`agents`) while one is usable (an enabled account its CLI reports signed in, or cannot be asked
- * about at all, its runtime loaded) and is not already the default agent, and says why in `reason`; the setup step then
- * makes it the default agent. A signed-in subscription whose runtime is not loaded is named in `runtimesMissing`, so
+ * about at all, its runtime loaded), and says why in `reason`: a thread runs on it once a person picks it (nothing makes an
+ * agent the default any more, plans/09-decisions.md). A signed-in subscription whose runtime is not loaded is named in `runtimesMissing`, so
  * setup can turn the runtimes on first. A login never checked (just adopted) is checked once through its CLI's own status
  * command, unless that kind has no status command to run.
  */
@@ -91,7 +80,6 @@ export const subscriptionRoute = <ListFailure extends { readonly _tag: string },
                   Effect.succeed(true)
                 : Effect.map(Effect.option(options.status(view.account.id)), checked => Option.isSome(checked) && countsAsSignedIn(kind, checked.value.state))
           })
-          const current = yield* defaultAgent
           // A scripted replay is the whole point of the run: a subscription would answer instead of it.
           if (yield* scriptedOnly) return { ...recommendation, agents: [], runtimesMissing: [], answering: [] }
           const candidates = Object.entries(options.agents).flatMap(([agent, kind]) => {
@@ -113,31 +101,28 @@ export const subscriptionRoute = <ListFailure extends { readonly _tag: string },
             const cli = agentNames.get(candidate.agent) ?? candidate.agent
             return [`${account.account.id}${answersVia(candidate.agent)}${cli} CLI`]
           })
-          // Every loaded subscription is a start, whichever agent is the default now: an account imported after Codex was
-          // picked must still be offered (owner round 37), and the agent runs it on its CLI's own model.
+          // Every loaded subscription is a start: an account imported after Codex was picked must still be offered (owner
+          // round 37), and the agent runs it on its CLI's own model.
           const starts = [
-            // The current default first: the step offers what new threads already start with as its preselected answer.
-            ...ordered
-              .toSorted((left, right) => Number(right.agent === current) - Number(left.agent === current))
-              .map(candidate => ({
-                id: candidate.agent,
-                name: agentNames.get(candidate.agent) ?? candidate.agent,
-                pitch: `${signedIn
-                  .filter(view => view.account.kind === candidate.kind)
-                  .map(view => AccountNames.readable(view.account))
-                  .join(', ')} · its CLI's own model, no cost per call`,
-              })),
+            ...ordered.map(candidate => ({
+              id: candidate.agent,
+              name: agentNames.get(candidate.agent) ?? candidate.agent,
+              pitch: `${signedIn
+                .filter(view => view.account.kind === candidate.kind)
+                .map(view => AccountNames.readable(view.account))
+                .join(', ')} · its CLI's own model, no cost per call`,
+            })),
             ...(recommendation.starts ?? []),
           ]
           const first = ordered[0]
           const missing = candidates.find(candidate => !loaded.includes(candidate))
           const why =
             first !== undefined
-              ? `your ${first.kind} subscription runs turns through its official CLI as agent ${first.agent}, at no cost per call: \`notre config set agent-loop.defaultAgent ${first.agent}\` makes it the default`
+              ? `your ${first.kind} subscription runs turns through its official CLI as agent ${first.agent}, at no cost per call: \`notre chat --agent ${first.agent}\` runs a thread on it`
               : missing !== undefined
                 ? `your ${missing.kind} subscription is not a model: it runs turns through its official CLI as agent ${missing.agent} once \`notre plugins enable agent-runtimes\` loads it`
                 : undefined
-          if (why === undefined || loaded.some(candidate => candidate.agent === current))
+          if (why === undefined)
             return { ...recommendation, starts, usable: recommendation.usable || loaded.length > 0, agents: [], runtimesMissing: [], answering }
           return {
             ...recommendation,
@@ -154,7 +139,7 @@ export const subscriptionRoute = <ListFailure extends { readonly _tag: string },
 
 /**
  * The next step when one agent's own logins are spent or signed out but another adopted login is healthy: a turn on that
- * agent, or a default agent that makes every later turn use it. QA 2026-12-09 (finding 4): the first turn after setup
+ * agent, picked for one turn or in the composer for the thread. QA 2026-12-09 (finding 4): the first turn after setup
  * died on the spent Claude plan while Codex was signed in and answering, and the error named only sign-in, enable, wait
  * and add-account — never the route that already worked on that machine. Returns `null` when no other route is both
  * signed in and served by a loaded runtime, so nothing is offered that could not answer.
@@ -180,7 +165,7 @@ export const healthyAlternative = Effect.fn('accounts healthy alternative')(func
     // Only a runtime that is loaded can run the turn: naming an agent `notre chat --agent` refuses is a dead end.
     if (!(yield* isLoaded(agent))) continue
     // The sentence the next step prints, verbatim: the brief's words, so the QA case and the test agree.
-    return `${agentNames.get(agent) ?? agent} is signed in: \`notre chat --agent ${agent} …\` or \`notre config set agent-loop.defaultAgent ${agent}\`.`
+    return `${agentNames.get(agent) ?? agent} is signed in: \`notre chat --agent ${agent} …\`, or pick it in the composer's model picker.`
   }
 
   return null

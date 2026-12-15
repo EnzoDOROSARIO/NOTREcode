@@ -133,7 +133,7 @@ export const scriptedModels = (options: ScriptedOptions) => {
  * wrong on a machine whose only login is Mistral Vibe and a dead end either way; `notre models recommend` reads what is
  * actually there instead.
  */
-export const offlineReply =
+const offlineReply =
   'No model account is set up yet, so this is the offline fallback answering. Run `notre setup` to adopt a login or add an API key, then `notre models recommend` to see what can answer, and ask again.'
 
 /**

@@ -16,7 +16,7 @@ export const agentsDetailDomain: ContributionDomain = {
       contribute(agentsGet).impl({
         name: 'configured',
         strength: 'default',
-        run: input => Effect.flatMap(sources.settings.agent(input.id), describeAgent),
+        run: input => Effect.flatMap(sources.settings.agent(input.id), agent => describeAgent(agent, sources.settings.startModel)),
       }),
       contribute(agentsOfThread).impl({
         name: 'configured',
@@ -25,8 +25,8 @@ export const agentsDetailDomain: ContributionDomain = {
           Effect.gen(function* () {
             const kernel = yield* Kernel
             yield* kernel.invoke(threadsGet, { thread: input.thread })
-            // The agent `agent.run` picks when the caller names none: the thread's own, else the installation's default,
-            // which may be another runtime's agent the loop does not hold and so names by id alone.
+            // The agent `agent.run` picks when the caller names none: the thread's own, which may be another runtime's agent
+            // the loop does not hold and so names by id alone, else the loop's own.
             const id = Option.getOrUndefined((yield* ThreadSettings.overrides(input.thread)).agent) ?? sources.settings.defaultAgentId
 
             const held = sources.settings.agents.find(agent => agent.id === id)

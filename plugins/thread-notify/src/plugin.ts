@@ -427,6 +427,10 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
             Effect.catchTag('AgentModelMissing', error =>
               Effect.logWarning(`the notice was posted but no agent turn started: ${failureMessage(error)}; ${error.hint}`),
             ),
+            // A notice wakes only a thread that names what it runs on: one with no route keeps the notice unread for a person.
+            Effect.catchTag('TurnRouteMissing', error =>
+              Effect.logInfo(`the notice was posted but ${input.subscriber} has no model or agent to wake on; ${error.hint}`),
+            ),
           )
         })
 

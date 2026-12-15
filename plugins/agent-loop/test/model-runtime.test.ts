@@ -136,12 +136,14 @@ describe('a model id picks its runtime', () => {
     ),
   )
 
-  live('a model with no runtime namespace stays with the default agent', () =>
+  // Owner 2026-12-15: no turn starts on a default, so a saved `defaultAgent: codex` no longer takes a bare model to codex.
+  live('a model with no runtime namespace no CLI lists stays on the native loop, whatever defaultAgent says', () =>
     withRuntimes(calls =>
       Effect.gen(function* () {
         const kernel = yield* Kernel
-        yield* kernel.invoke(agentRun, { threadId: 'thread-fixture', model: 'gpt-5.5', wait: false })
-        assert.deepStrictEqual(yield* Ref.get(calls), ['codex gpt-5.5'])
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'a bare model' })
+        yield* Effect.exit(kernel.invoke(agentRun, { threadId: thread.id, model: 'gpt-5.5', wait: false }))
+        assert.deepStrictEqual(yield* Ref.get(calls), [])
       }),
     ),
   )

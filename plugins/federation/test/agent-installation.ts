@@ -43,7 +43,7 @@ export interface AgentInstallationOptions {
    * the built-in of that id, since the profile loads one entry per id.
    */
   readonly builtins?: ReadonlyArray<BuiltinPlugin> | undefined
-  /** The model the agent loop runs on when a turn names none; any name under the scripted provider. */
+  /** The model the loop's own agent names (and a person's new thread starts on); any name under the scripted provider. */
   readonly defaultModel?: string
 }
 
@@ -113,7 +113,14 @@ export const startAgentInstallation = Effect.fn('federation test agent installat
       enabledByDefault: true,
       config: AgentLoopSettings,
       threadSettings: ThreadSettings.fields,
-      plugins: () => [agentLoopPlugin({ defaultModel: options.defaultModel ?? scriptedModel })],
+      threadOnlySettings: ThreadSettings.threadOnlyFields,
+      // The shared agent names its model: a peer's call is no person's start, so it runs only on what the agent names.
+      plugins: () => [
+        agentLoopPlugin({
+          defaultModel: options.defaultModel ?? scriptedModel,
+          agents: [{ id: 'default', model: options.defaultModel ?? scriptedModel }],
+        }),
+      ],
     }),
     ...(options.builtins ?? []),
   ]

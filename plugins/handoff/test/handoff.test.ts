@@ -169,6 +169,26 @@ describe('threads.handoff', () => {
   )
 
   it.live(
+    'a summarize handoff to an agent with no model, from a thread nothing picked a model for, fails with the way to pick one',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, script: () => ({ text: ['never asked'] }), unrouted: true },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* threadWith(kernel, 'Speed up the build.')
+            const refused = yield* Effect.flip(kernel.invoke(threadsHandoff, { threadId: thread.id, to: { agent: 'default' }, mode: 'summarize' }))
+            assert.strictEqual(refused._tag, 'HandoffFailure')
+            assert.match(refused.message, /^agent\.run failed: TurnRouteMissing/u)
+            assert.include(refused.hint, 'model picker')
+          }),
+        )
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+    timeout,
+  )
+
+  it.live(
     'modelSummary adds a model-written section; refusals name the way out',
     () =>
       Effect.gen(function* () {

@@ -99,7 +99,7 @@ describe('a spent default route names the account that already answers (QA 2026-
         // And now the working route, with both ways to use it.
         assert.include(refused.hint, 'Codex is signed in')
         assert.include(refused.hint, '`notre chat --agent codex …`')
-        assert.include(refused.hint, '`notre config set agent-loop.defaultAgent codex`')
+        assert.include(refused.hint, "pick it in the composer's model picker")
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
   )

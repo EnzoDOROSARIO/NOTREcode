@@ -5,7 +5,8 @@ import { resolveSettings } from '../src/settings.ts'
 /**
  * Owner round 51: "Why do we have a default model at all, and why can't I even see it?" The default agent's Models read
  * "The harness default model" while it ran on the installation's model, and any other agent that named none silently
- * ran on it too. The installation's model is the default agent's own, shown as such; every other agent names its own.
+ * ran on it too. Every agent names its own; the installation's model is only what a person's own start runs on when
+ * nothing names one (plans/09-decisions.md, 2026-12-15).
  */
 describe('agent models', () => {
   const settings = resolveSettings({
@@ -14,8 +15,9 @@ describe('agent models', () => {
   })
   const agent = (id: string) => settings.agents.find(entry => entry.id === id)
 
-  it('the default agent runs on the installation model as its own, with its fallbacks', () => {
-    assert.strictEqual(agent('default')?.model, 'opencode-go/deepseek-v4.1-flash')
+  it("the default agent has no model of its own: the installation's model is a person's start", () => {
+    assert.strictEqual(agent('default')?.model, undefined)
+    assert.strictEqual(settings.startModel, 'opencode-go/deepseek-v4.1-flash')
   })
 
   it('another agent runs only on the model it names, never on an invisible default', () => {

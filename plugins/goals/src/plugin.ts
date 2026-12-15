@@ -79,13 +79,24 @@ const decodeTurnInput = Schema.decodeUnknownOption(TurnInput)
 const AgentRunOutput = Schema.Struct({ runId: Schema.String })
 const decodeAgentRun = Schema.decodeUnknownEffect(AgentRunOutput)
 
-const ErrorDetail = Schema.Struct({ _tag: Schema.String, reason: Schema.optionalKey(Schema.String), message: Schema.optionalKey(Schema.String) })
+const ErrorDetail = Schema.Struct({
+  _tag: Schema.String,
+  reason: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
+  hint: Schema.optionalKey(Schema.String),
+  /** What an `OperationFailed` wraps: the operation's own error, encoded. */
+  error: Schema.optionalKey(Schema.Unknown),
+})
 const decodeErrorDetail = Schema.decodeUnknownOption(ErrorDetail)
 
-const detailOf = (error: unknown) =>
+/** A tagged error's tag and its first non-empty sentence; an `OperationFailed` reads as the error it wraps. */
+const detailOf = (error: unknown): { readonly tag: string; readonly text: string } =>
   Option.match(decodeErrorDetail(error), {
     onNone: () => ({ tag: 'Error', text: String(error) }),
-    onSome: detail => ({ tag: detail._tag, text: detail.reason ?? detail.message ?? detail._tag }),
+    onSome: detail =>
+      detail._tag === 'OperationFailed' && detail.error !== undefined
+        ? detailOf(detail.error)
+        : { tag: detail._tag, text: [detail.reason, detail.message, detail.hint].find(text => text !== undefined && text !== '') ?? detail._tag },
   })
 
 /** The person a goal works for: a person calling, or the one an agent or automation acts for. */

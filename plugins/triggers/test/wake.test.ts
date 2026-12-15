@@ -1,12 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentLoopPlugin } from '@notrecode/agent-loop'
+import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
-import { type Message, messagesList, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
+import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { human } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Queue, Schema, type Scope, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -62,6 +62,9 @@ describe('wake', () => {
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const thread = yield* kernel.invoke(threadsCreate, { title: 'remind me' })
+            // The person's first turn picks what the thread runs on (the installation's model); the wake reuses it.
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'deploying now' }] })
+            yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
             const woken = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Time to check the deploy.' })
 
             return { thread, woken }
@@ -85,7 +88,7 @@ describe('wake', () => {
             assert.deepStrictEqual([trigger?.enabled, trigger?.fires], [false, 1], 'a one-shot timer disables itself after firing')
             return yield* kernel.stream(messagesWatch, { thread: created.thread.id }).pipe(
               Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
-              Stream.filter(message => message.author.kind === 'agent' && textOf(message).startsWith('awake')),
+              Stream.filter(message => message.author.kind === 'agent' && textOf(message).startsWith('awake: Time')),
               Stream.runHead,
               Effect.map(Option.getOrThrow),
             )
@@ -112,6 +115,24 @@ describe('wake', () => {
           assert.include(fire.reason, 'the Wake action failed')
           const page = yield* kernel.invoke(messagesList, { thread: thread.id })
           assert.deepStrictEqual(page.messages.map(textOf), [], 'no turn started, so the wake left no message behind')
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a wake that names no model, on a thread nothing picked one for, is refused when it is created', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'no model yet' })
+          const refused = yield* Effect.flip(kernel.invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the deploy.' }))
+          assert.strictEqual(refused._tag, 'InvalidTrigger')
+          assert.include(refused.message, 'names no agent or model')
+          assert.include(refused.hint, "pick a model in that thread's composer")
         }),
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

@@ -128,12 +128,17 @@ const session = <A, E>(
         agentLoopPlugin({
           defaultModel: 'scripted/default',
           agents: [
-            { id: 'coordinator', systemPrompt: 'COORDINATOR: split the work, delegate, summarize.', tools: ['agent.delegate', 'agent.children'] },
-            { id: 'worker', systemPrompt: 'WORKER: do the task and answer briefly.', tools: [] },
-            { id: 'auditor', systemPrompt: 'AUDITOR: call the tool.', tools: ['fixture.whoami'] },
-            { id: 'holder', systemPrompt: 'HOLDER: call the tool and wait.', tools: ['fixture.hold'] },
-            { id: 'lead', systemPrompt: 'LEAD: delegate, then hold.', tools: ['agent.delegate', 'fixture.hold'] },
-            { id: 'nested', systemPrompt: 'NESTED: delegate to a worker, then answer.', tools: ['agent.delegate'] },
+            {
+              id: 'coordinator',
+              model: 'scripted/default',
+              systemPrompt: 'COORDINATOR: split the work, delegate, summarize.',
+              tools: ['agent.delegate', 'agent.children'],
+            },
+            { id: 'worker', model: 'scripted/default', systemPrompt: 'WORKER: do the task and answer briefly.', tools: [] },
+            { id: 'auditor', model: 'scripted/default', systemPrompt: 'AUDITOR: call the tool.', tools: ['fixture.whoami'] },
+            { id: 'holder', model: 'scripted/default', systemPrompt: 'HOLDER: call the tool and wait.', tools: ['fixture.hold'] },
+            { id: 'lead', model: 'scripted/default', systemPrompt: 'LEAD: delegate, then hold.', tools: ['agent.delegate', 'fixture.hold'] },
+            { id: 'nested', model: 'scripted/default', systemPrompt: 'NESTED: delegate to a worker, then answer.', tools: ['agent.delegate'] },
           ],
         }),
       ],

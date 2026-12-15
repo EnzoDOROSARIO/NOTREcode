@@ -9,7 +9,7 @@ import { messagesList, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type PlanDefinition, plansCancel, plansGet, plansStart } from '../src/index.ts'
-import { alice, session, untilState } from './harness.ts'
+import { alice, session, turnCounter, untilState } from './harness.ts'
 
 /**
  * The step engine on its own: a round is one attempt, a condition decides it, and a step that cannot go on parks on
@@ -27,10 +27,16 @@ const scratch = Effect.gen(function* () {
   return { root, home: path.join(root, 'plans.db') }
 })
 
+/**
+ * A round's turn goes to a turn counter, not a model: the engine's decisions are what this suite proves. `realLoop`
+ * keeps the native agent loop with no model configured, so a round's turn is refused as it is on a thread nobody
+ * picked a model for.
+ */
 const scenario = (
   title: string,
   body: (kernel: KernelShape) => Effect.Effect<void, unknown, Kernel | SqlClient.SqlClient | Scope.Scope>,
   checks?: ReadonlyArray<CheckDefinition>,
+  options: { readonly realLoop?: boolean } = {},
 ) =>
   it.effect(
     title,
@@ -41,7 +47,8 @@ const scenario = (
           const kernel = yield* Kernel
           yield* body(kernel)
         })
-        const asked = checks === undefined ? { home, use } : { home, use, checks: { root, definitions: checks } }
+        const agent = options.realLoop === true ? {} : { agent: yield* turnCounter }
+        const asked = checks === undefined ? { home, use, ...agent } : { home, use, ...agent, checks: { root, definitions: checks } }
         yield* session(asked)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     20_000,
@@ -113,6 +120,30 @@ describe('the step engine', () => {
         )
       }),
     [{ id: 'green', command: 'echo', args: ['ok'] }],
+  )
+
+  scenario(
+    'a round whose turn is refused (no model picked for the thread) parks the step before its condition judges work that never happened',
+    kernel =>
+      Effect.gen(function* () {
+        const thread = yield* threadOf(kernel, 'no model picked')
+        const plan: PlanDefinition = {
+          title: 'Fix it on a thread with no model',
+          steps: [{ key: 'fix', title: 'Fix the duplicate charge', do: 'Fix the duplicate charge.', condition: { _tag: 'Checks', checks: ['green'] } }],
+        }
+        const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan }).pipe(withInvocation(alice))
+        assert.strictEqual(started.state, 'waiting', 'checks that pass anyway do not make a step done that no turn worked on')
+
+        const read = yield* kernel.invoke(plansGet, { id: started.id }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          read.steps.map(entry => [entry.key, entry.state, entry.rounds]),
+          [['fix', 'waiting', 1]],
+        )
+        assert.include(read.plan?.run.activities.map(entry => entry.name) ?? [], 'step:fix:parked-1')
+        assert.lengthOf(yield* kernel.invoke(checksRuns, { threadId: thread.id }).pipe(withInvocation(alice)), 0, 'the condition never ran')
+      }),
+    [{ id: 'green', command: 'echo', args: ['ok'] }],
+    { realLoop: true },
   )
 
   scenario('a cancelled plan undoes the steps that declared a rollback, newest first', kernel =>

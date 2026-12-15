@@ -21,6 +21,8 @@ export interface SessionInput {
   /** Every model call goes through this script. */
   readonly script: (request: ModelRequest) => ScriptedTurn
   readonly options?: SideChatOptions
+  /** No model for new threads: a turn nothing picked a model for is refused. */
+  readonly unrouted?: boolean
 }
 
 /**
@@ -42,7 +44,12 @@ export const session = <A, E>(input: SessionInput, use: Effect.Effect<A, E, Kern
       description: 'Native agent loop.',
       enabledByDefault: true,
       config: NoConfig,
-      plugins: () => [agentLoopPlugin({ defaultModel: 'scripted/default', agents: [{ id: 'default', systemPrompt: 'You are agent default.', tools: [] }] })],
+      plugins: () => [
+        agentLoopPlugin({
+          ...(input.unrouted === true ? {} : { defaultModel: 'scripted/default' }),
+          agents: [{ id: 'default', systemPrompt: 'You are agent default.', tools: [] }],
+        }),
+      ],
     }),
   ]
   const runtime = local({

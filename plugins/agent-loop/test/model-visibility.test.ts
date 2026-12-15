@@ -123,6 +123,7 @@ describe('the model a thread runs on', () => {
           {
             home: dirs.home,
             workspace: dirs.workspace,
+            config: true,
             agentLoop: {
               agents: [
                 {
@@ -131,7 +132,6 @@ describe('the model a thread runs on', () => {
                   fallbacks: [{ model: 'off/m', enabled: false }, { model: 'backup/m' }],
                 },
               ],
-              defaultAgent: 'routed',
             },
             turns: [],
             models: {
@@ -146,6 +146,7 @@ describe('the model a thread runs on', () => {
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const thread = (yield* kernel.invoke(threadsCreate, { title: 'routes' })).id
+            yield* kernel.invoke(configSet, { key: 'agent-loop.agent', value: 'routed', scope: 'thread', thread })
             yield* ask(thread)
             const report = yield* kernel.invoke(threadsModel, { thread })
             assert.deepStrictEqual(report.current?.model, 'backup/m')
@@ -183,7 +184,8 @@ describe('the model a thread runs on', () => {
             {
               home: dirs.home,
               workspace: dirs.workspace,
-              agentLoop: { agents: [agent], defaultAgent: 'executor' },
+              config: true,
+              agentLoop: { agents: [agent] },
               turns: [],
               models: {
                 providers: [
@@ -208,6 +210,7 @@ describe('the model a thread runs on', () => {
             Effect.gen(function* () {
               const kernel = yield* Kernel
               const thread = (yield* kernel.invoke(threadsCreate, { title: 'executor' })).id
+              yield* kernel.invoke(configSet, { key: 'agent-loop.agent', value: 'executor', scope: 'thread', thread })
               yield* ask(thread)
               const answers = (yield* kernel.invoke(messagesList, { thread })).messages.flatMap(message =>
                 message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])),

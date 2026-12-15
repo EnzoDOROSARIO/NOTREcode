@@ -39,5 +39,5 @@ export { knownProviderIds, modelProviderPlugins, modelsPlugins } from './provide
 export { type CompatibleOptions, openAiCompatibleProvider } from './openai-compatible.ts'
 export { openRouterProvider } from './openrouter.ts'
 export { openAiProvider } from './openai.ts'
-export { offlineModels, offlineReply, type ScriptedOptions, scriptedModels } from './scripted.ts'
+export { offlineModels, type ScriptedOptions, scriptedModels } from './scripted.ts'
 export { envSecrets, Secrets, type SecretsShape } from './secrets.ts'

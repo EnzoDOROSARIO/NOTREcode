@@ -41,7 +41,9 @@ export const session = <A, E>(input: {
   readonly goals?: GoalsOptions
   /** Load the budgets plugin and price every scripted token at 1 µ$, so a goal budget can run out. */
   readonly budgets?: boolean
-  /** The default agent's definition; by default it has the goal tools always loaded. */
+  /** Leave the default agent without a model, so a round on a thread nothing picked a model for is refused. */
+  readonly unrouted?: boolean
+  /** The default agent's definition, on the scripted model (a goal round runs only on a model its thread or agent names); by default it has the goal tools always loaded. */
   readonly agent?: { readonly tools: ReadonlyArray<string>; readonly deferredTools?: ReadonlyArray<string>; readonly deferred?: 'always' }
   readonly use: Effect.Effect<A, E, Kernel | Scope.Scope | SqlClient.SqlClient>
 }) => {
@@ -66,7 +68,13 @@ export const session = <A, E>(input: {
       plugins: () => [
         agentLoopPlugin({
           defaultModel: 'scripted/default',
-          agents: [{ id: 'default', ...(input.agent ?? { tools: ['goals.get', 'goals.complete', 'goals.block', 'goals.extend'] }) }],
+          agents: [
+            {
+              id: 'default',
+              ...(input.unrouted === true ? {} : { model: 'scripted/default' }),
+              ...(input.agent ?? { tools: ['goals.get', 'goals.complete', 'goals.block', 'goals.extend'] }),
+            },
+          ],
         }),
       ],
     }),

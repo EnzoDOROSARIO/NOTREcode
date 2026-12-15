@@ -119,8 +119,13 @@ const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel 
         agentLoopPlugin({
           defaultModel: 'scripted/default',
           agents: [
-            { id: 'coordinator', systemPrompt: 'COORDINATOR: delegate, then summarize.', tools: ['agent.delegate', 'agent.children'] },
-            { id: 'worker', systemPrompt: 'WORKER: do the task and answer briefly.', tools: [] },
+            {
+              id: 'coordinator',
+              model: 'scripted/default',
+              systemPrompt: 'COORDINATOR: delegate, then summarize.',
+              tools: ['agent.delegate', 'agent.children'],
+            },
+            { id: 'worker', model: 'scripted/default', systemPrompt: 'WORKER: do the task and answer briefly.', tools: [] },
           ],
         }),
       ],

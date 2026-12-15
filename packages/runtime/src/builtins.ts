@@ -87,6 +87,11 @@ export interface BuiltinPlugin {
    */
   readonly threadSettings?: ReadonlyArray<string>
   /**
+   * The `threadSettings` only a thread may set: its own choice, never a default an installation or a project hands to
+   * every thread (the thread's agent).
+   */
+  readonly threadOnlySettings?: ReadonlyArray<string>
+  /**
    * Top-level config fields that describe this machine rather than the person (a theme, paired servers, a device's
    * regions): a write that names no scope keeps them in the installation instead of the person's profile.
    */

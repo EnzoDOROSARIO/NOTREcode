@@ -35,7 +35,7 @@ const runtimeOn = (home: string) =>
         plugins: () => [
           agentLoopPlugin({
             defaultModel: 'scripted/default',
-            agents: [{ id: 'beta', systemPrompt: 'BETA: answer every message.', tools: ['agents.send'] }],
+            agents: [{ id: 'beta', model: 'scripted/default', systemPrompt: 'BETA: answer every message.', tools: ['agents.send'] }],
           }),
         ],
       }),

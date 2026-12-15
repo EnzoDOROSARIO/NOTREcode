@@ -229,22 +229,39 @@ export const AgentLoopSettings = Schema.Struct({
     description: "How `agent.steer { mode: 'now' }` treats a tool call in flight: which operations a `now` steer may cancel.",
   }),
   agents: Schema.optionalKey(Schema.Array(AgentDefinition)),
-  /** The agent `agent.run` uses without `agent`. Defaults to `default`, which exists even when `agents` does not list it. */
-  defaultAgent: Schema.optionalKey(Schema.String).annotate({
-    description: 'The agent `agent.run` uses without `agent`. Defaults to `default`, which exists even when `agents` does not list it.',
+  /**
+   * The thread's own agent profile: a call naming no agent runs it on this thread. Set per thread only (the composer's
+   * agent select): an installation or a project never picks an agent for every thread.
+   */
+  agent: Schema.optionalKey(Schema.String).annotate({
+    description:
+      "The thread's own agent profile, as the composer's agent select picks it: a call naming no agent runs it on this thread. Set per thread only (`--thread <id>`).",
   }),
-  /** The default agent's own model: the installation's first usable one, picked at setup. */
+  /**
+   * Retired: nothing reads it. A saved value still loads, so an existing config boots, and `notre doctor` names it until
+   * it is unset: a turn runs only on a route or a profile it names (plans/09-decisions.md).
+   */
+  defaultAgent: Schema.optionalKey(Schema.String).annotate({
+    description:
+      'Retired and ignored: a turn runs only on the model or agent it names, its thread picked, or Use for new threads. Remove it with `notre config unset agent-loop.defaultAgent`.',
+  }),
+  /**
+   * Set for a thread, the model its turns run on. Set above the thread, it is the model a thread a person starts (the
+   * composer, the CLI) runs on when nothing names one and no `modelRoute` is set; the thread then keeps it. An
+   * automation, a plan or a trigger never falls back to it.
+   */
   defaultModel: Schema.optionalKey(PickedModel).annotate({
     description:
-      'The model a turn runs on when neither the thread nor the run picked one; an agent profile can name its own (`notre agents save --agent.model`).',
+      'Set for a thread, the model its turns run on. Set for the installation, the model a thread a person starts (composer, CLI) runs on when nothing names one and Use for new threads is not set; the thread keeps it. Automations, plans and triggers never fall back to it.',
   }),
   /**
    * A thread's picked route: its turns run this model on this account with this effort until another pick. Set above the
-   * thread (the picker's "Use for new threads"), it is what a thread with no pick of its own starts on.
+   * thread (the picker's "Use for new threads"), it is what a thread a person starts with no pick of its own runs on, and
+   * that thread keeps it; an automation's turn never falls back to it.
    */
   modelRoute: Schema.optionalKey(PickedThreadRoute).annotate({
     description:
-      'The model, account and reasoning effort a thread runs with, as picked in the model picker. Set per thread; set for the installation, it is what threads with no pick of their own start on.',
+      'The model, account and reasoning effort a thread runs with, as picked in the model picker. Set per thread; set for the installation (Use for new threads), it is what a thread a person starts with no pick of its own runs on, and the thread keeps it. Automations never fall back to it.',
   }),
   /**
    * How much the model may think before it answers. `low` is the cheapest and fastest, `medium` balances, `high` spends

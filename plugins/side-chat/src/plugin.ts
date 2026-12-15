@@ -1,14 +1,15 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { sideChatPanel } from './ui-metadata.ts'
-import { agentRun } from '@notrecode/agent-loop/contracts'
+import { agentRun, ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type Message, messagesList, messagesSend, type Thread, threadsCreate, threadsGet, threadsLink, threadsPurge } from '@notrecode/threads/contracts'
-import { Clock, Effect, Semaphore } from 'effect'
+import { Clock, Effect, Option, Schema, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   operations,
@@ -62,6 +63,22 @@ const migrations: ReadonlyArray<Migration> = [
     ),
   },
 ]
+
+/**
+ * What a side chat's turn runs on when it picked nothing itself: its parent thread's route, else its parent's model.
+ * A side chat never starts on a model nobody chose (plans/09-decisions.md).
+ */
+const parentChoice = Effect.fn('side chat parent choice')(function* (input: { readonly sideChat: string; readonly parent: string }) {
+  const turn = { threadId: input.sideChat }
+  const own = yield* resolveSetting({ key: 'agent-loop.modelRoute', threadId: input.sideChat, schema: ThreadModelRoute, threadOnly: true })
+  const ownModel = yield* resolveSetting({ key: 'agent-loop.defaultModel', threadId: input.sideChat, schema: Schema.String, threadOnly: true })
+  if (Option.isSome(own) || Option.isSome(ownModel)) return turn
+  const route = yield* resolveSetting({ key: 'agent-loop.modelRoute', threadId: input.parent, schema: ThreadModelRoute, threadOnly: true })
+  if (Option.isSome(route)) return { ...turn, route: route.value }
+  const model = yield* resolveSetting({ key: 'agent-loop.defaultModel', threadId: input.parent, schema: Schema.String, threadOnly: true })
+
+  return Option.isSome(model) ? { ...turn, model: model.value } : turn
+})
 
 /** One side chat per parent means one opener at a time: the read-then-create must not race inside this process. */
 const locks = new WeakMap<SqlClient.SqlClient, Semaphore.Semaphore>()
@@ -217,7 +234,9 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
                 Effect.catchTag('MessageAttachmentFailed', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
               )
             yield* store.markRead({ parentThread: parent.id, seq: parentSeq })
-            const turn = input.wait === undefined ? { threadId: sideChat.threadId } : { threadId: sideChat.threadId, wait: input.wait }
+            // A side chat answers on its own route once it has one, else on the route or model its parent thread picked.
+            const routed = yield* parentChoice({ sideChat: sideChat.threadId, parent: parent.id })
+            const turn = input.wait === undefined ? routed : { ...routed, wait: input.wait }
             const run = yield* kernel.invoke(agentRun, turn).pipe(
               Effect.catchTag('AgentModelMissing', () =>
                 Effect.fail(
@@ -225,6 +244,11 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
                     message: 'no model is configured for the side chat, so the question was recorded without an answer',
                     hint: 'Configure a model account (`notre models list`) or pass `plugins.builtin.models`, then ask again.',
                   }),
+                ),
+              ),
+              Effect.catchTag('TurnRouteMissing', error =>
+                Effect.fail(
+                  new SideChatRefused({ message: 'the side chat has no model to answer on, so the question was recorded without an answer', hint: error.hint }),
                 ),
               ),
               Effect.catchTag('AgentNotFound', error =>

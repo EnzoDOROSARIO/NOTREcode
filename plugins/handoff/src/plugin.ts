@@ -4,6 +4,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { isUnaryOperation } from '@notrecode/kernel/operation-kind'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi, type UiContribution } from '@notrecode/runtime-contracts/ui'
 import { modelsInvoke } from '@notrecode/models/contracts'
@@ -101,6 +102,7 @@ interface RunRequest {
   threadId: string
   agent?: string
   model?: string
+  route?: unknown
 }
 const AgentRunOutput = Schema.Struct({ runId: Schema.String, started: Schema.Boolean })
 const decodeRunOutput = Schema.decodeUnknownEffect(AgentRunOutput)
@@ -279,13 +281,23 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
           return yield* send.pipe(withInvocation({ ...invocation, participant: onBehalf }))
         })
 
-      const startRun = (thread: string, to: AgentRef) =>
+      /**
+       * Starts the target's turn. A handoff naming an agent but no model runs on the route the source thread picked, so
+       * a new summarize thread never starts on a model nobody chose (plans/09-decisions.md).
+       */
+      const startRun = (thread: string, to: AgentRef, source: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           if (Option.isNone(yield* Effect.option(kernel.operation('agent.run')))) return null
           const input: RunRequest = { threadId: thread }
           if (to.agent !== null) input.agent = to.agent
           if (to.model !== null) input.model = to.model
+          if (to.model === null && thread !== source) {
+            const route = yield* resolveSetting({ key: 'agent-loop.modelRoute', threadId: source, schema: Schema.Json, threadOnly: true })
+            const model = yield* resolveSetting({ key: 'agent-loop.defaultModel', threadId: source, schema: Schema.String, threadOnly: true })
+            if (Option.isSome(route)) input.route = route.value
+            else if (Option.isSome(model)) input.model = model.value
+          }
           return yield* kernel
             .invokeEncoded('agent.run', input)
             .pipe(
@@ -363,7 +375,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
               input.note ??
               `Handoff: ${to.agent ?? 'the agent'}${to.model === null ? '' : ` (${to.model})`} continues this thread from here. The messages above are the history so far.`
             const message = yield* post(source.id, [{ _tag: 'Text', text }, marker], source.id)
-            const run = input.run === false ? null : yield* startRun(source.id, to)
+            const run = input.run === false ? null : yield* startRun(source.id, to, source.id)
             return {
               handoff,
               messageSeq: message.seq,
@@ -408,7 +420,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
           }
           yield* record(handoff)
           const message = yield* post(target.id, [{ _tag: 'Text', text: brief.brief }, marker], source.id)
-          const run = input.run === false ? null : yield* startRun(target.id, to)
+          const run = input.run === false ? null : yield* startRun(target.id, to, source.id)
 
           return {
             handoff,

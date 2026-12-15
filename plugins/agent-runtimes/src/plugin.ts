@@ -194,23 +194,6 @@ const choiceOf = (model: string | undefined, selectedModel: string | undefined):
   return {}
 }
 
-/** What `config.get` answers for the selected default agent: the first setting's value, by scope precedence. */
-const DefaultAgentView = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Unknown })) })
-
-/**
- * The agent an unnamed turn runs (`agent-loop.defaultAgent`); `default` when the config plugin is not loaded. The native
- * loop keeps its own id and hands the turn over, so the runtime marks itself default from this one setting.
- */
-const selectedDefaultAgent = Effect.gen(function* () {
-  const kernel = yield* Kernel
-  const read = yield* Effect.option(kernel.invokeEncoded('config.get', { key: 'agent-loop.defaultAgent' }))
-
-  const value = Option.flatMap(read, Schema.decodeUnknownOption(DefaultAgentView)).pipe(
-    Option.flatMap(decoded => Option.fromNullishOr(decoded.settings[0]?.value)),
-  )
-  return Option.isSome(value) && typeof value.value === 'string' ? value.value : 'default'
-})
-
 /**
  * The generic external-agent runtime: one `agent.run` impl for `definition.id`, its own `agent.external.<id>` run kind, an
  * `agents.list`/`agents.get` entry, and an `agent.interrupt` that kills the CLI's process group. The two built-ins
@@ -839,7 +822,6 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         agentRunId: agentRun.id,
         info,
         installed,
-        selectedDefaultAgent,
         currentCli,
         cliProcesses,
         modelVerdict,

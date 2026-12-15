@@ -70,6 +70,33 @@ describe('thread-notify: threads.subscribe', () => {
   )
 
   it.live(
+    'a subscriber thread nothing picked a model for keeps its notices without a turn: nothing wakes it on a default',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, script, unrouted: true },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const lead = yield* kernel.invoke(threadsCreate, { title: 'Lead' })
+            const worker = yield* kernel.invoke(threadsCreate, { title: 'Fix the parser' })
+            yield* kernel.invoke(threadsSubscribe, { threadId: worker.id, subscriberThreadId: lead.id }).pipe(withInvocation(person))
+            const feed = yield* noticeFeed(kernel, lead.id)
+
+            yield* prompt(kernel, worker.id, 'fix it')
+            assert.include(textOf(yield* nextNotice(feed)), 'status: completed')
+            // The second notice goes out after the first one's wake was tried, so the count below sees both tries.
+            yield* prompt(kernel, worker.id, 'fix it again')
+            assert.include(textOf(yield* nextNotice(feed)), 'status: completed')
+            assert.lengthOf(yield* kernel.invoke(runsList, { threadId: lead.id, kind: 'agent.turn' }), 0, 'no notice woke the lead')
+            assert.lengthOf(yield* noticesOf(kernel, lead.id), 2)
+          }),
+        )
+      }),
+    timeout,
+  )
+
+  it.live(
     'the loop guard refuses a pair that closes a cycle and a thread hearing itself, and a thread subscribes only itself',
     () =>
       Effect.gen(function* () {

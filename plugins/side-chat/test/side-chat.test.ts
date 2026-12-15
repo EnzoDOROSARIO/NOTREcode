@@ -76,6 +76,25 @@ describe('side chat', () => {
   )
 
   it.live(
+    'a question with no model to answer on is refused with the way to pick one, never answered on a default',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, script, unrouted: true },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* createThread(kernel, 'No model picked')
+            const refused = yield* Effect.flip(kernel.invoke(threadsSideAsk, { thread: parent.id, text: 'where should I look?', wait: true }))
+            assert.strictEqual(refused._tag, 'SideChatRefused')
+            assert.include(refused.hint, 'model picker')
+          }),
+        )
+      }),
+    timeout,
+  )
+
+  it.live(
     'a purged side chat is opened again with a fresh link instead of the dead one it left behind',
     () =>
       Effect.gen(function* () {

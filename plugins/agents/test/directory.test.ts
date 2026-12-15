@@ -140,7 +140,8 @@ describe('the agent directory', () => {
           },
           Effect.gen(function* () {
             const kernel = yield* Kernel
-            yield* kernel.invoke(agentsSave, { agent: reviewer, create: true })
+            // A named agent runs only on the model it names (plans/09-decisions.md: no turn starts on a default).
+            yield* kernel.invoke(agentsSave, { agent: { ...reviewer, model: 'scripted/default' }, create: true })
             const thread = yield* kernel.invoke(threadsCreate, { title: 'Review the parser' })
             yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'review this' }] })
             const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'reviewer', wait: true })

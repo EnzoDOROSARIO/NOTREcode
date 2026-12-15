@@ -381,6 +381,32 @@ describe('goals', () => {
   )
 
   it.live(
+    'a round on a thread nothing picked a model for pauses the goal with the way to pick one',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          yield* session({
+            home,
+            unrouted: true,
+            script: () => ({ text: ['never asked'] }),
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* supervise(kernel)
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'no model' })
+              yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Run on nothing.' })
+              const paused = yield* goalWhere(kernel, thread.id, goal => goal.phase === 'paused')
+              assert.strictEqual(paused.rounds, 0)
+              assert.match(paused.reason?.message ?? '', /^round 1 could not start: TurnRouteMissing: /u)
+              assert.include(paused.reason?.message ?? '', 'give the thread a route first')
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
     'maxCostMicros budgets the goal’s rounds: once spent, the next round is refused and the goal pauses with the budget’s reason',
     () =>
       live(

@@ -15,17 +15,11 @@ const agentsRows = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
     name: sources.definition.id,
     map: (agents, input) =>
       Effect.gen(function* () {
-        // `agent-loop.defaultAgent` selects this runtime's agent by id: add its entry and mark it the default where the
-        // caller reads it, leaving every other entry as its own plugin described it.
-        const selected = yield* sources.selectedDefaultAgent
-        const listed = agents.some(agent => agent.id === sources.definition.id)
-          ? agents
-          : [...agents, { ...sources.info, isDefault: selected === sources.definition.id }]
+        // Add this runtime's entry, leaving every other entry as its own plugin described it. A runtime is never the
+        // default: a turn names it, or its thread does.
+        const listed = agents.some(agent => agent.id === sources.definition.id) ? agents : [...agents, sources.info]
         const available = yield* sources.installed
-        const marked = listed.map(agent => {
-          const isDefault = selected === sources.definition.id ? agent.id === sources.definition.id : agent.isDefault
-          return agent.id === sources.definition.id ? { ...agent, isDefault, available } : isDefault === agent.isDefault ? agent : { ...agent, isDefault }
-        })
+        const marked = listed.map(agent => (agent.id === sources.definition.id ? { ...agent, available } : agent))
         if (input.includeModels !== true) return marked
         const kernel = yield* Kernel
         const knows = Option.isSome(yield* Effect.option(kernel.operation(agentExternalModels.id)))
@@ -42,10 +36,7 @@ const agentsRows = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
   contribute(agentsGet).around({
     name: sources.definition.id,
     band: 'policy',
-    wrap: next => input =>
-      input.id === sources.definition.id
-        ? Effect.map(sources.selectedDefaultAgent, selected => ({ ...sources.info, isDefault: selected === sources.definition.id }))
-        : next(input),
+    wrap: next => input => (input.id === sources.definition.id ? Effect.succeed(sources.info) : next(input)),
   }),
 ]
 

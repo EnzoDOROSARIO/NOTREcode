@@ -67,8 +67,13 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
         agentLoopPlugin({
           defaultModel: 'scripted/default',
           agents: [
-            { id: 'coordinator', systemPrompt: 'COORDINATOR: split the work, delegate, summarize.', tools: ['agent.delegate', 'agent.children'] },
-            { id: 'worker', systemPrompt: 'WORKER: do the task and answer briefly.', tools: [] },
+            {
+              id: 'coordinator',
+              model: 'scripted/default',
+              systemPrompt: 'COORDINATOR: split the work, delegate, summarize.',
+              tools: ['agent.delegate', 'agent.children'],
+            },
+            { id: 'worker', model: 'scripted/default', systemPrompt: 'WORKER: do the task and answer briefly.', tools: [] },
           ],
         }),
       ],

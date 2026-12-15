@@ -451,7 +451,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
           key: definition.info.key,
           scope,
           message: `${definition.info.key} cannot be set at the ${scope} scope`,
-          hint: `It takes ${definition.info.scopes.join(', ')}.${definition.info.scopes.includes('installation') ? ' Drop --project/--thread to set it for the installation.' : ''}`,
+          hint: `It takes ${definition.info.scopes.join(', ')}.${definition.info.scopes.includes('installation') ? ' Drop --project/--thread to set it for the installation.' : definition.info.scopes.length === 1 && definition.info.scopes[0] === 'thread' ? ' Name the thread with --thread <id>.' : ''}`,
         })
       const key = definition?.info.key ?? scope
       if (scope === 'installation') return { scope } satisfies ConfigTarget

@@ -175,13 +175,11 @@ const compactionOf = (compactionSettings: CompactionSettings = {}): ResolvedComp
 }
 
 export const resolveSettings = (settings: AgentLoopSettings) => {
-  const defaultId = settings.defaultAgent ?? defaultAgentId
   // No step cap unless one is configured (owner decision 2026-12-06): a turn ends when the model stops, and the budgets
   // plugin bounds what it spends. The old default of 50 model calls stopped long tasks for no reason anyone chose.
   const maxSteps = settings.maxSteps
   const configured = settings.agents ?? []
-  // The native agent keeps its id: `defaultAgent` selects an agent by id (a configured one, or a runtime agent another
-  // plugin serves), it never renames this one. A selection this loop does not serve is marked default by its own plugin.
+  // The native agent always exists: a call naming no agent runs it, on the route the call or its thread names.
   const definitions = configured.some(agent => agent.id === defaultAgentId) ? configured : [{ id: defaultAgentId }, ...configured]
   const agents: ReadonlyArray<ResolvedAgent> = definitions.map(definition => ({
     id: definition.id,
@@ -194,15 +192,15 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     presetId: definition.preset,
     harness: definition.harness,
     description: definition.description ?? (definition.id === defaultAgentId ? 'The default coding agent.' : definition.id),
-    // The installation's model is the default agent's own; every other agent runs only on the model it names.
-    model: definition.model ?? (definition.id === defaultAgentId ? settings.defaultModel : undefined),
+    // Every agent runs only on the model it names; the installation's `defaultModel` is a person's start (`turns.ts`).
+    model: definition.model,
     account: definition.account,
     fallbacks: definition.fallbacks ?? [],
     systemPrompt: withInstructions(definition.systemPrompt ?? defaultSystemPrompt, definition.instructions ?? ''),
     tools: definition.tools ?? defaultTools,
     approvalMode: definition.approvalMode ?? 'inherit',
     maxSteps: definition.maxSteps ?? maxSteps,
-    isDefault: definition.id === defaultId,
+    isDefault: definition.id === defaultAgentId,
     participantId: participantIdOf(definition.id),
     usesDefaultTools: definition.tools === undefined,
     deferral: {
@@ -220,17 +218,13 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     maxBytes: settings.memory?.maxBytes ?? 1_200,
   }
 
-  // An operation that names no agent (`agent.context`, `agent.tools`) describes the native one, even when the default
-  // agent is another plugin's: the loop cannot describe an agent it does not hold.
-  const unnamed = byId.has(defaultId) ? defaultId : defaultAgentId
-
   const agent = (id: string | undefined) => {
-    const found = byId.get(id ?? unnamed)
+    const found = byId.get(id ?? defaultAgentId)
     if (found) return Effect.succeed(found)
     const known = agents.map(entry => entry.id)
     return Effect.fail(
       new AgentNotFound({
-        agent: id ?? defaultId,
+        agent: id ?? defaultAgentId,
         known,
         hint: `Use one of ${known.join(', ')} (agents.list). External agents are not agent-loop agents: \`notre plugins enable agent-runtimes\` loads claude-code, codex, copilot, opencode and vibe. To add an agent to the loop itself, configure agent-loop.agents.`,
       }),
@@ -245,7 +239,7 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
         agent: agent.id,
         hint:
           agent.id === defaultAgentId
-            ? `Run \`notre setup\` to connect a model, or \`notre config set agent-loop.defaultModel <provider/model>\` (\`notre models list\` shows the ids); a call may also pass model.`
+            ? `Run \`notre setup\` to connect a model, then pick it in the composer's model picker; a call may also pass model (\`notre models list\` shows the ids).`
             : `Pick a model for @${agent.id} in the Agents panel, or \`notre agents save --agent.handle ${agent.id} --agent.model <provider/model>\` (\`notre models list\` shows the ids); a call may also pass model.`,
       }),
     )
@@ -293,9 +287,9 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
   return {
     agents,
     agent,
-    defaultAgentId: defaultId,
-    /** Neither a default agent nor a default model is configured: a new turn starts on what the accounts offer. */
-    nothingChosen: settings.defaultAgent === undefined && settings.defaultModel === undefined,
+    defaultAgentId,
+    /** The installation's `defaultModel`: what a thread a person starts runs on when nothing else names a model. */
+    startModel: settings.defaultModel,
     servesAgent: (id: string) => byId.has(id),
     modelFor,
     compaction,

@@ -133,24 +133,41 @@ const turnOnce = Effect.fn('plan round turn')(function* (input: { readonly plan:
       }
     return { turnRunId: known.success.runId, turnState: known.success.state, error: null }
   }
-  const started = yield* Effect.option(kernel.invoke(agentRun, { threadId: input.plan.threadId, runId: input.runId, wait: true }))
+  const started = yield* Effect.result(kernel.invoke(agentRun, { threadId: input.plan.threadId, runId: input.runId, wait: true }))
 
-  return Option.match(started, {
-    onNone: (): TurnOutcome => ({
+  // A plan round runs on its thread's route or agent: a refusal (no model picked for that thread) reaches the plan as the
+  // step's error with its hint, never as a silent fallback to some default model.
+  if (started._tag === 'Failure')
+    return {
       turnRunId: null,
       turnState: null,
-      error: 'no agent loop answered: load the agent-loop plugin, or write this step without `do`',
-    }),
-    onSome: turn =>
-      turn.runId === input.runId
-        ? { turnRunId: turn.runId, turnState: turn.state, error: null }
-        : ({
-            turnRunId: null,
-            turnState: null,
-            error: `agent.run answered with run ${turn.runId}, not the run ${input.runId} this round asked for: the round joined the thread's turn instead of starting its own, so this round claims no turn`,
-          } satisfies TurnOutcome),
-  })
+      error:
+        started.failure._tag === 'ResolutionError'
+          ? 'no agent loop answered: load the agent-loop plugin, or write this step without `do`'
+          : withHint(started.failure),
+    } satisfies TurnOutcome
+  const turn = started.success
+  return turn.runId === input.runId
+    ? ({ turnRunId: turn.runId, turnState: turn.state, error: null } satisfies TurnOutcome)
+    : ({
+        turnRunId: null,
+        turnState: null,
+        error: `agent.run answered with run ${turn.runId}, not the run ${input.runId} this round asked for: the round joined the thread's turn instead of starting its own, so this round claims no turn`,
+      } satisfies TurnOutcome)
 })
+
+/** The refusals of a turn that names nothing to run on: the step cannot do its work until a person picks a model. */
+const unroutedTags = ['TurnRouteMissing', 'AgentModelMissing']
+
+const HintOf = Schema.Struct({ hint: Schema.String })
+const decodeHint = Schema.decodeUnknownOption(HintOf)
+
+/** A refusal as one line with its next step, when it names one. */
+const withHint = (error: unknown) =>
+  Option.match(decodeHint(error), {
+    onNone: () => PlanConditions.describe(error),
+    onSome: ({ hint }) => `${PlanConditions.describe(error)}. ${hint}`,
+  })
 
 /**
  * One round: the change the step makes. Declarative `run` actions first (they are the step's own work, the same action
@@ -335,6 +352,22 @@ const runStep = Effect.fn('step run')(function* (input: { readonly plan: PlanRun
       }
     }
     const roundOutput = yield* roundOf({ plan: input.plan, step: input.step, round, instruction })
+    // A round whose turn nothing names a model for did no work: the step parks with the refusal's own hint instead of
+    // judging work that never happened (plans/09-decisions.md: no turn starts on a default).
+    const refusal = roundOutput.error
+    if (roundOutput.turnRunId === null && refusal !== null && unroutedTags.some(tag => refusal.startsWith(tag))) {
+      park += 1
+      allowed =
+        Math.max(allowed, round) +
+        (yield* parked({
+          plan: input.plan,
+          step: input.step,
+          park,
+          reason: `round ${round} of step ${input.step.key} could not start a turn: ${refusal}`,
+          hint: `Pick a model for thread ${input.plan.threadId} (its composer's model picker), then continue the step with plans.extend (notre plans extend ${input.plan.planId} --rounds 1 --justification "…").`,
+        }))
+      continue
+    }
     attempt += 1
     const outcome = yield* evaluated({ plan: input.plan, step: input.step, round, attempt, instruction, roundOutput })
     if (outcome._tag === 'Passed') return yield* proved({ plan: input.plan, step: input.step, round, outcome })

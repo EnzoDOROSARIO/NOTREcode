@@ -62,7 +62,8 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     entry('models', () => [modelsPlugin(), scriptedModels({ turns: options.turns ?? [] })]),
     entry('tools', () => [tools]),
     entry('instructions', () => [instructionsPlugin({ globalRoots: [], home: options.home })]),
-    entry('agent-loop', () => [agentLoopPlugin({ defaultModel: 'scripted/default' })]),
+    // The loop's own agent names its model: an agent's start (no person's choice) runs only on a model something names.
+    entry('agent-loop', () => [agentLoopPlugin({ defaultModel: 'scripted/default', agents: [{ id: 'default', model: 'scripted/default' }] })]),
     entry('reviews', () => [reviewsPlugin({}), envelopesPlugin]),
     ...(options.workspaces === undefined
       ? []

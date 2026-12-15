@@ -416,40 +416,9 @@ export const doctorPlugin = definePlugin({
       )
     })
 
-    const modelCheck = Effect.fn('doctor model')(function* () {
+    const modelAnswers = Effect.fn('doctor model answers')(function* () {
       const kernel = yield* Kernel
-      // The agent a turn runs without one: `agent-loop.defaultAgent` names it, and an agent another plugin serves (a
-      // runtime CLI) answers only when that plugin is loaded. Checked first: `models.recommend` says nothing about it.
       type Read<T> = { readonly _tag: 'read'; readonly value: T } | { readonly _tag: 'off' } | { readonly _tag: 'failed'; readonly detail: string }
-      const selected: Read<string> = yield* kernel.invokeEncoded('config.get', { key: 'agent-loop.defaultAgent' }).pipe(
-        Effect.flatMap(encoded => Schema.decodeUnknownEffect(SelectedAgent)(encoded)),
-        Effect.map(view => ({
-          _tag: 'read' as const,
-          value: typeof view.settings[0]?.value === 'string' ? view.settings[0].value : 'default',
-        })),
-        // No config plugin: the native loop is the default, and `models.recommend` below decides.
-        Effect.catchTag('ResolutionError', () => Effect.succeed({ _tag: 'off' as const })),
-        Effect.catch(error => Effect.succeed({ _tag: 'failed' as const, detail: failureText(error) })),
-      )
-      if (selected._tag === 'failed')
-        return fail(
-          'model',
-          `the default agent could not be read: ${selected.detail}`,
-          'Run `notre config get agent-loop.defaultAgent`; if that fails too, fix the config file, then run `notre doctor` again.',
-        )
-      if (selected._tag === 'read' && selected.value !== 'default') {
-        const served: Read<boolean> = yield* kernel.invokeEncoded('agents.get', { id: selected.value }).pipe(
-          Effect.map(() => ({ _tag: 'read' as const, value: true })),
-          Effect.catchTag('ResolutionError', () => Effect.succeed({ _tag: 'off' as const })),
-          Effect.catch(error => Effect.succeed({ _tag: 'failed' as const, detail: failureText(error) })),
-        )
-        if (served._tag === 'read') return ok('model', `agent ${selected.value} answers turns`)
-        return fail(
-          'model',
-          `agent-loop.defaultAgent is ${selected.value}, but no loaded plugin serves that agent`,
-          `Run \`notre plugins enable agent-runtimes\` (it serves claude-code and codex), or \`notre config set agent-loop.defaultAgent default\` for the built-in loop.`,
-        )
-      }
       // Only a missing operation means the plugin is off. A recommendation that cannot be read is a real failure: calling
       // it "off" would hide every model problem behind a skipped check.
       const picked: Read<ModelView> = yield* kernel.invokeEncoded('models.recommend', {}).pipe(
@@ -478,6 +447,26 @@ export const doctorPlugin = definePlugin({
       return ok(
         'model',
         picked.value.fallback ? `${picked.value.recommended} answers turns without a model account` : `${picked.value.recommended} answers turns`,
+      )
+    })
+
+    const modelCheck = Effect.fn('doctor model')(function* () {
+      const kernel = yield* Kernel
+      const answers = yield* modelAnswers()
+      if (answers.status === 'fail') return answers
+      // `agent-loop.defaultAgent` is retired: a saved one still loads but no turn runs on it (plans/09-decisions.md), so the
+      // owner hears once here that threads now start on what they name, and how to pick that.
+      const retired = yield* kernel.invokeEncoded('config.get', { key: 'agent-loop.defaultAgent' }).pipe(
+        Effect.flatMap(encoded => Schema.decodeUnknownEffect(SelectedAgent)(encoded)),
+        Effect.map(view => view.settings.map(setting => setting.value).find(value => typeof value === 'string')),
+        Effect.orElseSucceed(() => undefined),
+      )
+
+      if (retired === undefined) return answers
+      return warn(
+        'model',
+        `agent-loop.defaultAgent (${retired}) is retired and ignored: a thread starts only on the model or agent it names`,
+        'Pick what new threads start on with Use for new threads in the composer model picker (or `notre config set agent-loop.modelRoute` for the installation), then `notre config unset agent-loop.defaultAgent`.',
       )
     })
 

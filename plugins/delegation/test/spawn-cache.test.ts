@@ -92,8 +92,13 @@ const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel 
           defaultModel: 'scripted/default',
           ...options.agentLoop,
           agents: options.agentLoop?.agents ?? [
-            { id: 'coordinator', systemPrompt: 'COORDINATOR: delegate, then summarize.', tools: ['agent.delegate', 'agent.children'] },
-            { id: 'worker', systemPrompt: 'WORKER: do the task and answer briefly.', tools: ['fixture.echo'] },
+            {
+              id: 'coordinator',
+              model: 'scripted/default',
+              systemPrompt: 'COORDINATOR: delegate, then summarize.',
+              tools: ['agent.delegate', 'agent.children'],
+            },
+            { id: 'worker', model: 'scripted/default', systemPrompt: 'WORKER: do the task and answer briefly.', tools: ['fixture.echo'] },
           ],
         }),
       ],

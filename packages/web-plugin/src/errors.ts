@@ -23,7 +23,7 @@ const ErrorShape = Schema.Struct({
  * A tag outside this union that is renamed at its source does not break here; the page then keeps the server's hint,
  * which `nextStep` covers.
  */
-type RemedyTag = ClientError['_tag'] | 'RunNotFound' | 'AgentModelMissing' | 'BudgetExceeded' | 'TransportError'
+type RemedyTag = ClientError['_tag'] | 'RunNotFound' | 'AgentModelMissing' | 'TurnRouteMissing' | 'BudgetExceeded' | 'TransportError'
 
 /** A remedy that may or may not exist: a tag in the union with no words yet is not an error. */
 type Remedy = Partial<Record<RemedyTag, string>>
@@ -46,6 +46,8 @@ const remedies: ReadonlyMap<string, string> = new Map(
     RunNotFound: 'send a new message, or ⌘K › Traces to see how it ended',
     // model missing
     AgentModelMissing: 'no model is connected yet — add an AI account, or run notre setup on the host',
+    // nothing named what the turn runs on
+    TurnRouteMissing: 'this thread has no model yet — pick one in the composer’s model picker, then send again',
     // permission denied
     OperationDenied: 'this install does not allow it; ask the owner to expose it, or ⌘K › Traces to see the refusal',
     // budget exceeded

@@ -70,8 +70,8 @@ describe("the composer's agent select beside the model picker", () => {
 
   it('a new thread drafts its role, written on the thread its first message makes', () => {
     const picked = pickRole(page(''), 'reviewer').model
-    assert.strictEqual(view(picked).drafted['agent-loop.defaultAgent'], 'reviewer')
-    assert.isUndefined(view(pickRole(picked, 'notrecode').model).drafted['agent-loop.defaultAgent'])
+    assert.strictEqual(view(picked).drafted['agent-loop.agent'], 'reviewer')
+    assert.isUndefined(view(pickRole(picked, 'notrecode').model).drafted['agent-loop.agent'])
   })
 
   it('a send names the role and keeps the picked model route', () => {

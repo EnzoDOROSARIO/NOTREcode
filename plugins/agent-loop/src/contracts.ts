@@ -140,6 +140,12 @@ export class AgentNotFound extends Schema.TaggedError<AgentNotFound>()('AgentNot
 
 export class AgentModelMissing extends Schema.TaggedError<AgentModelMissing>()('AgentModelMissing', { agent: Schema.String, hint: Schema.String }) {}
 
+/**
+ * Nothing names what a turn runs on: no model or agent in the call, none the thread picked, and no installation start
+ * choice for a person's own start. The hint names how to pick one.
+ */
+export class TurnRouteMissing extends Schema.TaggedError<TurnRouteMissing>()('TurnRouteMissing', { thread: Schema.String, hint: Schema.String }) {}
+
 export class NothingToRun extends Schema.TaggedError<NothingToRun>()('NothingToRun', { thread: Schema.String, hint: Schema.String }) {}
 
 export class AgentRunNotFound extends Schema.TaggedError<AgentRunNotFound>()('AgentRunNotFound', { runId: Schema.String, hint: Schema.String }) {}
@@ -231,7 +237,7 @@ export const agentRun = defineOperation({
      */
     eventsFrom: Schema.optionalKey(Schema.Int),
   }),
-  error: Schema.Union([AgentNotFound, AgentModelMissing, NothingToRun, AgentLoopFailure, ...ThreadErrors]),
+  error: Schema.Union([AgentNotFound, AgentModelMissing, TurnRouteMissing, NothingToRun, AgentLoopFailure, ...ThreadErrors]),
   // External runtimes (Claude Code, Codex) contribute impls matched on their agent ids; the native loop serves the rest.
   matchKey: input => input.agent ?? 'default',
 })
@@ -272,7 +278,16 @@ export const agentSteer = defineOperation({
     mode: Schema.optionalKey(SteerMode),
     delivered: Schema.Literals(['next-step', 'new-run', 'queued']),
   }),
-  error: Schema.Union([AgentRunNotFound, AgentNotFound, AgentModelMissing, NothingToRun, AgentLoopFailure, SteerUnsupported, ...ThreadErrors]),
+  error: Schema.Union([
+    AgentRunNotFound,
+    AgentNotFound,
+    AgentModelMissing,
+    TurnRouteMissing,
+    NothingToRun,
+    AgentLoopFailure,
+    SteerUnsupported,
+    ...ThreadErrors,
+  ]),
 })
 
 export const agentInterrupt = defineOperation({
@@ -324,7 +339,7 @@ export const agentsOfThread = defineOperation({
   kind: 'query',
   exposure: ['ui', 'guest'],
   description:
-    "The agent a thread's next turn runs when the caller names none (the thread's own agent, else the default), by id, name, glyph and tone only: a reader of the thread who may not list the agents (an invited guest) still names who it queues for. Read-only.",
+    "The agent a thread's next turn runs when the caller names none (the thread's own agent, else the loop's own `default`), by id, name, glyph and tone only: a reader of the thread who may not list the agents (an invited guest) still names who it queues for. Read-only.",
   input: Schema.Struct({ thread: Schema.String.annotate({ description: 'The thread whose agent to name.' }) }),
   output: AgentIdentity,
   error: Schema.Union([...ThreadErrors]),

@@ -4,7 +4,9 @@ import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel
 import { raiseNotice } from '@notrecode/kernel/notices'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { runsList } from '@notrecode/runs/contracts'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { threadsGet } from '@notrecode/threads/contracts'
@@ -226,6 +228,21 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           )
         })
 
+      /**
+       * Whether a wake naming no agent or model has something to run on: the thread's own route, model or agent, or an
+       * earlier turn whose agent and model the wake reuses. Nothing else picks one (plans/09-decisions.md).
+       */
+      const threadNamesARoute = (threadId: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          for (const key of ['agent-loop.modelRoute', 'agent-loop.agent', 'agent-loop.defaultModel']) {
+            if (Option.isSome(yield* resolveSetting({ key, threadId, schema: Schema.Unknown, threadOnly: true }))) return true
+          }
+          const turns = yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId, limit: 1 }).pipe(Effect.orElseSucceed(() => []))
+
+          return turns.length > 0
+        })
+
       const validateRest = (spec: { readonly where?: Trigger['where'] | undefined; readonly action: Trigger['action'] }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -253,6 +270,11 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
                   }),
               ),
             )
+            if (wake.agent === undefined && wake.model === undefined && !(yield* threadNamesARoute(wake.threadId)))
+              return yield* new InvalidTrigger({
+                message: `the wake names no agent or model, and thread ${wake.threadId} has none to run on`,
+                hint: `Name one on the wake (\`agent\` or \`model\`, e.g. "model": "<provider/model>"), or pick a model in that thread's composer first.`,
+              })
           }
         })
 

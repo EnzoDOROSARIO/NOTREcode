@@ -231,39 +231,30 @@ describe('notre doctor', () => {
   )
 
   live(
-    'the model check follows agent-loop.defaultAgent: a served runtime agent answers, an unloaded one is a fail with the fix',
+    'a config saved with the retired agent-loop.defaultAgent still boots: doctor warns once, and unsetting it clears the warning',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const dirs = yield* scratch
-        const configWith = (runtimes: boolean) =>
-          JSON.stringify({
-            plugins: { builtin: { 'agent-loop': { config: { defaultAgent: 'codex' } }, 'agent-runtimes': { enabled: runtimes } } },
-          })
-        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), configWith(false))
-        const missing = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['doctor', '--json'] })
-        // The report is still the answer, printed in full: a failing check also exits 1, so a script cannot pass on it.
-        assert.strictEqual(missing.exitCode, 1)
-        const model = reportOf(missing.stdout).findings.find(finding => finding.check === 'model')
-        assert.strictEqual(model?.status, 'fail', 'a default agent nothing serves cannot answer a turn')
-        assert.include(model?.summary ?? '', 'codex')
-        assert.include(model?.hint ?? '', 'notre plugins enable agent-runtimes')
-
-        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), configWith(true))
-        const served = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['doctor', '--json'] })
-        assert.isTrue(served.success, served.output)
-        assert.deepStrictEqual(
-          reportOf(served.stdout).findings.find(finding => finding.check === 'model'),
-          {
-            check: 'model',
-            status: 'ok',
-            summary: 'agent codex answers turns',
-            hint: null,
-          },
+        yield* fs.writeFileString(
+          path.join(dirs.home, 'config.json'),
+          JSON.stringify({ plugins: { builtin: { 'agent-loop': { config: { defaultAgent: 'codex' } } } } }),
         )
+        const saved = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['doctor', '--json'] })
+        const findings = reportOf(saved.stdout).findings
+        assert.strictEqual(findings.find(finding => finding.check === 'config')?.status, 'ok', 'the saved file still decodes')
+        const model = findings.find(finding => finding.check === 'model')
+        assert.strictEqual(model?.status, 'warn')
+        assert.include(model?.summary ?? '', 'agent-loop.defaultAgent (codex) is retired')
+        assert.include(model?.hint ?? '', 'notre config unset agent-loop.defaultAgent')
+
+        const unset = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['config', 'unset', 'agent-loop.defaultAgent'] })
+        assert.isTrue(unset.success, unset.output)
+        const cleared = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['doctor', '--json'] })
+        assert.notInclude(reportOf(cleared.stdout).findings.find(finding => finding.check === 'model')?.summary ?? '', 'defaultAgent')
       }),
-    // Two full CLI profiles in this process (SQLite, every capability): over 2 s at load 30.
+    // Three full CLI profiles in this process (SQLite, every capability): over 2 s at load 30.
     60_000,
   )
 

@@ -52,6 +52,8 @@ export interface SessionInput {
   readonly handoff?: HandoffOptions
   /** The fake Claude Code and Codex CLIs (`plugins/agent-runtimes/test/fixtures/fake-cli.mjs`), run in `workspace`. */
   readonly external?: { readonly fakeCli: string; readonly workspace: string }
+  /** No model for new threads: a turn nothing picked a model for is refused. */
+  readonly unrouted?: boolean
 }
 
 /**
@@ -75,10 +77,10 @@ export const session = <A, E>(input: SessionInput, use: Effect.Effect<A, E, Kern
       config: NoConfig,
       plugins: () => [
         agentLoopPlugin({
-          defaultModel: 'scripted/default',
+          ...(input.unrouted === true ? {} : { defaultModel: 'scripted/default' }),
           agents: [
             { id: 'default', systemPrompt: 'You are agent default.', tools: [] },
-            { id: 'reviewer', systemPrompt: 'You are agent reviewer.', tools: [] },
+            { id: 'reviewer', model: 'scripted/default', systemPrompt: 'You are agent reviewer.', tools: [] },
           ],
         }),
       ],

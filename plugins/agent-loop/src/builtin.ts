@@ -12,6 +12,7 @@ export const agentLoopBuiltin = {
   enabledByDefault: true,
   config: AgentLoopSettings,
   threadSettings: ThreadSettings.fields,
+  threadOnlySettings: ThreadSettings.threadOnlyFields,
   manifest: {
     area: 'models' as const,
     tags: ['agents'] as const,

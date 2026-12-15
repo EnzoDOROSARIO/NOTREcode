@@ -120,8 +120,8 @@ const session = <A, E>(
           agentLoopPlugin({
             defaultModel: 'scripted/default',
             agents: [
-              { id: 'alpha', systemPrompt: 'ALPHA: ask beta, report its answer.', tools: ['agents.send', 'agents.read'] },
-              { id: 'beta', systemPrompt: 'BETA: answer every message.', tools: ['agents.send'] },
+              { id: 'alpha', model: 'scripted/default', systemPrompt: 'ALPHA: ask beta, report its answer.', tools: ['agents.send', 'agents.read'] },
+              { id: 'beta', model: 'scripted/default', systemPrompt: 'BETA: answer every message.', tools: ['agents.send'] },
             ],
           }),
         ],

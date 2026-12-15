@@ -95,6 +95,15 @@ describe('describeError', () => {
     )
   })
 
+  it('sends a turn nothing picked a model for to the composer model picker, not to the CLI command the server hint names', () => {
+    assert.strictEqual(
+      describeError(
+        wire({ _tag: 'TurnRouteMissing', thread: 't1', hint: 'Name what runs: agent.run { model | agent | route }, or give the thread a route first.' }),
+      ),
+      'this thread has no model yet — pick one in the composer’s model picker, then send again',
+    )
+  })
+
   it('falls back to one line when the value is not a wire error', () => {
     assert.strictEqual(describeError(new Error('boom')), 'Request failed; retry, or reload the page.')
   })

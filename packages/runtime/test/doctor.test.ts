@@ -541,34 +541,7 @@ describe('installation.doctor', () => {
   )
 
   it.live(
-    'the model check fails when agent-loop.defaultAgent names an agent no loaded plugin serves',
-    () =>
-      Effect.gen(function* () {
-        const dirs = yield* scratch
-        yield* session({
-          home: dirs.home,
-          profile: {
-            project: dirs.project,
-            pluginLoad: 'off',
-            builtins: () => withoutModelBuiltins,
-            plugins: [selectedAgentPlugin({ agent: 'codex', served: false })],
-          },
-          use: Effect.gen(function* () {
-            const kernel = yield* Kernel
-            const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
-            const model = report.findings.find(finding => finding.check === 'model')
-            assert.strictEqual(model?.status, 'fail', 'a default agent nothing serves cannot answer a turn')
-            assert.include(model?.summary ?? '', 'codex')
-            assert.include(model?.hint ?? '', 'notre plugins enable agent-runtimes')
-          }),
-        })
-      }).pipe(Effect.provide(platform)),
-    // Boots the local runtime (SQLite, every built-in): ~0.4 s idle, over 2 s at load 30.
-    15_000,
-  )
-
-  it.live(
-    'the model check reports the default agent a plugin serves, before the model recommendation',
+    'the model check warns about a saved agent-loop.defaultAgent: it is retired, and the hint names how to pick a route',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -584,8 +557,10 @@ describe('installation.doctor', () => {
             const kernel = yield* Kernel
             const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
             const model = report.findings.find(finding => finding.check === 'model')
-            assert.strictEqual(model?.status, 'ok')
-            assert.strictEqual(model?.summary, 'agent codex answers turns')
+            assert.strictEqual(model?.status, 'warn', 'no turn runs on it any more, served or not')
+            assert.include(model?.summary ?? '', 'agent-loop.defaultAgent (codex) is retired')
+            assert.include(model?.hint ?? '', 'Use for new threads')
+            assert.include(model?.hint ?? '', 'notre config unset agent-loop.defaultAgent')
           }),
         })
       }).pipe(Effect.provide(platform)),

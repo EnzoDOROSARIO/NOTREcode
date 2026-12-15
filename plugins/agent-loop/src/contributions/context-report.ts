@@ -28,9 +28,10 @@ export const contextReportDomain: ContributionDomain = {
             const named = ThreadSettings.agentFor(yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent)), overrides)
             const preset = yield* AgentPresets.presetFor(input.threadId, named.presetId)
             const agent = AgentPresets.withPreset(named, preset)
-            // The route a turn would take too: the thread's own, else the installation's for an agent with no model of its own.
+            // The route a turn would take too: the thread's own, else a person's start (the installation's route, else its
+            // model) for an agent with no model of its own.
             const chosen = input.model ?? Option.getOrUndefined(overrides.model) ?? Option.getOrUndefined(overrides.route)?.model ?? preset?.model ?? undefined
-            const started = chosen === undefined && agent.model === undefined ? (yield* ThreadSettings.startRoute)?.model : undefined
+            const started = chosen === undefined && agent.model === undefined ? ((yield* ThreadSettings.startRoute)?.model ?? settings.startModel) : undefined
             const model = yield* sources.modelFor(agent, chosen ?? started)
             const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })
             const { prompt, messages } = yield* assemblePrompt({

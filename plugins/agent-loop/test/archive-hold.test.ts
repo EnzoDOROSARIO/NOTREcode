@@ -18,7 +18,7 @@ describe('agent loop: archive holds', () => {
             const kernel = yield* Kernel
             const thread = yield* kernel.invoke(threadsCreate, { title: 'flaky' })
             yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'go' }] })
-            const failed = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+            const failed = yield* kernel.invoke(agentRun, { threadId: thread.id, model: 'scripted/default', wait: true })
             assert.strictEqual(failed.state, 'failed')
             const held = (yield* kernel.invoke(threadsArchiveHolds, { thread: thread.id })).holds
             assert.deepStrictEqual(
@@ -28,7 +28,7 @@ describe('agent loop: archive holds', () => {
             assert.include(held[0]?.reason ?? '', 'failed')
 
             yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'again' }] })
-            const ok = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+            const ok = yield* kernel.invoke(agentRun, { threadId: thread.id, model: 'scripted/default', wait: true })
             assert.strictEqual(ok.state, 'completed')
             assert.deepStrictEqual((yield* kernel.invoke(threadsArchiveHolds, { thread: thread.id })).holds, [])
           }),

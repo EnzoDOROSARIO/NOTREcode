@@ -49,7 +49,7 @@ const WakeAction = Schema.TaggedStruct('Wake', {
   threadId: Schema.NonEmptyString,
   /** The message posted before the agent runs. Default: `Woken by <trigger>: <event summary>`. */
   message: Schema.optionalKey(Schema.String),
-  /** Default: the agent and model of the thread's last agent turn, else the default agent. */
+  /** Default: the agent and model of the thread's last agent turn, else its own route; a wake with neither is refused at creation. */
   agent: Schema.optionalKey(Schema.String),
   model: Schema.optionalKey(Schema.String),
 })

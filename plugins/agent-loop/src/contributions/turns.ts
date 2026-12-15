@@ -1,13 +1,21 @@
 import { contribute } from '@notrecode/kernel/contribution'
-import type { InvokeError, ResolutionError } from '@notrecode/kernel/errors'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { modelsRecommend } from '@notrecode/models/contracts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { runsGet, runsList, runsStart, type RunSummary } from '@notrecode/runs/contracts'
 import { messagesSend, threadsGet } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
-import { AgentLoopFailure, AgentModelMissing, AgentRunNotFound, agentRun, agentsList, NothingToRun, turnRunKind } from '../contracts.ts'
+import {
+  AgentLoopFailure,
+  type AgentModelMissing,
+  AgentRunNotFound,
+  agentRun,
+  agentsList,
+  NothingToRun,
+  type ThreadModelRoute,
+  TurnRouteMissing,
+  turnRunKind,
+} from '../contracts.ts'
 import { threadMessages } from '../context.ts'
 import { Conversation } from '../history.ts'
 import { AgentPresets } from '../presets.ts'
@@ -28,32 +36,43 @@ const decodeTurnInput = Schema.decodeUnknownEffect(Schema.toCodecJson(TurnInput)
 const decodeTurnOutput = Schema.decodeUnknownEffect(Schema.toCodecJson(TurnOutput))
 
 /**
- * A turn naming no model, on an agent with no default, starts on what `models.recommend` names: the cheapest usable
- * model. The choice lives here so every channel (CLI, REPL, TUI, web, MCP) answers a first message the same way; with
- * nothing to name (no account yet) or no `models.recommend`, the AgentModelMissing hint says how to add one.
+ * A person starting a thread from a surface (the composer, the CLI, the TUI): a human acting for nobody. A plan, a
+ * trigger, a notice or an agent acts for someone, or is no human, so the installation's start choice is never theirs.
  */
-const recommendedModel = Effect.fnUntraced(function* (missing: AgentModelMissing) {
-  const kernel = yield* Kernel
-  const recommendation = yield* kernel
-    .invoke(modelsRecommend, {})
-    .pipe(
-      Effect.catchTag('ResolutionError', error =>
-        Effect.fail<AgentModelMissing | ResolutionError>(error.kind === 'UnknownOperation' || error.kind === 'MissingImpl' ? missing : error),
-      ),
-    )
-  if (recommendation.recommended === null) return yield* missing
+const personStarted = Effect.map(CurrentInvocation, invocation => invocation.participant.kind === 'human' && invocation.participant.onBehalfOf === undefined)
 
-  return recommendation.recommended
-})
+/** What a thread with nothing picked keeps from its first native turn: a whole route that was picked, else its model. */
+type KeptChoice =
+  | { readonly key: 'agent-loop.modelRoute'; readonly value: ThreadModelRoute }
+  | { readonly key: 'agent-loop.defaultModel'; readonly value: string }
 
-/** The first signed-in subscription's agent, when its runtime is loaded; undefined without one or without models. */
-const subscriptionAgent = Effect.fnUntraced(function* (settings: AgentLoopSources['settings']) {
-  const kernel = yield* Kernel
-  return yield* kernel.invoke(modelsRecommend, {}).pipe(
-    Effect.map(recommendation => recommendation.agents?.find(agent => !settings.servesAgent(agent))),
-    Effect.orElseSucceed(() => undefined),
-  )
-})
+/**
+ * A thread with nothing picked keeps what its first native turn ran on, so a later wake (a notice, a plan round, a
+ * trigger) runs on it instead of being refused. A bare model is kept as the thread's model, not as a route, so the
+ * thread's reasoning effort and account routing still apply. Best effort: without the config plugin the turn still runs,
+ * the thread just keeps nothing.
+ */
+const keepChoice = (threadId: string, kept: KeptChoice) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    yield* kernel.invokeEncoded('config.set', { key: kept.key, value: kept.value, scope: 'thread', thread: threadId })
+  }).pipe(Effect.catchCause(cause => Effect.logDebug(`thread ${threadId} did not keep its first turn's model`, cause)))
+
+/** What a thread with no choice of its own keeps from its first turn: the route it ran on, else its bare model. */
+const keptOf = (choice: { readonly route: ThreadModelRoute | undefined; readonly model: string | undefined }): KeptChoice | undefined => {
+  if (choice.route !== undefined) return { key: 'agent-loop.modelRoute', value: choice.route }
+  if (choice.model !== undefined) return { key: 'agent-loop.defaultModel', value: choice.model }
+  return undefined
+}
+
+/** The refusal of a turn nothing names a model or an agent for. */
+const routeMissing = (threadId: string, person: boolean) =>
+  new TurnRouteMissing({
+    thread: threadId,
+    hint: person
+      ? 'Run `notre setup` to connect a model, then pick it in the composer (Use for new threads in its model picker keeps it), or name one: `--model <provider/model>` or `--agent <id>` (`notre models list`, `notre agents list`).'
+      : `Name what runs: agent.run { model | agent | route }, or give the thread a route first (pick a model in its composer, or \`notre config set agent-loop.modelRoute '{"model":"<provider/model>","account":null,"effort":null}' --thread ${threadId}\`).`,
+  })
 
 /**
  * The turn helpers `plugin.ts` and the other domains call: a turn's model choice, the thread claim, the live turn and
@@ -61,15 +80,13 @@ const subscriptionAgent = Effect.fnUntraced(function* (settings: AgentLoopSource
  */
 export class Turns {
   /**
-   * A turn's model choice: the caller's, else the thread's, else the preset's, else the agent's, then the recommended
-   * model. Shared by the context report and compaction so they answer a turn's model the same way `agent.run` does.
+   * A turn's model choice: the caller's, else the thread's, else the preset's, else the agent's; nothing else picks one.
+   * Shared by the context report and compaction so they answer a turn's model the same way `agent.run` does.
    */
   static readonly modelFor =
     (settings: AgentLoopSources['settings']) =>
-    (agent: ResolvedAgent, requested: string | undefined): Effect.Effect<string, AgentModelMissing | InvokeError, Kernel> => {
-      const named: Effect.Effect<string, AgentModelMissing> = settings.modelFor(agent, requested)
-      return Effect.catchTag(named, 'AgentModelMissing', recommendedModel)
-    }
+    (agent: ResolvedAgent, requested: string | undefined): Effect.Effect<string, AgentModelMissing> =>
+      settings.modelFor(agent, requested)
 
   /** Drops a thread's claim only when it is still this turn's: a newer turn may have claimed it after this one ended. */
   static readonly releaseClaim = (sources: AgentLoopSources, threadId: string, runId: string) => {
@@ -124,7 +141,7 @@ const lastOwnSeq = (threadId: string, agent: ResolvedAgent) =>
 
 /**
  * The preset and model a new turn of a thread runs with: the caller's model, else the thread's own, else the preset's,
- * else the agent's.
+ * else the agent's, else a person's start model.
  */
 const turnChoice = Effect.fnUntraced(function* (
   sources: AgentLoopSources,
@@ -132,11 +149,16 @@ const turnChoice = Effect.fnUntraced(function* (
     readonly threadId: string
     readonly agent: ResolvedAgent
     readonly requested: string | undefined
+    /** The model a person's start falls back on after every model the thread, its preset and its agent name. */
+    readonly start?: string | undefined
   },
 ) {
   const overrides = yield* ThreadSettings.overrides(input.threadId)
   const preset = yield* AgentPresets.presetFor(input.threadId, input.agent.presetId)
-  const model = yield* sources.modelFor(input.agent, input.requested ?? Option.getOrUndefined(overrides.model) ?? preset?.model ?? undefined)
+  const model = yield* sources.modelFor(
+    input.agent,
+    input.requested ?? Option.getOrUndefined(overrides.model) ?? preset?.model ?? input.agent.model ?? input.start,
+  )
 
   return { preset, model }
 })
@@ -185,7 +207,7 @@ const follow = (
       // A follow-up is a new turn: it runs with the preset the thread has now, and with that preset's model when the
       // preset changed (a model the caller named stays).
       const { preset: previous, ...rest } = turn
-      const fresh = yield* turnChoice(sources, { threadId: turn.threadId, agent: input.agent, requested: turn.requestedModel ?? undefined })
+      const fresh = yield* turnChoice(sources, { threadId: turn.threadId, agent: input.agent, requested: turn.requestedModel ?? undefined, start: turn.model })
       const changed = fresh.preset?.id !== previous?.id || fresh.preset?.model !== previous?.model
       const model = changed && turn.requestedModel !== undefined ? fresh.model : turn.model
       turn = fresh.preset === undefined ? { ...rest, model } : { ...rest, model, preset: fresh.preset }
@@ -235,7 +257,7 @@ const listingIn = Effect.fnUntraced(function* (model: string, readModels: boolea
     .map(agent => ({ agent: agent.id, model: `${agent.id}/${model}` }))
 })
 
-/** The thread's own role (`agent-loop.defaultAgent --thread`) when it is a profile of this loop, not a CLI's id. */
+/** The thread's own role (`agent-loop.agent --thread`) when it is a profile of this loop, not a CLI's id. */
 const threadRole = (sources: AgentLoopSources, threadId: string) =>
   Effect.map(ThreadSettings.overrides(threadId), overrides => {
     const id = Option.getOrUndefined(overrides.agent)
@@ -249,8 +271,8 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
     const kernel = yield* Kernel
     const caller = yield* CurrentInvocation
     // A model id names its runtime: an unnamed turn that asks for `claude-code/…` runs on claude-code, whatever the
-    // thread's or the installation's default agent is (a codex default would refuse that model at once). So does a
-    // turn naming a role of this loop's own (the composer's agent select), whose model the model picker chose apart.
+    // thread's own agent is. So does a turn naming a role of this loop's own (the composer's agent select), whose model
+    // the model picker chose apart.
     // A thread's own agent and model (`config.set --thread`) apply unless the caller names one; its preset's model
     // comes after both, before the agent's own.
     const overrides = yield* ThreadSettings.overrides(input.threadId)
@@ -269,7 +291,7 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
     const roleOnly = role !== undefined && role.harness === undefined
     const runtime = (input.agent === undefined || roleOnly) && runtimeModel !== undefined ? yield* runtimeOfModel(sources, runtimeModel) : undefined
     if (runtime !== undefined) {
-      // The CLI carries the role's brief: the one named, else the thread's own (`agent-loop.defaultAgent --thread`).
+      // The CLI carries the role's brief: the one named, else the thread's own (`agent-loop.agent --thread`).
       const carried = roleOnly ? input.agent : yield* threadRole(sources, input.threadId)
       const handed = fromThread
         ? { ...input, agent: runtime, ...(savedRoute === undefined ? { model: threadModel } : { route: savedRoute }) }
@@ -278,7 +300,7 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
     }
     const named = input.agent ?? threadAgent
     // No native provider serves a bare id: one a single CLI lists runs there, several name the ids to pick from.
-    if (named === undefined && askedModel !== undefined && !askedModel.includes('/') && settings.servesAgent(settings.defaultAgentId)) {
+    if (named === undefined && askedModel !== undefined && !askedModel.includes('/')) {
       const listing = yield* runtimesListing(askedModel)
       const [only] = listing
       if (listing.length === 1 && only !== undefined) {
@@ -297,42 +319,31 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
       const entry = settings.agents.find(agent => agent.id === id)
       return id === settings.defaultAgentId && entry !== undefined && entry.model === undefined && entry.presetId === undefined && entry.harness === undefined
     }
-    // A thread nobody picked anything for starts on the installation's route ("Use for new threads").
+    // Nothing names a route or an agent: neither the call nor the thread. Only a person starting the thread from a surface
+    // runs on the installation's start choice ("Use for new threads", else its `defaultModel`), and the thread keeps it;
+    // anyone else is refused (owner, 2026-12-15: no turn starts without a model or an agent profile).
     const unchosen =
       input.route === undefined &&
       savedRoute === undefined &&
       input.model === undefined &&
       (named === undefined || ownsNothing(named)) &&
       Option.isNone(overrides.model)
-    const startRoute = unchosen ? yield* ThreadSettings.startRoute : undefined
+    const person = unchosen ? yield* personStarted : false
+    const startRoute = person ? yield* ThreadSettings.startRoute : undefined
     if (startRoute !== undefined) {
       // A CLI's model (`codex/gpt-6-sol`) runs on that CLI: its runtime serves the turn on that route.
       const runtime = (yield* kernel.invoke(agentsList, {})).find(agent => agent.external === true && startRoute.model.startsWith(`${agent.id}/`))
-      if (runtime !== undefined) return yield* kernel.invoke(agentRun, { ...input, agent: runtime.id, route: startRoute })
+      if (runtime !== undefined) {
+        yield* keepChoice(input.threadId, { key: 'agent-loop.modelRoute', value: startRoute })
+        return yield* kernel.invoke(agentRun, { ...input, agent: runtime.id, route: startRoute })
+      }
     }
     const route = input.route ?? (input.model === undefined || input.model === savedRoute?.model ? savedRoute : undefined) ?? startRoute
     const request = route === undefined ? input : { ...input, route }
-    // `agent-loop.defaultAgent` selects an agent by id: a runtime agent (codex, claude-code) is served by its own
-    // plugin, so hand the turn to it instead of failing not-found or answering as the native loop in its name.
-    if (named === undefined && route === undefined && !settings.servesAgent(settings.defaultAgentId))
-      return yield* kernel.invoke(agentRun, { ...input, agent: settings.defaultAgentId })
-    // Owner round 37: no setup step picks a model. With nothing chosen, a turn starts on the first signed-in
-    // subscription `models.recommend` names, on its CLI's own default model; an API key alone keeps the native loop.
-    if (
-      named === undefined &&
-      settings.nothingChosen &&
-      input.model === undefined &&
-      input.execution === undefined &&
-      route === undefined &&
-      Option.isNone(overrides.model)
-    ) {
-      const subscription = yield* subscriptionAgent(settings)
-      if (subscription !== undefined) return yield* kernel.invoke(agentRun, { ...input, agent: subscription })
-    }
     // A profile on an external harness: the runtime serving that id runs the turn (a binding included), on its CLI's
     // own login and model.
-    const harness = settings.agents.find(entry => entry.id === (named ?? settings.defaultAgentId))?.harness
-    if (harness !== undefined) return yield* kernel.invoke(agentRun, { ...request, agent: harness, profile: named ?? settings.defaultAgentId })
+    const harness = named === undefined ? undefined : settings.agents.find(entry => entry.id === named)?.harness
+    if (named !== undefined && harness !== undefined) return yield* kernel.invoke(agentRun, { ...request, agent: harness, profile: named })
     // A binding names one CLI profile on one worker: the native loop has neither, so it refuses the turn instead of
     // running it here under a login nobody checked.
     if (input.execution !== undefined)
@@ -341,7 +352,17 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
         hint: `Name the external runtime that runs that CLI (agent.run with agent: "vibe" or "codex" plus the same execution), or drop \`execution\` to run the turn natively here.`,
       })
     const agent = yield* settings.agent(named)
-    const { preset, model } = yield* turnChoice(sources, { threadId: input.threadId, agent, requested: route?.model ?? input.model })
+    const startModel = person && startRoute === undefined ? settings.startModel : undefined
+    const { preset, model } = yield* turnChoice(sources, { threadId: input.threadId, agent, requested: route?.model ?? input.model, start: startModel }).pipe(
+      Effect.catchTag('AgentModelMissing', (missing): Effect.Effect<never, AgentModelMissing | TurnRouteMissing> =>
+        Effect.fail(unchosen ? routeMissing(input.threadId, person) : missing),
+      ),
+    )
+    // The route the thread keeps when it has none: the call's, or the start choice a person's turn ran on.
+    const pickedRoute = input.route ?? startRoute
+    const keptModel = input.model ?? (startModel === model ? startModel : undefined)
+    const threadChose = savedRoute !== undefined || Option.isSome(overrides.model) || threadAgent !== undefined
+    const kept = threadChose ? undefined : keptOf({ route: pickedRoute, model: keptModel })
     const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })
     // The caller's message is posted under the claim, once nothing refuses the turn: a refused run leaves no message.
     const post = (message: NonNullable<typeof input.message>) =>
@@ -357,6 +378,8 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
 
         const runId = input.runId ?? WallClock.randomId()
         turnState.active.set(thread.id, runId)
+        if (kept !== undefined) yield* keepChoice(thread.id, kept)
+
         return { _tag: 'Claimed' as const, runId, posted }
       }),
     )

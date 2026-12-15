@@ -420,12 +420,11 @@ describe('notre -p with an external agent', () => {
   )
 
   /**
-   * Dogfooding F2: `notre setup --yes` wrote `agent-loop.defaultAgent: codex` and said `✓ Use this agent: codex`, then
-   * `notre -p hi` answered through the native loop (`agent.turn`, the offline fallback): the setting renamed the native
-   * agent instead of selecting the runtime agent that id names, so the fake CLI never ran.
+   * Owner 2026-12-15: no turn starts on a default, so a saved `agent-loop.defaultAgent: codex` (what setup wrote before)
+   * selects nothing: the native agent stays the one a call naming none runs, and `--agent codex` runs the Codex CLI.
    */
   live(
-    'runs the runtime agent `agent-loop.defaultAgent` selects when the caller names none',
+    'a saved `agent-loop.defaultAgent` selects no runtime: `--agent codex` runs it',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -436,12 +435,12 @@ describe('notre -p with an external agent', () => {
         assert.match(lines[0] ?? '', /^default\t/u, 'the native agent keeps its id')
         const codex = lines.find(line => line.startsWith('codex\t'))
         assert.isString(codex, `the runtime agent is its own entry: ${lines.join(' | ')}`)
-        assert.include(codex ?? '', '(default)', 'the agent the setting selects is the default one')
+        assert.notInclude(codex ?? '', '(default)', 'the retired setting selects no agent')
 
         const json = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
-          args: ['-p', 'reply with the word ok', '--yes', '--output-format', 'json'],
+          args: ['-p', 'reply with the word ok', '--agent', 'codex', '--yes', '--output-format', 'json'],
         })
         assert.isTrue(json.success, json.output)
         const summary = decodeResult(json.stdout)
@@ -463,7 +462,7 @@ describe('notre -p with an external agent', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         yield* codexDefaultRuntime(dirs)
-        const runtime = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['-p', 'reply with the word ok', '--yes'] })
+        const runtime = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['-p', 'reply with the word ok', '--agent', 'codex', '--yes'] })
         assert.isTrue(runtime.success, runtime.output)
         assert.include(runtime.stdout, 'prompt:reply with the word ok')
         assert.notInclude(runtime.output, 'offline fallback')

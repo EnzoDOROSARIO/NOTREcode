@@ -10,9 +10,10 @@ import type { ContributionDomain } from './sources.ts'
 
 /**
  * One configured agent as `agents.list` and `agents.get` publish it: its prompt, model, approval mode and the tools it
- * may call, each marked available when the operation that serves it is loaded.
+ * may call, each marked available when the operation that serves it is loaded. The loop's own agent shows the model a
+ * person's new thread starts on (`startModel`, owner round 51: one home for it), though no turn falls back to it.
  */
-export const describeAgent = Effect.fnUntraced(function* (agent: ResolvedAgent) {
+export const describeAgent = Effect.fnUntraced(function* (agent: ResolvedAgent, startModel: string | undefined) {
   const kernel = yield* Kernel
   const tools = yield* Effect.forEach(yield* toolsFor(agent), operationId =>
     Effect.map(Effect.option(kernel.operation(operationId)), operation => ({
@@ -33,7 +34,7 @@ export const describeAgent = Effect.fnUntraced(function* (agent: ResolvedAgent) 
     preset: agent.presetId ?? null,
     harness: agent.harness ?? null,
     description: agent.description,
-    model: agent.model ?? null,
+    model: agent.model ?? (agent.isDefault ? startModel : undefined) ?? null,
     account: agent.account ?? null,
     fallbacks: agent.fallbacks,
     systemPrompt: agent.systemPrompt,
@@ -51,6 +52,10 @@ export const agentsDomain: ContributionDomain = {
   order: 9,
   build: sources =>
     Effect.succeed([
-      contribute(agentsList).impl({ name: 'configured', strength: 'default', run: () => Effect.forEach(sources.settings.agents, describeAgent) }),
+      contribute(agentsList).impl({
+        name: 'configured',
+        strength: 'default',
+        run: () => Effect.forEach(sources.settings.agents, agent => describeAgent(agent, sources.settings.startModel)),
+      }),
     ]),
 }

@@ -17,26 +17,17 @@ const agentsGet = defineOperation({
   error: Schema.Struct({ _tag: Schema.Literal('AgentNotFound') }),
 })
 
-const configGet = defineOperation({
-  id: 'config.get',
-  kind: 'query',
-  description: 'One setting.',
-  input: Schema.Struct({ key: Schema.String }),
-  output: Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) }),
-})
-
 /** The agent runtimes that are loaded (`codex` unless a test turns another on: OpenCode has none at all). */
-const harness = (options: { readonly defaultAgent?: string; readonly loaded?: ReadonlyArray<string> }) =>
+const harness = (options: { readonly loaded?: ReadonlyArray<string> }) =>
   definePlugin({
     id: 'harness',
     version: '1.0.0',
-    operations: [agentsGet, configGet],
+    operations: [agentsGet],
     setup: Effect.succeed([
       contribute(agentsGet).impl({
         name: 'runtimes',
         run: input => ((options.loaded ?? ['codex']).includes(input.id) ? Effect.succeed({ id: input.id }) : Effect.fail({ _tag: 'AgentNotFound' as const })),
       }),
-      contribute(configGet).impl({ name: 'config', run: () => Effect.succeed({ settings: [{ value: options.defaultAgent ?? 'default' }] }) }),
     ]),
   })
 
@@ -61,7 +52,6 @@ const view = (id: string, kind: 'codex' | 'opencode' | 'claude' | 'vibe', auth: 
 
 const kernelWith = (options: {
   readonly accounts: ReadonlyArray<AccountView>
-  readonly defaultAgent?: string
   readonly checked?: Array<string>
   /** The agent runtimes that are loaded; `codex` when a test does not say. */
   readonly loaded?: ReadonlyArray<string>
@@ -94,34 +84,31 @@ const kernelWith = (options: {
   ])
 
 describe('models.recommend with adopted subscriptions (dogfooding F7)', () => {
-  it.effect(
-    'offers every connected subscription as a start, imported DSH accounts included, even with another agent already the default (owner round 37)',
-    () =>
-      Effect.gen(function* () {
-        // The owner's install: Codex is the default agent, and nine DSH accounts were just imported, four of them Claude.
-        const imported = (id: string, name: string) => {
-          const row = view(id, 'claude', 'authenticated')
-          return { ...row, account: { ...row.account, displayName: name } }
-        }
-        const kernel = yield* kernelWith({
-          accounts: [
-            view('codex-default', 'codex', 'authenticated'),
-            imported('claude_work_c956f3cb410d4f93a9ea563e5c29c236', 'Claude V'),
-            imported('claude_work_9388d421aedf426ba60f5967e741c56b', 'Claude R'),
-          ],
-          loaded: ['codex', 'claude-code'],
-          defaultAgent: 'codex',
-        })
-        const recommended = yield* kernel.invoke(modelsRecommend, {})
-        const starts = recommended.starts ?? []
-        assert.deepStrictEqual(
-          starts.map(start => start.id),
-          ['codex', 'claude-code'],
-        )
-        const claude = starts.find(start => start.id === 'claude-code')
-        assert.strictEqual(claude?.name, 'Claude Code')
-        assert.include(claude?.pitch ?? '', 'Claude V, Claude R')
-      }),
+  it.effect('offers every connected subscription as a start, imported DSH accounts included (owner round 37)', () =>
+    Effect.gen(function* () {
+      // The owner's install: Codex signed in, and nine DSH accounts were just imported, four of them Claude.
+      const imported = (id: string, name: string) => {
+        const row = view(id, 'claude', 'authenticated')
+        return { ...row, account: { ...row.account, displayName: name } }
+      }
+      const kernel = yield* kernelWith({
+        accounts: [
+          view('codex-default', 'codex', 'authenticated'),
+          imported('claude_work_c956f3cb410d4f93a9ea563e5c29c236', 'Claude V'),
+          imported('claude_work_9388d421aedf426ba60f5967e741c56b', 'Claude R'),
+        ],
+        loaded: ['codex', 'claude-code'],
+      })
+      const recommended = yield* kernel.invoke(modelsRecommend, {})
+      const starts = recommended.starts ?? []
+      assert.deepStrictEqual(
+        starts.map(start => start.id),
+        ['claude-code', 'codex'],
+      )
+      const claude = starts.find(start => start.id === 'claude-code')
+      assert.strictEqual(claude?.name, 'Claude Code')
+      assert.include(claude?.pitch ?? '', 'Claude V, Claude R')
+    }),
   )
 
   it.effect('names the signed-in subscription agent as the cheapest usable route, checking a just-adopted login once', () =>
@@ -134,15 +121,13 @@ describe('models.recommend with adopted subscriptions (dogfooding F7)', () => {
       assert.isTrue(recommended.usable, 'an adopted, signed-in subscription answers, so setup may call itself complete')
       assert.isNull(recommended.recommended, 'no API model: a live install offers no offline demo')
       assert.include(recommended.reason, 'your codex subscription runs turns through its official CLI as agent codex')
-      assert.include(recommended.reason, '`notre config set agent-loop.defaultAgent codex`')
+      assert.include(recommended.reason, '`notre chat --agent codex` runs a thread on it')
       assert.deepStrictEqual(checked, ['codex-default'], 'only kinds with a runtime are checked')
     }),
   )
 
-  it.effect('offers nothing once it is the default agent, or when the login is signed out or has no runtime', () =>
+  it.effect('offers nothing when the login is signed out or has no runtime', () =>
     Effect.gen(function* () {
-      const already = yield* kernelWith({ accounts: [view('codex-default', 'codex', 'authenticated')], defaultAgent: 'codex' })
-      assert.deepStrictEqual((yield* already.invoke(modelsRecommend, {})).agents, [])
       const signedOut = yield* kernelWith({ accounts: [view('codex-default', 'codex', 'unauthenticated')] })
       assert.deepStrictEqual((yield* signedOut.invoke(modelsRecommend, {})).agents, [])
       const plain = yield* (yield* kernelWith({ accounts: [view('opencode-default', 'opencode', 'authenticated')] })).invoke(modelsRecommend, {})
@@ -184,24 +169,18 @@ describe('models.recommend with adopted subscriptions (dogfooding F7)', () => {
       assert.isTrue(offered.usable, 'the vibe runtime answers, though no API model does')
       assert.isNull(offered.recommended, 'Vibe stays an agent, never an API model')
       assert.include(offered.reason, 'your vibe subscription runs turns through its official CLI as agent vibe')
-      assert.include(offered.reason, '`notre config set agent-loop.defaultAgent vibe`')
+      assert.include(offered.reason, '`notre chat --agent vibe` runs a thread on it')
       assert.deepStrictEqual(loadedChecked, [])
     }),
   )
 
-  it.effect('keeps a Vibe login once checked or selected, and still drops the one that said it is signed out', () =>
+  it.effect('keeps a Vibe login once checked, and still drops the one that said it is signed out', () =>
     Effect.gen(function* () {
       // The `unknown` a check recorded is "could not ask", so the second read offers it without asking again.
       const cached = yield* kernelWith({ accounts: [view('vibe-default', 'vibe', 'unknown')], loaded: ['vibe'] })
       const again = yield* cached.invoke(modelsRecommend, {})
       assert.deepStrictEqual(again.agents, ['vibe'])
       assert.isTrue(again.usable)
-
-      // Once it is the default agent the offer is done: no repeated hint, and the route still counts as usable.
-      const selected = yield* kernelWith({ accounts: [view('vibe-default', 'vibe', null)], loaded: ['vibe'], defaultAgent: 'vibe' })
-      const settled = yield* selected.invoke(modelsRecommend, {})
-      assert.deepStrictEqual(settled.agents, [])
-      assert.isTrue(settled.usable)
 
       const signedOut = yield* kernelWith({ accounts: [view('vibe-default', 'vibe', 'unauthenticated')], loaded: ['vibe'] })
       const dropped = yield* signedOut.invoke(modelsRecommend, {})

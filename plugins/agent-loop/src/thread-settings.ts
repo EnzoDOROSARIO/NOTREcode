@@ -8,9 +8,10 @@ import type { ResolvedAgent, ResolvedCompaction, Settings } from './settings.ts'
 /**
  * The agent-loop settings a thread may override (`notre config set agent-loop.<field> <value> --thread <id>`), read per
  * turn through `config.resolve`. Only the thread's own value counts: the plugin's generation already holds the project
- * and installation values, and a kernel without `config.resolve` keeps them.
+ * and installation values, and a kernel without `config.resolve` keeps them. The retired `defaultAgent` stays listed, unread,
+ * so a thread that saved one before still takes writes.
  */
-const fields = ['defaultAgent', 'defaultModel', 'modelRoute', 'reasoningEffort', 'deferred', 'compaction', 'mode'] as const
+const fields = ['agent', 'defaultAgent', 'defaultModel', 'modelRoute', 'reasoningEffort', 'deferred', 'compaction', 'mode'] as const
 
 interface ThreadOverrides {
   readonly agent: Option.Option<string>
@@ -24,7 +25,7 @@ interface ThreadOverrides {
 const overridesOf = (threadId: string) =>
   Effect.all(
     {
-      agent: resolveSetting({ key: 'agent-loop.defaultAgent', threadId, schema: Schema.String, threadOnly: true }),
+      agent: resolveSetting({ key: 'agent-loop.agent', threadId, schema: Schema.String, threadOnly: true }),
       model: resolveSetting({ key: 'agent-loop.defaultModel', threadId, schema: Schema.String, threadOnly: true }),
       route: resolveSetting({ key: 'agent-loop.modelRoute', threadId, schema: ThreadModelRoute, threadOnly: true }),
       deferred: resolveSetting({ key: 'agent-loop.deferred', threadId, schema: DeferredMode, threadOnly: true }),
@@ -51,8 +52,9 @@ const reasoningEffortFor = (threadId: string) =>
   Effect.map(resolveSetting({ key: 'agent-loop.reasoningEffort', threadId, schema: ReasoningEffort }), Option.getOrUndefined)
 
 /**
- * The route a thread with no choice of its own starts on: `agent-loop.modelRoute` set above the thread (the picker's "Use
- * for new threads" writes the installation's). Read apart from `overrides`, which keeps only the thread's own value.
+ * The route a thread a person starts with no choice of its own runs on: `agent-loop.modelRoute` set above the thread (the
+ * picker's "Use for new threads" writes the installation's). Read apart from `overrides`, which keeps only the thread's
+ * own value.
  */
 const startRoute = Effect.map(resolveSetting({ key: 'agent-loop.modelRoute', schema: ThreadModelRoute }), Option.getOrUndefined)
 
@@ -64,6 +66,8 @@ export class ThreadSettings {
   static readonly reasoningEffortFor = reasoningEffortFor
   /** Top-level agent-loop fields a thread may set: the built-in entry's `threadSettings`. */
   static readonly fields = fields
+  /** The fields only a thread may set: no installation or project picks them for every thread. */
+  static readonly threadOnlyFields = ['agent'] as const
   static readonly overrides = overridesOf
   static readonly startRoute = startRoute
   static readonly agentFor = agentFor

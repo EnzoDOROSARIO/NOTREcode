@@ -113,6 +113,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
       enabledByDefault: true,
       config: AgentLoopSettings,
       threadSettings: ThreadSettings.fields,
+      threadOnlySettings: ThreadSettings.threadOnlyFields,
       plugins: () => [agentLoopPlugin(options.agentLoop)],
     }),
   ]

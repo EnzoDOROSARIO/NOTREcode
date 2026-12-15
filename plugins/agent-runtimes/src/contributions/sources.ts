@@ -56,8 +56,6 @@ export interface RuntimeSources {
   readonly info: AgentInfo
   /** Whether this machine has the runtime's CLI, probed at most once a minute. */
   readonly installed: Effect.Effect<boolean, never, Kernel>
-  /** The agent id `agent-loop.defaultAgent` selects for an unnamed turn; `default` without the config plugin. */
-  readonly selectedDefaultAgent: Effect.Effect<string, never, Kernel>
   /** The CLI to run, read at each use so a changed setting applies without a restart. */
   readonly currentCli: Effect.Effect<ExternalCli, never, Kernel>
   /** The CLI processes this process runs, by run id. */

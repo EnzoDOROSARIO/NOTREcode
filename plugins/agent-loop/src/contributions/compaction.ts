@@ -23,7 +23,10 @@ export const compactionDomain: ContributionDomain = {
             const named = yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent))
             const preset = yield* AgentPresets.presetFor(input.threadId, named.presetId)
             const agent = AgentPresets.withPreset(named, preset)
-            const model = yield* sources.modelFor(agent, input.model ?? Option.getOrUndefined(overrides.model) ?? preset?.model ?? undefined)
+            const model = yield* sources.modelFor(
+              agent,
+              input.model ?? Option.getOrUndefined(overrides.model) ?? Option.getOrUndefined(overrides.route)?.model ?? preset?.model ?? undefined,
+            )
             const cache = settings.promptCache.ttl === undefined ? { key: input.threadId } : { key: input.threadId, ttl: settings.promptCache.ttl }
             return yield* compactThread({
               threadId: input.threadId,

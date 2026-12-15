@@ -9,7 +9,7 @@ import { scratch, session } from './harness.ts'
 
 describe('agents.ofThread', () => {
   it.live(
-    "names the agent a thread's next turn runs, identity only: the default, then the thread's own agent",
+    "names the agent a thread's next turn runs, identity only: the loop's own, then the thread's own agent",
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -28,7 +28,7 @@ describe('agents.ofThread', () => {
             const kernel = yield* Kernel
             const thread = (yield* kernel.invoke(threadsCreate, { title: 'pairing' })).id
             assert.deepStrictEqual(yield* kernel.invoke(agentsOfThread, { thread }), { id: 'default', name: 'NOTREcode', glyph: '', tone: null })
-            yield* kernel.invoke(configSet, { key: 'agent-loop.defaultAgent', value: 'builder', scope: 'thread', thread })
+            yield* kernel.invoke(configSet, { key: 'agent-loop.agent', value: 'builder', scope: 'thread', thread })
             const builder = yield* kernel.invoke(agentsOfThread, { thread })
             assert.deepStrictEqual(builder, { id: 'builder', name: 'Builder', glyph: 'B', tone: 2 }, 'never the prompt, the model or the tools')
             const missing = yield* Effect.flip(kernel.invoke(agentsOfThread, { thread: 'no-such-thread' }))

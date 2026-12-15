@@ -32,6 +32,8 @@ export interface SessionInput {
   readonly agent?: { readonly systemPrompt?: string; readonly tools?: ReadonlyArray<string> }
   /** More plugins beside the one under test (a fixture runtime). */
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
+  /** Leave the default agent without a model, so a thread nothing picked a model for has nothing to wake on. */
+  readonly unrouted?: boolean
 }
 
 /**
@@ -55,7 +57,14 @@ export const session = <A, E>(input: SessionInput, use: Effect.Effect<A, E, Kern
       plugins: () => [
         agentLoopPlugin({
           defaultModel: 'scripted/default',
-          agents: [{ id: 'default', systemPrompt: input.agent?.systemPrompt ?? 'You are agent default.', tools: [...(input.agent?.tools ?? [])] }],
+          agents: [
+            {
+              id: 'default',
+              ...(input.unrouted === true ? {} : { model: 'scripted/default' }),
+              systemPrompt: input.agent?.systemPrompt ?? 'You are agent default.',
+              tools: [...(input.agent?.tools ?? [])],
+            },
+          ],
         }),
       ],
     }),
