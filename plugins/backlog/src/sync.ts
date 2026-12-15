@@ -383,6 +383,14 @@ const autoStartStep = (
             report.deferred.push({ id: item.id, reason: `not ready: ${reasons.map(reason => reason._tag).join(', ')}` })
             return
           }
+          if (options.agent === undefined && options.model === undefined) {
+            // Nothing runs on a default nobody picked: the item stays ready, and its activity says why it did not start.
+            const reason = `not auto-started: ${source.id}'s autoStart names no agent or model; set autoStart.model (or autoStart.agent) to start it`
+            report.deferred.push({ id: item.id, reason })
+            const said = (yield* backlog.store.activity(item.id)).at(-1)?.text === reason
+            if (!said) yield* backlog.record(item.id, { actor, kind: 'attention', text: reason })
+            return
+          }
           if (slots <= 0) {
             report.deferred.push({ id: item.id, reason: `maxActive ${max} reached` })
             return

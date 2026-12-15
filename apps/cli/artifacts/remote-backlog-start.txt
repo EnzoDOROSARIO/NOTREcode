@@ -1,4 +1,4 @@
-$ notre backlog start <item> --remote-url <url>
+$ notre backlog start <item> --model scripted/default --remote-url <url>
 b:<item> doing: run <run> on thread <thread>
 next: `notre runs show <run>` (a parked run: `notre runs approve <run>`), then `notre review list` (review gate: human)
 the server keeps run <run> going: follow it with `notre runs watch <run>`

@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, type Scope } from 'effect'
 import { backlogCreate, backlogGet, backlogStart, backlogUpdate, type Item } from '../src/contracts.ts'
-import { initRepo, scratch, session } from './harness.ts'
+import { initRepo, scratch, session, scriptedRoute } from './harness.ts'
 
 /**
  * Per-host attempt slots (`backlog.slots`): a `backlog.start` on a host already running its cap waits, named with the
@@ -35,7 +35,7 @@ describe('backlog host attempt slots', () => {
           yield* kernel.invoke(backlogUpdate, { id: busy.id, addLinks: [{ type: 'thread', target: 'th-busy', relation: 'attempt' }] })
           const second = yield* kernel.invoke(backlogCreate, { title: 'second' })
 
-          const refused = yield* Effect.flip(kernel.invoke(backlogStart, { id: second.id, project }))
+          const refused = yield* Effect.flip(kernel.invoke(backlogStart, { route: scriptedRoute, id: second.id, project }))
           assert.strictEqual(refused._tag, 'TransitionRefused', 'the one local slot is taken')
           if (refused._tag === 'TransitionRefused') {
             assert.include(refused.message, 'local runs 1 of 1')
@@ -46,7 +46,7 @@ describe('backlog host attempt slots', () => {
           assert.isNull(unclaimed.claim, 'a refused start leaves no claim behind')
           assert.strictEqual(unclaimed.status, second.status, 'and does not move the item')
 
-          const started = yield* kernel.invoke(backlogStart, { id: second.id, project, host: 'wsl-box' })
+          const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: second.id, project, host: 'wsl-box' })
           assert.includeMembers(linksOf(started.item), ['host:attempt:wsl-box'], 'the attempt records the host it counted against')
           assert.strictEqual(started.item.claim?.holder.kind, 'agent')
         }),

@@ -519,7 +519,7 @@ export const backlogStart = defineOperation({
   id: 'backlog.start',
   kind: 'mutation',
   exposure: ['default'],
-  description: `Start work on an item: claim it for the agent, create a thread (and a JJ workspace when \`project\` is given and workspace is loaded), post the item as the prompt (the project's WORKFLOW.md body is the template when present), run the agent, and move the item to the doing column. ${userAsked} Spends model tokens. The run ends in a review gate; accepting the review moves the item to done. Refused while the item is blocked or has open children (backlog.ready says why) unless \`ignoreReadiness: true\`.`,
+  description: `Start work on an item: claim it for the agent, create a thread (and a JJ workspace when \`project\` is given and workspace is loaded), post the item as the prompt (the project's WORKFLOW.md body is the template when present), run the agent, and move the item to the doing column. ${userAsked} Spends model tokens. The run ends in a review gate; accepting the review moves the item to done. Refused while the item is blocked or has open children (backlog.ready says why) unless \`ignoreReadiness: true\`. A start that is not an agent's own names what runs (\`agent\`, \`model\`, \`route\` or \`execution\`): one naming none is refused, never run on a default.`,
   input: Schema.Struct({
     id: Schema.String,
     agent: Schema.optionalKey(Schema.NonEmptyString),

@@ -981,7 +981,14 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
           message: 'no agent loop is loaded',
           hint: 'enable the agent-loop plugin (notre plugins enable agent-loop), then start the item again',
         })
-      const agent = input.agent ?? (actor.kind === 'agent' ? actor.id : (input.route?.model ?? input.model ?? 'default'))
+      // Nothing runs on a default nobody picked (owner, 2026-12-15): a start that is not an agent's own names what runs.
+      const named = input.agent ?? input.route?.model ?? input.model ?? input.execution?.model ?? input.execution?.account
+      if (actor.kind !== 'agent' && named === undefined)
+        return yield* new ItemInvalid({
+          message: `b:${input.id}: backlog.start names no model, so nothing was started`,
+          hint: `Pick what runs: Start agent on the board asks for the model, account and effort; from the CLI pass --model <provider/model> or --agent <id> (notre backlog start b:${input.id} --model <provider/model>); an MCP or API call passes route { model, account, effort }.`,
+        })
+      const agent = actor.kind === 'agent' && input.agent === undefined ? actor.id : (named ?? actor.id)
       const holder: Principal = actor.kind === 'agent' ? actor : { id: agent, kind: 'agent' }
       // A binding and the legacy fields say different things about where the turn runs: refusing beats picking one.
       if (input.execution !== undefined && (input.host !== undefined || input.model !== undefined))

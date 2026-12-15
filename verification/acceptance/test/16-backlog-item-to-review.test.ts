@@ -143,7 +143,7 @@ describe('criterion 16: a backlog item runs to review on its own', () => {
               name: 'start every new item',
               source: { type: 'operation', config: { operation: 'backlog.create', outcome: 'succeeded' } },
               where: [{ path: 'data.output.id', exists: true }],
-              action: { _tag: 'Invoke', operation: 'backlog.start', input: { id: '{{event.data.output.id}}', project } },
+              action: { _tag: 'Invoke', operation: 'backlog.start', input: { id: '{{event.data.output.id}}', project, model: 'scripted/default' } },
               rateLimit: { max: 10, perSeconds: 3600 },
             }),
           ),
@@ -202,7 +202,7 @@ describe('criterion 16: a backlog item runs to review on its own', () => {
         assert.strictEqual(done.item.attention, 'none')
         const lines = done.activity.map(entry => `${entry.actor.id} (${entry.actor.kind}): ${entry.kind} ${entry.text}`)
         assert.isTrue(
-          done.activity.some(entry => entry.text === 'claimed by default to start work'),
+          done.activity.some(entry => entry.text === 'claimed by scripted/default to start work'),
           `an activity line names the agent that worked (${JSON.stringify(lines)})`,
         )
         assert.isTrue(

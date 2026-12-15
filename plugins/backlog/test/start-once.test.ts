@@ -156,4 +156,23 @@ describe('backlog.start runs one attempt per item', () => {
       )
     }),
   )
+
+  live('a person’s start that names no model is refused before anything is claimed or created', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [{ text: ['done'] }] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Nothing picked', status: 'todo' })
+          const threadsBefore = (yield* kernel.invoke(threadsList, {})).threads.length
+          const refused = yield* Effect.flip(kernel.invoke(backlogStart, { id: item.id }))
+          assert.strictEqual(refused._tag, 'ItemInvalid')
+          if (refused._tag === 'ItemInvalid') assert.include(refused.hint, '--model')
+          assert.isNull((yield* kernel.invoke(backlogGet, { id: item.id })).item.claim, 'nothing was claimed')
+          assert.lengthOf((yield* kernel.invoke(threadsList, {})).threads, threadsBefore, 'no thread was created')
+        }),
+      )
+    }),
+  )
 })

@@ -43,7 +43,7 @@ describe('tracker auto-start', () => {
           // One turn per started run: two syncs start two issues.
           turns: [{ text: ['done'] }, { text: ['done'] }],
           backlog: {
-            sources: [{ ...linearSource, autoStart: { project, label: 'notrecode', maxActive: 1 } }],
+            sources: [{ ...linearSource, autoStart: { project, label: 'notrecode', model: 'scripted/default', maxActive: 1 } }],
             http: linear.layer,
             resolveSecret,
           },
@@ -128,7 +128,7 @@ describe('tracker auto-start', () => {
             sources: [
               {
                 ...linearSource,
-                autoStart: { project, mention: { text: '@notrecode', authors: ['ana'] }, maxActive: 1, budgetMicros: 5_000_000 },
+                autoStart: { project, mention: { text: '@notrecode', authors: ['ana'] }, model: 'scripted/default', maxActive: 1, budgetMicros: 5_000_000 },
               },
             ],
             http: linear.layer,
@@ -173,7 +173,7 @@ describe('tracker auto-start', () => {
           workspace: dirs.workspace,
           turns: [{ text: ['done'] }],
           backlog: {
-            sources: [{ ...linearSource, autoStart: { project, label: 'notrecode', maxActive: 1 } }],
+            sources: [{ ...linearSource, autoStart: { project, label: 'notrecode', model: 'scripted/default', maxActive: 1 } }],
             http: linear.layer,
             resolveSecret,
           },
@@ -198,6 +198,38 @@ describe('tracker auto-start', () => {
           assert.strictEqual(fire.outcome, 'fired')
           const item = itemIdOf((yield* kernel.invoke(backlogList, {})).items, 'ENG-9')
           yield* untilItem(item, each => each.status === 'review')
+        }),
+      )
+    }),
+  )
+
+  // Owner 2026-12-15: nothing runs on a default nobody picked.
+  live('an autoStart that names no agent or model starts nothing, leaves the item ready and says why once in its activity', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const project = yield* initRepo(dirs.root)
+      const linear = fakeLinear({ issues: [{ identifier: 'ENG-1', title: 'Labeled one', labels: ['notrecode'] }] })
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          backlog: { sources: [{ ...linearSource, autoStart: { project, label: 'notrecode', maxActive: 1 } }], http: linear.layer, resolveSecret },
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const [first] = yield* kernel.invoke(backlogSync, {})
+          yield* kernel.invoke(backlogSync, {})
+          const id = itemIdOf((yield* kernel.invoke(backlogList, {})).items, 'ENG-1')
+          assert.deepStrictEqual(first?.started, [], 'no run starts on a default')
+          assert.include(first?.deferred[0]?.reason ?? '', 'names no agent or model')
+          const detail = yield* kernel.invoke(backlogGet, { id })
+          assert.isNull(detail.item.claim)
+          assert.strictEqual(detail.item.attention, 'none', 'the item stays ready')
+          assert.lengthOf(
+            detail.activity.filter(entry => entry.text.includes('names no agent or model')),
+            1,
+            'a second sync does not say it again',
+          )
         }),
       )
     }),

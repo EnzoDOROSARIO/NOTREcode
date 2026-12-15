@@ -36,7 +36,7 @@ describe('a generated mutation with `wait`: who keeps the run alive decides the 
 
         // In-process: the call waits, so the run it answers is already settled and no watch hint is printed.
         const local = yield* create('Started here')
-        const here = yield* notre('backlog', 'start', local, '--json')
+        const here = yield* notre('backlog', 'start', local, '--model', 'scripted/default', '--json')
         assert.isTrue(here.success, here.output)
         const hereRun = Schema.decodeUnknownSync(Started)(here.stdout).runId
         assert.notInclude(here.stderr, 'notre runs watch')
@@ -48,14 +48,14 @@ describe('a generated mutation with `wait`: who keeps the run alive decides the 
         const url = yield* server.nextLine
         assert.match(url, /^http:\/\//u)
         const remote = yield* create('Started on the server')
-        const there = yield* notre('backlog', 'start', remote, '--remote-url', url)
+        const there = yield* notre('backlog', 'start', remote, '--model', 'scripted/default', '--remote-url', url)
         assert.isTrue(there.success, there.output)
         const runId = /run (\S+) on thread/u.exec(there.stdout)?.[1] ?? ''
         assert.notStrictEqual(runId, '')
         assert.include(there.stderr, `the server keeps run ${runId} going: follow it with \`notre runs watch ${runId}\``)
         yield* recordOutput({
           name: 'remote-backlog-start',
-          command: 'notre backlog start <item> --remote-url <url>',
+          command: 'notre backlog start <item> --model scripted/default --remote-url <url>',
           text: there.output,
           replace: [
             [url, '<url>'],
@@ -65,7 +65,7 @@ describe('a generated mutation with `wait`: who keeps the run alive decides the 
           ],
         })
         // `--no-wait` is not needed: an explicit `--wait` still waits on the server.
-        const waited = yield* notre('backlog', 'start', yield* create('Waited on the server'), '--remote-url', url, '--wait')
+        const waited = yield* notre('backlog', 'start', yield* create('Waited on the server'), '--model', 'scripted/default', '--remote-url', url, '--wait')
         assert.isTrue(waited.success, waited.output)
         assert.notInclude(waited.stderr, 'notre runs watch')
         yield* server.stop

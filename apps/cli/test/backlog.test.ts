@@ -168,16 +168,16 @@ describe('notre backlog: generated commands with the exposure render specs', () 
         assert.strictEqual((holding.claim?.until ?? 0) - (holding.claim?.at ?? 0), 30 * 60_000)
 
         // `start` claims the item for the agent, opens a thread and a run, and names both plus the review gate.
-        const started = yield* notre('backlog', 'start', docs, '--wait')
+        const started = yield* notre('backlog', 'start', docs, '--model', 'scripted/default', '--wait')
         assert.isTrue(started.success, started.output)
         assert.match(started.stdout, new RegExp(`^b:${docs} review: run [0-9a-f-]{36} on thread [0-9a-f-]{36}$`, 'mu'))
         assert.match(
           started.output,
           /^next: `notre runs show [0-9a-f-]{36}` \(a parked run: `notre runs approve [0-9a-f-]{36}`\), then `notre review list` \(review gate: human\)$/mu,
         )
-        yield* record('backlog-start', ['backlog', 'start', docs, '--wait'], started.output, ids)
+        yield* record('backlog-start', ['backlog', 'start', docs, '--model', 'scripted/default', '--wait'], started.output, ids)
 
-        const startJson = yield* notre('backlog', 'start', release, '--wait', '--json')
+        const startJson = yield* notre('backlog', 'start', release, '--model', 'scripted/default', '--wait', '--json')
         assert.isTrue(startJson.success, startJson.output)
         const attempt = Schema.decodeUnknownSync(StartResult)(startJson.stdout)
         assert.strictEqual(attempt.item.id, release)

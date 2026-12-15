@@ -6,7 +6,7 @@ import type { ModelRequest } from '@notrecode/models/contracts'
 import { messagesList } from '@notrecode/threads/contracts'
 import { Effect, type Scope } from 'effect'
 import { backlogCreate, backlogReady, backlogStart, backlogUpdate } from '../src/contracts.ts'
-import { scratch, session } from './harness.ts'
+import { scratch, session, scriptedRoute } from './harness.ts'
 
 /**
  * The readiness advice (`backlog.readinessAdvice: 'decide'`): an item the rules already call ready is put to
@@ -63,7 +63,7 @@ describe('backlog readiness advice', () => {
           yield* kernel.invoke(backlogReady, { id: `b:${item.id}` })
           assert.lengthOf(advisorSaw(requests), 1, 'a second read of the same revision answers from the cache')
 
-          const started = yield* kernel.invoke(backlogStart, { id: `b:${item.id}` })
+          const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: `b:${item.id}` })
           assert.lengthOf(advisorSaw(requests), 1, 'the start reuses the verdict the inspection already paid for')
           assert.include(yield* promptOf(started.threadId), 'advisor: no acceptance criteria', 'the attempt reads the reason')
           assert.notStrictEqual(started.item.status, 'todo', 'the item starts: the advice never withholds a start')
@@ -88,7 +88,7 @@ describe('backlog readiness advice', () => {
           assert.isFalse(inspected?.ready, 'a blocker still decides readiness')
           assert.lengthOf(advisorSaw(requests), 0, 'a blocked item costs no tokens: the rules already said why')
 
-          const refused = yield* Effect.result(kernel.invoke(backlogStart, { id: `b:${blocked.id}` }))
+          const refused = yield* Effect.result(kernel.invoke(backlogStart, { route: scriptedRoute, id: `b:${blocked.id}` }))
           assert.strictEqual(refused._tag, 'Failure', 'the start is still refused')
           assert.lengthOf(advisorSaw(requests), 0, 'and it asks nothing either')
         }),
@@ -108,7 +108,7 @@ describe('backlog readiness advice', () => {
 
           const [inspected] = yield* kernel.invoke(backlogReady, { id: `b:${item.id}` })
           assert.isTrue(inspected?.ready)
-          const started = yield* kernel.invoke(backlogStart, { id: `b:${item.id}` })
+          const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: `b:${item.id}` })
           assert.lengthOf(advisorSaw(requests), 0, 'off spends no tokens: decide.ask is never called')
           assert.notInclude(yield* promptOf(started.threadId), 'advisor:')
         }),
@@ -128,7 +128,7 @@ describe('backlog readiness advice', () => {
           const item = yield* kernel.invoke(backlogCreate, { title: 'Wire the export, proven by export.test.ts', status: 'todo' })
           yield* kernel.invoke(backlogReady, { id: `b:${item.id}` })
 
-          const started = yield* kernel.invoke(backlogStart, { id: `b:${item.id}` })
+          const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: `b:${item.id}` })
           assert.lengthOf(advisorSaw(requests), 1, 'the judge was asked')
           assert.notInclude(yield* promptOf(started.threadId), 'advisor:')
         }),

@@ -25,7 +25,7 @@ import {
   backlogWatch,
 } from '../src/contracts.ts'
 import { ItemRefs } from '../src/refs.ts'
-import { as, assertOnMain, initRepo, mainDescription, scratch, session, untilItem } from './harness.ts'
+import { as, assertOnMain, initRepo, mainDescription, scratch, session, untilItem, scriptedRoute } from './harness.ts'
 
 const live = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices>) =>
   it.live(name, () => Effect.scoped(Effect.provide(body(), NodeServices.layer)))
@@ -132,7 +132,7 @@ describe('claims', () => {
           assert.isAbove(renewed.revision, claimed.revision, 'the holder renews its own lease')
 
           const threadsBefore = (yield* kernel.invoke(threadsList, {})).threads.length
-          const startConflict = yield* Effect.flip(kernel.invoke(backlogStart, { id: item.id }).pipe(as(bob)))
+          const startConflict = yield* Effect.flip(kernel.invoke(backlogStart, { route: scriptedRoute, id: item.id }).pipe(as(bob)))
           assert.strictEqual(startConflict._tag, 'ClaimConflict')
           assert.lengthOf((yield* kernel.invoke(threadsList, {})).threads, threadsBefore, 'a refused start creates no thread')
 
@@ -174,13 +174,13 @@ describe('lifecycle', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const item = yield* kernel.invoke(backlogCreate, { title: 'Fix login', body: 'The form drops the password.', status: 'todo' })
-          const started = yield* kernel.invoke(backlogStart, { id: item.id, wait: true })
+          const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: item.id, wait: true })
           assert.strictEqual(started.reviewMode, 'human')
           assert.strictEqual((yield* kernel.invoke(runsGet, { runId: started.runId })).state, 'waiting', 'the run is held in review, not completed')
 
           const inReview = yield* untilItem(item.id, each => each.status === 'review')
           assert.strictEqual(inReview.attention, 'review')
-          assert.strictEqual(inReview.claim?.holder.id, 'default', 'the agent holds the item while it is in review')
+          assert.strictEqual(inReview.claim?.holder.id, 'scripted/default', 'the agent holds the item while it is in review')
           assert.includeMembers(
             inReview.links.map(link => `${link.type}:${link.relation}`),
             ['thread:attempt', 'run:attempt', 'review:attempt'],
@@ -229,7 +229,7 @@ describe('lifecycle', () => {
           )
           yield* Deferred.await(subscribed)
           // `wait: true` answers once the run parks, so the review opens before `start` hears back from `agent.run`.
-          const started = yield* kernel.invoke(backlogStart, { id: item.id, wait: true })
+          const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: item.id, wait: true })
           const inReview = yield* Fiber.join(firstReview)
           assert.isTrue(
             inReview.links.some(link => link.type === 'run' && link.relation === 'attempt' && link.target === started.runId),
@@ -248,7 +248,7 @@ describe('lifecycle', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const item = yield* kernel.invoke(backlogCreate, { title: 'Risky', status: 'todo' })
-          const started = yield* kernel.invoke(backlogStart, { id: item.id, wait: true })
+          const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: item.id, wait: true })
           yield* untilItem(item.id, each => each.status === 'review')
           const [review] = yield* kernel.invoke(reviewsList, { threadId: started.threadId, status: 'pending' })
           if (review === undefined) return yield* Effect.die('no pending review')
@@ -270,7 +270,7 @@ describe('lifecycle', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const item = yield* kernel.invoke(backlogCreate, { title: 'Ungated', status: 'todo' })
-          const started = yield* kernel.invoke(backlogStart, { id: item.id, wait: true })
+          const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: item.id, wait: true })
           assert.strictEqual((yield* kernel.invoke(runsGet, { runId: started.runId })).state, 'completed')
           const report = yield* kernel.invoke(backlogReconcile, {})
           assert.deepStrictEqual(
@@ -295,7 +295,7 @@ describe('lifecycle', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const item = yield* kernel.invoke(backlogCreate, { title: 'Finished', status: 'todo' })
-          const started = yield* kernel.invoke(backlogStart, { id: item.id, wait: true })
+          const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: item.id, wait: true })
           yield* untilItem(item.id, each => each.status === 'review')
           const [first] = yield* kernel.invoke(reviewsList, { threadId: started.threadId, status: 'pending' })
           if (first === undefined) return yield* Effect.die('no pending review')
@@ -403,7 +403,7 @@ describe('attempt workspace', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const item = yield* kernel.invoke(backlogCreate, { title: 'Write files', status: 'todo' })
-          const started = yield* kernel.invoke(backlogStart, { id: item.id, project, wait: true })
+          const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: item.id, project, wait: true })
           const workspace = started.workspace
           if (workspace === null) return yield* Effect.die('backlog.start created no workspace')
           assert.notStrictEqual(workspace, project)
@@ -425,7 +425,7 @@ describe('attempt workspace', () => {
           const kernel = yield* Kernel
           const item = yield* kernel.invoke(backlogCreate, { title: 'From the board', status: 'todo' })
           const started = yield* kernel
-            .invoke(backlogStart, { id: item.id, wait: true })
+            .invoke(backlogStart, { route: scriptedRoute, id: item.id, wait: true })
             .pipe(withInvocation(human('local', { scope: { project }, correlationId: 'board' })))
           const workspace = started.workspace
           if (workspace === null) return yield* Effect.die('backlog.start created no workspace from the caller’s project')
@@ -449,14 +449,14 @@ describe('attempt workspace', () => {
           const kernel = yield* Kernel
           const item = yield* kernel.invoke(backlogCreate, { title: 'Plain folder', status: 'todo' })
           const started = yield* kernel
-            .invoke(backlogStart, { id: item.id, wait: true })
+            .invoke(backlogStart, { route: scriptedRoute, id: item.id, wait: true })
             .pipe(withInvocation(human('local', { scope: { project: dirs.workspace }, correlationId: 'board' })))
           assert.isNull(started.workspace)
           const linked = (yield* kernel.invoke(backlogGet, { id: item.id })).activity.find(entry => entry.kind === 'linked')
           assert.include(linked?.text ?? '', 'no JJ workspace')
 
           const named = yield* kernel.invoke(backlogCreate, { title: 'Named folder', status: 'todo' })
-          const failed = yield* Effect.flip(kernel.invoke(backlogStart, { id: named.id, project: dirs.workspace, wait: true }))
+          const failed = yield* Effect.flip(kernel.invoke(backlogStart, { route: scriptedRoute, id: named.id, project: dirs.workspace, wait: true }))
           assert.strictEqual(failed._tag, 'BacklogFailure')
         }),
       )
@@ -480,7 +480,7 @@ describe('attempt workspace', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const item = yield* kernel.invoke(backlogCreate, { title: 'Auto', status: 'todo' })
-          const started = yield* kernel.invoke(backlogStart, { id: item.id, project, wait: true })
+          const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: item.id, project, wait: true })
           assert.strictEqual(started.workspace, path.join(threads, `thread-${started.threadId}`))
           yield* assertInWorkspace({ workspace: started.workspace ?? '', project, systems })
         }),
@@ -559,7 +559,7 @@ describe('done governance', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const item = yield* kernel.invoke(backlogCreate, { title: 'Pending', status: 'todo' })
-          const started = yield* kernel.invoke(backlogStart, { id: item.id, wait: true })
+          const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: item.id, wait: true })
           const inReview = yield* untilItem(item.id, each => each.status === 'review')
           const review = inReview.links.findLast(link => link.type === 'review')?.target ?? ''
 
@@ -592,7 +592,7 @@ describe('done governance', () => {
           const kernel = yield* Kernel
           // No project: the attempt has no JJ workspace, so there is nothing workspaces.integrate can land.
           const item = yield* kernel.invoke(backlogCreate, { title: 'Unlanded', status: 'todo' })
-          const started = yield* kernel.invoke(backlogStart, { id: item.id, wait: true })
+          const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: item.id, wait: true })
           yield* untilItem(item.id, each => each.status === 'review')
           const [review] = yield* kernel.invoke(reviewsList, { threadId: started.threadId, status: 'pending' })
           if (review === undefined) return yield* Effect.die('no pending review')
@@ -626,7 +626,7 @@ describe('done governance', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const item = yield* kernel.invoke(backlogCreate, { title: 'Land it', status: 'todo' })
-          const started = yield* kernel.invoke(backlogStart, { id: item.id, project, wait: true })
+          const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: item.id, project, wait: true })
           yield* untilItem(item.id, each => each.status === 'review')
           const [review] = yield* kernel.invoke(reviewsList, { threadId: started.threadId, status: 'pending' })
           if (review === undefined) return yield* Effect.die('no pending review')

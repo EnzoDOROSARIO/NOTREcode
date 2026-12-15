@@ -153,15 +153,16 @@ describe('the backlog screen', () => {
           'the second move is the column before the first',
         )
 
-        // `s` twice on the item that waits on another: `backlog.start` refuses, and the refusal's hint reads in full.
+        // `s` twice: the board's start names no model, so `backlog.start` refuses before the claim (nothing runs on a
+        // default nobody picked), and the refusal's hint names how to pick one.
         yield* term.type('s')
         yield* frameMatching(frames, seen => seen.text.includes('any other key cancels'), 'the start confirmation')
         yield* term.type('s')
-        const refused = yield* frameMatching(frames, seen => shows(seen, `finish b:${blocker.id} first`), 'the refusal')
+        const refused = yield* frameMatching(frames, seen => shows(seen, 'Pick what runs'), 'the refusal')
         assert.include(refused.text, 'backlog.start failed', 'the result view names the call that refused')
-        assert.include(refused.text, 'backlog.ready', 'and the read that explains the wait')
+        assert.include(refused.text, '--model', 'and how to name what runs')
         assert.deepStrictEqual(yield* callsOf(calls, 'backlog.start'), [{ id: blocked.id }], 'one start, refused before a claim')
-        yield* snapshot('backlog-blocked', refused)
+        yield* snapshot('backlog-no-model', refused)
 
         // Enter shows the item on the row under the cursor, with the comments a person wrote on it.
         yield* term.press('escape')

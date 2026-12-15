@@ -35,6 +35,9 @@ export const scratch = Effect.gen(function* () {
   return { root, home: path.join(root, 'home'), workspace }
 })
 
+/** The route a test's start picks: the scripted model the session's agent loop answers with. */
+export const scriptedRoute = { model: 'scripted/default', account: null, effort: null }
+
 export interface SessionOptions {
   readonly home: string
   readonly workspace: string

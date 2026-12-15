@@ -1,9 +1,9 @@
 ┌─ threads 0 ──────────────────┐┌─ new thread ─────────────────────────────────────────────────────────────────────────┐
 │/ search      ┌─ backlog.start failed ─────────────────────────────────────────────────────────────────┐              │
-│ no threads ye│ OperationFailed → finish b:<id> first (backlog.ready b:<id>), start a ready child, or  │              │
-│              │ pass ignoreReadiness: true                                                             │              │
-│              │                                                                                        │              │
-│              │                                                                                        │              │
+│ no threads ye│ OperationFailed → Pick what runs: Start agent on the board asks for the model, account │              │
+│              │ and effort; from the CLI pass --model <provider/model> or --agent <id> (notre backlog  │              │
+│              │ start b:<id> --model <provider/model>); an MCP or API call passes route { model,       │              │
+│              │ account, effort }.                                                                     │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │
