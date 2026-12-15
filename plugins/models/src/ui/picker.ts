@@ -39,6 +39,21 @@ const noRoute: ComposerRoute = { agent: '', model: '', effort: '', account: '', 
 
 const noFacts: PickerFacts = { threadId: '', anchor: '', ...noRoute }
 
+/**
+ * A picker for something other than a thread's composer (a backlog item's Start agent): the element it opens against
+ * and the route it starts on. Its picks write nothing: each reaches the host as `picker.applied`, which decides what the
+ * pick is for. Without a target the picker is the composer seat, reading its thread and card from the slot.
+ */
+export const PickerTarget = Schema.Struct({
+  anchor: Schema.NonEmptyString,
+  agent: Schema.String,
+  model: Schema.String,
+  effort: Schema.String,
+  account: Schema.String,
+  accountName: Schema.String,
+})
+export type PickerTarget = typeof PickerTarget.Type
+
 /** What the page shows on the card `anchor` names now. */
 const shownOn = (anchor: string): ComposerRoute => composerSeat.shown.current()[anchor] ?? noRoute
 
@@ -798,8 +813,11 @@ const emptyText = (input: { readonly loading: boolean; readonly query: string; r
   return input.fixable ? 'No model can run yet.' : 'No model can run yet: add an AI account with notre accounts add on the host.'
 }
 
-/** The card the seat sits on is `composer-card<scope>`; its chip is `model-chip<scope>`. */
-const scopeOf = (anchor: string) => (anchor.startsWith('composer-card') ? anchor.slice('composer-card'.length) : '')
+/** The card the seat sits on is `composer-card<scope>`; its chip is `model-chip<scope>`. A target's chip is `model-chip-<anchor>`. */
+const scopeOf = (anchor: string) => {
+  if (anchor.startsWith('composer-card')) return anchor.slice('composer-card'.length)
+  return anchor === '' ? '' : `-${anchor}`
+}
 
 /**
  * The model the chip names: a CLI's id without its runtime, and, when the chip already names the account, without the
@@ -880,7 +898,13 @@ export const RanPick = Command.make(
   args => Effect.succeed(PickerMessage.Ran(args)),
 )
 
-const PickerDef = Html.component({ name: 'ModelPicker', model: PickerModel, message: PickerMessage, events: IslandEvents })
+const PickerDef = Html.component({
+  name: 'ModelPicker',
+  props: Schema.Struct({ target: Schema.optionalKey(PickerTarget) }),
+  model: PickerModel,
+  message: PickerMessage,
+  events: IslandEvents,
+})
 
 type PickerStep<R, L> = Component.Step<PickerModel, typeof PickerMessage.Type, typeof IslandEvents.Type, R, L>
 
@@ -915,9 +939,10 @@ const closedPicker = <R, L>($: PickerStep<R, L>) =>
   )
 
 export const PickerNoDeps = PickerDef.make({
-  init: $ =>
-    $.set({
-      facts: noFacts,
+  init: $ => {
+    const target = $.props.target
+    const next = $.set({
+      facts: target === undefined ? noFacts : { threadId: '', ...target },
       open: false,
       catalog: emptyCatalog,
       readModels: false,
@@ -934,12 +959,15 @@ export const PickerNoDeps = PickerDef.make({
       error: '',
       fix: null,
       confirmSpent: '',
-    }).run(ReadFacts.make()),
+    })
+    return target === undefined ? next.run(ReadFacts.make()) : next
+  },
+  // A target's picker follows no composer: what the page shows on a card and its requests to a thread's seat are not its own.
   subscriptions: $ => [
-    $.model.facts.anchor === ''
+    $.model.facts.anchor === '' || $.props.target !== undefined
       ? false
       : Subscription.make('shown', [$.model.facts.threadId, $.model.facts.anchor], ([threadId, anchor]) => watchShown({ threadId, anchor })),
-    Subscription.make('requests', $.model.facts.threadId, watchRequests),
+    $.props.target === undefined ? Subscription.make('requests', $.model.facts.threadId, watchRequests) : false,
     $.model.open ? Subscription.make('fix', watchFix) : false,
   ],
   update: {

@@ -182,6 +182,29 @@ describe('the models picker', () => {
     }),
   )
 
+  // Owner 2026-12-15: a backlog item's Start agent asks with this same picker, for no thread.
+  it.effect('a target picker starts on the route it is given, reads no thread, and its pick reaches the host, writing nothing', () =>
+    Effect.gen(function* () {
+      const target = { anchor: 'backlog-start-route-x2ct', agent: 'default', model: 'scripted/default', effort: 'high', account: '', accountName: '' }
+      const s = yield* HtmlScene.make(PickerNoDeps, { target })
+      const targetChip = Locator.attr('id', 'model-chip-backlog-start-route-x2ct')
+      s.expectNone().expect(targetChip).toHaveAttribute('data-tip', 'scripted/default · High')
+      s.click(targetChip)
+        .resolve(HtmlCommand.Focus, { found: true })
+        .resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
+        .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: false }))
+        .expectMount(RevealActiveListRow({ id: revealOf(baseCatalog, { ...thread, threadId: '' }) }))
+        .resolve(PublishOpen, PickerMessage.Focused())
+        .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: true }))
+      s.expect(Locator.attr('data-value', 'model:scripted/default')).toHaveAttribute('data-selected', 'true')
+      s.click(Locator.attr('data-value', 'model:scripted/alt'))
+        .resolve(RanPick, PickerMessage.Ran({ key: 'model:scripted/alt', effort: null, account: null }))
+        .emitted(applied({ agent: 'default', model: 'scripted/alt', effort: 'high' }))
+        .resolve(PublishOpen, PickerMessage.Focused())
+        .resolve(HtmlCommand.Focus, { found: true })
+    }),
+  )
+
   it.effect('a refused write keeps the picker open and says how to do it on the host', () =>
     Effect.gen(function* () {
       const s = yield* opened()
