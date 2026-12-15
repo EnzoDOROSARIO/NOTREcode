@@ -704,7 +704,7 @@ const filesOf = (dirs: Scratch) =>
     const path = yield* Path.Path
 
     const beside = (name: string) => path.join(path.dirname(dirs.home), name)
-    return { spawns: beside('spawns.log'), gate: beside('gate'), tasks: beside('task-gate'), inputs: beside('inputs.log') }
+    return { spawns: beside('spawns.log'), gate: beside('gate'), tasks: beside('task-gate'), report: beside('report-gate'), inputs: beside('inputs.log') }
   })
 
 /**
@@ -1219,6 +1219,131 @@ describe('warm sessions with a process killed', () => {
       )
       assert.lengthOf(yield* spawnsOf(files.spawns), 1, 'the session kept its one claude')
       assert.lengthOf(yield* spawnsOf(files.inputs), 1, 'the message was written to claude once')
+    }),
+  )
+})
+
+describe('a wake run across a server stop', () => {
+  /** Starts a BACKGROUND task, lets it report through `task_notification`, and leaves its wake run waiting for the result. */
+  const wakeWaitingAtStop = (options: { readonly dirs: Scratch; readonly claude: string; readonly fs: FileSystem.FileSystem; readonly tasks: string }) =>
+    session(
+      {
+        ...options.dirs,
+        mode: 'claude' as const,
+        keepers: true,
+        claudeBinary: options.claude,
+        runtimeOptions: { claudeSessions: true },
+      },
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'wake across a stop' })
+        assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
+        yield* options.fs.writeFileString(options.tasks, '')
+        yield* Effect.repeat(
+          Effect.gen(function* () {
+            const runs = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code', threadId: thread.id, limit: 20 })
+
+            return runs.find(run => run.runId.startsWith('wake-'))
+          }),
+          { schedule: Schedule.spaced('50 millis'), until: wake => wake !== undefined },
+        ).pipe(Effect.timeout('15 seconds'))
+        KeeperTurns.handOver()
+
+        return thread.id
+      }),
+    )
+
+  // Bug A (2026-12-15 01:43): the keeper outlived the server, yet the next server failed the wake run instead of
+  // re-attaching to the live session from the wake's `after` line.
+  live('the next server adopts a wake run running at the stop from its live keeper, answering once', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks, FAKE_WARM_REPORT_GATE: files.report })
+      const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } }
+      const threadId = yield* wakeWaitingAtStop({ dirs, claude, fs, tasks: files.tasks })
+      // The CLI prints the late answer while no server listens; the live keeper holds it.
+      yield* fs.writeFileString(files.report, '')
+      const adopted = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* messagesOf(threadId).pipe(
+            Effect.map(messages => textOf(messages)),
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: text => text.includes('noted the background result') }),
+            Effect.timeout('20 seconds'),
+          )
+          const runs = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code', threadId, limit: 20 })
+          const wake = runs.find(run => run.runId.startsWith('wake-'))
+          const detail = yield* Effect.repeat(
+            Effect.gen(function* () {
+              const found = yield* kernel.invoke(runsGet, { runId: wake?.runId ?? '' }).pipe(Effect.option)
+
+              return Option.getOrUndefined(found)
+            }),
+            { schedule: Schedule.spaced('50 millis'), until: run => run !== undefined && run.state !== 'running' },
+          ).pipe(Effect.timeout('20 seconds'))
+
+          return { detail, text: textOf(yield* messagesOf(threadId)) }
+        }),
+      )
+      assert.strictEqual(adopted.detail?.state, 'completed', adopted.detail?.reason ?? '')
+      assert.strictEqual(adopted.text.split('noted the background result').length - 1, 1, 'the late answer was posted once')
+      assert.lengthOf(yield* spawnsOf(files.spawns), 1, 'the adopted wake read the session keeper, not a second claude')
+    }),
+  )
+
+  // Bug A, keeper gone too: the wake settles quietly from its spool's unposted lines, never a scary failure.
+  live('a wake run whose keeper is gone settles quietly and posts the spool answer once, not failed', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const host = yield* Host
+      const path = yield* Path.Path
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks, FAKE_WARM_REPORT_GATE: files.report })
+      const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } }
+      const threadId = yield* wakeWaitingAtStop({ dirs, claude, fs, tasks: files.tasks })
+      const record = yield* sessionKeeper(dirs.home)
+      // The CLI prints the late answer into the spool while no server reads; then keeper and CLI die (a reboot).
+      yield* fs.writeFileString(files.report, '')
+      yield* KeeperClient.readSpool({ home: dirs.home, runId: record.runId }).pipe(
+        Effect.map(spool => Option.exists(spool, each => each.lines.some(line => line.text.includes('noted the background result')))),
+        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: done => done }),
+        Effect.timeout('15 seconds'),
+      )
+      yield* host.signalGroup({ pid: record.childPid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+      yield* host.signal({ pid: record.pid, signal: 'SIGKILL' })
+      yield* host.isAlive(record.pid).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }), Effect.timeout('10 seconds'))
+      const settled = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* messagesOf(threadId).pipe(
+            Effect.map(messages => textOf(messages)),
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: text => text.includes('noted the background result') }),
+            Effect.timeout('20 seconds'),
+          )
+          const runs = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code', threadId, limit: 20 })
+          const wake = runs.find(run => run.runId.startsWith('wake-'))
+          const detail = yield* Effect.repeat(
+            Effect.gen(function* () {
+              const found = yield* kernel.invoke(runsGet, { runId: wake?.runId ?? '' }).pipe(Effect.option)
+
+              return Option.getOrUndefined(found)
+            }),
+            { schedule: Schedule.spaced('50 millis'), until: run => run !== undefined && run.state !== 'running' },
+          ).pipe(Effect.timeout('20 seconds'))
+
+          return { detail, text: textOf(yield* messagesOf(threadId)) }
+        }),
+      )
+      assert.strictEqual(settled.detail?.state, 'completed', settled.detail?.reason ?? '')
+      assert.strictEqual(settled.text.split('noted the background result').length - 1, 1, 'the spool answer was posted once')
+      assert.isFalse(yield* fs.exists(KeeperClient.spoolOf({ path, home: dirs.home, runId: record.runId })), 'the settled wake cleaned its keeper spool')
     }),
   )
 })

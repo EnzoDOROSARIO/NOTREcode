@@ -16,6 +16,8 @@
 //                         result answering no message (background-agent-late.ndjson, claude 2.1.332); a message
 //                         containing BACKGROUND2 starts two, and the second reports once `<file>-2` exists, in a second
 //                         turn of the CLI's own (incident 2026-12-12-warm-unposted)
+// FAKE_WARM_REPORT_GATE=<file> holds the report's own output lines (assistant text and result) after its
+//                         `task_notification` until this file exists, so a wake turn can be caught waiting for them
 //
 // A line read while a turn runs waits its turn (`command_lifecycle` queued). An interrupt `control_request` answers with
 // the messages still queued (`still_queued`), ends the running turn `aborted_tools` and goes on with the queue, as
@@ -119,6 +121,7 @@ const reportLater = async task => {
   write({ type: 'system', subtype: 'task_notification', task_id: task, tool_use_id: `toolu-${task}`, status: 'completed', summary: 'background done' })
   backgroundTasks.delete(task)
   write({ type: 'system', subtype: 'background_tasks_changed', tasks: [...backgroundTasks].map(task_id => ({ task_id })) })
+  await gated(process.env.FAKE_WARM_REPORT_GATE)
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-5' })
   const noted = task === 'task-1' ? 'noted the background result' : 'noted the second background result'
   write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: noted }] } })

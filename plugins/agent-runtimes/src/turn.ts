@@ -13,6 +13,7 @@ import {
   type ModelChange,
   modelChangePartKind,
   type ModelRef,
+  messagesList,
   messagesSend,
   remoteStallPartKind,
   threadsCreate,
@@ -63,6 +64,7 @@ import { KeeperClient, type Spooled } from './keeper/client.ts'
 import { type CliAnswer, type CliQuestion, type KeeperOptions, type PermissionRequest, runExternalProcess, type StartedCli } from './process.ts'
 import { SessionLines } from './session-lines.ts'
 import { cliModel } from './protocols.ts'
+import { WarmSpool } from './warm-unposted.ts'
 import { runCodexAppServerTurn } from './protocol-codex-app-server.ts'
 import { vibeSubscriptionEnvironment } from './protocol-vibe.ts'
 import { RemoteTurnNotDispatched, runRemoteExternalProcess } from './remote-process.ts'
@@ -1166,6 +1168,34 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       // A warm-session turn whose server died (S11): read it again from where it started in its session's lines.
       const warmTurn = (yield* dispatchRecord).warm
       if (Option.isSome(warmTurn)) return Option.some(yield* resumedWarm(deps.keeperHome, warmTurn.value))
+      // A wake turn never recorded a warm step: `input.wake` names the session keeper and the line it starts after.
+      if (input.wake !== undefined) {
+        const keeper = yield* KeeperClient.find({ home: deps.keeperHome, runId: input.wake.keeperId }).pipe(withPlatform)
+        if (Option.isSome(keeper))
+          return Option.some(yield* resumedWarm(deps.keeperHome, { keeperId: input.wake.keeperId, after: input.wake.after, uuids: [] }, input.wake))
+        // The keeper is gone too: post what its spool still holds for this wake and settle quietly, never a failure for
+        // a background notification.
+        const spool = yield* KeeperClient.readSpool({ home: deps.keeperHome, runId: input.wake.keeperId }).pipe(withPlatform)
+        if (Option.isSome(spool)) {
+          const from = Math.max(spool.value.acked, input.wake.after)
+          const answers = WarmSpool.recoveredOf({ ...spool.value, lines: spool.value.lines.filter(line => line.seq > from) })
+          yield* Effect.forEach(answers, answer =>
+            Effect.gen(function* () {
+              const key = WarmSpool.recoveredKeyOf({ keeperId: input.wake?.keeperId ?? '', seq: answer.seq })
+              const existing = yield* kernel
+                .invoke(messagesList, { thread: input.threadId, correlationId: key, order: 'desc', limit: 1 })
+                .pipe(withInvocation(as))
+              if (existing.messages.length > 0) return
+              yield* kernel
+                .invoke(messagesSend, { thread: input.threadId, parts: [{ _tag: 'Text', text: answer.text }] })
+                .pipe(withInvocation({ ...as, correlationId: key }))
+            }),
+          )
+        }
+        yield* KeeperClient.finish({ home: deps.keeperHome, runId: input.wake.keeperId }).pipe(withPlatform)
+
+        return Option.some({ exitCode: 0, signal: null, unhandledLines: 0, events: 0, stderr: '', ranOn: 'local', account: null, failedAccounts: [] })
+      }
       const record = yield* KeeperClient.find({ home: deps.keeperHome, runId }).pipe(withPlatform)
       // No keeper runs, but one left its spool (its server and then it went away): the turn settles from that.
       const spool = Option.isSome(record) ? Option.none<Spooled>() : yield* KeeperClient.readSpool({ home: deps.keeperHome, runId }).pipe(withPlatform)
@@ -1213,7 +1243,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * started after (each message it posts is keyed by its line, so nothing posts twice) up to the result that answers its
      * messages; a keeper that is gone too is read from its spool. Nothing is written to the CLI again.
      */
-    const resumedWarm = (home: string, start: ExternalWarmTurn) =>
+    const resumedWarm = (home: string, start: ExternalWarmTurn, wake?: { readonly keeperId: string; readonly after: number }) =>
       Effect.gen(function* () {
         const record = yield* KeeperClient.find({ home, runId: start.keeperId }).pipe(withPlatform)
         const account = Option.isSome(record) ? record.value.account : null
@@ -1253,10 +1283,17 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             authorize: authorizeLaunch,
             session: {
               threadId: input.threadId,
-              // A resumed turn's messages were written by the drive that started it: none goes out again.
-              messages: ExternalThreadHistory.linesOf(history, range).map(line => ({ uuid: line.uuid, text: line.text, images: [] })),
+              // A resumed turn's messages were written by the drive that started it: none goes out again. A wake turn
+              // wrote none at all.
+              messages: wake === undefined ? ExternalThreadHistory.linesOf(history, range).map(line => ({ uuid: line.uuid, text: line.text, images: [] })) : [],
               ...limits,
               resume,
+              ...(wake === undefined
+                ? {}
+                : {
+                    wake,
+                    onTasks: (taskIds: ReadonlyArray<string>) => scope.record('external-wake', { keeperId: wake.keeperId, taskIds: [...taskIds] }),
+                  }),
               onBackground: (at: { readonly keeperId: string; readonly after: number; readonly taskIds: ReadonlyArray<string> }) =>
                 deps.onBackground({ turn: input, ...at }).pipe(Effect.provideService(Kernel, kernel)),
             },
