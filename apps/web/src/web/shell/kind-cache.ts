@@ -1,6 +1,6 @@
 import { Command, Component } from '@effect/ui'
 import { Effect, Schema } from 'effect'
-import { deviceStore } from './device-store.ts'
+import { deviceStore } from '@notrecode/web-plugin/device-store'
 
 /**
  * The panel kinds' titles and icons as this device last saw them registered (owner round Y4: a reload drew `vcs-history`,

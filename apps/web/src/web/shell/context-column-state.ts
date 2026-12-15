@@ -1,6 +1,6 @@
 import { Command, Component } from '@effect/ui'
 import { Effect, Schema } from 'effect'
-import { deviceStore } from './device-store.ts'
+import { deviceStore } from '@notrecode/web-plugin/device-store'
 
 /**
  * The context column's presentation on this device (owner round 39): whether it is shown, folded, or as the pane's width

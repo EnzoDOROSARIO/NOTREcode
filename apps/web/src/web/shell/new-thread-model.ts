@@ -1,6 +1,6 @@
 import { Command, Component } from '@effect/ui'
 import { Effect, Schema } from 'effect'
-import { deviceStore } from './device-store.ts'
+import { deviceStore } from '@notrecode/web-plugin/device-store'
 import { AgentChoice } from './shell-model.ts'
 
 /**

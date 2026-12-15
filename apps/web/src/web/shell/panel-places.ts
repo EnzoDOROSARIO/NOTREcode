@@ -1,7 +1,7 @@
 import { type Layout, Layouts } from '@notrecode/docklayout/tree'
 import { PanelPlacement } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
-import { deviceStore } from './device-store.ts'
+import { deviceStore } from '@notrecode/web-plugin/device-store'
 
 /**
  * Where each panel kind was last put on this device (owner ask00012/ask00037, VS Code's view containers): a kind a

@@ -1,7 +1,7 @@
 import { Command, Component } from '@effect/ui'
 import type { BadgeCount } from '@notrecode/docklayout/ui/view'
 import { Effect, Schema } from 'effect'
-import { deviceStore } from './device-store.ts'
+import { deviceStore } from '@notrecode/web-plugin/device-store'
 
 /**
  * The rail's count pills as this device last saw them (owner r70 #3: Notifications and Update came 1–2 s after the page

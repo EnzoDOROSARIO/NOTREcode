@@ -48,6 +48,7 @@
     "./turn-list": "./src/turn-list.ts",
     "./toast": "./src/toast.ts",
     "./transient": "./src/transient.ts",
+    "./device-store": "./src/device-store.ts",
     "./viewer": "./src/viewer.ts",
     "./host-call": "./src/host-call.ts",
     "./slot-items": "./src/slot-items.ts",
