@@ -14,6 +14,7 @@ const summarizerBrief = [
   'You summarize the earlier part of a conversation between a user and a coding agent so the agent can continue without it.',
   'Keep: the goal and constraints the user stated, decisions made, files and commands involved, what was done and verified, and open problems.',
   'Drop: chit-chat, repeated tool output, and anything already superseded. Write plain prose and short lists, no preamble.',
+  'Memory digests in the transcript are snapshots: only the latest version of each memory is current, and superseded versions were left out of this transcript.',
 ].join(' ')
 
 const instructionHead = 'Summarize this conversation:'
@@ -244,7 +245,10 @@ export const compactThread = (input: CompactInput) =>
       input.settings.windowOf(summaryModel, (yield* invoke(modelsLimits, { model: summaryModel }))?.contextWindow ?? null) * input.settings.threshold,
     )
     const budgetChars = charsFor(budgetTokens)
-    const chunks = summaryChunks({ entries: head, first: { summary: history.summary }, pruned, budgetChars })
+    // Older memory snapshots a later reminder replaced are not worth summarizing: only the latest version survives.
+    const superseded = Conversation.supersededMemorySeqs(messages)
+    const summarizedHead = head.filter(entry => !superseded.has(entry.seq))
+    const chunks = summaryChunks({ entries: summarizedHead, first: { summary: history.summary }, pruned, budgetChars })
     const answer = yield* summarize({
       chunks,
       budgetChars,

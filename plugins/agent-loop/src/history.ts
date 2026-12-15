@@ -1,7 +1,7 @@
 import type { ModelMessage, ToolSpec, UserAttachment } from '@notrecode/models/contracts'
 import { type Message, type MessagePart, ModelRef, Quotes } from '@notrecode/threads/contracts'
 import { Option, Schema } from 'effect'
-import { contextInjectionRecipient } from './context-injection-delta.ts'
+import { contextInjectionRecipient, deltaOf } from './context-injection-delta.ts'
 import { escapeHarnessTags } from './harness-tags.ts'
 import { toolNameOf } from './tool-name.ts'
 
@@ -446,6 +446,29 @@ const loadedSkills = (entries: ReadonlyArray<Entry>): ReadonlyArray<string> => {
   return [...loaded.keys()]
 }
 
+/**
+ * The seqs of memory reminder messages a later memory update superseded: only the latest version of each memory
+ * identity is current, so the summarizer reads that one and drops the older snapshots.
+ */
+const supersededMemorySeqs = (messages: ReadonlyArray<Message>): ReadonlySet<number> => {
+  const identity = (item: { readonly kind: string; readonly key: string }) => `${item.kind}\u0000${item.key}`
+  const latest = new Map<string, number>()
+  for (const message of messages) {
+    const delta = deltaOf(message)
+    if (delta === undefined) continue
+    for (const item of [...delta.changed, ...delta.removed]) if (item.kind === 'memory') latest.set(identity(item), message.seq)
+  }
+  const superseded = new Set<number>()
+  for (const message of messages) {
+    const delta = deltaOf(message)
+    if (delta === undefined) continue
+    const memories = delta.changed.filter(item => item.kind === 'memory')
+    if (memories.length === 0) continue
+    if (memories.every(item => (latest.get(identity(item)) ?? message.seq) > message.seq)) superseded.add(message.seq)
+  }
+  return superseded
+}
+
 /** A plain-text transcript for the summarizer. */
 const transcriptOf = (messages: ReadonlyArray<ModelMessage>) =>
   messages
@@ -486,4 +509,5 @@ export class Conversation {
   static readonly largeResults = largeResults
   static readonly transcript = transcriptOf
   static readonly loadedSkills = loadedSkills
+  static readonly supersededMemorySeqs = supersededMemorySeqs
 }

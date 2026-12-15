@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -431,6 +432,64 @@ describe('context compaction', () => {
             return marker === undefined ? [] : [marker]
           })
           assert.deepStrictEqual(markers.at(-1)?.skills, ['tdd'])
+        }),
+      )
+    }),
+  )
+
+  live('drops superseded memory reminders from the transcript and tells the summarizer only the latest counts', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const summaryRequests: Array<ModelRequest> = []
+      const reminder = (thread: string, label: string, text: string) =>
+        Effect.flatMap(Effect.service(Kernel), kernel =>
+          kernel
+            .invoke(messagesSend, {
+              thread,
+              parts: [
+                { _tag: 'Text' as const, text: `<system-reminder>\n${label}\n</system-reminder>` },
+                {
+                  _tag: 'Extension' as const,
+                  kind: 'agent-loop.context-injection',
+                  data: { agent: 'agent:default', changed: [{ kind: 'memory', key: 'digest', text }], removed: [] },
+                },
+              ],
+            })
+            .pipe(
+              withInvocation({ participant: { id: 'agent-loop/context-injection', kind: 'service' }, scope: { thread }, correlationId: `reminder-${label}` }),
+            ),
+        )
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model, tools: [] }], compaction: { ...compaction, ...summarizer, keepRecentTurns: 1 } },
+          turns: [
+            request => {
+              summaryRequests.push(request)
+              return { text: ['SUM'] }
+            },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'memory reminders' })
+          yield* say(thread.id, `first ${'a'.repeat(2_400)}`)
+          yield* reminder(thread.id, 'OLD-MEMORY', 'old memory digest')
+          yield* say(thread.id, 'second')
+          yield* reminder(thread.id, 'NEW-MEMORY', 'new memory digest')
+
+          const compacted = yield* kernel.invoke(contextCompact, { threadId: thread.id, agent: 'default', model, force: true })
+          assert.isTrue(compacted.compacted)
+          const content = summaryRequests[0]?.messages[0]
+          const text = content?.role === 'user' ? content.content : ''
+          assert.notInclude(text, 'old memory digest', 'a superseded memory snapshot is not summarized')
+          assert.notInclude(text, 'OLD-MEMORY')
+          assert.include(text, 'latest version of each memory', 'the summarizer is told only the latest memory counts')
+          const context = yield* kernel.invoke(agentContext, { threadId: thread.id })
+          const prompt = JSON.stringify(context.messages)
+          assert.include(prompt, 'new memory digest', 'the latest memory version survives compaction')
+          assert.notInclude(prompt, 'old memory digest')
         }),
       )
     }),
