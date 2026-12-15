@@ -30,7 +30,7 @@ export const filesPanel = {
   // A viewer and editor: it takes the pane's width so lines and diffs stay whole.
   pageColumn: false,
   // `goto`: opened by Go to file (⌘P), the panel puts the caret in its Go to file box.
-  params: ['threadId', 'path', 'line', 'goto'],
+  params: ['threadId', 'path', 'line', 'goto', 'revision'],
   instanceKey: 'path',
   threadLauncher: true,
   description: 'Browse, read and edit the files in the thread’s workspace, and open any file on the machine by path.',
@@ -75,17 +75,22 @@ export const filesOpenCommand = {
   id: 'page.toolscore.files.open',
   title: 'Open a file in the Files panel',
   description:
-    'Open the Files panel of `thread` (default: the focused thread) at `path` (a workspace file) and `line`, or on its tree when neither is given; a panel already showing that file is focused instead.',
+    'Open the Files panel of `thread` (default: the focused thread) at `path` (a workspace file) and `line`, or on its tree when neither is given; a panel already showing that file is focused instead. `revision` (a jj or git commit) shows the file read-only as that revision held it.',
   input: PageCommands.input(
     Schema.Struct({
       thread: Schema.optionalKey(Schema.NonEmptyString),
       path: Schema.optionalKey(Schema.String),
       line: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+      revision: Schema.optionalKey(Schema.NonEmptyString),
     }),
   ),
   authority: 'any',
   needsThread: true,
-  run: { _tag: 'OpenPanel', kind: 'files', params: { threadId: '{input.thread}', path: '{input.path}', line: '{input.line}' } },
+  run: {
+    _tag: 'OpenPanel',
+    kind: 'files',
+    params: { threadId: '{input.thread}', path: '{input.path}', line: '{input.line}', revision: '{input.revision}' },
+  },
 } satisfies UiContribution
 
 /**
@@ -123,7 +128,7 @@ export const filesPathOpener = {
   id: 'files',
   title: 'Open in Files',
   command: 'page.toolscore.files.open',
-  input: { thread: '{threadId}', path: '{path}', line: '{line}' },
+  input: { thread: '{threadId}', path: '{path}', line: '{line}', revision: '{revision}' },
   priority: 1,
 } satisfies UiContribution
 

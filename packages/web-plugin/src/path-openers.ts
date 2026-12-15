@@ -14,11 +14,15 @@ export interface PathOpening {
   readonly input: Record.ReadonlyRecord<string, Schema.Json>
 }
 
-/** The facts a link gives: its path, its line when it names one (`src/a.ts:42`), and the thread the answer is in. */
+/**
+ * The facts a link gives: its path, its line when it names one (`src/a.ts:42`), the thread the answer is in, and the
+ * revision the answer was written against when it carries one.
+ */
 interface PathFacts {
   readonly path: string
   readonly line: number | undefined
   readonly threadId: string
+  readonly revision?: string | undefined
 }
 
 const factOf = (facts: PathFacts, name: string): string | number | undefined => {
@@ -29,6 +33,8 @@ const factOf = (facts: PathFacts, name: string): string | number | undefined => 
       return facts.line
     case 'threadId':
       return facts.threadId === '' ? undefined : facts.threadId
+    case 'revision':
+      return facts.revision === '' ? undefined : facts.revision
     default:
       return undefined
   }

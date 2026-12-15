@@ -28,15 +28,18 @@ describe('an agent message carries the revision it was written against', () => {
         yield* kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: 'Wrote `notes.md` and [the readme](README.md).' }] }).pipe(asAgent(thread))
         yield* kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: 'Done.' }] }).pipe(asAgent(thread))
 
-        const seen = (yield* repo.jj.text(['log', '--no-graph', '-r', `${started.workspace.name}@`, '-T', 'change_id ++ " " ++ commit_id'], {
-          cwd: repo.root,
-        })).split(' ')
+        const [changeId = '', commitId = ''] = (yield* repo.jj.text(
+          ['log', '--no-graph', '-r', `${started.workspace.name}@`, '-T', 'change_id ++ " " ++ commit_id'],
+          {
+            cwd: repo.root,
+          },
+        )).split(' ')
         const listed = yield* kernel.invoke(messagesList, { thread })
         const anchors = listed.messages.map(message =>
           message.parts.flatMap(part => (part._tag === 'Extension' && part.kind === messageAnchorKind ? [part.data] : [])),
         )
-        assert.deepStrictEqual(anchors, [[], [{ changeId: seen[0], commitId: seen[1] }], []])
-        const files = yield* repo.jj.text(['file', 'list', '-r', seen[1] ?? '', '--ignore-working-copy'], { cwd: repo.root })
+        assert.deepStrictEqual(anchors, [[], [{ changeId, commitId }], []])
+        const files = yield* repo.jj.text(['file', 'list', '-r', commitId, '--ignore-working-copy'], { cwd: repo.root })
         assert.include(files, 'notes.md', 'the stamped commit holds the file written before the answer')
       }).pipe(Effect.provide(services)),
     60_000,

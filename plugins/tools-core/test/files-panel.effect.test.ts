@@ -71,7 +71,7 @@ const opened = (thread = 't1', entries: ReadonlyArray<(typeof root)[number] | (t
 describe('the Files panel', () => {
   it('is a per-thread panel kind drawn by the tools-core island', () => {
     assert.deepInclude(filesPanel, { plugin: 'tools-core', id: 'files', multiple: true })
-    assert.deepStrictEqual(filesPanel.params, ['threadId', 'path', 'line', 'goto'])
+    assert.deepStrictEqual(filesPanel.params, ['threadId', 'path', 'line', 'goto', 'revision'])
     assert.deepStrictEqual(filesPanel.source, { _tag: 'Island', module: '@notrecode/tools-core/ui/files' })
     assert.strictEqual(FilesIsland.component, Files)
   })
@@ -82,7 +82,7 @@ describe('the Files panel', () => {
     assert.deepStrictEqual(filesOpenCommand.run, {
       _tag: 'OpenPanel',
       kind: 'files',
-      params: { threadId: '{input.thread}', path: '{input.path}', line: '{input.line}' },
+      params: { threadId: '{input.thread}', path: '{input.path}', line: '{input.line}', revision: '{input.revision}' },
     })
     assert.deepInclude(filesMentionSource.chip.actions, { label: 'Open in Files', command: 'page.toolscore.files.open', input: { path: '{target}' } })
   })
@@ -102,6 +102,9 @@ describe('the Files panel', () => {
     } as const
     const opening = pathOpening({ openers: [editor, filesPathOpener], facts: { path: 'src/a.ts', line: 42, threadId: 't2' } })
     assert.deepStrictEqual(opening, { title: 'Open in Files', command: 'page.toolscore.files.open', input: { thread: 't2', path: 'src/a.ts', line: 42 } })
+    // An answer's link carries the commit the answer was written against: Files opens the file as it was then.
+    const anchored = pathOpening({ openers: [editor, filesPathOpener], facts: { path: 'src/a.ts', line: undefined, threadId: 't2', revision: 'c0ffee12' } })
+    assert.deepStrictEqual(anchored?.input, { thread: 't2', path: 'src/a.ts', revision: 'c0ffee12' })
   })
 
   it.effect('lists the tree a folder at a time, opens a file with line numbers and selects a line in its URL state', () =>
@@ -148,6 +151,39 @@ describe('the Files panel', () => {
         .resolve(filesUrl.writing, undefined)
         .expect(Locator.attr('data-files-viewer', 'src/index.ts'))
         .toHaveAttribute('data-files-selected-line', '2')
+    }),
+  )
+
+  // Owner, 2026-12-15: a file an answer names opens as the answer saw it (a GitHub permalink), read-only, with the way to
+  // the workspace's own version beside it.
+  it.effect('opens a file read-only at the revision its opener named, and Open current shows the workspace version', () =>
+    Effect.gen(function* () {
+      const revision = 'c0ffee1234567890'
+      const s = yield* HtmlScene.make(FilesNoDeps, {})
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 0, diff: false, view: 'preview', changesAs: 'list', revision }))
+        .expect(Locator.attr('data-files-revision', revision))
+        .toExist()
+        .resolve(LoadDrafts, FilesMessage.DraftsUnavailable())
+        .resolve(LoadChanges, unchanged)
+        .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
+        .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text: 'const a = 0\n', bytes: 12 }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'src/index.ts', text: 'const a = 0\n', lines: [[{ text: 'const a = 0', tone: null }]] }))
+        .expect(Locator.attr('data-files-revision', revision))
+        .toHaveText(/At c0ffee123456/u)
+        .expect(Locator.attr('data-files-state'))
+        .toHaveText(/read-only/u)
+        .expect(Locator.attr('data-files-action', 'edit'))
+        .toBeAbsent()
+        .click(Locator.attr('data-files-action', 'current'))
+        .expectExact(OpenFile.make({ thread: 't1', path: 'src/index.ts' }), filesUrl.save({ file: 'src/index.ts', line: '' }))
+        .resolve(filesUrl.writing, undefined)
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text: 'const a = 1\n', bytes: 12 }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'src/index.ts', text: 'const a = 1\n', lines: [[{ text: 'const a = 1', tone: null }]] }))
+        .expect(Locator.attr('data-files-revision'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-files-action', 'edit'))
+        .toExist()
     }),
   )
 

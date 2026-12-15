@@ -658,12 +658,13 @@ const MenuItem = Schema.TaggedStruct('MenuItem', {
 
 /** A UI contribution as data: what `ui.contributions` lists, so the TUI and the palette can reflect it too. */
 /** The facts a `PathOpener`'s input templates may name. */
-const pathOpenerFacts: ReadonlyArray<string> = ['path', 'line', 'threadId']
+const pathOpenerFacts: ReadonlyArray<string> = ['path', 'line', 'threadId', 'revision']
 
 /**
  * What opens a workspace file an answer links to (`[the file](src/a.ts:42)`; opencode's `LinkHandler`, matched by data
  * instead of a function): the page command it runs with `input`, whose `{path}`, `{line}` (a number, left out when the
- * link names none) and `{threadId}` the page fills. Of the openers whose `extensions` (without the dot; none: any file)
+ * link names none), `{threadId}` and `{revision}` (the commit an answer was written against, left out for a live link)
+ * the page fills. Of the openers whose `extensions` (without the dot; none: any file)
  * claim the path, the highest `priority` (default 0) runs; with none the path stays code, as before any opener.
  */
 const PathOpener = Schema.TaggedStruct('PathOpener', {
@@ -677,7 +678,7 @@ const PathOpener = Schema.TaggedStruct('PathOpener', {
 }).check(
   Schema.makeFilter(opener => {
     const unknown = templateNames(opener.input).filter(name => !pathOpenerFacts.includes(name))
-    return unknown.length === 0 ? undefined : `a path opener fills {path}, {line} and {threadId}, not {${unknown.join('}, {')}}`
+    return unknown.length === 0 ? undefined : `a path opener fills {path}, {line}, {threadId} and {revision}, not {${unknown.join('}, {')}}`
   }),
 )
 

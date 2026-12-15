@@ -202,7 +202,11 @@ export const FilesMessage = UiSchema.TaggedEnum({
     /** The width this panel's tree column was dragged to (`0`, the default: the class width). */
     tree: Schema.optionalKey(Schema.Int),
     goto: Schema.optionalKey(Schema.Boolean),
+    /** The revision its opener named (an answer's file, as the answer saw it): the file opens read-only at it. */
+    revision: Schema.optionalKey(Schema.String),
   },
+  /** Open current, on a file shown at a revision: the same file as the workspace holds it now. */
+  ClickedCurrent: {},
   /** The panel was opened without a thread: its one line is the hint that names it. */
   Refused: { hint: Schema.String },
   /** Back or Forward moved this panel's URL state. */
@@ -409,6 +413,8 @@ const FilesModel = Schema.Struct({
   recent: Schema.Array(Schema.String),
   /** The open file sits outside the thread's workspace: no Edit, as VS Code opens it read-only outside its folder. */
   readOnly: Schema.Boolean,
+  /** The revision the open file is shown at, read-only (`vcs.file`); `''`: the workspace as it is now. */
+  revision: Schema.String,
 })
 type FilesModel = typeof FilesModel.Type
 
@@ -429,6 +435,12 @@ export const parseQuery = (query: string) => {
 }
 
 const joinPath = (folder: string, name: string) => (folder === '' ? name : `${folder}/${name}`)
+
+/**
+ * A file as a revision held it, by operation id (`vcs.file`): the workspace plugin builds on tools-core, so tools-core
+ * cannot import its contract; the answer decodes through the fields this panel draws.
+ */
+const FileAtRevision = Schema.Struct({ text: Schema.String, binary: Schema.Boolean, truncated: Schema.Boolean })
 
 /** Where the panel opens: its `threadId` param, and the file and line its URL state or its opener named. */
 export class StartFiles extends Command.Service<StartFiles>()('files-island/StartFiles', { args: {}, success: FilesMessage }) {
@@ -451,6 +463,8 @@ export class StartFiles extends Command.Service<StartFiles>()('files-island/Star
             changesAs: url.changesAs === 'tree' ? 'tree' : 'list',
             tree: url.tree,
             goto: params['goto'] === 'file',
+            // Once the person moved to a file of their own, the panel shows the workspace as it is now.
+            revision: url.file === '' ? (params['revision'] ?? '') : '',
           })
         })
     }),
@@ -479,7 +493,7 @@ export class ListFolder extends Command.Service<ListFolder>()('files-island/List
 
 /** One file whole (`fs.readText`), or an image to draw (`fs.readImage`); a binary file says so instead of failing. */
 export class OpenFile extends Command.Service<OpenFile>()('files-island/OpenFile', {
-  args: { thread: Schema.String, path: Schema.String },
+  args: { thread: Schema.String, path: Schema.String, revision: Schema.optionalKey(Schema.String) },
   success: FilesMessage,
   mode: 'switch',
 }) {
@@ -487,24 +501,41 @@ export class OpenFile extends Command.Service<OpenFile>()('files-island/OpenFile
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ thread, path }) =>
-        isImage(path)
-          ? client.invoke(fsReadImage, { thread, path }).pipe(
+      return ({ thread, path, revision }) =>
+        revision !== undefined && revision !== ''
+          ? client.invokeById('vcs.file', { thread, revision, path }).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(FileAtRevision)),
               Effect.match({
-                onSuccess: image => FilesMessage.OpenedImage({ path, src: `data:${image.mediaType};base64,${image.base64}`, bytes: image.bytes }),
+                onSuccess: read =>
+                  read.binary
+                    ? FilesMessage.OpenedBinary({ path })
+                    : read.truncated
+                      ? FilesMessage.OpenFailed({ path, message: `${path} is over 1 MB at ${revision.slice(0, 12)}: open the current version instead.` })
+                      : FilesMessage.Opened({ path, text: read.text, bytes: new TextEncoder().encode(read.text).length }),
                 onFailure: error => FilesMessage.OpenFailed({ path, message: describeError(error) }),
               }),
             )
-          : client.invoke(fsReadText, { thread, path }).pipe(
-              Effect.match({
-                onSuccess: read => FilesMessage.Opened({ path, text: read.text, bytes: read.bytes }),
-                onFailure: error =>
-                  error._tag === 'BinaryFile' ? FilesMessage.OpenedBinary({ path }) : FilesMessage.OpenFailed({ path, message: describeError(error) }),
-              }),
-            )
+          : isImage(path)
+            ? client.invoke(fsReadImage, { thread, path }).pipe(
+                Effect.match({
+                  onSuccess: image => FilesMessage.OpenedImage({ path, src: `data:${image.mediaType};base64,${image.base64}`, bytes: image.bytes }),
+                  onFailure: error => FilesMessage.OpenFailed({ path, message: describeError(error) }),
+                }),
+              )
+            : client.invoke(fsReadText, { thread, path }).pipe(
+                Effect.match({
+                  onSuccess: read => FilesMessage.Opened({ path, text: read.text, bytes: read.bytes }),
+                  onFailure: error =>
+                    error._tag === 'BinaryFile' ? FilesMessage.OpenedBinary({ path }) : FilesMessage.OpenFailed({ path, message: describeError(error) }),
+                }),
+              )
     }),
   )
 }
+
+/** Opens `path` live, or at `revision` when there is one. */
+const openFileAt = (at: { readonly thread: string; readonly path: string; readonly revision: string }) =>
+  at.revision === '' ? OpenFile.make({ thread: at.thread, path: at.path }) : OpenFile.make(at)
 
 /**
  * Open any path on the machine (`fs.open`, owner-only): a folder answers its entries one level, a file its text or image.
@@ -839,10 +870,24 @@ const goToFile = ($: Step): Step =>
     HtmlCommand.select(queryRef, () => FilesMessage.FocusedQuery()),
   )
 
-const openFile = ($: Step, file: string, line: number): Step => {
+/** Opens `file` as the workspace holds it now, or read-only as `revision` held it. */
+const openFile = ($: Step, file: string, line: number, revision = ''): Step => {
   const model = $.model
   if (file === '')
-    return $.evolve({ file, line, doc: 'none', text: '', image: '', error: '', editing: false, conflict: false, rangeEnd: 0, commenting: false, comment: '' })
+    return $.evolve({
+      file,
+      line,
+      revision: '',
+      doc: 'none',
+      text: '',
+      image: '',
+      error: '',
+      editing: false,
+      conflict: false,
+      rangeEnd: 0,
+      commenting: false,
+      comment: '',
+    })
   const reveal = ancestorsOf(file).filter(folder => !model.expanded.includes(folder))
   const unlisted = ancestorsOf(file).filter(folder => model.dirs[folder] === undefined)
   return $.evolve({
@@ -858,9 +903,12 @@ const openFile = ($: Step, file: string, line: number): Step => {
     editing: false,
     conflict: false,
     notice: '',
+    revision,
+    // Leaving a revision gives Edit back; any other read-only file keeps its own reason.
+    ...(revision !== '' ? { readOnly: true } : model.revision !== '' ? { readOnly: false } : {}),
     expanded: [...model.expanded, ...reveal],
     dirs: { ...model.dirs, ...Object.fromEntries(unlisted.map(folder => [folder, loadingDir])) },
-  }).run(OpenFile.make({ thread: model.thread, path: file }), ...unlisted.map(folder => listFolder(model, folder)))
+  }).run(openFileAt({ thread: model.thread, path: file, revision }), ...unlisted.map(folder => listFolder(model, folder)))
 }
 
 const loadingDir: DirState = { status: 'loading', entries: [], truncated: false, error: '' }
@@ -912,6 +960,7 @@ const openAnyPath = ($: Step, path: string): Step => {
     ...clearedQuery,
     file: path,
     line: 0,
+    revision: '',
     pane: 'file',
     doc: 'loading',
     error: '',
@@ -1231,6 +1280,7 @@ const styles = {
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
   }),
+  quietBanner: css.class({ backgroundColor: 'bg-raised', color: 'fg-muted' }),
   bannerText: css.class({ flex: '1 1 200px', minWidth: 0 }),
   bannerActions: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
   // A size container, so a peek inside the code is as wide as what shows of it (`100cqi`), however long the lines.
@@ -1742,9 +1792,12 @@ const matchesByLine = (matches: ReadonlyArray<Match>) => {
 const changeOf = (model: FilesModel, path = model.file): ChangedFile | undefined =>
   model.changes.status === 'loaded' ? model.changes.files.find(file => file.path === path) : undefined
 
+/** The open file's change as drawn over its lines: none at a revision, whose lines the workspace's change does not describe. */
+const shownChangeOf = (model: FilesModel): ChangedFile | undefined => (model.revision === '' ? changeOf(model) : undefined)
+
 /** The open file's changes as VS Code's quick diff counts them; none while editing (the draft's lines have moved). */
 const blocksOf = (model: FilesModel) => {
-  const change = model.editing ? undefined : changeOf(model)
+  const change = model.editing ? undefined : shownChangeOf(model)
   return change === undefined ? [] : FilesText.changeBlocks(change.hunks)
 }
 
@@ -2078,7 +2131,7 @@ const viewer = (h: H, model: FilesModel) => {
   if (lines.at(-1) === '' && lines.length > 1) lines.pop()
   const found = model.findOpen ? matchesByLine(FilesText.findMatches({ text: shown, query: model.findQuery })) : new Map()
   // A draft's lines have moved since the base was compared: the marks come back with the saved file.
-  const change = model.editing ? undefined : changeOf(model)
+  const change = model.editing ? undefined : shownChangeOf(model)
   const marks = change === undefined ? undefined : FilesText.lineChanges(change.hunks)
   const inline = model.diff && marks !== undefined
   const drawn = lines.slice(0, drawnLines)
@@ -2873,7 +2926,7 @@ const viewToggle = (h: H, model: FilesModel) =>
 
 /** GitHub's `+12 −3` beside a changed file, pressed to draw its change inline (Zed's expand all hunks). */
 const diffButton = (h: H, model: FilesModel) => {
-  const change = changeOf(model)
+  const change = shownChangeOf(model)
   if (change === undefined || model.doc !== 'text' || model.editing) return null
   return h.button
     .attr('type', 'button')
@@ -2885,6 +2938,21 @@ const diffButton = (h: H, model: FilesModel) => {
     .on('click', FilesMessage.ClickedDiff())
     .children(h.span.class(styles.additions).children(`+${change.additions}`), h.span.class(styles.deletions).children(`−${change.deletions}`))
 }
+
+/** The file as an answer saw it: quiet, with the way to the workspace's own version. */
+const revisionBanner = (h: H, model: FilesModel) =>
+  h.div
+    .attr('data-files-revision', model.revision)
+    .class(classes(styles.banner, styles.quietBanner, phoneTargets))
+    .children(
+      h.span.class(styles.bannerText).children(`At ${model.revision.slice(0, 12)}`),
+      h.button
+        .attr('type', 'button')
+        .attr('data-files-action', 'current')
+        .class(buttonClasses.ghostSm)
+        .on('click', FilesMessage.ClickedCurrent())
+        .children('Open current'),
+    )
 
 const conflictBanner = (h: H) =>
   h.div
@@ -2972,6 +3040,7 @@ const fileColumn = (h: H, model: FilesModel) =>
     .class(model.pane === 'file' ? styles.file.shown : styles.file.wideOnly)
     .children(
       fileBar(h, model),
+      model.revision !== '' && model.file !== '' && revisionBanner(h, model),
       model.conflict && conflictBanner(h),
       model.findOpen && model.doc === 'text' && findBox(h, model),
       h.div.class(styles.body).children(content(h, model)),
@@ -3034,9 +3103,10 @@ export const FilesNoDeps = FilesDef.make({
       rootsOpen: false,
       recent: [],
       readOnly: false,
+      revision: '',
     }).run(StartFiles.make()),
   update: {
-    Started: ($, { thread, file, line, diff, view, changesAs, tree, goto }) => {
+    Started: ($, { thread, file, line, diff, view, changesAs, tree, goto, revision }) => {
       const started = $.evolve({
         thread,
         diff,
@@ -3054,10 +3124,12 @@ export const FilesNoDeps = FilesDef.make({
           ? started
           : file.startsWith('/')
             ? openAnyPath(started.evolve({ pane: 'file' }), file)
-            : openFile(started.evolve({ pane: 'file' }), file, line)
+            : openFile(started.evolve({ pane: 'file' }), file, line, revision ?? '')
       return goto === true ? goToFile(shown) : shown
     },
     Refused: ($, { hint }) => $.evolve({ refusal: hint }),
+    // The file joins this panel's URL state, so a reload keeps the current version rather than its opener's revision.
+    ClickedCurrent: $ => openFile($, $.model.file, $.model.line).run(filesUrl.save({ file: $.model.file, line: $.model.line > 0 ? String($.model.line) : '' })),
     ReadUrl: ($, { file, line, diff, view, changesAs, tree }) => {
       if ($.model.thread === '' || dirty($.model) || $.model.browseDir !== '') return $
       const read = $.evolve({
@@ -3255,7 +3327,9 @@ export const FilesNoDeps = FilesDef.make({
       if ($.model.browseDir !== '') return browseTo($, $.model.browseDir)
       const folders = $.model.expanded.filter(folder => $.model.dirs[folder] !== undefined)
       const relisted = $.run(...folders.map(folder => listFolder($.model, folder)), LoadChanges.make({ thread: $.model.thread }))
-      return $.model.file === '' || $.model.editing ? relisted : relisted.run(OpenFile.make({ thread: $.model.thread, path: $.model.file }))
+      return $.model.file === '' || $.model.editing
+        ? relisted
+        : relisted.run(openFileAt({ thread: $.model.thread, path: $.model.file, revision: $.model.revision }))
     },
     Opened: ($, { path, text, bytes }) => {
       if (path !== $.model.file) return $
@@ -3308,7 +3382,9 @@ export const FilesNoDeps = FilesDef.make({
     SaveConflict: $ => $.evolve({ saving: false, conflict: true }),
     SaveFailed: ($, { message }) => $.evolve({ saving: false, notice: message }),
     ClickedReload: $ =>
-      $.evolve({ editing: false, draft: '', conflict: false, doc: 'loading' }).run(OpenFile.make({ thread: $.model.thread, path: $.model.file })),
+      $.evolve({ editing: false, draft: '', conflict: false, doc: 'loading' }).run(
+        openFileAt({ thread: $.model.thread, path: $.model.file, revision: $.model.revision }),
+      ),
     ClickedOverwrite: $ =>
       $.evolve({ saving: true, conflict: false }).run(SaveFile.make({ thread: $.model.thread, path: $.model.file, text: $.model.draft, overwrite: true })),
     Scrolled: $ => $,
@@ -3316,7 +3392,7 @@ export const FilesNoDeps = FilesDef.make({
       if (event._tag === 'Ready') return $
       const relisted = $.model.dirs[path]?.status === 'loaded' ? $.run(listFolder($.model, path)) : $
       // A draft stays the person's: Save finds the change on disk and offers Reload or Overwrite.
-      if (path !== $.model.file || $.model.editing || $.model.doc === 'loading' || $.model.doc === 'none') return relisted
+      if (path !== $.model.file || $.model.editing || $.model.revision !== '' || $.model.doc === 'loading' || $.model.doc === 'none') return relisted
       return relisted.evolve({ reloading: true }).run(OpenFile.make({ thread: $.model.thread, path }), LoadChanges.make({ thread: $.model.thread }))
     },
     WatchFailed: $ => $,
