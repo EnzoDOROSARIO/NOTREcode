@@ -6,8 +6,8 @@ fold it to an icon strip whose icons float their card on hover and pin the colum
 
 ## 1. Outside answers (ask-rephrased, two rounds)
 
-Claude Opus 5.5, GPT 6.2 Sol and DeepSeek 4.1 Flash, from outside the repository, no names or code. Verbatim in
-[artifacts/context-column-2026-12-14](../docs/research/artifacts/context-column-2026-12-14/) (round 1 and round 2).
+Claude Opus 5.5, GPT 6.2 Sol and DeepSeek 4.1 Flash, from outside the repository, no names or code. The verbatim round 1
+and round 2 transcripts stay outside the repository.
 
 1. Order: Needs you, Plan, Running (subagents, background commands, dev servers), Linked work (review, questions, work
    item, checks), Changes, Where last.
