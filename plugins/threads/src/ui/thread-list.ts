@@ -43,6 +43,7 @@ import { UrlSearch } from './search-writer.ts'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
 import { projectNames } from './project-names.ts'
+import { type ThreadSection, ThreadSections } from '../thread-sections.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /** t3code's Add project: the folder picker over the server's folders (lazy: a list nobody adds to never loads it). */
@@ -93,6 +94,14 @@ const Counts = Schema.Struct({
   done: Schema.Number,
   unread: Schema.Number,
   working: Schema.Number,
+  sections: Schema.Struct({
+    'needs-you': Schema.Number,
+    pinned: Schema.Number,
+    active: Schema.Number,
+    failed: Schema.Number,
+    idle: Schema.Number,
+    done: Schema.Number,
+  }),
 })
 type Counts = typeof Counts.Type
 
@@ -121,12 +130,19 @@ const readHosts = (input: readonly [string, number]) =>
     }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedHosts({ hosts: {} })))),
   )
 
-/** Every thread's counts, read again when the project, the page or a turn changes (`[project, version]`). */
-const readCounts = (input: readonly [string, string]) =>
+/** The threads the shell has open, the active one first: an empty one is a row, not a draft (`threads.counts`' `open`). */
+const openThreads = (shell: { readonly activeThreadId: string; readonly openThreadIds: ReadonlyArray<string> }) =>
+  [...new Set([shell.activeThreadId, ...shell.openThreadIds])].filter(thread => thread !== '')
+
+/** Every thread's counts, read again when the project, the open threads, the page or a turn changes (`[project, open, version]`). */
+const readCounts = (input: readonly [string, string, string]) =>
   Stream.fromEffect(
     Effect.gen(function* () {
       const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
-      const counts = yield* KernelClient.use(client => client.invoke(contracts.threadsCounts, input[0] === '' ? {} : { project: serverProject(input[0]) }))
+      const open = input[1] === '' ? [] : input[1].split(',')
+      const counts = yield* KernelClient.use(client =>
+        client.invoke(contracts.threadsCounts, input[0] === '' ? { open } : { project: serverProject(input[0]), open }),
+      )
 
       return ThreadListMessage.LoadedCounts({ counts })
       // A server that cannot count draws the presets without counts, never a count of zero it did not read.
@@ -1452,9 +1468,8 @@ const rowKey = (thread: Thread, facts: Facts | undefined, key: string): ThreadLi
   return value === undefined ? undefined : rowAction(thread, value)
 }
 
-/** DSH's sections, plus Failed, in the order the list draws them; Done and Archived start folded. */
-type Section = 'needs-you' | 'pinned' | 'active' | 'failed' | 'idle' | 'done' | 'archived'
-const sectionOrder: ReadonlyArray<Section> = ['needs-you', 'pinned', 'active', 'failed', 'idle', 'done', 'archived']
+/** The list's sections (`thread-sections.ts`); Done and Archived start folded. */
+type Section = ThreadSection
 const foldedSections: ReadonlyArray<Section> = ['done', 'archived']
 const sectionTitles = {
   'needs-you': 'Needs you',
@@ -1629,7 +1644,7 @@ const makeThreadList = (compact: boolean) =>
       Subscription.make('known-projects', $.model.knownVersion, readKnownProjects),
       Subscription.make(
         'counts',
-        [$.model.project, `${$.model.factsVersion}:${$.model.threads.length}:${$.model.threads[0]?.updatedAt ?? 0}`] as const,
+        [$.model.project, openThreads($.model).join(','), `${$.model.factsVersion}:${$.model.threads.length}:${$.model.threads[0]?.updatedAt ?? 0}`] as const,
         readCounts,
       ),
       Subscription.make('facts', [$.model.threads.map(thread => thread.id).join(','), $.model.factsVersion] as const, readFacts),
@@ -2042,6 +2057,7 @@ const makeThreadList = (compact: boolean) =>
       /** The row's second line: the project's avatar, then what the turn does or the project, its jobs and subagents. */
       /** The loaded threads made from `threadId` (its subagents, a handoff): drawn under it, not in a section. */
       const loadedIds = new Set(model.threads.map(thread => thread.id))
+      const openIds = openThreads(model)
       const childrenOf = (threadId: string) => model.threads.filter(thread => model.facts[thread.id]?.parent === threadId)
       /**
        * The sub-threads a row nests under it when opened: a running one is already a line of the row's own subagent list
@@ -2777,22 +2793,9 @@ const makeThreadList = (compact: boolean) =>
               ),
           )
 
-      /**
-       * The section a row sits in (DSH's): archived, a run waiting on the person (a question it asked, an approval), pinned,
-       * a turn working or waiting, a last turn that failed until it is marked done, done (marked, or settled after the
-       * settle delay) or snoozed, else idle.
-       */
-      const sectionOf = (thread: Thread): Section => {
-        const facts = model.facts[thread.id]
-        if (thread.archivedAt !== null) return 'archived'
-        const state = stateOf(thread.id)
-        if (state === 'waiting' && (facts?.waitingOn ?? '') !== '') return 'needs-you'
-        if (facts?.pinned === true) return 'pinned'
-        if (state === 'working' || state === 'waiting') return 'active'
-        if (state === 'failed' && facts?.done !== true) return 'failed'
-        if (facts?.done === true || facts?.settled === true || (facts?.snoozedUntil ?? null) !== null) return 'done'
-        return 'idle'
-      }
+      /** The section a row sits in, by `threads.counts`' rules, with the live state a run moved it to since. */
+      const sectionOf = (thread: Thread): Section =>
+        ThreadSections.sectionOf({ archived: thread.archivedAt !== null, state: stateOf(thread.id), facts: model.facts[thread.id] })
 
       /** The subagents drawn under a row while it is opened. */
       const expandedChildren = (thread: Thread) => (model.expandedParents.includes(thread.id) ? nestedOf(thread.id) : [])
@@ -2810,19 +2813,15 @@ const makeThreadList = (compact: boolean) =>
       /** A group's rows in the order it draws them, each opened row before its subagents. */
       const rowsIn = (threads: ReadonlyArray<Thread>, section?: Section) => inOrder(threads, section).flatMap(thread => [thread, ...expandedChildren(thread)])
 
-      /** Where a row belongs outside the sections: under its loaded parent, in its missing parent's group, or a draft. */
-      const placeOf = (thread: Thread): 'row' | 'child' | 'orphan' | 'draft' => {
-        const facts = model.facts[thread.id]
-        const parent = facts?.parent ?? null
-        if (parent !== null) return loadedIds.has(parent) ? 'child' : 'orphan'
-        const open = thread.id === model.activeThreadId || model.openThreadIds.includes(thread.id)
-        // A thread the reader marked (pinned, done) is theirs to keep in its section, however empty.
-        const marked = facts?.pinned === true || facts?.done === true
-        // The page it was read on says it: no message was ever sent in it. Facts can overrule it: a thread with an
-        // agent message or a running or recorded turn was used, and is never an empty draft.
-        const used = facts !== undefined && (facts.empty === false || facts.state !== 'idle')
-        return model.empty.includes(thread.id) && !used && !open && !marked && thread.archivedAt === null ? 'draft' : 'row'
-      }
+      /** Where a row belongs outside the sections (`threads.counts`' rules): under its loaded parent, its missing parent's group, or a draft. */
+      const placeOf = (thread: Thread) =>
+        ThreadSections.placeOf({
+          facts: model.facts[thread.id],
+          listed: parent => loadedIds.has(parent),
+          emptyMarked: model.empty.includes(thread.id),
+          open: openIds.includes(thread.id),
+          archived: thread.archivedAt !== null,
+        })
 
       /**
        * DSH's groups below the sections: the subagents whose parent the list has not loaded (\"Parent thread 6065bf1e (9)\")
@@ -3046,40 +3045,15 @@ const makeThreadList = (compact: boolean) =>
         // Every thread's count when the list shows every thread (DSH's \"Done 295\" over rows that are not loaded), else the
         // rows drawn: a search or a preset narrows them, and a count of every thread would not be theirs.
         const counted = model.filter === 'all' && model.counts !== null ? model.counts : null
-        const elsewhere = threads.filter(thread => thread.archivedAt === null && placeOf(thread) !== 'row').length
-        // Never below the rows drawn: a count read a moment before a turn started must not hide the row it now holds.
-        const waitsOnYou = ordered.filter(thread => sectionOf(thread) === 'needs-you')
-        const needsYou = waitsOnYou.length
-        // The server counts these as pinned, or as working, while the list draws them elsewhere.
-        const pinnedNeedsYou = waitsOnYou.filter(thread => model.facts[thread.id]?.pinned === true).length
-        const pinnedWorking = ordered.filter(
-          thread => sectionOf(thread) === 'pinned' && (stateOf(thread.id) === 'working' || stateOf(thread.id) === 'waiting'),
-        ).length
-        // The server does not count failures: only the rows drawn are known to have failed.
-        const failed = ordered.filter(thread => sectionOf(thread) === 'failed').length
         const insideOf = (section: Section) => ordered.filter(thread => sectionOf(thread) === section)
-        const server = {
-          'needs-you': needsYou,
-          pinned: Math.max(0, (counted?.pinned ?? 0) - pinnedNeedsYou),
-          // The server counts a turn waiting on the person as working: here it sits in Needs you instead, pinned or not.
-          active: Math.max(0, (counted?.working ?? 0) - needsYou - pinnedWorking),
-          failed,
-          done: counted?.done ?? 0,
-          archived: 0,
-        }
-        const countOf = (section: Section, inside: number): number => {
-          if (counted === null) return inside
-          if (section !== 'idle') return Math.max(inside, server[section])
-          // Idle is what the other sections leave, by the counts they draw: a row a live run moved to Active that the
-          // server does not count as working (an external CLI session's run) must not be counted in Idle too. Subagents
-          // under their parent, orphans and drafts are drawn in their own places, not in Idle.
-          const drawn = sectionOrder.filter(other => other !== 'idle').reduce((sum, other) => sum + countOf(other, insideOf(other).length), 0)
-          return Math.max(inside, counted.all - drawn - elsewhere)
-        }
+        // `threads.counts` places every thread by the same rules (`thread-sections.ts`). Never below the rows drawn: a count
+        // read a moment before a turn started must not hide the row it now holds.
+        const countOf = (section: Section, inside: number): number =>
+          counted === null || section === 'archived' ? inside : Math.max(inside, counted.sections[section])
         return {
           sections: !model.factsRead
             ? []
-            : sectionOrder.flatMap(section => {
+            : ThreadSections.order.flatMap(section => {
                 const inside = insideOf(section)
                 const count = countOf(section, inside.length)
                 return count === 0 ? [] : [{ section, inside, count }]

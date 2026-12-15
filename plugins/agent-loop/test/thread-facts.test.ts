@@ -50,7 +50,16 @@ describe('threads.facts', () => {
           assert.deepInclude(byId.get(held.id), { state: 'working', activity: 'Using fixture.wait' })
           assert.deepInclude(byId.get('no-such-thread'), { state: 'idle', unread: false }, 'a missing thread keeps the defaults')
           // The list's counts, over every thread: one works, both have news since their reader's place, and marks move them.
-          assert.deepStrictEqual(yield* kernel.invoke(threadsCounts, {}), { all: 2, archived: 0, pinned: 0, done: 0, unread: 2, working: 1, attention: 0 })
+          assert.deepStrictEqual(yield* kernel.invoke(threadsCounts, {}), {
+            all: 2,
+            archived: 0,
+            pinned: 0,
+            done: 0,
+            unread: 2,
+            working: 1,
+            attention: 0,
+            sections: { 'needs-you': 0, pinned: 0, active: 1, failed: 0, idle: 1, done: 0 },
+          })
           yield* kernel.invoke(threadsMark, { thread: quick.id, done: true })
           yield* kernel.invoke(threadsMark, { thread: held.id, pinned: true })
           assert.deepInclude(yield* kernel.invoke(threadsCounts, {}), { pinned: 1, done: 1 })
@@ -107,6 +116,43 @@ describe('threads.facts', () => {
           yield* settled(runId)
           assert.notInclude((yield* kernel.invoke(threadsList, {})).empty, thread.id, 'a finished run still keeps it out of Empty drafts')
           assert.isFalse((yield* kernel.invoke(threadsFacts, { threads: [thread.id] })).facts[0]?.empty, 'a thread with a turn on record is not empty')
+        }),
+      )
+    }),
+  )
+
+  // Owner 2026-12-15: Idle 52 over 2 rows. Each section's count is the list's own placement over every thread: a subagent
+  // under its parent and an empty draft are in no section, an open empty thread is a row.
+  live('sections count every thread where the list draws it: subagents and empty drafts in none', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [], agentLoop: { defaultModel: 'scripted/default' } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const posted = (title: string) =>
+            Effect.gen(function* () {
+              const thread = yield* kernel.invoke(threadsCreate, { title })
+              yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: title }] })
+
+              return thread
+            })
+          const parent = yield* posted('parent')
+          yield* posted('quiet')
+          const done = yield* posted('done')
+          const pinned = yield* posted('pinned')
+          yield* kernel.invoke(threadsMark, { thread: done.id, done: true })
+          yield* kernel.invoke(threadsMark, { thread: pinned.id, pinned: true })
+          const child = yield* posted('child')
+          yield* kernel.invoke(threadsLink, { threadId: child.id, parentId: parent.id, kind: 'delegation' })
+          yield* kernel.invoke(threadsCreate, { title: 'draft' })
+          const opened = yield* kernel.invoke(threadsCreate, { title: 'opened draft' })
+
+          const counts = yield* kernel.invoke(threadsCounts, {})
+          assert.strictEqual(counts.all, 7)
+          assert.deepStrictEqual(counts.sections, { 'needs-you': 0, pinned: 1, active: 0, failed: 0, idle: 2, done: 1 })
+          assert.deepInclude((yield* kernel.invoke(threadsCounts, { open: [opened.id] })).sections, { idle: 3 }, 'an open empty thread is a row')
+          assert.deepInclude((yield* kernel.invoke(threadsCounts, { project: '/no/such/project' })).sections, { idle: 0, pinned: 0, done: 0 })
         }),
       )
     }),

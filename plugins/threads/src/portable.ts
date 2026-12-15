@@ -67,6 +67,7 @@ import {
 } from './contracts.ts'
 import { seenOperations, threadsSee, threadsSeen, threadsSeenMany } from './seen-contracts.ts'
 import { emptyFacts, threadsCounts, threadsFacts, threadsMark } from './facts-contracts.ts'
+import { ThreadSections } from './thread-sections.ts'
 import { ThreadLineage } from './lineage.ts'
 import { MessageViews } from './message-view.ts'
 import { ThreadModels } from './thread-model.ts'
@@ -84,6 +85,19 @@ const defaultSearchLimit = 20
 const defaultPurgeDays = 30
 const defaultPurgeLimit = 200
 const dayMillis = 24 * 60 * 60 * 1000
+
+/**
+ * `threads.counts`' sections: every listed thread's facts, read through `threads.facts` so each plugin's finalize fills
+ * its part (the agent loop's state and waits), then placed by the list's own rules.
+ */
+const sectionCounts = Effect.fn('threads count sections')(function* (input: { readonly threads: ReadonlyArray<string>; readonly open: ReadonlyArray<string> }) {
+  const kernel = yield* Kernel
+  const batches = Array.from({ length: Math.ceil(input.threads.length / 100) }, (_, index) => input.threads.slice(index * 100, index * 100 + 100))
+  const read = yield* Effect.forEach(batches, threads => kernel.invoke(threadsFacts, { threads }))
+  yield* Effect.annotateCurrentSpan({ threads: input.threads.length })
+
+  return ThreadSections.count({ facts: read.flatMap(answer => answer.facts), open: input.open })
+})
 
 /**
  * What reads or changes the thread's folder: its file and shell tools, and `workspace.root` itself, which the prompt's
@@ -470,8 +484,14 @@ export const makePortableThreadsPlugin = (
               const invocation = yield* CurrentInvocation
               const now = yield* Clock.currentTimeMillis
               const counts = yield* store.counts({ participant: invocation.participant.id, project: input.project ?? null, settledBefore: now - settleMillis })
+              const listed = yield* store.listThreads(input.project === undefined ? {} : { project: input.project })
 
-              return { ...counts, working: 0, attention: 0 }
+              return {
+                ...counts,
+                working: 0,
+                attention: 0,
+                sections: yield* sectionCounts({ threads: listed.map(thread => thread.id), open: input.open ?? [] }),
+              }
             }),
         }),
         contribute(threadsMark).impl({

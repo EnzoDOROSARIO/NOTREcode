@@ -86,6 +86,18 @@ export const ThreadCounts = Schema.Struct({
   working: Schema.Number,
   /** Threads blocked on the caller: a turn waiting for an approval or a question waiting for an answer (Discord's mentions). */
   attention: Schema.Number,
+  /**
+   * Each section's rows over every unarchived thread, placed by the list's own rules (`thread-sections.ts`): subagents
+   * nested under their parent and empty drafts are in no section.
+   */
+  sections: Schema.Struct({
+    'needs-you': Schema.Number,
+    pinned: Schema.Number,
+    active: Schema.Number,
+    failed: Schema.Number,
+    idle: Schema.Number,
+    done: Schema.Number,
+  }),
 })
 
 export const threadsCounts = defineOperation({
@@ -93,8 +105,13 @@ export const threadsCounts = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or settled: no write for the settle delay; never pinned), unread, working (a turn queued, running, waiting, parked or waiting on the person) and attention (waiting on the caller: an approval or a question). `project` counts that project's threads only. Read-only.",
-  input: Schema.Struct({ project: Schema.optionalKey(Schema.String).annotate({ description: "A project's path; `''` counts the threads with no project." }) }),
+    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or settled: no write for the settle delay; never pinned), unread, working (a turn queued, running, waiting, parked or waiting on the person), attention (waiting on the caller: an approval or a question), and each section's rows as the list places them (`sections`: subagents and empty drafts in none). `project` counts that project's threads only. Read-only.",
+  input: Schema.Struct({
+    project: Schema.optionalKey(Schema.String).annotate({ description: "A project's path; `''` counts the threads with no project." }),
+    open: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+      description: 'Threads the caller has open: an empty one is drawn as a row of its section, not as a draft.',
+    }),
+  }),
   output: ThreadCounts,
   error: ReadError,
 })

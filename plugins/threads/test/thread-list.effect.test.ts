@@ -68,6 +68,23 @@ const fact = (id: string, unread: boolean, empty = false) => ({
   account: '',
 })
 
+/** `threads.counts`' answer: zero but for the presets and sections a test names. */
+const counts = (input: {
+  readonly all?: number
+  readonly pinned?: number
+  readonly done?: number
+  readonly working?: number
+  readonly sections: Partial<Record<'needs-you' | 'pinned' | 'active' | 'failed' | 'idle' | 'done', number>>
+}) => ({
+  all: input.all ?? 0,
+  archived: 0,
+  pinned: input.pinned ?? 0,
+  done: input.done ?? 0,
+  unread: 0,
+  working: input.working ?? 0,
+  sections: { 'needs-you': 0, pinned: 0, active: 0, failed: 0, idle: 0, done: 0, ...input.sections },
+})
+
 /** A story whose first page is already loaded: the init's read resolved, so later commands assert exactly. */
 const loaded = (threads: ReadonlyArray<Thread> = [], next: string | null = null) =>
   Effect.gen(function* () {
@@ -643,10 +660,10 @@ describe('the thread list empty drafts', () => {
           ],
         }),
       )
-      // The server counts both turns as working (a wait on the person included) and the pinned one as pinned.
+      // The server's presets count both turns as working and the pinned one as pinned; its sections place them as the list does.
       s.subscription(
-        Subscription.keyOf('counts', ['', '0:2:2']),
-        ThreadListMessage.LoadedCounts({ counts: { all: 2, archived: 0, pinned: 1, done: 0, unread: 0, working: 2 } }),
+        Subscription.keyOf('counts', ['', '', '0:2:2']),
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, pinned: 1, working: 2, sections: { 'needs-you': 1, active: 1 } }) }),
       )
       s.expect(Locator.inside(Locator.attr('id', 'section-needs-you'), Locator.text('1'))).toExist()
       s.expect(Locator.inside(Locator.attr('id', 'section-active'), Locator.text('1'))).toExist()
@@ -655,22 +672,35 @@ describe('the thread list empty drafts', () => {
     }),
   )
 
-  it.effect('scene: a run the server does not count as working (an external CLI session) is counted under Active, not under Idle too', () =>
+  // Owner 2026-12-15: Idle 52 over 2 rows. The list took Idle as every thread minus the other sections, so the subagents and
+  // empty drafts of the pages not loaded yet were counted in Idle. Each section's count is now `threads.counts`' own.
+  it.effect('scene: each section draws threads.counts’ count for it, also over rows not loaded yet, never every thread minus the others', () =>
     Effect.gen(function* () {
-      const s = yield* loadedScene([thread('cli-a', 2), thread('cli-b', 1), thread('quiet', 1)])
+      const s = yield* loadedScene([thread('works', 2), thread('quiet', 1)])
       s.subscription(
-        Subscription.keyOf('facts', ['cli-a,cli-b,quiet', 0]),
-        ThreadListMessage.LoadedFacts({ facts: [fact('cli-a', false), fact('cli-b', false), fact('quiet', false)] }),
+        Subscription.keyOf('facts', ['works,quiet', 0]),
+        ThreadListMessage.LoadedFacts({ facts: [{ ...fact('works', false), state: 'working', activity: 'Thinking' }, fact('quiet', false)] }),
       )
-      // `threads.counts` counts `agent.turn` runs as working; an external session's run moves the rows live instead.
+      // 52 threads: 2 loaded rows, 17 done, 3 failed, and 30 subagents and empty drafts drawn in no section.
       s.subscription(
-        Subscription.keyOf('counts', ['', '0:3:2']),
-        ThreadListMessage.LoadedCounts({ counts: { all: 3, archived: 0, pinned: 0, done: 0, unread: 0, working: 0 } }),
+        Subscription.keyOf('counts', ['', '', '0:2:2']),
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 52, done: 17, working: 1, sections: { active: 1, failed: 3, idle: 1, done: 17 } }) }),
       )
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'cli-a', state: 'running', refresh: false } }))
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'cli-b', state: 'running', refresh: false } }))
-      s.expect(Locator.inside(Locator.attr('id', 'section-active'), Locator.text('2'))).toExist()
+      s.expect(Locator.inside(Locator.attr('id', 'section-active'), Locator.text('1'))).toExist()
       s.expect(Locator.inside(Locator.attr('id', 'section-idle'), Locator.text('1'))).toExist()
+      s.expect(Locator.inside(Locator.attr('id', 'section-failed'), Locator.text('3'))).toExist()
+      s.expect(Locator.inside(Locator.attr('id', 'section-done'), Locator.text('17'))).toExist()
+    }),
+  )
+
+  it.effect('scene: a section holding a row a live run moved there is drawn, also before threads.counts reads it', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('cli', 2), thread('quiet', 1)])
+      s.subscription(Subscription.keyOf('facts', ['cli,quiet', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('cli', false), fact('quiet', false)] }))
+      s.subscription(Subscription.keyOf('counts', ['', '', '0:2:2']), ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, sections: { idle: 2 } }) }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'cli', state: 'running', refresh: false } }))
+      s.expect(Locator.inside(Locator.attr('data-section', 'active'), Locator.attr('data-thread', 'cli'))).toExist()
+      s.expect(Locator.inside(Locator.attr('id', 'section-active'), Locator.text('1'))).toExist()
     }),
   )
 })
