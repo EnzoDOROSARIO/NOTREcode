@@ -177,8 +177,11 @@ Evidence: [desktop](../../apps/web/artifacts/preview-desktop.png), [phone](../..
    out of scope.
 6. **No PTY.** Output is combined stdout/stderr bytes; a program that behaves differently without a TTY (colors,
    spinners) sees no TTY. Interactive input is not supported.
-7. **Windows is untested.** Process groups, `/bin/sh` and detached spawns are POSIX behavior; the code compiles
-   everywhere but only macOS/Linux are exercised.
+7. **Windows runs through Git Bash and taskkill.** A command runs in Git for Windows' bash (else PowerShell), a group
+   stop is `taskkill /T` on the leader's tree, a terminal is ConPTY (node-pty under Node, Bun's PTY in the binary), and a
+   detached command run through a shell stays in the supervisor's tree (Windows gives a detached shell no console, so
+   its console children would write nowhere). Proven on Windows 11 by `packages/host/test/host.system.test.ts` and
+   `test/pty-runtime.system.test.ts`; no Windows CI job runs them yet.
 8. **Not wired into the entry points yet.** `packages/runtime` and `apps/cli` load their plugin set explicitly and do
    not include `processesPlugin()`, so today the operations are reachable only where a kernel is built with it (tests,
    a custom profile). Adding it to the local and server profiles is a separate change.

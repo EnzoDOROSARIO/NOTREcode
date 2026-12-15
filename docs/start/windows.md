@@ -1,7 +1,74 @@
 # Windows
 
-Windows is not a host `notre` runs on: it is a host it reaches through WSL, with the OpenSSH server so this machine can also
-be driven from a Mac or another machine on the same network. One short line does that setup, in an elevated PowerShell:
+`notre` runs natively on Windows 10 and 11: the CLI, `notre serve` and its web UI, threads and agent turns through the
+official CLIs, the shell tool, supervised processes and terminals. No WSL and no administrator are needed.
+
+## Install
+
+One line, in PowerShell (Windows PowerShell 5.1 or PowerShell 7):
+
+<!-- doc-skip: needs Windows and downloads a release -->
+
+```powershell
+irm https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/install.ps1 | iex
+```
+
+The script is `deploy/install/install.ps1`. It downloads `notre-windows-x64.exe`, checks it against the release's
+`SHA256SUMS` and refuses on a mismatch, installs it as `notre.exe` in `%LOCALAPPDATA%\Programs\notrecode\bin`, adds that
+folder to your user `PATH` (it says so; `-NoPathUpdate` prints the command instead), then opens `notre setup --web`.
+Re-running it is the update path: a running `notre.exe` is renamed aside, since Windows will not overwrite a program
+that runs. Windows on Arm runs the x64 binary through the system's emulation.
+
+Options, when the script is run as a script block: `-Dir <path>`, `-Version <version>`, `-BaseUrl <url>`, `-NoSetup`,
+`-Setup`, `-NoPathUpdate`, `-Help`:
+
+<!-- doc-skip: needs Windows and downloads a release -->
+
+```powershell
+& ([scriptblock]::Create((irm https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/install.ps1))) -NoSetup
+```
+
+## From a checkout
+
+Node 24 (`.node-version` pins it; `winget install --id OpenJS.NodeJS --exact`, fnm or vite-plus), pnpm and Git for
+Windows:
+
+<!-- doc-skip: needs a Windows checkout and installs dependencies -->
+
+```powershell
+pnpm install
+node apps/web/src/build.ts            # the web UI notre serve hands to a browser
+node apps/cli/src/main.ts setup --web
+```
+
+`node apps/cli/build.ts --no-binaries` builds the Node bundle (`apps/cli/dist/notre.mjs`), and with Bun 1.4.5 on `PATH`
+`node apps/cli/build.ts` also compiles `apps/cli/dist/notre-bun-bytecode.exe`.
+
+## How Windows differs
+
+1. **Shell commands run in Git Bash.** Agents and NOTREcode itself write commands for a POSIX shell, so `shell.run`, a
+   supervised process (`notre processes start`), a trigger or a hook runs in the `bash.exe` of Git for Windows, found next
+   to the `git.exe` on `PATH` or in its usual install folders, never WSL's `System32\bash.exe`. Without Git for Windows
+   they run in PowerShell (`pwsh`, then Windows PowerShell), then `cmd.exe`, and the agent is told which. Set
+   `NOTRECODE_SHELL` to the full path of another shell to choose it yourself.
+2. **npm-installed CLIs work as they are.** `codex`, `pnpm` and every other npm CLI is a `.cmd` shim on Windows; NOTREcode
+   starts Node on the script the shim names, so a multi-line prompt reaches the CLI whole. Claude Code's own installer
+   gives `claude.exe`, which starts directly.
+3. **`HOME` is your profile folder.** From `cmd.exe` or PowerShell, where `HOME` is unset, `notre` uses `USERPROFILE`
+   (`C:\Users\<you>`), so the installation home is `C:\Users\<you>\.notrecode`, as under Git Bash.
+4. **Secrets are protected by your profile folder's permissions.** The plain-file store
+   (`.notrecode\secrets\store.json`) has no Unix mode on Windows; the folder's ACL already limits it to your account,
+   administrators and SYSTEM. The Windows Credential Manager store is not built yet: `notre secrets backends` says so.
+5. **Stopping a process stops its whole tree** (`taskkill /T`), since Windows has no process groups; the zero-downtime
+   `notre serve --restart` hands the port over as on macOS and Linux.
+6. **Not built yet on Windows**: `notre serve install` writes no service entry (it prints the Task Scheduler line that
+   starts the server at each logon instead), and `shell.run`'s OS sandbox (`tools.sandbox`) has no Windows mechanism and
+   refuses rather than running unconfined.
+
+## Using WSL instead
+
+To run `notre` inside Linux on a Windows machine, and reach it from a Mac over SSH, `deploy/install/windows.ps1` sets up
+WSL 2, an Ubuntu distro and the OpenSSH server, then runs the Linux installer inside WSL. In an elevated PowerShell:
 
 <!-- doc-skip: needs Windows, WSL and an elevated PowerShell, run on the target machine -->
 
@@ -9,58 +76,6 @@ be driven from a Mac or another machine on the same network. One short line does
 irm https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/windows.ps1 | iex
 ```
 
-Nothing of that line has to be typed beyond pasting it once: no long command, no key to paste. The script is
-`deploy/install/windows.ps1`; the release bucket serves it as `cli/windows.ps1` beside `cli/install.sh`, and a checkout
-runs the same file without waiting for a release: `pwsh -File deploy/install/windows.ps1`.
-
-## What it does, in order
-
-1. Checks Windows 10 build 19041 or newer, the first build WSL 2 runs on, and asks for an elevated PowerShell: the
-   Windows features, the OpenSSH capability, the port 22 rule and `%ProgramData%` are administrator-only.
-2. Turns the two WSL features on (`Microsoft-Windows-Subsystem-Linux`, `VirtualMachinePlatform`) with `dism`, and stops
-   there with one instruction: restart, then run the same line again. That is the one reboot.
-3. Updates WSL, installs the `Ubuntu` distro without launching it, and sets version 2 as the default.
-4. Installs the OpenSSH server capability, starts `sshd` at boot, and adds one inbound rule for TCP 22.
-5. Writes the authorised key into `%ProgramData%\ssh\administrators_authorized_keys`, readable by Administrators and
-   SYSTEM only — the permissions `sshd` insists on before it reads that file.
-6. Inside WSL, runs the same `curl … | sh` installer a Mac or a Linux box uses, so `notre` lands in `~/.local/bin` there.
-
-Re-running the line is the repair path: every step whose result is already there is skipped and says so.
-
-## The key
-
-`-Key` takes either form, and neither one is printed back:
-
-1. The public key itself: `-Key 'ssh-ed25519 AAAA… you@laptop'`, the line `cat ~/.ssh/id_ed25519.pub` prints on the
-   machine that will connect.
-2. A short code, when the key was published for one: `-Key k7m2qd` resolves
-   `https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/windows/keys/k7m2qd.pub`. Without a published key the step says
-   so and the machine keeps password logins only, which is also what `-NoSshd` chooses outright.
-
-A machine that only needs WSL, or only the SSH server, says so: `-NoSshd` or `-NoNotrecode`.
-
-## Read the plan first
-
-`-DryRun` prints all twelve steps with the exact command behind each one and changes nothing, on any machine:
-
-<!-- doc-skip: prints the plan the script would follow; needs the script, not Windows -->
-
-```powershell
-$s = irm https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/windows.ps1
-& ([scriptblock]::Create($s)) -DryRun
-```
-
-```
-step 1/12 windows-build: Windows 10 build 19041 or newer, because WSL 2 refuses to start on anything older
-step 3/12 wsl-feature: dism /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart
-step 6/12 distro: wsl --install -d Ubuntu --no-launch --web-download, then wsl --set-default-version 2
-step 11/12 notrecode: inside WSL: wsl -d Ubuntu -- sh -lc 'curl -fsSL …/cli/install.sh | NOTRE_NO_SETUP=1 sh', then …
-```
-
-## After the setup
-
-1. `wsl -d Ubuntu -- ~/.local/bin/notre setup --web` opens the web UI's setup page, served from inside WSL; `notre` runs there, not on
-   Windows.
-2. From the other machine: `ssh <windows user>@<this machine>`, then `wsl` to reach the same Linux home.
-3. `NOTRECODE_RELEASE_BASE_URL` points the script and the installer it runs at another release, for a mirror or a test
-   bucket.
+`-DryRun` prints every step with its exact command and changes nothing, on any machine; `-Key` takes the public key (or a
+short code) the other machine connects with, and `-NoSshd` or `-NoNotrecode` skips a part. Re-running it is the repair
+path. After it, `wsl -d Ubuntu -- ~/.local/bin/notre setup --web` opens the setup page served from inside WSL.

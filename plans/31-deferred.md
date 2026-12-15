@@ -252,16 +252,19 @@ tailnet) were decided on 2026-11-26 13:10 and 13:50.
 
 ## Assist (get-help)
 
-| Item                                                           | Status    | Why                                                          | Source       | Date       |
-| -------------------------------------------------------------- | --------- | ------------------------------------------------------------ | ------------ | ---------- |
-| Operation names (`assist` / `get-help`)                        | OPEN      | recommended pair, user not asked                             | help-link.md | 2026-11-26 |
-| Per-command approval for reads                                 | OPEN      | auto-allowed and logged is recommended, stricter is possible | help-link.md | 2026-11-26 |
-| iroh relay choice: n0 public, self-hosted on the VPS, or none  | OPEN      | a third party would see IPs; needs the user's call           | help-link.md | 2026-11-26 |
-| Live path upgrade (relay → direct mid-session)                 | OPEN      | v1 or v2 after the ladder ships                              | help-link.md | 2026-11-26 |
-| Release signing: minisign key or SHA256SUMS only               | OPEN      | needs a key holder and its `secret:` alias                   | help-link.md | 2026-11-26 |
-| Windows                                                        | DEFERRED  | row in plans/17                                              | help-link.md | 2026-11-26 |
-| `github` keys (upterm `--authorized-user github:x`)            | CANDIDATE | not in this plan, noted in the README                        | help-link.md | 2026-11-26 |
-| GUI sharing, unattended access, sudo forwarding, our own relay | DEFERRED  | out of scope for the v1 help session, as asked               | help-link.md | 2026-11-26 |
+| Item                                                           | Status    | Why                                                                | Source            | Date       |
+| -------------------------------------------------------------- | --------- | ------------------------------------------------------------------ | ----------------- | ---------- |
+| Operation names (`assist` / `get-help`)                        | OPEN      | recommended pair, user not asked                                   | help-link.md      | 2026-11-26 |
+| Per-command approval for reads                                 | OPEN      | auto-allowed and logged is recommended, stricter is possible       | help-link.md      | 2026-11-26 |
+| iroh relay choice: n0 public, self-hosted on the VPS, or none  | OPEN      | a third party would see IPs; needs the user's call                 | help-link.md      | 2026-11-26 |
+| Live path upgrade (relay → direct mid-session)                 | OPEN      | v1 or v2 after the ladder ships                                    | help-link.md      | 2026-11-26 |
+| Release signing: minisign key or SHA256SUMS only               | OPEN      | needs a key holder and its `secret:` alias                         | help-link.md      | 2026-11-26 |
+| Windows native (no WSL)                                        | DECIDED   | built: [work/windows-native.md](work/windows-native.md)            | windows-native.md | 2026-12-15 |
+| Windows `notre serve install` (Task Scheduler logon task)      | OPEN      | the command prints the `schtasks` line instead (W7)                | windows-native.md | 2026-12-15 |
+| Windows OS sandbox for `shell.run` (AppContainer)              | DEFERRED  | `tools.sandbox` refuses on Windows rather than run unconfined (W9) | windows-native.md | 2026-12-15 |
+| Windows CI job running the system tests natively               | OPEN      | proven by hand on Windows 11 only; no Windows runner yet           | windows-native.md | 2026-12-15 |
+| `github` keys (upterm `--authorized-user github:x`)            | CANDIDATE | not in this plan, noted in the README                              | help-link.md      | 2026-11-26 |
+| GUI sharing, unattended access, sudo forwarding, our own relay | DEFERRED  | out of scope for the v1 help session, as asked                     | help-link.md      | 2026-11-26 |
 
 ## ACP
 

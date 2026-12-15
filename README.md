@@ -17,7 +17,12 @@ edits your shell profile.
 curl -fsSL https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/install.sh | sh
 ```
 
-Windows: [docs/start/windows.md](docs/start/windows.md).
+Windows 10 or 11, natively (no WSL, no administrator), in PowerShell; [docs/start/windows.md](docs/start/windows.md) says
+what differs there:
+
+```powershell
+irm https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/install.ps1 | iex
+```
 
 ## First run
 
