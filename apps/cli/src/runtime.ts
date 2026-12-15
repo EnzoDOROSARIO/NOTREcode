@@ -1,3 +1,4 @@
+import { Host } from '@notrecode/host'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Notices } from '@notrecode/kernel/notices'
 import { type Plugin } from '@notrecode/kernel/plugin'
@@ -17,6 +18,7 @@ import { Output } from './output.ts'
 import { capabilities, type Capability, entriesOf } from './capabilities.ts'
 import type { PlatformServices, ProfileLayer } from './profile.ts'
 import { projectPath } from './project.ts'
+import { installationHome, served } from './served.ts'
 import { loadScriptedModel } from '@notrecode/runtime/scripted'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { HostLifetime } from '@notrecode/runtime-contracts/services'
@@ -195,8 +197,19 @@ export const withCoreRuntime = Effect.fn('with core runtime')(function* <A, E>(
   const only = yield* ProfileBuiltins
   const pluginLoad = options.pluginLoad ?? (yield* oneShotPluginLoad(project, { withPluginHost: Effect.succeed(false) }))
   const keep = options.secrets === true ? keptForSecrets : []
+  // A one-shot command behind a live server must not recover the server's runs: it would adopt them in a process that
+  // is about to exit. A home no server holds keeps recovering, as before.
+  const liveServerHoldsHome = Effect.gen(function* () {
+    const home = yield* Effect.option(installationHome)
+    if (Option.isNone(home)) return false
+    const holder = yield* served.holder(home.value)
+    if (Option.isNone(holder)) return false
+    const host = yield* Host
+    return yield* host.isAlive(holder.value)
+  }).pipe(Effect.orElseSucceed(() => false))
   const coreOptions = {
     project,
+    recoverRuns: !(yield* liveServerHoldsHome),
     builtins: (distribution: ReadonlyArray<BuiltinPlugin>) =>
       [...distribution.filter(entry => !capabilityEntryIds.has(entry.id)), pluginManagerBuiltin, ...capabilityPlaceholders].filter(
         entry => only === undefined || only.includes(entry.id) || keep.includes(entry.id),
@@ -307,9 +320,22 @@ export const withCliRuntime = Effect.fn('with cli runtime')(function* <A, E>(
   const pinned: Pick<CliRuntimeOptions, 'builtins'> = only === undefined ? {} : { builtins: only }
   // A read that limits capabilities must not recover a run pinned to a full generation: recovery is a write.
   const scopedRead = options.readOnly === true && options.capabilities !== undefined
+  // Only a surface that stays open runs boot recovery on a home a live server holds (`notre serve`, `notre mcp serve`,
+  // `notre repl`, `notre tui`). A one-shot command would adopt the server's runs and exit mid-turn, spending a redrive
+  // each time it is killed (2026-12-15 11:47: three turns failed at the redrive cap this way).
+  const staysOpen = options.mode === 'server' || options.pluginLoad === 'config'
+  const liveServerHoldsHome = Effect.gen(function* () {
+    const home = yield* Effect.option(installationHome)
+    if (Option.isNone(home)) return false
+    const holder = yield* served.holder(home.value)
+    if (Option.isNone(holder)) return false
+    const host = yield* Host
+    return yield* host.isAlive(holder.value)
+  }).pipe(Effect.orElseSucceed(() => false))
+  const recoversRuns = options.recoverRuns ?? (scopedRead ? false : staysOpen ? true : !(yield* liveServerHoldsHome))
   const baseOptions = {
     project,
-    recoverRuns: options.recoverRuns ?? !scopedRead,
+    recoverRuns: recoversRuns,
     scripted,
     ...pinned,
     ...(capabilityList === undefined ? {} : { capabilities: capabilityList }),

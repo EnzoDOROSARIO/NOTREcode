@@ -241,9 +241,13 @@ const whenHandedOff = (options: {
       // steps, not whole turns.
       yield* options.runtime.stopBackground
       const handed = yield* handOver(options.kernel)
-      yield* options.kernel.invokeEncoded('runs.handover', {}).pipe(Effect.ignore)
-      const own = driving(options.kernel).pipe(Effect.map(ids => ids.filter(id => !handed.has(id))))
-      const runs = yield* own
+      // The runs this server was driving when it handed over, not what a fresh read finds once they released their
+      // leases at the step boundary: that read answered 0 while three turns were mid-step (2026-12-15 11:47).
+      const handover = yield* options.kernel.invokeEncoded('runs.handover', {}).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(DrivingRuns)),
+        Effect.orElseSucceed((): typeof DrivingRuns.Type => ({ runIds: [] })),
+      )
+      const own = handover.runIds.filter(id => !handed.has(id))
       const successorVersion = Option.flatMap(yield* served.recorded(home).pipe(Effect.orElseSucceed(() => Option.none())), record =>
         Option.fromNullishOr(record.version),
       )
@@ -253,10 +257,14 @@ const whenHandedOff = (options: {
       // A restart that serves forgets the one that failed before it.
       yield* RestartFailures.clear(home).pipe(Effect.ignore)
       yield* options.out.status(
-        `${next} passed its probation${handed.size === 0 ? '' : ` and re-attaches to ${String(handed.size)} CLI turn(s)`}; finishing the current step of ${String(runs.length)} run(s) before exiting (at most ${Duration.format(cap)})`,
+        `${next} passed its probation${handed.size === 0 ? '' : ` and re-attaches to ${String(handed.size)} CLI turn(s)`}; finishing the current step of ${String(own.length)} run(s) before exiting (at most ${Duration.format(cap)})`,
       )
-      if (runs.length === 0) return
-      const left = yield* own.pipe(Effect.repeat({ schedule: drainPoll, until: ids => ids.length === 0 }), Effect.timeoutOption(cap))
+      if (own.length === 0) return
+      const left = yield* driving(options.kernel).pipe(
+        Effect.map(ids => ids.filter(id => !handed.has(id))),
+        Effect.repeat({ schedule: drainPoll, until: ids => ids.length === 0 }),
+        Effect.timeoutOption(cap),
+      )
       if (Option.isNone(left)) yield* options.out.status(`drain cap reached: interrupting what this server still drives; ${next} resumes it from the journal`)
       return
     }

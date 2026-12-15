@@ -138,6 +138,15 @@ export const migrations: ReadonlyArray<Migration> = [
       `CREATE UNIQUE INDEX runs_exclusive_driven ON runs (exclusive_key) WHERE exclusive_key IS NOT NULL AND state IN ('queued', 'running')`,
     ),
   },
+  {
+    // A handover releases a run with no redrive spent (`handed_over`), and a redrive that got past the point it died at
+    // resets the streak (`redrive_point`: the run's committed activity count at the last counted redrive).
+    id: '011-redrive-progress',
+    run: statements(
+      'ALTER TABLE runs ADD COLUMN handed_over INTEGER NOT NULL DEFAULT 0',
+      'ALTER TABLE runs ADD COLUMN redrive_point INTEGER NOT NULL DEFAULT 0',
+    ),
+  },
 ]
 
 const RunRow = Schema.Struct({
@@ -165,6 +174,10 @@ const RunRow = Schema.Struct({
   project: Schema.NullOr(Schema.String),
   /** Restart recoveries that redrove this run; `runs.get` shows it and the redrive cap is read against it. */
   redrives: Schema.Number,
+  /** Set when a handover released the run at its step boundary: taking it over spends no redrive. */
+  handed_over: Schema.Number,
+  /** The run's committed activity count when a redrive was last counted: progress past it resets the streak. */
+  redrive_point: Schema.Number,
   /** At most one queued or running run per key (`runs.start { exclusiveKey }`); null for most runs. */
   exclusive_key: Schema.NullOr(Schema.String),
 })
@@ -408,7 +421,8 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
         Effect.gen(function* () {
           const at = yield* now
           const free = options.respectLease ? sql`(lease_until IS NULL OR lease_until <= ${at} OR owner = ${options.owner})` : sql`1 = 1`
-          const rows = yield* sql`UPDATE runs SET epoch = epoch + 1, updated_at = ${at}, owner = ${options.owner}, lease_until = ${at + options.leaseMillis}
+          const rows = yield* sql`UPDATE runs SET epoch = epoch + 1, updated_at = ${at}, owner = ${options.owner}, lease_until = ${at + options.leaseMillis},
+              handed_over = 0
               WHERE run_id = ${options.runId} AND ${free} RETURNING epoch`
 
           if (rows.length === 0) return Option.none<number>()
@@ -433,18 +447,26 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
 
     /**
      * Counts one restart recovery of this run and answers the new total, fenced on the claim epoch. The count is the
-     * run's own row, so the process that redrives it next reads the number the crashed one wrote.
+     * run's own row, so the process that redrives it next reads the number the crashed one wrote. A recovery that got
+     * past the point the last one died at (the run committed an activity since) starts the streak at 1 again.
      */
     countRedrive: (options: { readonly runId: string; readonly epoch: number }) =>
       query('countRedrive')(
         Effect.gen(function* () {
-          const rows = yield* sql`UPDATE runs SET redrives = redrives + 1 WHERE run_id = ${options.runId} AND epoch = ${options.epoch} RETURNING redrives`
+          const rows = yield* sql`UPDATE runs SET
+              redrives = CASE WHEN (SELECT COUNT(*) FROM run_activities WHERE run_id = ${options.runId}) > redrive_point THEN 1 ELSE redrives + 1 END,
+              redrive_point = (SELECT COUNT(*) FROM run_activities WHERE run_id = ${options.runId})
+              WHERE run_id = ${options.runId} AND epoch = ${options.epoch} RETURNING redrives`
           const counted = yield* decodeRedrives(rows)
           yield* fenced(options.runId, options.epoch)(counted)
 
           return counted[0].redrives
         }),
       ),
+
+    /** Remembers a handover: the process that takes this run over spends no redrive on it. */
+    markHandedOver: (options: { readonly runId: string }) =>
+      query('markHandedOver')(sql`UPDATE runs SET handed_over = 1 WHERE run_id = ${options.runId} AND state = 'running'`),
 
     /**
      * Running runs whose drive's lease lapsed in `(since, at]`: their process ended after `since` without settling them.
@@ -459,13 +481,11 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
       ),
 
     /**
-     * The runs `owner` drives at `at`: its lease still covers them, so a process that holds them is mid-drive. A parked
-     * run released its lease, so nothing lists it here.
+     * The runs `owner` drives now: rows it claimed and has not released. A parked run released its lease, and a run
+     * another process took over names that owner, so neither lists here.
      */
-    drivenBy: (options: { readonly owner: string; readonly at: number }) =>
-      query('drivenBy')(
-        Effect.flatMap(sql`SELECT run_id FROM runs WHERE owner = ${options.owner} AND lease_until > ${options.at} ORDER BY run_id`, decodeRunIds),
-      ),
+    drivenBy: (options: { readonly owner: string }) =>
+      query('drivenBy')(Effect.flatMap(sql`SELECT run_id FROM runs WHERE owner = ${options.owner} ORDER BY run_id`, decodeRunIds)),
 
     /** The lifecycle snapshot and its event land together or not at all. */
     saveSnapshot: (snapshot: Snapshot) =>

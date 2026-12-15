@@ -915,6 +915,7 @@ const makeEngine = (options: {
       const kernel = yield* Kernel
       const row = yield* load(runId)
       const state = RunLifecycle.read(row.snapshot).state
+      const handedOver = row.handed_over === 1
       if (request.event === 'retry' && state !== 'failed') return yield* conflict(runId, state, `run ${runId} is ${state}; only a failed run can be retried`)
       if (request.event === 'retry' && row.compensation !== null)
         return yield* conflict(runId, state, `run ${runId} was compensated (${row.compensation}); start a new run instead of retrying it`)
@@ -951,7 +952,7 @@ const makeEngine = (options: {
       }
       // A recovery drive counts against the run's cap before it does any work: past it the run fails here, with the
       // reason `runs.get` shows and the command that starts it again, instead of being driven on every restart.
-      if (request.redrive === true) {
+      if (request.redrive === true && !handedOver) {
         const redrives = yield* journal.countRedrive({ runId, epoch })
         if (redrives > maxRedrives) {
           // A stranded run is `queued` or `running`; from `queued` the machine needs `start` before it can `fail`.
@@ -1612,17 +1613,20 @@ const makeEngine = (options: {
    * The runs this runtime drives at this instant: a live lease it owns. A project the daemon hosts may be unloaded only
    * when this is empty, so a turn waiting on a question (still `running`) keeps it loaded (opencode `:1177`).
    */
-  const driving = () =>
-    Effect.flatMap(Clock.currentTimeMillis, at => Effect.map(journal.drivenBy({ owner, at }), rows => ({ runIds: rows.map(row => row.run_id) })))
+  const driving = () => Effect.map(journal.drivenBy({ owner }), rows => ({ runIds: rows.map(row => row.run_id) }))
 
   /** `runs.handover`: the runs driven now, each to stop at its next step boundary (see `boundary`). */
   const handover = () =>
-    Effect.andThen(
-      Effect.sync(() => {
-        options.drivers.handingOver = true
-      }),
-      driving(),
-    )
+    Effect.gen(function* () {
+      // Read the driven runs before stopping new work: a drive that reaches its boundary while this query runs releases
+      // its lease, and the runs handed over are the ones this process drove at this moment.
+      const rows = yield* journal.drivenBy({ owner })
+      options.drivers.handingOver = true
+      const runIds = rows.map(row => row.run_id)
+      yield* Effect.forEach(runIds, runId => journal.markHandedOver({ runId }), { discard: true })
+
+      return { runIds }
+    })
 
   const start = (input: typeof runsStart.input.Type) => startSeeded(input, Effect.void)
 
