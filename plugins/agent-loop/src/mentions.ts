@@ -147,3 +147,31 @@ export const mentionsBlock = Effect.fn('mentions block')(function* (input: { rea
   const inThread = withInvocation({ ...invocation, scope: { ...invocation.scope, thread: input.threadId } })
   return yield* blocksOf({ kept, ignored }).pipe(inThread)
 })
+
+/**
+ * One mention block per stored message, resolved once and reused on every later step: a file edited while the thread
+ * runs must not move the bytes of the message that mentioned it, or the prefix a provider cached busts. Bounded like
+ * the frozen memory digests: only the messages being prompted need a snapshot.
+ */
+const snapshotCapacity = 4_096
+const snapshots = new Map<string, string>()
+
+export const mentionsForMessage = Effect.fn('mentions for message')(function* (input: {
+  readonly threadId: string
+  readonly messageId: string
+  readonly text: string
+}) {
+  const known = snapshots.get(input.messageId)
+  if (known !== undefined) {
+    snapshots.delete(input.messageId)
+    snapshots.set(input.messageId, known)
+    return known
+  }
+  const block = yield* mentionsBlock({ threadId: input.threadId, text: input.text })
+  snapshots.set(input.messageId, block)
+  if (snapshots.size > snapshotCapacity) {
+    const oldest = snapshots.keys().next()
+    if (!oldest.done) snapshots.delete(oldest.value)
+  }
+  return block
+})

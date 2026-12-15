@@ -114,7 +114,16 @@ const escapeResult = (value: Schema.Json): Schema.Json => {
 
 type Entry =
   | { readonly _tag: 'Self'; readonly seq: number; readonly message: Message }
-  | { readonly _tag: 'User'; readonly seq: number; readonly text: string; readonly attachments: ReadonlyArray<UserAttachment> }
+  | {
+      readonly _tag: 'User'
+      readonly seq: number
+      /** The stored message id: mention resolution is snapshotted once per message under it. */
+      readonly id: string
+      readonly text: string
+      readonly attachments: ReadonlyArray<UserAttachment>
+      /** False for a reminder, an agent's message or a service note: only a person's own message resolves mentions. */
+      readonly person: boolean
+    }
   | { readonly _tag: 'Injection'; readonly seq: number; readonly text: string }
 
 export interface ThreadHistory {
@@ -224,7 +233,15 @@ const entriesOf = (input: { readonly messages: ReadonlyArray<Message>; readonly 
     const recipient = contextInjectionRecipient(message)
     const text = userText(message)
     if (text === undefined) continue
-    if (recipient === undefined) raw.push({ _tag: 'User', seq: message.seq, text, attachments: userAttachments(message) })
+    if (recipient === undefined)
+      raw.push({
+        _tag: 'User',
+        seq: message.seq,
+        id: message.id,
+        text,
+        attachments: userAttachments(message),
+        person: message.author.kind !== 'agent' && message.author.kind !== 'service',
+      })
     if (recipient === input.selfId) raw.push({ _tag: 'Injection', seq: message.seq, text })
   }
   const keyOf = (entry: Entry) => {

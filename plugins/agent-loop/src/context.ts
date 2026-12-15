@@ -13,7 +13,7 @@ import { activeGoalTools } from './goal-tools.ts'
 import { memoryForPrompt } from './memory.ts'
 import { type FrozenPrefixes, PromptPrefix } from './prompt-prefix.ts'
 import { registered } from './registry.ts'
-import { mentionsBlock } from './mentions.ts'
+import { mentionsForMessage } from './mentions.ts'
 import type { ResolvedAgent, ResolvedMemory } from './settings.ts'
 
 /** Every message of a thread, oldest first. */
@@ -87,19 +87,18 @@ const compactionEpoch = (messages: ReadonlyArray<Message>, participantId: string
   )
 
 /**
- * The prompt messages with the newest user message's \`@\` mentions resolved under it (\`mentions.ts\`): the token stays
- * where the person typed it and what it points at rides with the message, so the frozen prefix above is untouched.
+ * The history entries with each person's \`@\` mentions resolved on the message that wrote them (\`mentions.ts\`): the token
+ * stays where the person typed it and its snapshot rides with that message, never a reminder or another agent's turn.
  */
-const withMentions = Effect.fn('with mentions')(function* (input: { readonly messages: ReadonlyArray<ModelMessage>; readonly threadId: string }) {
-  const last = input.messages.findLastIndex(message => message.role === 'user')
-  const target = input.messages[last]
-  if (target === undefined || target.role !== 'user') return input.messages
-  const block = yield* mentionsBlock({ threadId: input.threadId, text: target.content })
-
-  if (block === '') return input.messages
-  return input.messages.map((message, at): ModelMessage =>
-    at === last && message.role === 'user' ? { ...message, content: `${message.content}\n\n${block}` } : message,
+const withMentions = Effect.fn('with mentions')(function* (input: { readonly entries: ThreadHistory['entries']; readonly threadId: string }) {
+  const resolved = yield* Effect.forEach(input.entries, entry =>
+    entry._tag !== 'User' || !entry.person
+      ? Effect.succeed(entry)
+      : Effect.map(mentionsForMessage({ threadId: input.threadId, messageId: entry.id, text: entry.text }), block =>
+          block === '' ? entry : { ...entry, text: `${entry.text}\n\n${block}` },
+        ),
   )
+  return resolved
 })
 
 /** What a model call on this thread would send, built fresh from the thread each step around the frozen prefix. */
@@ -159,10 +158,8 @@ export const assemblePrompt = Effect.fn('assemble prompt')(function* (input: {
     mode: PromptPrefix.modeBlock(mode),
   }
   const system = systemPromptOf(systemParts)
-  const modelMessages = yield* withMentions({
-    messages: Conversation.toModelMessages(history, { known: name => toolset.operationOf.has(name) }),
-    threadId: input.threadId,
-  })
+  const entries = yield* withMentions({ entries: history.entries, threadId: input.threadId })
+  const modelMessages = Conversation.toModelMessages({ ...history, entries }, { known: name => toolset.operationOf.has(name) })
 
   const lineageMessage = PromptPrefix.threadsBlock(lineage)
   // The lineage rides as its own user turn, so a child sends the agent prompt and tool schemas byte-identical to its
