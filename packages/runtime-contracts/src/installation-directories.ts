@@ -148,6 +148,8 @@ export class InstallationDirectories {
         inHome({ home: variableOf(input.env, ['XDG_DATA_HOME']) ?? inHome(at, '.local', 'share'), path: input.path }, 'opencode'),
       opencodeConfig: inHome({ home: variableOf(input.env, ['XDG_CONFIG_HOME']) ?? inHome(at, '.config'), path: input.path }, 'opencode'),
       pi: variableOf(input.env, ['PI_HOME']) ?? inHome(at, '.pi'),
+      // The shared agent folder (skills other harnesses symlink in); no documented variable.
+      agents: inHome(at, '.agents'),
       copilot: variableOf(input.env, ['COPILOT_HOME']) ?? inHome(at, '.copilot'),
       vibe: variableOf(input.env, ['VIBE_HOME']) ?? inHome(at, '.vibe'),
       commandcode: variableOf(input.env, ['COMMAND_CODE_HOME']) ?? inHome(at, '.commandcode'),

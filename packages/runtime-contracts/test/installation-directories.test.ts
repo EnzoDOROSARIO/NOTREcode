@@ -109,6 +109,7 @@ describe("another harness's own home", () => {
         '/srv/claude',
       )
       assert.strictEqual(InstallationDirectories.harnessesOf({ env: unix, platform: 'linux', path }).codex, '/home/ana/.codex')
+      assert.strictEqual(InstallationDirectories.harnessesOf({ env: unix, platform: 'linux', path }).agents, '/home/ana/.agents')
       assert.strictEqual(InstallationDirectories.harnessesOf({ env: { ...unix, CODEX_HOME: '/srv/codex' }, platform: 'linux', path }).codex, '/srv/codex')
     }),
   )

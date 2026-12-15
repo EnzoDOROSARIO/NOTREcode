@@ -7,8 +7,9 @@ import { Frontmatter } from './frontmatter.ts'
 /**
  * The skills other harnesses keep, read for `skills.importable` and `skills.import`: Claude Code (`~/.claude/skills` and
  * the `synced/<uuid>/<name>` copies some tools keep beside them), Codex (`$CODEX_HOME/skills`), opencode (its own folder
- * under the platform config directory, `skills` and `skill`) and pi (`~/.pi/agent/skills`). A folder is a skill only with a
- * `SKILL.md`, so a `.trash` folder or a backup never shows up. Every home comes from the one resolver.
+ * under the platform config directory, `skills` and `skill`), pi (`~/.pi/agent/skills`) and the shared `~/.agents/skills`.
+ * A folder is a skill only with a `SKILL.md`, so a `.trash` folder or a backup never shows up. Every home comes from the
+ * one resolver.
  */
 
 interface HarnessSkillsOptions {
@@ -68,6 +69,7 @@ export const makeHarnessSkills = Effect.fn('harness skills make')(function* (opt
     roots.push({ source: 'opencode', dir: path.join(homes.opencodeConfig, 'skills'), groups: false })
     roots.push({ source: 'opencode', dir: path.join(homes.opencodeConfig, 'skill'), groups: false })
   }
+  if (homes.agents !== undefined) roots.push({ source: 'agents', dir: path.join(homes.agents, 'skills'), groups: false })
 
   /** One file's text, or none when a copy cannot carry it: past the size a skill holds, or not UTF-8. */
   const readText = (folder: string, file: string) =>
@@ -164,7 +166,7 @@ export const makeHarnessSkills = Effect.fn('harness skills make')(function* (opt
     reason: `the folder could not be read (${error.message}); fix its permissions in ${source} to import it`,
   })
 
-  /** Every skill of one source (default: all four); a name found earlier wins over the same name in a later folder. */
+  /** Every skill of one source (default: all five); a name found earlier wins over the same name in a later folder. */
   const list = (source?: HarnessSkillSource) =>
     Effect.gen(function* () {
       const folders = yield* Effect.forEach(
@@ -210,7 +212,7 @@ export const makeHarnessSkills = Effect.fn('harness skills make')(function* (opt
         Effect.fail(
           new SkillsStorageFailure({
             message: `the skill folders of the other harnesses could not be read: ${error.message}`,
-            hint: 'Check the folders under `~/.claude`, `~/.codex`, `~/.config/opencode` and `~/.pi`, then retry.',
+            hint: 'Check the folders under `~/.claude`, `~/.codex`, `~/.config/opencode`, `~/.pi` and `~/.agents`, then retry.',
           }),
         ),
       ),

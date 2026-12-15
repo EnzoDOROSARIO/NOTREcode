@@ -132,8 +132,8 @@ export const skillsRemove = defineOperation({
   error: SkillsError,
 })
 
-/** The other harnesses whose skills this installation can import: Claude Code, Codex, opencode and pi. */
-export const HarnessSkillSource = Schema.Literals(['claude', 'codex', 'opencode', 'pi'])
+/** The other harnesses whose skills this installation can import: Claude Code, Codex, opencode, pi and the shared `~/.agents`. */
+export const HarnessSkillSource = Schema.Literals(['claude', 'codex', 'opencode', 'pi', 'agents'])
 export type HarnessSkillSource = typeof HarnessSkillSource.Type
 
 /**
@@ -158,7 +158,7 @@ export const skillsImportable = defineOperation({
   kind: 'query',
   exposure: ['admin'],
   description:
-    'Skills other harnesses keep (Claude Code, Codex, opencode, pi): name, description, folder, files and whether importing would add one (new), find the same files (installed) or differ (differs). Read-only; import one with skills.import.',
+    'Skills other harnesses keep (Claude Code, Codex, opencode, pi and the shared ~/.agents): name, description, folder, files and whether importing would add one (new), find the same files (installed) or differ (differs). Read-only; import one with skills.import.',
   input: Schema.Struct({ source: Schema.optionalKey(HarnessSkillSource) }),
   output: Schema.Array(ImportableSkill),
   error: SkillsStorageFailure,

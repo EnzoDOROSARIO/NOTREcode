@@ -6,8 +6,9 @@ import { maxSkillFileBytes, skillsGet, skillsImport, skillsImportable, skillsRem
 import { skillsPlugin } from '../src/plugin.ts'
 
 /**
- * Importing skills from Claude Code, Codex, opencode and pi. Every test runs on a fake harness home under a temp
- * directory: the user's real `~/.claude`, `~/.codex`, `~/.config/opencode` and `~/.pi` are never read.
+ * Importing skills from Claude Code, Codex, opencode, pi and the shared `~/.agents`. Every test runs on a fake harness
+ * home under a temp directory: the user's real `~/.claude`, `~/.codex`, `~/.config/opencode`, `~/.pi` and `~/.agents`
+ * are never read.
  */
 
 const skillMd = (description: string, body = 'Instructions.') => `---\nname: ignored\ndescription: ${description}\n---\n\n${body}\n`
@@ -40,6 +41,8 @@ const scratch = Effect.gen(function* () {
   yield* write('.pi/agent/skills/deploy/SKILL.md', skillMd('Deploy the app.', '# Deploy\n\nShip it.'))
   yield* write('.pi/agent/skills/huge/SKILL.md', skillMd('Too big to copy.'))
   yield* write('.pi/agent/skills/huge/reference.md', 'x'.repeat(maxSkillFileBytes + 1))
+  // The shared agent folder other harnesses symlink their skills from: Nix owns it, so it is linked, never copied.
+  yield* write('.agents/skills/antislop/SKILL.md', skillMd('Remove slop from prose.'))
 
   // An installed skill whose files differ from the codex one: importing it needs `replace: true`.
   yield* fs.makeDirectory(path.join(installed, 'checklist'), { recursive: true })
@@ -99,6 +102,7 @@ describe('skills import', () => {
         const kernel = yield* kernelOn(dirs)
         const listed = yield* kernel.invoke(skillsImportable, {})
         assert.deepStrictEqual(listed.map(skill => `${skill.source}/${skill.name}:${skill.status}`).sort(), [
+          'agents/antislop:new',
           'claude/Uppercase:invalid',
           'claude/release:new',
           'claude/review-synced:new',
@@ -188,6 +192,38 @@ describe('skills import', () => {
         assert.isTrue(yield* fs.exists(path.join(source, 'SKILL.md')))
         assert.include(yield* fs.readFileString(path.join(source, 'SKILL.md')), 'Ship it twice.')
         assert.isTrue(yield* fs.exists(path.join(dirs.harness, '.pi', 'agent', 'skills', 'huge', 'SKILL.md')))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    10_000,
+  )
+
+  it.live(
+    'lists and links the shared ~/.agents skills, never copying them',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const fs = yield* FileSystem.FileSystem
+        const kernel = yield* kernelOn(dirs)
+        const source = path.join(dirs.harness, '.agents', 'skills', 'antislop')
+        const listed = yield* kernel.invoke(skillsImportable, { source: 'agents' })
+        assert.deepStrictEqual(listed, [
+          {
+            source: 'agents',
+            name: 'antislop',
+            description: 'Remove slop from prose.',
+            path: source,
+            files: ['SKILL.md'],
+            status: 'new',
+            reason: null,
+          },
+        ])
+        const linked = one(yield* kernel.invoke(skillsImport, { source: 'agents', names: ['antislop'], mode: 'link' }), 'linked skill')
+        assert.strictEqual(linked.pack, `link:${source}`)
+        assert.strictEqual(yield* fs.readLink(path.join(dirs.installed, 'antislop')), source)
+        // Removing the installed link deletes the link only: the Nix-owned skill survives.
+        yield* kernel.invoke(skillsRemove, { name: 'antislop', confirm: true })
+        assert.isFalse(yield* fs.exists(path.join(dirs.installed, 'antislop')))
+        assert.isTrue(yield* fs.exists(path.join(source, 'SKILL.md')))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     10_000,
   )

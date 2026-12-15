@@ -26,7 +26,7 @@ const SkillDetail = Schema.Struct({
 })
 
 const Importable = Schema.Struct({
-  source: Schema.Literals(['claude', 'codex', 'opencode', 'pi']),
+  source: Schema.Literals(['claude', 'codex', 'opencode', 'pi', 'agents']),
   name: Schema.String,
   description: Schema.String,
   path: Schema.String,
@@ -146,9 +146,11 @@ const skillsScreen: ScreenSpec = {
         if (skill.source === undefined || skill.origin !== undefined) throw new Error(`${skill.name} is already installed here`)
         // `skills.importable` already refused this one: the screen declines it here, and the kernel's own check stays.
         if (skill.status === 'invalid') throw new Error(refusalOf(skill))
-        // `copy` writes the files under <home>/skills; nothing inside the skill is ever run.
-        const copy = { source: skill.source, names: [skill.name], mode: 'copy' as const }
-        return skill.status === 'differs' ? { ...copy, replace: true } : copy
+        // `copy` writes the files under <home>/skills; nothing inside the skill is ever run. `~/.agents` is managed by Nix,
+        // so a copy would go stale: it is linked instead.
+        const mode = skill.source === 'agents' ? ('link' as const) : ('copy' as const)
+        const imported = { source: skill.source, names: [skill.name], mode }
+        return skill.status === 'differs' ? { ...imported, replace: true } : imported
       },
       confirm: true,
       after: 'reload',

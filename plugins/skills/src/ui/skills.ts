@@ -122,7 +122,10 @@ export class LoadImportable extends Command.Service<LoadImportable>()('skills-is
   )
 }
 
-/** `skills.import`: copy one other harness's skill into <home>/skills, replacing a differing version only on the row's ask. */
+/**
+ * `skills.import`: copy one other harness's skill into <home>/skills, or link a shared `~/.agents` one (Nix manages
+ * that folder, so a copy would go stale), replacing a differing version only on the row's ask.
+ */
 export class ImportSkill extends Command.Service<ImportSkill>()('skills-island/ImportSkill', {
   args: { source: HarnessSkillSource, name: Schema.String, replace: Schema.Boolean },
   success: SkillsMessage,
@@ -132,7 +135,7 @@ export class ImportSkill extends Command.Service<ImportSkill>()('skills-island/I
       const client = yield* KernelClient
 
       return ({ source, name, replace }: { readonly source: HarnessSkillSource; readonly name: string; readonly replace: boolean }) =>
-        client.invoke(skillsImport, { source, names: [name], mode: 'copy', replace }).pipe(
+        client.invoke(skillsImport, { source, names: [name], mode: source === 'agents' ? 'link' : 'copy', replace }).pipe(
           Effect.match({
             onSuccess: skills => SkillsMessage.Imported({ skills }),
             onFailure: error => SkillsMessage.Failed({ message: describeError(error) }),
@@ -560,7 +563,7 @@ export const SkillsNoDeps = SkillsDef.make({
               .class(styles.detail)
               .children(
                 model.importable.length === 0
-                  ? h.p.attr('data-importable-empty', '').class(settingsNote).children('No skill found in Claude Code, Codex, opencode or pi.')
+                  ? h.p.attr('data-importable-empty', '').class(settingsNote).children('No skill found in Claude Code, Codex, opencode, pi or ~/.agents.')
                   : h.ul
                       .attr('data-importable-list', '')
                       .class(styles.list)
