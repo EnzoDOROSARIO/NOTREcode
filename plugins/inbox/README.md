@@ -16,7 +16,7 @@ Ported from the first milestone's gap rows M6–M8 / G19 ([plan 14](../../plans/
 | `@notrecode/inbox/web-push`  | The `push.*` operation definitions and their views/errors, for a plugin implementing or exposing them                                                                                                                        |
 | `@notrecode/inbox/tui/inbox` | The TUI's Inbox screen (`/inbox`): Enter opens the row's thread, `r` reads it, `a`/`d` answer a notice's one-press action, `u` runs its confirmed action on the second press                                                 |
 
-The status-line badge is two `StatusItem`s on `inbox.counts` (`✉ {unread}`, `!{needsYou}`), drawn by the TUI and
+The status-line badge is two `StatusItem`s on `inbox.counts` (`✉ {forYouAndNeedsAction}`, `!{needsYou}`), drawn by the TUI and
 `notre status`; hidden on the web, where the rail's bell counts the same rows.
 
 Other plugins import `contracts` only; they never import the implementation. Delivery plugins observe

@@ -20,7 +20,7 @@ import {
 } from '../src/contracts.ts'
 import { inboxPlugin, makeInboxPlugin } from '../src/index.ts'
 import { PanelBadges } from '@notrecode/runtime-contracts/ui'
-import { notificationsPanel } from '../src/ui-metadata.ts'
+import { notificationsPanel, unreadStatus } from '../src/ui-metadata.ts'
 import {
   alice,
   aliceRef,
@@ -225,6 +225,7 @@ describe('attention inbox', () => {
         3,
         'the panel badge counts For you and Needs action, never Agents, as the bell does',
       )
+      assert.strictEqual(PanelBadges.countOf(counts, unreadStatus.query.field), 3, 'the status line’s ✉ counts what the bell counts')
       yield* kernel.invoke(inboxMarkAllRead, {}).pipe(withInvocation(alice))
       assert.deepInclude(yield* countsInbox(kernel), { forYou: 0, needsAction: 0, agents: 0 })
       assert.deepStrictEqual(yield* kindsIn('needs-action'), ['needsApproval'], 'a tab lists read rows too, as long as they are active')

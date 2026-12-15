@@ -85,7 +85,8 @@ export const rowBadge = {
 } satisfies UiContribution
 
 /**
- * The inbox's two counts as status items (`inbox.counts`): what is unread, and what waits on a person (warning tone).
+ * The inbox's two counts as status items (`inbox.counts`): what is unread for the person (For you and Needs action,
+ * never the agents' runs), and what waits on a person (warning tone).
  * `notre status` prints them under Activity; a bar (the web's, the TUI's line) offers them hidden, beside the thread
  * list's unread pill and the rail's bell, which count the same rows.
  */
@@ -93,8 +94,8 @@ export const unreadStatus = {
   _tag: 'StatusItem',
   plugin: 'inbox',
   id: 'unread',
-  title: 'Unread',
-  query: { operation: 'inbox.counts', field: 'unread', watch: 'inbox.watch' },
+  title: 'Unread for you',
+  query: { operation: 'inbox.counts', field: 'forYouAndNeedsAction', watch: 'inbox.watch' },
   label: ['inbox {count} unread · notre inbox'],
   rank: 100,
   hiddenByDefault: true,
