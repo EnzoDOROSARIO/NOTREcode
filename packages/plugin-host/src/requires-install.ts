@@ -1,4 +1,5 @@
 import { ContentHash } from '@notrecode/kernel/hash'
+import { findOnPath } from '@notrecode/runtime-contracts/which'
 import { type Contribution, contribute, defineOperation, Kernel } from '@notrecode/kernel'
 import { Config, Duration, Effect, FileSystem, Option, Path, PlatformError, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -209,26 +210,6 @@ const searchDirectories = (path: Path.Path) =>
           .map(directory => path.resolve(directory)),
       ),
     ].slice(0, 256)
-  })
-
-/** The first executable `command` resolves to on `PATH`, and `None` when it is not installed. */
-const findOnPath = (deps: Pick<Deps, 'fs' | 'path'>) =>
-  Effect.fnUntraced(function* (command: string) {
-    const isExecutable = (candidate: string) =>
-      deps.fs.stat(candidate).pipe(
-        Effect.map(metadata => metadata.type === 'File' && (Number(metadata.mode) & 0o111) !== 0),
-        Effect.catchIf(
-          error => error.reason._tag === 'NotFound',
-          () => Effect.succeed(false),
-        ),
-        // A loop or a permission error on one entry is not the command: the next entry is still checked.
-        Effect.catchIf(PlatformError.isPlatformError, () => Effect.succeed(false)),
-      )
-    const directories = yield* searchDirectories(deps.path)
-    return yield* Effect.findFirst(
-      directories.map(directory => deps.path.join(directory, command)),
-      isExecutable,
-    )
   })
 
 /** A JSON file as an object; a missing or unreadable file is `None`, not a failure. */

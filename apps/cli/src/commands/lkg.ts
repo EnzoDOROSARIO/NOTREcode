@@ -338,7 +338,7 @@ const installShim = (options: { readonly dir: Option.Option<string> }) =>
         }),
       { discard: true },
     )
-    const searchPath = Option.getOrElse(yield* Config.option(Config.String('PATH')), () => '').split(':')
+    const searchPath = Option.getOrElse(yield* Config.option(Config.String('PATH')), () => '').split(path.sep === '\\' ? ';' : ':')
     const onPath = searchPath.includes(directory)
     yield* render(
       { written: targets, onPath },

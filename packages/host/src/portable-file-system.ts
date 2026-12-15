@@ -25,7 +25,7 @@ const portableFileSystem = (fs: FileSystem.FileSystem, platform: string): FileSy
         remove: (path, options) => retried(fs.remove(path, options)),
       }
 
-/** The file system decoration the platform layers of notrecode's entry points apply (`PortableCommands.layer`). */
+/** The file system decoration the platform layers of notrecode's entry points apply (`PortablePlatform.layer`). */
 export class PortableFileSystem {
   static readonly portable = portableFileSystem
   static readonly transient = transient

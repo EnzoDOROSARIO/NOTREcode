@@ -1754,6 +1754,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../runtime-contracts
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -2155,6 +2158,9 @@ importers:
 
   packages/runtime-contracts:
     dependencies:
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../kernel

@@ -52,6 +52,7 @@
     "./http-streams": "./src/http-streams.ts"
   },
   "dependencies": {
+    "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "effect": "catalog:"
   }

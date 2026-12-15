@@ -62,7 +62,7 @@ describe('nodeHost across processes', () => {
             assert.strictEqual(Number(yield* handle.exitCode), 7)
           }),
         ),
-      15_000,
+      15_000, // spawns real Node children, whose start-up outlasts the 10 s default on a loaded machine
     )
 
     it.effect(
@@ -97,7 +97,7 @@ describe('nodeHost across processes', () => {
             assert.strictEqual(missing._tag, 'HostSpawnFailed')
           }),
         ),
-      15_000,
+      15_000, // spawns real Node children, whose start-up outlasts the 10 s default on a loaded machine
     )
 
     // A `.cmd` leader is cmd.exe: killing it alone would leave the Node it started running, so a group signal stops the tree.
@@ -134,7 +134,7 @@ describe('nodeHost across processes', () => {
             yield* gone(handle.pid)
           }),
         ),
-      15_000,
+      15_000, // spawns real Node children, whose start-up outlasts the 10 s default on a loaded machine
     )
 
     // What every `shell: true` and `npm`-style shim relies on: run for real through the decorated spawner.
@@ -160,7 +160,7 @@ describe('nodeHost across processes', () => {
             assert.strictEqual(posix, '3|a b|')
           }),
         ),
-      15_000,
+      15_000, // spawns real Node children, whose start-up outlasts the 10 s default on a loaded machine
     )
   })
 })

@@ -109,6 +109,25 @@ const manager = (options: { readonly witness: string; readonly installs?: string
   ].join('\n')
 
 describe('installing a plugin requirement', () => {
+  // Windows has no execute bit and starts a bare name through PATHEXT (`vibe` is the npm shim `vibe.cmd`).
+  it.live.runIf(globalThis.process.platform === 'win32')('finds a required CLI on Windows by its PATHEXT name, with no execute bit', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root, bin, plugin, manifest } = yield* scratch
+        yield* fs.writeFileString(path.join(bin, 'vibe.cmd'), '@echo off\r\n')
+        yield* manifest({ binaries: [{ name: 'vibe', why: 'it runs the model turns' }] })
+        const kernel = yield* makeKernel([requiresHost()])
+        const shown = yield* kernel
+          .invoke(installRequirements, { plugin: 'fixture', directory: plugin })
+          .pipe(withEnv({ PATH: bin, PATHEXT: '.COM;.EXE;.BAT;.CMD', HOME: root }))
+        assert.deepStrictEqual(shown.plan.steps, [])
+        assert.deepStrictEqual(shown.plan.manual, [])
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.live('plans the package manager step of a missing package, and runs nothing until it is approved', () =>
     Effect.scoped(
       Effect.gen(function* () {

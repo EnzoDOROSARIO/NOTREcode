@@ -1,7 +1,5 @@
+import { WindowsEnvironment } from '@notrecode/host/windows-environment'
 import { Config, Effect, FileSystem, Option, Path, PlatformError } from 'effect'
-
-/** What Windows starts a bare name with, when `PATHEXT` is unset. */
-const defaultPathExtensions = ['.COM', '.EXE', '.BAT', '.CMD']
 
 /**
  * The first executable a bare command name resolves to on this process's `PATH`, and `None` when it is not installed. The
@@ -38,25 +36,13 @@ export const findOnPath = (deps: { readonly fs: FileSystem.FileSystem; readonly 
           .map(directory => deps.path.resolve(directory)),
       ),
     ].slice(0, 256)
-    const names = windows ? windowsNames(command, yield* variable('PATHEXT')) : [command]
+    const names = windows ? WindowsEnvironment.executableNames(command, yield* variable('PATHEXT')) : [command]
     const candidates = directories.flatMap(directory => names.map(name => deps.path.join(directory, name)))
     return yield* Effect.findFirst(candidates, isExecutable)
   })
 
 /** A file a shell would start: a regular file with an execute bit, or any regular file on Windows, which has none. */
 const runnable = (metadata: FileSystem.File.Info, windows: boolean): boolean => metadata.type === 'File' && (windows || (Number(metadata.mode) & 0o111) !== 0)
-
-/** The file names a bare `command` may have on Windows, in the order `cmd.exe` tries them. */
-const windowsNames = (command: string, pathExt: string): ReadonlyArray<string> => {
-  const listed = pathExt
-    .split(';')
-    .map(extension => extension.trim().toUpperCase())
-    .filter(extension => extension.startsWith('.'))
-  const extensions = listed.length > 0 ? listed : defaultPathExtensions
-  const dot = command.lastIndexOf('.')
-  const typed = dot > 0 ? command.slice(dot).toUpperCase() : ''
-  return typed !== '' && extensions.includes(typed) ? [command] : extensions.map(extension => `${command}${extension.toLowerCase()}`)
-}
 
 /**
  * The pieces of `findOnPath` for a caller that walks `PATH` itself (a version inventory fingerprints every candidate):
@@ -65,6 +51,6 @@ const windowsNames = (command: string, pathExt: string): ReadonlyArray<string> =
 export class PathLookup {
   /** `[command]` on macOS and Linux; on Windows the names `cmd.exe` tries, from `PATHEXT`. */
   static readonly names = (command: string, options: { readonly windows: boolean; readonly pathExt: string }): ReadonlyArray<string> =>
-    options.windows ? windowsNames(command, options.pathExt) : [command]
+    options.windows ? WindowsEnvironment.executableNames(command, options.pathExt) : [command]
   static readonly runnable = runnable
 }

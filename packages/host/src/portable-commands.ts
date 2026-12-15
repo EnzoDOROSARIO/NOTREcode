@@ -2,7 +2,7 @@ import { Effect, FileSystem, Option, Path, Redacted } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type Environment, WindowsEnvironment } from './windows-environment.ts'
 
-const { environmentValue, essentials: windowsEssentials } = WindowsEnvironment
+const { environmentValue, extensionOf, executableNames, withEssentials } = WindowsEnvironment
 
 /**
  * Commands written for macOS and Linux, run unchanged on Windows (plans/work/windows-native.md W1, W2).
@@ -40,14 +40,6 @@ const cmdShim = /node_modules[\\/]\.bin[\\/][^\\/]+\.cmd$/iu
 const cmdCommandLine = (file: string, args: ReadonlyArray<string>): string =>
   [escapeCommand(file), ...args.map(argument => escapeArgument(argument, cmdShim.test(file)))].join(' ')
 
-const defaultPathExtensions = ['.COM', '.EXE', '.BAT', '.CMD']
-
-const extensionOf = (name: string): string => {
-  const base = name.slice(Math.max(name.lastIndexOf('\\'), name.lastIndexOf('/')) + 1)
-  const dot = base.lastIndexOf('.')
-  return dot <= 0 ? '' : base.slice(dot).toUpperCase()
-}
-
 const isFile = (fs: FileSystem.FileSystem, candidate: string) =>
   fs.stat(candidate).pipe(
     Effect.map(info => info.type === 'File'),
@@ -70,13 +62,7 @@ const findWindowsExecutable = (deps: { readonly fs: FileSystem.FileSystem; reado
      */
     readonly scripts?: boolean | undefined
   }) {
-    const extensions = (environmentValue(input.env, 'PATHEXT') ?? '')
-      .split(';')
-      .map(extension => extension.trim().toUpperCase())
-      .filter(extension => extension.startsWith('.'))
-    const known = extensions.length > 0 ? extensions : defaultPathExtensions
-    const typed = extensionOf(input.command)
-    const names = typed !== '' && known.includes(typed) ? [input.command] : known.map(extension => `${input.command}${extension.toLowerCase()}`)
+    const names = executableNames(input.command, environmentValue(input.env, 'PATHEXT'))
     const hasDirectory = /[\\/]/u.test(input.command)
     const directories = hasDirectory
       ? [input.cwd === undefined ? deps.path.resolve('.') : deps.path.resolve(input.cwd)]
@@ -246,17 +232,6 @@ const mergedEnvironment = (inherited: Environment, own: ChildProcess.CommandOpti
     names.set(name.toLowerCase(), name)
   }
   return merged
-}
-
-const withEssentials = (inherited: Environment, own: Readonly<ChildEnvironment> | undefined) => {
-  const result: ChildEnvironment = {}
-  Object.assign(result, own)
-  const present = new Set(Object.keys(result).map(name => name.toLowerCase()))
-  for (const name of windowsEssentials) {
-    const value = environmentValue(inherited, name)
-    if (value !== undefined && !present.has(name.toLowerCase())) result[name] = value
-  }
-  return result
 }
 
 const plainEnvironment = (env: ChildEnvironment): Environment =>

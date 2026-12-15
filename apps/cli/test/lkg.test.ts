@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Clock, ConfigProvider, Effect, Layer, Option, Schema } from 'effect'
+import { Clock, ConfigProvider, Effect, Layer, Option, Path, Schema } from 'effect'
 import { presentation } from '../../../packages/cli-plugin/src/presentation.ts'
 import { LkgData } from '../src/lkg/data.ts'
 import { LkgStore, type LkgManifest } from '../src/lkg/store.ts'
@@ -23,6 +23,26 @@ const manifest = (id: string, promotedAt: string): LkgManifest => ({
 const Settings = Schema.fromJsonString(Schema.Struct({ autoFallback: Schema.Boolean, keep: Schema.Number, gateTests: Schema.Array(Schema.String) }))
 
 describe('notre lkg (in-process)', () => {
+  // PATH is `;`-separated on Windows, where every directory also holds a `:` (`C:\\bin`).
+  it.live('install-shim recognises its directory on the platform PATH', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const bin = path.join(dirs.home, 'shim-bin')
+        const delimiter = globalThis.process.platform === 'win32' ? ';' : ':'
+        const run = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['lkg', 'install-shim', '--dir', bin, '--json'],
+          env: { PATH: `${bin}${delimiter}${dirs.home}` },
+        })
+        assert.strictEqual(run.exitCode, 0)
+        assert.include(run.stdout, '"onPath": true')
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('status, list and rollback on an empty store say how to pin a build', () =>
     Effect.scoped(
       Effect.gen(function* () {
