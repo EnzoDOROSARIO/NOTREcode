@@ -176,6 +176,15 @@ export const ArtifactsOptions = Schema.Struct({
     description:
       'Tool operation ids or model tool names whose results may attach the artifact images they carry; artifact-like objects in other tool outputs are ignored. Default: artifacts.put, artifacts.get, artifacts.list, tweets.context, animations.frames.',
   }),
+  /**
+   * Materialize each uploaded attachment into the calling thread's workspace under `.notrecode/uploads/<hash>-<name>`
+   * (gitignored) as a model call resolves it, and tell the model the workspace-relative path so shell and file tools
+   * reach the same bytes. Off by default: it writes into the thread's tree.
+   */
+  materializeUploads: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Write each uploaded attachment into the thread workspace under `.notrecode/uploads/<hash>-<name>` (with its own .gitignore) when a model call reads it, and name that relative path in the prompt so shell and file tools reach the same bytes. Off by default: it writes into the thread’s tree.',
+  }),
 })
 export type ArtifactsOptions = typeof ArtifactsOptions.Type
 
@@ -193,6 +202,7 @@ const defaults = {
 export type ResolvedOptions = { readonly [K in keyof typeof defaults]: number } & {
   readonly allowPrivateUrls: boolean
   readonly allowRemotePaths: boolean
+  readonly materializeUploads: boolean
   readonly allowHosts: ReadonlyArray<string>
   readonly toolAttachments: ReadonlyArray<string>
   readonly namedMedia: { readonly enabled: boolean; readonly maxBytes: number; readonly maxPerMessage: number; readonly extraRoots: ReadonlyArray<string> }
@@ -216,6 +226,7 @@ export const resolveOptions = (options: ArtifactsOptions, named: NamedMediaOptio
   maxRedirects: options.maxRedirects ?? defaults.maxRedirects,
   allowPrivateUrls: options.allowPrivateUrls ?? false,
   allowRemotePaths: options.allowRemotePaths ?? false,
+  materializeUploads: options.materializeUploads ?? false,
   allowHosts: options.allowHosts ?? [],
   toolAttachments: options.toolAttachments ?? defaultToolAttachments,
   namedMedia: {

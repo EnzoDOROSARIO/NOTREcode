@@ -1,5 +1,6 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { ThreadNotFound, ThreadsInvalidCursor, ThreadsStorageFailure } from '@notrecode/threads/contracts'
+import { FsFailure, PathOutsideWorkspace } from '@notrecode/tools-core/contracts'
 import { Schema } from 'effect'
 
 const Millis = Schema.Int
@@ -163,6 +164,16 @@ export const artifactsGet = defineOperation({
   error: Schema.Union([ArtifactNotFound, ArtifactIdInvalid, ArtifactStorageFailure]),
 })
 
+export const artifactsMaterialize = defineOperation({
+  id: 'artifacts.materialize',
+  kind: 'mutation',
+  description:
+    'Writes the bytes of one stored artifact into the calling thread workspace under `.notrecode/uploads/<hash>-<name>` (with its own `.gitignore`) and returns the workspace-relative path so shell and file tools reach the same file. The path is resolved by the tools-core workspace resolver. Off by default for model calls (`artifacts.materializeUploads`); an explicit call materializes on demand.',
+  input: Schema.Struct({ artifactId: ArtifactId, name: Schema.optionalKey(Schema.String) }),
+  output: Schema.Struct({ path: Schema.String, bytes: Bytes }),
+  error: Schema.Union([ArtifactNotFound, ArtifactStorageFailure, PathOutsideWorkspace, FsFailure]),
+})
+
 export const artifactsList = defineOperation({
   id: 'artifacts.list',
   kind: 'query',
@@ -307,6 +318,7 @@ export const artifactsMedia = defineOperation({
 export const operations = [
   artifactsPut,
   artifactsGet,
+  artifactsMaterialize,
   artifactsList,
   artifactsRemove,
   artifactsPrune,

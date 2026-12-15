@@ -116,6 +116,8 @@ export const modelsAttachments = (options: {
   readonly maxImagesPerRequest: number
   /** Operation ids or model tool names whose results may attach the artifact images they carry. */
   readonly toolAllowlist: ReadonlyArray<string>
+  /** When set, a resolved user attachment is written into the thread workspace and its relative path named to the model. */
+  readonly materialize?: ((artifact: Artifact) => Effect.Effect<string | undefined, never, Kernel>) | undefined
 }) => {
   const resolveRequest = (request: ModelRequest) =>
     Effect.gen(function* () {
@@ -140,6 +142,22 @@ export const modelsAttachments = (options: {
         { concurrency: 4 },
       )
       const loaded = new Map(uris.map((uri, index) => [uri, results[index]] as const))
+      const materialized = new Map<string, string>()
+      if (options.materialize !== undefined) {
+        const requested = request.messages.flatMap(message =>
+          message.role === 'user'
+            ? (message.attachments ?? []).flatMap(attachment =>
+                attachment._tag === 'Ref' && artifactIdOf(attachment.uri) !== undefined ? [attachment.uri] : [],
+              )
+            : [],
+        )
+        for (const uri of new Set(requested)) {
+          const found = loaded.get(uri)
+          if (found === undefined || typeof found === 'string') continue
+          const path = yield* options.materialize(found.artifact).pipe(Effect.orElseSucceed(() => undefined))
+          if (path !== undefined) materialized.set(uri, path)
+        }
+      }
       const sight = yield* sightOf(request.model)
 
       // Images are what the store holds, not what a reference claims to be; the newest of them win the budget.
@@ -174,6 +192,9 @@ export const modelsAttachments = (options: {
             continue
           }
           const label = `${attachment.imageRef === undefined ? '' : `${attachment.imageRef}: `}${attachment.name ?? attachment.uri}`
+          const workspacePath = materialized.get(attachment.uri)
+          if (workspacePath !== undefined)
+            notes.push(`[attachment ${label} is also a file in this workspace at \`${workspacePath}\`; shell.run and fs.read reach the same bytes]`)
           const found = loaded.get(attachment.uri)
           if (found === undefined || typeof found === 'string') {
             notes.push(`[attachment ${label} (${attachment.mediaType}) unavailable: ${found ?? 'it could not be read'}; ask the user to attach it again]`)

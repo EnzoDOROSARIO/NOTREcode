@@ -28,6 +28,7 @@ import {
   ArtifactRejected,
   artifactsGet,
   artifactsList,
+  artifactsMaterialize,
   artifactsMedia,
   artifactsOpen,
   artifactsPrune,
@@ -52,13 +53,14 @@ import { ArtifactLocalSource, makeLocalSource } from './local-source.ts'
 import { modelsAttachments } from './model-attachments.ts'
 import { ArtifactsOptions, resolveOptions, type S3Options, s3TargetOf } from './options.ts'
 import { Reveal } from '@notrecode/tools-core/reveal'
-import { fsGlob } from '@notrecode/tools-core/contracts'
+import { FsFailure, fsGlob } from '@notrecode/tools-core/contracts'
 import { InlineRefs } from '@notrecode/web-plugin/inline-refs'
 import { s3ArtifactStore } from './s3-store.ts'
 import { isTextual, sniffMediaType } from './sniff.ts'
 import { type Loaded, loadSource } from './sources.ts'
 import { namedMedia } from './message-media.ts'
 import { threadsAttachments } from './thread-attachments.ts'
+import { makeUploads } from './uploads.ts'
 import { allMediaCommand, deliverablesPanel, mediaCommand, mediaMenuItem, mediaPanel, renderCardSlot } from './ui-metadata.ts'
 
 /**
@@ -281,6 +283,7 @@ const exposures = exposeTools({
       render: { _tag: 'Text', lines: [{ status: 'shown {path}' }] },
     },
     { _tag: 'Internal', operation: artifactsOpen.id, reason: 'redeems a read handle for the HTTP route; callers use artifacts.get with include' },
+    { _tag: 'Internal', operation: artifactsMaterialize.id, reason: 'materializes an upload into the thread workspace for shell and file tools' },
   ],
 })
 
@@ -538,6 +541,20 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
             ]
           : []
 
+      const uploads =
+        Option.isSome(fs) && Option.isSome(path)
+          ? yield* makeUploads.pipe(Effect.provideService(FileSystem.FileSystem, fs.value), Effect.provideService(Path.Path, path.value))
+          : undefined
+      const materializeUpload =
+        uploads === undefined
+          ? undefined
+          : (artifact: Artifact) =>
+              readBytes(artifact).pipe(
+                Effect.flatMap(bytes => uploads.materialize({ artifact, name: artifact.name, bytes })),
+                Effect.map(result => result.path),
+                Effect.orElseSucceed(() => undefined),
+              )
+
       const handleFor = (artifact: Artifact) =>
         Effect.gen(function* () {
           const expiresAt = (yield* Clock.currentTimeMillis) + settings.handleTtlSeconds * 1000
@@ -673,6 +690,23 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                 base64: null,
                 thumbnail: null,
               }
+            }),
+        }),
+        contribute(artifactsMaterialize).impl({
+          name: 'store',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const artifact = yield* lookup(input.artifactId)
+              if (uploads === undefined)
+                return yield* new FsFailure({
+                  path: '.notrecode/uploads',
+                  message: 'this installation has no filesystem to write an upload into its thread workspace',
+                  hint: 'Run artifacts on a host with a filesystem workspace (the CLI or a server booted in the project).',
+                })
+              const bytes = yield* readBytes(artifact)
+
+              return yield* uploads.materialize({ artifact, name: input.name ?? artifact.name, bytes })
             }),
         }),
         contribute(artifactsList).impl({
@@ -817,6 +851,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           maxInlineTextChars: settings.maxInlineTextChars,
           maxImagesPerRequest: settings.maxImagesPerRequest,
           toolAllowlist: settings.toolAttachments,
+          materialize: settings.materializeUploads ? materializeUpload : undefined,
         }).map(whenLoaded),
         ...(options.expose === false ? [] : [whenLoaded(exposures)]),
         // Its leftover kind: contributed only when the leftovers plugin is in the generation too.
@@ -847,4 +882,5 @@ const configOf = (options: ArtifactsPluginOptions): ArtifactsOptions => ({
   ...(options.allowRemotePaths === undefined ? {} : { allowRemotePaths: options.allowRemotePaths }),
   ...(options.fetchTimeoutSeconds === undefined ? {} : { fetchTimeoutSeconds: options.fetchTimeoutSeconds }),
   ...(options.toolAttachments === undefined ? {} : { toolAttachments: options.toolAttachments }),
+  ...(options.materializeUploads === undefined ? {} : { materializeUploads: options.materializeUploads }),
 })
