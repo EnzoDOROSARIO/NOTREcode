@@ -1,4 +1,5 @@
 import type { InvokeError } from '@notrecode/kernel'
+import { FileUrls } from '@notrecode/host/file-url'
 import { Diagnostic } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { type CodeSymbol, type CodeIntelSettings, defaults, symbolKinds, type Unchecked } from './contracts.ts'
@@ -83,10 +84,7 @@ const diagnosisOf = (input: {
     }
   })
 
-const pathFromUri = (uri: string): string | undefined => {
-  if (!uri.startsWith('file:')) return undefined
-  return decodeURIComponent(new URL(uri).pathname)
-}
+const pathFromUri = FileUrls.toPathOption
 
 const kindOf = (kind: number): CodeSymbol['kind'] => symbolKinds[kind - 1] ?? 'variable'
 

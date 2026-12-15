@@ -1,4 +1,5 @@
 import { DevToolsVite } from '@effect/ui-devtools/node'
+import { FileUrls } from '@notrecode/host/file-url'
 import type { InlineConfig, Plugin } from 'vite'
 import { yumcssExtractVite } from 'yumcss/vite'
 import { ViewManifests } from './view-manifest.ts'
@@ -41,11 +42,16 @@ const schemaConstructors = [
   'Schema.suspend',
 ]
 
-const repositoryRoot = new URL('../../..', import.meta.url).pathname
+const repositoryRoot = FileUrls.toPath(new URL('../../..', import.meta.url))
 
 /** Bundled plugin islands share the page's atomic stylesheet even though their JavaScript loads later; the Discover
- * panel draws the shared catalog views (`@notrecode/discover-ui/view`), so that package's atoms are the page's too. */
-const scannedSources = [/\/apps\/web\/src\//, /\/packages\/(?:discover-ui|docklayout|design|web-plugin)\/src\//, /\/plugins\/[^/]+\/src\/ui\//]
+ * panel draws the shared catalog views (`@notrecode/discover-ui/view`), so that package's atoms are the page's too. The
+ * scan lists files with the platform's separator, so each pattern takes either. */
+const scannedSources = [
+  /[\\/]apps[\\/]web[\\/]src[\\/]/,
+  /[\\/]packages[\\/](?:discover-ui|docklayout|design|web-plugin)[\\/]src[\\/]/,
+  /[\\/]plugins[\\/][^\\/]+[\\/]src[\\/]ui[\\/]/,
+]
 
 /**
  * The stylesheet comes from a scan, not the module graph: rooted at the repository so an atom only the layout uses is

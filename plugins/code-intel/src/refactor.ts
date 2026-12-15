@@ -4,6 +4,7 @@
  * `editHash`; the apply operations re-run the same plan, refuse a drifted hash as stale and write through the tool, so the
  * approval guard, checkpoints, format and diagnostics finalizers and the workspace diff all see one file change.
  */
+import { FileUrls } from '@notrecode/host/file-url'
 import { type ApprovalIssuerShape, ApprovalRequired, CurrentApproval, invoke, withApproval } from '@notrecode/kernel'
 import { fsApplyPatch } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
@@ -90,14 +91,8 @@ const emptyPreview = (): EditPreview => ({ files: [], refused: [], editHash: nul
 
 const noServers: ReadonlyArray<string> = []
 
-const pathOfUri = (uri: string): string | undefined => {
-  if (!uri.startsWith('file:')) return undefined
-  try {
-    return decodeURIComponent(new URL(uri).pathname)
-  } catch {
-    return undefined
-  }
-}
+/** A language server names files by `file:` URI; on Windows its pathname is `/C:/…`, which `FileUrls` reads right. */
+const pathOfUri = FileUrls.toPathOption
 
 /** 1-based line/col to a 0-based LSP range; `col` counts UTF-16 units, so it equals the string index + 1. */
 const rangeOf = (input: Selection) => ({

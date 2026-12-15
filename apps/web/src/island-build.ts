@@ -172,7 +172,7 @@ const buildIsland = (options: { readonly root: string; readonly outDir: string; 
         lendFromPage(),
         islandEntry({ ...options.island, file }),
         // The island's own atoms: scanned from the plugin's sources, emitted as the stylesheet beside the module.
-        yumcssExtractVite(css, { root: options.root, include: [/\/src\//] }),
+        yumcssExtractVite(css, { root: options.root, include: [/[\\/]src[\\/]/] }),
         atomsOnly(),
       ],
       build: {

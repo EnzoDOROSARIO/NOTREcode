@@ -1,3 +1,4 @@
+import { FileUrls } from '@notrecode/host/file-url'
 import { UiSource } from '@notrecode/webmcp/ui-source'
 import type { Plugin } from 'vite'
 
@@ -127,7 +128,8 @@ const transformer = (options: { readonly root: string }) => {
   const owners = new Map<string, string>()
   const claim = (options: { readonly code: string; readonly file: string; readonly owner: string }) => {
     for (const found of options.code.matchAll(relativeImport)) {
-      const target = new URL(found.groups?.spec ?? '', `file://${options.file}`).pathname
+      // A Vite id is `/home/…` on macOS and Linux and `C:/…` on Windows: both as a `file:` URL, both read back as an id.
+      const target = FileUrls.toPath(new URL(found.groups?.spec ?? '', `file://${options.file.startsWith('/') ? '' : '/'}${options.file}`))
       if (!owners.has(target)) owners.set(target, options.owner)
     }
   }

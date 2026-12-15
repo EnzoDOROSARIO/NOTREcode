@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./compile-cache": "./src/compile-cache.ts",
+    "./file-url": "./src/file-url.ts",
     "./host": "./src/host.ts",
     "./portable-commands": "./src/portable-commands.ts",
     "./process-name": "./src/process-name.ts"
