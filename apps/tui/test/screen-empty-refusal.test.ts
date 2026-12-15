@@ -47,12 +47,20 @@ describe('a key pressed on a screen that holds nothing', () => {
         const path = yield* Path.Path
         const otherHarnesses = path.join(home, 'harness-home')
         // The screen's emptiness belongs to the installation, not to the machine: the skills built-in reads the other
-        // harnesses under `HOME`, `CODEX_HOME` and `XDG_CONFIG_HOME`, so this one starts in an empty folder inside it.
+        // harnesses under `HOME` and each harness's own variable, which a session run from inside one sets
+        // (`CLAUDE_CONFIG_DIR`), so every one of them starts in an empty folder inside it.
         const connection = localConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],
-          env: { HOME: otherHarnesses, CODEX_HOME: path.join(otherHarnesses, '.codex'), XDG_CONFIG_HOME: path.join(otherHarnesses, '.config') },
+          env: {
+            HOME: otherHarnesses,
+            CODEX_HOME: path.join(otherHarnesses, '.codex'),
+            XDG_CONFIG_HOME: path.join(otherHarnesses, '.config'),
+            CLAUDE_CONFIG_DIR: path.join(otherHarnesses, '.claude'),
+            OPENCODE_DATA_HOME: path.join(otherHarnesses, '.local', 'share', 'opencode'),
+            PI_HOME: path.join(otherHarnesses, '.pi'),
+          },
         })
         yield* Effect.addFinalizer(() => connection.close)
 
