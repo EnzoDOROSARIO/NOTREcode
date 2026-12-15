@@ -2213,6 +2213,9 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/drafts':
+        specifier: workspace:*
+        version: link:../drafts
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../events-bus

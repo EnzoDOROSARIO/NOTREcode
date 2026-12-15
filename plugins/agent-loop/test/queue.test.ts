@@ -7,10 +7,13 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { runKind, runsCancel, runsGet, runsList, runsStart, runsWatch } from '@notrecode/runs'
-import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
-import { Deferred, Effect, Fiber, Option, Ref, Schedule, Schema, type Scope, Stream } from 'effect'
+import { type Message, MessagePart, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
+import { Deferred, Effect, Fiber, Option, Ref, Result, Schedule, Schema, type Scope, Stream } from 'effect'
 import { agentInterrupt, agentRun, agentSteer } from '../src/index.ts'
-import { agentQueueAdd, agentQueueList, agentQueueMove, agentQueueRemove, agentQueueSend } from '../src/queue-contracts.ts'
+import { DraftDocuments } from '@notrecode/drafts/document'
+import { draftsOpen } from '@notrecode/drafts/contracts'
+import { agentQueueAdd, agentQueueList, agentQueueMove, agentQueueRemove, agentQueueSend, agentQueueTransfer } from '../src/queue-contracts.ts'
+import { threadsShare } from '../../members/src/contracts.ts'
 import { fixtureTools, scratch, session } from './harness.ts'
 
 /**
@@ -865,6 +868,226 @@ describe('the message queue', () => {
           assert.deepStrictEqual(yield* messagesOf(thread.id), ['human:first', 'human:second'])
           assert.strictEqual(yield* Ref.get(turns), 2, 'the queued message ran as the runtime’s next turn')
           assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages, [])
+        }),
+      )
+    }),
+  )
+})
+
+describe('moving a queued message to another thread', () => {
+  live('moves queued messages to a busy thread with their sender and attachments, and posts them once its gate opens', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.wait'] }] },
+          plugins: [fixtureTools(gates)],
+          turns: [
+            { toolCalls: [{ name: 'fixture_wait', params: {} }] },
+            { toolCalls: [{ name: 'fixture_wait', params: {} }] },
+            { text: ['a done'] },
+            { text: ['b done'] },
+            { text: ['carry answered'] },
+            { text: ['spare'] },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const a = yield* kernel.invoke(threadsCreate, { title: 'busy source' })
+          const b = yield* kernel.invoke(threadsCreate, { title: 'busy target' })
+          yield* Effect.all(
+            [
+              kernel.invoke(messagesSend, { thread: a.id, parts: [{ _tag: 'Text', text: 'first a' }] }),
+              kernel.invoke(messagesSend, { thread: b.id, parts: [{ _tag: 'Text', text: 'first b' }] }),
+            ],
+            { discard: true },
+          )
+          yield* Effect.all([kernel.invoke(agentRun, { threadId: a.id }), kernel.invoke(agentRun, { threadId: b.id })], {
+            concurrency: 'unbounded',
+            discard: true,
+          })
+          yield* Deferred.await(gates.reached)
+
+          const picture = { _tag: 'AttachmentRef' as const, uri: 'fixture://queue-transfer/pic.png', mediaType: 'image/png', name: 'pic.png', size: 42 }
+          const carry = yield* kernel
+            .invoke(agentQueueAdd, { threadId: a.id, text: 'carry' })
+            .pipe(withInvocation({ participant: { id: 'person-a', kind: 'human' }, scope: {}, correlationId: 'queue-transfer-a' }))
+          const pics = yield* kernel.invoke(agentQueueAdd, { threadId: a.id, text: 'pics', attachments: [picture] })
+
+          const movedCarry = yield* kernel.invoke(agentQueueTransfer, { threadId: a.id, id: carry.queued?.id ?? '', toThreadId: b.id })
+          const movedPics = yield* kernel.invoke(agentQueueTransfer, { threadId: a.id, id: pics.queued?.id ?? '', toThreadId: b.id })
+          assert.deepStrictEqual([movedCarry.moved?.threadId, movedCarry.drafted], [b.id, false])
+          assert.deepStrictEqual([movedPics.moved?.threadId, movedPics.drafted], [b.id, false])
+
+          const onB = (yield* kernel.invoke(agentQueueList, { threadId: b.id })).messages
+          assert.deepStrictEqual(
+            onB.map(message => [message.id, message.text, message.attachments]),
+            [
+              [carry.queued?.id, 'carry', []],
+              [pics.queued?.id, 'pics', [picture]],
+            ],
+          )
+          assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: a.id })).messages, [], 'nothing waits on the source')
+
+          assert.strictEqual((yield* kernel.invoke(agentQueueRemove, { threadId: b.id, id: pics.queued?.id ?? '' })).removed?.id, pics.queued?.id)
+          yield* Deferred.succeed(gates.release, undefined)
+          yield* messagesOf(b.id).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: texts => texts.includes('human:carry') }),
+            Effect.timeout('5 seconds'),
+          )
+          const page = yield* kernel.invoke(messagesList, { thread: b.id, limit: 500 })
+          const posted = page.messages.find(message => message.parts.some(part => part._tag === 'Text' && part.text === 'carry'))
+          assert.strictEqual(posted?.author.id, 'person-a', 'posted as the person who queued it')
+          assert.notInclude(yield* messagesOf(a.id), 'human:carry')
+          assert.notInclude(yield* messagesOf(b.id), 'human:pics', 'the removed one never went out')
+        }),
+      )
+    }),
+  )
+
+  live('puts a message moved to an idle thread in its composer draft and sends nothing', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.wait'] }] },
+          plugins: [fixtureTools(gates)],
+          turns: [
+            { toolCalls: [{ name: 'fixture_wait', params: {} }] },
+            { text: ['first done'] },
+            { text: ['spare'] },
+            { text: ['spare'] },
+            { text: ['spare'] },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const a = yield* kernel.invoke(threadsCreate, { title: 'busy source' })
+          const c = yield* kernel.invoke(threadsCreate, { title: 'idle target' })
+          yield* kernel.invoke(messagesSend, { thread: a.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          yield* kernel.invoke(agentRun, { threadId: a.id })
+          yield* Deferred.await(gates.reached)
+          const picture = { _tag: 'AttachmentRef' as const, uri: 'fixture://queue-transfer/draft.png', mediaType: 'image/png', name: 'draft.png', size: 42 }
+          const queued = yield* kernel.invoke(agentQueueAdd, { threadId: a.id, text: 'moved text', attachments: [picture] })
+
+          const answer = yield* kernel.invoke(agentQueueTransfer, { threadId: a.id, id: queued.queued?.id ?? '', toThreadId: c.id })
+          assert.isTrue(answer.drafted, 'the idle target takes it in its composer draft')
+          assert.strictEqual(answer.moved?.text, 'moved text')
+          assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: a.id })).messages, [])
+          assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: c.id })).messages, [], 'nothing waits in the target queue')
+          assert.deepStrictEqual(yield* messagesOf(c.id), [], 'the idle target runs nothing')
+          const opened = yield* kernel.invoke(draftsOpen, { thread: c.id, purpose: 'composer' })
+          assert.strictEqual(opened.text, 'moved text', 'the target draft holds the text')
+          const crdt = yield* DraftDocuments.load()
+          const parts = crdt.meta(opened.state, 'parts')
+          assert.isTrue(Result.isSuccess(parts))
+          if (Result.isSuccess(parts)) {
+            const stored = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(MessagePart)))(parts.success)
+            assert.deepStrictEqual(stored, [picture], 'the target draft holds its pictures')
+          }
+          yield* Deferred.succeed(gates.release, undefined)
+        }),
+      )
+    }),
+  )
+
+  live('refuses to move a message that is being sent now', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const threadId = yield* queuedBehindAGate({ ...dirs, when: 'before' })
+      const hit = yield* Deferred.make<void>()
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model }] },
+          plugins: [stopsWhileSending({ text: 'second', when: 'before', hit })],
+          turns: [{ text: ['second done'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* Deferred.await(hit)
+          const sending = (yield* kernel.invoke(agentQueueList, { threadId })).messages.find(message => message.state === 'sending')
+          assert.isDefined(sending, 'the row is being sent')
+          const other = yield* kernel.invoke(threadsCreate, { title: 'other' })
+          const refused = yield* Effect.flip(kernel.invoke(agentQueueTransfer, { threadId, id: sending?.id ?? '', toThreadId: other.id }))
+          assert.strictEqual(refused._tag, 'QueueFailure')
+          if (refused._tag === 'QueueFailure') assert.include(refused.message, 'being sent now')
+          assert.deepStrictEqual(
+            (yield* kernel.invoke(agentQueueList, { threadId })).messages.map(message => [message.id, message.threadId]),
+            [[sending?.id, threadId]],
+            'the row stays in its thread',
+          )
+          assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: other.id })).messages, [])
+        }),
+      )
+    }),
+  )
+
+  live('a guest queued on one thread cannot move a message to a thread it is not shared with', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.wait'] }] },
+          plugins: [fixtureTools(gates)],
+          turns: [
+            { toolCalls: [{ name: 'fixture_wait', params: {} }] },
+            { toolCalls: [{ name: 'fixture_wait', params: {} }] },
+            { text: ['a done'] },
+            { text: ['b done'] },
+            { text: ['c done'] },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const a = yield* kernel.invoke(threadsCreate, { title: 'shared source' })
+          const b = yield* kernel.invoke(threadsCreate, { title: 'private target' })
+          yield* Effect.all(
+            [
+              kernel.invoke(messagesSend, { thread: a.id, parts: [{ _tag: 'Text', text: 'first a' }] }),
+              kernel.invoke(messagesSend, { thread: b.id, parts: [{ _tag: 'Text', text: 'first b' }] }),
+            ],
+            { discard: true },
+          )
+          yield* Effect.all([kernel.invoke(agentRun, { threadId: a.id }), kernel.invoke(agentRun, { threadId: b.id })], {
+            concurrency: 'unbounded',
+            discard: true,
+          })
+          yield* Deferred.await(gates.reached)
+          yield* kernel.invoke(threadsShare, { thread: a.id, with: 'guest:inv_q:*', rights: ['read', 'queue'] })
+          const guest = withInvocation({ participant: { id: 'guest:inv_q:1', kind: 'human' }, scope: {}, correlationId: 'queue-guest' })
+          const queued = yield* kernel.invoke(agentQueueAdd, { threadId: a.id, text: 'carry' }).pipe(guest)
+          const id = queued.queued?.id ?? ''
+
+          const refused = yield* Effect.flip(kernel.invoke(agentQueueTransfer, { threadId: a.id, id, toThreadId: b.id }).pipe(guest))
+          assert.strictEqual(refused._tag, 'OperationDenied')
+          assert.deepStrictEqual(
+            (yield* kernel.invoke(agentQueueList, { threadId: a.id })).messages.map(message => message.id),
+            [id],
+            'the row stays in the source thread',
+          )
+          assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: b.id })).messages, [])
+
+          yield* kernel.invoke(threadsShare, { thread: b.id, with: 'guest:inv_q:*', rights: ['read', 'queue'] })
+          const moved = yield* kernel.invoke(agentQueueTransfer, { threadId: a.id, id, toThreadId: b.id }).pipe(guest)
+          assert.strictEqual(moved.moved?.threadId, b.id)
+          assert.isFalse(moved.drafted, 'the busy target queues it')
+          assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: a.id })).messages, [])
+          assert.deepStrictEqual(
+            (yield* kernel.invoke(agentQueueList, { threadId: b.id })).messages.map(message => message.id),
+            [id],
+          )
+          yield* Deferred.succeed(gates.release, undefined)
         }),
       )
     }),

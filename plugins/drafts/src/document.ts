@@ -49,6 +49,14 @@ export interface DraftCrdt {
     readonly current: string
     readonly after: string
   }) => Result.Result<Option.Option<string>, DraftStateMismatch>
+  /** One value of the draft's meta map at `state`; `undefined` when absent. */
+  readonly meta: (state: string, key: string) => Result.Result<unknown, DraftStateMismatch>
+  /** The update that sets one meta map value at `state`, or none when it already holds `value`. */
+  readonly metaDelta: (input: {
+    readonly state: string
+    readonly key: string
+    readonly value: unknown
+  }) => Result.Result<Option.Option<string>, DraftStateMismatch>
 }
 
 let yjs: Promise<Yjs> | undefined
@@ -97,6 +105,34 @@ const crdtOf = (Y: Yjs): DraftCrdt => ({
         if (diff.remove > 0) text.delete(diff.index, diff.remove)
         if (diff.insert.length > 0) text.insert(diff.index, diff.insert)
       })
+      if (updates.length === 0) return Result.succeed(Option.none())
+      return Result.succeed(Option.some(Base64.encode(Y.mergeUpdates(updates))))
+    } finally {
+      doc.destroy()
+    }
+  },
+  meta: (state, key) => {
+    const decoded = Base64.decode(state)
+    if (Result.isFailure(decoded)) return Result.fail(new DraftStateMismatch({ message: 'the state is not valid base64', reason: 'corrupt' }))
+    const doc = new Y.Doc()
+    try {
+      Y.applyUpdate(doc, decoded.success)
+      return Result.succeed(doc.getMap(draftMetaName).get(key))
+    } finally {
+      doc.destroy()
+    }
+  },
+  metaDelta: input => {
+    const decoded = Base64.decode(input.state)
+    if (Result.isFailure(decoded)) return Result.fail(new DraftStateMismatch({ message: 'the state is not valid base64', reason: 'corrupt' }))
+    const doc = new Y.Doc()
+    const updates: Array<Uint8Array> = []
+    doc.on('update', (update: Uint8Array) => updates.push(update))
+    try {
+      Y.applyUpdate(doc, decoded.success)
+      const meta = doc.getMap(draftMetaName)
+      if (meta.get(input.key) === input.value) return Result.succeed(Option.none())
+      doc.transact(() => meta.set(input.key, input.value))
       if (updates.length === 0) return Result.succeed(Option.none())
       return Result.succeed(Option.some(Base64.encode(Y.mergeUpdates(updates))))
     } finally {

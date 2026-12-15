@@ -94,6 +94,17 @@ export const agentQueueMove = defineOperation({
   error: QueueFailure,
 })
 
+export const agentQueueTransfer = defineOperation({
+  id: 'agent.queue.transfer',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    'Moves one queued message to another thread (`toThreadId`), keeping its text, attachments and sender; `moved: null` when it was already sent or removed. A busy thread gets it last in its queue (`drafted: false`); an idle thread gets it in its composer draft (`drafted: true`) and nothing runs until the person sends. Runs only when the user asked.',
+  input: Schema.Struct({ threadId: Schema.String, id: Schema.String, toThreadId: Schema.NonEmptyString }),
+  output: Schema.Struct({ moved: Schema.NullOr(QueuedMessage), drafted: Schema.Boolean }),
+  error: QueueFailure,
+})
+
 export const agentQueueSend = defineOperation({
   id: 'agent.queue.send',
   kind: 'mutation',
@@ -127,4 +138,13 @@ export const agentQueueResume = defineOperation({
   error: QueueFailure,
 })
 
-export const queueOperations = [agentQueueList, agentQueueAdd, agentQueueRemove, agentQueueMove, agentQueueSend, agentQueuePause, agentQueueResume] as const
+export const queueOperations = [
+  agentQueueList,
+  agentQueueAdd,
+  agentQueueRemove,
+  agentQueueMove,
+  agentQueueTransfer,
+  agentQueueSend,
+  agentQueuePause,
+  agentQueueResume,
+] as const

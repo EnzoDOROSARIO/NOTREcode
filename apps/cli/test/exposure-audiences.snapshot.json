@@ -310,6 +310,7 @@
     "agent.queue.remove",
     "agent.queue.resume",
     "agent.queue.send",
+    "agent.queue.transfer",
     "agent.run",
     "agent.steer",
     "agentPresets.list",

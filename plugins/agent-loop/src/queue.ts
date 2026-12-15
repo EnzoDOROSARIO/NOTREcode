@@ -1,11 +1,13 @@
+import { draftsOpen, draftsUpdate } from '@notrecode/drafts/contracts'
+import { DraftDocuments } from '@notrecode/drafts/document'
 import { contribute } from '@notrecode/kernel/contribution'
 import { ParticipantSchema } from '@notrecode/kernel/delegation'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { runsGet, runsKinds, runsList, runsWatch } from '@notrecode/runs/contracts'
 import { type Migration, migrate } from '@notrecode/storage'
-import { type Message, MessagePart, messagesList, messagesSend } from '@notrecode/threads/contracts'
-import { Array, Cause, Clock, Effect, Option, Schema, Scope, Stream } from 'effect'
+import { type Message, MessagePart, messagesList, messagesSend, threadsGet } from '@notrecode/threads/contracts'
+import { Array, Cause, Clock, Effect, Option, Result, Schema, Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentRun, agentSteer } from './contracts.ts'
 import {
@@ -16,6 +18,7 @@ import {
   agentQueueRemove,
   agentQueueResume,
   agentQueueSend,
+  agentQueueTransfer,
   type QueuedMessage,
   QueuedState,
   QueueFailure,
@@ -390,6 +393,102 @@ export const queueContributions = Effect.gen(function* () {
       return yield* sendNext(threadId)
     })
 
+  /** The meta key a composer draft keeps a transferred message's non-text parts under (its pictures, files, quotes). */
+  const draftPartsKey = 'parts'
+
+  /**
+   * Puts a moved message in the target thread's composer draft: its text joins the draft's text (a blank line between
+   * them) and its pictures, files and quotes join the draft's `parts` meta. Nothing is posted and no turn starts.
+   */
+  const writeDraft = (row: Row, toThreadId: string) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const opened = yield* kernel.invoke(draftsOpen, { thread: toThreadId, purpose: 'composer' })
+      const crdt = yield* DraftDocuments.load()
+      const merged = opened.text.trim() === '' ? row.text : row.text === '' ? opened.text : `${opened.text}\n\n${row.text}`
+      const text = crdt.textDelta({ state: opened.state, current: opened.text, after: merged })
+      if (Result.isFailure(text))
+        return yield* new QueueFailure({
+          message: "the target thread's composer draft could not be read",
+          hint: 'Open that thread and retry; its draft is unchanged.',
+        })
+      if (Option.isSome(text.success)) yield* kernel.invoke(draftsUpdate, { draftId: opened.draft.id, update: text.success.value })
+      const parts = attachmentsOf(row)
+      if (Array.isReadonlyArrayEmpty(parts)) return
+      const current = crdt.meta(opened.state, draftPartsKey)
+      if (Result.isFailure(current))
+        return yield* new QueueFailure({
+          message: "the target thread's composer draft could not be read",
+          hint: 'Open that thread and retry; its draft is unchanged.',
+        })
+      const prior = typeof current.success === 'string' ? Option.getOrElse(decodeAttachments(current.success), () => []) : []
+      const delta = crdt.metaDelta({ state: opened.state, key: draftPartsKey, value: encodeAttachments([...prior, ...parts]) })
+      if (Result.isFailure(delta))
+        return yield* new QueueFailure({
+          message: "the target thread's composer draft could not be read",
+          hint: 'Open that thread and retry; its draft is unchanged.',
+        })
+      if (Option.isSome(delta.success)) yield* kernel.invoke(draftsUpdate, { draftId: opened.draft.id, update: delta.success.value })
+    })
+
+  /** Puts a row back in its thread's queue when the target could not take it. */
+  const restore = (row: Row) =>
+    sql`INSERT INTO message_queue (id, thread_id, text, created_at, seq, client_id, state, error, attachments, sender)
+        VALUES (${row.id}, ${row.thread_id}, ${row.text}, ${row.created_at}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM message_queue), NULL, 'queued', NULL, ${row.attachments}, ${row.sender ?? null})
+        ON CONFLICT (id) DO NOTHING`
+
+  /**
+   * Moves one queued row to another thread, keeping its text, attachments and sender. A busy target gets it last in its
+   * queue (`seq`, `client_id` cleared so the unique `(thread_id, client_id)` index cannot collide); an idle target gets
+   * it in its composer draft instead, so nothing runs until the person sends. A row being sent stays put.
+   */
+  const transfer = (threadId: string, id: string, toThreadId: string) =>
+    Effect.gen(function* () {
+      if (toThreadId === threadId)
+        return yield* new QueueFailure({ message: 'the message is already in this thread', hint: 'Pick another thread to move it to.' })
+      const kernel = yield* Kernel
+      yield* kernel.invoke(threadsGet, { thread: toThreadId }).pipe(
+        Effect.catchTag('ThreadNotFound', () =>
+          Effect.fail(
+            new QueueFailure({
+              message: `thread ${toThreadId} was not found`,
+              hint: `List the threads with \`notre threads list\`, then pick one.`,
+            }),
+          ),
+        ),
+      )
+      const last = yield* lastTurn(toThreadId)
+      const busy = Option.isSome(last) && activeStates.includes(last.value.state)
+      const outcome = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const [found] =
+            yield* sql<Row>`SELECT id, thread_id, text, created_at, state, error, attachments, sender, held_by FROM message_queue WHERE thread_id = ${threadId} AND id = ${id}`
+          if (found === undefined) return { kind: 'missing' as const, row: null }
+          if (found.state === 'sending')
+            return yield* new QueueFailure({
+              message: 'the message is being sent now',
+              hint: "Wait for it to post, then move the turn's next message.",
+            })
+          if (busy) {
+            const [updated] =
+              yield* sql<Row>`UPDATE message_queue SET thread_id = ${toThreadId}, seq = (SELECT COALESCE(MAX(seq), 0) + 1 FROM message_queue), client_id = NULL, state = 'queued', error = NULL, held_by = NULL WHERE id = ${id} AND state != 'sending' RETURNING id, thread_id, text, created_at, state, error, attachments, sender, held_by`
+
+            return updated === undefined ? { kind: 'missing' as const, row: null } : { kind: 'queued' as const, row: updated }
+          }
+          const [deleted] =
+            yield* sql<Row>`DELETE FROM message_queue WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' RETURNING id, thread_id, text, created_at, state, error, attachments, sender, held_by`
+
+          return deleted === undefined ? { kind: 'missing' as const, row: null } : { kind: 'drafted' as const, row: deleted }
+        }),
+      )
+      if (outcome.row === null) return { moved: null, drafted: false }
+      if (outcome.kind === 'queued') return { moved: toMessage(outcome.row), drafted: false }
+      return yield* writeDraft(outcome.row, toThreadId).pipe(
+        Effect.as({ moved: toMessage(outcome.row), drafted: true }),
+        Effect.catch(error => restore(outcome.row).pipe(Effect.andThen(Effect.fail(error)))),
+      )
+    })
+
   /**
    * What a stopped server left: each `sending` row goes back to `queued` when its post is not in the thread, else to
    * `uncertain`; then every thread whose last turn completed while nobody watched sends its next row.
@@ -545,6 +644,14 @@ export const queueContributions = Effect.gen(function* () {
 
             return { paused: false, sent }
           }).pipe(Effect.mapError(failure('resuming the queue'))),
+      }),
+      contribute(agentQueueTransfer).impl({
+        name: 'native',
+        strength: 'default',
+        run: input =>
+          transfer(input.threadId, input.id, input.toThreadId).pipe(
+            Effect.mapError(error => (error._tag === 'QueueFailure' ? error : failure('moving the message to another thread')(error))),
+          ),
       }),
     ],
   }
