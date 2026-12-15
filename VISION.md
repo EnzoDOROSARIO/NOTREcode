@@ -464,6 +464,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 147. ◐ Active threads keep their order in the thread list: a message landing in one, or its turn pausing between running and waiting, never moves its row; only starting or ending a run moves it. missing: browser evidence on desktop and phone.
 
+148. ◐ The version control graph's Hide landed also hides work the land queue landed under a new commit id (its first description line is on the trunk) and idle empty workspaces parked on it, but never a revision unlanded work builds on, and counts them in the hidden total. missing: browser evidence on the live repository, and git keeps hiding only the trunk's own ancestors.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.

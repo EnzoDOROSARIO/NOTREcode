@@ -63,10 +63,18 @@ const jjTrunk = '(trunk() | bookmarks("main") | bookmarks("master") | bookmarks(
  */
 const jjWorkRevset = `(${jjTrunk}..(@ | working_copies() | bookmarks()) | ${jjTrunk}) ~ root()`
 const jjFullRevset = `(trunk()..(@ | working_copies() | bookmarks()) | ancestors(trunk(), 10)) ~ root()`
-const jjDefaultRevset = (hideLanded: boolean) => (hideLanded ? jjWorkRevset : jjFullRevset)
 
 /** What Show landed adds to the current view: the revisions the full view lists and the work-in-progress one leaves out. */
 const jjLandedRevset = `(${jjFullRevset}) ~ (${jjWorkRevset})`
+
+/** Every revision the trunk holds: their first description lines name the work the land queue landed under new ids. */
+const jjTrunkHistoryRevset = `::${jjTrunk} ~ root()`
+
+/**
+ * The most revisions the current view reads to fill `limit` once landed copies leave: three in four of a busy repository's
+ * work tips can be copies, so the read grows by four until the view is full or this bound is reached.
+ */
+const landedReadBound = 4_000
 
 /** The remote trunks a git repository's current view starts from: every remote's `main`, `master` and `trunk`. */
 const remoteTrunkGlobs = [...trunkNames].map(name => `refs/remotes/*/${name}`)
@@ -199,6 +207,41 @@ const placed = (revisions: ReadonlyArray<Unplaced>, joinTo: string | null = null
     const revision = byCommit.get(row.commitId)
     return revision === undefined ? [] : [{ ...revision, graph: row.graph }]
   })
+}
+
+/**
+ * The work revisions the land queue already landed under a new commit id: a revision whose first description line the
+ * trunk holds, or an empty one with no description standing on landed revisions only (an idle workspace parked on a
+ * landed copy or on an older trunk revision; one on the trunk's head is a fresh workspace and stays). One leaves only
+ * when every descendant the view lists leaves too, so unlanded work keeps the revisions it builds on and the graph stays
+ * connected; the trunk's heads and the current working copy always stay. `revisions` is jj's log order, every descendant
+ * before its ancestors; a parent the view does not list is the trunk's.
+ */
+const landedCopies = (input: {
+  readonly revisions: ReadonlyArray<Unplaced>
+  readonly trunkHeads: ReadonlySet<string>
+  readonly trunkDescriptions: ReadonlySet<string>
+}): ReadonlySet<string> => {
+  const listed = new Set(input.revisions.map(revision => revision.commitId))
+  const landed = new Set<string>()
+  for (const revision of input.revisions.toReversed()) {
+    const description = revision.description.trim()
+    const standsOnLanded = revision.parents.every(parent => !listed.has(parent) || landed.has(parent))
+    const isLanded =
+      !input.trunkHeads.has(revision.commitId) && (description.length > 0 ? input.trunkDescriptions.has(description) : revision.empty && standsOnLanded)
+    if (isLanded) landed.add(revision.commitId)
+  }
+  const kept = new Set<string>()
+  const hidden = new Set<string>()
+  for (const revision of input.revisions) {
+    const keep = kept.has(revision.commitId) || !landed.has(revision.commitId) || revision.workingCopy
+    if (!keep) {
+      hidden.add(revision.commitId)
+      continue
+    }
+    for (const parent of revision.parents) kept.add(parent)
+  }
+  return hidden
 }
 
 /** The four revisions the chips jump to; one not in the list keeps its label with no change id. */
@@ -406,6 +449,44 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
     })
 
     return lines(output).length
+  })
+
+  /** Each repository's trunk descriptions, under its trunk heads' commit ids: the panel refreshes often, the trunk rarely moves. */
+  const trunkDescriptionsByRoot = new Map<string, { readonly heads: string; readonly descriptions: ReadonlySet<string> }>()
+
+  /** The trunk's heads and every first description line it holds, read again only when a head moved. */
+  const jjTrunkDescriptions = Effect.fn('vcs trunk descriptions jj')(function* (root: string) {
+    const heads = lines(yield* jj.text(['log', '--no-graph', '-r', jjTrunk, '-T', 'commit_id ++ "\\n"'], { cwd: root, ignoreWorkingCopy: true }))
+    const key = heads.toSorted().join(' ')
+    const cached = trunkDescriptionsByRoot.get(root)
+    if (cached?.heads === key) return { heads: new Set(heads), descriptions: cached.descriptions }
+
+    const output = yield* jj.text(['log', '--no-graph', '-r', jjTrunkHistoryRevset, '-T', 'description.first_line() ++ "\\n"'], {
+      cwd: root,
+      ignoreWorkingCopy: true,
+      maxOutputBytes: logOutputBytes,
+    })
+    const descriptions = new Set(lines(output).map(line => line.trim()))
+    trunkDescriptionsByRoot.set(root, { heads: key, descriptions })
+
+    return { heads: new Set(heads), descriptions }
+  })
+
+  /**
+   * The current view with the landed copies left out (`landedCopies`): read past `limit` when copies leave, so the view
+   * still lists `limit` revisions, up to `landedReadBound`. `landedHidden` counts the copies it left out.
+   */
+  const jjWorkLog = Effect.fn('vcs log jj work')(function* (root: string, limit: number) {
+    let readLimit = limit
+    for (;;) {
+      const read = yield* jjLog(root, jjWorkRevset, readLimit)
+      const trunk = yield* jjTrunkDescriptions(root)
+      const hidden = landedCopies({ revisions: read.revisions, trunkHeads: trunk.heads, trunkDescriptions: trunk.descriptions })
+      const revisions = read.revisions.filter(revision => !hidden.has(revision.commitId))
+      const exhausted = read.revisions.length <= readLimit || readLimit >= landedReadBound
+      if (exhausted || revisions.length > limit) return { ...read, revisions, landedHidden: hidden.size }
+      readLimit = Math.min(readLimit * 4, landedReadBound)
+    }
   })
 
   /** Every worktree of a git repository: its folder name and the commit its HEAD is at. */
@@ -699,12 +780,15 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
           // The Schema's decoding default answers a transport's omitted field; `kernel.invoke` hands its typed input straight
           // to the implementation, so the same default is applied here.
           const hideLanded = input.hideLanded ?? true
+          const jjWorkView = located.vcs === 'jj' && hideLanded && input.revset === undefined
           const read =
-            located.vcs === 'jj'
-              ? yield* jjLog(located.root, input.revset ?? jjDefaultRevset(hideLanded), limit)
-              : yield* gitLog(located.root, input.revset, limit, hideLanded)
+            located.vcs === 'git'
+              ? yield* gitLog(located.root, input.revset, limit, hideLanded)
+              : jjWorkView
+                ? yield* jjWorkLog(located.root, limit)
+                : yield* jjLog(located.root, input.revset ?? jjFullRevset, limit)
           const checkout = located.vcs === 'jj' ? yield* jjCheckout(located.root) : yield* gitCheckout(located.root)
-          const landedHidden = located.vcs === 'jj' && hideLanded && input.revset === undefined ? yield* jjLandedHidden(located.root, limit) : read.landedHidden
+          const landedHidden = jjWorkView ? Math.min(read.landedHidden + (yield* jjLandedHidden(located.root, limit)), limit + 1) : read.landedHidden
           // Git's uncommitted row comes on top of the `limit` commits, never in place of one.
           const listed = read.revisions.slice(0, limit + read.extra)
           const landmarks = landmarksOf(listed, read.defaultWorkspace)

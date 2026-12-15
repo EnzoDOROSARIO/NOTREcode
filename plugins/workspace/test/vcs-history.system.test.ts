@@ -498,6 +498,67 @@ describe('vcs history', () => {
   )
 
   it.live(
+    'jj: work the trunk landed under new commit ids is hidden by default, unless unlanded work is stacked on it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const commitOf = (revset: string) => Effect.map(jj.text(['log', '--no-graph', '-r', revset, '-T', 'commit_id'], { cwd: root }), id => id.trim())
+        // alone and under, each on its own bookmark; stacked (never landed) on under; an idle workspace parked on alone.
+        yield* jj.text(['new', 'main', '-m', 'alone'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'alone.txt'), 'alone\n')
+        yield* jj.text(['bookmark', 'create', 'alone', '-r', '@'], { cwd: root })
+        yield* jj.text(['new', 'main', '-m', 'under'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'under.txt'), 'under\n')
+        yield* jj.text(['new', '-m', 'stacked'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'stacked.txt'), 'stacked\n')
+        yield* jj.text(['bookmark', 'create', 'stack', '-r', '@'], { cwd: root })
+        const idle = `${root}-idle`
+        yield* Effect.addFinalizer(() => fs.remove(idle, { recursive: true, force: true }).pipe(Effect.ignore))
+        yield* jj.text(['workspace', 'add', '--name', 'idle', '-r', 'alone', idle], { cwd: root })
+        // The land queue lands copies: the same descriptions on main under new commit ids, then main edits alone.txt again.
+        yield* jj.text(['new', 'main', '-m', 'alone'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'alone.txt'), 'alone\n')
+        yield* jj.text(['new', '-m', 'under'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'under.txt'), 'under\n')
+        yield* jj.text(['new', '-m', 'later'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'alone.txt'), 'alone, edited later\n')
+        yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+        yield* jj.text(['new', 'main'], { cwd: root })
+        const alone = yield* commitOf('alone')
+        const under = yield* commitOf('stack-')
+        const stacked = yield* commitOf('stack')
+        const idleHead = yield* commitOf('idle@')
+        const trunkHead = yield* commitOf('main')
+        const current = yield* commitOf('@')
+
+        const hidden = yield* kernel.invoke(vcsLog, { root })
+        const hiddenIds = hidden.revisions.map(revision => revision.commitId)
+        // The landed copy and the empty workspace parked on it leave; under stays, because stacked builds on it.
+        assert.sameMembers(hiddenIds, [current, stacked, under, trunkHead])
+        assertTopological(hidden.revisions)
+        // base and main's own alone and under copies (the trunk's ancestors), plus alone and the idle workspace's head.
+        assert.strictEqual(hidden.landedHidden, 5)
+        // The copies leave after the read, which reads on until `limit` revisions are left to list.
+        const limited = yield* kernel.invoke(vcsLog, { root, limit: 3 })
+        assert.lengthOf(limited.revisions, 3)
+        assert.isTrue(limited.truncated)
+        assert.includeMembers(
+          hiddenIds,
+          limited.revisions.map(revision => revision.commitId),
+        )
+
+        const shown = yield* kernel.invoke(vcsLog, { root, hideLanded: false })
+        const shownIds = shown.revisions.map(revision => revision.commitId)
+        assert.includeMembers(shownIds, [current, stacked, under, trunkHead, alone, idleHead])
+        assert.strictEqual(shown.landedHidden, 0)
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
     'git: the commits the remote trunk already holds are hidden by default, and `hideLanded: false` lists them again',
     () =>
       Effect.gen(function* () {
