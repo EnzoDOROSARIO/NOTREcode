@@ -1,12 +1,12 @@
 import { Host } from '@notrecode/host'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { ChildProcessSpawner } from 'effect/process'
-import { Config, Clock, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
+import { Config, Clock, Duration, Effect, FileSystem, Option, Path, Ref, Schedule, Schema } from 'effect'
 import {
   type ActionResult,
   type KindReport,
@@ -48,8 +48,13 @@ export interface LeftoversOptions {
   readonly olderThanDays?: number
   /** Answer the last scan while it is younger than `autoScanIntervalMinutes`. Default off. */
   readonly autoScan?: boolean
-  /** How long a scan stays fresh with `autoScan` on. Default 60. */
+  /** How long a scan stays fresh with `autoScan` on, and how often `autoReap` sweeps. Default 60. */
   readonly autoScanIntervalMinutes?: number
+  /**
+   * Every `autoScanIntervalMinutes`, remove the thread workspaces and JJ workspaces a removal receipt says would go,
+   * without force: one holding unlanded work, ignored files or a live session stays. Default off.
+   */
+  readonly autoReap?: boolean
   /**
    * Installation home the ownership ledger lives under (`<home>/leftovers/owners.json`). Default `NOTRECODE_HOME`, else
    * `$HOME/.notrecode`, the same rule `packages/runtime` and the processes supervisor resolve.
@@ -68,6 +73,9 @@ interface Gated {
 }
 
 const defaultOlderThanDays = 7
+
+/** The kinds an unattended sweep may remove: their owners refuse unlanded work themselves, so no force is ever needed. */
+const autoReapKinds: ReadonlyArray<string> = ['workspace', 'jj-workspace']
 
 /** `NOTRECODE_HOME`, else `$HOME/.notrecode`: where the ownership ledger of this installation lives. */
 const resolveHome = Effect.fn('leftovers resolve home')(function* (configured: string | undefined) {
@@ -524,6 +532,39 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
             outcomes: input.ids.map((id): Outcome => answered.get(id) ?? { id, removed: false, message: 'Not a current leftover: run leftovers.list again.' }),
           }
         })
+
+      /**
+       * The unattended sweep: the same receipt a person's removal takes, minus the person, over the safe kinds only.
+       * Through the kernel as an automation, so guards and observers see each removal like any call.
+       */
+      if (options.autoReap === true) {
+        const kinds = autoReapKinds.filter(kind => configured.includes(kind))
+        const handle = yield* KernelHandle
+        const sweep = Effect.gen(function* () {
+          const criteria = criteriaOf({})
+          const { items, kinds: reports } = yield* list({ kinds: [...kinds], refresh: true })
+          const receipt = Actions.receiptOf({ action: 'remove', ids: items.map(item => item.id), items, kinds: reports })
+          const ready = receipt.items.filter(item => item.outcome === 'will').map(item => item.id)
+          const outcomes = (yield* Effect.forEach(Actions.groupIdsByKind(ready), ([kind, ids]) => reapKind(kind, ids, criteria), { concurrency: 2 })).flat()
+          yield* Effect.logInfo('leftovers: auto-reap swept', {
+            removed: outcomes.filter(outcome => outcome.removed).map(outcome => outcome.id),
+            refused: outcomes.filter(outcome => !outcome.removed).map(outcome => `${outcome.id}: ${outcome.message}`),
+          })
+        }).pipe(Effect.withSpan('leftovers auto-reap'))
+        const tick = Effect.flatMap(handle.ready, kernel =>
+          sweep.pipe(
+            Effect.provideService(Kernel, kernel),
+            withInvocation({ participant: { id: 'automation:leftovers-reap', kind: 'automation' }, scope: {}, correlationId: 'leftovers-reap' }),
+          ),
+        )
+        yield* Effect.forkScoped(
+          Effect.sleep(Duration.minutes(options.autoScanIntervalMinutes ?? 60)).pipe(
+            Effect.andThen(tick),
+            Effect.catchCause(cause => Effect.logWarning('leftovers: an auto-reap sweep failed; the next one retries', { cause: String(cause) })),
+            Effect.repeat(Schedule.forever),
+          ),
+        )
+      }
 
       /** Records what a starter leaves running; the record's start time is the ledger's, not the caller's. */
       const own = (input: typeof leftoversOwn.input.Type) => Effect.flatMap(owners, ledger => ledger.record(input)).pipe(Effect.mapError(leftoverFailure))

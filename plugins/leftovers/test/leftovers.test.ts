@@ -7,7 +7,8 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
-import { Effect, Ref, Schema } from 'effect'
+import { Effect, Queue, Ref, Schema } from 'effect'
+import { TestClock } from 'effect/testing'
 import { type Leftover, leftoversList, leftoversReap, leftoversRemove, leftoversScan, type Outcome } from '../src/contracts.ts'
 import { leftoversPlugin } from '../src/index.ts'
 import { leftoversPanel, leftoversSettingsSection } from '../src/ui-metadata.ts'
@@ -34,7 +35,7 @@ const runtimeFixture = definePlugin({
 
 const item = (id: string, removable = true, blocker: string | null = null): Leftover => ({
   id,
-  kind: 'fixture',
+  kind: id.slice(0, id.indexOf(':')),
   title: `title ${id}`,
   detail: `detail ${id}`,
   since: 1_000,
@@ -44,25 +45,32 @@ const item = (id: string, removable = true, blocker: string | null = null): Left
   ownerGone: false,
 })
 
-/** Kind `fixture`: two items, one blocked; its reaps land in a `Ref` so the test sees exactly which ids were asked for. */
-const fixturePlugin = (reaped: Ref.Ref<ReadonlyArray<string>>) =>
+/**
+ * Each kind (default `fixture`): two items, one blocked; its reaps land in a `Ref` so the test sees exactly which ids were
+ * asked for, and each finished reap is offered to `reaps` when given.
+ */
+const fixturePlugin = (
+  reaped: Ref.Ref<ReadonlyArray<string>>,
+  options: { readonly kinds?: ReadonlyArray<string>; readonly reaps?: Queue.Queue<ReadonlyArray<string>> } = {},
+) =>
   definePlugin({
     id: 'leftovers-fixture',
     version: '1.0.0',
     setup: Effect.sync(() => {
-      const items = [item('fixture:a'), item('fixture:b', false, 'a fixture blocker says why')]
-      const scan = () => Effect.succeed(items)
+      const kinds = options.kinds ?? ['fixture']
+      const scan = (input: { readonly kind: string }) => Effect.succeed([item(`${input.kind}:a`), item(`${input.kind}:b`, false, 'a fixture blocker says why')])
       return [
-        whenLoaded(contribute(leftoversScan).impl({ name: 'fixture', match: { keys: ['fixture'] }, run: scan })),
+        whenLoaded(contribute(leftoversScan).impl({ name: 'fixture', match: { keys: kinds }, run: scan })),
         whenLoaded(
           contribute(leftoversReap).impl({
             name: 'fixture',
-            match: { keys: ['fixture'] },
+            match: { keys: kinds },
             run: input =>
               Effect.gen(function* () {
-                const fresh = yield* scan()
+                const fresh = yield* scan(input)
                 const removable = input.ids.filter(id => fresh.some(entry => entry.id === id && entry.removable))
                 yield* Ref.update(reaped, previous => [...previous, ...removable])
+                if (options.reaps !== undefined) yield* Queue.offer(options.reaps, removable)
 
                 return input.ids.map((id): Outcome =>
                   removable.includes(id)
@@ -116,6 +124,30 @@ describe('leftovers', () => {
         { id: 'ghost:x', removed: false, message: 'Unknown leftover kind ghost: leftovers.list names the kinds this installation lists.' },
       ])
       assert.deepStrictEqual(yield* Ref.get(reaped), ['fixture:a'], 'only the removable id ever reached the owner')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('autoReap sweeps only the workspace kinds, each interval, and only what a removal receipt would take', () =>
+    Effect.gen(function* () {
+      const reaped = yield* Ref.make<ReadonlyArray<string>>([])
+      const reaps = yield* Queue.unbounded<ReadonlyArray<string>>()
+      yield* makeKernel([
+        runtimeFixture,
+        fixturePlugin(reaped, { kinds: ['workspace', 'jj-workspace', 'fixture'], reaps }),
+        leftoversPlugin({ kinds: ['workspace', 'jj-workspace', 'fixture'], autoReap: true, autoScanIntervalMinutes: 5 }),
+      ]).pipe(Effect.provide(NodeServices.layer))
+      yield* TestClock.adjust('5 minutes')
+      const first = [yield* Queue.take(reaps), yield* Queue.take(reaps)].flat().toSorted()
+      assert.deepStrictEqual(first, ['jj-workspace:a', 'workspace:a'], 'the blocked item stays, and only the safe kinds are swept')
+      yield* TestClock.adjust('5 minutes')
+      yield* Queue.take(reaps)
+      yield* Queue.take(reaps)
+      assert.deepStrictEqual(
+        (yield* Ref.get(reaped)).filter(id => id.startsWith('fixture:')),
+        [],
+        'a kind outside the safe set is never reaped unattended',
+      )
+      assert.strictEqual((yield* Ref.get(reaped)).length, 4, 'each interval sweeps again')
     }).pipe(Effect.scoped),
   )
 

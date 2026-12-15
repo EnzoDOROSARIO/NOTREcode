@@ -72,14 +72,15 @@ read are refusals naming the next step, never a guess.
 
 `plugins.builtin.leftovers.config`:
 
-| Field                     | Default                                                                          | Meaning                                                            |
-| ------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `kinds`                   | `process`, `workspace`, `jj-workspace`, `run`, `artifact`, `owned`, `worker-run` | The kinds to fan out over                                          |
-| `olderThanDays`           | `7`                                                                              | Grace period: a younger leftover is left alone                     |
-| `autoScan`                | `false`                                                                          | Answer the last scan while it is fresh instead of scanning on open |
-| `autoScanIntervalMinutes` | `60`                                                                             | How long a scan stays fresh with auto-scan on                      |
+| Field                     | Default                                                                          | Meaning                                                              |
+| ------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `kinds`                   | `process`, `workspace`, `jj-workspace`, `run`, `artifact`, `owned`, `worker-run` | The kinds to fan out over                                            |
+| `olderThanDays`           | `7`                                                                              | Grace period: a younger leftover is left alone                       |
+| `autoScan`                | `false`                                                                          | Answer the last scan while it is fresh instead of scanning on open   |
+| `autoScanIntervalMinutes` | `60`                                                                             | How long a scan stays fresh with auto-scan on, and the sweep period  |
+| `autoReap`                | `false`                                                                          | Remove removable `workspace` and `jj-workspace` leftovers on a timer |
 
-Nothing runs until an operation is called: loading the plugin registers the operations and the Settings section only.
+Nothing runs until an operation is called: loading the plugin registers the operations and the Settings section only. With `autoReap` on, a sweep every `autoScanIntervalMinutes` removes what a removal receipt says would go among `workspace` and `jj-workspace` leftovers, without force: unlanded work, ignored files and a live session still keep a workspace.
 
 ## Removing
 

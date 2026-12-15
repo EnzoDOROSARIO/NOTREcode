@@ -18,9 +18,14 @@ export const LeftoversSettings = Schema.Struct({
   autoScan: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Answer the last scan while it is fresh, instead of scanning again each time the Leftovers panel opens. Default off.',
   }),
-  /** How long a scan stays fresh with auto-scan on. Default 60. */
+  /** How long a scan stays fresh with auto-scan on, and how often auto-reap sweeps. Default 60. */
   autoScanIntervalMinutes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))).annotate({
-    description: 'How many minutes a scan stays fresh while auto-scan is on. Default 60.',
+    description: 'How many minutes a scan stays fresh while auto-scan is on, and how often auto-reap sweeps. Default 60.',
+  }),
+  /** Remove removable thread workspaces and JJ workspaces on a timer, without force. Default off. */
+  autoReap: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Every autoScanIntervalMinutes, remove the thread workspaces and JJ workspaces a removal would take, without force: one holding unlanded work, ignored files or a live session stays. Default off.',
   }),
 })
 export type LeftoversSettings = typeof LeftoversSettings.Type
