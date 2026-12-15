@@ -9,7 +9,7 @@ import { reviewsAccept, reviewsGet, reviewsList, reviewsReject } from '@notrecod
 import { runsGet } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { agentRun } from '@notrecode/agent-loop/contracts'
-import { Effect, FileSystem, Path, type Scope } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Path, type Scope, Stream } from 'effect'
 import {
   backlogClaim,
   backlogCreate,
@@ -22,6 +22,7 @@ import {
   backlogRemove,
   backlogStart,
   backlogUpdate,
+  backlogWatch,
 } from '../src/contracts.ts'
 import { ItemRefs } from '../src/refs.ts'
 import { as, assertOnMain, initRepo, mainDescription, scratch, session, untilItem } from './harness.ts'
@@ -203,6 +204,37 @@ describe('lifecycle', () => {
           const prompt = first?.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('') ?? ''
           assert.include(prompt, `b:${item.id}: Fix login`, 'the item is the prompt')
           assert.include(prompt, 'The form drops the password.')
+        }),
+      )
+    }),
+  )
+
+  live('the first review state of an item links the run, even when the review opens before start hears back', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [{ text: ['nothing to change'] }] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Look at notes', status: 'todo' })
+          const subscribed = yield* Deferred.make<void>()
+          const firstReview = yield* kernel.stream(backlogWatch, {}).pipe(
+            Stream.tap(change => (change._tag === 'Subscribed' ? Deferred.succeed(subscribed, undefined) : Effect.void)),
+            Stream.filter(change => change._tag !== 'Subscribed' && change.id === item.id),
+            Stream.mapEffect(() => Effect.map(kernel.invoke(backlogGet, { id: item.id }), detail => detail.item)),
+            Stream.filter(each => each.status === 'review'),
+            Stream.runHead,
+            Effect.flatMap(Effect.fromOption),
+            Effect.forkChild,
+          )
+          yield* Deferred.await(subscribed)
+          // `wait: true` answers once the run parks, so the review opens before `start` hears back from `agent.run`.
+          const started = yield* kernel.invoke(backlogStart, { id: item.id, wait: true })
+          const inReview = yield* Fiber.join(firstReview)
+          assert.isTrue(
+            inReview.links.some(link => link.type === 'run' && link.relation === 'attempt' && link.target === started.runId),
+            `the first review state links the run (${JSON.stringify(inReview.links.map(link => `${link.type}:${link.target}`))})`,
+          )
         }),
       )
     }),

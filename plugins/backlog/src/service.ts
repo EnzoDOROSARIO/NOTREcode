@@ -1172,7 +1172,10 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
             yield* serialized(
               Effect.gen(function* () {
                 const at = yield* Clock.currentTimeMillis
-                const latest = withLink(yield* load(item.id), { type: 'review', target: input.reviewId, relation: 'attempt', at })
+                // The turn runs before `agent.run` answers `start`, so its review can open first: the run is linked here
+                // too, or the item would sit in review without the run the review holds.
+                const withRun = withLink(yield* load(item.id), { type: 'run', target: input.runId, relation: 'attempt', at })
+                const latest = withLink(withRun, { type: 'review', target: input.reviewId, relation: 'attempt', at })
                 // Dogfooding F21: a timer woke the thread of a done item and its review moved the item back to review.
                 // Finished work stays finished; a person reopens it, with the review linked for them to decide.
                 const category = board.categoryOf(latest.status)
