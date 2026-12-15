@@ -35,7 +35,7 @@ export const tuiBoot = {
   step,
   view,
   darkTheme,
-  ScreenRegistry,
+  ScreenRegistry: { of: ScreenRegistry.of, remember: ScreenRegistry.remember, loader: ScreenRegistry.loader, entries: ScreenRegistry.entries },
   runCommand,
   Layout,
   Canvas,

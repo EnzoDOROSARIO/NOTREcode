@@ -66,6 +66,9 @@ export interface SceneKernelInput {
   readonly park?: ((operation: string) => boolean) | undefined
 }
 
+/** Each kernel's refusal log, kept out of the instance so two checkouts' copies of the class stay structurally equal. */
+const logs = new WeakMap<SceneKernel, Queue.Queue<SceneRefusal>>()
+
 /**
  * What a scene's kernel answers with, and the calls it refused: a test asserts the refusal, a browser scene renders it.
  * `SceneKernel.make` builds one from a scene's fixtures.
@@ -75,18 +78,19 @@ export class SceneKernel {
   readonly client: TransportClient
   /** Every call the scene refused, in call order, for a caller inside an effect. */
   readonly refusals: Effect.Effect<ReadonlyArray<SceneRefusal>>
-  readonly #log: Queue.Queue<SceneRefusal>
 
   private constructor(client: TransportClient, log: Queue.Queue<SceneRefusal>) {
     this.client = client
-    this.#log = log
+    logs.set(this, log)
     this.refusals = Effect.map(Queue.takeAll(log), found => [...found])
   }
 
   /** Every call the scene refused so far, read without effect: a test that settled a call reads what it left behind. */
   refusedCalls(): ReadonlyArray<SceneRefusal> {
+    const log = logs.get(this)
+    if (log === undefined) return []
     const found: Array<SceneRefusal> = []
-    for (let next = Effect.runSync(Queue.poll(this.#log)); Option.isSome(next); next = Effect.runSync(Queue.poll(this.#log))) found.push(next.value)
+    for (let next = Effect.runSync(Queue.poll(log)); Option.isSome(next); next = Effect.runSync(Queue.poll(log))) found.push(next.value)
     return found
   }
 

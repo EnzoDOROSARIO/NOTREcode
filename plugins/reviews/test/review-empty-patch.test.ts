@@ -127,7 +127,11 @@ const diffAction = (output: Schema.Json) => {
  * frame clips the id the omitted-patch hint prints mid-uuid, so the fold covers a run of hex and dashes, not only a
  * whole uuid.
  */
-const clean = (text: string) => text.replace(/[0-9a-f]{8,}(?:-[0-9a-f]{2,})*/gu, '<id>')
+const clean = (text: string) =>
+  text
+    .replace(/[0-9a-f]{8,}(?:-[0-9a-f]{2,})*/gu, '<id>')
+    // Independent context items can arrive in either order; the Review proof does not depend on their completion order.
+    .replace(/([^\n]*│ Changes ·[^\n]*\n)([^\n]*│ Where ·[^\n]*\n)/gu, '$2$1')
 
 /** A frame's text with its borders and wrapping folded, for a sentence the pager wraps across rows. */
 const oneLine = (text: string) => text.replace(/[│┌┐└┘─]/gu, ' ').replace(/\s+/gu, ' ')
