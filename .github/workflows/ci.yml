@@ -1064,9 +1064,12 @@ jobs:
   # keeps its verdict out of the branch's gate (an expected finding is not a red branch), and it stays out of
   # `cancel-siblings`' `needs` so a red sibling never cancels it before it reports. The files it runs carry those claims:
   # the help session and the invite flow (`assist`), and every `processes` file (groups, `/bin/sh`, detached spawns, the
-  # supervisor's orphan record, log encoding). Nothing is quarantined here: a failure is listed in the landing's body.
+  # supervisor's orphan record, log encoding), plus the Windows-native layer (plans/work/windows-native.md): the host
+  # adapters (the portable spawner, file system, signal mailbox, tree kill), the PATH/PATHEXT lookup, the PowerShell
+  # installer and the `Path` spelling PowerShell passes. Nothing is quarantined here: a failure is listed in the
+  # landing's body.
   windows:
-    name: windows (assist and processes, findings only)
+    name: windows (native layer, assist and processes, findings only)
     needs: changes
     # GitHub-only, twice over: CircleCI has no `windows-latest` executor, and `tooling/ci-circleci` drops every job gated
     # on the provider, so its copy never carries this one.
@@ -1097,3 +1100,7 @@ jobs:
       # filter, not a glob, so PowerShell needs no expansion of it.
       - name: Run the help session, the invite flow and the process tests
         run: pnpm exec vitest run plugins/assist/test/session.test.ts plugins/assist/test/invite.test.ts plugins/processes/test/
+
+      # The Windows-native layer's own claims, unit and system projects both (directories are filters, as above).
+      - name: Run the Windows-native host, PATH and installer tests
+        run: pnpm exec vitest run packages/host/test/ deploy/test/install-windows.system.test.ts apps/cli/test/windows-path-name.system.test.ts plugins/ai-accounts/test/harness-versions-windows.system.test.ts

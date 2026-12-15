@@ -34,30 +34,6 @@ const inventory = (options: { readonly path: string; readonly accounts?: AiAccou
 const row = (rows: ReadonlyArray<VersionRow>, provider: string) => rows.find(each => each.provider === provider)
 
 describe('harness versions', () => {
-  // Windows names a CLI by each PATHEXT extension in every PATH directory: on a long PATH the candidate list ran past its
-  // cap before reaching `C:\\Users\\me\\.local\\bin\\claude.exe`, which then read as missing.
-  it.live.runIf(globalThis.process.platform === 'win32')('finds a Windows CLI late on a long PATH with the full PATHEXT', () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { directory, mkdir, path, root } = yield* fixtureRoot
-        const fs = yield* FileSystem.FileSystem
-        const early = Array.from({ length: 80 }, (_, index) => directory(`empty-${String(index)}`))
-        yield* Effect.forEach(early, mkdir, { discard: true })
-        const late = directory('late')
-        yield* mkdir(late)
-        // A real program that is not Claude Code: its `--version` fails, but the file is found, so the row is not `missing`.
-        yield* fs.copyFile(path.join(globalThis.process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'whoami.exe'), path.join(late, 'claude.exe'))
-        const searchPath = [...early, late].join(';')
-        const { kernel } = yield* accountsKernel({ accounts: { cli: {} } })
-        const rows = yield* kernel
-          .invoke(harnessVersions, {})
-          .pipe(withEnv({ HOME: root, PATH: searchPath, PATHEXT: '.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC', TMPDIR: root }))
-        assert.notStrictEqual(row(rows, 'claude')?.installedState, 'missing')
-        assert.strictEqual(row(rows, 'claude')?.resolvedPath, path.join(late, 'claude.exe'))
-      }),
-    ).pipe(Effect.provide(NodeServices.layer)),
-  )
-
   it.live('a second read of unchanged executables spawns nothing, and an installer that swaps the file is read again', () =>
     Effect.scoped(
       Effect.gen(function* () {

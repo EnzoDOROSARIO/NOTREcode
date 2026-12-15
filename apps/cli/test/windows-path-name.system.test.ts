@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Stream } from 'effect'
+import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 
 /**
@@ -10,6 +10,11 @@ import { ChildProcess } from 'effect/process'
  * names are case-sensitive everywhere else, where `Path` is another variable.
  */
 const windows = globalThis.process.platform === 'win32'
+
+/** The part of `notre harness versions --json` this test reads, decoded once at the process boundary. */
+const VersionRows = Schema.fromJsonString(
+  Schema.Array(Schema.Struct({ provider: Schema.String, installedState: Schema.String, resolvedPath: Schema.optionalKey(Schema.String) })),
+)
 
 describe.runIf(windows)('a notre started from PowerShell', () => {
   // One real `notre` start from source (a few seconds on a loaded machine).
@@ -39,7 +44,7 @@ describe.runIf(windows)('a notre started from PowerShell', () => {
           })
           const [exitCode, stdout] = yield* Effect.all([child.exitCode, Stream.mkString(Stream.decodeText(child.stdout))], { concurrency: 'unbounded' })
           assert.strictEqual(Number(exitCode), 0, stdout)
-          const rows: ReadonlyArray<{ readonly provider: string; readonly installedState: string; readonly resolvedPath?: string }> = JSON.parse(stdout)
+          const rows = yield* Schema.decodeUnknownEffect(VersionRows)(stdout)
           const claude = rows.find(row => row.provider === 'claude')
           assert.notStrictEqual(claude?.installedState, 'missing', stdout)
           assert.strictEqual(claude?.resolvedPath, path.join(bin, 'claude.exe'))

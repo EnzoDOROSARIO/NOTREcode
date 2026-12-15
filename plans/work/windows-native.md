@@ -42,7 +42,7 @@ Reference: how other harnesses run natively on Windows (adopt-from-reference, on
 | 5 | Processes supervisor pty (ConPTY under Node and Bun), editors, `shell.run` in Git Bash, the model told which shell | landed; `pty-runtime.system.test.ts` |
 | 6 | Paths (W11), the web UI's stylesheet on Windows, projects rail, file locks (W12) | landed |
 | 7 | Windows binary build, `install.ps1`, release workflow (W8); `serve install` hint (W7 open) | landed; `install-windows.system.test.ts` |
-| 8 | Unit suite on Windows: the remaining red files are platform assumptions of the tests themselves (POSIX modes, `#!/bin/sh` fixtures, `.pathname`, `/tmp`), listed in the baseline comparison | open: a Windows CI job and test fixes |
+| 8 | Unit suite on Windows: the remaining red files are platform assumptions of the tests themselves (POSIX modes, `#!/bin/sh` fixtures, `.pathname`, `/tmp`), listed in the baseline comparison | open: test fixes; CI's non-gating `windows` job (GitHub, `windows-latest`) runs the processes and assist tests and now the host, PATH, installer and harness-inventory Windows tests |
 
 Verified on Windows 11 (x64, French locale): from a checkout, the Node bundle and the compiled `notre-bun-bytecode.exe`:
 `status`, `threads list`, `doctor`, `serve` with the styled web UI, `serve --restart` takeover, the shared daemon,
@@ -51,5 +51,5 @@ authenticated through `claude.exe`), and `verification/src/scratch/main.ts smoke
 writes a file through Git Bash). Not verified: a real model turn through a subscription CLI (it spends tokens), the TUI
 in Windows Terminal, and Windows on Arm.
 
-Resume here: chunk 8 — run the unit project on Windows (`--shard i/12`), fix the test fixtures that assume POSIX, add a
-Windows CI job; then W7.
+Resume here: chunk 8 — run the unit project on Windows (`--shard i/12`), fix the test fixtures that assume POSIX, and
+widen CI's `windows` job as files turn green; then W7.
