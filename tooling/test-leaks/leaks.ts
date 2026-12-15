@@ -113,35 +113,34 @@ const commandPaths = (command: string): ReadonlyArray<string> =>
 
 const lastSegment = (child: string) => pathSegments(child).at(-1) ?? ''
 
-const readText = (file: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    return yield* fs.readFileString(file).pipe(
-      Effect.mapError(
-        error =>
-          new TestLeakScanFailed({
-            message: `could not read ${file} while finding the test temporary-home prefixes: ${error.message}`,
-            hint: 'Keep the test directories readable; a prefix the scan cannot read is a home it cannot recognize, so the run must not pass.',
-          }),
-      ),
-    )
-  })
+const readText = Effect.fn('text read')(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem
+  return yield* fs.readFileString(file).pipe(
+    Effect.mapError(
+      error =>
+        new TestLeakScanFailed({
+          message: `could not read ${file} while finding the test temporary-home prefixes: ${error.message}`,
+          hint: 'Keep the test directories readable; a prefix the scan cannot read is a home it cannot recognize, so the run must not pass.',
+        }),
+    ),
+  )
+})
 
-const filesMatching = (root: string, pattern: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const found = yield* fs.glob(pattern, { root }).pipe(
-      Effect.mapError(
-        error =>
-          new TestLeakScanFailed({
-            message: `could not list ${pattern} under ${root} while finding the test temporary-home prefixes: ${error.message}`,
-            hint: 'Keep the test directories readable; a prefix the scan cannot read is a home it cannot recognize, so the run must not pass.',
-          }),
-      ),
-    )
-    return found.map(file => path.join(root, file))
-  })
+const filesMatching = Effect.fn('files matching')(function* (root: string, pattern: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const found = yield* fs.glob(pattern, { root }).pipe(
+    Effect.mapError(
+      error =>
+        new TestLeakScanFailed({
+          message: `could not list ${pattern} under ${root} while finding the test temporary-home prefixes: ${error.message}`,
+          hint: 'Keep the test directories readable; a prefix the scan cannot read is a home it cannot recognize, so the run must not pass.',
+        }),
+    ),
+  )
+
+  return found.map(file => path.join(root, file))
+})
 
 /**
  * The process snapshot as `pid command` lines: `ps` on macOS and Linux; on Windows, PowerShell's CIM view of
@@ -194,6 +193,7 @@ const listProcesses = Effect.scoped(
       Effect.mapError(error => failure(String(error))),
     )
     if (Number(exitCode) !== 0) return yield* failure(`it exited ${Number(exitCode)}`)
+
     return output
   }),
 )
@@ -214,35 +214,34 @@ const temporaryRoots = Effect.gen(function* () {
   const root = path.dirname(probe)
   const real = yield* fs.realPath(root).pipe(Effect.orElseSucceed(() => root))
   yield* fs.remove(probe, { recursive: true, force: true }).pipe(Effect.ignore)
+
   return [root, real, '/tmp', '/private/tmp', '/var/tmp', '/private/var/tmp']
 })
 
 /** The test temporary-home prefixes: every `prefix: '…-'` of a test, a test harness, or the verification checks. */
-const prefixesOf = (repoRoot: string) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const groups: ReadonlyArray<readonly [string, string]> = [
-      [repoRoot, 'acceptance/test/**/*.ts'],
-      [repoRoot, 'evals/test/**/*.ts'],
-      [repoRoot, 'deploy/test/**/*.ts'],
-      [repoRoot, 'docs/test/**/*.ts'],
-      [repoRoot, 'docs/guide/*/test/**/*.ts'],
-      [repoRoot, 'verification/test/**/*.ts'],
-      [repoRoot, 'verification/src/**/*.ts'],
-      [repoRoot, 'tooling/*/test/**/*.ts'],
-      [repoRoot, 'poc/*/test/**/*.ts'],
-      ...[path.join(repoRoot, 'packages'), path.join(repoRoot, 'plugins'), path.join(repoRoot, 'apps')].map(
-        directory => [directory, '*/test/**/*.ts'] as const,
-      ),
-    ]
-    const files = yield* Effect.forEach(groups, ([root, pattern]) => filesMatching(root, pattern), { concurrency: 4 }).pipe(
-      Effect.map(found => [...new Set(found.flat())]),
-    )
-    const sources = yield* Effect.forEach(files, readText, { concurrency: 16 })
-    const prefixes = new Set<string>()
-    for (const source of sources) for (const prefix of TestLeaks.tempPrefixesNamed(source)) prefixes.add(prefix)
-    return [...prefixes]
-  })
+const prefixesOf = Effect.fn('prefixes of')(function* (repoRoot: string) {
+  const path = yield* Path.Path
+  const groups: ReadonlyArray<readonly [string, string]> = [
+    [repoRoot, 'verification/acceptance/test/**/*.ts'],
+    [repoRoot, 'verification/evals/test/**/*.ts'],
+    [repoRoot, 'deploy/test/**/*.ts'],
+    [repoRoot, 'docs/test/**/*.ts'],
+    [repoRoot, 'docs/guide/*/test/**/*.ts'],
+    [repoRoot, 'verification/test/**/*.ts'],
+    [repoRoot, 'verification/src/**/*.ts'],
+    [repoRoot, 'tooling/*/test/**/*.ts'],
+    [repoRoot, 'poc/*/test/**/*.ts'],
+    ...[path.join(repoRoot, 'packages'), path.join(repoRoot, 'plugins'), path.join(repoRoot, 'apps')].map(directory => [directory, '*/test/**/*.ts'] as const),
+  ]
+  const files = yield* Effect.forEach(groups, ([root, pattern]) => filesMatching(root, pattern), { concurrency: 4 }).pipe(
+    Effect.map(found => [...new Set(found.flat())]),
+  )
+  const sources = yield* Effect.forEach(files, readText, { concurrency: 16 })
+
+  const prefixes = new Set<string>()
+  for (const source of sources) for (const prefix of TestLeaks.tempPrefixesNamed(source)) prefixes.add(prefix)
+  return [...prefixes]
+})
 
 /** The process snapshot a test run is judged by: pids at the start, then the leaks it left behind. */
 export class TestLeaks {
@@ -358,6 +357,7 @@ export class TestLeaks {
   /** Every live pid: a pid present before the run is another run's leftover, not this run's leak. */
   static readonly pids = Effect.gen(function* () {
     const output = yield* listProcesses
+
     return new Set(TestLeaks.namedProcesses(output).map(named => named.pid))
   })
 
@@ -393,6 +393,7 @@ export class TestLeaks {
           ),
         { concurrency: 4 },
       )
+
       return TestLeaks.temporaryHomes({ entries: listed.flat(), prefixes })
     })
 
@@ -417,6 +418,7 @@ export class TestLeaks {
             if (parent === current) return undefined
             current = parent
           }
+
           return undefined
         })
       const commands = [...new Set(options.commands)]
@@ -428,10 +430,12 @@ export class TestLeaks {
               const found = yield* rootOf(candidate)
               if (found !== undefined) return [command, found] as const
             }
+
             return [command, undefined] as const
           }),
         { concurrency: 8 },
       )
+
       const resolved = new Map(answers.filter(([, found]) => found !== undefined))
       return { root: options.root, of: (command: string) => resolved.get(command) }
     })
@@ -468,6 +472,7 @@ export class TestLeaks {
         root: options.repoRoot,
         commands: processes.filter(entry => TestLeaks.homesNamed(entry.command).length > 0).map(entry => entry.command),
       })
+
       const lookup: LeakLookup = {
         output,
         roots,

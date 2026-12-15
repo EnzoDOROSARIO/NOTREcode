@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 import { InvalidSubscription } from './crypto.ts'
 
@@ -47,6 +47,7 @@ const Label = Schema.optionalKey(Schema.String.check(Schema.isMaxLength(80)))
 export const pushPublicKey = defineOperation({
   id: 'push.publicKey',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'The VAPID application server key this installation signs pushes with, as base64url (the browser passes its bytes as `applicationServerKey` when it subscribes).',
   input: Schema.Struct({}),
@@ -57,6 +58,7 @@ export const pushPublicKey = defineOperation({
 export const pushSubscribe = defineOperation({
   id: 'push.subscribe',
   kind: 'mutation',
+  exposure: ['ui'],
   description:
     'Store the calling participant’s browser push subscription (from `PushManager.subscribe`); re-subscribing to the same endpoint updates it. Only browser push services and configured origins are accepted. Runs only when the user asked to turn push on for this device.',
   input: Schema.Struct({ endpoint: Schema.String.check(Schema.isMaxLength(2_000)), keys: SubscriptionKeys, label: Label }),
@@ -67,6 +69,7 @@ export const pushSubscribe = defineOperation({
 export const pushList = defineOperation({
   id: 'push.list',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'The calling participant’s push subscriptions: device origin, label, when it last received a push and how many deliveries it refused. Never the endpoint or keys.',
   input: Schema.Struct({}),
@@ -77,19 +80,20 @@ export const pushList = defineOperation({
 export const pushUnsubscribe = defineOperation({
   id: 'push.unsubscribe',
   kind: 'mutation',
+  exposure: ['ui'],
   description: 'Remove one of the calling participant’s push subscriptions (the browser’s `unsubscribe` already happened). Runs only when the user asked.',
   input: Schema.Struct({ id: Schema.String }),
   output: Schema.Struct({ removed: Schema.Boolean }),
   error: PushStorageFailure,
 })
 
-export const PushTestResult = Schema.Struct({
+const PushTestResult = Schema.Struct({
   delivered: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** Subscriptions the push service reported gone (404/410); they are deleted. */
   gone: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   failed: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 })
-export type PushTestResult = typeof PushTestResult.Type
+type PushTestResult = typeof PushTestResult.Type
 
 export const pushTest = defineOperation({
   id: 'push.test',

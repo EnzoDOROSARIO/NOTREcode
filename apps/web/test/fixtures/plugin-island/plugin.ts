@@ -1,5 +1,5 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 
 export default definePlugin({

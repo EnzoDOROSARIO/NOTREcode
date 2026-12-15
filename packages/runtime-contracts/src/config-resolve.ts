@@ -1,4 +1,5 @@
-import { defineOperation, Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Option, Schema } from 'effect'
 import { SettingApply } from './settings.ts'
 
@@ -30,6 +31,7 @@ export class ConfigResolveFailed extends Schema.TaggedError<ConfigResolveFailed>
 export const configResolve = defineOperation({
   id: 'config.resolve',
   kind: 'query',
+  exposure: ['default'],
   description:
     'The effective value of one setting as the running runtime applies it: the thread layer first when threadId is given and the key is thread-scoped, then the project, the selected user profile, the installation and the default. Read-only.',
   input: Schema.Struct({ key: Schema.String, threadId: Schema.optionalKey(Schema.String) }),
@@ -63,5 +65,6 @@ export const resolveSetting = <A>(options: {
       yield* Effect.logWarning(
         `${options.key} from ${resolved.source} is not a valid value (${JSON.stringify(resolved.value)}); using the plugin default. Fix it with \`notre config set ${options.key} …\`${resolved.source === 'thread' ? ' --thread <id>' : ''}.`,
       )
+
     return decoded
   }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning(`config.resolve ${options.key} failed; using the plugin default`, cause), Option.none<A>())))

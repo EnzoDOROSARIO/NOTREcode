@@ -77,6 +77,7 @@ export class LoadThreads extends Command.Service<LoadThreads>()('agent-toolkit/L
     Effect.gen(function* () {
       const client = yield* KernelClient
       const asked = (yield* IslandParams).threadId ?? ''
+
       return () =>
         Effect.gen(function* () {
           const page = yield* client.invoke(threadsList, { limit: threadLimit })
@@ -89,6 +90,7 @@ export class LoadThreads extends Command.Service<LoadThreads>()('agent-toolkit/L
                   Effect.map(thread => [{ id: thread.id, title: thread.title }]),
                   Effect.orElseSucceed(() => []),
                 )
+
           const threads = [...extra, ...listed]
           const pick = pickOf({ threads, asked })
           return ToolkitMessage.LoadedThreads({ threads, pick })
@@ -106,6 +108,7 @@ export class Describe extends Command.Service<Describe>()('agent-toolkit/Describ
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId }: { readonly threadId: string }) =>
         client.invoke(toolkitDescribe, threadId === '' ? {} : { threadId }).pipe(
           Effect.match({
@@ -821,8 +824,7 @@ const offerControl = ToolkitDef.fragment((h, model: ToolkitModel) => {
 
 const body = ToolkitDef.fragment((h, model: ToolkitModel) => {
   const report = model.report
-  if (report === null)
-    return model.error === '' ? PanelParts.loading(h, { label: 'Reading what the agent can use…', rows: 6, marker: 'data-toolkit-loading' }) : null
+  if (report === null) return model.error === '' && PanelParts.loading(h, { label: 'Reading what the agent can use…', rows: 6, marker: 'data-toolkit-loading' })
   return [
     ToolkitFilter.shows(model.tab, 'tools') ? toolsSection(h, model, report) : null,
     ToolkitFilter.shows(model.tab, 'plugins') ? pluginsSection(h, model, report) : null,
@@ -907,20 +909,19 @@ export const ToolkitNoDeps = ToolkitDef.make({
               offerControl(h, model),
             ),
           ),
-        model.error === ''
-          ? null
-          : h.div
-              .attr('data-toolkit-error', '')
-              .class(panelClasses.section)
-              .children(
-                PanelParts.error(h, { message: model.error }),
-                h.div.children(
-                  Button(h, { props: { type: 'button' }, onPress: ToolkitMessage.ClickedRefresh() })
-                    .attr('data-toolkit-retry', '')
-                    .class(buttonClasses.secondarySm)
-                    .children('Retry'),
-                ),
+        model.error !== '' &&
+          h.div
+            .attr('data-toolkit-error', '')
+            .class(panelClasses.section)
+            .children(
+              PanelParts.error(h, { message: model.error }),
+              h.div.children(
+                Button(h, { props: { type: 'button' }, onPress: ToolkitMessage.ClickedRefresh() })
+                  .attr('data-toolkit-retry', '')
+                  .class(buttonClasses.secondarySm)
+                  .children('Retry'),
               ),
+            ),
         body(h, model),
       ),
 })

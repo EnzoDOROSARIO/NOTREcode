@@ -2,7 +2,7 @@ import { Option, Schema } from 'effect'
 import { type ModelContextTool, refusal, type ToolAnswer } from './bridge.ts'
 import { type PagePicked, pageToolPrefix, type Writable } from './contracts.ts'
 import { PageReads } from './reads.ts'
-import { UiSource } from './ui-source.ts'
+import { UiSource } from '@notrecode/web-plugin/ui-source'
 
 /**
  * `page.pick`: Point at UI for an agent (plans/work/visual-editing.md V4). The agent asks, the person clicks one element

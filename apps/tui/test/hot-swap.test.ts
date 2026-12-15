@@ -39,6 +39,7 @@ const open = (home: string) =>
       Effect.provideService(Terminal.Terminal, term.terminal),
       Effect.forkScoped,
     )
+
     return { connection, hot, term, frames }
   })
 

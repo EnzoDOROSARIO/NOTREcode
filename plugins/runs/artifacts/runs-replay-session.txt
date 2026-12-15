@@ -1,0 +1,105 @@
+$ notre runs record / replay / diff-records / fork / prune (one session)
+$ notre chat new 'Draft the release notes'
+Release notes outline ready.
+[run completed]
+run <run-a>: completed
+
+$ notre runs record <run-a>
+run <run-a> · agent.turn · input <hash> · pin <hash>
+plugin  runtime@0.1.0	#<hash>
+plugin  threads@0.3.0	#<hash>
+plugin  runs@0.2.0	#<hash>
+plugin  inbox@0.1.0	#<hash>
+plugin  mcp@1.0.0+811c9dc5	#<hash>
+plugin  usage@1.0.0	#<hash>
+plugin  decisions@1.0.0	#<hash>
+plugin  health@1.0.0	#<hash>
+plugin  triggers@0.1.0	#<hash>
+plugin  delegation@0.1.0	#<hash>
+plugin  goals@0.1.0	#<hash>
+plugin  handoff@0.1.0	#<hash>
+plugin  reviews@0.1.0	#<hash>
+plugin  envelopes@0.1.0	#<hash>
+plugin  agent-mail@0.1.0	#<hash>
+plugin  skills@0.1.0	#<hash>
+plugin  web-tools@0.1.0	#<hash>
+plugin  artifacts@0.1.0	#<hash>
+plugin  backup@0.1.0	#<hash>
+plugin  doctor@0.1.0	#<hash>
+plugin  secrets@0.1.0	#<hash>
+plugin  secret-stores@0.1.0	#<hash>
+plugin  drafts@0.1.0	#<hash>
+plugin  members@0.1.0	#<hash>
+plugin  presence@0.1.0	#<hash>
+plugin  participants@0.1.0	#<hash>
+plugin  server-clients@0.1.0	#<hash>
+plugin  docklayout@0.1.0	#<hash>
+plugin  webmcp@0.1.0	#<hash>
+plugin  web-app@0.1.0	#<hash>
+plugin  compositions@0.1.0	#<hash>
+plugin  agent-plan@0.1.0	#<hash>
+plugin  self-improve@0.1.0	#<hash>
+plugin  agent-presets@0.1.0	#<hash>
+plugin  leftovers@0.1.0	#<hash>
+plugin  activity@0.1.0	#<hash>
+plugin  plugin-manager@0.1.0	#<hash>
+plugin  models@1.0.0	#<hash>
+plugin  models-anthropic@1.0.0	#<hash>
+plugin  models-openai@1.0.0	#<hash>
+plugin  models-deepseek@1.0.0	#<hash>
+plugin  models-openrouter@1.0.0	#<hash>
+plugin  models-opencode-go@1.0.0	#<hash>
+plugin  models-scripted@1.0.0	#<hash>
+plugin  models-offline@1.0.0	#<hash>
+plugin  tools-core@1.0.0	#<hash>
+plugin  approvals@1.0.0	#<hash>
+plugin  cli-context-env@0.1.0	#<hash>
+plugin  instructions@1.0.0	#<hash>
+plugin  memory@0.1.0	#<hash>
+plugin  workspace-jj@0.1.0	#<hash>
+plugin  checkpoints@0.1.0	#<hash>
+plugin  processes@0.1.0	#<hash>
+plugin  code-intel@0.1.0	#<hash>
+plugin  agent-loop@0.2.0	#<hash>
+plugin  watchtower@0.1.0	#<hash>
+plugin  watchtower-weekly@0.1.0	#<hash>
+plugin  sessions@0.1.0	#<hash>
+plugin  sessions-settings@0.1.0	#<hash>
+plugin  ai-accounts@0.1.0	#<hash>
+plugin  ai-accounts-models@0.1.0	#<hash>
+plugin  config@0.1.0	#<hash>
+plugin  plugin-host@1.0.0	#<hash>
+step    step:1:model	scripted/default	system <hash>	tools <hash>
+
+$ notre runs replay <run-a>
+identical	<run-a> · agent.turn · completed · 4 of 4 steps
+replayed all 4 steps without repeating an effect: same path, same inputs, same end
+
+$ notre runs replay <run-a> --until 1
+stopped	<run-a> · agent.turn · completed · 1 of 4 steps
+replayed 1 of 4 steps, stopped at until=1; nothing diverged so far
+
+$ notre chat new 'Draft the changelog'
+Release notes outline ready.
+[run completed]
+run <run-b>: completed
+
+$ notre runs diff-records --a <run-a> --b <run-b>
+<run-a> vs <run-b>: different
+  input	the runs started with different input
+  step:1:model.messages	the conversation sent to the model differs
+  step:1:model.params.cache.key	step:1:model.params.cache.key: <id> → <id>
+
+$ notre runs fork <run-a> --through 4
+forked <run-a> through step 4 → <id> · completed
+thread <id>
+
+$ notre runs storage
+runs 3 (3 settled, prunable) · held artifacts 1 (244 bytes)
+
+$ notre runs prune --older-than-days 0 --keep-latest 1 --yes
+pruned  <run-a>
+pruned  <run-b>
+
+$ notre runs storage
+runs 1 (1 settled, prunable) · held artifacts 1 (244 bytes)

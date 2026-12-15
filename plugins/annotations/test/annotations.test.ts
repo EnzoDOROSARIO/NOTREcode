@@ -13,7 +13,11 @@ import {
   type AnnotationEvent,
 } from '@notrecode/annotations/contracts'
 import { agentQueueAdd, agentQueueRemove } from '@notrecode/agent-loop/queue'
-import { contribute, defineOperation, definePlugin, Kernel, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { Message, messagesList, messagesSend, messagesWatch, Quotes, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, Queue, Schema, Stream } from 'effect'

@@ -15,6 +15,7 @@ import { makeTestCoordinator } from '../src/testing.ts'
 const countingInhibitor = Effect.gen(function* () {
   const holds = yield* Ref.make<ReadonlyArray<string>>([])
   const releases = yield* Ref.make(0)
+
   const service: SleepInhibitorShape = {
     kind: 'systemd-inhibit',
     unavailable: Effect.succeed(Option.none()),
@@ -54,6 +55,7 @@ const joinedAndRun = Effect.fn('keep-awake test worker')(function* (input: { rea
   yield* Effect.forkScoped(Effect.scoped(runWorker(options)))
   yield* coordinator.awaitWorker('worker-1')
   const ran = yield* coordinator.runCommand({ workerId: 'worker-1', snapshotId, command: 'true', cwd: '.', timeoutMs: 5_000 })
+
   assert.strictEqual(ran.exitCode, 0)
   return { holds: yield* inhibitor.holds, releases: yield* inhibitor.releases }
 })

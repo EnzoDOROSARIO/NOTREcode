@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { computeAdapterCreate, computeAdapterDestroy, computePlugin, computeProviders, computeProvision } from '@notrecode/compute'
-import { makeKernel, type Plugin } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -15,6 +16,7 @@ const kernelWith = (adapter: (homeRoot: string) => Plugin<FileSystem.FileSystem 
     const homeRoot = path.join(root, 'machines')
     const services = yield* Layer.build(SqlitePlatform.node({ filename: path.join(root, 'db.sqlite') }))
     const kernel = yield* makeKernel([computePlugin(), adapter(homeRoot)]).pipe(Effect.provideContext(services))
+
     return { kernel, homeRoot, fs, path }
   })
 
@@ -40,7 +42,7 @@ describe('compute-local', () => {
       const { kernel } = yield* kernelWith(homeRoot => localComputePlugin({ homeRoot, nodePath: 'node' }))
       const [info] = yield* kernel.invoke(computeProviders, {})
       assert.isFalse(info?.configured)
-      assert.include(info?.hint ?? '', 'fleet.compute.local.nodePath')
+      assert.include(info?.hint ?? '', 'compute-local.nodePath')
       const error = yield* Effect.flip(kernel.invoke(computeProvision, { provider: 'local' }))
       assert.strictEqual(error._tag, 'ComputeNotConfigured')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

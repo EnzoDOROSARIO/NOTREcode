@@ -1,7 +1,8 @@
 import { type ProfileOptions, runtimeLayer } from './profiles.ts'
 
 export { isBuiltinEnabled } from './builtin-enabled.ts'
-export { builtin, builtinPlugins, type BuiltinManifest, type BuiltinPlugin, type RuntimeServices } from './builtins.ts'
+export { builtin, distributionBuiltins, type BuiltinManifest, type BuiltinPlugin, type RuntimeServices } from './builtins.ts'
+export { forSurface, projectEntries, serverEntries, SurfaceConfig, type SurfaceOverlay } from './surfaces.ts'
 export {
   approvalIssuers,
   contributionArrangers,
@@ -24,14 +25,11 @@ export {
 } from './manifest.ts'
 export { OnboardingEvaluation } from './onboarding-evaluation.ts'
 export { satisfiesRange } from './version-range.ts'
-export { type ActivePlugins, PluginApplyFailed, PluginControl, type PluginControlShape } from './plugin-control.ts'
 export {
   ApprovalMode,
   ApprovalModes,
   ConfiguredParticipant,
   distributionProfile,
-  FederationSettings,
-  FleetSettings,
   InstallationConfigFile,
   InvalidConfig,
   type InstallationDocument,
@@ -54,7 +52,6 @@ export {
   ProfileSelectedBy,
   ProjectConfigFile,
   UserProfileFile,
-  RuntimeConfig,
   runtimePaths,
   ServerToken,
   TrustSettings,
@@ -71,55 +68,26 @@ export {
   ProfileVersionUnsupported,
 } from './user-profiles.ts'
 export { type DeclaredAccount, RuntimeProfile } from '@notrecode/runtime-contracts/profile'
-export {
-  adminExposure,
-  adminOperations,
-  clientOperations,
-  exposureOf,
-  guestExposure,
-  guestOperations,
-  toolsExposure,
-  uiExposure,
-  uiOperations,
-} from './exposure.ts'
-export {
-  ConfigStore,
-  ConfigStoreFailure,
-  type ConfigStoreShape,
-  ConfigStores,
-  type ConfigTarget,
-  type FileConfigStoreOptions,
-  type JsonObject,
-} from './config-store.ts'
+export { adminExposure, exposureOf, guestExposure, toolsExposure, uiExposure } from './exposure.ts'
+export { ConfigStores, type FileConfigStoreOptions } from './config-store.ts'
 export { sqliteConfigStore } from './config-store-sqlite.ts'
 export { ConfigResolveFailed, configResolve, ResolvedSetting, ResolvedSource, resolveSetting } from './config-resolve.ts'
-export { type ConfigApplied, LiveConfig, LiveConfigRules, type LiveConfigShape, PendingRestart } from './live-config.ts'
+export { LiveConfigRules } from './live-config.ts'
 export { type RuntimeSetting, runtimeSettings, SettingApply } from './settings.ts'
-export type { MountedApp, MountedRoute, ServerControl, ServerHandoff } from './server.ts'
+export type { ServerControl, ServerHandoff } from './server.ts'
 export { httpStreamsRoute } from './http-streams-mount.ts'
 export { localInvocation, withLocalParticipant, type LocalParticipantOptions } from './participant.ts'
-export { operationsContracts, operationsExplain, operationsList, PlanExplanationSchema, Profile, RuntimeInfo, runtimeInfo } from './runtime-plugin.ts'
 export {
-  makeProjectTrust,
-  type TrustChange,
-  TrustConfigFile,
-  TrustError,
-  TrustGrantInput,
-  trustGrant,
-  TrustInfo,
-  TrustLevel,
-  TrustLoadDirectory,
-  TrustLoads,
-  type TrustPolicy,
-  TrustReport,
-  trustRevoke,
-  TrustRevokeInput,
-  TrustSource,
-  trustStatus,
-  TrustStatusInput,
-  TrustStore,
-  type TrustStoreShape,
-} from './trust.ts'
+  operationsContracts,
+  operationsExplain,
+  operationsList,
+  PlanExplanationSchema,
+  Profile,
+  RuntimeInfo,
+  runtimeInfo,
+  runtimeOperations,
+} from './runtime-plugin.ts'
+export { makeProjectTrust, TrustGrantInput, trustGrant, trustRevoke, TrustRevokeInput, trustStatus, TrustStatusInput } from './trust.ts'
 export { HomeSecrets, layerEnvSecrets, type LocatedSecret, SecretNotFound, Secrets, type SecretsShape } from './secrets.ts'
 export { Runtime, runtimeLayer, type ProfileOptions, type RuntimeShape } from './profiles.ts'
 
@@ -141,6 +109,6 @@ export const worker = (options: ProfileOptions = {}) => runtimeLayer('worker', o
 export { TriggersRuntime } from './triggers-builtin.ts'
 export { bootRecovery, recoveryConcurrency } from './boot-recovery.ts'
 export { OwnerTokens, ownerAuthorityOf, type OwnerAuthority, type OwnerToken } from './owner-token.ts'
+export { RestartFailures } from './restart-failure.ts'
 export { LocalSignIn } from './local-sign-in.ts'
 export { OwnerTokenFailure, serverOwnerToken } from './owner-token-operation.ts'
-export { DoctorFinding, DoctorReport, installationDoctor } from './doctor-contracts.ts'

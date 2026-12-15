@@ -1,5 +1,9 @@
-import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type Message, messagesList } from '@notrecode/threads/contracts'
 import { threadsSeen } from '@notrecode/threads/seen'
@@ -96,6 +100,7 @@ export const catchUpPlugin = () =>
               Effect.map(children => children.filter(child => child.state === 'running').length),
               Effect.orElseSucceed(() => 0),
             )
+
             return { ...recap, subagentsRunning }
           }).pipe(Effect.mapError(unavailable), Effect.withSpan('catch-up recap', { attributes: { threadId: input.threadId } })),
       }),

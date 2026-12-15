@@ -2,7 +2,10 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
 import { configSet } from '@notrecode/config'
-import { Kernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { provideSetup } from '@notrecode/kernel/plugin'
+import { ModelsConfig, scriptedModels } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
@@ -31,16 +34,23 @@ describe('thread-scoped settings', () => {
           offered.push((request.tools ?? []).map(tool => tool.name))
           return { text: ['ok'] }
         }
+        // Every turn records what it was offered; the provider restarts its list when a generation rebuilds it. A script
+        // file holds JSON turns only, so the recording provider comes in as a plugin of its own.
+        const recorded = provideSetup(
+          scriptedModels({ provider: 'recorded', models: ['default', 'thread-model'], turns: [record, record, record, record] }),
+          Layer.succeed(ModelsConfig, {}),
+        )
         const runtime = Layer.unwrap(
           cliRuntimeLayer({
             project: dirs.project,
             capabilities: ['models', 'tools', 'agent-loop', 'config'],
-            // Every turn records what it was offered; the scripted provider restarts its list when a generation rebuilds it.
-            scriptedTurns: [record, record, record, record],
+            plugins: [recorded],
+            scripted: undefined,
           }),
         ).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: dirs.home } })))))
         yield* Effect.gen(function* () {
           const kernel = yield* Kernel
+          yield* kernel.invoke(configSet, { key: 'agent-loop.defaultModel', value: 'recorded/default' })
           const own = yield* kernel.invoke(threadsCreate, { title: 'yolo' })
           const other = yield* kernel.invoke(threadsCreate, { title: 'careful' })
           const project = own.project ?? dirs.project
@@ -64,26 +74,27 @@ describe('thread-scoped settings', () => {
           })
 
           // The agent loop reads the thread's model per turn.
-          yield* kernel.invoke(configSet, { key: 'agent-loop.defaultModel', value: 'scripted/thread-model', scope: 'thread', thread: own.id })
+          yield* kernel.invoke(configSet, { key: 'agent-loop.defaultModel', value: 'recorded/thread-model', scope: 'thread', thread: own.id })
           const runModel = (thread: string) =>
             Effect.gen(function* () {
               yield* kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: 'hi' }] })
               const started = yield* kernel.invoke(agentRun, { threadId: thread, wait: true })
               const run = yield* kernel.invoke(runsGet, { runId: started.runId })
+
               return (yield* Schema.decodeUnknownEffect(ModelOf)(run.input)).model
             })
-          assert.strictEqual(yield* runModel(own.id), 'scripted/thread-model')
-          assert.strictEqual(yield* runModel(other.id), 'scripted/default', 'other threads keep the configured default')
+          assert.strictEqual(yield* runModel(own.id), 'recorded/thread-model')
+          assert.strictEqual(yield* runModel(other.id), 'recorded/default', 'other threads keep the configured default')
 
           // Code mode turns on live (a new generation, no restart), and one thread asks for both tool modes.
           const enabled = yield* kernel.invoke(configSet, { key: 'codemode.enabled', value: true })
           assert.isNotNull(enabled.live?.generation)
           yield* kernel.invoke(configSet, { key: 'codemode.toolMode', value: 'both', scope: 'thread', thread: own.id })
-          assert.notInclude(offered[0] ?? [], 'code_run', 'before: code mode is not loaded')
+          assert.notInclude(offered[0] ?? [], 'codemode_run', 'before: code mode is not loaded')
           yield* runModel(own.id)
           yield* runModel(other.id)
-          assert.include(offered.at(-2) ?? [], 'code_run', 'the thread in `both` mode is offered code_run')
-          assert.notInclude(offered.at(-1) ?? [], 'code_run', 'the other thread stays in the default `tools` mode')
+          assert.include(offered.at(-2) ?? [], 'codemode_run', 'the thread in `both` mode is offered codemode_run')
+          assert.notInclude(offered.at(-1) ?? [], 'codemode_run', 'the other thread stays in the default `tools` mode')
         }).pipe(Effect.provide(runtime))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,

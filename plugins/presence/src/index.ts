@@ -1,20 +1,3 @@
-export {
-  operations,
-  presenceChanged,
-  PresenceDenied,
-  PresenceInputInvalid,
-  presenceLeave,
-  presenceList,
-  presenceSetVisibility,
-  PresenceStorageFailure,
-  PresenceView,
-  presenceVisibility,
-  presenceWatch,
-  presenceWhereabouts,
-  Watcher,
-  WatcherKind,
-  WatchVia,
-  Whereabouts,
-} from './contracts.ts'
-export { PresenceOptions } from './settings.ts'
-export { makePresencePlugin, presencePlugin, presenceTopic } from './plugin.ts'
+export { presenceChanged, presenceLeave, presenceList, presenceSetVisibility, presenceVisibility, presenceWatch, presenceWhereabouts } from './contracts.ts'
+
+export { makePresencePlugin, presencePlugin } from './plugin.ts'

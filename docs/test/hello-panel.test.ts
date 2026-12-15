@@ -1,17 +1,19 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions, uiModule } from '@notrecode/runtime-contracts/ui'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { local } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
 import scratchpad from '../guide/hello-panel/src/plugin.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const scratchHome = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = path.join(import.meta.dirname, '..', '.runtime', `panel-${crypto.randomUUID()}`)
+  const root = path.join(import.meta.dirname, '..', '.runtime', `panel-${WallClock.randomId()}`)
   yield* fs.makeDirectory(root, { recursive: true })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
+
   return root
 })
 

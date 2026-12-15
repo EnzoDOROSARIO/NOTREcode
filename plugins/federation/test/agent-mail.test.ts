@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentMailPlugin, agentsMail, agentsMailWatch, agentsSend, Mail } from '@notrecode/agent-mail'
 import { membersPlugin, orgsCreate } from '@notrecode/members'
 import { builtin } from '@notrecode/runtime'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { messagesList, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Fiber, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import {

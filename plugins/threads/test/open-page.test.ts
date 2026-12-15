@@ -36,6 +36,7 @@ const threadOf = (count: number) =>
       index => send(kernel, thread.id, `m${index}`),
       { concurrency: 1 },
     )
+
     return { kernel, thread }
   })
 

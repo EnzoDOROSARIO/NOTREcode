@@ -1,6 +1,8 @@
-import { GenerationRejected, type KernelOptions, type KernelShape, makeKernel, type Plugin } from '@notrecode/kernel'
-import type { Exposure } from '@notrecode/mcp'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { GenerationRejected } from '@notrecode/kernel/errors'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelOptions, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type Plugin } from '@notrecode/kernel/plugin'
+import { type Exposure, toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { Cause, Effect, Exit } from 'effect'
 import { exposureBase } from './exposure-base.ts'
 import { type CheckResult, type Finding, Results } from './report.ts'
@@ -186,6 +188,7 @@ export const runtimeChecks = <R>(options: RuntimeCheckOptions<R>): Effect.Effect
         if (target.counts.setups !== round + 1) fail(`load ${round + 1} did not run the setup again`, 'Keep all per-generation state inside setup.')
         reloadFindings.push(...(yield* smoke(kernel, options.smoke, `after reload ${round}`)))
       }
+
       return { isolated: Results.of('isolated-setup', isolatedFindings), hotReload: Results.of('hot-reload', reloadFindings), exposures }
     }),
   )

@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { allowPeerOperations } from '../../federation/src/peer-contracts.ts'
 import { startInstallation } from '../../federation/src/node.ts'
@@ -60,7 +61,7 @@ describe('a fleet update over the federation peer channel', () => {
               kind: 'server' as const,
               principal: coordinator.did,
               machineId: 'machine-target',
-              note: 'the CachyOS box',
+              note: 'the BuildBox box',
               confirm: true as const,
             })
             const paired = (peer: { readonly machineId: string }) =>

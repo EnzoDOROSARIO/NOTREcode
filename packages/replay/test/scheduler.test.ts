@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { defineOperation } from '@notrecode/kernel'
-import { OperationFailed } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { OperationFailed } from '@notrecode/kernel/errors'
 import { Cause, Effect, Exit, Option, Schema, Stream } from 'effect'
 import { VirtualTime } from '../src/clock.ts'
 import type { ReplayRecord } from '../src/records.ts'

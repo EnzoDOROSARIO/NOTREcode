@@ -1,5 +1,7 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Verdict } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Queue, Ref } from 'effect'
 import { AssistDeliverRefused, type AssistDelivery, assistDeliver } from './contracts.ts'
 
@@ -27,6 +29,7 @@ export const assistInvitePlugin = (options: AssistInviteOptions) =>
     operations: [assistDeliver],
     setup: Effect.gen(function* () {
       const delivered = yield* Ref.make<ReadonlySet<string>>(new Set())
+
       return [
         contributeEach({
           select: operation => operation.id === assistDeliver.id,
@@ -36,6 +39,7 @@ export const assistInvitePlugin = (options: AssistInviteOptions) =>
             guard: () =>
               Effect.gen(function* () {
                 const caller = (yield* CurrentInvocation).participant.id
+
                 if (caller.startsWith('did:key:')) return Verdict.allow
                 return Verdict.deny(
                   `${operation.id} is delivered by the paired host of an invite, not by a local caller: run \`notre assist\` and let the other person's line print its own request`,
@@ -66,6 +70,7 @@ export const assistInvitePlugin = (options: AssistInviteOptions) =>
                 })
               yield* Ref.update(delivered, current => new Set([...current, input.invite]))
               yield* Queue.offer(options.deliveries, input)
+
               return { accepted: true }
             }),
         }),

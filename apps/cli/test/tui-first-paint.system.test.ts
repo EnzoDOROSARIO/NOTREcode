@@ -3,6 +3,7 @@ import { Thread } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { spawnPty } from './pty.ts'
 import { platform } from './shared-server.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * `notre tui` used to show a person nothing until it had picked a runtime: the thin client attaches to a shared server, the
@@ -33,7 +34,7 @@ const CachedFrame = Schema.Struct({
 const encodeCachedFrame = Schema.encodeSync(Schema.fromJsonString(CachedFrame))
 
 /** A plugin whose setup never finishes, so the boot this command would wait for never answers. */
-const hold = `import { definePlugin } from '@notrecode/kernel'
+const hold = `import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 
 export default definePlugin({ id: 'hold', version: '1.0.0', setup: Effect.never })
@@ -47,7 +48,7 @@ describe('notre tui paints the cached first frame', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         // Inside the package, so the plugin file's bare imports resolve from this package's node_modules.
-        const home = path.join(import.meta.dirname, '..', '.runtime', `first-paint-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+        const home = path.join(import.meta.dirname, '..', '.runtime', `first-paint-${WallClock.randomId()}`)
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
         yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })
         yield* fs.makeDirectory(path.join(home, 'tui'), { recursive: true })

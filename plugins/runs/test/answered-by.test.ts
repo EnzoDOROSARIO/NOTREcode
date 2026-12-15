@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { Effect, Stream } from 'effect'
 import { RunStates, runsApprove, runsReject, runsStart, runsWatch } from '../src/index.ts'
@@ -17,7 +18,7 @@ const answers = (kernel: KernelShape, runId: string) =>
   )
 
 /**
- * Multiplayer M5 (docs/research/multiplayer-web-2026-12-06.md): everyone watching a run reads who answered its approval,
+ * Multiplayer M5 (research/multiplayer-web-2026-12-06.md): everyone watching a run reads who answered its approval,
  * not only the person who lost the race. The lifecycle event the answer causes names the kind and the participant.
  */
 describe('who answered a run’s approval', () => {

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, notreCli, openSession, platform, pressKey, type Viewport } from './dev-session.ts'
+import { fill, notreCli, openSession, platform, pressKey, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Open another in a tab (owner round 32): a panel's ⋯ menu, its tab menu and the palette open a second instance of the
@@ -63,7 +63,7 @@ describe('web: open another in a tab', () => {
       () =>
         Effect.gen(function* () {
           const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([]))
-          yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-alex', kind: 'codex', displayName: 'Codex Alex' })])
+          yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-mine', kind: 'codex', displayName: 'Codex Mine' })])
           yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-work', kind: 'claude', displayName: 'Claude Work' })])
           for (const viewport of viewports) {
             const page = yield* open(viewport)
@@ -77,7 +77,7 @@ describe('web: open another in a tab', () => {
               yield* see(page, `[data-wb-dock="left"] ${search}`)
               yield* Effect.promise(() => page.locator('[data-wb-dock="left"] [data-wb-menu]').first().click())
               const entry = page.locator('[data-wb-dock="left"] [data-wb-action="openCopy"]').first()
-              assert.strictEqual(yield* Effect.promise(() => entry.innerText()), 'Open another in a tab')
+              assert.strictEqual(yield* Effect.promise(() => entry.innerText()), 'Open in a new tab')
               yield* shoot('sidebar-menu')
               yield* Effect.promise(() => entry.click())
               // Typed once the copy has drawn its list: a keystroke before its first URL read lands would be read over.

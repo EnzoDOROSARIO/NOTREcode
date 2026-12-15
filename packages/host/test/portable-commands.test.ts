@@ -16,6 +16,7 @@ const tree = (files: ReadonlyArray<string>) =>
       yield* fs.makeDirectory(path.join(root, path.dirname(file)), { recursive: true })
       yield* fs.writeFileString(path.join(root, file), '')
     }
+
     return root
   })
 
@@ -30,6 +31,7 @@ const decodePowerShell = (encoded: string) => {
 /** A spawner that records each command it is handed and starts nothing. */
 const recording = Effect.gen(function* () {
   const seen = yield* Ref.make<ReadonlyArray<ChildProcess.StandardCommand>>([])
+
   const spawner = ChildProcessSpawner.make(command =>
     Effect.andThen(
       Ref.update(seen, all => (command._tag === 'StandardCommand' ? [...all, command] : all)),

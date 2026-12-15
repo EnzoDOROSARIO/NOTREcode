@@ -1,6 +1,6 @@
 ---
 readme: plugins/members/README.md
-recordings: apps/cli/artifacts/members-session.txt
+recordings: plugins/members/artifacts/members-session.txt
 ---
 
 Multiplayer permissions: organizations, projects, members (people, tokens, devices, peers), roles, invitations, private and shared threads. Zero config changes nothing. Off by default.

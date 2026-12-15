@@ -1,8 +1,8 @@
 import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '@notrecode/agent-loop/contracts'
-import { type KernelShape } from '@notrecode/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type PendingApproval, type RunSummary, runsApprove, runsGet, runsReject, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { type MessagePart, messagesSend } from '@notrecode/threads/contracts'
-import { Deferred, Effect, Fiber, Ref, Schedule, Schema, Semaphore, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Match, Ref, Schedule, Schema, Semaphore, Stream } from 'effect'
 import { AcpRpcError, rpcErrorOf, type AcpPeer } from './json-rpc.ts'
 import { acpMethods, RequestPermissionResponse, type SessionUpdate, type StopReason, type ToolKind } from './schema.ts'
 
@@ -45,25 +45,25 @@ const titleOf = (operationId: string, input: Schema.Json): string => {
 
 /** The `session/update` an agent event streams, or undefined for the events ACP has no equivalent for. */
 const updateOf = (event: AgentEvent): SessionUpdate | undefined => {
-  switch (event._tag) {
-    case 'TextDelta':
-      return { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: event.delta } }
-    case 'ReasoningDelta':
-      return { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: event.delta } }
-    case 'ToolCalled':
-      return {
-        sessionUpdate: 'tool_call',
-        toolCallId: event.callId,
-        title: titleOf(event.operationId, event.input),
-        kind: kindOf(event.operationId),
-        status: 'pending',
-        rawInput: event.input,
-      }
-    case 'ToolFinished':
-      return { sessionUpdate: 'tool_call_update', toolCallId: event.callId, status: event.isError ? 'failed' : 'completed' }
-    default:
-      return undefined
-  }
+  return Match.value(event).pipe(
+    Match.withReturnType<SessionUpdate | undefined>(),
+    Match.tags({
+      TextDelta: event => ({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: event.delta } }),
+      ReasoningDelta: event => ({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: event.delta } }),
+      ToolCalled: event => {
+        return {
+          sessionUpdate: 'tool_call',
+          toolCallId: event.callId,
+          title: titleOf(event.operationId, event.input),
+          kind: kindOf(event.operationId),
+          status: 'pending',
+          rawInput: event.input,
+        }
+      },
+      ToolFinished: event => ({ sessionUpdate: 'tool_call_update', toolCallId: event.callId, status: event.isError ? 'failed' : 'completed' }),
+    }),
+    Match.orElse(() => undefined),
+  )
 }
 
 /** How notrecode's progress maps onto ACP: the tool kind and title a `tool_call` carries, and the update a delta becomes. */
@@ -127,6 +127,7 @@ const decide = (options: AcpPromptOptions, lastToolCall: Ref.Ref<string | null>)
         ],
       })
       .pipe(Effect.flatMap(decodePermission), Effect.mapError(rpcErrorOf))
+
     if (answer.outcome.outcome === 'cancelled') return 'cancelled' as const
     // Only the option we offered as approval is approval: an unknown option id is never treated as consent (spec §Security).
     return (answer.outcome.optionId === 'approve' ? 'approve' : 'reject') satisfies ApprovalAnswer
@@ -146,45 +147,44 @@ const awaitTerminal = (kernel: KernelShape, runId: string) =>
   )
 
 /** Interrupts a run the ACP client cancelled, then reads the state it reached. */
-const cancelRun = (options: AcpPromptOptions, runId: string) =>
-  Effect.gen(function* () {
-    yield* options.kernel.invoke(agentInterrupt, { runId, reason: 'cancelled from the ACP client' }).pipe(Effect.ignore)
-    yield* awaitTerminal(options.kernel, runId)
-    return yield* options.kernel.invoke(runsGet, { runId }).pipe(Effect.mapError(rpcErrorOf))
-  })
+const cancelRun = Effect.fn('cancel run')(function* (options: AcpPromptOptions, runId: string) {
+  yield* options.kernel.invoke(agentInterrupt, { runId, reason: 'cancelled from the ACP client' }).pipe(Effect.ignore)
+  yield* awaitTerminal(options.kernel, runId)
+  return yield* options.kernel.invoke(runsGet, { runId }).pipe(Effect.mapError(rpcErrorOf))
+})
 
 /**
  * Answers parked approvals until the run is terminal or someone chose to leave it parked. `runs.approve`/`runs.reject`
  * drive the resumed run in this process and return once it rests again.
  */
-const settle = (options: AcpPromptOptions, runId: string, lastToolCall: Ref.Ref<string | null>) =>
-  Effect.gen(function* () {
-    const answerFor = decide(options, lastToolCall)
-    const current = yield* options.kernel.invoke(runsGet, { runId }).pipe(Effect.mapError(rpcErrorOf))
-    let run: RunSummary = current
-    while (run.state === 'waitingApproval' && run.pendingApproval !== null) {
-      const pending = run.pendingApproval
-      const answer = yield* answerFor(pending)
-      // ACP: a cancelled permission request means the turn is over, and `session/prompt` still answers `cancelled`.
-      if (answer === 'cancelled') return { run: yield* cancelRun(options, runId), cancelled: true } satisfies Settled
-      const signalled =
-        answer === 'approve'
-          ? yield* (
-              options.kernel
-                // Bound to the call the client was asked about (multiplayer M6).
-                .invoke(
-                  runsApprove,
-                  pending.request === undefined ? { runId, approval: pending.key } : { runId, approval: pending.key, request: pending.request.digest },
-                )
-                .pipe(Effect.mapError(rpcErrorOf))
-            )
-          : yield* options.kernel
-              .invoke(runsReject, { runId, approval: pending.key, reason: 'rejected by the operator from the ACP client' })
+const settle = Effect.fn('acp settle')(function* (options: AcpPromptOptions, runId: string, lastToolCall: Ref.Ref<string | null>) {
+  const answerFor = decide(options, lastToolCall)
+  const current = yield* options.kernel.invoke(runsGet, { runId }).pipe(Effect.mapError(rpcErrorOf))
+  let run: RunSummary = current
+  while (run.state === 'waitingApproval' && run.pendingApproval !== null) {
+    const pending = run.pendingApproval
+    const answer = yield* answerFor(pending)
+    // ACP: a cancelled permission request means the turn is over, and `session/prompt` still answers `cancelled`.
+    if (answer === 'cancelled') return { run: yield* cancelRun(options, runId), cancelled: true } satisfies Settled
+    const signalled =
+      answer === 'approve'
+        ? yield* (
+            options.kernel
+              // Bound to the call the client was asked about (multiplayer M6).
+              .invoke(
+                runsApprove,
+                pending.request === undefined ? { runId, approval: pending.key } : { runId, approval: pending.key, request: pending.request.digest },
+              )
               .pipe(Effect.mapError(rpcErrorOf))
-      run = signalled.run
-    }
-    return { run, cancelled: false } satisfies Settled
-  })
+          )
+        : yield* options.kernel
+            .invoke(runsReject, { runId, approval: pending.key, reason: 'rejected by the operator from the ACP client' })
+            .pipe(Effect.mapError(rpcErrorOf))
+    run = signalled.run
+  }
+
+  return { run, cancelled: false } satisfies Settled
+})
 
 /**
  * One ACP prompt as one notrecode turn: subscribe to the thread's live events first (so no delta is lost), post the
@@ -237,6 +237,7 @@ export const runAcpPrompt = Effect.fn('acp prompt')(function* (options: AcpPromp
       // The native loop publishes TurnFinished before its run settles, so waiting for it flushes queued deltas. An
       // external runtime publishes no agent.events: its terminal run state is the completion signal. Bounded either way.
       if (settled.run.state === 'completed' && settled.run.kind === turnRunKind) yield* Deferred.await(turnFinished).pipe(Effect.timeoutOption('5 seconds'))
+
       return settled
     })
 
@@ -249,5 +250,6 @@ export const runAcpPrompt = Effect.fn('acp prompt')(function* (options: AcpPromp
   // A cancelled turn always answers `cancelled`, whatever state the interrupted run reached before this process looked.
   if (settled.cancelled) return 'cancelled'
   if (settled.run.state === 'failed') return yield* failedRun(settled.run)
+
   return stopReasonOf(settled.run, yield* Ref.get(finishedWith))
 })

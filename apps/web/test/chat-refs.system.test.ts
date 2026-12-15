@@ -3,7 +3,7 @@ import { jj } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
 import { Base64 } from 'effect/encoding'
-import { fill, openSession, platform, press, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, press, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * What an answer names, on the real dev app over a scratch jj repository (owner round 5, r5-img1…3): `jj:<change id>` is
@@ -44,6 +44,7 @@ const makeProject = Effect.gen(function* () {
   yield* commit('shots/before.png', yield* Effect.fromResult(Base64.decode(before)), 'test(web): the rail before')
   yield* commit('shots/after.png', yield* Effect.fromResult(Base64.decode(after)), 'test(web): the rail after')
   const changeId = yield* jj({ args: ['log', '-r', 'r3-c7-rail', '--no-graph', '-T', 'change_id'], cwd: project })
+
   return { project, changeId: changeId.trim() }
 })
 
@@ -101,7 +102,7 @@ describe('web: revisions and images an answer names', () => {
           const small = yield* open(phone)
           // A phone's first load offers the rail's panels: the VCS graph switch lands without taking the screen
           // (53b4eb75a), and the New thread switch is the one shown.
-          yield* seeAttached(small, '[data-wb-switch]:has-text("VCS graph")')
+          yield* seeAttached(small, '[data-wb-switch]:has-text("VCS")')
           yield* Effect.promise(() => small.locator('[data-wb-switch]', { hasText: 'New thread' }).click())
           yield* send(small)
           yield* seeVisible(small, chip, 30_000)

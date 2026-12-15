@@ -1,0 +1,7 @@
+$ notre sessions search 'login cookie'
+claude:claude-1	<time>	Flaky login
+	await login(); expect(cookie) // token=[REDACTED:api-key]
+codex:codex-1	<time>	Add rate limiting to the login endpoint
+	routes/login.ts
+opencode:ses_1	<time>	Migrate the login form
+	Move the login form to the new component library

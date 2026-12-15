@@ -1,0 +1,53 @@
+$ notre goals … (one session: create, show, pause, refusals, complete with evidence, history, list)
+$ notre chat new 'Draft the release notes'
+Release notes outline ready.
+run <run>: completed
+
+$ notre goals show <thread>
+no goal on this thread; `notre goals create <thread> --objective "…"` starts one.
+
+$ notre goals create <thread> --objective 'Ship the release notes.' --max-rounds 5 --no-start
+goal <goal> · active · round 0/5
+thread <thread> · trigger <trigger>
+Ship the release notes.
+
+$ notre goals create <thread> --objective 'Something else.' --no-start
+error: thread <thread> already has active goal <goal>
+hint: Complete, block or update that goal first (notre goals show / complete / update).
+
+$ notre goals pause <goal> --reason 'waiting for the changelog owner'
+goal <goal> · paused · round 0/5
+thread <thread> · trigger <trigger>
+Ship the release notes.
+user: waiting for the changelog owner
+next: `notre goals resume <goal>` continues it
+
+$ notre goals extend <goal> --rounds 3 --justification 'a paused goal is resumed, not extended'
+error: goal <goal> is paused
+hint: Only an active goal or one blocked by its round limit is extended.
+
+$ notre goals complete <goal> --evidence 'notes merged in docs/releases/0.4.md; links checked'
+goal <goal> · complete · round 0/5
+thread <thread> · trigger <trigger>
+Ship the release notes.
+evidence: notes merged in docs/releases/0.4.md; links checked
+
+$ notre goals block <goal> --reason 'the release was cancelled by legal'
+error: goal <goal> is complete, not active
+hint: Only an active goal blocks.
+
+$ notre goals show <thread>
+goal <goal> · complete · round 0/5
+thread <thread> · trigger <trigger>
+Ship the release notes.
+evidence: notes merged in docs/releases/0.4.md; links checked
+
+<time>	created	local	Ship the release notes.
+<time>	paused	local	waiting for the changelog owner
+<time>	completed	local	notes merged in docs/releases/0.4.md; links checked
+
+$ notre goals list
+<goal8>	complete	0/5	Ship the release notes.
+
+$ notre triggers list
+<trigger>	off	goal.turns	turns of thread <thread> end (goal <goal>)	0 fires	goal: Ship the release notes.

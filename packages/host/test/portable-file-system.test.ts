@@ -8,6 +8,7 @@ const lockedFor = (failures: number, reason: 'PermissionDenied' | 'Busy' | 'NotF
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const calls = yield* Ref.make(0)
+
     const flaky: FileSystem.FileSystem = {
       ...fs,
       rename: (oldPath, newPath) =>

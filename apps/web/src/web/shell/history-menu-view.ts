@@ -3,8 +3,8 @@ import { Html } from '@effect/ui/html'
 import { Menu } from '@effect/ui-kit'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Schema } from 'effect'
-import { classes, truncate } from '../design/common.ts'
-import { css } from '../design/css.ts'
+import { classes, truncate } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
 
 /**
  * The history list beside Back and Forward as drawn (DSH's GUI history dropdown): one row per place this page showed,
@@ -79,13 +79,13 @@ type MenuParts = Component.Headless.Parts<typeof Menu>
 const HistoryMenuDef = Html.component({
   name: 'HistoryMenu',
   props: HistoryProps,
-  model: Schema.Struct({}),
+  model: Schema.Null,
   message: HistoryMessage,
   events: HistoryEvents,
 })
 
 export const HistoryMenuView = HistoryMenuDef.make({
-  init: () => ({}),
+  init: () => null,
   update: {
     Picked: ($, { value }) => $.emit(HistoryEvents.Picked({ value })),
     Closed: $ => $.emit(HistoryEvents.Closed()),

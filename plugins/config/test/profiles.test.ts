@@ -1,13 +1,18 @@
+import { LiveConfig } from '@notrecode/runtime-contracts/services'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { agent as agentCaller } from '@notrecode/kernel-test/invocation'
-import { builtinPlugins, configResolve, ConfigLayers, LiveConfig, local, runtimeInfo, UserProfileFile, UserProfiles } from '@notrecode/runtime'
+import { configResolve, ConfigLayers, local, runtimeInfo, UserProfileFile, UserProfiles, distributionBuiltins } from '@notrecode/runtime'
 import type { ResolvedProfile } from '@notrecode/runtime'
 import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, type Scope, Schedule, Stream } from 'effect'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import { ConfigStores, makeConfigService, SettingsCatalog } from '../src/index.ts'
 import { makeProfileService } from '../src/profiles.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 const builtins = withConfigBuiltin(builtinPlugins)
 const registry = SettingsCatalog.make({ builtins })
@@ -52,6 +57,7 @@ const setup = (fixture: Fixture = {}) =>
       env: (name: string) => fixture.env?.[name],
     }
     const config = yield* makeConfigService({ ...options, secretExists: () => Effect.succeed(false), installedPlugins: Effect.succeed(null) })
+
     const profiles = makeProfileService({ ...options, config, packs: Effect.succeed(null) })
     /** The runtime's own boot merge for this home and project (what `local` loads). */
     const boot = (env: Readonly<Record<string, string>> = {}, options: { readonly safe?: boolean } = {}) =>
@@ -96,12 +102,12 @@ describe('user profiles: layering', () => {
     }
     const installation = { plugins: { builtin: { backlog: { enabled: false } } } }
     const selected: ResolvedProfile = {
-      active: { name: 'alex', selectedBy: 'invocation', source: 'home', file: '/p/alex.json', chain: [], builtinIds: [] },
+      active: { name: 'mine', selectedBy: 'invocation', source: 'home', file: '/p/mine.json', chain: [], builtinIds: [] },
       config: { plugins: { builtin: { pools: { enabled: false }, drafts: { enabled: true } } } },
-      document: profile('alex'),
+      document: profile('mine'),
       layers: [
         { source: 'distribution', file: distribution.file },
-        { source: 'home', file: '/p/alex.json' },
+        { source: 'home', file: '/p/mine.json' },
       ],
       accounts: [],
       contributions: [],
@@ -114,20 +120,20 @@ describe('user profiles: layering', () => {
     })
     // The distribution's own approval mode applies until something nearer sets one: a profile that sets none inherits it.
     assert.strictEqual(overlaid.approvals?.mode, 'auto-edit')
-    // No profile selected: the installation still sits over the distribution's defaults, which is what a bare boot runs.
+    // No profile selected: the installation still sits over the distribution. The distribution's `enabled` is the entry's
+    // default (`fromDistribution`), never a layered switch, so it does not read as a person's choice.
     assert.deepStrictEqual(UserProfiles.overlay({ installation, distribution, profile: null }).plugins?.builtin, {
       backlog: { enabled: false },
-      pools: { enabled: true },
     })
   })
 
   live('defaults → installation → profile → project → thread, at boot and in config.get provenance', () =>
     Effect.gen(function* () {
       const fixture = yield* setup({
-        installation: { profile: { default: 'alex' }, plugins: { builtin: { tracing: { enabled: true }, backlog: { enabled: false } } } },
+        installation: { profile: { default: 'mine' }, plugins: { builtin: { tracing: { enabled: true }, backlog: { enabled: false } } } },
         project: { plugins: { builtin: { budgets: { enabled: false } } } },
         projectProfiles: [
-          profile('alex', {
+          profile('mine', {
             config: {
               plugins: { builtin: { backlog: { enabled: true }, budgets: { enabled: true }, 'prompt-stash': { enabled: true } } },
               approvals: { mode: 'full-access' },
@@ -136,7 +142,7 @@ describe('user profiles: layering', () => {
         ],
       })
       const booted = (yield* fixture.boot()).config
-      assert.strictEqual(booted.profile?.name, 'alex')
+      assert.strictEqual(booted.profile?.name, 'mine')
       assert.strictEqual(booted.profile?.selectedBy, 'installation')
       // installation sets tracing; the profile flips backlog over the installation; the project turns budgets back off.
       assert.isTrue(booted.plugins.builtin['tracing']?.enabled)
@@ -178,8 +184,8 @@ describe('user profiles: layering', () => {
   live('the shipped default profile is the base layer of the boot, and profiles.list names it apart from the profiles', () =>
     Effect.gen(function* () {
       const fixture = yield* setup({
-        installation: { profile: { default: 'alex' } },
-        homeProfiles: [profile('alex', { config: { plugins: { builtin: { backlog: { enabled: true } } } } })],
+        installation: { profile: { default: 'mine' } },
+        homeProfiles: [profile('mine', { config: { plugins: { builtin: { backlog: { enabled: true } } } } })],
       })
       const booted = yield* fixture.boot()
       assert.deepStrictEqual(
@@ -187,11 +193,13 @@ describe('user profiles: layering', () => {
         ['distribution', 'home'],
       )
       assert.strictEqual(booted.profile?.layers[0]?.file, 'packages/runtime/distribution.json')
-      // The profile overrides the base, and the base's empty entries add no setting of their own.
+      // The profile overrides the base, and the base carries only the switches it means (its set, not one per id).
       assert.isTrue(booted.config.plugins.builtin['backlog']?.enabled)
-      assert.isUndefined(booted.config.plugins.builtin['mcp'], 'the distribution names its set; it configures nothing')
+      assert.isUndefined(booted.config.plugins.builtin['mcp'], 'the distribution names its set; it configures nothing on an entry it keeps default')
+      assert.isUndefined(booted.config.plugins.builtin['presence'], 'a shipped off is not a switch in the layered config')
+      assert.isFalse(builtinPlugins.find(entry => entry.id === 'presence')?.enabledByDefault, 'the shipped default keeps presence off')
       const listed = yield* fixture.profiles.list({})
-      assert.deepStrictEqual([listed.base.name, listed.base.file], ['release', 'packages/runtime/distribution.json'])
+      assert.deepStrictEqual([listed.base.name, listed.base.file], ['standard', 'packages/runtime/distribution.json'])
       assert.notInclude(
         listed.profiles.map(row => row.name),
         listed.base.name,
@@ -210,16 +218,17 @@ describe('user profiles: file store', () => {
         const path = yield* Path.Path
         const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-profiles-store-' })
         const home = path.join(root, 'home')
-        const file = path.join(home, 'profiles', 'alex.json')
+        const file = path.join(home, 'profiles', 'mine.json')
         yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
-        yield* fs.writeFileString(file, JSON.stringify(profile('alex')))
+        yield* fs.writeFileString(file, JSON.stringify(profile('mine')))
         const store = yield* ConfigStores.file({ home, dataDir: path.join(home, 'data') })
         const waiting = yield* Effect.forkScoped(Stream.runHead(store.changes), { startImmediately: true })
         const target = yield* Effect.gen(function* () {
-          yield* fs.writeFileString(file, JSON.stringify(profile('alex', { config: { approvals: { mode: 'ask' } } })))
+          yield* fs.writeFileString(file, JSON.stringify(profile('mine', { config: { approvals: { mode: 'ask' } } })))
+
           return Option.getOrThrow(yield* Fiber.join(waiting).pipe(Effect.timeout('3 seconds')))
         }).pipe(Effect.retry({ times: 3, schedule: Schedule.spaced('200 millis') }))
-        assert.deepStrictEqual(target, { scope: 'profile', name: 'alex', project: null })
+        assert.deepStrictEqual(target, { scope: 'profile', name: 'mine', project: null })
       }),
     // Waits on a real file-system event: over 2 s when the whole suite saturates the CPU.
     20_000,
@@ -230,20 +239,20 @@ describe('user profiles: decisions', () => {
   live('a committed profile never carries accounts; the same-named home profile does, and lays over it', () =>
     Effect.gen(function* () {
       const accounts = [{ provider: 'claude', name: 'claude-work' }]
-      const committed = yield* setup({ projectProfiles: [profile('alex', { accounts })] })
-      const refused = yield* Effect.flip(committed.boot({ NOTRECODE_PROFILE: 'alex' }))
+      const committed = yield* setup({ projectProfiles: [profile('mine', { accounts })] })
+      const refused = yield* Effect.flip(committed.boot({ NOTRECODE_PROFILE: 'mine' }))
       assert.include(refused.message, 'carries accounts')
-      assert.include(hintOf(refused), '<home>/profiles/alex.json')
+      assert.include(hintOf(refused), '<home>/profiles/mine.json')
       assert.include(hintOf(refused), 'layers over this one')
 
       const split = yield* setup({
-        projectProfiles: [profile('alex', { config: { plugins: { builtin: { backlog: { enabled: true } } } } })],
-        homeProfiles: [profile('alex', { accounts })],
+        projectProfiles: [profile('mine', { config: { plugins: { builtin: { backlog: { enabled: true } } } } })],
+        homeProfiles: [profile('mine', { accounts })],
       })
-      const booted = (yield* split.boot({ NOTRECODE_PROFILE: 'alex' })).config
+      const booted = (yield* split.boot({ NOTRECODE_PROFILE: 'mine' })).config
       assert.strictEqual(booted.profile?.source, 'home')
       assert.isTrue(booted.plugins.builtin['backlog']?.enabled)
-      const detail = yield* split.profiles.get({ name: 'alex' })
+      const detail = yield* split.profiles.get({ name: 'mine' })
       assert.deepStrictEqual(detail.document.accounts, accounts)
       assert.deepStrictEqual(
         detail.layers.map(layer => layer.source),
@@ -260,15 +269,15 @@ describe('user profiles: decisions', () => {
   live('a committed profile carrying a secret reference is refused; the same-named home profile carries it', () =>
     Effect.gen(function* () {
       const withSecret = { plugins: { builtin: { models: { config: { accounts: [{ id: 'work', key: 'secret:WORK_KEY' }] } } } } }
-      const committed = yield* setup({ projectProfiles: [profile('alex', { config: withSecret })] })
-      const refused = yield* Effect.flip(committed.boot({ NOTRECODE_PROFILE: 'alex' }))
+      const committed = yield* setup({ projectProfiles: [profile('mine', { config: withSecret })] })
+      const refused = yield* Effect.flip(committed.boot({ NOTRECODE_PROFILE: 'mine' }))
       assert.include(refused.message, 'carries a secret reference at config.plugins.builtin.models.config.accounts.0.key')
-      assert.include(hintOf(refused), '<home>/profiles/alex.json')
+      assert.include(hintOf(refused), '<home>/profiles/mine.json')
       assert.include(hintOf(refused), 'layers over this one')
 
       // The same setting in a person's own profile is where a secret reference belongs: it boots and keeps the reference.
-      const home = yield* setup({ homeProfiles: [profile('alex', { config: withSecret })] })
-      const booted = (yield* home.boot({ NOTRECODE_PROFILE: 'alex' })).config
+      const home = yield* setup({ homeProfiles: [profile('mine', { config: withSecret })] })
+      const booted = (yield* home.boot({ NOTRECODE_PROFILE: 'mine' })).config
       assert.strictEqual(booted.profile?.source, 'home')
       assert.deepStrictEqual(booted.plugins.builtin['models']?.config, { accounts: [{ id: 'work', key: 'secret:WORK_KEY' }] })
     }),
@@ -309,12 +318,12 @@ describe('user profiles: decisions', () => {
   live('safe boot ignores the profile and the project document', () =>
     Effect.gen(function* () {
       const fixture = yield* setup({
-        installation: { profile: { default: 'alex' } },
-        project: { plugins: { builtin: { budgets: { enabled: true } } }, profile: { default: 'alex' } },
-        homeProfiles: [profile('alex', { config: { plugins: { builtin: { backlog: { enabled: true } } } } })],
+        installation: { profile: { default: 'mine' } },
+        project: { plugins: { builtin: { budgets: { enabled: true } } }, profile: { default: 'mine' } },
+        homeProfiles: [profile('mine', { config: { plugins: { builtin: { backlog: { enabled: true } } } } })],
       })
       const normal = (yield* fixture.boot()).config
-      assert.strictEqual(normal.profile?.name, 'alex')
+      assert.strictEqual(normal.profile?.name, 'mine')
       assert.isTrue(normal.plugins.builtin['backlog']?.enabled)
       assert.isTrue(normal.plugins.builtin['budgets']?.enabled)
       const safe = (yield* fixture.boot({}, { safe: true })).config
@@ -362,7 +371,7 @@ describe('user profiles: collaborators', () => {
     Effect.gen(function* () {
       const fixture = yield* setup({
         projectProfiles: [
-          profile('alex', { config: { plugins: { builtin: { backlog: { enabled: true }, tracing: { enabled: true } } }, approvals: { mode: 'full-access' } } }),
+          profile('mine', { config: { plugins: { builtin: { backlog: { enabled: true }, tracing: { enabled: true } } }, approvals: { mode: 'full-access' } } }),
           profile('bob', { config: { plugins: { builtin: { 'prompt-stash': { enabled: true } } } } }),
         ],
       })
@@ -371,8 +380,8 @@ describe('user profiles: collaborators', () => {
       assert.isUndefined(bob.plugins.builtin['backlog'])
       assert.isUndefined(bob.plugins.builtin['tracing'])
       assert.strictEqual(bob.approvals.mode, 'ask')
-      const alex = (yield* fixture.boot({ NOTRECODE_PROFILE: 'alex' })).config
-      assert.isUndefined(alex.plugins.builtin['prompt-stash'])
+      const mine = (yield* fixture.boot({ NOTRECODE_PROFILE: 'mine' })).config
+      assert.isUndefined(mine.plugins.builtin['prompt-stash'])
 
       // Bob keeps a personal `bob` in his home: it lays over the project's copy, never hides it, so the committed
       // settings still apply where his home profile is silent.
@@ -410,12 +419,12 @@ describe('user profiles: collaborators', () => {
       const fixture = yield* setup({
         projectProfiles: [
           profile('team', { extends: 'full', config: { plugins: { builtin: { tracing: { enabled: false } } } } }),
-          profile('alex', { extends: 'team', config: { plugins: { builtin: { backlog: { enabled: false } } } } }),
+          profile('mine', { extends: 'team', config: { plugins: { builtin: { backlog: { enabled: false } } } } }),
           profile('loop-a', { extends: 'loop-b' }),
           profile('loop-b', { extends: 'loop-a' }),
         ],
       })
-      const detail = yield* fixture.profiles.get({ name: 'alex' })
+      const detail = yield* fixture.profiles.get({ name: 'mine' })
       assert.deepStrictEqual(detail.chain, ['team', 'full'])
       const builtin = detail.effective.plugins?.builtin ?? {}
       assert.isFalse(builtin['tracing']?.enabled)
@@ -432,11 +441,11 @@ describe('user profiles: operations', () => {
   live('a home profile over a same-named project copy: one active row, the committed base listed under it (r84)', () =>
     Effect.gen(function* () {
       const fixture = yield* setup({
-        installation: { profile: { default: 'alex' } },
-        homeProfiles: [profile('alex', { config: { plugins: { builtin: { budgets: { enabled: true } } } } })],
-        projectProfiles: [profile('alex', { config: { plugins: { builtin: { backlog: { enabled: true } } } } })],
+        installation: { profile: { default: 'mine' } },
+        homeProfiles: [profile('mine', { config: { plugins: { builtin: { budgets: { enabled: true } } } } })],
+        projectProfiles: [profile('mine', { config: { plugins: { builtin: { backlog: { enabled: true } } } } })],
       })
-      const listed = (yield* fixture.profiles.list({})).profiles.filter(row => row.name === 'alex')
+      const listed = (yield* fixture.profiles.list({})).profiles.filter(row => row.name === 'mine')
       assert.deepStrictEqual(
         listed.map(row => [row.source, row.shadowed, row.active]),
         [
@@ -453,7 +462,7 @@ describe('user profiles: operations', () => {
       const fixture = yield* setup()
       const reserved = yield* Effect.flip(fixture.profiles.create({ name: 'full' }))
       assert.strictEqual(reserved._tag, 'ProfileRefused')
-      const created = yield* fixture.profiles.create({ name: 'alex', enable: ['backlog', 'budgets'], approvals: 'full-access', description: 'me' })
+      const created = yield* fixture.profiles.create({ name: 'mine', enable: ['backlog', 'budgets'], approvals: 'full-access', description: 'me' })
       assert.strictEqual(created.place, 'project')
       assert.deepStrictEqual(
         created.diff.map(row => [row.kind, row.key, row.value]),
@@ -463,29 +472,29 @@ describe('user profiles: operations', () => {
           ['setting', 'approvals.mode', 'full-access'],
         ],
       )
-      const again = yield* Effect.flip(fixture.profiles.create({ name: 'alex' }))
+      const again = yield* Effect.flip(fixture.profiles.create({ name: 'mine' }))
       assert.include(again.message, 'already exists')
       const unknown = yield* Effect.flip(fixture.profiles.create({ name: 'x', enable: ['nope'] }))
       assert.include(unknown.message, 'no built-in plugin is named nope')
 
-      const used = yield* fixture.profiles.use({ name: 'alex' })
-      assert.deepInclude(used, { name: 'alex', previous: null, key: 'profile.default' })
-      assert.strictEqual(used.active?.name, 'alex')
+      const used = yield* fixture.profiles.use({ name: 'mine' })
+      assert.deepInclude(used, { name: 'mine', previous: null, key: 'profile.default' })
+      assert.strictEqual(used.active?.name, 'mine')
       assert.isTrue((yield* fixture.profiles.list({})).chosen)
       const perProject = yield* fixture.profiles.use({ name: 'minimal', thisProject: true })
       assert.strictEqual(perProject.active?.selectedBy, 'installation-project')
 
-      const versus = yield* fixture.profiles.diff({ name: 'alex', against: 'full' })
+      const versus = yield* fixture.profiles.diff({ name: 'mine', against: 'full' })
       assert.deepInclude(
         versus.rows.find(row => row.key === 'tracing.enabled'),
         { value: false, base: true },
       )
 
       // An agent may not switch to a profile that changes the approval mode.
-      const agent = yield* Effect.flip(fixture.profiles.use({ name: 'alex' }).pipe(withInvocation(agentCaller('agent:default', { correlationId: 'c' }))))
+      const agent = yield* Effect.flip(fixture.profiles.use({ name: 'mine' }).pipe(withInvocation(agentCaller('agent:default', { correlationId: 'c' }))))
       assert.strictEqual(agent._tag, 'ConfigScopeRefused')
 
-      const removed = yield* fixture.profiles.remove({ name: 'alex' })
+      const removed = yield* fixture.profiles.remove({ name: 'mine' })
       assert.deepStrictEqual(removed.cleared, ['profile.default'])
       assert.strictEqual((yield* fixture.boot()).config.profile?.name, 'minimal')
     }),
@@ -494,25 +503,25 @@ describe('user profiles: operations', () => {
   /** Owner round 35 (image 11): the active profile could only be switched away from, never edited. */
   live('update edits a stored profile in place (description, composition, plugin switches) and a rename keeps it the default', () =>
     Effect.gen(function* () {
-      const fixture = yield* setup({ homeProfiles: [profile('alex', { description: 'me', config: { plugins: { builtin: { backlog: { enabled: true } } } } })] })
-      yield* fixture.profiles.use({ name: 'alex' })
-      const edited = yield* fixture.profiles.update({ name: 'alex', description: 'Alex at work', use: ['full'], enable: ['budgets'], inherit: ['backlog'] })
+      const fixture = yield* setup({ homeProfiles: [profile('mine', { description: 'me', config: { plugins: { builtin: { backlog: { enabled: true } } } } })] })
+      yield* fixture.profiles.use({ name: 'mine' })
+      const edited = yield* fixture.profiles.update({ name: 'mine', description: 'Mine at work', use: ['full'], enable: ['budgets'], inherit: ['backlog'] })
       assert.strictEqual(edited.place, 'home')
       assert.deepStrictEqual(edited.document, {
         format: 'notrecode.profile',
         version: 1,
-        name: 'alex',
-        description: 'Alex at work',
+        name: 'mine',
+        description: 'Mine at work',
         use: ['full'],
         config: { plugins: { builtin: { budgets: { enabled: true } } } },
       })
-      const renamed = yield* fixture.profiles.update({ name: 'alex', rename: 'alex-work' })
-      assert.strictEqual(renamed.name, 'alex-work')
+      const renamed = yield* fixture.profiles.update({ name: 'mine', rename: 'mine-work' })
+      assert.strictEqual(renamed.name, 'mine-work')
       assert.deepStrictEqual(
         (yield* fixture.profiles.list({})).profiles.filter(row => row.source === 'home').map(row => [row.name, row.active]),
-        [['alex-work', true]],
+        [['mine-work', true]],
       )
-      assert.strictEqual((yield* fixture.boot()).config.profile?.name, 'alex-work')
+      assert.strictEqual((yield* fixture.boot()).config.profile?.name, 'mine-work')
       const builtin = yield* Effect.flip(fixture.profiles.update({ name: 'full', description: 'mine' }))
       assert.strictEqual(builtin._tag, 'ProfileRefused')
     }),
@@ -521,24 +530,24 @@ describe('user profiles: operations', () => {
   live('export → import round trip: preview writes nothing, apply needs confirm, the copy resolves to the same settings', () =>
     Effect.gen(function* () {
       const fixture = yield* setup()
-      yield* fixture.profiles.create({ name: 'alex', extends: 'full', enable: ['backlog'], approvals: 'auto-edit', theme: 'light' })
-      const exported = yield* fixture.profiles.export({ name: 'alex' })
+      yield* fixture.profiles.create({ name: 'mine', extends: 'full', enable: ['backlog'], approvals: 'auto-edit', theme: 'light' })
+      const exported = yield* fixture.profiles.export({ name: 'mine' })
       assert.isTrue(exported.share.startsWith('notreprofile1.'))
-      const preview = yield* fixture.profiles.import({ share: exported.share, name: 'alex-copy', place: 'home' })
+      const preview = yield* fixture.profiles.import({ share: exported.share, name: 'mine-copy', place: 'home' })
       assert.isFalse(preview.applied)
       assert.isFalse(preview.replaces)
-      assert.isFalse((yield* fixture.store.listProfiles({ project: null })).includes('alex-copy'))
-      const refused = yield* Effect.flip(fixture.profiles.import({ share: exported.share, name: 'alex-copy', apply: true }))
+      assert.isFalse((yield* fixture.store.listProfiles({ project: null })).includes('mine-copy'))
+      const refused = yield* Effect.flip(fixture.profiles.import({ share: exported.share, name: 'mine-copy', apply: true }))
       assert.strictEqual(refused._tag, 'ConfigConfirmationRequired')
-      const applied = yield* fixture.profiles.import({ share: exported.share, name: 'alex-copy', place: 'home', apply: true, confirm: true })
+      const applied = yield* fixture.profiles.import({ share: exported.share, name: 'mine-copy', place: 'home', apply: true, confirm: true })
       assert.isTrue(applied.applied)
-      const original = yield* fixture.profiles.get({ name: 'alex' })
-      const copy = yield* fixture.profiles.get({ name: 'alex-copy' })
+      const original = yield* fixture.profiles.get({ name: 'mine' })
+      const copy = yield* fixture.profiles.get({ name: 'mine-copy' })
       assert.deepStrictEqual(copy.effective, original.effective)
       assert.deepStrictEqual(copy.diff, original.diff)
       assert.strictEqual(copy.document.theme, 'light')
       // The document form and a flattened (`resolved`) export carry the same settings.
-      const flat = yield* fixture.profiles.export({ name: 'alex', resolved: true })
+      const flat = yield* fixture.profiles.export({ name: 'mine', resolved: true })
       assert.isUndefined(flat.document.extends)
       assert.deepStrictEqual(flat.document.config, original.effective)
       const garbled = yield* Effect.flip(fixture.profiles.import({ document: { format: 'notrecode.profile', version: 2, name: 'x' } }))
@@ -693,10 +702,10 @@ describe('user profiles in a runtime', () => {
         const home = path.join(root, 'home')
         yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
         yield* fs.writeFileString(
-          path.join(home, 'profiles', 'alex.json'),
-          JSON.stringify(profile('alex', { config: { plugins: { builtin: { backlog: { enabled: true } } }, approvals: { mode: 'full-access' } } })),
+          path.join(home, 'profiles', 'mine.json'),
+          JSON.stringify(profile('mine', { config: { plugins: { builtin: { backlog: { enabled: true } } }, approvals: { mode: 'full-access' } } })),
         )
-        const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home, NOTRECODE_PROFILE: 'alex' } }))
+        const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home, NOTRECODE_PROFILE: 'mine' } }))
         yield* Effect.gen(function* () {
           const kernel = yield* Kernel
           const backlog = yield* kernel.invoke(configResolve, { key: 'backlog.enabled' })
@@ -705,7 +714,7 @@ describe('user profiles in a runtime', () => {
           assert.deepInclude(approvals, { value: 'full-access', source: 'profile' })
           const tracing = yield* kernel.invoke(configResolve, { key: 'tracing.enabled' })
           assert.strictEqual(tracing.source, 'default')
-        }).pipe(Effect.provide(local({ project: null, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
+        }).pipe(Effect.provide(local({ project: null, builtins: () => builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
       }),
     // Boots a whole local runtime (SQLite, every built-in): about 2 s alone on a loaded machine.
     10_000,
@@ -719,10 +728,10 @@ describe('user profiles in a runtime', () => {
         const path = yield* Path.Path
         const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-profiles-watch-' })
         const home = path.join(root, 'home')
-        const profileFile = path.join(home, 'profiles', 'alex.json')
+        const profileFile = path.join(home, 'profiles', 'mine.json')
         yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
-        yield* fs.writeFileString(profileFile, JSON.stringify(profile('alex')))
-        const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home, NOTRECODE_PROFILE: 'alex' } }))
+        yield* fs.writeFileString(profileFile, JSON.stringify(profile('mine')))
+        const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home, NOTRECODE_PROFILE: 'mine' } }))
         yield* Effect.gen(function* () {
           const live = yield* LiveConfig
           const kernel = yield* Kernel
@@ -731,12 +740,13 @@ describe('user profiles in a runtime', () => {
           // wait on the applied generation itself rather than on a sleep.
           const waiting = yield* Effect.forkScoped(Stream.runHead(live.applied), { startImmediately: true })
           const applied = yield* Effect.gen(function* () {
-            yield* fs.writeFileString(profileFile, JSON.stringify(profile('alex', { config: { plugins: { builtin: { backlog: { enabled: true } } } } })))
+            yield* fs.writeFileString(profileFile, JSON.stringify(profile('mine', { config: { plugins: { builtin: { backlog: { enabled: true } } } } })))
+
             return Option.getOrThrow(yield* Fiber.join(waiting).pipe(Effect.timeout('3 seconds')))
           }).pipe(Effect.retry({ times: 3, schedule: Schedule.spaced('200 millis') }))
           assert.include(applied.changed, 'plugins.builtin.backlog')
           assert.include((yield* kernel.invoke(runtimeInfo, {})).plugins.builtin, 'backlog')
-        }).pipe(Effect.provide(local({ project: null, builtins, pluginLoad: 'off', watchConfig: true }).pipe(Layer.provide(environment))))
+        }).pipe(Effect.provide(local({ project: null, builtins: () => builtins, pluginLoad: 'off', watchConfig: true }).pipe(Layer.provide(environment))))
       }),
     // Boots a whole local runtime and waits on a real file-system event: over 2 s when the suite saturates the CPU.
     25_000,
@@ -752,17 +762,17 @@ describe('user profiles in a runtime', () => {
         const home = path.join(root, 'home')
         yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
         yield* fs.writeFileString(
-          path.join(home, 'profiles', 'alex.json'),
-          JSON.stringify(profile('alex', { config: { plugins: { builtin: { backlog: { enabled: true }, 'not-shipped-here': { enabled: true } } } } })),
+          path.join(home, 'profiles', 'mine.json'),
+          JSON.stringify(profile('mine', { config: { plugins: { builtin: { backlog: { enabled: true }, 'not-shipped-here': { enabled: true } } } } })),
         )
-        const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home, NOTRECODE_PROFILE: 'alex' } }))
+        const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home, NOTRECODE_PROFILE: 'mine' } }))
         yield* Effect.gen(function* () {
           const kernel = yield* Kernel
           const info = yield* kernel.invoke(runtimeInfo, {})
           assert.include(info.plugins.builtin, 'backlog')
           const listed = yield* kernel.invokeEncoded('profiles.list', {})
           assert.include(JSON.stringify(listed), '"selectedBy":"invocation"')
-        }).pipe(Effect.provide(local({ project: null, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
+        }).pipe(Effect.provide(local({ project: null, builtins: () => builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
       }),
     // Boots a whole local runtime (SQLite, every built-in): about 2 s alone on a loaded machine.
     10_000,
@@ -827,22 +837,22 @@ describe('profiles.export scrub', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const fixture = yield* setup({
-        installation: { profile: { default: 'alex' } },
-        homeProfiles: [profile('alex', { description: 'Mine.', config: { plugins: { builtin: { backlog: { enabled: true } } } } })],
+        installation: { profile: { default: 'mine' } },
+        homeProfiles: [profile('mine', { description: 'Mine.', config: { plugins: { builtin: { backlog: { enabled: true } } } } })],
       })
       const masked = yield* fixture.config.set({ key: 'backlog.enabled', value: false, scope: 'installation' })
       assert.strictEqual(masked.scope, 'installation')
       assert.deepInclude(masked.effective, { source: 'profile', value: true })
-      assert.include(masked.note, 'the alex profile sets it to true')
+      assert.include(masked.note, 'the mine profile sets it to true')
       assert.include(masked.note, '--scope profile')
 
       const there = yield* fixture.config.set({ key: 'backlog.enabled', value: false, scope: 'profile' })
       assert.strictEqual(there.scope, 'profile')
-      assert.strictEqual(there.location, path.join(fixture.home, 'profiles', 'alex.json'))
+      assert.strictEqual(there.location, path.join(fixture.home, 'profiles', 'mine.json'))
       assert.deepInclude(there.effective, { source: 'profile', value: false })
       assert.isNull(there.note)
       const stored = Schema.decodeUnknownSync(Schema.fromJsonString(UserProfileFile))(yield* fs.readFileString(there.location))
-      assert.deepInclude(stored, { name: 'alex', description: 'Mine.', config: { plugins: { builtin: { backlog: { enabled: false } } } } })
+      assert.deepInclude(stored, { name: 'mine', description: 'Mine.', config: { plugins: { builtin: { backlog: { enabled: false } } } } })
 
       const unset = yield* fixture.config.unset({ key: 'backlog.enabled', scope: 'profile' })
       assert.deepInclude(unset.effective, { source: 'installation', value: false })
@@ -861,8 +871,8 @@ describe('profiles.export scrub', () => {
   live('an unscoped write lands where it wins: the layer that sets it, else the active profile for portable keys and the installation for machine ones', () =>
     Effect.gen(function* () {
       const fixture = yield* setup({
-        installation: { profile: { default: 'alex' }, plugins: { builtin: { reviews: { enabled: false } } } },
-        homeProfiles: [profile('alex')],
+        installation: { profile: { default: 'mine' }, plugins: { builtin: { reviews: { enabled: false } } } },
+        homeProfiles: [profile('mine')],
       })
       const scopeOf = (key: string) => Effect.map(fixture.config.schema({ key }), answer => answer.plugins[0]?.settings[0]?.saves)
       assert.strictEqual(yield* scopeOf('backlog.enabled'), 'profile')

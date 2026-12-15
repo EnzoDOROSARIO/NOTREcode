@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { localConnection } from '@notrecode/sdk'
-import { Effect, Fiber, Schema, type Scope } from 'effect'
+import { Effect, Fiber, Schedule, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
@@ -73,6 +73,7 @@ const boot = (size: { readonly columns: number; readonly rows: number }) =>
       Effect.forkScoped,
     )
     yield* frameMatching(frames, settled, 'the ready runtime')
+
     return { connection, term, frames, tui }
   })
 
@@ -82,11 +83,15 @@ const boot = (size: { readonly columns: number; readonly rows: number }) =>
  */
 const untilSettled = (connection: Local, batch: string): Effect.Effect<void> =>
   Effect.gen(function* () {
-    for (let attempt = 0; attempt < 400; attempt++) {
-      const compared = yield* connection.invokeEncoded('bestof.compare', { batch }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Attempts)), Effect.orDie)
-      if (compared.candidates.length > 0 && compared.candidates.every(entry => RunStates.isTerminal(entry.state))) return
-      yield* Effect.sleep('25 millis')
-    }
+    const settled = (compared: typeof Attempts.Type) => compared.candidates.length > 0 && compared.candidates.every(entry => RunStates.isTerminal(entry.state))
+    const compared = yield* connection
+      .invokeEncoded('bestof.compare', { batch })
+      .pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Attempts)),
+        Effect.orDie,
+        Effect.repeat({ schedule: Schedule.spaced('25 millis'), until: settled, times: 399 }),
+      )
+    if (settled(compared)) return
     return yield* Effect.die(new Error(`no attempt of ${batch} settled after 10 s`))
   })
 
@@ -101,6 +106,7 @@ const coordinatorThread = (
     yield* term.press('return')
     yield* frameMatching(frames, seen => seen.model.selected !== null && settled(seen) && seen.text.includes('✓ done'), 'the thread and its settled turn')
     const listed = yield* connection.invokeEncoded('threads.list', {}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Threads)), Effect.orDie)
+
     const id = listed.threads[0]?.id ?? ''
     assert.notStrictEqual(id, '', 'the first message created the coordinator thread')
     return id
@@ -113,6 +119,7 @@ const startBatch = (connection: Local, threadId: string) =>
       .invokeEncoded('bestof.start', { threadId, task, count: 2, workspace: 'shared', stagger: { enabled: false } })
       .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Started)), Effect.orDie)
     yield* untilSettled(connection, started.batch.id)
+
     return started.batch.id
   })
 

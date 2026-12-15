@@ -1,6 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { localConnection } from '@notrecode/sdk'
 import { Clock, Effect, Fiber, FileSystem, Path, Ref, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
@@ -57,6 +59,7 @@ const fixture = (seeds: Ref.Ref<ReadonlyArray<Seed>>) =>
           run: input =>
             Effect.gen(function* () {
               const now = yield* Clock.currentTimeMillis
+
               return (yield* Ref.get(seeds))
                 .map(({ ageMs, ...seed }): ActivityEntry => ({ ...seed, at: now - ageMs }))
                 .filter(row => row.kind === note && (input.since === null || row.at >= input.since))

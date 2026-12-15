@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { shareLinksCreate, shareLinksRevoke } from '@notrecode/share-links/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
@@ -13,12 +14,14 @@ const alice = human('alice')
 const fetchPage = (url: string) =>
   Effect.gen(function* () {
     const response = yield* (yield* HttpClient.HttpClient).get(url)
+
     return { status: response.status, headers: response.headers, body: yield* response.text }
   }).pipe(Effect.orDie)
 
 const fetchPut = (url: string) =>
   Effect.gen(function* () {
     const response = yield* (yield* HttpClient.HttpClient).put(url)
+
     return { status: response.status }
   }).pipe(Effect.orDie)
 
@@ -38,7 +41,7 @@ describe('share links on the server profile', () => {
             const running = Option.getOrThrow((yield* Runtime).server)
             const thread = yield* kernel.invoke(threadsCreate, { title: '<script>alert(1)</script>' }).pipe(withInvocation(alice))
             yield* kernel
-              .invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'the key sk-proj-abcdefghijklmnop1234 in /Users/alex/x' }] })
+              .invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'the key sk-proj-abcdefghijklmnop1234 in /Users/mine/x' }] })
               .pipe(withInvocation(alice))
             const created = yield* kernel.invoke(shareLinksCreate, { thread: thread.id }).pipe(withInvocation(alice))
 

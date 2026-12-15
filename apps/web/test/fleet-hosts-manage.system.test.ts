@@ -3,11 +3,20 @@ import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { panelsOf, stateOf } from './all-kinds-session.ts'
-import { openSession, platform, pointAtServer, seeAttached, seeText, webmcpBrowser, type Viewport } from './dev-session.ts'
-import { pairedTools } from './paired-page.ts'
-import { stopSupervisorOnClose } from './scratch-supervisor.ts'
-import { writeScreenshotReported } from './screenshot-write.ts'
-import { setupLeft } from './served-app.ts'
+import {
+  openSession,
+  pairedTools,
+  platform,
+  pointAtServer,
+  seeAttached,
+  seeText,
+  setupLeft,
+  stopSupervisorOnClose,
+  type Viewport,
+  webmcpBrowser,
+  writeScreenshotReported,
+} from '@notrecode/web-testing'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Managing the fleet's machines on a real `notre serve` that coordinates a fleet (the r28 fleet gaps): a host renamed in the
@@ -52,6 +61,7 @@ const startServe = (options: { readonly home: string; readonly env: Readonly<Rec
       Stream.runHead,
     )
     if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
+
     return { child, url: (yield* Schema.decodeUnknownEffect(Endpoints)(line.value)).url }
   })
 
@@ -123,7 +133,7 @@ describe('web: managing fleet machines', () => {
           const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-fleet-hosts-' })
           const serveHome = path.join(scratch, 'serve')
           const cliHome = path.join(scratch, 'cli')
-          const webToken = `web-${crypto.randomUUID()}`
+          const webToken = `web-${WallClock.randomId()}`
           const secrets = { NOTRECODE_SECRET_WEB: webToken }
           yield* fs.makeDirectory(serveHome, { recursive: true })
           yield* fs.makeDirectory(cliHome, { recursive: true })
@@ -132,7 +142,7 @@ describe('web: managing fleet machines', () => {
           const owner = { token: 'secret:WEB', participant: { id: 'owner', kind: 'human' } }
           yield* fs.writeFileString(
             path.join(serveHome, 'config.json'),
-            `${JSON.stringify(setupLeft({ participant: owner.participant, fleet: { enabled: true }, server: { port: 0, tokens: [owner], expose: ['@default', '@ui', '@admin', '@tools'] } }), null, 2)}\n`,
+            `${JSON.stringify(setupLeft({ participant: owner.participant, plugins: { builtin: { fleet: { enabled: true } } }, server: { port: 0, tokens: [owner], expose: ['@default', '@ui', '@admin', '@tools'] } }), null, 2)}\n`,
           )
           yield* fs.writeFileString(path.join(cliHome, 'config.json'), `${JSON.stringify({ server: { tokens: [owner] } }, null, 2)}\n`)
           const serve = yield* Effect.acquireRelease(startServe({ home: serveHome, env: secrets }), ({ child }) => child.kill().pipe(Effect.ignore))
@@ -140,7 +150,7 @@ describe('web: managing fleet machines', () => {
           const hostSet = (input: { readonly host: string; readonly name?: string; readonly note?: string; readonly weight?: 1 | 2 | 4 }) =>
             call({ home: cliHome, url: serve.url, env: secrets, args: ['ops', 'run', 'fleet.hostSet', JSON.stringify(input)] })
           // Two machines the fleet knows by name before they joined, as an owner sets them up from the CLI.
-          yield* hostSet({ host: 'emi', name: 'Emi’s Windows box', note: 'Windows; at most one suite', weight: 2 })
+          yield* hostSet({ host: 'wsl-box', name: 'WSL Windows box', note: 'Windows; at most one suite', weight: 2 })
           yield* hostSet({ host: 'studio', note: 'eval box' })
           const { openAt, pageErrors } = yield* openSession('[]', {
             browserArgs: [...webmcpBrowser, '--disable-features=LocalNetworkAccessChecks'],
@@ -152,25 +162,25 @@ describe('web: managing fleet machines', () => {
             yield* pointAtServer(page, `ws://127.0.0.1:${port}`)
             const tools = yield* pairedTools(page, viewport)
             yield* openPanel(tools, page, 'fleet.hosts')
-            yield* seeText(page, '[data-fleet-host="emi"] [data-fleet-name]', 'Emi’s Windows box')
-            yield* seeText(page, '[data-fleet-host="emi"] [data-fleet-id]', 'emi')
-            yield* click(page, '[data-fleet-host="emi"] button[aria-expanded="false"]')
-            yield* click(page, '[data-fleet-forget="emi"]')
-            yield* seeText(page, '[data-fleet-forget-preview="emi"]', 'Would forget Emi’s Windows box (emi)')
+            yield* seeText(page, '[data-fleet-host="wsl-box"] [data-fleet-name]', 'WSL Windows box')
+            yield* seeText(page, '[data-fleet-host="wsl-box"] [data-fleet-id]', 'wsl-box')
+            yield* click(page, '[data-fleet-host="wsl-box"] button[aria-expanded="false"]')
+            yield* click(page, '[data-fleet-forget="wsl-box"]')
+            yield* seeText(page, '[data-fleet-forget-preview="wsl-box"]', 'Would forget WSL Windows box (wsl-box)')
             if (viewport.touch === true) {
-              const box = yield* Effect.promise(() => page.locator('[data-fleet-forget-confirm="emi"]').boundingBox())
+              const box = yield* Effect.promise(() => page.locator('[data-fleet-forget-confirm="wsl-box"]').boundingBox())
               assert.isAtLeast(box?.height ?? 0, 44, 'Forget is a 44 px target on a phone')
             }
-            yield* Effect.promise(() => page.locator('[data-fleet-forget-confirm="emi"]').scrollIntoViewIfNeeded())
+            yield* Effect.promise(() => page.locator('[data-fleet-forget-confirm="wsl-box"]').scrollIntoViewIfNeeded())
             yield* shoot(page, 'fleet', `fleet-${viewport.name}-03-forget.png`)
 
             yield* openPanel(tools, page, 'host')
             yield* seeAttached(page, '#host-panel [data-host-tile="cpu"]')
-            yield* pickMachine(page, 'worker:emi')
-            yield* seeText(page, '#host-panel [data-host-unreadable="emi"]', 'Emi’s Windows box is not readable from here')
-            yield* seeText(page, '#host-panel [data-host-unreadable="emi"]', 'notre pair')
+            yield* pickMachine(page, 'worker:wsl-box')
+            yield* seeText(page, '#host-panel [data-host-unreadable="wsl-box"]', 'WSL Windows box is not readable from here')
+            yield* seeText(page, '#host-panel [data-host-unreadable="wsl-box"]', 'notre pair')
             // The pick is in the URL, so a link opens the machine it names.
-            yield* Effect.promise(() => page.waitForURL(url => [...url.searchParams.values()].includes('worker:emi'), { timeout: 10_000 }))
+            yield* Effect.promise(() => page.waitForURL(url => [...url.searchParams.values()].includes('worker:wsl-box'), { timeout: 10_000 }))
             yield* shoot(page, 'host-monitor', `host-${viewport.name}-worker.png`)
             yield* Effect.promise(() => page.close())
           }

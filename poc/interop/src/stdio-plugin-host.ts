@@ -1,6 +1,9 @@
 import { type Cause, Deferred, Effect, Queue, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { type AnyOperation, type Contribution, contribute, CurrentInvocation, definePlugin } from '@notrecode/kernel'
+import { type Contribution, contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { type AnyOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 
 /** JSON-RPC error code the plugin uses for the operation's own typed error; `data` carries the encoded error. */
 const domainErrorCode = -32001
@@ -207,6 +210,7 @@ export const stdioPlugin = <R>(options: StdioPluginOptions<R>) =>
             : contribute(operation).finalize({ name: entry.name, map: (output, input) => remote({ input, output }) }),
         )
       })
+
       options.onConnected?.(connection)
       return contributions
     }),

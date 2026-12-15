@@ -1,7 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { commentsPlugin } from '@notrecode/comments'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { threadsPlugin } from '@notrecode/threads'
 import { Effect } from 'effect'
 import { membersAdd, orgsCreate, type Right, rights, threadsAccess } from '../src/contracts.ts'

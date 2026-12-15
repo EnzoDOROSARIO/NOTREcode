@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, seeText, seeVisible, type Viewport } from './dev-session.ts'
-import { barRegions, barTriggers, seePopoverContract } from './popover-contract.ts'
+import { openSession, platform, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { barRegions, barTriggers, seePopoverContract } from '@notrecode/web-testing/popover-contract'
 
 /**
  * Owner round 22 (item 2, r22-img1): the status bar's Clients list stayed open on a press anywhere else, because three

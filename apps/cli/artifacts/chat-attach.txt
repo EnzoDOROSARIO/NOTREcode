@@ -1,4 +1,4 @@
-$ mao chat new "What is in this image?" --attach dot.png
+$ notre chat new "What is in this image?" --attach dot.png
 [attached dot.png]
 I see a single transparent pixel.
 [run completed]

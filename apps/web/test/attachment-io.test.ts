@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { OperationDenied } from '@notrecode/kernel'
+import { OperationDenied } from '@notrecode/kernel/errors'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect } from 'effect'
-import { pathReadFailure, readFiles } from '../src/web/shell/thread/attachment-io.ts'
+import { pathReadFailure, readFiles } from '@notrecode/threads/web/attachment-io'
 
 /**
  * A dropped folder reaches the page as a `File` like any other (`DataTransfer.files`), with no bytes behind it: the

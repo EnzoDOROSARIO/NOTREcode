@@ -1,7 +1,8 @@
-import { localParticipant, type Participant } from '@notrecode/kernel'
+import type { JsonObject } from '@notrecode/runtime-contracts/services'
+import { localParticipant, type Participant } from '@notrecode/kernel/invocation'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { ConfiguredParticipant } from './config.ts'
-import { ConfigStores, type JsonObject } from './config-store.ts'
+import { ConfigStores } from './config-store.ts'
 import { HomeSecrets } from './secrets.ts'
 
 const isRecord = Schema.is(Schema.Record(Schema.String, Schema.Json))
@@ -91,6 +92,7 @@ export class OwnerTokens {
         server: { ...server, tokens: [{ token, participant: { id: options.participant.id, kind: options.participant.kind } }] },
       }
       yield* store.write({ scope: 'installation' }, next)
+
       return { minted: true, token, participant: options.participant } satisfies OwnerToken
     }).pipe(Effect.withSpan('server owner token'))
 }

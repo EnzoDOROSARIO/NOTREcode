@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./notification": "./src/notification.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
@@ -27,7 +28,7 @@
     "@notrecode/storage": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
-    "@notrecode/workspace-jj": "workspace:*",
+    "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {

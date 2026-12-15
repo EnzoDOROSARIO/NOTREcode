@@ -1,4 +1,6 @@
-import { Codecs, makeKernel, WireError } from '@notrecode/kernel'
+import { Codecs } from '@notrecode/kernel/codecs'
+import { WireError } from '@notrecode/kernel/errors'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Effect, Exit, FileSystem, Layer, Option, Path, Schema, Scope } from 'effect'
 import { Digest } from 'effect/crypto'
@@ -94,6 +96,7 @@ export const makeWorkspaceWorker = Effect.fn('workspace worker start')(function*
         }),
       { concurrency: 16, discard: true },
     )
+
     return present
   })
 
@@ -128,6 +131,7 @@ export const makeWorkspaceWorker = Effect.fn('workspace worker start')(function*
       .pipe(Effect.mapError(error => diskFailure({ workspaceId: input.workspaceId, what: `staging root ${root}`, error })))
     const next = staged.get(input.workspaceId)
     const present = next === undefined ? new Set<string>() : yield* verified(root, input.manifest)
+
     staged.set(input.workspaceId, { ...input, root, chunks, committed: next?.committed === true })
     return { nextChunk: WorkspaceTransfer.firstMissingChunk(chunks, entry => present.has(entry.path)), files: present.size }
   })
@@ -194,6 +198,7 @@ export const makeWorkspaceWorker = Effect.fn('workspace worker start')(function*
       },
       { concurrency: 8, discard: true },
     )
+
     return { index: input.index }
   })
 
@@ -219,6 +224,7 @@ export const makeWorkspaceWorker = Effect.fn('workspace worker start')(function*
         message: `${next} of ${entry.chunks.length} chunks are in place`,
         hint: `Resume at chunk ${next}: re-send the chunks from there, then commit again.`,
       })
+
     staged.set(input.workspaceId, { ...entry, committed: true })
     return { files: entry.manifest.length, bytes: WorkspaceTransfer.bytes(entry.manifest) }
   })
@@ -269,6 +275,7 @@ export const makeWorkspaceWorker = Effect.fn('workspace worker start')(function*
       Effect.provideService(Digest.Digest, digest),
       Effect.orDie,
     )
+
     active.set(input.workspaceId, {
       ...entry,
       kernel: built,
@@ -303,6 +310,7 @@ export const makeWorkspaceWorker = Effect.fn('workspace worker start')(function*
     const result = yield* Effect.result(entry.kernel.invokeEncoded(input.operation, input.input))
     if (result._tag === 'Success') return { _tag: 'Output', output: result.success } satisfies WorkspaceOperationResult
     const encoded = yield* Schema.encodeUnknownEffect(Codecs.json(WireError))(result.failure).pipe(Effect.orDie)
+
     return { _tag: 'Failed', error: encoded } satisfies WorkspaceOperationResult
   })
 

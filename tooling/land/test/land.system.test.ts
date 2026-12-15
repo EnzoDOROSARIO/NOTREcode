@@ -22,6 +22,7 @@ const exec = (input: { readonly command: string; readonly args: ReadonlyArray<st
       const [exitCode, output] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.all))], {
         concurrency: 'unbounded',
       })
+
       return { exitCode: Number(exitCode), output }
     }),
   )
@@ -77,6 +78,7 @@ const scratch = () =>
     yield* jj(repo, ['git', 'push', '--bookmark', 'main'])
     yield* jj(repo, ['git', 'fetch'])
     yield* jj(repo, ['new'])
+
     const context: Context = { cwd: repo, root: repo, env, retries: 0, retryDelay: Duration.zero }
     return { root, repo, bare, env, jj, git, context } satisfies Scratch
   })
@@ -87,6 +89,7 @@ const agentWorkspace = (repository: Scratch, name = 'alpha') =>
     const path = yield* Path.Path
     const directory = path.join(repository.root, `agent-${name}`)
     yield* repository.jj(repository.repo, ['workspace', 'add', '--name', name, '--revision', trunk, directory])
+
     return directory
   })
 
@@ -138,6 +141,7 @@ const fingerprint = (root: string) =>
       { command: 'jj', args: ['--no-pager', '--color', 'never', '-R', root, '--ignore-working-copy', 'diff', '--stat'], cwd: root, env: {} },
       'jj diff',
     )
+
     return { head: head.trim(), diff: diff.trim(), marker: yield* fs.exists(path.join(root, 'tooling/land/jj.ts')) }
   })
 

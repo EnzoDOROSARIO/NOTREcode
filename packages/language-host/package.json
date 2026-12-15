@@ -11,8 +11,8 @@
   "dependencies": {
     "@extism/extism": "2.0.0-rc13",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/plugin-host": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "effect": "catalog:",
     "wasmoon": "1.16.0"
@@ -20,6 +20,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@notrecode/host": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "wabt": "1.0.39"
   }
 }

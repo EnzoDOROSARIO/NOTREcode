@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type KernelShape } from '@notrecode/kernel'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { threadsArchive, threadsPurge, threadsTree } from '@notrecode/threads/contracts'
 import { Effect, Exit, Schema } from 'effect'

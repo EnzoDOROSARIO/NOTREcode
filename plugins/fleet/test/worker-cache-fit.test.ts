@@ -31,12 +31,14 @@ const prepare = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped()
   const fixture: Fixture = { blobDirectory: path.join(root, 'blobs'), runDirectory: path.join(root, 'runs') }
   yield* fs.makeDirectory(fixture.blobDirectory, { recursive: true })
+
   return fixture
 })
 
 const keptBlobs = (blobDirectory: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
+
     return (yield* fs.readDirectory(blobDirectory)).toSorted()
   })
 

@@ -68,6 +68,7 @@ export class SecretVaultChecks {
           evidence: Checks.quote(reading.stderr.trim() === '' ? '(the CLI wrote nothing to stderr)' : reading.stderr, 6),
         }
       const actual = yield* sha256Hex(withoutNewline(reading.stdout))
+
       if (actual !== expected)
         return {
           status: 'failed',

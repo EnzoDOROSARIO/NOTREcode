@@ -19,8 +19,8 @@ export const maintainedModelIds = {
    * each new release on their own; the full names are the current ones of each tier (models.dev, 2026-12-06).
    */
   claude: ['opus', 'sonnet', 'haiku', 'fable', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'],
-  /** `codex app-server` `model/list`, its visible models (codex-cli 0.163.0, read 2026-12-06). */
-  codex: ['gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-luna'],
+  /** `codex app-server` `model/list`, its visible models (codex-cli 0.177.4, read 2026-12-13). */
+  codex: ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-luna'],
   /**
    * The OpenCode Go gateway's chat models (`GET https://opencode.ai/inference/go/openai/v1/models`, `type: "chat"`, read
    * 2026-12-06), as `opencode models` names them: `opencode-go/<id>`.
@@ -95,3 +95,11 @@ export const maintainedModelIds = {
    */
   vibe: ['mistral-large-4-0', 'mistral-medium-latest', 'zai-glm-5-3', 'zai-glm-5-3-flash', 'deepseek-v4-1-flash-1017'],
 } satisfies Readonly<Record<CliKind, ReadonlyArray<string>>>
+
+/**
+ * The aliases in `maintainedModelIds` and the exact id each resolves to with the same kept list, so a picker shows one
+ * row per model before any read answers. A read the CLI answers brings its own (Claude Code's `resolvedModel`).
+ */
+export const maintainedAliases = {
+  claude: { opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5', fable: 'claude-fable-5-2' },
+} satisfies Partial<Readonly<Record<CliKind, Readonly<Record<string, string>>>>>

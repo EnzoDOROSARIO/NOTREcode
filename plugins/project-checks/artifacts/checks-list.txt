@@ -1,0 +1,4 @@
+$ notre checks list
+after turn: off
+typecheck	/bin/sh -c echo "0 errors"	required
+test	/bin/sh -c printf "%s\n" "$1"; exit 1 sh  RUN  v4.1.11 /repo/shop	required

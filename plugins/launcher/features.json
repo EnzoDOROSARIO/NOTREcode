@@ -21,7 +21,7 @@
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/ui-panels.test.ts",
+          "file": "plugins/docklayout/test/ui-panels.test.ts",
           "test": "opens the panel a body asks for in its own place, and the body closes (a new tab launcher)"
         },
         {
@@ -56,7 +56,7 @@
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/badges.test.ts",
+          "file": "plugins/docklayout/test/badges.test.ts",
           "test": "draws the count on a rail item and a tab, 99+ past 99, in its tone, and nothing at 0"
         },
         {
@@ -86,27 +86,27 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/rail.test.ts",
+          "file": "plugins/docklayout/test/rail.test.ts",
           "test": "drops a view on another view to make a folder there, named after its first view until renamed"
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/rail.test.ts",
+          "file": "plugins/docklayout/test/rail.test.ts",
           "test": "takes a view out of its folder; a folder left with one view dissolves into it"
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/rail.test.ts",
+          "file": "plugins/docklayout/test/rail.test.ts",
           "test": "keeps folders and hidden views through a saved document"
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/rail-folders.test.ts",
+          "file": "plugins/docklayout/test/rail-folders.test.ts",
           "test": "draws a folder tile named after its first view with its views’ counts as one mixed pill, and opens it in place"
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/rail-folders.test.ts",
+          "file": "plugins/docklayout/test/rail-folders.test.ts",
           "test": "the rail + lists the views it can add and opens one as the rail’s last item; New folder waits at the end"
         },
         {
@@ -133,30 +133,35 @@
     },
     {
       "id": "rail-polish",
-      "title": "A rail icon hides with its ×, a ⌘-drag opens a second panel of it, and the rail's popovers close on a press outside",
-      "summary": "Hovering or focusing a rail icon shows a small × in its top-right corner that hides it from the rail in one click (Hide from rail, page.rail.hide); a finger keeps the long-press menu instead. A ⌘-drag (Ctrl elsewhere) of a tab or rail icon shows the copy cursor and a + in its ghost, and its drop opens a second panel of that view there with its own state while the icon stays (page.layout.move with copy); a thread, one tab per thread, and a view the shell draws from one shared state (Threads, Usage, Traces, Settings) are shown instead. A sidebar's new tab opens the rail's compact list, never a launcher in the sidebar. A press outside a rail folder's or the rail +'s popover closes it. On a phone the rail + sheet lists the rail's views first, its folders as sections that open in place. The thread column starts at 240 px, resizable, kept per device with the layout.",
+      "title": "A rail icon hides from its menu, a ⌘-drag opens a second panel of it, and the rail's popovers close on a press outside",
+      "summary": "A rail icon holds no remove control, so a click anywhere on it only shows its view; its menu (right click, a finger's long press) offers Collapse sidebar, then Hide from rail (page.rail.hide). A ⌘-drag (Ctrl elsewhere) of a tab or rail icon shows the copy cursor and a + in its ghost, and its drop opens a second panel of that view there with its own state while the icon stays (page.layout.move with copy); a thread, one tab per thread, and a view the shell draws from one shared state (Threads, Usage, Traces, Settings) are shown instead. A sidebar's new tab opens the rail's compact list, never a launcher in the sidebar. A press outside a rail folder's or the rail +'s popover closes it. On a phone the rail + sheet lists the rail's views first, its folders as sections that open in place. The thread column starts at 240 px, resizable, kept per device with the layout.",
       "surfaces": ["web"],
       "operations": [],
       "settings": [],
       "proof": [
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/rail-polish.test.ts",
+          "file": "plugins/docklayout/test/rail-polish.test.ts",
           "test": "opens a second instance of a single-instance view where it drops and keeps the rail icon; opening the kind shows the first"
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/rail-polish.test.ts",
+          "file": "plugins/docklayout/test/rail-polish.test.ts",
           "test": "shows a thread or a host-drawn single view instead of copying it, and page.layout.move copies without a pointer"
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/rail-polish.test.ts",
-          "test": "a rail icon's × hides it from the rail in one click and leaves its view open"
+          "file": "plugins/docklayout/test/rail-polish.test.ts",
+          "test": "a rail icon holds no remove control, so a click anywhere on it only shows its view"
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/rail-polish.test.ts",
+          "file": "apps/web/test/tab-menu-plugin-entries.effect.test.ts",
+          "test": "Collapse folds its sidebar through page.sidebar.collapse; Hide from rail runs page.rail.hide"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/docklayout/test/rail-polish.test.ts",
           "test": "a phone's rail sheet lists the rail's views, its folders as sections that open in place"
         },
         {
@@ -167,7 +172,7 @@
         {
           "kind": "system",
           "file": "apps/web/test/rail-polish.system.test.ts",
-          "test": "hides an icon with its ×, copies one with a ⌘-drag, closes the + on an outside press, and lists folders on a phone's sheet"
+          "test": "hides an icon from its menu, copies one with a ⌘-drag, closes the + on an outside press, and lists folders on a phone's sheet"
         }
       ]
     },
@@ -181,22 +186,22 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/layout.test.ts",
+          "file": "plugins/docklayout/test/layout.test.ts",
           "test": "splits a dock into two groups sharing its height, on the half the drop names"
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/layout.test.ts",
+          "file": "plugins/docklayout/test/layout.test.ts",
           "test": "collapses back to one group when a stacked group's last tab closes or leaves"
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/layout.test.ts",
+          "file": "plugins/docklayout/test/layout.test.ts",
           "test": "keeps a stacked dock's group, half and split through the stored document, and reads a dock saved without one"
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/ui-panels.test.ts",
+          "file": "plugins/docklayout/test/ui-panels.test.ts",
           "test": "moves a tab onto a sidebar's top half without a pointer, as page.layout.move does"
         },
         {

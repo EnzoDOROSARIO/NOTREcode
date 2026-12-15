@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { runsApprove, runsGet, runsList } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { CurrentInvocation } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { builtin } from '@notrecode/runtime'
 import { Effect, FileSystem, Path, Queue, Schema, Stream } from 'effect'
 import { budgetsPlugin } from '../../budgets/src/plugin.ts'
@@ -22,7 +22,7 @@ const startCaller = Effect.gen(function* () {
 
 describe('federation: sharing an agent with another installation', () => {
   it.live(
-    "agents.share: alice on A discovers B's agent and runs it; the loop, the model and the reply stay on B; the reply is redacted; observe scope cannot run",
+    "federation.agents.share: alice on A discovers B's agent and runs it; the loop, the model and the reply stay on B; the reply is redacted; observe scope cannot run",
     () =>
       Effect.gen(function* () {
         const b = yield* startAgentInstallation({ name: 'b', turns: [{ text: [`Reviewed. Use ${plantedKey} for staging.`] }] })
@@ -56,11 +56,11 @@ describe('federation: sharing an agent with another installation', () => {
         yield* a.kernel.invoke(peersDiscover, { url: b.url, accept: true }).pipe(as(carol))
         const observer = yield* Effect.flip(a.kernel.invoke(agentsRemoteRun, { agent, text: 'run it anyway' }).pipe(as(carol)))
         assert.strictEqual(observer._tag, 'OperationDenied')
-        assert.include(observer._tag === 'OperationDenied' ? observer.reason : '', 'does not include agents.remote.run')
+        assert.include(observer._tag === 'OperationDenied' ? observer.reason : '', 'does not include federation.agents.remote.run')
 
         const audit = yield* b.kernel.invoke(sharesAudit, { resource: agent })
-        assert.isTrue(audit.some(entry => entry.outcome === 'allowed' && entry.operation === 'agents.remote.run' && entry.participant === alice.id))
-        assert.isTrue(audit.some(entry => entry.outcome === 'denied' && entry.operation === 'agents.remote.run' && entry.participant === carol.id))
+        assert.isTrue(audit.some(entry => entry.outcome === 'allowed' && entry.operation === 'federation.agents.remote.run' && entry.participant === alice.id))
+        assert.isTrue(audit.some(entry => entry.outcome === 'denied' && entry.operation === 'federation.agents.remote.run' && entry.participant === carol.id))
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     // A full runtime with the agent loop boots once (~1 s) beside a plain installation.
     15_000,

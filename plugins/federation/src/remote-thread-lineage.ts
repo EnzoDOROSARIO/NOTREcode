@@ -1,14 +1,8 @@
-import {
-  type Contribution,
-  CurrentInvocation,
-  type Invocation,
-  type InvokeError,
-  Kernel,
-  OperationDenied,
-  type WireError,
-  contribute,
-  defineOperation,
-} from '@notrecode/kernel'
+import { type Contribution, contribute } from '@notrecode/kernel/contribution'
+import { type InvokeError, OperationDenied, type WireError } from '@notrecode/kernel/errors'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { LineageVisibility } from '@notrecode/threads'
 import {
   type Thread,
@@ -23,7 +17,7 @@ import {
   threadsLink,
   threadsTree,
 } from '@notrecode/threads/contracts'
-import { Clock, Effect, Option, Schema } from 'effect'
+import { Clock, Effect, Match, Option, Schema } from 'effect'
 import { FederatedRequest } from './contracts.ts'
 import { InvalidRecord, PeerCallFailed, UnknownResource } from './errors.ts'
 import type { KeyIdentities, KeyIdentity } from './identity.ts'
@@ -100,18 +94,14 @@ const asJson = (value: unknown): Effect.Effect<Json, InvalidRecord> =>
   )
 
 /** What a peer failure is, in words a caller of this installation can act on. */
-const describePeerError = (error: PeerError): string => {
-  switch (error._tag) {
-    case 'HostUnreachable':
-      return `the host ${error.url} could not be reached (${error.reason})`
-    case 'PeerCallFailed':
-      return `${error.operation} failed on ${error.host}`
-    case 'FederationStorageFailure':
-      return `${error._tag}: ${error.message}`
-    default:
-      return `${error._tag}: ${error.reason}`
-  }
-}
+const describePeerError = (error: PeerError): string =>
+  Match.valueTags(error, {
+    HostUnreachable: failure => `the host ${failure.url} could not be reached (${failure.reason})`,
+    PeerCallFailed: failure => `${failure.operation} failed on ${failure.host}`,
+    FederationStorageFailure: failure => `${failure._tag}: ${failure.message}`,
+    UnknownResource: failure => `${failure._tag}: ${failure.reason}`,
+    InvalidRecord: failure => `${failure._tag}: ${failure.reason}`,
+  })
 
 /** A stable JSON form of a lineage answer, projected, so one shape crosses the wire in both directions. */
 const encodeAnswer = <A>(codec: Schema.Codec<A, unknown>, value: A): Json => Schema.encodeSync(Schema.toCodecJson(codec))(value)
@@ -205,6 +195,7 @@ export const remoteThreadLineage = (options: ThreadLineageOptions): ReadonlyArra
           hint: 'retry so the peer follows the redirect',
         })
       }
+
       return parsed
     })
 
@@ -233,6 +224,7 @@ export const remoteThreadLineage = (options: ThreadLineageOptions): ReadonlyArra
         })
         if (denial === undefined) allowed.add(target.thread)
       }
+
       return allowed
     })
 
@@ -276,6 +268,7 @@ export const remoteThreadLineage = (options: ThreadLineageOptions): ReadonlyArra
       return encodeAnswer(ThreadDiff, projectDiff(diff, parsed.owner, allowed))
     }
     const tree = yield* decodeAnswer(ThreadTree, json).pipe(Effect.mapError(unreadableAnswer(call.operation)))
+
     return encodeAnswer(ThreadTree, projectTree(tree, parsed.owner, allowed))
   })
 
@@ -323,6 +316,7 @@ export const remoteThreadLineage = (options: ThreadLineageOptions): ReadonlyArra
       Effect.mapError(failedWire(threadsLink.id)),
     )
     const parentEdge = yield* decodeAnswer(ThreadParent, yield* asJson(answer)).pipe(Effect.mapError(unreadableAnswer(threadsLink.id)))
+
     return encodeAnswer(ThreadParent, { ...parentEdge, threadId: ResourceIds.of({ owner: parsed.owner, thread: parentEdge.threadId }) })
   })
 
@@ -333,6 +327,7 @@ export const remoteThreadLineage = (options: ThreadLineageOptions): ReadonlyArra
       // A peer's own request is answered here: routing it back out would loop.
       if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return 'local' as const
       const known = yield* store.hostRecord(resource).pipe(Effect.orElseSucceed(() => undefined))
+
       if (known !== undefined) return known.record.installation === self.did ? ('local' as const) : ('remote' as const)
       return ResourceIds.ownerOf(resource) === self.did ? ('local' as const) : ('remote' as const)
     })
@@ -341,6 +336,7 @@ export const remoteThreadLineage = (options: ThreadLineageOptions): ReadonlyArra
   const hostOf = (resource: string): Effect.Effect<string> =>
     Effect.gen(function* () {
       const known = yield* store.hostRecord(resource).pipe(Effect.orElseSucceed(() => undefined))
+
       if (known !== undefined) return known.record.installation
       return ResourceIds.ownerOf(resource) ?? resource
     })

@@ -1,12 +1,13 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, beforeAll, describe, it } from '@effect/vitest'
-import { type Invocation, Kernel, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { activityList } from '@notrecode/activity/contracts'
 import { human } from '@notrecode/kernel-test/invocation'
 import { threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { connect } from '@notrecode/transport/client'
 import { webLogin, webRedeem, webRevoke, webSessions } from '@notrecode/web-auth/contracts'
-import { Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
+import { Clock, Effect, FileSystem, Layer, Option, Path, Schedule, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Runtime, server } from '../src/index.ts'
@@ -24,6 +25,7 @@ const get = (url: string) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
     const response = yield* client.execute(HttpClientRequest.get(url))
+
     return { status: response.status, headers: response.headers, body: yield* response.text }
   }).pipe(Effect.orDie)
 
@@ -31,6 +33,7 @@ const getAccepting = (options: { readonly url: string; readonly accept: string }
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
     const response = yield* client.execute(HttpClientRequest.get(options.url).pipe(HttpClientRequest.setHeader('accept', options.accept)))
+
     return { status: response.status, headers: response.headers, body: yield* response.text }
   }).pipe(Effect.orDie)
 
@@ -40,6 +43,7 @@ const post = (options: { readonly url: string; readonly body: string; readonly h
     const request = HttpClientRequest.post(options.url).pipe(HttpClientRequest.bodyText(options.body, 'application/json'))
     const sent = Object.entries(options.headers ?? {}).reduce((each, [name, value]) => HttpClientRequest.setHeader(each, name, value), request)
     const response = yield* client.execute(sent)
+
     return { status: response.status, body: yield* response.text }
   }).pipe(Effect.orDie)
 
@@ -66,6 +70,7 @@ const mintLogin = (options: { readonly origin?: string | undefined; readonly inv
     const minted = yield* kernel
       .invoke(webLogin, options.origin === undefined ? {} : { origin: options.origin })
       .pipe(withInvocation(options.invocation ?? alice))
+
     return { running, minted, code: codeOf(minted.link) }
   })
 
@@ -147,7 +152,7 @@ describe('the served web UI on the server profile', () => {
             const kernel = yield* Kernel
             const { running, minted, code } = yield* mintLogin({})
             assert.isTrue(minted.link.startsWith(`${running.url}/#login=`), 'the link names the address the server bound')
-            assert.isAbove(minted.expiresAt, Date.now())
+            assert.isAbove(minted.expiresAt, yield* Clock.currentTimeMillis)
 
             const exchanged = yield* post({
               url: `${running.url}/web/login`,
@@ -180,6 +185,7 @@ describe('the served web UI on the server profile', () => {
                 assert.strictEqual(session.revokedAt, null)
                 yield* kernel.invoke(webRevoke, { id: session.id, confirm: true }).pipe(withInvocation(alice))
                 const refused = yield* Effect.flip(client.invoke(threadsList, {}))
+
                 assert.strictEqual(refused._tag, 'OperationDenied', 'a revoked session is refused on its next call')
                 return page
               }),
@@ -207,6 +213,7 @@ describe('the served web UI on the server profile', () => {
                 body: JSON.stringify({ code }),
                 headers: { origin: running.url, 'content-type': 'application/json' },
               })
+
               assert.strictEqual(exchanged.status, 200)
               return { url: running.url, session: Schema.decodeUnknownSync(Schema.fromJsonString(webRedeem.output))(exchanged.body).token }
             }).pipe(Effect.provide(serverLayer(dirs.home))),
@@ -387,6 +394,8 @@ const created = (body: string) => Schema.decodeUnknownSync(Schema.fromJsonString
 const refusal = (body: string) => Schema.decodeUnknownSync(Schema.fromJsonString(RefusalBody))(body)
 const approved = (body: string) => Schema.decodeUnknownSync(Schema.fromJsonString(ApprovedStatus))(body)
 const tagOnly = (body: string) => Schema.decodeUnknownSync(Schema.fromJsonString(TagOnlyStatus))(body)._tag
+const StatusTag = Schema.Struct({ _tag: Schema.Literals(['Pending', 'Approved', 'Expired', 'Denied', 'Used']) })
+const statusTag = (body: string) => Schema.decodeUnknownSync(Schema.fromJsonString(StatusTag))(body)._tag
 const pendingList = (body: string) => Schema.decodeUnknownSync(Schema.fromJsonString(RequestList))(body)
 const ExpiredList = Schema.Struct({
   requests: Schema.Array(Schema.Struct({ id: Schema.String })),
@@ -416,7 +425,7 @@ describe('sign-in requests approved by the owner', () => {
             assert.strictEqual(asked.status, 200, asked.body)
             const request = created(asked.body)
             assert.match(request.matchCode, /^[a-z]+-[a-z]+$/u, 'the owner compares two words')
-            assert.isAbove(request.expiresAt, Date.now())
+            assert.isAbove(request.expiresAt, yield* Clock.currentTimeMillis)
             // The page is unauthenticated: it gets the bare command and a flag for the non-default home, never the path.
             assert.strictEqual(request.approveCommand, `notre approve ${request.matchCode}`)
             assert.isTrue(request.otherHome)
@@ -506,8 +515,11 @@ describe('sign-in requests approved by the owner', () => {
             const running = Option.getOrThrow((yield* Runtime).server)
             const request = created((yield* requestAccess(running.url)).body)
             const pending = pendingList((yield* postInvokeBody(running.url, 'web.accessRequests', ownerToken, {})).body)
-            yield* Effect.sleep('1100 millis')
-            assert.deepStrictEqual(tagOnly((yield* requestStatus(running.url, request.requestId)).body), 'Expired')
+            const status = yield* requestStatus(running.url, request.requestId).pipe(
+              Effect.map(answer => statusTag(answer.body)),
+              Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: tag => tag === 'Expired', times: 30 }),
+            )
+            assert.deepStrictEqual(status, 'Expired')
             const late = yield* postInvokeBody(running.url, 'web.approveAccess', ownerToken, { id: pending.requests[0]?.id ?? '' })
             assert.strictEqual(late.status, 422, 'an expired request is never approved')
             const byCode = yield* postInvokeBody(running.url, 'web.approveAccess', ownerToken, { id: request.matchCode })

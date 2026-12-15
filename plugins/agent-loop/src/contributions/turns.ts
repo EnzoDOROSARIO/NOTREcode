@@ -1,0 +1,420 @@
+import { contribute } from '@notrecode/kernel/contribution'
+import type { InvokeError, ResolutionError } from '@notrecode/kernel/errors'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { modelsRecommend } from '@notrecode/models/contracts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { runsGet, runsList, runsStart, type RunSummary } from '@notrecode/runs/contracts'
+import { messagesSend, threadsGet } from '@notrecode/threads/contracts'
+import { Effect, Option, Schema } from 'effect'
+import { AgentLoopFailure, AgentModelMissing, AgentRunNotFound, agentRun, agentsList, NothingToRun, turnRunKind } from '../contracts.ts'
+import { threadMessages } from '../context.ts'
+import { Conversation } from '../history.ts'
+import { AgentPresets } from '../presets.ts'
+import type { ResolvedAgent } from '../settings.ts'
+import { ThreadSettings } from '../thread-settings.ts'
+import { hasPending, TurnInput, TurnOutput } from '../turn.ts'
+import { forkTurn } from '../turn-fork.ts'
+import { activeStates, runErrorTags, runsFailure } from './run-common.ts'
+import type { AgentLoopSources, ContributionDomain } from './sources.ts'
+
+/** A value with its optional `parentRunId` added only when the caller named one. */
+const withParent = <T extends object>(base: T, parentRunId: string | undefined): T & { parentRunId?: string } =>
+  parentRunId === undefined ? base : { ...base, parentRunId }
+
+type MutableRunStart = { -readonly [Key in keyof typeof runsStart.input.Type]: (typeof runsStart.input.Type)[Key] }
+
+const decodeTurnInput = Schema.decodeUnknownEffect(Schema.toCodecJson(TurnInput))
+const decodeTurnOutput = Schema.decodeUnknownEffect(Schema.toCodecJson(TurnOutput))
+
+/**
+ * A turn naming no model, on an agent with no default, starts on what `models.recommend` names: the cheapest usable
+ * model. The choice lives here so every channel (CLI, REPL, TUI, web, MCP) answers a first message the same way; with
+ * nothing to name (no account yet) or no `models.recommend`, the AgentModelMissing hint says how to add one.
+ */
+const recommendedModel = Effect.fnUntraced(function* (missing: AgentModelMissing) {
+  const kernel = yield* Kernel
+  const recommendation = yield* kernel
+    .invoke(modelsRecommend, {})
+    .pipe(
+      Effect.catchTag('ResolutionError', error =>
+        Effect.fail<AgentModelMissing | ResolutionError>(error.kind === 'UnknownOperation' || error.kind === 'MissingImpl' ? missing : error),
+      ),
+    )
+  if (recommendation.recommended === null) return yield* missing
+
+  return recommendation.recommended
+})
+
+/** The first signed-in subscription's agent, when its runtime is loaded; undefined without one or without models. */
+const subscriptionAgent = Effect.fnUntraced(function* (settings: AgentLoopSources['settings']) {
+  const kernel = yield* Kernel
+  return yield* kernel.invoke(modelsRecommend, {}).pipe(
+    Effect.map(recommendation => recommendation.agents?.find(agent => !settings.servesAgent(agent))),
+    Effect.orElseSucceed(() => undefined),
+  )
+})
+
+/**
+ * The turn helpers `plugin.ts` and the other domains call: a turn's model choice, the thread claim, the live turn and
+ * the journal row a steer or an approval names. Everything else in this module stays private to the domain.
+ */
+export class Turns {
+  /**
+   * A turn's model choice: the caller's, else the thread's, else the preset's, else the agent's, then the recommended
+   * model. Shared by the context report and compaction so they answer a turn's model the same way `agent.run` does.
+   */
+  static readonly modelFor =
+    (settings: AgentLoopSources['settings']) =>
+    (agent: ResolvedAgent, requested: string | undefined): Effect.Effect<string, AgentModelMissing | InvokeError, Kernel> => {
+      const named: Effect.Effect<string, AgentModelMissing> = settings.modelFor(agent, requested)
+      return Effect.catchTag(named, 'AgentModelMissing', recommendedModel)
+    }
+
+  /** Drops a thread's claim only when it is still this turn's: a newer turn may have claimed it after this one ended. */
+  static readonly releaseClaim = (sources: AgentLoopSources, threadId: string, runId: string) => {
+    if (sources.turnState.active.get(threadId) === runId) sources.turnState.active.delete(threadId)
+  }
+
+  /** The turn this thread is running, claimed by this process or recorded in the run journal, when one is active. */
+  static readonly runningTurn = Effect.fnUntraced(function* (sources: AgentLoopSources, threadId: string) {
+    const kernel = yield* Kernel
+    const local = sources.turnState.active.get(threadId)
+    if (local !== undefined && !sources.turnState.ended.has(local)) {
+      // Claimed but not created yet reads as queued; one that already ended no longer holds the thread.
+      const state = yield* kernel.invoke(runsGet, { runId: local }).pipe(
+        Effect.map(run => run.state),
+        Effect.catchTag('RunNotFound', () => Effect.succeed<RunSummary['state']>('queued')),
+      )
+      if (activeStates.some(candidate => candidate === state)) return Option.some({ runId: local, state })
+    }
+    const runs = yield* kernel.invoke(runsList, { kind: turnRunKind, threadId, states: [...activeStates], limit: 5 })
+
+    return Option.map(Option.fromNullishOr(runs.find(run => !sources.turnState.ended.has(run.runId))), run => ({ runId: run.runId, state: run.state }))
+  })
+
+  /** The turn an `agent.steer`, `agent.interrupt` or the plan's approval names, decoded from its run journal row. */
+  static readonly loadTurn = (runId: string) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const detail = yield* kernel.invoke(runsGet, { runId })
+      if (detail.kind !== turnRunKind)
+        return yield* new AgentRunNotFound({ runId, hint: `run ${runId} is a ${detail.kind} run, not an agent turn; use runs.* for it` })
+
+      return { detail, turn: yield* decodeTurnInput(detail.input) }
+    }).pipe(
+      Effect.catchTag('RunNotFound', () => Effect.fail(new AgentRunNotFound({ runId, hint: 'List agent turns with runs.list { kind: "agent.turn" }.' }))),
+      Effect.catchTag('SchemaError', error =>
+        Effect.fail(new AgentLoopFailure({ message: `run ${runId} has an unreadable input: ${error.message}`, hint: 'Start a new turn with agent.run.' })),
+      ),
+      Effect.catchTag(['UnknownRunKind', 'RunStateConflict', 'JournalError', 'StaleEpoch'], runsFailure),
+    )
+}
+
+const lastOwnSeq = (threadId: string, agent: ResolvedAgent) =>
+  Effect.map(threadMessages(threadId), messages =>
+    messages.reduce(
+      (max, message) =>
+        message.author.kind === 'agent' && message.author.id === agent.participantId && Conversation.markerOf(message) === undefined
+          ? Math.max(max, message.seq)
+          : max,
+      0,
+    ),
+  )
+
+/**
+ * The preset and model a new turn of a thread runs with: the caller's model, else the thread's own, else the preset's,
+ * else the agent's.
+ */
+const turnChoice = Effect.fnUntraced(function* (
+  sources: AgentLoopSources,
+  input: {
+    readonly threadId: string
+    readonly agent: ResolvedAgent
+    readonly requested: string | undefined
+  },
+) {
+  const overrides = yield* ThreadSettings.overrides(input.threadId)
+  const preset = yield* AgentPresets.presetFor(input.threadId, input.agent.presetId)
+  const model = yield* sources.modelFor(input.agent, input.requested ?? Option.getOrUndefined(overrides.model) ?? preset?.model ?? undefined)
+
+  return { preset, model }
+})
+
+/**
+ * After a turn completes: start the next one when messages arrived that it did not see, else release the thread.
+ */
+const continueOrRelease = (sources: AgentLoopSources, threadId: string, run: RunSummary, agent: ResolvedAgent) =>
+  sources.turnState.lockFor(threadId).withPermit(
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      sources.turnState.ended.delete(run.runId)
+      // agent.run already claimed a newer turn once this one's journal ended: that turn owns the thread now.
+      if (sources.turnState.active.get(threadId) !== run.runId) return Option.none<string>()
+      if (run.state === 'completed') {
+        const detail = yield* kernel.invoke(runsGet, { runId: run.runId })
+        const output = yield* decodeTurnOutput(detail.output)
+        if (yield* hasPending({ threadId, seenThrough: output.seenThrough, selfId: agent.participantId })) {
+          const next = WallClock.randomId()
+          sources.turnState.active.set(threadId, next)
+          return Option.some(next)
+        }
+      }
+
+      Turns.releaseClaim(sources, threadId, run.runId)
+      return Option.none<string>()
+    }),
+  )
+
+/** Drives a turn to its end, then starts the turn a queued message waiting on it asks for, until none is pending. */
+const follow = (
+  sources: AgentLoopSources,
+  input: { readonly runId: string; readonly turn: TurnInput; readonly agent: ResolvedAgent; readonly parentRunId?: string },
+) => {
+  let runId = input.runId
+  return Effect.gen(function* () {
+    const kernel = yield* Kernel
+    let turn = input.turn
+    while (true) {
+      const startInput: MutableRunStart = { kind: turnRunKind, input: turn, threadId: turn.threadId, runId }
+      if (input.parentRunId !== undefined) startInput.parentRunId = input.parentRunId
+      const run = yield* kernel.invoke(runsStart, startInput)
+      const next = yield* continueOrRelease(sources, input.turn.threadId, run, input.agent)
+      if (Option.isNone(next)) return
+      runId = next.value
+      // A follow-up is a new turn: it runs with the preset the thread has now, and with that preset's model when the
+      // preset changed (a model the caller named stays).
+      const { preset: previous, ...rest } = turn
+      const fresh = yield* turnChoice(sources, { threadId: turn.threadId, agent: input.agent, requested: turn.requestedModel ?? undefined })
+      const changed = fresh.preset?.id !== previous?.id || fresh.preset?.model !== previous?.model
+      const model = changed && turn.requestedModel !== undefined ? fresh.model : turn.model
+      turn = fresh.preset === undefined ? { ...rest, model } : { ...rest, model, preset: fresh.preset }
+    }
+  }).pipe(
+    Effect.onExit(() => Effect.sync(() => Turns.releaseClaim(sources, input.turn.threadId, runId))),
+    Effect.catchCause(cause => Effect.logWarning('agent turn failed outside its run; inspect it with runs.get', cause)),
+  )
+}
+
+/**
+ * The runtime a model id names (`claude-code/claude-opus-5-5` names `claude-code`): its namespace, when that is the id
+ * of an agent another plugin runs. A model of the native loop's own providers names none.
+ */
+const runtimeOfModel = Effect.fnUntraced(function* (sources: AgentLoopSources, model: string) {
+  const namespace = model.split('/', 1)[0] ?? ''
+  if (namespace === model || namespace === '' || sources.settings.servesAgent(namespace)) return undefined
+  const kernel = yield* Kernel
+  const agents = yield* kernel.invoke(agentsList, {}).pipe(Effect.orElseSucceed(() => []))
+
+  return agents.some(agent => agent.id === namespace) ? namespace : undefined
+})
+
+/**
+ * The CLI runtimes whose catalog lists a bare model id (`gpt-6.1-sol`, the label a picker shows), as the namespaced id
+ * each runs it under. The catalogs the runtimes already know first; when none lists it, each CLI is read once (no
+ * tokens), since this process may never have read one and the turn fails without it.
+ */
+const runtimesListing = Effect.fnUntraced(function* (model: string) {
+  const known = yield* listingIn(model, false)
+
+  return known.length > 0 ? known : yield* listingIn(model, true)
+})
+
+const listingIn = Effect.fnUntraced(function* (model: string, readModels: boolean) {
+  const kernel = yield* Kernel
+  const agents = yield* kernel.invoke(agentsList, { includeModels: true, readModels }).pipe(Effect.orElseSucceed(() => []))
+
+  return agents
+    .filter(
+      agent =>
+        agent.external === true &&
+        agent.enabled !== false &&
+        agent.available !== false &&
+        (agent.modelChoices ?? []).some(choice => choice.id === model || choice.id === `${agent.id}/${model}`),
+    )
+    .map(agent => ({ agent: agent.id, model: `${agent.id}/${model}` }))
+})
+
+/** The thread's own role (`agent-loop.defaultAgent --thread`) when it is a profile of this loop, not a CLI's id. */
+const threadRole = (sources: AgentLoopSources, threadId: string) =>
+  Effect.map(ThreadSettings.overrides(threadId), overrides => {
+    const id = Option.getOrUndefined(overrides.agent)
+    return sources.settings.agents.some(agent => agent.id === id && agent.harness === undefined) ? id : undefined
+  })
+
+/** `agent.run`'s implementation: the runtime a bare model or role names, else the native turn loop. */
+const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type) =>
+  Effect.gen(function* () {
+    const { settings, turnState } = sources
+    const kernel = yield* Kernel
+    const caller = yield* CurrentInvocation
+    // A model id names its runtime: an unnamed turn that asks for `claude-code/…` runs on claude-code, whatever the
+    // thread's or the installation's default agent is (a codex default would refuse that model at once). So does a
+    // turn naming a role of this loop's own (the composer's agent select), whose model the model picker chose apart.
+    // A thread's own agent and model (`config.set --thread`) apply unless the caller names one; its preset's model
+    // comes after both, before the agent's own.
+    const overrides = yield* ThreadSettings.overrides(input.threadId)
+    const savedRoute = Option.getOrUndefined(overrides.route)
+    const threadAgent = Option.getOrUndefined(overrides.agent)
+    // So does a thread whose own route or model names a runtime, when nobody names an agent of a CLI (QR#12: a bare
+    // `agent.run {threadId}` on a claude-code/haiku thread ran on the native loop, which cannot serve that model).
+    const threadModel =
+      input.agent === undefined && (threadAgent === undefined || settings.agents.some(agent => agent.id === threadAgent && agent.harness === undefined))
+        ? (savedRoute?.model ?? Option.getOrUndefined(overrides.model))
+        : undefined
+    const askedModel = input.route?.model ?? input.model
+    const fromThread = askedModel === undefined && threadModel !== undefined
+    const runtimeModel = askedModel ?? threadModel
+    const role = input.agent === undefined ? undefined : settings.agents.find(agent => agent.id === input.agent)
+    const roleOnly = role !== undefined && role.harness === undefined
+    const runtime = (input.agent === undefined || roleOnly) && runtimeModel !== undefined ? yield* runtimeOfModel(sources, runtimeModel) : undefined
+    if (runtime !== undefined) {
+      // The CLI carries the role's brief: the one named, else the thread's own (`agent-loop.defaultAgent --thread`).
+      const carried = roleOnly ? input.agent : yield* threadRole(sources, input.threadId)
+      const handed = fromThread
+        ? { ...input, agent: runtime, ...(savedRoute === undefined ? { model: threadModel } : { route: savedRoute }) }
+        : { ...input, agent: runtime }
+      return yield* kernel.invoke(agentRun, carried === undefined || carried === settings.defaultAgentId ? handed : { ...handed, profile: carried })
+    }
+    const named = input.agent ?? threadAgent
+    // No native provider serves a bare id: one a single CLI lists runs there, several name the ids to pick from.
+    if (named === undefined && askedModel !== undefined && !askedModel.includes('/') && settings.servesAgent(settings.defaultAgentId)) {
+      const listing = yield* runtimesListing(askedModel)
+      const [only] = listing
+      if (listing.length === 1 && only !== undefined) {
+        const asked = input.model === undefined ? { ...input, agent: only.agent } : { ...input, agent: only.agent, model: only.model }
+        return yield* kernel.invoke(agentRun, input.route === undefined ? asked : { ...asked, route: { ...input.route, model: only.model } })
+      }
+      if (listing.length > 1)
+        return yield* new AgentLoopFailure({
+          message: `${askedModel} is a model of several CLIs (${listing.map(entry => entry.agent).join(', ')}), so no turn was started`,
+          hint: `Name the one to run: ${listing.map(entry => `--model ${entry.model}`).join(' or ')}.`,
+        })
+    }
+    // Naming the default agent when it has no model, preset or harness of its own picks nothing: a caller echoing
+    // what agents.list marked default (a composer before any pick) gets the same start as one naming no agent.
+    const ownsNothing = (id: string) => {
+      const entry = settings.agents.find(agent => agent.id === id)
+      return id === settings.defaultAgentId && entry !== undefined && entry.model === undefined && entry.presetId === undefined && entry.harness === undefined
+    }
+    // A thread nobody picked anything for starts on the installation's route ("Use for new threads").
+    const unchosen =
+      input.route === undefined &&
+      savedRoute === undefined &&
+      input.model === undefined &&
+      (named === undefined || ownsNothing(named)) &&
+      Option.isNone(overrides.model)
+    const startRoute = unchosen ? yield* ThreadSettings.startRoute : undefined
+    if (startRoute !== undefined) {
+      // A CLI's model (`codex/gpt-6-sol`) runs on that CLI: its runtime serves the turn on that route.
+      const runtime = (yield* kernel.invoke(agentsList, {})).find(agent => agent.external === true && startRoute.model.startsWith(`${agent.id}/`))
+      if (runtime !== undefined) return yield* kernel.invoke(agentRun, { ...input, agent: runtime.id, route: startRoute })
+    }
+    const route = input.route ?? (input.model === undefined || input.model === savedRoute?.model ? savedRoute : undefined) ?? startRoute
+    const request = route === undefined ? input : { ...input, route }
+    // `agent-loop.defaultAgent` selects an agent by id: a runtime agent (codex, claude-code) is served by its own
+    // plugin, so hand the turn to it instead of failing not-found or answering as the native loop in its name.
+    if (named === undefined && route === undefined && !settings.servesAgent(settings.defaultAgentId))
+      return yield* kernel.invoke(agentRun, { ...input, agent: settings.defaultAgentId })
+    // Owner round 37: no setup step picks a model. With nothing chosen, a turn starts on the first signed-in
+    // subscription `models.recommend` names, on its CLI's own default model; an API key alone keeps the native loop.
+    if (
+      named === undefined &&
+      settings.nothingChosen &&
+      input.model === undefined &&
+      input.execution === undefined &&
+      route === undefined &&
+      Option.isNone(overrides.model)
+    ) {
+      const subscription = yield* subscriptionAgent(settings)
+      if (subscription !== undefined) return yield* kernel.invoke(agentRun, { ...input, agent: subscription })
+    }
+    // A profile on an external harness: the runtime serving that id runs the turn (a binding included), on its CLI's
+    // own login and model.
+    const harness = settings.agents.find(entry => entry.id === (named ?? settings.defaultAgentId))?.harness
+    if (harness !== undefined) return yield* kernel.invoke(agentRun, { ...request, agent: harness, profile: named ?? settings.defaultAgentId })
+    // A binding names one CLI profile on one worker: the native loop has neither, so it refuses the turn instead of
+    // running it here under a login nobody checked.
+    if (input.execution !== undefined)
+      return yield* new AgentLoopFailure({
+        message: `the native loop cannot run a turn bound to ${input.execution.account} on worker ${input.execution.workerId}`,
+        hint: `Name the external runtime that runs that CLI (agent.run with agent: "vibe" or "codex" plus the same execution), or drop \`execution\` to run the turn natively here.`,
+      })
+    const agent = yield* settings.agent(named)
+    const { preset, model } = yield* turnChoice(sources, { threadId: input.threadId, agent, requested: route?.model ?? input.model })
+    const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })
+    // The caller's message is posted under the claim, once nothing refuses the turn: a refused run leaves no message.
+    const post = (message: NonNullable<typeof input.message>) =>
+      Effect.map(kernel.invoke(messagesSend, { thread: thread.id, parts: message.parts }), posted => ({ messageId: posted.id }))
+    const claimed = yield* turnState.lockFor(thread.id).withPermit(
+      Effect.gen(function* () {
+        const running = yield* Turns.runningTurn(sources, thread.id)
+        const posted = input.message === undefined ? {} : yield* post(input.message)
+        if (Option.isSome(running)) return { _tag: 'Joined' as const, ...running.value, posted }
+        const since = yield* lastOwnSeq(thread.id, agent)
+        if (!(yield* hasPending({ threadId: thread.id, seenThrough: since, selfId: agent.participantId })))
+          return yield* new NothingToRun({ thread: thread.id, hint: 'Post a message with messages.send (or agent.steer), then call agent.run.' })
+
+        const runId = input.runId ?? WallClock.randomId()
+        turnState.active.set(thread.id, runId)
+        return { _tag: 'Claimed' as const, runId, posted }
+      }),
+    )
+    // Where this turn's events begin on the durable bus, read before anything publishes one: a watcher that subscribes
+    // after this call answers (the CLI over a socket that raced the run) replays from here and misses no delta. A joined
+    // turn answers the head as it is now, which is what a newcomer can still be shown.
+    const eventsFrom = yield* sources.busHead
+    if (claimed._tag === 'Joined') return { runId: claimed.runId, started: false, state: claimed.state, eventsFrom, ...claimed.posted }
+    const plain: TurnInput = {
+      threadId: thread.id,
+      agent: agent.id,
+      model,
+      user: caller.participant,
+      project: thread.project,
+      requestedModel: route?.model ?? input.model ?? null,
+      ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }),
+    }
+    const routed: TurnInput = route === undefined ? plain : { ...plain, route }
+    const turn: TurnInput = preset === undefined ? routed : { ...routed, preset }
+    if (input.wait !== true) {
+      // Journal the run row here, before the drive is forked: a fan-out caller reads the children it started from
+      // `runs.children` in the same breath as this call, and a row only the forked drive creates was missing there
+      // (plans/work/swarm.md G12). `follow` then finds the row and drives it.
+      const created: MutableRunStart = { kind: turnRunKind, input: turn, threadId: thread.id, runId: claimed.runId, deferDrive: true }
+      if (input.parentRunId !== undefined) created.parentRunId = input.parentRunId
+      yield* kernel.invoke(runsStart, created)
+      yield* Effect.forkIn(follow(sources, withParent({ runId: claimed.runId, turn, agent }, input.parentRunId)), sources.forkScope)
+      return { runId: claimed.runId, started: true, state: 'queued' as const, eventsFrom, ...claimed.posted }
+    }
+    const waitInput: MutableRunStart = { kind: turnRunKind, input: turn, threadId: thread.id, runId: claimed.runId }
+    if (input.parentRunId !== undefined) waitInput.parentRunId = input.parentRunId
+    const run = yield* kernel.invoke(runsStart, waitInput).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          turnState.ended.delete(claimed.runId)
+          Turns.releaseClaim(sources, thread.id, claimed.runId)
+        }),
+      ),
+    )
+
+    return { runId: run.runId, started: true, state: run.state, eventsFrom, ...claimed.posted }
+  }).pipe(Effect.catchTag(runErrorTags, runsFailure))
+
+/** The turn's run kind and `agent.run`'s own native implementation. */
+export const agentLoopTurnsDomain: ContributionDomain = {
+  file: 'turns.ts',
+  order: 7,
+  build: sources =>
+    Effect.succeed([
+      ...sources.runKind({
+        kind: turnRunKind,
+        description: 'One native agent turn: model calls and tool calls on a thread until the model stops.',
+        input: TurnInput,
+        output: TurnOutput,
+        startOperation: agentRun.id,
+        run: sources.body,
+        fork: forkTurn,
+      }),
+      contribute(agentRun).impl({ name: 'native', strength: 'default', run: input => startTurn(sources, input) }),
+    ]),
+}

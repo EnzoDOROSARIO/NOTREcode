@@ -15,18 +15,19 @@
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentContext, agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
-import { CurrentInvocation, Kernel, Kernel as KernelService } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, Kernel as KernelService } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
-import { builtin, builtinPlugins, local } from '@notrecode/runtime'
+import { builtin, local } from '@notrecode/runtime'
 import { messagesSend, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
 import { triggersPlugin } from '@notrecode/triggers'
 import { instructionsPlugin } from '@notrecode/instructions'
 import { memoryPlugin } from '@notrecode/memory'
 import { ConfigProvider, Console, Effect, FileSystem, Layer, Path, Schema, Stdio } from 'effect'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
-import type { Plugin } from '@notrecode/kernel'
-import { agentDelegate } from '../src/index.ts'
+import type { Plugin } from '@notrecode/kernel/plugin'
+import { agentDelegate } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/plugin.ts'
 
 const NoConfig = Schema.Struct({})
@@ -94,7 +95,7 @@ const program = Effect.gen(function* () {
   const runtime = local({
     project: root,
     pluginLoad: 'off',
-    builtins: [...builtinPlugins.filter(entry => entry.id !== 'delegation' && entry.id !== 'triggers'), ...extra],
+    builtins: distribution => [...distribution.filter(entry => entry.id !== 'delegation' && entry.id !== 'triggers'), ...extra],
     plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin()],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
@@ -116,6 +117,7 @@ const program = Effect.gen(function* () {
 
     const parent = yield* kernel.invoke(agentContext, { threadId: thread.id, agent: 'worker' }).pipe(as)
     const child = yield* kernel.invoke(agentContext, { threadId: childId, agent: 'worker' }).pipe(as)
+
     const section = (report: typeof parent, name: string) => report.breakdown.find(part => part.section === name)?.tokens ?? 0
     const prefixBytes = (report: typeof parent) => JSON.stringify(report.tools).length + report.system.length + 1
     const lineageTokens = section(child, 'threads')

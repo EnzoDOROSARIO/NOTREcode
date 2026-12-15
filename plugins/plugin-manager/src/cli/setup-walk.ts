@@ -102,18 +102,18 @@ const choiceRow = (prompt: NonNullable<OnboardingStepStatus['action']>['prompts'
 }
 
 /** Calls a step's action through the caller with these answers, like any other channel would. */
-const runAction = (calls: StepCalls, step: OnboardingStepStatus, answers: Readonly<Record<string, string>>) =>
-  Effect.gen(function* () {
-    const action = step.action
-    if (action === null) return { step: keyOf(step), outcome: 'left', message: 'no action: follow the hint' } satisfies StepOutcome
-    const result = yield* Effect.result(calls.invokeEncoded(action.operation, fillTemplate(action.input, answers)))
-    if (result._tag === 'Success') {
-      const described = describeRun(action.label, answers, result.success)
-      // A step whose action had nothing to do is left for the user, not reported as taken.
-      return { step: keyOf(step), outcome: described.pending ? 'left' : 'ran', message: described.message } satisfies StepOutcome
-    }
-    return { step: keyOf(step), outcome: 'failed', message: `${result.failure.message} — ${result.failure.hint}` } satisfies StepOutcome
-  })
+const runAction = Effect.fn('action run')(function* (calls: StepCalls, step: OnboardingStepStatus, answers: Readonly<Record<string, string>>) {
+  const action = step.action
+  if (action === null) return { step: keyOf(step), outcome: 'left', message: 'no action: follow the hint' } satisfies StepOutcome
+  const result = yield* Effect.result(calls.invokeEncoded(action.operation, fillTemplate(action.input, answers)))
+
+  if (result._tag === 'Success') {
+    const described = describeRun(action.label, answers, result.success)
+    // A step whose action had nothing to do is left for the user, not reported as taken.
+    return { step: keyOf(step), outcome: described.pending ? 'left' : 'ran', message: described.message } satisfies StepOutcome
+  }
+  return { step: keyOf(step), outcome: 'failed', message: `${result.failure.message} — ${result.failure.hint}` } satisfies StepOutcome
+})
 
 /** What `decide` says about one step: run its action with these answers, or this outcome without running anything. */
 type Decision = { readonly _tag: 'Answers'; readonly answers: Readonly<Record<string, string>> } | { readonly _tag: 'Outcome'; readonly outcome: StepOutcome }
@@ -142,40 +142,39 @@ const observedText = (step: OnboardingStepStatus) => {
  * Walks the pending steps one at a time, reading the status again after each action: an earlier step (adopting a login)
  * changes what a later one offers (the models to pick from). `decide` answers one step, or leaves it.
  */
-const walk = <R>(options: {
+const walk = Effect.fn('plugin-manager walk')(function* <R>(options: {
   readonly calls: StepCalls
   readonly plugin: string | undefined
   readonly decide: (step: OnboardingStepStatus) => Effect.Effect<Decision, CliFailure, R>
   /** The step a saved place names (`onboarding.place`): asked first when it is still to do. */
   readonly first?: string | undefined
-}) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    const seen = new Set<string>()
-    const outcomes: Array<StepOutcome> = []
-    for (;;) {
-      const report = yield* status(options.calls, options.plugin)
-      const pending = report.steps.filter(step => step.status === 'todo' && !seen.has(keyOf(step)))
-      const next = pending.find(step => seen.size === 0 && keyOf(step) === options.first) ?? pending[0]
-      if (next === undefined) return { report, outcomes }
-      seen.add(keyOf(next))
-      const decision = yield* options.decide(next)
-      const outcome = decision._tag === 'Outcome' ? decision.outcome : yield* runAction(options.calls, next, decision.answers)
-      const checked = outcome.outcome === 'ran' ? yield* status(options.calls, options.plugin) : undefined
-      const after = checked?.steps.find(step => keyOf(step) === keyOf(next))
-      const final: StepOutcome =
-        outcome.outcome === 'ran'
-          ? after?.status === 'done' || after === undefined
-            ? { ...outcome, outcome: 'done' }
-            : {
-                ...outcome,
-                message: `${outcome.message}: the step is still to do — ${observedText(after)}; ${next.command ?? next.hint}`,
-              }
-          : outcome
-      outcomes.push(final)
-      yield* out.status(`  ${final.outcome === 'done' ? '✓' : final.outcome === 'failed' ? '✕' : '·'} ${final.message}`)
-    }
-  })
+}) {
+  const out = yield* Output
+  const seen = new Set<string>()
+  const outcomes: Array<StepOutcome> = []
+  for (;;) {
+    const report = yield* status(options.calls, options.plugin)
+    const pending = report.steps.filter(step => step.status === 'todo' && !seen.has(keyOf(step)))
+    const next = pending.find(step => seen.size === 0 && keyOf(step) === options.first) ?? pending[0]
+    if (next === undefined) return { report, outcomes }
+    seen.add(keyOf(next))
+    const decision = yield* options.decide(next)
+    const outcome = decision._tag === 'Outcome' ? decision.outcome : yield* runAction(options.calls, next, decision.answers)
+    const checked = outcome.outcome === 'ran' ? yield* status(options.calls, options.plugin) : undefined
+    const after = checked?.steps.find(step => keyOf(step) === keyOf(next))
+    const final: StepOutcome =
+      outcome.outcome === 'ran'
+        ? after?.status === 'done' || after === undefined
+          ? { ...outcome, outcome: 'done' }
+          : {
+              ...outcome,
+              message: `${outcome.message}: the step is still to do — ${observedText(after)}; ${next.command ?? next.hint}`,
+            }
+        : outcome
+    outcomes.push(final)
+    yield* out.status(`  ${final.outcome === 'done' ? '✓' : final.outcome === 'failed' ? '✕' : '·'} ${final.message}`)
+  }
+})
 
 /**
  * The steps an installation still owes: required ones that are `todo`, or that were skipped. Skipping records that the
@@ -204,23 +203,22 @@ const nextMove = (step: OnboardingStepStatus) => (step.status === 'skipped' ? `n
  * happened — says to run it again, since telling a person on a terminal to use a terminal was the one thing they were
  * already doing (QA 2026-11-29, setup on Linux).
  */
-const incomplete = (report: OnboardingReport, ran: 'terminal' | 'pipe') =>
-  Effect.gen(function* () {
-    const left = requiredLeft(report)
-    const next = left[0]
-    if (next === undefined) return
-    const skipped = next.status === 'skipped' ? ` Skipping only stopped the walk asking; the step's own action is \`${nextAction(next)}\`.` : ''
-    const rest =
-      ran === 'terminal'
-        ? 'Run `notre setup` again to continue where you left off, or `notre --json setup` for the whole list.'
-        : 'Run `notre setup` on a terminal to be walked through them in order, or `notre --json setup` for the whole list.'
-    return yield* Effect.fail(
-      failure(
-        `setup is not complete: ${TextKit.plural({ count: left.length, one: 'required step' })} left`,
-        `Do the next one: ${nextMove(next)}.${skipped} ${rest}`,
-      ),
-    )
-  })
+const incomplete = Effect.fn('plugin-manager incomplete')(function* (report: OnboardingReport, ran: 'terminal' | 'pipe') {
+  const left = requiredLeft(report)
+  const next = left[0]
+  if (next === undefined) return
+  const skipped = next.status === 'skipped' ? ` Skipping only stopped the walk asking; the step's own action is \`${nextAction(next)}\`.` : ''
+  const rest =
+    ran === 'terminal'
+      ? 'Run `notre setup` again to continue where you left off, or `notre --json setup` for the whole list.'
+      : 'Run `notre setup` on a terminal to be walked through them in order, or `notre --json setup` for the whole list.'
+  return yield* Effect.fail(
+    failure(
+      `setup is not complete: ${TextKit.plural({ count: left.length, one: 'required step' })} left`,
+      `Do the next one: ${nextMove(next)}.${skipped} ${rest}`,
+    ),
+  )
+})
 
 /** The state a step is in, as a word a reader greps and a pipe keeps: only the word carries the meaning, never a glyph. */
 const stateWord = (name: 'blocking' | 'recommended') => `${name.padEnd(11)} `
@@ -231,23 +229,22 @@ const stateWord = (name: 'blocking' | 'recommended') => `${name.padEnd(11)} `
  * does not. Naming only the first and counting the rest (`1 more blocking step, in order`) hid a step a reader had no
  * other way to learn but `--json` (QA 2026-12-01, CLI: a fresh home blocks on the default model and the approval mode).
  */
-const nextStep = (report: OnboardingReport) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    const blocking = requiredLeft(report)
-    const recommended = recommendedLeft(report)
-    const ready = report.steps.filter(step => step.status === 'done')
-    const next = blocking[0] ?? recommended[0]
-    if (next === undefined) return yield* out.line(`setup complete: ${TextKit.plural({ count: ready.length, one: 'step' })} ready`)
-    yield* out.line(
-      `setup: ${blocking.length === 0 ? 'nothing blocking' : `${blocking.length} blocking`}, ${recommended.length} recommended, ${ready.length} ready`,
-    )
-    const state = blocking.length === 0 ? 'recommended' : 'blocking'
-    for (const step of state === 'blocking' ? blocking : [next]) {
-      yield* out.line(`${stateWord(state)}${keyOf(step)}\t${step.title}${step.status === 'skipped' ? ' (skipped)' : ''}`)
-      yield* out.line(`  next: ${nextMove(step)}`)
-    }
-  })
+const nextStep = Effect.fn('next step')(function* (report: OnboardingReport) {
+  const out = yield* Output
+  const blocking = requiredLeft(report)
+  const recommended = recommendedLeft(report)
+  const ready = report.steps.filter(step => step.status === 'done')
+  const next = blocking[0] ?? recommended[0]
+  if (next === undefined) return yield* out.line(`setup complete: ${TextKit.plural({ count: ready.length, one: 'step' })} ready`)
+  yield* out.line(
+    `setup: ${blocking.length === 0 ? 'nothing blocking' : `${blocking.length} blocking`}, ${recommended.length} recommended, ${ready.length} ready`,
+  )
+  const state = blocking.length === 0 ? 'recommended' : 'blocking'
+  for (const step of state === 'blocking' ? blocking : [next]) {
+    yield* out.line(`${stateWord(state)}${keyOf(step)}\t${step.title}${step.status === 'skipped' ? ' (skipped)' : ''}`)
+    yield* out.line(`  next: ${nextMove(step)}`)
+  }
+})
 
 /**
  * The last line of a run. The recommended steps a walk leaves behind are offered again by the next `notre setup`, and
@@ -266,11 +263,10 @@ const summaryText = (report: OnboardingReport, ran: 'terminal' | 'pipe') => {
   return `${TextKit.plural({ count: left.length, one: 'step' })} left: run \`notre setup\` again when ready (\`--skip <plugin>/<id>\` stops asking)`
 }
 
-const summarize = (report: OnboardingReport, ran: 'terminal' | 'pipe') =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    yield* out.line(summaryText(report, ran))
-  })
+const summarize = Effect.fn('plugin-manager summarize')(function* (report: OnboardingReport, ran: 'terminal' | 'pipe') {
+  const out = yield* Output
+  yield* out.line(summaryText(report, ran))
+})
 
 /**
  * The tokens a line wraps by: a backticked span is one token whatever spaces it holds, since it is the command a reader
@@ -333,102 +329,102 @@ const actionChoice = (action: NonNullable<OnboardingStepStatus['action']>) => {
  * both adopt logins), and one answer leaves every optional step that would follow, so a first run is not eleven
  * questions about extras. The prose is wrapped to the terminal's own width, so a command it names stays whole.
  */
-export const runSteps = (options: { readonly calls: StepCalls; readonly plugin?: string }) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    const terminal = yield* Terminal.Terminal
-    /**
-     * The terminal's own width, or eighty when it cannot say: a pty driver that never set a window size answers 0, and
-     * one word per line is not what "let the terminal wrap it" meant either.
-     */
-    const columns = yield* terminal.columns.pipe(
-      Effect.orElseSucceed(() => 80),
-      Effect.map(width => (width > 0 ? width : 80)),
-    )
-    /** Set by `Later, and the remaining optional steps`: every optional step after it is left without asking again. */
-    const rest = yield* Ref.make(false)
-    /** Setup's own state, best effort: an installation without it still walks. */
-    const remember = (operation: string, input: Schema.Json) => options.calls.invokeEncoded(operation, input).pipe(Effect.ignore)
-    const opening = yield* status(options.calls, options.plugin)
-    // Owner round 37: a setup left unfinished (here or on the web) picks up there, after checking the accounts again.
-    const place = opening.resume?.screen
-    if (place !== undefined) {
-      yield* remember('accounts.refresh', {})
-      const named = opening.steps.find(step => keyOf(step) === place)
-      yield* out.line(named === undefined ? 'Picking up where you left off.' : `Picking up where you left off: ${named.title}`)
-    }
-    for (const step of opening.steps) if (step.status !== 'todo') yield* out.line(`${mark(step)} ${step.title}${step.status === 'skipped' ? ' (skipped)' : ''}`)
-    const walked = yield* walk({
-      calls: options.calls,
-      plugin: options.plugin,
-      first: place,
-      decide: step =>
-        Effect.gen(function* () {
-          // Each step asked is where the next visit opens, whichever answer it gets.
-          yield* remember('onboarding.place', { screen: keyOf(step) })
-          yield* out.line(`${mark(step)} ${step.title}${step.optional ? ' (optional)' : ''}`)
-          if (step.optional && (yield* Ref.get(rest))) return settle(step, 'left', 'left for later')
-          for (const line of prose('  ', step.hint, columns, false)) yield* out.line(line)
-          if (step.command !== null) for (const line of prose('  or: ', step.command, columns, true)) yield* out.line(line)
-          if (step.action === null) return settle(step, 'left', 'follow the hint above')
-          const action = step.action
-          const choice = yield* ask(
-            Prompt.Select({
-              message: `${step.title}?`,
-              choices: [
-                // The action's own label is the first choice: the prompt already says which step this is.
-                { title: actionChoice(action), value: 'run' as const },
-                { title: 'Skip (stop asking)', value: 'skip' as const },
-                { title: 'Later', value: 'later' as const },
-                ...(step.optional ? [{ title: 'Later, and the remaining optional steps', value: 'rest' as const }] : []),
-              ],
-            }),
-          )
-          if (choice === 'rest') {
-            yield* Ref.set(rest, true)
-            return settle(step, 'left', 'left for later')
-          }
-          if (choice === 'later') return settle(step, 'left', 'left for later')
-          if (choice === 'skip') {
-            yield* options.calls.invokeEncoded(onboardingSkip.id, { plugin: step.plugin, id: step.id })
-            return settle(step, 'skipped', `skipped (notre setup --unskip ${keyOf(step)} offers it again)`)
-          }
-          const answers: Record<string, string> = {}
-          for (const prompt of action.prompts)
-            answers[prompt.key] =
-              prompt.multiple && prompt.choices.length > 0
-                ? (yield* ask(multiSelect(prompt))).join(',')
-                : prompt.choices.length > 0
-                  ? yield* ask(
-                      Prompt.Select({
-                        message: prompt.label,
-                        // The default first: Enter takes it.
-                        choices: [...prompt.choices]
-                          .toSorted((left, right) => Number(right === prompt.default) - Number(left === prompt.default))
-                          .map(each => choiceRow(prompt, each)),
-                      }),
-                    )
-                  : yield* ask(Prompt.String({ message: prompt.label, ...(prompt.default === null ? {} : { default: prompt.default }) }))
-          return answer(answers)
-        }),
-    })
-    // Nothing left to ask: setup is finished, and the next visit starts fresh.
-    if (!walked.report.steps.some(step => step.status === 'todo')) yield* remember('onboarding.place', { screen: '' })
-    yield* summarize(walked.report, 'terminal')
-    return walked.report
-  })
+export const runSteps = Effect.fn('steps run')(function* (options: { readonly calls: StepCalls; readonly plugin?: string }) {
+  const out = yield* Output
+  const terminal = yield* Terminal.Terminal
+  /**
+   * The terminal's own width, or eighty when it cannot say: a pty driver that never set a window size answers 0, and
+   * one word per line is not what "let the terminal wrap it" meant either.
+   */
+  const columns = yield* terminal.columns.pipe(
+    Effect.orElseSucceed(() => 80),
+    Effect.map(width => (width > 0 ? width : 80)),
+  )
+  /** Set by `Later, and the remaining optional steps`: every optional step after it is left without asking again. */
+  const rest = yield* Ref.make(false)
+  /** Setup's own state, best effort: an installation without it still walks. */
+  const remember = (operation: string, input: Schema.Json) => options.calls.invokeEncoded(operation, input).pipe(Effect.ignore)
+  const opening = yield* status(options.calls, options.plugin)
+  // Owner round 37: a setup left unfinished (here or on the web) picks up there, after checking the accounts again.
+  const place = opening.resume?.screen
+  if (place !== undefined) {
+    yield* remember('accounts.refresh', {})
+    const named = opening.steps.find(step => keyOf(step) === place)
+    yield* out.line(named === undefined ? 'Picking up where you left off.' : `Picking up where you left off: ${named.title}`)
+  }
+  for (const step of opening.steps) if (step.status !== 'todo') yield* out.line(`${mark(step)} ${step.title}${step.status === 'skipped' ? ' (skipped)' : ''}`)
+  const walked = yield* walk({
+    calls: options.calls,
+    plugin: options.plugin,
+    first: place,
+    decide: step =>
+      Effect.gen(function* () {
+        // Each step asked is where the next visit opens, whichever answer it gets.
+        yield* remember('onboarding.place', { screen: keyOf(step) })
+        yield* out.line(`${mark(step)} ${step.title}${step.optional ? ' (optional)' : ''}`)
+        if (step.optional && (yield* Ref.get(rest))) return settle(step, 'left', 'left for later')
+        for (const line of prose('  ', step.hint, columns, false)) yield* out.line(line)
+        if (step.command !== null) for (const line of prose('  or: ', step.command, columns, true)) yield* out.line(line)
+        if (step.action === null) return settle(step, 'left', 'follow the hint above')
+        const action = step.action
+        const choice = yield* ask(
+          Prompt.Select({
+            message: `${step.title}?`,
+            choices: [
+              // The action's own label is the first choice: the prompt already says which step this is.
+              { title: actionChoice(action), value: 'run' as const },
+              { title: 'Skip (stop asking)', value: 'skip' as const },
+              { title: 'Later', value: 'later' as const },
+              ...(step.optional ? [{ title: 'Later, and the remaining optional steps', value: 'rest' as const }] : []),
+            ],
+          }),
+        )
+        if (choice === 'rest') {
+          yield* Ref.set(rest, true)
+          return settle(step, 'left', 'left for later')
+        }
+        if (choice === 'later') return settle(step, 'left', 'left for later')
+        if (choice === 'skip') {
+          yield* options.calls.invokeEncoded(onboardingSkip.id, { plugin: step.plugin, id: step.id })
+          return settle(step, 'skipped', `skipped (notre setup --unskip ${keyOf(step)} offers it again)`)
+        }
+        const answers: Record<string, string> = {}
+        for (const prompt of action.prompts)
+          answers[prompt.key] =
+            prompt.multiple && prompt.choices.length > 0
+              ? (yield* ask(multiSelect(prompt))).join(',')
+              : prompt.choices.length > 0
+                ? yield* ask(
+                    Prompt.Select({
+                      message: prompt.label,
+                      // The default first: Enter takes it.
+                      choices: [...prompt.choices]
+                        .toSorted((left, right) => Number(right === prompt.default) - Number(left === prompt.default))
+                        .map(each => choiceRow(prompt, each)),
+                    }),
+                  )
+                : yield* ask(Prompt.String({ message: prompt.label, ...(prompt.default === null ? {} : { default: prompt.default }) }))
 
-const listSteps = (report: OnboardingReport) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    for (const step of report.steps) {
-      yield* out.line(`${mark(step)} ${keyOf(step)}\t${step.title}${step.optional ? ' (optional)' : ''}${step.status === 'skipped' ? ' (skipped)' : ''}`)
-      if (step.status === 'done' || step.status === 'skipped') continue
-      yield* out.line(`    ${step.hint}`)
-      if (step.command !== null) yield* out.line(`    ${step.command}`)
-      if (step.action !== null) yield* out.line(`    operation: ${step.action.operation} ${JSON.stringify(step.action.input)}`)
-    }
+        return answer(answers)
+      }),
   })
+  // Nothing left to ask: setup is finished, and the next visit starts fresh.
+  if (!walked.report.steps.some(step => step.status === 'todo')) yield* remember('onboarding.place', { screen: '' })
+  yield* summarize(walked.report, 'terminal')
+
+  return walked.report
+})
+
+const listSteps = Effect.fn('steps list')(function* (report: OnboardingReport) {
+  const out = yield* Output
+  for (const step of report.steps) {
+    yield* out.line(`${mark(step)} ${keyOf(step)}\t${step.title}${step.optional ? ' (optional)' : ''}${step.status === 'skipped' ? ' (skipped)' : ''}`)
+    if (step.status === 'done' || step.status === 'skipped') continue
+    yield* out.line(`    ${step.hint}`)
+    if (step.command !== null) yield* out.line(`    ${step.command}`)
+    if (step.action !== null) yield* out.line(`    operation: ${step.action.operation} ${JSON.stringify(step.action.input)}`)
+  }
+})
 
 /**
  * The walk and its reporting, for the two callers that drive it: `notre setup`'s own routing (terminal, pipe, `--yes`) and

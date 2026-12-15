@@ -2,17 +2,17 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation, jj } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The Pull request panel on the real dev app, at 1280 and 390 px: a plugin-owned panel (`ui-metadata.ts` in
- * `plugins/workspace-jj`) that the palette opens through the generic panel opener, whose code the page fetches only then.
+ * `plugins/workspace`) that the palette opens through the generic panel opener, whose code the page fetches only then.
  *
  * The installation here configures no GitHub token reference — the default — so `thread.pullRequest.list` refuses, and
  * what this test pins is that the panel draws that refusal's own next step, the config command, and offers no Open button
  * where opening cannot work. The token never reaches the page: the panel asks the kernel, and the kernel resolves the
  * reference server-side. The rows of a pull request that does exist are proved over the recorded GitHub payload in
- * `plugins/workspace-jj/test/ui.effect.test.ts`; nothing here reaches the network.
+ * `plugins/workspace/test/ui.effect.test.ts`; nothing here reaches the network.
  *
  * The thread the panel shows rides in the address bar as the plugin's own parameter
  * (`p.pull-request.threadId`), so a link to a thread's pull request works and a reload restores it.
@@ -37,6 +37,7 @@ const makeProject = Effect.gen(function* () {
   yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
   yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@'], cwd: project })
   yield* jj({ args: ['new'], cwd: project })
+
   return project
 })
 
@@ -49,6 +50,7 @@ const door = (page: Page) =>
   Effect.gen(function* () {
     const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
     const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
+
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
@@ -81,6 +83,7 @@ const paletteWith = (page: Page, row: { readonly query: string; readonly value: 
       if (yield* attachedWithin(page, selector, 20_000)) return selector
     }
     yield* seeVisible(page, selector, 60_000)
+
     return selector
   })
 
@@ -108,6 +111,7 @@ describe('Pull request panel', () => {
             const call = yield* door(writer)
             const created = (yield* decode(Created, yield* call('threads.create', { title: 'Pull request proof', project }))).id
             yield* Effect.promise(() => writer.close())
+
             return created
           })
 

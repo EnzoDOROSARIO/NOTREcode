@@ -1,10 +1,20 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, type Kernel, Kernel as KernelService, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { type Kernel, Kernel as KernelService } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
-import { notificationsPreferences, notifyRoute } from '@notrecode/notification-routing/contracts'
-import { NotificationKinds, notifyPublish, notifyResolve, type PublishReceipt, type RouteRequest } from '@notrecode/runtime-contracts/notifications'
+import { notificationsPreferences } from '@notrecode/notification-routing/contracts'
+import {
+  NotificationKinds,
+  notifyPublish,
+  notifyResolve,
+  notifyRoute,
+  type PublishReceipt,
+  type RouteRequest,
+} from '@notrecode/runtime-contracts/notifications'
 import { Effect, Layer, Ref, Schema } from 'effect'
-import { builtin, builtinPlugins, local, type ProfileOptions } from '../src/index.ts'
+import { builtin, local, type ProfileOptions } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 const NoConfig = Schema.Struct({})
@@ -60,6 +70,7 @@ const replacementReceiver = (seen: Ref.Ref<ReadonlyArray<string>>) =>
             run: event =>
               Effect.gen(function* () {
                 yield* Ref.update(seen, events => [...events, `${event.producer}/${event.kind}:${event.eventId}`])
+
                 return { _tag: 'Accepted' } satisfies PublishReceipt
               }),
           }),
@@ -122,7 +133,7 @@ describe('the notification router is composed like any other built-in', () => {
         profile: {
           project: dirs.project,
           pluginLoad: 'off',
-          builtins: [...builtinPlugins, replacementReceiver(seen)],
+          builtins: distribution => [...distribution, replacementReceiver(seen)],
           onlyBuiltins: ['threads', 'runs', 'notification-routing', 'members', 'fixture-receiver'],
         },
         use: Effect.gen(function* () {

@@ -21,12 +21,12 @@
         },
         {
           "kind": "system",
-          "file": "plugins/compute/test/ssh.system.test.ts",
+          "file": "plugins/compute-ssh/test/ssh.system.test.ts",
           "test": "a worker started over ssh joins from the host, runs a command there and is removed on release"
         },
         {
           "kind": "system",
-          "file": "plugins/compute/test/adapters.system.test.ts",
+          "file": "plugins/compute-ssh/test/adapter.system.test.ts",
           "test": "compute-ssh: a fake ssh runs the remote script here; the token travels on stdin and never on any command line"
         }
       ]

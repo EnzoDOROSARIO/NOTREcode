@@ -1,5 +1,7 @@
 import { todosGet } from '@notrecode/agent-plan/contracts'
-import { contribute, CurrentInvocation, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 import { type Condition, type PlanDefinition, PlansRefused, plansFromTodos, type Step } from './contracts.ts'
@@ -63,6 +65,7 @@ export const planFromTodos = () =>
             `thread ${threadId} has no open todo to promote`,
             'Write the steps with todos.write first, then draft again; or pass `plan` to plans.start with the steps you want.',
           )
+
         return draft
       }).pipe(Effect.withSpan('plans from-todos')),
   })

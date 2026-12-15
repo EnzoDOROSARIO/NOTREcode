@@ -1,4 +1,4 @@
-$ mao --json operations contracts --ids tags.normalize
+$ notre --json operations contracts --ids tags.normalize
 {
   "manifestVersion": 1,
   "encoding": "effect-canonical-json",

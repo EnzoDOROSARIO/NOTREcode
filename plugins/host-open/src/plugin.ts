@@ -1,4 +1,6 @@
-import { callerRootedAtOwner, contribute, CurrentInvocation, definePlugin, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { makeResolver } from '@notrecode/tools-core/workspace'
 import { Config, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
@@ -11,6 +13,7 @@ import { launchEditor } from './open.ts'
 import { HostOpenOptions } from './settings.ts'
 import { folderName } from './folder-name.ts'
 import { openFileMenuItem, openInEditorCommand, openInEditorPicker, openPathCommand, openPathOpener, whereCard, copyFolderCommand } from './ui-metadata.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * `host-open`: the thread header's Open split button, server side. `host.editors` lists the editors this machine has
@@ -91,7 +94,7 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
        */
       const detect = Effect.gen(function* () {
         const cached = yield* Ref.get(cache)
-        const now = yield* Effect.sync(() => Date.now())
+        const now = yield* Effect.sync(() => WallClock.currentTimeMillis())
         if (cached !== undefined && cacheMillis > 0 && now - cached.at < cacheMillis) return cached.found
         const key = yield* detectionKey(detectOptions).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
         if (cached !== undefined && cached.key === key) {
@@ -100,6 +103,7 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
         }
         const found = yield* detectEditors(detectOptions).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
         yield* Ref.set(cache, { at: now, key, found })
+
         return found
       })
 
@@ -107,6 +111,7 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
       const preferredOf = (found: ReadonlyArray<FoundEditor>) =>
         Effect.gen(function* () {
           const chosen = options.editor ?? (yield* readPreferred(deps))
+
           return chosen !== undefined && found.some(editor => editor.id === chosen) ? chosen : null
         })
 
@@ -117,6 +122,7 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
           run: () =>
             Effect.gen(function* () {
               const found = yield* detect
+
               return { editors: found.map(editor => ({ id: editor.id, label: editor.label })), preferred: yield* preferredOf(found) }
             }).pipe(Effect.withSpan('editors list')),
         }),
@@ -168,6 +174,7 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
               })
               yield* writePreferred({ ...deps, editor: chosen })
               yield* Effect.annotateCurrentSpan({ editor: chosen })
+
               return { editor: chosen, target: target.absolute }
             }).pipe(Effect.withSpan('editor open')),
         }),
@@ -181,6 +188,7 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
               const target = yield* resolve('.').pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread: input.thread } }))
               const found = yield* detect
               const chosen = (yield* preferredOf(found)) ?? found.find(editor => editor.id !== 'file-manager')?.id
+
               return {
                 machine: (yield* host.hostname) ?? null,
                 folder: target.absolute,

@@ -16,22 +16,41 @@ interface IdentityJson {
 }
 
 describe.concurrent('identity', () => {
-  live('shows the configured participant and trust, and federation off with the way to turn it on', () =>
+  live('refuses with the way to turn federation on, then shows the configured participant and trust', () =>
     Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
       const dirs = yield* scratch
+      // Federation is off by default and owns `notre identity`: the refusal names the command that turns it on, never a
+      // config file to edit (golden rule 11).
+      const off = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['identity'] })
+      assert.isFalse(off.success, off.output)
+      assert.include(off.failure?.hint ?? '', 'notre plugins enable federation', off.output)
+
+      yield* fs.writeFileString(
+        path.join(dirs.home, 'config.json'),
+        JSON.stringify({ plugins: { builtin: { federation: { enabled: true, config: { publicUrl: 'http://127.0.0.1:4999' } } } } }),
+      )
       const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['identity', '--json'] })
       assert.isTrue(result.success, result.output)
       const identity = parse<IdentityJson>(result.stdout)
       assert.deepStrictEqual(identity.participant, { id: 'local', kind: 'human' })
-      assert.deepStrictEqual(identity.federation, { enabled: false, did: null, url: null })
+      assert.isTrue(identity.federation.enabled)
       assert.isString(identity.trust?.status)
 
       const human = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['identity'] })
       assert.include(human.stdout, 'participant local (human)')
-      // The hint names the command that turns it on, never a config file to edit (golden rule 11).
-      assert.include(human.stdout, 'federation  off · `notre config set federation.enabled true`')
+      assert.include(human.stdout, `federation  ${identity.federation.did} · http://127.0.0.1:4999`)
       assert.include(human.stdout, 'trust       ')
-      yield* recordOutput({ name: 'identity', command: 'notre identity', text: human.output, replace: [[dirs.project, '<project>']] })
+      yield* recordOutput({
+        name: 'identity',
+        command: 'notre identity',
+        text: human.output,
+        replace: [
+          [dirs.project, '<project>'],
+          [identity.federation.did ?? '', '<did>'],
+        ],
+      })
     }),
   )
 
@@ -44,7 +63,10 @@ describe.concurrent('identity', () => {
         const dirs = yield* scratch
         yield* fs.writeFileString(
           path.join(dirs.home, 'config.json'),
-          JSON.stringify({ participant: { id: 'ada', kind: 'human' }, federation: { enabled: true, publicUrl: 'http://127.0.0.1:4999' } }),
+          JSON.stringify({
+            participant: { id: 'ada', kind: 'human' },
+            plugins: { builtin: { federation: { enabled: true, config: { publicUrl: 'http://127.0.0.1:4999' } } } },
+          }),
         )
         const first = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['identity', '--json'] })
         assert.isTrue(first.success, first.output)

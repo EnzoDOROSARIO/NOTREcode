@@ -1,5 +1,5 @@
 import { Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
-import type { Participant } from '@notrecode/kernel'
+import type { Participant } from '@notrecode/kernel/invocation'
 import type { ClientInfo } from './protocol.ts'
 
 /**

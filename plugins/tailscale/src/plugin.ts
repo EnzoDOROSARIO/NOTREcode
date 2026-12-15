@@ -1,4 +1,5 @@
-import { contribute, contributeEach, definePlugin, type EachContribution } from '@notrecode/kernel'
+import { contribute, contributeEach, type EachContribution } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { Effect, Option, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
@@ -110,7 +111,7 @@ export const makeTailscalePlugin = (options: TailscaleOptions = {}) =>
         contribute(tailscaleServeStop).impl({ name: 'tailscale-cli', run: input => serve.stop(input) }),
         doctorFinding,
         suggestMachines({ machines: Effect.map(tailnet, status => status.machines), notrePort: settings.notrePort }),
-        fleetCandidatesFromTailnet(Effect.map(tailnet, status => status.machines)),
+        fleetCandidatesFromTailnet(tailnet),
         ...taildropChannel({ runCli, timeoutSeconds: settings.timeoutSeconds }),
       ]
     }),

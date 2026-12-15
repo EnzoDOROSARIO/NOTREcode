@@ -119,6 +119,9 @@ const decodeSubagentPart = Schema.decodeUnknownOption(SubagentPart)
 /** Claude Code's `SendMessage` input: the agent it resumes. */
 const decodeResume = Schema.decodeUnknownOption(Schema.Struct({ to: Schema.String }))
 const subagentPartKind = 'agent.subagent'
+/** The thread a CLI subagent is mirrored into (`@notrecode/agent-runtime-contracts/ids` `subagentThreadPartKind`). */
+const subagentThreadPartKind = 'agent.subagent-thread'
+const decodeOwnThread = Schema.decodeUnknownOption(Schema.Struct({ parent: Schema.String, threadId: Schema.String }))
 
 /** How deep a row draws: Claude Code's own default spawn ceiling; a deeper subagent draws at it. */
 export const maxTurnChildDepth = 3
@@ -234,6 +237,8 @@ export const cliTurnChildren = (input: {
   const answers = new Map<string, Recorded>()
   const turnCalls: Array<{ readonly callId: string; readonly input: Schema.Json; readonly at: number; readonly model: string | null }> = []
   const activity = new Map<string, Array<{ readonly part: typeof SubagentPart.Type; readonly at: number; readonly seq: number }>>()
+  /** The thread each CLI subagent is mirrored into (`agent.subagent-thread`), by the call that launched it. */
+  const ownThreads = new Map<string, string>()
   const keep = (into: Map<string, Recorded>, callId: string, recorded: Recorded) => {
     // Messages come in any order: a call answered twice (a subagent that reported for now, then again) keeps its newest.
     if (recorded.seq >= (into.get(callId)?.seq ?? -1)) into.set(callId, recorded)
@@ -252,6 +257,8 @@ export const cliTurnChildren = (input: {
       }
       // Any run's: a warm session's background subagent reports in the wake run that its `task_notification` started.
       if (part._tag === 'ToolResult') keep(results, part.callId, { output: part.output, isError: part.isError, at: message.at, seq: message.seq })
+      if (part._tag === 'Extension' && part.kind === subagentThreadPartKind)
+        Option.map(decodeOwnThread(part.data), own => ownThreads.set(own.parent, own.threadId))
       if (part._tag !== 'Extension' || part.kind !== subagentPartKind) continue
       const decoded = decodeSubagentPart(part.data)
       if (Option.isNone(decoded)) continue
@@ -342,7 +349,7 @@ export const cliTurnChildren = (input: {
       steps,
       // A call that names no model runs its subagent on the model of whoever made it (owner 2026-12-11: rows showed no model at all).
       model: started?.model ?? asked.model ?? call.model,
-      threadId: null,
+      threadId: ownThreads.get(call.callId) ?? null,
       callId: call.callId,
       retryBlockedBy: state === 'failed' ? 'The CLI ran this subagent inside its turn: ask the turn again to retry it.' : null,
       parent: call.parent,

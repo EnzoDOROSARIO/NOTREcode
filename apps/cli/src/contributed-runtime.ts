@@ -15,7 +15,9 @@ import {
   type ServerShape,
   type ServerTarget,
 } from '@notrecode/cli-plugin'
-import { Kernel, type Plugin } from '@notrecode/kernel'
+import { TuiLoopHost } from '@notrecode/cli-plugin/tui'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { Runtime, type RuntimeServices, Secrets } from '@notrecode/runtime'
 import { ConfigProvider, Effect, Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
@@ -28,6 +30,7 @@ import { exposedPlan } from './exposed/plan.ts'
 import { type OffPlugin, offPluginFailure } from './off-plugin.ts'
 import { serverTarget } from './remote.ts'
 import { invokeServer } from './server-call.ts'
+import { tuiReplayHost } from './tui-replay-host.ts'
 import type { RemoteTarget } from './remote-flags.ts'
 import { type CliEnvironment, type CliRequirements, withCliRuntime, withCoreRuntime } from './runtime.ts'
 import type { CliServices } from './shared-runtime.ts'
@@ -49,6 +52,7 @@ interface BootOptions {
   capabilities?: ReadonlyArray<Capability>
   plugins?: ReadonlyArray<Plugin<RuntimeServices>>
   pluginLoad?: 'watch' | 'once' | 'off' | 'config'
+  recoverRuns?: false
 }
 
 /**
@@ -58,22 +62,22 @@ interface BootOptions {
  * called `invokeServer` itself. The contribution's target is the default, so `server.invoke(operation, input)` reaches
  * the server its own flags named without the module naming one: a command declares no address flag of its own.
  */
-const serverService = (target: RemoteTarget) =>
-  Effect.gen(function* () {
-    const runtime = yield* Runtime
-    const secrets = yield* Secrets
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const named: ServerTarget = target._tag === 'Remote' ? { url: target.url, server: target.server } : {}
-    return {
-      invoke: (operation, input, at = named) =>
-        serverTarget(at).pipe(
-          Effect.provideService(Runtime, runtime),
-          Effect.provideService(Secrets, secrets),
-          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-          Effect.flatMap(server => invokeServer(server, operation, input)),
-        ),
-    } satisfies ServerShape
-  })
+const serverService = Effect.fn('server service')(function* (target: RemoteTarget) {
+  const runtime = yield* Runtime
+  const secrets = yield* Secrets
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+
+  const named: ServerTarget = target._tag === 'Remote' ? { url: target.url, server: target.server } : {}
+  return {
+    invoke: (operation, input, at = named) =>
+      serverTarget(at).pipe(
+        Effect.provideService(Runtime, runtime),
+        Effect.provideService(Secrets, secrets),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.flatMap(server => invokeServer(server, operation, input)),
+      ),
+  } satisfies ServerShape
+})
 
 /** What a `boot: 'none'` command gets instead of a kernel and a server: it declared it needs neither, so reaching one is its bug. */
 const noProfile = () =>
@@ -103,34 +107,34 @@ const bootlessServer: ServerShape = { invoke: () => Effect.fail(noProfile()) }
  * the two effects need (the kernel whose generation owns the manifest, the platform it is written through) are captured
  * here, so a command calls them without declaring a service of its own.
  */
-const installationHere = (options: { readonly remote: boolean }) =>
-  Effect.gen(function* () {
-    const runtime = yield* Runtime
-    const context = yield* Effect.context<CliEnvironment>()
-    return {
-      home: runtime.config.home,
-      refreshManifest: (options.remote
-        ? Effect.void
-        : Effect.flatMap(Kernel, kernel =>
-            exposedManifest
-              .refresh(kernel)
-              .pipe(Effect.catchCause(cause => Effect.logDebug('the CLI command manifest was not rewritten; the next command rebuilds it', cause))),
-          )
-      ).pipe(Effect.provideContext(context)),
-      manifestDiagnostics: (ids: ReadonlyArray<string>) =>
-        Effect.flatMap(Kernel, kernel =>
-          exposedManifest.write(kernel).pipe(
-            Effect.orElseSucceed(() => []),
-            Effect.map(operations =>
-              exposedPlan
-                .dropped({ operations })
-                .filter(each => ids.includes(each.operation))
-                .map(each => `notre ${each.path} (${each.operation}${each.alias ? ', alias' : ''}) dropped: ${each.reason}; run it with ${each.fallback}`),
-            ),
+const installationHere = Effect.fn('installation here')(function* (options: { readonly remote: boolean }) {
+  const runtime = yield* Runtime
+  const context = yield* Effect.context<CliEnvironment>()
+
+  return {
+    home: runtime.config.home,
+    refreshManifest: (options.remote
+      ? Effect.void
+      : Effect.flatMap(Kernel, kernel =>
+          exposedManifest
+            .refresh(kernel)
+            .pipe(Effect.catchCause(cause => Effect.logDebug('the CLI command manifest was not rewritten; the next command rebuilds it', cause))),
+        )
+    ).pipe(Effect.provideContext(context)),
+    manifestDiagnostics: (ids: ReadonlyArray<string>) =>
+      Effect.flatMap(Kernel, kernel =>
+        exposedManifest.write(kernel).pipe(
+          Effect.orElseSucceed(() => []),
+          Effect.map(operations =>
+            exposedPlan
+              .dropped({ operations })
+              .filter(each => ids.includes(each.operation))
+              .map(each => `notre ${each.path} (${each.operation}${each.alias ? ', alias' : ''}) dropped: ${each.reason}; run it with ${each.fallback}`),
           ),
-        ).pipe(Effect.provideContext(context)),
-    } satisfies CliInstallationShape
-  })
+        ),
+      ).pipe(Effect.provideContext(context)),
+  } satisfies CliInstallationShape
+})
 
 /**
  * A command whose plugin this installation has off, run with nothing booted. Its own module answers in its own words
@@ -215,6 +219,7 @@ export const runContribution = (options: {
           Effect.provideService(Caller, services.caller),
           Effect.provideService(Server, services.server),
           Effect.provideService(CliKernel, services.kernel),
+          Effect.provideService(TuiLoopHost, tuiReplayHost),
           Effect.provideService(Confirm, question => confirm(question).pipe(Effect.provideContext(context), Effect.mapError(cliErrors.renderError))),
         )
         return services.installation === undefined ? command : command.pipe(Effect.provideService(CliInstallation, services.installation))
@@ -239,6 +244,7 @@ export const runContribution = (options: {
       const boot: BootOptions = {}
       if (prepared?.plugins !== undefined) boot.plugins = bootedPlugins(prepared.plugins)
       if (prepared?.pluginLoad !== undefined) boot.pluginLoad = prepared.pluginLoad
+      if (prepared?.recoverRuns !== undefined) boot.recoverRuns = prepared.recoverRuns
       const start: Effect.Effect<void, CliFailure, CliRequirements> = Effect.gen(function* () {
         // A command that owns its own process (a worker daemon) boots nothing: no kernel, no storage, no recovery.
         if (prepared?.boot === 'none') return yield* run({ caller: bootlessCaller, server: bootlessServer, kernel: undefined, installation: undefined })

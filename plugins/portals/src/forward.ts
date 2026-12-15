@@ -134,6 +134,7 @@ const forwardHttp =
       if (HttpMethod.hasBody(method)) outgoing = HttpClientRequest.setBody(outgoing, HttpBody.stream(request.body))
       outgoing = HttpClientRequest.setHeaders(outgoing, requestHeaders(options, request))
       const response = yield* options.client.execute(outgoing).pipe(Effect.mapError(httpRefusal(options)))
+
       return {
         _tag: 'Http',
         status: response.status,
@@ -156,6 +157,7 @@ const forwardUpgrade =
       )
       const reader = yield* socket.reader.pipe(Effect.mapError(socketRefusal(options)))
       const writer = yield* socket.writer
+
       return {
         _tag: 'Ws',
         headers: {},

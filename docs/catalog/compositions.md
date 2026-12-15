@@ -1,6 +1,6 @@
 ---
 readme: plugins/compositions/README.md
-recordings: apps/cli/artifacts/compositions-configure.txt, apps/cli/artifacts/compositions-diff.txt, apps/cli/artifacts/compositions-history.txt
+recordings: plugins/compositions/artifacts/compositions-configure.txt, plugins/compositions/artifacts/compositions-diff.txt, plugins/compositions/artifacts/compositions-history.txt
 ---
 
 Configure how operations compose as data: enable, disable or reorder a contribution, change an implementation, set per-operation options, with history, diff, rollback and agent proposals.

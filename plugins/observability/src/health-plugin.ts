@@ -1,10 +1,14 @@
-import { contribute, definePlugin, type Participant } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type Participant } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type Migration, migrate } from '@notrecode/storage'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import { healthActivity } from './activity.ts'
 import { HealthEntry, healthDismiss, healthList, healthReport, type HealthReportInput, HealthStoreError } from './health-contracts.ts'
 import { publishHealthFinding } from './notification.ts'
+import { healthSettingsSection } from './ui-metadata.ts'
 
 const migrations: ReadonlyArray<Migration> = [
   {
@@ -90,6 +94,7 @@ export const healthPlugin = (options: HealthOptions = {}) => {
             title,
             body: `${windowed ? '' : `${entry.problem}\n\n`}${detail}${entry.hint}\n\nSee every background failure with \`notre health list\`.`,
           })
+
           return receipt._tag === 'Accepted'
         }).pipe(
           // The notification is best effort: the entry stays in health.list either way.
@@ -147,6 +152,7 @@ export const healthPlugin = (options: HealthOptions = {}) => {
           const notified = yield* notify(entry, every !== undefined)
           if (!notified) return { entry, notified }
           yield* sql`UPDATE health_entries SET notified_at = ${at} WHERE key = ${key}`
+
           return { entry: { ...entry, notifiedAt: at }, notified }
         }).pipe(Effect.mapError(error => (error._tag === 'HealthStoreError' ? error : toStoreError(error))))
 
@@ -179,6 +185,7 @@ export const healthPlugin = (options: HealthOptions = {}) => {
             ),
         }),
         ...healthActivity,
+        contributeUi({ plugin: 'health', entries: [healthSettingsSection] }),
       ]
     }),
   })

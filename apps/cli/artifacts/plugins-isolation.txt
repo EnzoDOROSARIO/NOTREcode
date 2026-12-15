@@ -1,4 +1,4 @@
-$ mao plugins isolation
+$ notre plugins isolation
 Network sandbox: available
 <sandbox wrapper>
 Plugins not granted net run without the network.

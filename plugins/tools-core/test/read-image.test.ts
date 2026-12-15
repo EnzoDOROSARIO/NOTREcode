@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, CurrentInvocation, definePlugin, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 import { fsReadImage, workspaceRoot } from '../src/contracts.ts'
 import { agentIn, alice, workspace } from './harness.ts'

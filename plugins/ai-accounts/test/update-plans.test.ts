@@ -40,6 +40,7 @@ const connection = (file: string) =>
     const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: file })))
     const sql = yield* SqlClient.SqlClient.pipe(Effect.provideContext(services))
     yield* migrate({ plugin: 'ai-accounts', migrations: updatePlanMigrations }).pipe(Effect.provideContext(services))
+
     return makeUpdatePlans(sql)
   })
 

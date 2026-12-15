@@ -1,0 +1,3 @@
+main 3333333333333333333333333333333333333333 2026-12-10 09:00:00
+checked *
+red plugins/demo/test/a.test.ts > a demo > fails

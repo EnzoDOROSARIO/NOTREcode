@@ -135,6 +135,7 @@ export const captureProcess = Effect.fn('process run')(function* (input: {
       )
       if (Option.isNone(exited)) yield* Effect.ignore(handle.kill({ forceKillAfter: '1 second' }))
       const [outTail, errTail] = yield* Effect.all([Fiber.join(out), Fiber.join(err)])
+
       return {
         exitCode: Option.getOrNull(exited),
         stdout: outTail.text,
@@ -145,5 +146,6 @@ export const captureProcess = Effect.fn('process run')(function* (input: {
     }),
   )
   yield* Effect.annotateCurrentSpan({ exitCode: captured.exitCode ?? (captured.timedOut ? 'timeout' : 'signal') })
+
   return captured
 })

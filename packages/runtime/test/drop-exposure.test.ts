@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { exposureOf } from '../src/exposure.ts'
+import { expand } from './distributed-operations.ts'
 
 const dropExposure = (group: string) =>
-  exposureOf([group])
+  expand([group])
     .filter(id => id.startsWith('drop.'))
     .sort()
 

@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { fill, openSession, pickOption, platform, press, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { fill, openSession, pickOption, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Subscriptions… in a thread's ⋯ (owner-approved 2026-12-05): the menu entry thread-notify declares as data opens the
@@ -22,6 +22,7 @@ const door = (page: Page) =>
   Effect.gen(function* () {
     const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
     const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
+
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })

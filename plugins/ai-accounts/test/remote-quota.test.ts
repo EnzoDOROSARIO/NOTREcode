@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
-import { Effect, Schema, Stream } from 'effect'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { Effect, Record, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { accountsAdd, accountsQuota } from '../src/contracts.ts'
 import { accountsKernel } from './harness.ts'
@@ -86,6 +88,7 @@ const fakeWorker = definePlugin({
   operations: [fleetRun, fleetExec],
   setup: Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+
     return [
       contribute(fleetRun).impl({
         name: 'here',
@@ -97,6 +100,7 @@ const fakeWorker = definePlugin({
                 [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
                 { concurrency: 'unbounded' },
               )
+
               return { placement: { workerId: input.workerId ?? 'here' }, result: { exitCode: Number(exitCode), stdout, stderr } }
             }),
           ).pipe(Effect.orDie),
@@ -110,7 +114,7 @@ const fakeWorker = definePlugin({
                 Effect.gen(function* () {
                   const handle = yield* spawner.spawn(
                     ChildProcess.make(input.binary, [...input.args], {
-                      env: Object.fromEntries(Object.entries(input.env ?? {}).map(([name, value]) => [name, value ?? undefined])),
+                      env: Record.map(input.env ?? {}, value => value ?? undefined),
                       extendEnv: true,
                       stdin: (input.stdin ?? null) === null ? 'ignore' : 'pipe',
                       stdout: 'pipe',
@@ -119,6 +123,7 @@ const fakeWorker = definePlugin({
                     }),
                   )
                   if (input.stdin !== undefined) yield* Stream.run(Stream.make(new TextEncoder().encode(input.stdin)), handle.stdin).pipe(Effect.ignore)
+
                   return Stream.orDie(
                     Stream.merge(
                       Stream.merge(

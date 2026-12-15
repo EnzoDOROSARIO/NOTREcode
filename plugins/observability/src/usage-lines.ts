@@ -1,4 +1,4 @@
-import type { UsageGroup, UsageGroupBy } from './contracts.ts'
+import type { UsageGroup, UsageGroupBy } from '@notrecode/runtime-contracts/usage'
 
 const dollars = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`
 

@@ -1,4 +1,7 @@
-import { contribute, CurrentInvocation, definePlugin, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type UsageEntry, type UsageGroup, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
 import { Clock, Effect, Schema } from 'effect'
@@ -11,7 +14,7 @@ import {
   usageThread,
   usageThreadRoutes,
   usageThreadTiming,
-} from './contracts.ts'
+} from './usage-contracts.ts'
 import { foldDashboard } from './usage-dashboard.ts'
 import { threadMeter, usageCommand, usagePanel, usageSettingsSection } from './ui-metadata.ts'
 import { type UsageCall, UsageStore, type UsageTimingSums } from './usage-store.ts'
@@ -94,6 +97,7 @@ const externalToolMs = Effect.fn('usage external tool time')(function* (kernel: 
     if (read.next === null) break
     cursor = read.next
   }
+
   return total
 })
 
@@ -211,6 +215,7 @@ export const usagePlugin = definePlugin({
   operations: [usageRecord, usageReport, usageDashboard, usageRequests, usageThread, usageThreadTiming, usageThreadRoutes],
   setup: Effect.gen(function* () {
     const store = yield* UsageStore
+
     return [
       contribute(usageRecord).impl({
         name: 'store',
@@ -240,6 +245,7 @@ export const usagePlugin = definePlugin({
             }
             const recorded: UsageEntry = thread === undefined ? entry : { ...entry, thread }
             yield* store.append(recorded)
+
             return recorded
           }),
       }),
@@ -252,6 +258,7 @@ export const usagePlugin = definePlugin({
           const span = Math.max(0, query.to - query.from)
           const entries = yield* store.entries({ from: Math.max(0, query.from - span), to: query.to, purpose: query.purpose })
           yield* Effect.annotateCurrentSpan({ 'usage.calls': entries.length })
+
           return foldDashboard(query, entries)
         }),
       }),
@@ -271,6 +278,7 @@ export const usagePlugin = definePlugin({
             ],
             { concurrency: 2 },
           )
+
           return threadUsage({ turns, usage: report.groups[0] })
         }),
       }),
@@ -309,6 +317,7 @@ export const usagePlugin = definePlugin({
           const [sums, journaled, cli] = yield* Effect.all([store.timing({ thread: input.threadId }), toolMs, external], { concurrency: 3 })
           const tools = journaled === null ? null : journaled + cli
           yield* Effect.annotateCurrentSpan({ 'usage.timedCalls': sums.timedCalls })
+
           return threadTiming(sums, tools)
         }),
       }),
@@ -332,6 +341,7 @@ export const usagePlugin = definePlugin({
             ],
             { concurrency: 3 },
           )
+
           return { routes: routesOf({ calls, changes, turns }) }
         }),
       }),

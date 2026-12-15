@@ -1,10 +1,9 @@
 # Extensibility gaps: the last seams between a built-in and a third-party plugin
 
-Owner, 2026-12-06: "does maocode feel 100% configurable/extensible (operations, contributions, UI slots)?" The blind
+Owner, 2026-12-06: "does notrecode feel 100% configurable/extensible (operations, contributions, UI slots)?" The blind
 three-seat review scored extensibility 7 / 6 / 7: operations with six phases, `explain`, the slot catalog and declared
 contributions are strong; what is left is where a third-party plugin still cannot do what a built-in does. No existing plan
-covers these together: [plugin-ui-kit-and-slots](plugin-ui-kit-and-slots.md) covers the component library and slot
-policy (S1 catalog landed, S4 slot host, S7 overflow and `when`), [plans/31](../31-deferred.md) the folded plugin UI rows: the contribution kinds, and
+covers these together: [plans/31](../31-deferred.md) covers the folded plugin UI rows: the contribution kinds, and
 config-defined hooks and UI belong to [config-operations-plan](config-operations-plan.md) and
 [config-islands-plan](config-islands-plan.md) (another developer's; not touched here). This plan links them and holds
 the rest. Ranked order: [composability §5](composability.md#5-ranked-build-order-top-10-2026-12-06).
@@ -31,7 +30,7 @@ the rest. Ranked order: [composability §5](composability.md#5-ranked-build-orde
 | X1  | **Region placement is a slot too.** The shell's frame becomes a small layout declaration (rail, sidebar, main, status, notices, overlays) that a `shell.frame` contribution may replace or extend with a new region; one replacement at a time, resolved like `impl` (strength or `overrides`), and safe mode always draws the default frame. | `PREFERRED` |
 | X2  | **TUI regions as slots.** The TUI's panes (sidebar, thread, composer, status bar, overlays) become named slots with core items, resolved by the same `resolveSlot` order rules (`packages/docklayout/src/order.ts` is pure and portable); an item is a declared text/rows view the TUI paints (golden rule 16), with replace and reorder. Pane geometry stays the TUI's (`PanePolicy`), regions inside it become slots. | `PREFERRED` |
 | X3  | **`Module` parity.** A `Module` source is accepted everywhere a `Builtin`/`Island` is: theme decorations (composability D5, themes-v2 T6), TUI screens (an installed plugin's declared screen module), CLI command handlers (cli-core-split packs). First-party code keeps the bundled fast path; a `Module` gets cached by content hash and prefetched on intent like a chunk. | `PREFERRED` |
-| X4  | **Typed per-slot contracts.** Each `slotCatalog` entry carries a params Schema and the events an item may emit (`IslandEvents` subset), exported from `@maocode/runtime-contracts`; a `SlotItem` naming a catalogued slot is checked at contribution time, and a plugin declaring its own slot declares its Schema too. Unknown slots stay allowed (open families) but are reported by kit plan S8's `ui.slots`. | `PREFERRED` |
+| X4  | **Typed per-slot contracts.** Each `slotCatalog` entry carries a params Schema and the events an item may emit (`IslandEvents` subset), exported from `@notrecode/runtime-contracts`; a `SlotItem` naming a catalogued slot is checked at contribution time, and a plugin declaring its own slot declares its Schema too. Unknown slots stay allowed (open families) but are reported by kit plan S8's `ui.slots`. | `PREFERRED` |
 | X5  | **One proof per seam.** A fixture third-party plugin outside the workspace (`verification/fixtures/third-party-plugin/`) installs from a directory and contributes a panel, a slot item that replaces a core item, a theme with a decoration, a TUI screen and a CLI command, all through `Module` sources; a system test asserts each renders. This is the regression test for golden rule 1's "same public API as third-party code". | `PREFERRED` |
 | X6  | Language-host (Python, Go) plugins contributing UI | `DEFERRED` ([31](../31-deferred.md)): they reach `Frame` through a served file today; a native island needs config-islands-plan U7's scripted islands first |
 
@@ -39,18 +38,18 @@ the rest. Ranked order: [composability §5](composability.md#5-ranked-build-orde
 
 Floor in [composability §3](composability.md#3-performance-gates-todays-numbers-are-the-floor). X1 and X2 add one slot
 resolution per frame region: the cached thread switch (25.9 ms floor, budget 50 ms) and the TUI frame
-(`bench/tui-frame`, 15.8 ms at 5 000 messages) must not move; resolution is memoised per generation. X3 must not add a
+(`verification/bench/tui-frame`, 15.8 ms at 5 000 messages) must not move; resolution is memoised per generation. X3 must not add a
 fetch for first-party code (bundled map first).
 
 ## 4. Slices (failing-first)
 
 | Slice | What | Fails first | Depends | State |
 | ----- | ---- | ----------- | ------- | ----- |
-| X4 | Params Schemas in `slotCatalog` | `apps/web/test/slot-catalog.test.ts`: a `SlotItem` on `thread.header.actions` whose island reads an undeclared param fails | — | open |
+| X4 | Params Schemas in `slotCatalog` | `apps/web/test/slot-catalog.test.ts`: a `SlotItem` on `thread.header.actions` whose island reads an undeclared param fails | — | open (new case in existing test) |
 | X3a | `Module` decorations | shared with composability P8 / themes-v2 T6 | — | open |
 | X5 | Third-party fixture plugin and its system test (panel and slot item first) | `verification/test/third-party-parity.system.test.ts` (cachyos) | — | open |
 | X1 | `shell.frame` declaration and replacement | `apps/web/test/shell-frame.test.ts`: a fixture frame adds a region; safe mode ignores it | r40 design (landed 2026-12-06) | open |
-| X2 | TUI region slots | `apps/tui/test/regions.test.ts`: a plugin item replaces the status bar's core item; `bench/tui-frame` unchanged | X4 | open |
+| X2 | TUI region slots | `apps/tui/test/regions.test.ts`: a plugin item replaces the status bar's core item; `verification/bench/tui-frame` unchanged | X4 | open (new case in existing test) |
 | X3b | `Module` TUI screens and CLI handlers | the X5 fixture's screen and command | X5, cli-core-split C3 | open |
 
 Resume here (checked on main `ruxnxxtu`, 2026-12-06): nothing built; X4, X3a and X5 are independent. X3a is the same
@@ -58,7 +57,7 @@ slice as composability P8 and themes-v2 T6: build it once, under P8.
 
 ## 5. Blind council 2026-12-06: every hard-wired shell piece → its seam
 
-Q2 of the per-question council ([research note](../../docs/research/blind-council-2026-12-06.md)): Sol 7, Opus 6.5
+Q2 of the per-question council (blind council 2026-12-06): Sol 7, Opus 6.5
 (axes: operations 9, settings 7, web 7, CLI 5, TUI 3), Flash failed. Each row is checked on main `wntxnksu`; ✓ read in the
 code, ⚠ named by a seat and not traced here. "Order" is the build order inside this plan: 1 first. Rows 1–12 waited on the
 r40 design and kit landing (they reshape the same shell files, [web-ui-quality](web-ui-quality.md)); it landed on
@@ -75,16 +74,16 @@ r40 design and kit landing (they reshape the same shell files, [web-ui-quality](
 | 7 | Key bindings and `g` sequences; no user keymap | `apps/web/src/web/ui-control/key-bindings.ts:20-30`, `shell/key-sequence.ts:28` (plugins may add second keys via `seconds`) | `web.keys` setting overriding a binding by command id; bindings declared on page commands | 6 | ✓ / ⚠ keymap setting |
 | 8 | Page routes `?setup`, login, pair, replay, gallery, error | `apps/web/src/web/entry.ts:183-186` (setup branch), `login/`, `replay/`, `gallery-page.ts` | `shell.routes` contribution (query key → module), core items for each | 7 | ✓ setup / ⚠ others |
 | 9 | Initial layout: 240 px thread column, 320 px right dock, rail Threads | `apps/web/src/web/shell/shell-layout.ts:117-119` | a docklayout preset contributed as data (themes-v2 T8 "look") | 8 | ✓ |
-| 10 | Brand text "maocode" in the drawer head | `apps/web/src/web/shell/sidebar.ts:55` | `shell.brand` slot item | 9 | ✓ |
+| 10 | Brand text "notrecode" in the drawer head | `apps/web/src/web/shell/sidebar.ts:55` | `shell.brand` slot item | 9 | ✓ |
 | 11 | Timeline base rows (message kinds), jump/skip, file-drop mask, column resize | `apps/web/src/web/shell/thread/thread-view-part.ts` (2 343 lines) | `timeline.row:<kind>` family like `timeline.card:<tool>`; drop mask and resize as `thread.body` items | 10 | ⚠ |
 | 12 | Send → run sequenced three times (CLI, web, TUI) | `apps/cli/src/turn.ts`, `thread-view-part.ts`, `apps/tui/src/app/commands.ts` | one `threads.submit` operation every surface calls | 12 | ⚠ |
 | 13 | TUI regions with no contribution source | `apps/tui/src/app/regions.ts:8-9` | X2: regions as slots with core items | 1 (TUI) | ✓ |
 | 14 | TUI mention kinds fixed to file, thread, agent | `apps/tui/src/app/mentions.ts:23` | mention-provider contribution shared with the web's mention chips (golden rule 16) | 2 (TUI) | ✓ |
-| 15 | TUI core screens Health, Plugins, Portals, Accounts, Elsewhere | `apps/tui/src/app/screens/index.ts:47` | each moves to its owning plugin's `maocode.tui` row | 3 (TUI) | ✓ |
+| 15 | TUI core screens Health, Plugins, Portals, Accounts, Elsewhere | `apps/tui/src/app/screens/index.ts:47` | each moves to its owning plugin's `notrecode.tui` row | 3 (TUI) | ✓ |
 | 16 | TUI keymap, slash routing, key help, cards hand-written | `apps/tui/src/app/update.ts` (2 062 lines), `slash.ts`, `key-help.ts` | key bindings declared on commands (one table with the web's); cards from `timeline.card:<tool>` declarations | 4 (TUI) | ✓ size / ⚠ detail |
 | 17 | TUI mouse read by its own bootstrap reader | `apps/tui/src/mouse-setting.ts:6-10` | one bootstrap config projection shared by TUI and CLI first frame | 5 (TUI) | ✓ |
 | 18 | CLI special cases: bare prompt refusal, `op` → `ops` | `apps/cli/src/cli.ts:972`, `:1032` | `op` as a declared alias row; bare prompt as the `cli.barePrompt` setting's own command | 1 (CLI) | ✓ |
-| 19 | 21 hand-written CLI command files | `apps/cli/src/commands/` | move into owning plugins ([cli-core-split](cli-core-split.md)) | 2 (CLI) | ✓ |
+| 19 | 21 hand-written CLI command files | `apps/cli/src/commands/` | move into owning plugins ([composition-from-profiles](composition-from-profiles.md)) | 2 (CLI) | ✓ |
 | 20 | Installed plugins' CLI handlers and TUI screens only from build-time tables | `tooling/plugin-surfaces/generate.ts`, `apps/cli/src/contributed-index.ts` | X3b: cached manifest rows of installed plugins merged at boot | 3 (CLI) | ✓ |
 | 21 | Compositions' YAML `use` instantiates admit/prepare/finalize/observe only | `plugins/compositions/src/format.ts:44` | approved `around`/`impl` blocks: owned by [config-operations-plan](config-operations-plan.md), linked not changed | — | ✓ |
 
@@ -94,5 +93,5 @@ Alias letters cannot be removed, only repointed (`apps/cli/src/command-aliases.t
 | ----- | ---- | ----------- | ------- | ----- |
 | X7 | Rows 2–3: shell panel kinds and settings sections as registrations | `apps/web/test/shell-kinds.test.ts`: disabling the core item for `settings` leaves a "No view" panel, a plugin kind with the same id draws instead | r40 kit (landed) | open |
 | X8 | Rows 4–5: page actions and tab menu rows as contributions | `apps/web/test/tab-menu-slot.test.ts`: a plugin hides `Zen mode` and adds a row | X7 | open |
-| X9 | Rows 14–15: TUI mention providers and core screens in plugins | `apps/tui/test/core-screens.test.ts` list shrinks to 0; a fixture plugin adds a `@ticket:` kind | X2 | open |
-| X10 | Row 18: CLI special cases as declared rows | `apps/cli/test/command-aliases.test.ts`: `op` resolves through the alias table | — | open |
+| X9 | Rows 14–15: TUI mention providers and core screens in plugins | `apps/tui/test/core-screens.test.ts` list shrinks to 0; a fixture plugin adds a `@ticket:` kind | X2 | open (core-screens list not shrunk yet) |
+| X10 | Row 18: CLI special cases as declared rows | `apps/cli/test/command-aliases.test.ts`: `op` resolves through the alias table | — | open (new case in existing test) |

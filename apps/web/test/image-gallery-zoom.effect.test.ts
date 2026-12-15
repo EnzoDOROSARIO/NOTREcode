@@ -3,8 +3,8 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { ImageGallery } from '../src/web/views/image-gallery-component.ts'
-import { ImageZoom, ZoomImage, type ZoomGesture } from '../src/web/views/image-zoom.ts'
+import { ImageGallery } from '@notrecode/threads/web/image-gallery-component'
+import { ImageZoom, ZoomImage, type ZoomGesture } from '@notrecode/threads/web/image-zoom'
 
 /**
  * Any image in a thread opens the gallery, and the gallery zooms for real: ⌘/Ctrl + wheel (a trackpad's pinch) and a

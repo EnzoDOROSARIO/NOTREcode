@@ -1,4 +1,5 @@
-import { type KernelShape, WireError } from '@notrecode/kernel'
+import { WireError } from '@notrecode/kernel/errors'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
 import { ServerCalls, serverTarget } from './remote.ts'

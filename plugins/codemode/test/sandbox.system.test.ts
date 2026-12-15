@@ -1,5 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { ApprovalRequired, Kernel, withApproval, withInvocation } from '@notrecode/kernel'
+import { withApproval } from '@notrecode/kernel/approval'
+import { ApprovalRequired } from '@notrecode/kernel/errors'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { agent as agentCaller } from '@notrecode/kernel-test/invocation'
 import { Effect, Ref } from 'effect'
 import { codeRun, type CodeRunOutput } from '../src/contracts.ts'
@@ -21,7 +24,7 @@ const valueOf = (output: CodeRunOutput) => {
   return output.value
 }
 
-describe('code.run sandbox', () => {
+describe('codemode.run sandbox', () => {
   it.effect(
     'a program cannot reach process, modules, network, code generation or the host realm',
     () =>
@@ -202,12 +205,12 @@ describe('code.run sandbox', () => {
             const kernel = yield* Kernel
             const parked = yield* kernel.invoke(codeRun, input).pipe(withInvocation(agent), Effect.flip)
             assert.instanceOf(parked, ApprovalRequired)
-            assert.strictEqual(parked._tag === 'ApprovalRequired' ? parked.operationId : '', 'code.run')
+            assert.strictEqual(parked._tag === 'ApprovalRequired' ? parked.operationId : '', 'codemode.run')
             assert.include(parked._tag === 'ApprovalRequired' ? parked.reason : '', 'ledger.record')
             assert.strictEqual(yield* Ref.get(ledger.bumps), 1, 'the call before the ask ran once')
             assert.deepStrictEqual(yield* Ref.get(ledger.records), [], 'the asked call did not run')
 
-            const grant = approvals.issue({ operationId: 'code.run', input, by: 'local' })
+            const grant = approvals.issue({ operationId: 'codemode.run', input, by: 'local' })
             const resumed = yield* kernel.invoke(codeRun, input).pipe(withApproval(grant), withInvocation(agent))
             assert.deepStrictEqual(valueOf(resumed), { bumped: { count: 1 }, recorded: { participant: 'agent:coder', note: 'hi' } })
             assert.deepStrictEqual(

@@ -1,6 +1,6 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { Effect } from 'effect'
 import { messagesList, messagesSend, messagesWatch } from '../src/contracts.ts'
 import { agentRedactionPlugin, threadsPlugin } from '../src/index.ts'

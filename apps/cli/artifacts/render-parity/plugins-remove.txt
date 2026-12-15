@@ -1,4 +1,4 @@
-$ mao plugins remove greeter
+$ notre plugins remove greeter
 removed greeter
   <root>/home/plugins.lock.json: greeter removed
   <root>/home/plugins/greeter: deleted

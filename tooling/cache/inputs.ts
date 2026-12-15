@@ -37,6 +37,7 @@ const git = (input: { readonly cwd: string; readonly args: ReadonlyArray<string>
           hint: 'Run it in a git checkout.',
         })
       }
+
       return stdout
     }),
   ).pipe(
@@ -64,16 +65,17 @@ const staged = (text: string) => {
 /**
  * Content ids for paths the working tree changed or added, in batches so the argv stays bounded: `git add` into a scratch
  * index outside the repository records the mode and the bytes git would store, so the mode is git's portable one and never
- * the platform's raw permission bits.
+ * the platform's raw permission bits. `-f` because a tracked file can still match `.gitignore`; `git status` never lists an
+ * untracked ignored file, so forcing adds nothing that was not already a tracked change or an unignored new file.
  */
-const worktreeIds = (input: { readonly cwd: string; readonly paths: ReadonlyArray<string>; readonly index: string }) =>
-  Effect.gen(function* () {
-    for (let start = 0; start < input.paths.length; start += 200) {
-      const batch = input.paths.slice(start, start + 200)
-      yield* git({ cwd: input.cwd, args: ['add', '--', ...batch], env: { GIT_INDEX_FILE: input.index, GIT_LITERAL_PATHSPECS: '1' } })
-    }
-    return staged(yield* git({ cwd: input.cwd, args: ['ls-files', '-s', '-z'], env: { GIT_INDEX_FILE: input.index } }))
-  })
+const worktreeIds = Effect.fn('worktree ids')(function* (input: { readonly cwd: string; readonly paths: ReadonlyArray<string>; readonly index: string }) {
+  for (let start = 0; start < input.paths.length; start += 200) {
+    const batch = input.paths.slice(start, start + 200)
+    yield* git({ cwd: input.cwd, args: ['add', '-f', '--', ...batch], env: { GIT_INDEX_FILE: input.index, GIT_LITERAL_PATHSPECS: '1' } })
+  }
+
+  return staged(yield* git({ cwd: input.cwd, args: ['ls-files', '-s', '-z'], env: { GIT_INDEX_FILE: input.index } }))
+})
 
 /**
  * The whole working tree as content ids: what every task key is computed from. The scratch index is a temporary directory
@@ -96,6 +98,7 @@ export const readTree = Effect.fn('cache inputs read')((cwd: string) =>
         const scratch = yield* fs.makeTempDirectoryScoped()
         for (const [file, id] of yield* worktreeIds({ cwd, paths: changed, index: path.join(scratch, 'index') })) tree.set(file, id)
       }
+
       return tree satisfies Tree
     }),
   ),
@@ -115,6 +118,7 @@ const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).p
 /** sha256 of the parts, each length-prefixed so two different part lists never hash the same. */
 export const digest = Effect.fn('cache inputs digest')(function* (parts: ReadonlyArray<string>) {
   const service = yield* Digest.Digest
+
   const text = parts.map(part => `${part.length}:${part}`).join('\n')
   return hex(yield* service.digest(Digest.sha256, encoder.encode(text)))
 })

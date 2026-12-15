@@ -19,7 +19,11 @@
  * with what else the machine runs, so read the ratio inside one run, never one number across machines.
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { contribute, contributeEach, CurrentInvocation, defineOperation, definePlugin, makeKernel, Verdict, withInvocation } from '@notrecode/kernel'
+import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -104,6 +108,7 @@ const measure = (label: string, iterations: number, runs: number, run: Effect.Ef
       for (let index = 0; index < iterations; index++) yield* run
       perCall.push(Math.round(((performance.now() - start) * 1e6) / iterations))
     }
+
     const sorted = perCall.toSorted((left, right) => left - right)
     return { label, medianNs: medianOf(perCall), minNs: sorted[0] ?? Number.NaN, maxNs: sorted[sorted.length - 1] ?? Number.NaN }
   })
@@ -112,6 +117,7 @@ const measure = (label: string, iterations: number, runs: number, run: Effect.Ef
 const loadAverage = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const status = yield* fs.readFileString('/proc/loadavg').pipe(Effect.option)
+
   return status._tag === 'Some' ? status.value.trim().split(' ').slice(0, 3).join(' ') : 'not recorded'
 })
 
@@ -130,6 +136,7 @@ const program = Effect.gen(function* () {
     const guarded = yield* makeKernel([noopPlugin, policiesPlugin()])
     const withRules = yield* makeKernel([noopPlugin, policiesPlugin({ rules })])
     const sql = yield* SqlClient.SqlClient
+
     const dataVersion = sql<{ readonly data_version: number }>`PRAGMA data_version`
     const call = (kernel: typeof plain) => kernel.invoke(noop, {}).pipe(withInvocation(agent))
     return [

@@ -1,7 +1,6 @@
-import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import type { Thread } from '@notrecode/threads/contracts'
 import { fuzzyRank, rankByLabel } from './fuzzy.ts'
-import { GoalActions } from './goals.ts'
 import type { Model } from './model.ts'
 import { ScreenRegistry } from './screens/index.ts'
 
@@ -14,15 +13,10 @@ export type PaletteAction =
   | { readonly _tag: 'Search' }
   | { readonly _tag: 'Find' }
   | { readonly _tag: 'EditDraft' }
-  | { readonly _tag: 'Inbox' }
   | { readonly _tag: 'Approve' }
   | { readonly _tag: 'Reject' }
   | { readonly _tag: 'Interrupt' }
   | { readonly _tag: 'SteerNow' }
-  | { readonly _tag: 'PauseGoal' }
-  | { readonly _tag: 'ResumeGoal' }
-  | { readonly _tag: 'CompleteGoal' }
-  | { readonly _tag: 'Branches'; readonly tool: ToolDescriptor; readonly thread: string }
   | { readonly _tag: 'Pairing' }
   | { readonly _tag: 'Help' }
   | { readonly _tag: 'Quit' }
@@ -63,7 +57,6 @@ const paletteRows = (model: Model, query: string): ReadonlyArray<Row<PaletteActi
       action: { _tag: 'ToggleArchived' },
     },
   ]
-  if (!model.unavailable.includes('inbox')) actions.push({ key: 'inbox', label: 'Open inbox', detail: 'ctrl+t', action: { _tag: 'Inbox' } })
   if (model.pending !== null) {
     actions.push({ key: 'approve', label: 'Approve pending call', detail: 'a', action: { _tag: 'Approve' } })
     actions.push({ key: 'reject', label: 'Reject pending call', detail: 'r', action: { _tag: 'Reject' } })
@@ -72,32 +65,6 @@ const paletteRows = (model: Model, query: string): ReadonlyArray<Row<PaletteActi
     actions.push({ key: 'interrupt', label: 'Interrupt run', detail: 'ctrl+c', action: { _tag: 'Interrupt' } })
     if (model.composer.text.trim() !== '') actions.push({ key: 'steer-now', label: 'Steer now', detail: 'meta+enter', action: { _tag: 'SteerNow' } })
   }
-  // The open thread's goal takes one phase action at a time: pause while it is active, resume once it is paused. Any
-  // goal with work left can also be completed, and that row asks for the evidence rather than inventing one.
-  const goals = model.unavailable.includes('goals') || model.selected === null ? null : model.goal
-  const goal = GoalActions.of(goals)
-  if (goal !== null)
-    actions.push({
-      key: `goal.${goal}`,
-      label: goal === 'pause' ? 'Pause the goal' : 'Resume the goal',
-      detail: `goals.${goal} · /goal ${goal}`,
-      action: goal === 'pause' ? { _tag: 'PauseGoal' } : { _tag: 'ResumeGoal' },
-    })
-  if (GoalActions.canComplete(goals))
-    actions.push({
-      key: 'goal.complete',
-      label: 'Complete the goal with evidence',
-      detail: 'goals.complete · /goal complete',
-      action: { _tag: 'CompleteGoal' },
-    })
-  const tree = model.tools?.find(tool => tool.operation === 'threads.tree')
-  if (tree !== undefined && model.selected !== null)
-    actions.push({
-      key: 'branches',
-      label: 'Branches of this thread',
-      detail: 'threads.tree',
-      action: { _tag: 'Branches', tool: tree, thread: model.selected },
-    })
   // The lease an agent drives this terminal through, and the one key that revokes it (the chip does the same).
   if (model.pairing !== null)
     actions.push({ key: 'pairing', label: 'Revoke the terminal pairing', detail: 'an agent loses access', action: { _tag: 'Pairing' } })

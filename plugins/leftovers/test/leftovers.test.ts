@@ -1,18 +1,20 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions, uiModule } from '@notrecode/runtime-contracts/ui'
-import { contribute, definePlugin, type KernelShape, makeKernel, whenLoaded } from '@notrecode/kernel'
-import { exposeTools, toolsExposed } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Ref, Schema } from 'effect'
 import { type Leftover, leftoversList, leftoversReap, leftoversRemove, leftoversScan, type Outcome } from '../src/contracts.ts'
-import { leftoversExposureEntries } from '../src/exposures.ts'
 import { leftoversPlugin } from '../src/index.ts'
 import { leftoversPanel, leftoversSettingsSection } from '../src/ui-metadata.ts'
 
 /**
- * What the runtime built-in contributes around the plugin (`packages/runtime/src/leftovers-builtin.ts`): the exposure
- * on mcp's seam, which lives outside `leftoversPlugin` because `@notrecode/mcp` reaches this package through
- * `@notrecode/runs`. The Settings section is the plugin's own (`src/plugin.ts`), so the layout's list starts empty here.
+ * The seams the mcp and layout plugins own: the base `tools.exposed` the plugin's exposure adds to, and the empty
+ * `ui.contributions` list its own Settings section (`src/plugin.ts`) is appended to.
  */
 const runtimeFixture = definePlugin({
   id: 'leftovers-runtime-fixture',
@@ -27,7 +29,6 @@ const runtimeFixture = definePlugin({
       strength: 'default',
       run: input => Effect.die(new Error(`no ui/ folder serves ${input.plugin}/${input.path}`)),
     }),
-    exposeTools({ name: 'leftovers', entries: leftoversExposureEntries }),
   ]),
 })
 
@@ -62,6 +63,7 @@ const fixturePlugin = (reaped: Ref.Ref<ReadonlyArray<string>>) =>
                 const fresh = yield* scan()
                 const removable = input.ids.filter(id => fresh.some(entry => entry.id === id && entry.removable))
                 yield* Ref.update(reaped, previous => [...previous, ...removable])
+
                 return input.ids.map((id): Outcome =>
                   removable.includes(id)
                     ? { id, removed: true, message: 'Removed.' }

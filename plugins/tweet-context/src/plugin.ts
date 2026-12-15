@@ -1,5 +1,7 @@
-import { contribute, definePlugin, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Layer, Schema } from 'effect'
 import { FetchHttpClient, type HttpClient } from 'effect/http'
 import { makeAnimationFrames } from './animation-frames.ts'
@@ -83,6 +85,7 @@ export const tweetContextPlugin = (options: TweetContextOptions = {}) =>
       const context = yield* Layer.build(options.http ?? FetchHttpClient.layer)
       const fetchTweet = yield* makeTweetFetch({ sampleFrames }).pipe(Effect.provideContext(context))
       const sampleAnimation = yield* makeAnimationFrames(runFfmpeg)
+
       const contributions = [
         contribute(tweetsContext).impl({ name: 'fxembed', run: input => fetchTweet(input).pipe(Effect.provideContext(context)) }),
         contribute(animationsFrames).impl({ name: 'ffmpeg', run: sampleAnimation }),

@@ -1,4 +1,4 @@
-import { exposeTools, type ToolExposure } from '@notrecode/mcp/contracts'
+import { exposeTools, type ToolExposure } from '@notrecode/runtime-contracts/exposure'
 import { SwarmLand, SwarmStart, SwarmStatusQuery, swarmPlan } from './contracts.ts'
 
 const taskLine = '  {key}  {own|count} files[[  deps {dependsOn|join:,}]]'
@@ -41,6 +41,8 @@ const entries: ReadonlyArray<ToolExposure> = [
     _tag: 'Tool',
     operation: SwarmLand.id,
     title: 'Accept, join and land a swarm',
+    // It moves the packet's landing bookmark once, which nothing undoes; MCP clients show it with the warning.
+    destructive: true,
     cli: { path: ['swarm', 'land'] },
     render: {
       _tag: 'Text',

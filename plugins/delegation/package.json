@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/children": "./src/ui/children.ts",
@@ -13,6 +14,7 @@
     "./ui/row-subagents": "./src/ui/row-subagents.ts",
     "./ui/results-notice": "./src/ui/results-notice.ts",
     "./ui/turn-subagents": "./src/ui/turn-subagents.ts",
+    "./ui/call-subagent": "./src/ui/call-subagent.ts",
     "./tui/subagents": "./src/tui/subagents.ts"
   },
   "dependencies": {
@@ -22,7 +24,6 @@
     "@notrecode/design": "workspace:*",
     "@notrecode/fanout": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",

@@ -1,52 +1,51 @@
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel, type KernelShape } from '@notrecode/kernel'
-import { Config, Console, Effect, FileSystem, Layer, Path, type PlatformError, Stdio, Stream } from 'effect'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { Cause, Config, Console, Effect, FileSystem, Layer, Path, Stdio, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
 import { fleetAwaitWorker, fleetDrain, fleetEnroll, fleetPlugin, makeCoordinator } from '../../plugins/fleet/src/index.ts'
+import { PreflightStamp } from '../preflight/stamp.ts'
 import { bootstrap, bootstrapInput } from './bootstrap.ts'
-import { select } from '../../plugins/project-checks/src/test-select.ts'
-import { fromSelection, localSteps, parseRequest, routeWithoutWorkers, type TestRequest, typecheckWorker, usage } from './route.ts'
+import { select, TestSelectCore } from '../../plugins/project-checks/src/test-select.ts'
+import { fromSelection, localSteps, parseRequest, routeWithoutWorkers, type TestRequest, usage } from './route.ts'
 import { RemoteTestFailure, runOnWorker } from './runner.ts'
+import { parseDurations, planShardCount, projectFiles } from './plan.ts'
+import { runShardQueue } from './queue.ts'
+import { advanceBaselineState, formatBaselineState, parseBaselineState, pendingShards } from './state.ts'
 import {
   mergeShardRuns,
   planShards,
   prefixLines,
   shardArgs,
+  shardTimeoutMs,
+  shardTimeoutSeconds,
   type Shard,
-  type ShardAssignment,
   type ShardFailure,
   type ShardRun,
   type UnconnectedWorker,
 } from './shards.ts'
+import { inventory } from './inventory.ts'
 import { parseRemoteWorkers, type RemoteWorker } from './worker.ts'
+
+/** The workspace's file list as the snapshot's own file: NUL-separated paths, untracked (`.gitignore`). */
+const remoteTreeFile = '.notrecode/test-remote-files'
 
 const sshHint = 'Check BatchMode SSH and reverse forwarding, then check the worker setup in verification/README.md.'
 
-const gitIgnoredInventory = Effect.fn('remote tests inventory')(function* (root: string) {
-  const listing = yield* ChildProcess.make('jj', ['--no-pager', '--color=never', 'file', 'list', '-T', 'if(file_type == "file", path ++ "\\0")'], {
-    cwd: root,
-    stderr: 'inherit',
-  })
-  const text = yield* Stream.mkString(Stream.decodeText(listing.stdout))
-  const code = yield* listing.exitCode
-  const files = text.split('\0').filter(Boolean)
-  if (code !== 0 || !files.includes('pnpm-lock.yaml') || !files.includes('tooling/test-remote/worker.sh'))
-    return yield* new RemoteTestFailure({ message: 'cannot inventory the NOTREcode workspace', hint: 'Run this from the root of a notrecode jj workspace.' })
-  return files
-})
+/** How long a worker may keep a shard queued before its own kill: long enough that only a stuck host reaches it. */
+const shardQueueAllowanceMs = 60 * 60_000
+
+/** How long a busy worker (no free slot on its host) is left out of the queue before it is tried again. */
+const workerBusyBackoffMs = 15_000
 
 /** One enrolled worker: its SSH connection stays open for the whole run, carrying the reverse tunnel its worker dials. */
 interface Connection {
   readonly worker: RemoteWorker
   readonly ssh: ChildProcessSpawner.ChildProcessHandle
 }
-
-type ShardedRun =
-  | { readonly _tag: 'Ran'; readonly run: ShardRun }
-  | { readonly _tag: 'Nothing ran'; readonly shard: Shard; readonly workerId: string; readonly message: string }
 
 const errorReason = (error: unknown) => {
   if (error instanceof Error) return error.message
@@ -95,67 +94,8 @@ const connect = Effect.fn('remote tests connect')(function* (input: {
     ssh.exitCode.pipe(Effect.flatMap(code => new RemoteTestFailure({ message: `SSH ended before the worker joined (exit ${code})`, hint: sshHint }))),
   )
   if (!joined.labels.includes('heavy-tests')) return yield* new RemoteTestFailure({ message: 'the worker did not advertise heavy-tests', hint: sshHint })
-  return ssh
-})
 
-/**
- * Runs one shard on its planned worker, moving it to another connected worker when the connection fails mid-run: a test
- * failure is the shard's answer, a transport failure is the worker's, and only the second one retries elsewhere.
- */
-const runShard = Effect.fn('remote tests shard')(function* (input: {
-  readonly assignment: ShardAssignment
-  readonly candidates: ReadonlyArray<Connection>
-  /** What `worker.sh` runs: a project and its filters, or `typecheck`. */
-  readonly job: ReadonlyArray<string>
-  readonly kernel: KernelShape
-  readonly root: string
-  readonly stdio: Stdio.Stdio
-}): Effect.fn.Return<ShardedRun, PlatformError.PlatformError> {
-  const planned = input.candidates.find(connection => connection.worker.workerId === input.assignment.workerId)
-  const order = planned === undefined ? input.candidates : [planned, ...input.candidates.filter(candidate => candidate !== planned)]
-  let message = 'no worker was connected'
-  for (const connection of order) {
-    const prefix = `[${connection.worker.workerId}] `
-    const out = prefixLines({ prefix, write: text => Stream.run(Stream.make(text), input.stdio.stdout({ endOnDone: false })) })
-    const err = prefixLines({ prefix, write: text => Stream.run(Stream.make(text), input.stdio.stderr({ endOnDone: false })) })
-    const started = performance.now()
-    const outcome = yield* runOnWorker({
-      kernel: input.kernel,
-      command: {
-        workerId: connection.worker.workerId,
-        workspace: input.root,
-        binary: 'bash',
-        args: ['tooling/test-remote/worker.sh', ...input.job.slice(0, 1), ...shardArgs(input.assignment.shard), ...input.job.slice(1)],
-        env: { NOTRECODE_ENROLLMENT_TOKEN: null, NOTRECODE_TEST_REMOTE_SLOTS: String(connection.worker.slots) },
-        timeoutMs: 30 * 60_000,
-      },
-      stdout: out.write,
-      stderr: err.write,
-    }).pipe(Effect.result)
-    yield* out.flush()
-    yield* err.flush()
-    if (outcome._tag === 'Failure') {
-      message = `${connection.worker.workerId}: ${errorReason(outcome.failure)}`
-      yield* Console.error(
-        `[remote] shard ${input.assignment.shard.index}/${input.assignment.shard.total} lost ${connection.worker.workerId}: ${errorReason(outcome.failure)}`,
-      )
-      continue
-    }
-    const result = outcome.success
-    return {
-      _tag: 'Ran',
-      run: {
-        workerId: connection.worker.workerId,
-        shard: input.assignment.shard,
-        exitCode: result.exitCode,
-        timedOut: result.timedOut,
-        seconds: (performance.now() - started) / 1000,
-        transcript: result.transcript,
-        reroutedFrom: connection.worker.workerId === input.assignment.workerId ? undefined : input.assignment.workerId,
-      },
-    }
-  }
-  return { _tag: 'Nothing ran', shard: input.assignment.shard, workerId: input.assignment.workerId, message }
+  return ssh
 })
 
 /** No worker answered: a unit batch and the typecheck run here, each step to its end, and the first red exit wins. */
@@ -170,6 +110,7 @@ const runHere = Effect.fn('remote tests local fallback')(function* (input: { rea
     yield* Console.error(`[local] ${step.label} exited ${code}`)
     if (exitCode === 0) exitCode = code
   }
+
   return exitCode
 })
 
@@ -183,8 +124,33 @@ const selectChanged = Effect.fn('remote tests select')(function* (input: { reado
   )
   const chosen = fromSelection({ request: input.request, selection: answer.selection })
   yield* Console.error(chosen.note)
+
   return chosen.request
 })
+
+const selectFailure = (failure: { readonly message: string; readonly hint?: string }) =>
+  new RemoteTestFailure({ message: failure.message, hint: failure.hint ?? 'Run `node --run test:select` here to see why the selection cannot be read.' })
+
+/**
+ * The preflight's test plan, the one a landing gate runs: the files `checks.select` picks for the stack, plus every tree
+ * guard. A full selection is the one answer a gate never runs whole (it runs a floor within its `--wall` budget), so the
+ * preflight runs the guards and leaves the rest to the gate.
+ */
+const gatePlan = Effect.fn('remote tests preflight plan')(function* (root: string) {
+  const answer = yield* select({ directory: root, base: stackBase }).pipe(Effect.mapError(selectFailure))
+  const selected = answer.selection._tag === 'Selected' ? answer.selection.files : []
+  const picked = TestSelectCore.treeGuardsIn(selected)
+  const guards = picked.length > 0 ? picked : TestSelectCore.treeGuardsIn(yield* TestSelectCore.unitFiles(root).pipe(Effect.mapError(selectFailure)))
+  const files = [...new Set([...selected, ...guards])]
+  const note =
+    answer.selection._tag === 'Full'
+      ? `[preflight] checks.select chose the whole unit project (${answer.selection.reason}): running the ${guards.length} tree guards, the landing gate runs its budgeted floor`
+      : `[preflight] the gate's test plan: ${selected.length} selected unit file${selected.length === 1 ? '' : 's'} and ${guards.length} tree guards (${files.length} files)`
+
+  return { files, guards, note }
+})
+
+const taskKey = (label: string, shard: Shard) => `${label}:${String(shard.index)}/${String(shard.total)}`
 
 const program = Effect.gen(function* () {
   const stdio = yield* Stdio.Stdio
@@ -194,9 +160,25 @@ const program = Effect.gen(function* () {
   const path = yield* Path.Path
   const fs = yield* FileSystem.FileSystem
   const root = path.resolve('.')
-  const asked: TestRequest = { project: parsedRequest.project, typecheck: parsedRequest.typecheck, files: parsedRequest.files }
+  const asked: TestRequest = {
+    project: parsedRequest.project,
+    typecheck: parsedRequest.typecheck,
+    files: parsedRequest.files,
+    shards: parsedRequest.shards,
+    stateFile: parsedRequest.stateFile,
+    durations: parsedRequest.durations,
+    yieldLane: parsedRequest.yieldLane,
+  }
   const request = parsedRequest.changed ? yield* selectChanged({ request: asked, root }) : asked
   if (request.project === 'none' && !request.typecheck) return 0
+  const preflight = request.project === 'preflight'
+  // The preflight also runs the gate's test plan, and its identity is read now, before any file is synced.
+  const plan = preflight ? yield* gatePlan(root) : undefined
+  if (plan !== undefined) yield* Console.error(plan.note)
+  const identity = plan === undefined ? undefined : yield* PreflightStamp.identify({ root, plan })
+  const testProject = plan === undefined ? request.project : 'unit'
+  const testFiles = plan === undefined ? request.files : plan.files
+  const shardTimeoutOverride = shardTimeoutSeconds(yield* Config.String('NOTRECODE_TEST_REMOTE_SHARD_TIMEOUT_SECONDS').pipe(Config.withDefault('')))
   const configured = yield* Config.all({
     workers: Config.String('NOTRECODE_TEST_REMOTE_WORKERS').pipe(Config.withDefault('')),
     worker: Config.String('NOTRECODE_TEST_REMOTE_WORKER').pipe(Config.withDefault('')),
@@ -213,7 +195,12 @@ const program = Effect.gen(function* () {
     return yield* runHere({ request, reason: parsed.message, root })
   }
   if (parsed._tag !== 'Workers') return yield* new RemoteTestFailure({ message: parsed.message, hint: parsed.hint })
-  const inventory = yield* gitIgnoredInventory(root)
+  const files = yield* inventory(root).pipe(Effect.mapError(failure => new RemoteTestFailure({ message: failure.message, hint: failure.hint })))
+  // The snapshot carries no `.jj`, and the commit `worker.sh` makes on the worker is the snapshot's own, not this
+  // workspace's history, so a test that reads this tree (`no-old-product-name`) cannot ask the VCS there: the inventory
+  // travels with it as one untracked file, the same `jj file list` that test runs here.
+  yield* fs.makeDirectory(path.join(root, '.notrecode'), { recursive: true })
+  yield* fs.writeFileString(path.join(root, remoteTreeFile), files.join('\0'))
   const temp = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-test-remote-' })
   const bundle = path.join(temp, 'worker.mjs')
   yield* Effect.tryPromise({
@@ -228,7 +215,7 @@ const program = Effect.gen(function* () {
     heartbeatMs: 1_000,
     minFreeDiskBytes: configured.minFreeDiskMb * 1024 * 1024,
   })
-  const kernel = yield* makeKernel([fleetPlugin({ coordinator, snapshotFiles: inventory })])
+  const kernel = yield* makeKernel([fleetPlugin({ coordinator, snapshotFiles: [...files, remoteTreeFile] })])
 
   // Every worker enrolls and joins before any shard is planned, so a machine that cannot be reached costs a message
   // instead of a shard: the plan covers the workers that answered, and no file is skipped.
@@ -246,22 +233,142 @@ const program = Effect.gen(function* () {
     for (const worker of parsed.workers) yield* kernel.invoke(fleetDrain, { workerId: worker.workerId, timeoutMs: 0, confirm: true }).pipe(Effect.ignore)
     return yield* runHere({ request, reason: unconnected.map(worker => `${worker.workerId}: ${worker.message}`).join('; '), root })
   }
-  const tests = request.project === 'none' ? [] : planShards(connections.map(connection => connection.worker))
-  const checker = request.typecheck ? typecheckWorker(connections.map(connection => connection.worker)) : undefined
-  const jobs = [
-    ...tests.map(assignment => ({ label: request.project, assignment, job: [request.project, ...request.files] })),
-    ...(checker === undefined ? [] : [{ label: 'typecheck', assignment: { workerId: checker.workerId, shard: { index: 1, total: 1 } }, job: ['typecheck'] }]),
+  const hasTests = plan === undefined ? request.project !== 'none' : plan.files.length > 0
+  const priorText = request.stateFile === undefined ? '' : yield* fs.readFileString(request.stateFile).pipe(Effect.orElseSucceed(() => ''))
+  const prior = priorText === '' ? undefined : parseBaselineState(priorText)
+  let totalShards = 1
+  let pendingTestShards: ReadonlyArray<Shard> = []
+  if (hasTests) {
+    if (prior !== undefined) {
+      totalShards = prior.total
+      pendingTestShards = pendingShards(prior)
+    } else {
+      let chosen: number | undefined
+      if (request.shards === 'auto') {
+        const recordedText =
+          request.durations === undefined
+            ? yield* fs.readFileString(path.join(root, 'node_modules/.vitest/results.json')).pipe(Effect.orElseSucceed(() => ''))
+            : yield* fs.readFileString(request.durations).pipe(Effect.orElseSucceed(() => ''))
+        const durations = parseDurations({ text: recordedText, project: testProject })
+        chosen = planShardCount({ project: testProject, files: projectFiles(testProject, files), durations })
+      } else if (request.shards !== undefined) chosen = request.shards
+      pendingTestShards = planShards({
+        workers: connections.map(connection => connection.worker),
+        ...(chosen === undefined ? {} : { shards: chosen }),
+      })
+      totalShards = pendingTestShards[0]?.total ?? 1
+    }
+  }
+  const single = preflight ? 'preflight' : 'typecheck'
+  const jobEntries: Array<{ readonly label: string; readonly shard: Shard; readonly job: ReadonlyArray<string> }> = [
+    ...pendingTestShards.map(shard => ({ label: testProject, shard, job: [testProject, ...testFiles] })),
+    ...(request.typecheck || preflight ? [{ label: single, shard: { index: 1, total: 1 }, job: [single] }] : []),
   ]
-  yield* Console.error(`[remote] ${jobs.map(job => `${job.label} on ${job.assignment.workerId}`).join(', ')}; syncing ${inventory.length} workspace paths`)
-  const started = performance.now()
-  const outcomes = yield* Effect.forEach(
-    jobs,
-    job =>
-      runShard({ assignment: job.assignment, candidates: connections, job: job.job, kernel, root, stdio }).pipe(
-        Effect.map(outcome => ({ label: job.label, outcome })),
-      ),
-    { concurrency: 'unbounded' },
+  const jobByKey = new Map(jobEntries.map(entry => [taskKey(entry.label, entry.shard), entry.job]))
+  const labels = [...new Set(jobEntries.map(entry => entry.label))]
+  yield* Console.error(
+    `[remote] ${testProject}: ${String(totalShards)} shard${totalShards === 1 ? '' : 's'} queued${prior === undefined ? '' : ` (resuming ${String(pendingTestShards.length)} missing)`} on ${connections.map(connection => connection.worker.workerId).join(', ')}; syncing ${String(files.length)} workspace paths`,
   )
+  const started = performance.now()
+  const connectionsById = new Map(connections.map(connection => [connection.worker.workerId, connection]))
+  const runShardOnWorker = (input: {
+    readonly shard: Shard
+    readonly workerId: string
+    readonly job: ReadonlyArray<string>
+  }): Effect.Effect<
+    | { readonly _tag: 'done'; readonly value: ShardRun }
+    | { readonly _tag: 'retry'; readonly message: string; readonly value?: ShardRun }
+    | { readonly _tag: 'busy' },
+    never
+  > =>
+    Effect.gen(function* () {
+      const connection = connectionsById.get(input.workerId)
+      if (connection === undefined) return { _tag: 'retry' as const, message: `${input.workerId}: not connected` }
+      const prefix = `[${connection.worker.workerId}] `
+      const out = prefixLines({ prefix, write: text => Stream.run(Stream.make(text), stdio.stdout({ endOnDone: false })) })
+      const err = prefixLines({ prefix, write: text => Stream.run(Stream.make(text), stdio.stderr({ endOnDone: false })) })
+      const shardStarted = performance.now()
+      const wallMs = shardTimeoutMs({ project: input.job[0] ?? '', overrideSeconds: shardTimeoutOverride })
+      const outcome = yield* runOnWorker({
+        kernel,
+        wallMs,
+        command: {
+          workerId: connection.worker.workerId,
+          workspace: root,
+          binary: 'bash',
+          args: ['tooling/test-remote/worker.sh', ...input.job.slice(0, 1), ...shardArgs(input.shard), ...input.job.slice(1)],
+          env: {
+            NOTRECODE_ENROLLMENT_TOKEN: null,
+            NOTRECODE_TEST_REMOTE_SLOTS: String(connection.worker.slots),
+            NOTRECODE_TEST_REMOTE_TRY_SLOT: '1',
+          },
+          // The worker's own kill is a backstop, not the wall: the shard wall is enforced here, from the frame that
+          // says the shard started. A run that waits for a slot on a busy host is not the shard's time.
+          timeoutMs: wallMs + shardQueueAllowanceMs,
+        },
+        stdout: out.write,
+        stderr: err.write,
+      }).pipe(Effect.result)
+      yield* out.flush()
+      yield* err.flush()
+      if (outcome._tag === 'Failure') {
+        const message = `${connection.worker.workerId}: ${errorReason(outcome.failure)}`
+        yield* Console.error(
+          `[remote] shard ${String(input.shard.index)}/${String(input.shard.total)} lost ${connection.worker.workerId}: ${errorReason(outcome.failure)}`,
+        )
+        return { _tag: 'retry' as const, message }
+      }
+      const result = outcome.success
+      if (result.busy) return { _tag: 'busy' as const }
+      const run: ShardRun = {
+        workerId: connection.worker.workerId,
+        shard: input.shard,
+        exitCode: result.exitCode,
+        timedOut: result.timedOut,
+        seconds: (performance.now() - shardStarted) / 1000,
+        transcript: result.transcript,
+        reds: result.reds,
+        hasSummary: result.hasSummary,
+      }
+      if (result.timedOut || !result.hasSummary) {
+        const nextWorker = connections.find(candidate => candidate.worker.workerId !== connection.worker.workerId)?.worker.workerId
+        const reason = result.timedOut ? `timed out after ${String(Math.round(wallMs / 1000))}s` : 'ended without a vitest summary'
+        yield* Console.error(
+          `[remote] shard ${String(input.shard.index)}/${String(input.shard.total)} on ${connection.worker.workerId} ${reason}${nextWorker === undefined ? '' : `; retrying on ${nextWorker}`}`,
+        )
+        return { _tag: 'retry' as const, message: `${connection.worker.workerId}: ${reason}`, value: run }
+      }
+
+      return { _tag: 'done' as const, value: run }
+    }).pipe(Effect.catchCause(cause => Effect.succeed({ _tag: 'retry' as const, message: Cause.pretty(cause) })))
+  const workerSshTarget = new Map(connections.map(connection => [connection.worker.workerId, connection.worker.sshTarget]))
+  const unavailable =
+    request.yieldLane === undefined
+      ? undefined
+      : (workerId: string) =>
+          Effect.gen(function* () {
+            const text = yield* fs.readFileString(request.yieldLane ?? '').pipe(Effect.orElseSucceed(() => ''))
+            const host = workerSshTarget.get(workerId) ?? workerId
+
+            return text.split('\n').some(line => {
+              if (line.trim() === '' || line.startsWith('idle')) return false
+              const [lineHost = '', , lines = ''] = line.split('\t')
+              if (lineHost !== host && lineHost !== workerId) return false
+              return lines.trim() !== ''
+            })
+          })
+  const queue = yield* runShardQueue({
+    workers: connections.map(connection => ({ workerId: connection.worker.workerId, slots: connection.worker.slots })),
+    tasks: jobEntries.map(entry => ({ label: entry.label, shard: entry.shard })),
+    busyBackoffMs: workerBusyBackoffMs,
+    unavailable,
+    attempt: ({ task, workerId }) =>
+      runShardOnWorker({
+        shard: task.shard,
+        workerId,
+        job: jobByKey.get(taskKey(task.label, task.shard)) ?? [],
+      }),
+  })
   yield* Effect.forEach(
     connections,
     connection => kernel.invoke(fleetDrain, { workerId: connection.worker.workerId, timeoutMs: 0, confirm: true }).pipe(Effect.ignore),
@@ -279,30 +386,56 @@ const program = Effect.gen(function* () {
       ),
     { concurrency: 'unbounded' },
   )
-  // Every worker answered and none took a job (a disk floor, a dropped link): nothing ran, which is the same as no answer.
-  if (outcomes.every(outcome => outcome.outcome._tag === 'Nothing ran')) {
-    const reasons = outcomes.flatMap(outcome => (outcome.outcome._tag === 'Nothing ran' ? [outcome.outcome.message] : []))
-    return yield* runHere({ request, reason: [...new Set(reasons)].join('; '), root })
+  // Every job failed before starting (a disk floor, a dropped link): nothing ran, which is the same as no answer.
+  if (jobEntries.length > 0 && queue.runs.length === 0 && queue.missing.length === jobEntries.length) {
+    const reasons = [...new Set(queue.missing.map(missing => missing.message))]
+    return yield* runHere({ request, reason: reasons.join('; '), root })
   }
   let exitCode = 0
-  for (const label of new Set(jobs.map(job => job.label))) {
-    const mine = outcomes.filter(outcome => outcome.label === label).map(outcome => outcome.outcome)
-    const runs = mine.flatMap(outcome => (outcome._tag === 'Ran' ? [outcome.run] : []))
-    const failures: Array<ShardFailure> = mine.flatMap(outcome =>
-      outcome._tag === 'Nothing ran' ? [{ shard: outcome.shard, workerId: outcome.workerId, message: outcome.message }] : [],
-    )
-    const merged = mergeShardRuns({ project: label, runs, failures, unconnected })
+  for (const label of labels) {
+    const mine = queue.runs.filter(completed => completed.task.label === label)
+    const runs: Array<ShardRun> = mine.map(completed => ({
+      ...completed.value,
+      workerId: completed.workerId,
+      shard: completed.task.shard,
+      reroutedFrom: completed.movedFrom,
+    }))
+    const failures: Array<ShardFailure> = queue.missing
+      .filter(missing => missing.task.label === label)
+      .map(missing => ({ shard: missing.task.shard, workerId: missing.workerId, message: missing.message }))
+    const expected = jobEntries.filter(entry => entry.label === label).map(entry => entry.shard)
+    const merged = mergeShardRuns({ project: label, runs, failures, unconnected, expected })
     for (const line of merged.lines) yield* Console.error(line)
     if (exitCode === 0) exitCode = merged.exitCode
   }
+  if (request.stateFile !== undefined && hasTests) {
+    const finished = queue.runs
+      .filter(completed => completed.task.label === testProject)
+      .map(completed => ({ shard: completed.task.shard, reds: completed.value.reds ?? [] }))
+    const missing = queue.missing.filter(entry => entry.task.label === testProject).map(entry => ({ shard: entry.task.shard, message: entry.message }))
+    const next = advanceBaselineState({ prior, total: totalShards, finished, missing })
+    yield* fs.makeDirectory(path.dirname(request.stateFile), { recursive: true })
+    yield* fs.writeFileString(request.stateFile, formatBaselineState(next))
+    yield* Console.error(
+      next.missing.length === 0
+        ? `[remote] ${testProject}: every shard has a summary (${String(next.reds.length)} red); partial result written to ${request.stateFile}`
+        : `[remote] ${testProject}: ${String(next.missing.length)} of ${String(next.total)} shards missing (${next.missing.join(', ')}), ${String(next.reds.length)} red from finished shards; partial result written to ${request.stateFile}`,
+    )
+    if (next.missing.length > 0 && exitCode === 0) exitCode = 1
+  }
   yield* Console.error(
-    `[remote] ${outcomes.length} job${outcomes.length === 1 ? '' : 's'} in ${((performance.now() - started) / 1000).toFixed(1)}s (parallel, snapshot + run)`,
+    `[remote] ${jobEntries.length} job${jobEntries.length === 1 ? '' : 's'} in ${((performance.now() - started) / 1000).toFixed(1)}s (queue, snapshot + run)`,
   )
   for (const worker of stopped) {
     if (worker._tag === 'Failure') return yield* new RemoteTestFailure({ message: `${errorReason(worker.failure)}`, hint: sshHint })
     if (worker.success.code !== 0)
       return yield* new RemoteTestFailure({ message: `SSH cleanup on ${worker.success.workerId} returned ${worker.success.code}`, hint: sshHint })
   }
+  if (identity !== undefined && exitCode === 0) {
+    const stamp = yield* PreflightStamp.write({ root, identity, steps: labels })
+    yield* Console.error(`[preflight] green: stamped ${path.relative(root, stamp)}`)
+  }
+
   return exitCode
 })
 

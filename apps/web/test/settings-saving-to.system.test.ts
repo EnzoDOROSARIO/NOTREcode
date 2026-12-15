@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
+import { openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -25,11 +25,11 @@ describe('Settings > General > Saving to', () => {
           const path = yield* Path.Path
           yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
           yield* fs.writeFileString(
-            path.join(home, 'profiles', 'alex.json'),
+            path.join(home, 'profiles', 'mine.json'),
             JSON.stringify({
               format: 'notrecode.profile',
               version: 1,
-              name: 'alex',
+              name: 'mine',
               config: { plugins: { builtin: { runs: { config: { pollIntervalMillis: 500 } } } } },
             }),
           )
@@ -37,14 +37,14 @@ describe('Settings > General > Saving to', () => {
           const existing = (yield* fs.exists(configFile))
             ? Schema.decodeUnknownSync(Schema.fromJsonString(JsonObject))(yield* fs.readFileString(configFile))
             : {}
-          yield* fs.writeFileString(configFile, JSON.stringify({ ...existing, profile: { default: 'alex' } }))
+          yield* fs.writeFileString(configFile, JSON.stringify({ ...existing, profile: { default: 'mine' } }))
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `saving-to-${viewport.name}-${name}.png`)
             yield* openSettings(page, viewport)
             yield* settingsTab(page, 'General')
             yield* seeAttached(page, '[data-settings-section-panel="general"] #config-count[aria-busy="false"]')
-            yield* seeText(page, '#config-save-to [data-save-to="auto"][aria-pressed="true"]', 'alex profile')
+            yield* seeText(page, '#config-save-to [data-save-to="auto"][aria-pressed="true"]', 'mine profile')
             yield* Effect.promise(() => page.locator('#config-group-runs').click())
             yield* seeText(page, '[data-setting-source="runs.pollIntervalMillis"]', 'Set in profile')
             yield* Effect.promise(() => page.locator('#config-target').scrollIntoViewIfNeeded())
@@ -52,7 +52,7 @@ describe('Settings > General > Saving to', () => {
             yield* Effect.promise(() => page.locator('li[data-key="runs.pollIntervalMillis"]').scrollIntoViewIfNeeded())
             yield* shoot('02-row')
             yield* settingsTab(page, 'Plugins')
-            yield* seeText(page, '#plugin-save-to [data-save-to="auto"][aria-pressed="true"]', 'alex profile')
+            yield* seeText(page, '#plugin-save-to [data-save-to="auto"][aria-pressed="true"]', 'mine profile')
             yield* shoot('03-plugins')
           }
           assert.deepStrictEqual(pageErrors, [])

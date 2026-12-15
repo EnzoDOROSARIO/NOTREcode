@@ -12,7 +12,7 @@ packaging or updating a plugin:
    another model for this project's threads");
 2. a new operation, written as code or as a sequence of steps that call other operations.
 
-Each one behaves exactly as if a plugin declared it: exposed on every channel (agent tool, MCP tool, `mao` command,
+Each one behaves exactly as if a plugin declared it: exposed on every channel (agent tool, MCP tool, `notre` command,
 palette), ordered by bands and `before`/`after`, hot-reloaded make-before-break, recorded by content hash, reverted on
 probation defects, revertable by `plugins.revert`, explained by `operations.explain`, arranged by compositions.
 
@@ -39,7 +39,7 @@ External sources are cited from the helpers' answers and prior knowledge; URLs n
 | Item | Source | Verdict | Why | Where it lands |
 | ---- | ------ | ------- | --- | -------------- |
 | Hooks keyed by lifecycle event + matcher, user / project / local scopes | Claude Code hooks ([docs](https://docs.anthropic.com/en/docs/claude-code/hooks)); our `external-hooks` already runs them | adapt | Same shape, but typed results instead of exit codes and stdout | §4 hook declaration |
-| Trigger → condition → action as data, manual Run, per-run step trace, run `mode` | Home Assistant automations ([docs](https://www.home-assistant.io/docs/automation/) ⚠) | adapt | Run button and per-run trace map onto `scripts.test` and `mao traces`; triggers stay the `triggers` plugin's job | S5, S7 |
+| Trigger → condition → action as data, manual Run, per-run step trace, run `mode` | Home Assistant automations ([docs](https://www.home-assistant.io/docs/automation/) ⚠) | adapt | Run button and per-run trace map onto `scripts.test` and `notre traces`; triggers stay the `triggers` plugin's job | S5, S7 |
 | One TypeScript file per script, every save a version, restore any | Val Town ([docs](https://docs.val.town/) ⚠) | adopt | Plugin-host already versions by hash | §4 file, S2 |
 | Approval keyed on exact content, any edit re-asks | direnv `allow` (⚠ hash vs mtime unverified) | adopt | Already our external-hooks pattern | S3 |
 | Per-script capability grants (`--allow-net=host`) | Deno permissions ([docs](https://docs.deno.com/runtime/fundamentals/security/) ⚠) | adapt | Expressed as the isolated tier's `grants`, plus a `calls` allowlist | §4 grants |
@@ -78,14 +78,14 @@ Location (`DECIDED`: plugin-host sources with a loader, gated like `*.plugin.ts`
 | Scope | Directory | Loads when |
 | ----- | --------- | ---------- |
 | installation | `<home>/scripts/*.ts` | its hash is approved (O6) |
-| project | `<project>/.maocode/scripts/*.ts` | project trusted (`mao trust grant`) and hash approved |
+| project | `<project>/.notrecode/scripts/*.ts` | project trusted (`notre trust grant`) and hash approved |
 | thread | `<home>/threads/<id>/scripts/*.ts`, contributions scoped `{ level: 'thread', id }` | O4 |
 
 Format (`DECIDED` unless O3 changes the data-only path): one TypeScript file, erasable syntax only, no imports except
-the two the runner provides (`maocode:scripts`, `effect` for `Schema`):
+the two the runner provides (`notrecode:scripts`, `effect` for `Schema`):
 
 ```ts
-import { scripts, hook, operation, step } from 'maocode:scripts'
+import { scripts, hook, operation, step } from 'notrecode:scripts'
 import { Schema } from 'effect'
 
 export default scripts({
@@ -142,7 +142,7 @@ export default scripts({
 5. `DECIDED` Project scripts need project trust; `trust.status` lists them under `loads.scripts` and pins their hashes
    in the fingerprint (as hooks are pinned today).
 6. `DECIDED` Kill switch: the `scripts` built-in is a plugin like any (golden rule 1: off, everything boots);
-   `mao --no-scripts` skips the source for one process.
+   `notre --no-scripts` skips the source for one process.
 
 ## 6. Agents author safely
 
@@ -162,7 +162,7 @@ export default scripts({
 
 1. A throw, a timeout or a limit is a typed `ScriptFailed { file, line, hook, message, hint }`. `admit`: `failure`
    decides (O1); `prepare`, `finalize`, `impl`, `around`: the caller gets `ScriptFailed` with the hint
-   `mao scripts test <file> --target <hook>`; `observe`: reported through `onObserverFailure`, never to the caller.
+   `notre scripts test <file> --target <hook>`; `observe`: reported through `onObserverFailure`, never to the caller.
 2. Probation counts `ScriptFailed` as a defect for the file's version; past `maxDefects` in the window the host reverts
    to the previous hash (`plugins.history` shows `reverted`). A first version with no earlier one is disabled, not
    dropped, and a disabled or reverted `admit` raises a notification and a status item.
@@ -183,7 +183,7 @@ export default scripts({
 | O3 | Data-only operations (steps, no code): `steps` inside the TS file only, a `*.scripts.yaml` twin through the same loader, or a `define:` section in compositions | OPEN | Recommend TS-only in v1 (one format; the steps array is data inside it). Round-2 helper preferred compositions; rejected for now because compositions cannot declare operations (its plugin object is fixed per process) |
 | O4 | Thread-scoped scripts in v1 | OPEN | Recommend defer (plans/31): lifecycle and cleanup cost before a need |
 | O5 | Run Node scripts only, or also plan the Worker-isolate runner now | OPEN | Recommend Node now, Worker deferred (plans/31) |
-| O6 | Who may make a new hash live: a person-only approval at every scope, or installation files apply at once as `<home>/hooks.json` does today | OPEN | Recommend pending at every scope (round-2 bypass finding); `mao scripts approve` from a terminal is one step |
+| O6 | Who may make a new hash live: a person-only approval at every scope, or installation files apply at once as `<home>/hooks.json` does today | OPEN | Recommend pending at every scope (round-2 bypass finding); `notre scripts approve` from a terminal is one step |
 
 ## 9. Slices (failing-first tests)
 
@@ -191,7 +191,7 @@ Each slice is one revision; the named test fails before it.
 
 | # | Slice | Failing-first test |
 | - | ----- | ------------------ |
-| S1 | `plugins/scripts` skeleton: built-in off by default, loader for `<home>/scripts/*.ts`, steps-only operations host-side | `plugins/scripts/test/steps.test.ts`: a file declaring `demo.twice` with two `echo` steps → `mao ops list` contains it, invoke returns the templated result; a step naming an unknown operation keeps the generation (`Kept`, hint names the step) |
+| S1 | `plugins/scripts` skeleton: built-in off by default, loader for `<home>/scripts/*.ts`, steps-only operations host-side | `plugins/scripts/test/steps.test.ts`: a file declaring `demo.twice` with two `echo` steps → `notre ops list` contains it, invoke returns the templated result; a step naming an unknown operation keeps the generation (`Kept`, hint names the step) |
 | S2 | Child runner: codemode runner inside the isolation bridge, `hook()` for all six phases, `run` operations, lazy start, idle stop | `plugins/scripts/test/phases.test.ts`: one file per phase against a real kernel; `operations.explain(shell.run)` lists `scripts:installation/guard/admit-shell.run` after `policies` when `after` says so; no child spawned until the first matching call |
 | S3 | Trust and approval: pending hashes, `scripts.list/approve/revoke`, project trust pin | `plugins/scripts/test/approval.test.ts`: an unapproved file declares nothing; approve → live; edit → pending again; untrusted project → not read |
 | S4 | Errors and probation: `ScriptFailed`, `failure`, defect counting, disabled-first-version, guard-revert notice | `plugins/scripts/test/probation.test.ts` with `TestClock`: three throws in the window revert to the previous hash; `plugins.revert` restores the new one |
@@ -210,7 +210,7 @@ Pinned lists to update with S1 (rule 8 of the helper brief): `packages/runtime/t
    A script operation has Run (form from its Schema) and Test (dry run).
 2. **Plan graph** (`vtqmumktplnl`, the graph view of a plan): a script node links to its file and shows `pending`,
    `shadow`, `disabled` or `reverted` the way skipped contributions show today.
-3. **CLI**: `mao scripts list|check|test|approve|revoke` are generated from the operations; `mao ops describe
+3. **CLI**: `notre scripts list|check|test|approve|revoke` are generated from the operations; `notre ops describe
    my.release-notes` shows a script operation like any.
 
 ## 11. Risks

@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { definePlugin, Kernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { RunScope, runKind, runsList, runsStart } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
@@ -38,6 +40,7 @@ const fixtureRuntime = definePlugin({
             }),
             Effect.orDie,
           )
+
           return {}
         }),
     }),

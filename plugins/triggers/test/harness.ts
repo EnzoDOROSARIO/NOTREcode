@@ -1,6 +1,10 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { contribute, CurrentInvocation, defineOperation, definePlugin, type KernelShape } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { mcpPlugin } from '@notrecode/mcp/plugin'
 import { awaitEvent, runKind, runsPlugin, WaitOutcome } from '@notrecode/runs'
 import { layerEnvSecrets } from '@notrecode/runtime'
@@ -51,6 +55,7 @@ const fixturePlugin = (calls: Ref.Ref<ReadonlyArray<Recorded>>) =>
               ...previous,
               { note: input.note, participant: invocation.participant.id, correlationId: invocation.correlationId },
             ])
+
             return { participant: invocation.participant.id, correlationId: invocation.correlationId }
           }),
       }),
@@ -75,6 +80,7 @@ export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-triggers-' })
+
   return { dir, db: path.join(dir, 'notrecode.sqlite'), file: (name: string) => path.join(dir, name) }
 })
 
@@ -103,6 +109,7 @@ export const supervise = (kernel: KernelShape) =>
   Effect.gen(function* () {
     const queue = yield* Queue.unbounded<Fire>()
     yield* Effect.forkScoped(Stream.runForEach(kernel.stream(triggersRun, {}), fire => Queue.offer(queue, fire)))
+
     return { next: Queue.take(queue) }
   })
 

@@ -16,23 +16,23 @@ export interface SocketBytes {
  * Spawns one reader of `socket` inside the caller's scope and queues the bytes it delivers, each frame as one pull: a
  * transport's batching (a whole TCP read, a whole WebSocket message) is invisible to the consumers.
  */
-export const openBytes = (socket: Socket.Socket) =>
-  Effect.gen(function* () {
-    const queue = yield* Queue.bounded<Uint8Array, Socket.SocketError>(16)
-    const closed = yield* Deferred.make<void>()
-    const reader = yield* socket.reader
-    const read: Effect.Effect<never, Socket.SocketError> = Effect.suspend(() =>
-      reader.pull.pipe(
-        Effect.flatMap(batch =>
-          Effect.forEach(batch, frame => Queue.offer(queue, typeof frame === 'string' ? new TextEncoder().encode(frame) : frame), { discard: true }),
-        ),
-        Effect.andThen(read),
+export const openBytes = Effect.fn('bytes open')(function* (socket: Socket.Socket) {
+  const queue = yield* Queue.bounded<Uint8Array, Socket.SocketError>(16)
+  const closed = yield* Deferred.make<void>()
+  const reader = yield* socket.reader
+  const read: Effect.Effect<never, Socket.SocketError> = Effect.suspend(() =>
+    reader.pull.pipe(
+      Effect.flatMap(batch =>
+        Effect.forEach(batch, frame => Queue.offer(queue, typeof frame === 'string' ? new TextEncoder().encode(frame) : frame), { discard: true }),
       ),
-    )
-    yield* read.pipe(
-      Effect.onError(cause => Queue.failCause(queue, cause)),
-      Effect.ensuring(Deferred.succeed(closed, undefined)),
-      Effect.forkScoped,
-    )
-    return { pull: Queue.take(queue), closed: Deferred.await(closed) } satisfies SocketBytes
-  })
+      Effect.andThen(read),
+    ),
+  )
+  yield* read.pipe(
+    Effect.onError(cause => Queue.failCause(queue, cause)),
+    Effect.ensuring(Deferred.succeed(closed, undefined)),
+    Effect.forkScoped,
+  )
+
+  return { pull: Queue.take(queue), closed: Deferred.await(closed) } satisfies SocketBytes
+})

@@ -1,11 +1,13 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { KeyIdentities, LocalInstallation } from '@notrecode/federation'
-import { contribute, definePlugin, type Invocation, type Plugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type Invocation } from '@notrecode/kernel/invocation'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
-import { workspaceJjPlugin } from '@notrecode/workspace-jj'
+import { workspacePlugin } from '@notrecode/workspace'
 import { human } from '@notrecode/kernel-test/invocation'
 import { Effect, FileSystem, Layer, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -75,10 +77,12 @@ const run = (cwd: string, command: string, args: ReadonlyArray<string>) =>
         // Drain stdout before waiting on the exit code: a full pipe would block the child.
         const stdout = yield* Stream.decodeText(handle.stdout).pipe(Stream.mkString)
         const exitCode = yield* handle.exitCode
+
         return { stdout, exitCode: Number(exitCode) }
       }),
     )
     if (result.exitCode !== 0) return yield* Effect.die(new Error(`${command} ${args.join(' ')}: ${result.stdout}`))
+
     return result.stdout
   })
 
@@ -97,6 +101,7 @@ export const initRepo = Effect.gen(function* () {
   yield* run(root, jj, ['describe', '-m', 'base'])
   yield* run(root, jj, ['bookmark', 'create', 'main', '-r', '@'])
   yield* run(root, jj, ['new'])
+
   return {
     root,
     /** The full description of a revision, as the commit carries it (`jj log -r <rev> -T description`). */
@@ -136,9 +141,10 @@ export const makeTeamKernel = (options: { readonly workspaces?: boolean; readonl
     const jj = yield* executable('jj')
     const git = yield* executable('git')
     const workspaces =
-      options.workspaces === true ? [workspaceJjPlugin({ command: jj, git: { command: git }, environment: gitEnvironment }), toolsCorePlugin()] : []
+      options.workspaces === true ? [workspacePlugin({ command: jj, git: { command: git }, environment: gitEnvironment }), toolsCorePlugin()] : []
     const kernel = yield* makeKernelWithBus([threadsPlugin, teamPlugin, ...workspaces, ...(options.extraPlugins ?? [])]).pipe(
       Effect.provideService(LocalInstallation, { identity, url: 'http://127.0.0.1:9' }),
     )
+
     return { kernel, did: identity.did }
   })

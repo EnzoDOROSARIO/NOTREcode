@@ -2,7 +2,10 @@ import type { EventBus } from '@notrecode/events-bus'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { DropCryptoLayer, dropKeysRegister, makeDropPlugin } from '@notrecode/drop'
-import { contribute, CurrentInvocation, definePlugin, type Invocation, type KernelShape, type Plugin, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { devicesList } from '@notrecode/relay/contracts'
 import { secretsSet } from '@notrecode/runtime-contracts/secret-backends'
 import { layerEnvSecrets } from '@notrecode/runtime-contracts/secrets'
@@ -75,6 +78,7 @@ const peerAuthority: ProvisionPeerAuthority = Effect.gen(function* () {
       message: 'a provisioning copy only arrives over a signed peer channel, and this call came from here',
       hint: 'Call it through `peers.call` from the installation the target granted, or send the copy from a paired machine.',
     })
+
   const capability = Option.getOrUndefined(
     Option.flatMap(Option.fromNullishOr(request.value.capability), signed => Schema.decodeUnknownOption(GrantedCapability)(signed.capability)),
   )
@@ -172,6 +176,7 @@ const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-provision-copy-' })
+
   const home = (name: string) => ({
     database: path.join(root, `${name}.db`),
     profiles: path.join(root, `profiles-${name}`),
@@ -209,6 +214,7 @@ const grantCopy = (options: { readonly target: Installation; readonly caller: In
       })
       .pipe(withInvocation(as(options.target.did)))
     yield* options.caller.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, invitation)).pipe(withInvocation(as(options.caller.did)))
+
     return invitation.capability.capability.id
   })
 

@@ -21,6 +21,7 @@ const loggedWhile = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       logged.push({ message, causes })
     })
     const value = yield* effect.pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })))
+
     return { value, logged }
   })
 

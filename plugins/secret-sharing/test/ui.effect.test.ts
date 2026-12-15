@@ -3,7 +3,9 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { startInstallation } from '@notrecode/federation/node'
-import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { layerEnvSecrets } from '@notrecode/runtime-contracts/secrets'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import type { Grant } from '../src/contracts.ts'
@@ -29,7 +31,7 @@ const worker = 'did:key:z6MkhqYWyttFkKKoCiFn718qpMzfEmnMrQKgtppHrFnw3dQP'
 
 const grant = (fields: Partial<Grant> & Pick<Grant, 'id' | 'secret'>): Grant => ({
   machine: worker,
-  machineLabel: 'cachyos',
+  machineLabel: 'build-box',
   scope: 'bridge',
   state: 'active',
   note: null,
@@ -118,7 +120,7 @@ describe('Secrets page', () => {
     Effect.gen(function* () {
       const s = yield* opened()
       s.expect(inRow('DISCORD_TOKEN', Locator.attr('data-secret-grant', discord.id)))
-        .toHaveText(/cachyos.*· bridge/)
+        .toHaveText(/build-box.*· bridge/)
         .expect(inRow('DISCORD_TOKEN', Locator.attr('data-secret-state')))
         .toHaveText('set · keychain')
         .expect(inRow('OPENAI_API_KEY', Locator.attr('data-secret-shared', '0')))
@@ -169,13 +171,13 @@ describe('Secrets page', () => {
           LoadMachines,
           SecretsMessage.MachinesLoaded({
             machines: [
-              { did: worker, name: 'cachyos', kind: 'peer', online: null },
+              { did: worker, name: 'build-box', kind: 'peer', online: null },
               { did: null, name: 'mini', kind: 'worker', online: true },
             ],
           }),
         )
         .expect(Locator.attr('data-share-machine', peer))
-        .toHaveText(/cachyos.*peer/)
+        .toHaveText(/build-box.*peer/)
         .expect(Locator.attr('data-share-machine', 'worker:mini'))
         .toHaveText(/mini.*worker/)
         .expect(Locator.inside(Locator.attr('data-share-machine', 'worker:mini'), Locator.attr('data-online', 'true')))
@@ -197,7 +199,7 @@ describe('Secrets page', () => {
         .expect(Locator.attr('data-share-problem'))
         .toBeAbsent()
         .fire(Locator.attr('id', 'secret-share-form'), 'submit')
-        .expectExact(ShareSecret.make({ draft: { secret: 'OPENAI_API_KEY', machine: worker, label: 'cachyos', scope: 'bridge' } }))
+        .expectExact(ShareSecret.make({ draft: { secret: 'OPENAI_API_KEY', machine: worker, label: 'build-box', scope: 'bridge' } }))
         .resolve(ShareSecret, SecretsMessage.Shared({ grant: grant({ id: 'sgr_peer', secret: 'OPENAI_API_KEY' }) }))
     }),
   )
@@ -220,7 +222,7 @@ describe('Secrets page', () => {
     Effect.gen(function* () {
       const s = yield* opened([discord, asked])
       s.expect(Locator.attr('data-secret-approval', asked.id))
-        .toHaveText(/claude asks to share OPENAI_API_KEY with cachyos for fleet runs/)
+        .toHaveText(/claude asks to share OPENAI_API_KEY with build-box for fleet runs/)
         .expect(inRow('OPENAI_API_KEY', Locator.attr('data-secret-shared', '0')))
         .toExist()
         .click(Locator.inside(Locator.attr('data-secret-approval', asked.id), Locator.attr('data-secret-action', 'approve')))
@@ -240,7 +242,7 @@ describe('Secrets page', () => {
         .expectExact(PreviewStop.make({ id: discord.id }))
         .resolve(PreviewStop, SecretsMessage.StopPreviewed({ id: discord.id, leases: 1 }))
         .expect(Locator.attr('data-secret-confirm', discord.id))
-        .toHaveText(/Stop sharing DISCORD_TOKEN with cachyos\? 1 running process stops\./)
+        .toHaveText(/Stop sharing DISCORD_TOKEN with build-box\? 1 running process stops\./)
         .click(Locator.attr('data-secret-action', 'confirm-stop'))
         .expectExact(StopSharing.make({ id: discord.id }))
         .resolve(StopSharing, SecretsMessage.Stopped({ grant: { ...discord, state: 'revoked' }, leases: 1 }))

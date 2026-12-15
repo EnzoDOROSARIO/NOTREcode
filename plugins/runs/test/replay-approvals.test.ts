@@ -1,6 +1,6 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'

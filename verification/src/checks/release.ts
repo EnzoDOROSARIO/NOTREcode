@@ -116,6 +116,7 @@ export const foreignBinaries: Check = {
         yield* Checks.requireThat(verdict.ok, verdict.line, Checks.tail(ran.stdout, ran.stderr))
         verdicts.push(verdict)
       }
+
       return Checks.passed(`${verdicts.length} foreign assets started and printed ${expected}`, verdicts.map(verdict => verdict.line).join('\n'))
     }),
 }

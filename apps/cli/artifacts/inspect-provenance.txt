@@ -1,14 +1,14 @@
-$ mao plugins enable inspect
+$ notre plugins enable inspect
 enabled inspect
-  ~/.maocode/config.json: plugins.builtin.inspect.enabled = true
+  ~/.notrecode/config.json: plugins.builtin.inspect.enabled = true
   generation 3: +inspect
 
-$ mao ui provenance thread.composer.dock
-goals.row	goals@0.1.0	ce9dc5c1	on by default	island @maocode/goals/ui/goal-row	hidden false
-delegation.rows	delegation@0.1.0	740566c8	on by default	island @maocode/delegation/ui/subagent-rows	hidden false
-agent-plan.pinned-step	agent-plan@0.1.0	2e26df04	on by default	island @maocode/agent-plan/ui/plan	hidden false
+$ notre ui provenance thread.composer.dock
+goals.row	goals@0.1.0	ce9dc5c1	on by default	island @notrecode/goals/ui/goal-row	hidden false
+delegation.rows	delegation@0.1.0	740566c8	on by default	island @notrecode/delegation/ui/subagent-rows	hidden false
+agent-plan.pinned-step	agent-plan@0.1.0	2e26df04	on by default	island @notrecode/agent-plan/ui/plan	hidden false
 
-$ mao inspect hide thread.composer.dock goals.row --hidden true
+$ notre inspect hide thread.composer.dock goals.row --hidden true
 {
   "regionId": "thread.composer.dock",
   "hidden": [
@@ -16,8 +16,8 @@ $ mao inspect hide thread.composer.dock goals.row --hidden true
   ]
 }
 
-$ mao ui provenance thread.composer.dock
-processes.rows	processes@0.1.0	e9088a01	on by default	island @maocode/processes/ui/process-rows	hidden false
-goals.row	goals@0.1.0	ce9dc5c1	on by default	island @maocode/goals/ui/goal-row	hidden true
-delegation.rows	delegation@0.1.0	740566c8	on by default	island @maocode/delegation/ui/subagent-rows	hidden false
-agent-plan.pinned-step	agent-plan@0.1.0	2e26df04	on by default	island @maocode/agent-plan/ui/plan	hidden false
+$ notre ui provenance thread.composer.dock
+processes.rows	processes@0.1.0	e9088a01	on by default	island @notrecode/processes/ui/process-rows	hidden false
+goals.row	goals@0.1.0	ce9dc5c1	on by default	island @notrecode/goals/ui/goal-row	hidden true
+delegation.rows	delegation@0.1.0	740566c8	on by default	island @notrecode/delegation/ui/subagent-rows	hidden false
+agent-plan.pinned-step	agent-plan@0.1.0	2e26df04	on by default	island @notrecode/agent-plan/ui/plan	hidden false

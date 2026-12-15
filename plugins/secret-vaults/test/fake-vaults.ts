@@ -97,6 +97,7 @@ export const fakeVaults = (options: { readonly locked?: boolean } = {}) =>
       concurrency: 'unbounded',
     })
     if (options.locked === true) yield* fs.writeFileString(path.join(home, 'locked'), '')
+
     return { home, bin, env: { PATH: bin, FAKE_DIR: home } } satisfies FakeVaults
   })
 

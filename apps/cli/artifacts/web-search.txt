@@ -1,7 +1,0 @@
-$ mao web search "rust ownership" --limit 2
-searxng: 2 result(s) for "rust ownership" (untrusted web content)
-1. The Rust Book: ownership
-   https://doc.rust-lang.org/book/ch04-00-understanding-ownership.html
-   Ownership is a set of rules…
-2. Rust by Example
-   https://doc.rust-lang.org/rust-by-example/scope/move.html

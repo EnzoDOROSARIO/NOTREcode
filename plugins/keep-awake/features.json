@@ -42,7 +42,7 @@
         },
         {
           "kind": "unit",
-          "file": "packages/runtime/test/keep-awake-builtin.test.ts",
+          "file": "plugins/keep-awake/test/builtin.test.ts",
           "test": "is on by default, holds nothing with no work, and exposes its status on every channel"
         }
       ]

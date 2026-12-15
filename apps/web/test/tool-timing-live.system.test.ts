@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { fill, openSession, platform, press, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
 import { openFolds } from './fixtures/folds.ts'
 
 /**
@@ -57,6 +57,7 @@ const notre = (options: { readonly home: string; readonly args: ReadonlyArray<st
           [handle.exitCode, handle.stdout.pipe(Stream.decodeText, Stream.mkString), handle.stderr.pipe(Stream.decodeText, Stream.mkString)],
           { concurrency: 'unbounded' },
         )
+
         return { code: Number(code), stdout, stderr }
       }),
     )

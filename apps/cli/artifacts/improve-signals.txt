@@ -1,4 +1,4 @@
-$ mao improve signals
+$ notre improve signals
 HITS  THREADS  RECURRING  KEY
 1     1        -          failure:runs.reject:RunNotFound
-1 signal(s) from 1 event(s); `mao improve review` turns the recurring ones into proposals
+1 signal(s) from 1 event(s); `notre improve review` turns the recurring ones into proposals

@@ -25,6 +25,7 @@ const which = (name: string, candidates: ReadonlyArray<string>) =>
     for (const candidate of [...candidates, ...directories.map(directory => `${directory}/${name}`)]) {
       if (yield* exists(candidate)) return candidate
     }
+
     return undefined
   }).pipe(
     Effect.provide(NodeServices.layer),
@@ -40,6 +41,7 @@ const reachesUserManager =
   (await Effect.runPromise(
     Effect.gen(function* () {
       const handle = yield* ChildProcess.make(systemdRun, ['--user', '--scope', 'true'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+
       return Number(yield* handle.exitCode) === 0
     }).pipe(
       Effect.scoped,
@@ -80,6 +82,7 @@ const roots = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'shell-cgroup-', directory: '/var/tmp' })
+
   return { fs, path, root }
 })
 

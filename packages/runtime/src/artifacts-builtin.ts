@@ -1,13 +1,12 @@
+import { PluginControl, RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { ArtifactsOptions as ArtifactsConfig } from '@notrecode/artifacts/options'
 import { Host } from '@notrecode/host'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Path } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { nodeDns } from './lazy-dns.ts'
-import { RuntimeConfig } from './config.ts'
-import { PluginControl } from './plugin-control.ts'
 import { Secrets } from './secrets.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /**
  * Content-addressed artifacts and message attachments (`artifacts.*`). On by default: attaching an image or a file is

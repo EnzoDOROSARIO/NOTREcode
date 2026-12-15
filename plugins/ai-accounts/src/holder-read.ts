@@ -1,4 +1,6 @@
-import { contribute, defineOperation, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { type Account, AuthStatus, accountsList, accountsQuota, accountsStatus, localHost, Quota, type QuotaWindow } from './contracts.ts'
 
@@ -163,6 +165,7 @@ const Words = Schema.Struct({
   hint: Schema.optionalKey(Schema.String),
 })
 const wrapped = Schema.Struct({ error: Schema.optionalKey(Schema.Unknown) })
+const decodeInstallationInfo = Schema.decodeUnknownOption(Schema.Struct({ did: Schema.String }))
 
 const said = (value: string | undefined) => (value === undefined || value.length === 0 ? undefined : value)
 
@@ -182,9 +185,10 @@ const wordsOf = (error: unknown) => {
 
 const localDid = Effect.gen(function* () {
   const kernel = yield* Kernel
-  const answered = yield* Effect.option(kernel.invokeEncoded('installation.info', {}))
+  const answered = yield* Effect.option(kernel.invokeEncoded('federation.installation.info', {}))
+
   if (Option.isNone(answered)) return Option.none<string>()
-  return Option.map(Schema.decodeUnknownOption(Schema.Struct({ did: Schema.String }))(answered.value), decoded => decoded.did)
+  return Option.map(decodeInstallationInfo(answered.value), decoded => decoded.did)
 })
 
 /**
@@ -226,6 +230,7 @@ const select: (resource: string) => Effect.Effect<Selection, HolderReadRefused, 
       return refusal(words.message, words.hint)
     }),
   )
+
   const found = accounts.find(view => view.account.id === parsed.account)
   const answer = (detail: string) => ({
     _tag: 'Answered' as const,

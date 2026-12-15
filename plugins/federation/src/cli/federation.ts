@@ -21,11 +21,11 @@ type FederatedOperationName = (typeof federatedOperationNames)[number]
 /** Every shorthand `--ops` takes, for the flag's own description and the refusal that names it. */
 const operationsDefault = federatedOperationNames.join(',')
 
-const operationIdOf: Record<FederatedOperationName, string> = {
+const operationIdOf = {
   send: 'messages.send',
   list: 'messages.list',
   watch: 'messages.watch',
-}
+} satisfies Record<FederatedOperationName, string>
 
 /**
  * What `notre federation` reads of `config.get`: the effective value of one key. The switch is read through the caller, so
@@ -72,23 +72,22 @@ const expiresValue = (expected: number, now: number) => {
  * is the `--with` value); the block below them is the human part. Creates the key on first use. The switch is read
  * through the same caller as the identity, so `--remote` reports the server's installation and its own switch.
  */
-const id = () =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    yield* requireFederation(caller)
-    const out = yield* Output
-    const settings = yield* CliSettings
-    const identity = yield* caller.invoke(installationInfo, {})
-    yield* render(
-      identity,
-      Effect.gen(function* () {
-        yield* out.line(identity.did)
-        yield* out.line(identity.url)
-        // `requireFederation` read the answering installation's switch on, so the block states it rather than assumes it.
-        for (const line of presentation.keyValues([{ key: 'enabled', value: 'true' }], { width: blockWidth(settings) })) yield* out.line(line)
-      }),
-    )
-  })
+const id = Effect.fn('federation id')(function* () {
+  const caller = yield* Caller
+  yield* requireFederation(caller)
+  const out = yield* Output
+  const settings = yield* CliSettings
+  const identity = yield* caller.invoke(installationInfo, {})
+  yield* render(
+    identity,
+    Effect.gen(function* () {
+      yield* out.line(identity.did)
+      yield* out.line(identity.url)
+      // `requireFederation` read the answering installation's switch on, so the block states it rather than assumes it.
+      for (const line of presentation.keyValues([{ key: 'enabled', value: 'true' }], { width: blockWidth(settings) })) yield* out.line(line)
+    }),
+  )
+})
 
 interface ShareOptions {
   /** The thread's local id, or an owner-keyed `notre://…` resource id this installation owns. */
@@ -102,45 +101,43 @@ interface ShareOptions {
  * Signs a capability for one participant of another installation and prints the invitation as JSON. Hand it over out of
  * band; the other installation accepts it with `notre accept '<json>'`.
  */
-const share = (options: ShareOptions) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    yield* requireFederation(caller)
-    const out = yield* Output
-    const settings = yield* CliSettings
-    const identity = yield* caller.invoke(installationInfo, {})
-    const resource = ResourceIds.parse(options.thread) === undefined ? ResourceIds.of({ owner: identity.did, thread: options.thread }) : options.thread
-    const operations: Array<FederatedOperationId> = []
-    for (const name of options.operations) {
-      const operation = federatedOperationNames.find(known => known === name)
-      if (operation === undefined)
-        return yield* failure(`unknown --ops entry \`${name}\``, 'Use a comma-separated list of send, list, watch (the default is all three).')
-      const operationId = operationIdOf[operation]
-      if (FederatedOperations.includes(operationId)) operations.push(operationId)
-    }
-    if (operations.length === 0)
-      return yield* failure('an invitation must name at least one operation', 'Pass --ops send,list,watch (the default is all three).')
-    const [first, ...rest] = operations
-    if (first === undefined) return yield* failure('an invitation must name at least one operation', 'Pass --ops send,list,watch (the default is all three).')
-    const invitation = yield* caller.invoke(capabilitiesGrant, { resource, grantee: options.grantee, operations: [first, ...rest], ttlMs: grantTtlMs })
-    // stdout is the invitation and nothing else, so `notre share … > invitation.json` hands over a file `notre accept` reads
-    // back; the handover around it is a diagnostic.
-    yield* out.line(JSON.stringify(invitation))
-    const now = yield* Clock.currentTimeMillis
-    const capability = invitation.capability.capability
-    // The resource id is on its own line, whole: it is longer than a column and one piece to copy.
-    yield* out.status(resource)
-    for (const line of presentation.keyValues(
-      [
-        { key: 'grantee', value: options.grantee },
-        { key: 'operations', value: capability.operations.join(', ') },
-        { key: 'expires', value: expiresValue(capability.expiresAt, now) },
-      ],
-      { width: blockWidth(settings) },
-    ))
-      yield* out.status(line)
-    yield* out.status("next: notre accept '<the json above>' on their installation")
-  })
+const share = Effect.fn('federation share')(function* (options: ShareOptions) {
+  const caller = yield* Caller
+  yield* requireFederation(caller)
+  const out = yield* Output
+  const settings = yield* CliSettings
+  const identity = yield* caller.invoke(installationInfo, {})
+  const resource = ResourceIds.parse(options.thread) === undefined ? ResourceIds.of({ owner: identity.did, thread: options.thread }) : options.thread
+  const operations: Array<FederatedOperationId> = []
+  for (const name of options.operations) {
+    const operation = federatedOperationNames.find(known => known === name)
+    if (operation === undefined)
+      return yield* failure(`unknown --ops entry \`${name}\``, 'Use a comma-separated list of send, list, watch (the default is all three).')
+    const operationId = operationIdOf[operation]
+    if (FederatedOperations.includes(operationId)) operations.push(operationId)
+  }
+  if (operations.length === 0) return yield* failure('an invitation must name at least one operation', 'Pass --ops send,list,watch (the default is all three).')
+  const [first, ...rest] = operations
+  if (first === undefined) return yield* failure('an invitation must name at least one operation', 'Pass --ops send,list,watch (the default is all three).')
+  const invitation = yield* caller.invoke(capabilitiesGrant, { resource, grantee: options.grantee, operations: [first, ...rest], ttlMs: grantTtlMs })
+  // stdout is the invitation and nothing else, so `notre share … > invitation.json` hands over a file `notre accept` reads
+  // back; the handover around it is a diagnostic.
+  yield* out.line(JSON.stringify(invitation))
+  const now = yield* Clock.currentTimeMillis
+  const capability = invitation.capability.capability
+  // The resource id is on its own line, whole: it is longer than a column and one piece to copy.
+  yield* out.status(resource)
+  for (const line of presentation.keyValues(
+    [
+      { key: 'grantee', value: options.grantee },
+      { key: 'operations', value: capability.operations.join(', ') },
+      { key: 'expires', value: expiresValue(capability.expiresAt, now) },
+    ],
+    { width: blockWidth(settings) },
+  ))
+    yield* out.status(line)
+  yield* out.status("next: notre accept '<the json above>' on their installation")
+})
 
 /**
  * One refusal for every way a pasted value is not an invitation: text that is not JSON, JSON of another shape, or a line
@@ -153,35 +150,34 @@ const unreadableInvitation = failure(
 )
 
 /** Verifies and stores an invitation received from another installation. */
-const accept = (invitationJson: string) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    yield* requireFederation(caller)
-    const out = yield* Output
-    const settings = yield* CliSettings
-    const invitation = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Invitation))(invitationJson).pipe(Effect.mapError(() => unreadableInvitation))
-    yield* caller.invoke(capabilitiesAccept, invitation)
-    const now = yield* Clock.currentTimeMillis
-    const capability = invitation.capability.capability
-    yield* render(
-      invitation,
-      Effect.gen(function* () {
-        // What this installation now holds: the resource id whole on its own line (longer than any column, and one piece
-        // to copy), then the facts that decide whether a call still works.
-        yield* out.line(capability.resource)
-        for (const line of presentation.keyValues(
-          [
-            { key: 'host', value: invitation.host.record.url },
-            { key: 'operations', value: capability.operations.join(', ') },
-            { key: 'expires', value: expiresValue(capability.expiresAt, now) },
-          ],
-          { width: blockWidth(settings) },
-        ))
-          yield* out.line(line)
-      }),
-    )
-    yield* out.status('next: notre threads remote list — shows the resources it holds')
-  })
+const accept = Effect.fn('federation accept')(function* (invitationJson: string) {
+  const caller = yield* Caller
+  yield* requireFederation(caller)
+  const out = yield* Output
+  const settings = yield* CliSettings
+  const invitation = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Invitation))(invitationJson).pipe(Effect.mapError(() => unreadableInvitation))
+  yield* caller.invoke(capabilitiesAccept, invitation)
+  const now = yield* Clock.currentTimeMillis
+  const capability = invitation.capability.capability
+  yield* render(
+    invitation,
+    Effect.gen(function* () {
+      // What this installation now holds: the resource id whole on its own line (longer than any column, and one piece
+      // to copy), then the facts that decide whether a call still works.
+      yield* out.line(capability.resource)
+      for (const line of presentation.keyValues(
+        [
+          { key: 'host', value: invitation.host.record.url },
+          { key: 'operations', value: capability.operations.join(', ') },
+          { key: 'expires', value: expiresValue(capability.expiresAt, now) },
+        ],
+        { width: blockWidth(settings) },
+      ))
+        yield* out.line(line)
+    }),
+  )
+  yield* out.status('next: notre threads remote list — shows the resources it holds')
+})
 
 export const federationIdCommand = defineCliCommand({
   args: Schema.Struct({}),

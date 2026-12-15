@@ -1,8 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { leftoversList } from '@notrecode/leftovers/contracts'
-import { toolsExposed } from '@notrecode/mcp/contracts'
 import { Effect, Layer } from 'effect'
 import { local, type ProfileOptions, type Runtime } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
@@ -11,14 +10,13 @@ const session = <A, E>(options: { readonly home: string; readonly profile?: Prof
   options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home })))))
 
 /**
- * The leftovers built-in's channels: the exposure the mcp seam gets, the Settings section the plugin contributes as an
- * Effect UI island (drawn in `plugins/leftovers/test/ui.effect.test.ts`), and the preview `leftovers.list` it reads. The
- * plugin package holds the operation and its view; the exposure's wiring lives in the runtime because `@notrecode/mcp`
- * reaches `@notrecode/runs`, which depends on the plugin.
+ * The leftovers built-in in a booted runtime: the Settings section the plugin contributes as an Effect UI island (drawn in
+ * `plugins/leftovers/test/settings.effect.test.ts`) and the preview `leftovers.list` it reads, over the default kinds. Its
+ * exposure is the plugin's own (`plugins/leftovers/test/leftovers.test.ts`).
  */
 describe('the leftovers built-in', () => {
   it.live(
-    'exposes the preview and the removal, serves its Settings section, and answers the preview the section reads',
+    'serves its Settings section and answers the preview the section reads',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -27,15 +25,6 @@ describe('the leftovers built-in', () => {
           profile: { project: dirs.project, pluginLoad: 'off' },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
-
-            // Every channel gets the preview from one declaration: the agent tool, MCP, `notre` and the palette.
-            const exposed = yield* kernel.invoke(toolsExposed, {})
-            const entry = (operation: string) => exposed.find(candidate => candidate._tag !== 'Resource' && candidate.operation === operation)
-            assert.deepInclude(entry('leftovers.list'), { _tag: 'Tool', title: 'Leftovers', cli: { path: ['leftovers'] } })
-            assert.include(JSON.stringify(entry('leftovers.list')), '"each":"items"')
-            assert.deepInclude(entry('leftovers.remove'), { _tag: 'Tool', destructive: true, title: 'Remove leftovers' })
-            assert.deepInclude(entry('leftovers.scan'), { _tag: 'Internal' })
-            assert.deepInclude(entry('leftovers.reap'), { _tag: 'Internal' })
 
             // Its Settings section is the plugin's own Effect UI island (`./ui/settings`), contributed by the plugin
             // itself: the built-in serves no `ui/` folder for it any more.

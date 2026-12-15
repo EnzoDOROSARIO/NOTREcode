@@ -1,7 +1,7 @@
 import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
 import { Host } from '@notrecode/host'
 import { connect, type TransportClient } from '@notrecode/transport/client'
-import { Config, Deferred, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { Config, Deferred, Effect, FileSystem, Option, Path, Record, Schema, Stdio, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { Output } from '../output.ts'
@@ -58,6 +58,7 @@ const processEnvironment = Effect.gen(function* () {
   const env = { ...(yield* host.env) }
   const configuredHome = yield* Config.option(Config.String('NOTRECODE_HOME'))
   const configuredUserHome = yield* Config.option(Config.String('HOME'))
+
   if (Option.isSome(configuredHome)) env.NOTRECODE_HOME = configuredHome.value
   if (Option.isSome(configuredUserHome)) env.HOME = configuredUserHome.value
   return env
@@ -66,7 +67,7 @@ const processEnvironment = Effect.gen(function* () {
 /** The live daemon of this exact build on this home, or the refusal: a one-shot command starts none. */
 const findServer = (options: {
   readonly project: string
-  readonly env: Readonly<Record<string, string | undefined>>
+  readonly env: Record.ReadonlyRecord<string, string | undefined>
 }): Effect.Effect<DetachedServer, CliFailure, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -121,35 +122,38 @@ const threadFor = (client: TransportClient, options: Pick<DetachOptions, 'thread
   }).pipe(Effect.mapError(cliErrors.renderError))
 
 /** Opens the session the turn is bound to, so its tools run in this terminal's environment. */
-const openSession = (client: TransportClient, options: { readonly project: string; readonly env: Readonly<Record<string, string>>; readonly build: string }) =>
-  Effect.gen(function* () {
-    const host = yield* Host
-    // Attached carries the session id; a stream that ends or fails before it settles the deferred with `undefined`.
-    const attached = yield* Deferred.make<string | undefined>()
-    yield* client
-      .stream(serverSession, { cwd: options.project, project: options.project, env: options.env, client: { pid: host.pid, build: options.build } })
-      .pipe(
-        Stream.runForEach(event => (event._tag === 'Attached' ? Effect.asVoid(Deferred.succeed(attached, event.sessionId)) : Effect.void)),
-        Effect.catchCause(() => Effect.asVoid(Deferred.succeed(attached, undefined))),
-        Effect.ensuring(Effect.ignore(Deferred.succeed(attached, undefined))),
-        Effect.forkScoped,
-      )
-    // A project's first attach boots its runtime, so the wait is generous; a daemon draining refuses, which settles at once.
-    const sessionId = yield* Deferred.await(attached).pipe(Effect.timeoutOption('30 seconds'))
-    if (Option.isNone(sessionId))
-      return yield* cliErrors.failure(
-        'the shared server did not attach this terminal',
-        'Check `notre server status`, or restart it with `notre server restart`.',
-        'server_unreachable',
-      )
-    if (sessionId.value === undefined)
-      return yield* cliErrors.failure(
-        'the shared server refused this terminal’s session',
-        'Check `notre server status`; a draining server takes no new turn, so run `notre server restart`.',
-        'server_unreachable',
-      )
-    return sessionId.value
-  })
+const openSession = Effect.fn('detached session open')(function* (
+  client: TransportClient,
+  options: { readonly project: string; readonly env: Record.ReadonlyRecord<string, string>; readonly build: string },
+) {
+  const host = yield* Host
+  // Attached carries the session id; a stream that ends or fails before it settles the deferred with `undefined`.
+  const attached = yield* Deferred.make<string | undefined>()
+  yield* client
+    .stream(serverSession, { cwd: options.project, project: options.project, env: options.env, client: { pid: host.pid, build: options.build } })
+    .pipe(
+      Stream.runForEach(event => (event._tag === 'Attached' ? Effect.asVoid(Deferred.succeed(attached, event.sessionId)) : Effect.void)),
+      Effect.catchCause(() => Effect.asVoid(Deferred.succeed(attached, undefined))),
+      Effect.ensuring(Effect.ignore(Deferred.succeed(attached, undefined))),
+      Effect.forkScoped,
+    )
+  // A project's first attach boots its runtime, so the wait is generous; a daemon draining refuses, which settles at once.
+  const sessionId = yield* Deferred.await(attached).pipe(Effect.timeoutOption('30 seconds'))
+  if (Option.isNone(sessionId))
+    return yield* cliErrors.failure(
+      'the shared server did not attach this terminal',
+      'Check `notre server status`, or restart it with `notre server restart`.',
+      'server_unreachable',
+    )
+  if (sessionId.value === undefined)
+    return yield* cliErrors.failure(
+      'the shared server refused this terminal’s session',
+      'Check `notre server status`; a draining server takes no new turn, so run `notre server restart`.',
+      'server_unreachable',
+    )
+
+  return sessionId.value
+})
 
 /**
  * Submits the turn and returns: the run keeps its own lease on the daemon, and `server.detach` records that this
@@ -172,6 +176,7 @@ const submit = (client: TransportClient, options: { readonly sessionId: string; 
     // Bound with the run it starts, so the daemon knows whose end would cancel it — `server.detach` empties that list.
     yield* client.invoke(serverBind, { sessionId: options.sessionId, thread: options.threadId, runId: started.runId })
     yield* client.invoke(serverDetach, { sessionId: options.sessionId })
+
     return started
   }).pipe(Effect.mapError(cliErrors.renderError))
 
@@ -187,7 +192,7 @@ export const detachTurn = (options: DetachOptions): Effect.Effect<void, CliFailu
     const env = yield* processEnvironment
     const server = yield* findServer({ project: resolved.value, env })
     const build = yield* buildKey
-    const sessionEnv = Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined))
+    const sessionEnv = Record.filter(env, (value): value is string => value !== undefined)
     const submitted = yield* Effect.scoped(
       Effect.gen(function* () {
         const client = yield* connect(server.url, { token: server.token, client: { kind: 'cli', name: 'notre' }, openTimeout: '30 seconds' }).pipe(
@@ -199,11 +204,44 @@ export const detachTurn = (options: DetachOptions): Effect.Effect<void, CliFailu
         // Bound before the message, so a tool that reads its environment finds this terminal's.
         yield* client.invoke(serverBind, { sessionId, thread: thread.id }).pipe(Effect.ignore)
         const started = yield* submit(client, { sessionId, threadId: thread.id, turn: options })
+
         return { threadId: thread.id, runId: started.runId }
       }),
     )
     yield* out.line(`thread ${submitted.threadId}`)
     yield* out.status(`[detached: the turn runs on the shared server as run ${submitted.runId}; follow it with \`notre threads tail ${submitted.threadId}\`]`)
   }).pipe(Effect.mapError(cliErrors.renderError))
+
+/** The prompt of `notre -p --detach`: the argument, or stdin when it is `-` or missing and stdin is not a terminal. */
+const readPrompt = Effect.fn('detached prompt read')(function* (prompt: string | undefined) {
+  if (prompt !== undefined && prompt !== '-') return prompt
+  const stdio = yield* Stdio.Stdio
+  if (prompt === undefined && (yield* stdio.stdinIsTerminal))
+    return yield* cliErrors.failure(
+      'no prompt: -p needs the prompt as an argument or on stdin',
+      'Run `notre -p "<prompt>" --detach`, or pipe it: `printf "<prompt>" | notre -p --detach`.',
+      'missing_required',
+    )
+  const text = yield* Stream.mkString(Stream.decodeText(stdio.stdin)).pipe(
+    Effect.mapError(error => cliErrors.failure(`stdin could not be read: ${error.message}`, 'Pass the prompt as an argument instead.')),
+  )
+  if (text.trim().length === 0)
+    return yield* cliErrors.failure('the prompt on stdin is empty', 'Pipe a non-empty prompt, or pass it as an argument.', 'missing_required')
+
+  return text
+})
+
+/** A new thread's title from the prompt: its first non-empty line, cut to 80 characters (this core seam names no plugin). */
+const titleOf = (prompt: string): string => {
+  const line = (prompt.split('\n').find(candidate => candidate.trim() !== '') ?? '').replace(/\s+/gu, ' ').trim()
+  if (line === '') return 'untitled'
+  return line.length > 80 ? `${line.slice(0, 79)}…` : line
+}
+
+/** `notre -p "<prompt>" --detach`: read the prompt as `-p` does, then hand the turn to the shared server. */
+export const detachPrompt = (options: Omit<DetachOptions, 'prompt' | 'title'> & { readonly prompt: string | undefined }) =>
+  Effect.flatMap(readPrompt(options.prompt), prompt =>
+    detachTurn({ prompt, title: titleOf(prompt), thread: options.thread, continueLast: options.continueLast, agent: options.agent, model: options.model }),
+  )
 
 export const detach = { turn: detachTurn, findServer }

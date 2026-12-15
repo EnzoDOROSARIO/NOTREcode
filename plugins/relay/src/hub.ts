@@ -1,4 +1,4 @@
-import { Clock, Duration, Effect, Option, Schema } from 'effect'
+import { Clock, Duration, Effect, Match, Option, Schema } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
 
@@ -80,6 +80,7 @@ const rendezvousLabel = new TextEncoder().encode(`${relayProtocol} rendezvous`)
 /** The rendezvous id of an installation: base64url SHA-256 of a label and its raw Ed25519 public key, 32 characters. */
 export const rendezvousOf = Effect.fn('relay rendezvous')(function* (publicKey: Uint8Array) {
   const digest = yield* Digest.Digest
+
   const input = new Uint8Array(rendezvousLabel.length + publicKey.length)
   input.set(rendezvousLabel)
   input.set(publicKey, rendezvousLabel.length)
@@ -128,20 +129,19 @@ export interface RelayHub {
 }
 
 /** One token per frame, refilled at `messagesPerSecond` and capped at `burst`; waits for the next token instead of dropping. */
-const waitForTurn = (bucket: Bucket, limits: RelayLimits) =>
-  Effect.gen(function* () {
-    const rate = Math.max(1, limits.messagesPerSecond)
-    for (;;) {
-      const now = yield* Clock.currentTimeMillis
-      bucket.tokens = Math.min(limits.burst, bucket.tokens + ((now - bucket.at) / 1_000) * rate)
-      bucket.at = now
-      if (bucket.tokens >= 1) {
-        bucket.tokens -= 1
-        return
-      }
-      yield* Effect.sleep(Duration.millis(Math.max(1, Math.ceil(((1 - bucket.tokens) / rate) * 1_000))))
+const waitForTurn = Effect.fn('for turn wait')(function* (bucket: Bucket, limits: RelayLimits) {
+  const rate = Math.max(1, limits.messagesPerSecond)
+  for (;;) {
+    const now = yield* Clock.currentTimeMillis
+    bucket.tokens = Math.min(limits.burst, bucket.tokens + ((now - bucket.at) / 1_000) * rate)
+    bucket.at = now
+    if (bucket.tokens >= 1) {
+      bucket.tokens -= 1
+      return
     }
-  })
+    yield* Effect.sleep(Duration.millis(Math.max(1, Math.ceil(((1 - bucket.tokens) / rate) * 1_000))))
+  }
+})
 
 /**
  * The relay state for one process (Node) or one Durable Object (a single room). Not tied to a socket library: an
@@ -173,6 +173,7 @@ export const makeRelayHub = (limits: RelayLimits = defaultRelayLimits): RelayHub
         return false
       }
       yield* waitForTurn(bucket, limits)
+
       return true
     })
 
@@ -231,17 +232,16 @@ export const makeRelayHub = (limits: RelayLimits = defaultRelayLimits): RelayHub
             }
             return
           }
-          switch (message._tag) {
-            case 'Auth':
-              return
-            case 'Data':
-              return room.clients.get(message.client)?.peer.send(message.data)
-            case 'Close': {
-              const client = room.clients.get(message.client)
-              room.clients.delete(message.client)
-              return client?.peer.close(message.code, message.reason)
-            }
-          }
+
+          return Match.valueTags(message, {
+            Auth: () => undefined,
+            Data: data => room.clients.get(data.client)?.peer.send(data.data),
+            Close: close => {
+              const client = room.clients.get(close.client)
+              room.clients.delete(close.client)
+              return client?.peer.close(close.code, close.reason)
+            },
+          })
         })
 
       return {
@@ -266,6 +266,7 @@ export const makeRelayHub = (limits: RelayLimits = defaultRelayLimits): RelayHub
       const random = yield* SecureRandom.SecureRandom
       const id = Base64Url.encode(yield* random.randomBytes(12))
       const slot: ClientSlot = { peer, bucket: yield* newBucket, backlog: [], backlogBytes: 0 }
+
       room.clients.set(id, slot)
       toHost(room, { _tag: 'Open', client: id })
       const connection: HubConnection = {

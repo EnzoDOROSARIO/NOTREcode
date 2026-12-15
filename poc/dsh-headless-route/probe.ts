@@ -21,6 +21,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Command, Flag } from 'effect/cli'
 import { Config, Console, Duration, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The provider and model a run pins, as identifiers: an id that is not a plain lowercase token is refused before any
@@ -234,7 +235,7 @@ export const probe = (options: ProbeOptions) =>
       // 5. One ephemeral patch, one scratch tmp: both inside the home and the work directory the caller owns.
       const patches = path.join(home, 'probe')
       yield* fs.makeDirectory(patches, { recursive: true, mode: 0o700 })
-      const patch = path.join(patches, `patch-${crypto.randomUUID()}.yml`)
+      const patch = path.join(patches, `patch-${WallClock.randomId()}.yml`)
       yield* fs.writeFileString(patch, patchFor(options.route, endpoint), { mode: 0o600 })
       const temporary = path.join(workDir, 'tmp')
       yield* fs.makeDirectory(temporary, { recursive: true })
@@ -286,6 +287,7 @@ export const probe = (options: ProbeOptions) =>
         { concurrency: 'unbounded' },
       )
       const outcome = yield* Effect.timeoutOption(ran, Duration.millis(options.timeoutMs ?? 120_000))
+
       if (Option.isNone(outcome)) return verdict(options, patch, emptyProjection, Option.none())
       const [projection, , exitCode] = outcome.value
       return verdict(options, patch, projection, Option.some(exitCode))

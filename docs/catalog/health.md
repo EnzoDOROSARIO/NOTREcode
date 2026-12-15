@@ -1,6 +1,6 @@
 ---
 readme: plugins/observability/README.md
-recordings: apps/cli/artifacts/health-list.txt
+recordings: plugins/observability/artifacts/health-list.txt
 ---
 
 Background failures that would otherwise only be logged (a trigger that cannot fire, a sync that fails), each with a recovery hint; repeated ones reach the inbox.

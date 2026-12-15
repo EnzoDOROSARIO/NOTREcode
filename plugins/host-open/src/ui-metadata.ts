@@ -109,7 +109,7 @@ export const whereCard = {
   id: 'where',
   title: 'Where',
   icon: 'folder',
-  rank: 100,
+  rank: 900,
   query: { operation: 'host.where', input: { thread: '{threadId}' } },
   has: { field: 'folder' },
   summary: ['{machine} · {name}', '{name}'],
@@ -134,5 +134,5 @@ export const copyFolderCommand = {
   readOnly: true,
   needsThread: true,
   run: { _tag: 'Copy', operation: 'host.where', input: { thread: '{threadId}' }, field: 'folder' },
-  palette: [{ label: "Copy the thread's folder path", keywords: 'path folder workspace directory copy', input: {} }],
+  palette: [{ label: "Copy the thread's folder path", icon: 'copy', keywords: 'path folder workspace directory copy', input: {} }],
 } satisfies UiContribution

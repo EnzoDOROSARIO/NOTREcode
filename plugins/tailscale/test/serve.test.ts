@@ -1,6 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { makeTailscalePlugin, tailscaleServeStart, tailscaleServeStatus, tailscaleServeStop } from '@notrecode/tailscale'
@@ -68,6 +70,7 @@ const ServeRefusal = Schema.Union([
 const refusalOf = <A>(effect: Effect.Effect<A, unknown>) =>
   Effect.gen(function* () {
     const failure = yield* Effect.flip(effect)
+
     const decoded = Schema.decodeUnknownOption(ServeRefusal)(failure)
     return Option.isSome(decoded) ? decoded.value : yield* Effect.die(`expected a serve refusal, got ${String(failure)}`)
   })

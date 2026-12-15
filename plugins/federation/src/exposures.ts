@@ -1,4 +1,4 @@
-import type { Exposure } from '@notrecode/mcp/contracts'
+import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 
 const shareLine = '{capabilityId|head:8}\t{kind}\t{name}\t{grantee|head:24}…\t{operations|join:,}\t{expiresAt|time}{revoked|yes:\trevoked}'
 const offerLine = '{kind}\t{resource}\t{operations|join:,}\tuntil {expiresAt|time}'
@@ -7,8 +7,8 @@ const offerLine = '{kind}\t{resource}\t{operations|join:,}\tuntil {expiresAt|tim
 export const federationExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
-    operation: 'agents.share',
-    cli: { positional: ['agent'], flags: { ttlMs: 'ttl-ms' } },
+    operation: 'federation.agents.share',
+    cli: { path: ['agents', 'share'], positional: ['agent'], flags: { ttlMs: 'ttl-ms' } },
     render: {
       _tag: 'Text',
       lines: [
@@ -107,17 +107,17 @@ export const federationExposures: ReadonlyArray<Exposure> = [
   },
   {
     _tag: 'Tool',
-    operation: 'agents.remote.describe',
-    cli: { positional: ['agent'] },
+    operation: 'federation.agents.remote.describe',
+    cli: { path: ['agents', 'remote', 'describe'], positional: ['agent'] },
     render: { _tag: 'Text', lines: ['{agent}\t{model|default:-}\t{did}', '{description}'] },
   },
   {
     _tag: 'Tool',
-    operation: 'agents.remote.run',
-    cli: { positional: ['agent'] },
+    operation: 'federation.agents.remote.run',
+    cli: { path: ['agents', 'remote', 'run'], positional: ['agent'] },
     render: { _tag: 'Text', lines: [{ status: 'run {runId} {state} on {thread}' }, '[[{reply}]]'] },
   },
-  { _tag: 'Tool', operation: 'agents.remote.events', cli: { positional: ['agent', 'runId'] } },
+  { _tag: 'Tool', operation: 'federation.agents.remote.events', cli: { path: ['agents', 'remote', 'events'], positional: ['agent', 'runId'] } },
   {
     _tag: 'Tool',
     operation: 'workers.remote.describe',
@@ -172,4 +172,31 @@ export const federationExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
+]
+
+/** The harness catalog’s federation rows, moved next to the plugin that owns them (composition wave 6c). */
+export const catalogEntries: ReadonlyArray<Exposure> = [
+  { _tag: 'Tool', operation: 'federation.installation.info', cli: { path: ['installation', 'info'] } },
+
+  { _tag: 'Tool', operation: 'capabilities.list' },
+
+  { _tag: 'Tool', operation: 'capabilities.grant' },
+
+  { _tag: 'Tool', operation: 'capabilities.accept' },
+
+  { _tag: 'Tool', operation: 'capabilities.revoke', destructive: true },
+
+  { _tag: 'Tool', operation: 'hosting.export', destructive: true },
+
+  { _tag: 'Tool', operation: 'hosting.import' },
+
+  { _tag: 'Internal', operation: 'messages.watch', reason: 'subscription: the thread view and `notre threads tail` follow it; tools are unary calls' },
+
+  { _tag: 'Internal', operation: 'identities.ensure', reason: 'key management step capabilities.grant and capabilities.accept run' },
+
+  { _tag: 'Internal', operation: 'resources.announce', reason: 'federation peer protocol: the owner pushes host records' },
+
+  { _tag: 'Internal', operation: 'resources.resolve', reason: 'federation peer routing lookup the remote thread client runs' },
+
+  { _tag: 'Internal', operation: 'revocations.accept', reason: 'federation peer protocol: the owner pushes revocations to the host' },
 ]

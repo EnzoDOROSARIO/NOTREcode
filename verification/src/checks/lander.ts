@@ -95,6 +95,7 @@ export const landerOrphans: Check = {
         `the orphan sweep exited ${result.exitCode} without answering: ${Checks.tail('', result.stderr, 4)}`,
         `run it by hand: ${command}`,
       )
+
       const orphans = readOrphans(result.stdout)
       if (orphans.length === 0)
         return Checks.passed(`no process under ${clone} lost its parent and outlived the ${String(budget)} s gate budget`, `${command}\n→ no row`)

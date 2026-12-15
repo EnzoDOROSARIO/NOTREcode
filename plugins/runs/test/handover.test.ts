@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, Fiber } from 'effect'
-import { runsDriving, runsHandover, runsRecover, runsStart } from '../src/index.ts'
+import { runsDriving, runsGet, runsHandover, runsRecover, runsStart } from '../src/index.ts'
 import { fileLines, fixtureAppend, platform, restart, scratch } from './fixtures.ts'
 
 /** The appended lines without the idempotency key each one carries. */
@@ -10,12 +11,13 @@ const written = (file: string) => Effect.map(fileLines(file), all => all.map(lin
 const lines = (file: string, ...values: ReadonlyArray<string>) => ({ kind: 'fixture.lines', input: { path: file, lines: values }, runId: 'run-1' })
 
 /** Holds the append of `line` open until released: the step a server is in when it hands its port over. */
-const gate = (line: string) =>
+const gate = (line: string, id = 'gate') =>
   Effect.gen(function* () {
     const reached = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()
+
     const plugin = definePlugin({
-      id: 'gate',
+      id,
       version: '1.0.0',
       setup: Effect.succeed([
         contribute(fixtureAppend).around({
@@ -66,6 +68,66 @@ describe('runs.handover: a draining server hands its runs over at the next step'
               [['run-1', 'completed']],
             )
             assert.deepStrictEqual(yield* written(file), ['A', 'B', 'C'], 'the next process ran only the step that never ran')
+          }),
+      })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  /**
+   * A handover is not a restart that failed to get past the same point: the old server released its lease at the step
+   * boundary, so the next server takes the run over without spending its redrive budget.
+   */
+  it.live('two handovers of one run leave its redrive budget untouched, even with maxRedrives 1', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const heldB = yield* gate('B', 'gate-b')
+      const heldD = yield* gate('D', 'gate-d')
+      const plugins = [heldB.plugin, heldD.plugin]
+      const runs = { maxRedrives: 1 }
+      yield* restart({
+        db,
+        runs,
+        plugins,
+        use: session =>
+          Effect.gen(function* () {
+            const started = yield* Effect.forkChild(session.kernel.invoke(runsStart, lines(file, 'A', 'B', 'C', 'D', 'E')))
+            yield* heldB.reached
+            assert.deepStrictEqual(yield* session.kernel.invoke(runsHandover, {}), { runIds: ['run-1'] })
+            yield* heldB.release
+            const stopped = yield* Fiber.join(started)
+            assert.strictEqual(stopped.state, 'running', 'the run stays running for the next server')
+            assert.deepStrictEqual(yield* written(file), ['A', 'B'])
+          }),
+      })
+      yield* restart({
+        db,
+        runs,
+        plugins,
+        use: session =>
+          Effect.gen(function* () {
+            const recovering = yield* Effect.forkChild(session.kernel.invoke(runsRecover, {}))
+            yield* heldD.reached
+            assert.deepStrictEqual(yield* session.kernel.invoke(runsHandover, {}), { runIds: ['run-1'] })
+            yield* heldD.release
+            yield* Fiber.join(recovering)
+            assert.deepStrictEqual(yield* written(file), ['A', 'B', 'C', 'D'])
+          }),
+      })
+      yield* restart({
+        db,
+        runs,
+        plugins,
+        use: session =>
+          Effect.gen(function* () {
+            const report = yield* session.kernel.invoke(runsRecover, {})
+            assert.deepStrictEqual(report.failed, [])
+            assert.deepStrictEqual(
+              report.resumed.map(run => [run.runId, run.state]),
+              [['run-1', 'completed']],
+            )
+            const run = yield* session.kernel.invoke(runsGet, { runId: 'run-1' })
+            assert.strictEqual(run.redrives, 0, 'handovers spent no redrive budget')
+            assert.deepStrictEqual(yield* written(file), ['A', 'B', 'C', 'D', 'E'])
           }),
       })
     }).pipe(Effect.scoped, Effect.provide(platform)),

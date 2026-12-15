@@ -1,0 +1,43 @@
+import { Schema } from 'effect'
+
+const GoalsConfig = Schema.Struct({
+  /** Rounds a goal gets when `goals.create` names none. Default 20. */
+  defaultMaxRounds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 256 }))).annotate({
+    description: 'Rounds a goal gets when `goals.create` names none. Default 20.',
+  }),
+  /** Consecutive rounds an agent must report the same block before the goal blocks. Default 3. */
+  blockedAfterRounds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))).annotate({
+    description: 'Consecutive rounds an agent must report the same block before the goal blocks. Default 3.',
+  }),
+  /** Consecutive rounds without new messages, evidence or diff that pause a goal as stalled. Default 3. */
+  stallRounds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 50 }))).annotate({
+    description: 'Consecutive rounds without new messages, evidence or diff that pause a goal as stalled. Default 3.',
+  }),
+  /** Rounds per hour one goal may start. Default 120. */
+  roundsPerHour: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))).annotate({
+    description: 'Rounds per hour one goal may start. Default 120.',
+  }),
+})
+type GoalsConfig = typeof GoalsConfig.Type
+
+/**
+ * Long-running goals (`goals.*`). On by default because it costs nothing until a goal exists: no table is read and no
+ * trigger runs before `goals.create`. Rounds continue through the triggers supervisor (`notre serve`, the REPL, the web
+ * server), so a goal created by a one-shot command continues once one of those runs.
+ */
+export const goalsBuiltin = {
+  id: 'goals',
+  description: 'Long-running goals: continuation rounds until complete, a round budget, stall detection and the blocked rule.',
+  enabledByDefault: true,
+  config: GoalsConfig,
+  manifest: {
+    tags: ['agents'] as const,
+    area: 'models' as const,
+    requires: { plugins: ['threads', 'runs', 'triggers'] },
+    capabilities: { operations: ['goals.*'] },
+  },
+  load: async (config: GoalsConfig) => {
+    const { goalsPlugin } = await import('./plugin.ts')
+    return [goalsPlugin(config)]
+  },
+}

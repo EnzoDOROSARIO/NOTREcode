@@ -1,7 +1,8 @@
 import { makeKernelWithBus } from '../../../plugins/events-bus/src/testing.ts'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, type KernelShape, withInvocation } from '../../../packages/kernel/src/index.ts'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { human } from '../../../packages/kernel/test/invocation.ts'
 import { projectChecksPlugin } from '../../../plugins/project-checks/src/index.ts'
 import { type CheckDefinition, checksGet } from '../../../plugins/project-checks/src/contracts.ts'
@@ -11,8 +12,8 @@ import { SqlitePlatform } from '../../../plugins/storage-sqlite/src/index.ts'
 import { threadsPlugin } from '../../../plugins/threads/src/index.ts'
 import { messagesList, threadsCreate } from '../../../plugins/threads/src/contracts.ts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '../../../plugins/tools-core/src/index.ts'
-import { workspaceJjPlugin } from '../../../plugins/workspace-jj/src/index.ts'
-import { workspacesCreate, workspacesRevision, workspacesSnapshot } from '../../../plugins/workspace-jj/src/contracts.ts'
+import { workspacePlugin } from '../../../plugins/workspace/src/index.ts'
+import { workspacesCreate, workspacesRevision, workspacesSnapshot } from '../../../plugins/workspace/src/contracts.ts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Layer, Path, Schedule, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -32,7 +33,7 @@ import { fleetOrdersRepair, notreRepairPlugin, repairRecordFileOf, RepairRecord,
  * guest and an unrelated peer are denied before anything is created; the owner's approval runs exactly one scripted
  * round, and nothing is enqueued, pushed or landed by the tool.
  *
- * The kernel is the products' own: runs, threads, a real `workspace-jj`, the project's checks, the queue that refuses the
+ * The kernel is the products' own: runs, threads, a real `workspace`, the project's checks, the queue that refuses the
  * entry, the plans engine, the agent loop with a scripted model, budgets, and this plugin. 180 s bounds a hang; nothing
  * here asserts anything about speed.
  */
@@ -92,6 +93,7 @@ const jj = (command: string, args: ReadonlyArray<string>, cwd: string) =>
         )
         const [exitCode, stdout] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 2 })
         if (Number(exitCode) !== 0) return yield* Effect.die(new Error(`jj ${args.join(' ')} exited ${Number(exitCode)}: ${stdout}`))
+
         return stdout.trim()
       }),
     )
@@ -109,6 +111,7 @@ const initRepo = Effect.gen(function* () {
   yield* jj(command, ['describe', '-m', 'base'], root)
   yield* jj(command, ['bookmark', 'create', 'main', '-r', '@'], root)
   yield* jj(command, ['new'], root)
+
   return { root, command }
 })
 
@@ -119,6 +122,7 @@ const installation = Effect.gen(function* () {
   const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-repair-home-' })
   const dataDir = path.join(home, 'data')
   yield* fs.makeDirectory(dataDir, { recursive: true })
+
   return { home, dataDir, filename: path.join(dataDir, 'notrecode.sqlite') }
 })
 
@@ -132,7 +136,7 @@ const boot = (input: { readonly filename: string; readonly calls: { count: numbe
     const kernel = yield* makeKernelWithBus([
       runsPlugin(),
       threadsPlugin,
-      workspaceJjPlugin({ command, git: { command: git }, environment: gitEnvironment }),
+      workspacePlugin({ command, git: { command: git }, environment: gitEnvironment }),
       toolsCorePlugin(),
       projectChecksPlugin({ checks: [failingCheck] }),
       modelsPlugin(),
@@ -151,6 +155,7 @@ const boot = (input: { readonly filename: string; readonly calls: { count: numbe
       integrationQueuePlugin({}),
       notreRepairPlugin({ ownerId: alice.participant.id, lane, dataDir: input.dataDir, triggerParticipant: 'trigger:repair' }),
     ]).pipe(Effect.provideContext(services), Effect.provideContext(tools))
+
     return { kernel }
   })
 
@@ -163,6 +168,7 @@ const preparedThread = (kernel: KernelShape, input: { readonly root: string; rea
     const workspace = yield* kernel.invoke(workspacesCreate, { thread: thread.id, project: input.root }).pipe(withInvocation(asThread(thread.id)))
     yield* fs.writeFileString(path.join(workspace.path, 'bad.txt'), 'bad\n')
     yield* kernel.invoke(workspacesSnapshot, { thread: thread.id, message: 'adds bad.txt' }).pipe(withInvocation(asThread(thread.id)))
+
     return { id: thread.id, workspace: workspace.path }
   })
 
@@ -180,6 +186,7 @@ const refusedEntry = (kernel: KernelShape, thread: string) =>
     const entry = settled[0]
     assert.isDefined(entry)
     if (entry === undefined) return yield* Effect.die(new Error('the queue produced no entry'))
+
     assert.strictEqual(entry.status, 'refused', `the failing check refused the landing: ${entry.note ?? ''}`)
     return entry
   })
@@ -212,6 +219,7 @@ const writeRepairOrder = (fs: FileSystem.FileSystem, input: { readonly dataDir: 
     const file = repairRecordFileOf({ dataDir: input.dataDir, entryId: input.entryId })
     yield* fs.makeDirectory(`${input.dataDir}/fleet-repair`, { recursive: true })
     yield* fs.writeFileString(file, Schema.encodeSync(Schema.fromJsonString(RepairRecord))(input.record))
+
     return file
   })
 
@@ -221,6 +229,7 @@ const revisionOf = (kernel: KernelShape, thread: string) => kernel.invoke(worksp
 const planRuns = (kernel: KernelShape, calls: { count: number }) =>
   Effect.gen(function* () {
     const runs = yield* kernel.invoke(runsList, { kind: 'plan.run' })
+
     return { runs, turns: calls.count }
   })
 
@@ -234,6 +243,7 @@ const repairable = Effect.gen(function* () {
   const thread = yield* preparedThread(kernel, { root, title: 'parked repair' })
   const entry = yield* refusedEntry(kernel, thread.id)
   const revision = yield* revisionOf(kernel, thread.id)
+
   assert.strictEqual(entry.base, lane, 'the entry lands onto the bookmark the configured lane names')
   const order: RepairRecord = {
     version: 1,

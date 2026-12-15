@@ -18,6 +18,7 @@ const Listed = Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema.
 const threadsOf = (dirs: { readonly home: string; readonly project: string }, env: Record<string, string>) =>
   Effect.gen(function* () {
     const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list', '--json'], env, terminal: true })
+
     assert.isTrue(listed.success, listed.output)
     return Schema.decodeUnknownSync(Schema.fromJsonString(Listed))(listed.stdout).threads
   })

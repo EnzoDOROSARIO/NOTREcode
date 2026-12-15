@@ -1,0 +1,37 @@
+$ notre runs timeline / runs children / pr-steward (one session)
+$ notre chat new 'Draft the release notes'
+Release notes outline ready.
+[run completed]
+run <run>: completed
+
+$ notre runs timeline <run>
+run <run> · agent.turn · completed · <d>
+    +<t>  state        queued	queued	<d>
+    +<t>  state        running	running	<d>
+    +<t>  activity     step:1:model	committed	<d>
+    +<t>  activity     step:1:pending	committed	<d>
+    +<t>  activity     step:1:review	committed	<d>
+    +<t>  activity     step:1:close	committed	<d>
+    +<t>  state        completed	completed
+
+$ notre runs children <run>
+no child runs.
+
+$ notre plugins enable pr-steward
+enabled pr-steward
+  <tmp>/home/config.json: plugins.builtin.pr-steward.enabled = true
+  generation 3: +pr-steward
+
+$ notre pr-steward watch acme/app --number 12 --thread <thread> --gh <fake-gh> --every 5m
+PR acme/app#12 "Add durable sagas": OPEN · review CHANGES_REQUESTED · checks failing (lint) · behind base · 1 feedback · watching
+https://github.com/acme/app/pull/12
+<time>	woke-agent	Review feedback (review: CHANGES_REQUESTED): | - @bob (CHANGES_REQUESTED): Please journal the compensation. | Failing ch
+<time>	updated-branch	merged the base into acme/app#12 (gh pr update-branch)
+<time>	watched	watching acme/app#12 for <thread> (triggers pr-steward-acme-app-12)
+
+$ notre pr-steward list
+acme/app#12	watching	PR acme/app#12 "Add durable sagas": OPEN · review CHANGES_REQUESTED · checks failing (lint) · behind base · 1 feedback · watching
+
+$ notre pr-steward merge acme/app#12
+error: notre pr-steward merge is destructive and needs a confirmation
+hint: Re-run with --yes once you are sure: `notre pr-steward merge … --yes`.

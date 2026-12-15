@@ -1,5 +1,6 @@
-import { BusLagged } from '@notrecode/events-bus'
-import { defineOperation, StreamStopped } from '@notrecode/kernel'
+import { BusLagged } from '@notrecode/events-bus/contracts'
+import { StreamStopped } from '@notrecode/kernel/errors'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { AccountChoice, ModelId, ReasoningEffort } from '@notrecode/models/contracts'
 import { RunState, StoppedBy } from '@notrecode/runs/contracts'
 import { MessageAttachmentFailed, MessagePart, ThreadArchived, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
@@ -50,6 +51,12 @@ export const AgentModelChoice = Schema.Struct({
   accounts: Schema.Array(Schema.String),
   /** False when no enabled account can serve it right now (every one disabled, signed out, or out of quota). */
   available: Schema.Boolean,
+  /**
+   * Set on an alias (`opus`): the exact id it resolves to today (`claude-opus-5-5`). A picker shows the alias once with
+   * this id beside it instead of listing the same model twice; the exact id stays a choice of its own, so a turn that
+   * names it still runs.
+   */
+  resolves: Schema.optionalKey(Schema.String),
 })
 export type AgentModelChoice = typeof AgentModelChoice.Type
 
@@ -163,6 +170,7 @@ export type ThreadModelRoute = typeof ThreadModelRoute.Type
 export const agentRun = defineOperation({
   id: 'agent.run',
   kind: 'mutation',
+  exposure: ['ui', 'guest'],
   description:
     "Runs the native agent loop on a thread's pending messages as a durable `agent.turn` run and returns its run id; follow it with agent.events or runs.watch. A thread that already has an active turn returns that run (new messages join it at its next model call). `wait: true` returns once the run completes or parks. Spends model tokens: runs only when the user asked. `freshSession: true` makes an external CLI runtime start a new CLI session.",
   input: Schema.Struct({
@@ -211,7 +219,18 @@ export const agentRun = defineOperation({
         'A message posted as the caller only once the turn starts or joins the active one, so a refused run (unknown agent, missing model, archived thread) leaves nothing in the thread. A wake posts its prompt this way.',
     }),
   }),
-  output: Schema.Struct({ runId: Schema.String, started: Schema.Boolean, state: RunState, messageId: Schema.optionalKey(Schema.String) }),
+  output: Schema.Struct({
+    runId: Schema.String,
+    started: Schema.Boolean,
+    state: RunState,
+    messageId: Schema.optionalKey(Schema.String),
+    /**
+     * The bus offset `agent.events` published this turn's events after: a watcher subscribes with it as `after` once the
+     * run exists, so a subscription that attaches later still receives the turn's deltas (the durable bus replays them).
+     * A caller that watches before starting the run keeps watching live, as before.
+     */
+    eventsFrom: Schema.optionalKey(Schema.Int),
+  }),
   error: Schema.Union([AgentNotFound, AgentModelMissing, NothingToRun, AgentLoopFailure, ...ThreadErrors]),
   // External runtimes (Claude Code, Codex) contribute impls matched on their agent ids; the native loop serves the rest.
   matchKey: input => input.agent ?? 'default',
@@ -238,6 +257,7 @@ export class SteerUnsupported extends Schema.TaggedError<SteerUnsupported>()('St
 export const agentSteer = defineOperation({
   id: 'agent.steer',
   kind: 'mutation',
+  exposure: ['ui', 'guest'],
   description:
     'Posts a user message to the thread of a turn. `mode: "next-step"` (default) lets a running turn read it at its next model call; `mode: "now"` interrupts the model call (and an interruptible tool) in flight and starts the next step with it. If the turn already ended, a new turn starts with the same agent and model (`delivered: "new-run"`). A runtime that cannot read a message mid-turn stores it in the thread\'s queue instead (`delivered: "queued"`, `queuedId`; agent.queue.list shows it) and sends it as the next turn. Its delivery (queued, delivered, applied) is reported on agent.events. Runs only when the user asked.',
   input: Schema.Struct({ runId: Schema.String, text: Schema.NonEmptyString, mode: Schema.optionalKey(SteerMode) }),
@@ -258,9 +278,14 @@ export const agentSteer = defineOperation({
 export const agentInterrupt = defineOperation({
   id: 'agent.interrupt',
   kind: 'mutation',
+  exposure: ['ui', 'guest'],
   description:
-    'Stops a turn: a model call in flight in this process is cut at once, a running tool finishes first, and the run ends `cancelled` at its next step boundary. Parked turns cancel at once. Runs only when the user asked; agent.run starts a new turn.',
-  input: Schema.Struct({ runId: Schema.String, reason: Schema.optionalKey(Schema.String) }),
+    'Stops a turn: a model call in flight is cut at once (within `runs.pollIntervalMillis` when another process drives the turn), a running tool finishes first, and the run ends `cancelled` at its next step boundary. Parked turns cancel at once. `force` ends a turn that never reaches a step boundary (runs.cancel `force`). Runs only when the user asked; agent.run starts a new turn.',
+  input: Schema.Struct({
+    runId: Schema.String,
+    reason: Schema.optionalKey(Schema.String),
+    force: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Cancel the turn now even if it never reaches a step boundary (a hung turn).' })),
+  }),
   output: Schema.Struct({ runId: Schema.String, state: RunState }),
   error: Schema.Union([AgentRunNotFound, AgentLoopFailure]),
 })
@@ -268,6 +293,7 @@ export const agentInterrupt = defineOperation({
 export const agentsList = defineOperation({
   id: 'agents.list',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "The configured agents (always including the default one) with their model, system prompt, tools and approval mode. `includeModels: true` also returns each external agent CLI's recorded model catalog (`modelChoices`) without starting it; `readModels: true` starts each stale CLI profile once to read it, costing process time and no tokens.",
   input: Schema.Struct({
@@ -296,6 +322,7 @@ const AgentIdentity = Schema.Struct({ id: AgentInfo.fields.id, name: AgentInfo.f
 export const agentsOfThread = defineOperation({
   id: 'agents.ofThread',
   kind: 'query',
+  exposure: ['ui', 'guest'],
   description:
     "The agent a thread's next turn runs when the caller names none (the thread's own agent, else the default), by id, name, glyph and tone only: a reader of the thread who may not list the agents (an invited guest) still names who it queues for. Read-only.",
   input: Schema.Struct({ thread: Schema.String.annotate({ description: 'The thread whose agent to name.' }) }),
@@ -385,6 +412,7 @@ export const isAgentProgress = (output: AgentEventsOutput): output is AgentDeliv
 export const agentEvents = defineOperation({
   id: 'agent.events',
   kind: 'subscription',
+  exposure: ['ui', 'guest'],
   description:
     'Progress of agent turns (deltas, tool calls, approvals, compaction), filtered by run or thread. Each delivery carries the `cursor` it came from: pass it as `after` to resume where another client stopped. `Lagged` says a watcher fell behind.',
   input: Schema.Struct({

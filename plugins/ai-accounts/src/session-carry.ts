@@ -64,6 +64,7 @@ const carryClaude = Effect.fn('claude session carry')(function* (input: {
     Effect.as(null),
     Effect.catch(error => Effect.succeed(error.message)),
   )
+
   return {
     carried: true,
     detail: extrasFailed === null ? `copied ${source} to ${target}` : `copied ${source} to ${target}; its side files were not: ${extrasFailed}`,

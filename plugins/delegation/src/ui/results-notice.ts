@@ -43,6 +43,7 @@ export class ReadResults extends Command.Service<ReadResults>()('results-notice/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+
       return () =>
         Effect.map(Clock.currentTimeMillis, now =>
           Option.match(decodeResults(params['data'] ?? ''), {
@@ -144,9 +145,8 @@ export const ResultsNoticeNoDeps = Def.make({
       .class(styles.notices)
       .attr('data-subagent-results', String(reported))
       .children(
-        reported === 0
-          ? null
-          : turnRunId === undefined
+        reported !== 0 &&
+          (turnRunId === undefined
             ? h.li
                 .key('reported')
                 .class(styles.line)
@@ -154,8 +154,8 @@ export const ResultsNoticeNoDeps = Def.make({
                 .children(
                   h.span.class(bot).attr('aria-hidden', 'true'),
                   `${TextKit.plural({ count: reported, one: 'subagent' })} reported back`,
-                  failed === 0 ? null : h.span.class(styles.failed).children(`· ${failed} failed`),
-                  clock === '' ? null : h.span.class(styles.time).children(clock),
+                  failed !== 0 && h.span.class(styles.failed).children(`· ${failed} failed`),
+                  clock !== '' && h.span.class(styles.time).children(clock),
                 )
             : // The turn's list already counts them: the notice is the moment they reported, and a way back to it.
               h.li.key('reported').children(
@@ -168,10 +168,10 @@ export const ResultsNoticeNoDeps = Def.make({
                   .children(
                     h.span.class(bot).attr('aria-hidden', 'true'),
                     'Subagents reported back',
-                    clock === '' ? null : h.span.class(styles.time).children(clock),
+                    clock !== '' && h.span.class(styles.time).children(clock),
                     h.span.class(classes(stackIcons.external, styles.linkIcon)).attr('aria-hidden', 'true'),
                   ),
-              ),
+              )),
         ...model.results.resumed.map(child =>
           h.li
             .key(`resumed:${child.threadId}`)
@@ -189,7 +189,7 @@ export const ResultsNoticeNoDeps = Def.make({
                 .children('Open thread'),
             ),
         ),
-        model.error === '' ? null : h.li.class(inlineError).attr('role', 'alert').children(model.error),
+        model.error !== '' && h.li.class(inlineError).attr('role', 'alert').children(model.error),
       )
   },
 })

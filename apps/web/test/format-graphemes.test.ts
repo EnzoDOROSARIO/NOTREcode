@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Format } from '../src/web/format.ts'
+import { Format } from '@notrecode/web-plugin/format'
 
 /**
  * `Format.clip` cuts a tool summary to a character budget. It used to slice UTF-16 units, so a summary
@@ -47,6 +47,10 @@ describe('a tool summary cut at its budget', () => {
       if (summary.length > max) continue // `text` is longer than every budget here, so this never fires: it guards max=0.
       assertWhole(summary, max)
     }
+  })
+
+  it('names a tool in words', () => {
+    assert.strictEqual(Format.toolLabel('demo.write'), 'Demo write')
   })
 
   it('leaves a short summary alone', () => {

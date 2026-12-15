@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { JournaledStep } from '@notrecode/runs/contracts'
 import { threadsFork } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
@@ -36,5 +36,6 @@ export const forkTurn = (context: { readonly input: TurnInput; readonly kept: Re
       threadsFork,
       atSeq === undefined || atSeq === 0 ? { threadId: context.input.threadId } : { threadId: context.input.threadId, atSeq },
     )
+
     return { input: { ...context.input, threadId: thread.id }, threadId: thread.id }
   }).pipe(Effect.withSpan('agent turn fork', { attributes: { threadId: context.input.threadId, kept: context.kept.length } }))

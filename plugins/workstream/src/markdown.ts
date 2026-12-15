@@ -1,4 +1,4 @@
-import { Result, Schema } from 'effect'
+import { Array, Result, Schema } from 'effect'
 
 /**
  * A work file in the repository (plans/work/work-hierarchy.md §3): front matter with `work: workstream | phase | plan`,
@@ -18,6 +18,34 @@ type WorkKind = typeof WorkKind.Type
 export const Audience = Schema.Literals(['user', 'internal'])
 export type Audience = typeof Audience.Type
 
+/**
+ * A link to the object a work node owns in a tracker (owner, 2026-12-12): a phase's milestone, a plan's issue, written
+ * in the front matter as an indented `links:` block. `id` is the tracker's immutable id, null while nobody wrote one: a
+ * number or a title is renamed, an id is not, so only the id follows the work through both. A task is a task-list item
+ * in its plan's issue and carries no link of its own.
+ */
+const GithubLink = Schema.Struct({
+  repo: Schema.String.check(Schema.isMinLength(1, { message: 'a GitHub link names its repo, like astahmer/NOTREcode' })),
+  number: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1, { message: 'a GitHub link names its issue or milestone number' })),
+  id: Schema.NullOr(Schema.String),
+})
+const LinearLink = Schema.Struct({
+  team: Schema.String.check(Schema.isMinLength(1)),
+  issue: Schema.String.check(Schema.isMinLength(1)),
+  id: Schema.NullOr(Schema.String),
+})
+const TrackerLinks = Schema.Struct({ github: Schema.optionalKey(GithubLink), linear: Schema.optionalKey(LinearLink) })
+type TrackerLinks = typeof TrackerLinks.Type
+
+/** The tracker sections of a `links:` block and the fields each one carries; nothing else is read there. */
+const trackerFields = {
+  github: { required: ['repo', 'number'], optional: ['id'] },
+  linear: { required: ['team', 'issue'], optional: ['id'] },
+} satisfies Record<string, { readonly required: ReadonlyArray<string>; readonly optional: ReadonlyArray<string> }>
+
+/** The fields one tracker section takes, or undefined when the key names no tracker the block reader knows. */
+const trackerShape = (key: string) => (key === 'github' || key === 'linear' ? trackerFields[key] : undefined)
+
 const Phases = Schema.Array(WorkId).check(Schema.isMaxLength(20))
 
 /** A plan's short label (`short: Ledger`): one word a row or a card prints where the full title does not fit. */
@@ -27,8 +55,21 @@ const ShortLabel = Schema.String.check(
 
 /** Each kind's own keys: only a plan names phases, and only a workstream names no workstream. Unknown keys are refused. */
 const FrontMatter = Schema.Union([
-  Schema.Struct({ work: Schema.Literal('workstream'), id: WorkId, audience: Schema.optionalKey(Audience) }),
-  Schema.Struct({ work: Schema.Literal('phase'), id: WorkId, workstream: WorkId, audience: Schema.optionalKey(Audience) }),
+  Schema.Struct({
+    work: Schema.Literal('workstream'),
+    id: WorkId,
+    audience: Schema.optionalKey(Audience),
+    links: Schema.optionalKey(TrackerLinks),
+    proposals: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
+  Schema.Struct({
+    work: Schema.Literal('phase'),
+    id: WorkId,
+    workstream: WorkId,
+    audience: Schema.optionalKey(Audience),
+    links: Schema.optionalKey(TrackerLinks),
+    proposals: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
   Schema.Struct({
     work: Schema.Literal('plan'),
     id: WorkId,
@@ -36,6 +77,8 @@ const FrontMatter = Schema.Union([
     phases: Schema.optionalKey(Phases),
     short: Schema.optionalKey(ShortLabel),
     audience: Schema.optionalKey(Audience),
+    links: Schema.optionalKey(TrackerLinks),
+    proposals: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
 ])
 
@@ -165,6 +208,8 @@ export const WorkFile = Schema.Struct({
   title: Schema.String,
   /** A plan's declared short label (`short:` in its front matter); absent when it declares none. */
   short: Schema.optionalKey(Schema.String),
+  /** The tracker objects this node owns (a phase's milestone, a plan's issue); null when it links none. */
+  links: Schema.NullOr(TrackerLinks),
   items: Schema.Array(WorkItem),
   /** The ask lines of the file; an ask is never counted as a checklist item. */
   asks: Schema.Array(AskLine),
@@ -215,8 +260,93 @@ export const frontMatterOf = (
   return { fields, bodyStart: end + 1 }
 }
 
-const checklistMark = /^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/u
+const proposalsLine = /^proposals:\s*$/u
 
+/** The `proposals:` block the intake writes: free-form lines, kept as written so a person reads them in the file. */
+const proposalLinesOf = (lines: ReadonlyArray<string>, front: { readonly bodyStart: number }): ReadonlyArray<string> => {
+  const at = lines.findIndex((line, index) => index > 0 && index < front.bodyStart - 1 && proposalsLine.test(line))
+  if (at === -1) return []
+  const found: Array<string> = []
+  for (let index = at + 1; index < front.bodyStart - 1; index += 1) {
+    const raw = lines[index] ?? ''
+    if (raw.trim() === '') break
+    if (!/^\s{2,}\S/u.test(raw)) break
+    found.push(raw.trim())
+  }
+  return found
+}
+
+const decodeLinks = Schema.decodeUnknownResult(TrackerLinks)
+const linksLine = /^links:\s*(.*)$/u
+const blockLine = /^(\s+)([A-Za-z][\w-]*):\s*(.*?)\s*$/u
+
+/**
+ * The `links:` block of the front matter, two levels deep: the tracker, then its fields. A block that does not fit that
+ * shape is reported at its own line instead of guessed, so a malformed link never reads as a file that links nothing.
+ */
+const linkBlockOf = (lines: ReadonlyArray<string>, front: { readonly bodyStart: number }): Result.Result<TrackerLinks | undefined, MarkdownIssue> => {
+  const at = lines.findIndex((line, index) => index > 0 && index < front.bodyStart - 1 && linksLine.test(line))
+  if (at === -1) return Result.succeed(undefined)
+  const opening = at + 1
+  if ((linksLine.exec(lines[at] ?? '')?.[1] ?? '') !== '')
+    return failure(opening, 'links: opens an indented block of tracker sections, like `  github:` then its fields')
+  const sections = new Map<string, Map<string, { readonly value: string; readonly line: number }>>()
+  let section: Map<string, { readonly value: string; readonly line: number }> | undefined
+  let sectionName: string | undefined
+  let last = at
+  for (let index = at + 1; index < front.bodyStart - 1; index += 1) {
+    const raw = lines[index] ?? ''
+    if (raw.trim().length === 0) break
+    const match = blockLine.exec(raw)
+    if (match === null) return failure(index + 1, 'a links line is `  <tracker>:` then `    <field>: <value>`')
+    const indent = (match[1] ?? '').length
+    const key = match[2] ?? ''
+    const value = match[3] ?? ''
+    if (indent === 2) {
+      if (value !== '') return failure(index + 1, `${key}: opens an indented block of fields`)
+      if (trackerShape(key) === undefined) return failure(index + 1, `${key} is not a tracker: use ${Object.keys(trackerFields).join(' or ')}`)
+      section = new Map()
+      sections.set(key, section)
+      sectionName = key
+      last = index
+      continue
+    }
+    if (section === undefined || sectionName === undefined) return failure(index + 1, `${key}: belongs under a tracker section, like \`  github:\``)
+    if (section.has(key)) return failure(index + 1, `${sectionName}: gives ${key}: twice`)
+    section.set(key, { value, line: index + 1 })
+    last = index
+  }
+  if (sections.size === 0) return failure(last + 1, 'links: is empty: add a github: or a linear: section')
+  const built: Record<string, Record<string, string | number | null>> = {}
+  for (const [tracker, fields] of sections) {
+    const shape = trackerShape(tracker)
+    if (shape === undefined) continue
+    const missing = shape.required.filter(name => !fields.has(name))
+    if (missing.length > 0) return failure(opening, `${tracker}: is missing ${missing.join(', ')}`)
+    const unknown = [...fields.keys()].filter(name => !shape.required.includes(name) && !shape.optional.includes(name))
+    const first = unknown[0]
+    if (first !== undefined)
+      return failure(fields.get(first)?.line ?? opening, `${tracker}: has no field ${first}: it takes ${[...shape.required, ...shape.optional].join(', ')}`)
+    const values: Record<string, string | number | null> = {}
+    for (const name of shape.optional) if (!fields.has(name)) values[name] = null
+    for (const [name, field] of fields) {
+      if (name !== 'number') {
+        values[name] = field.value === '' ? null : field.value
+        continue
+      }
+      const number = Number(field.value)
+      if (!Number.isInteger(number) || number < 1)
+        return failure(field.line, `${tracker}: number ${JSON.stringify(field.value)} is not an issue or milestone number`)
+      values[name] = number
+    }
+    built[tracker] = values
+  }
+  const decoded = decodeLinks(built, decodeOptions)
+  if (Result.isFailure(decoded)) return failure(opening, decoded.failure.message)
+  return Result.succeed(decoded.success)
+}
+
+const checklistMark = /^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/u
 /** A token that is a known mark: `^id`, `#user`/`#internal`, or `key:value`. Only trailing ones are split off. */
 const idMark = /^\^([0-9a-hjkmnp-tv-z]{8})$/u
 const audienceMark = /^#(user|internal)$/u
@@ -444,7 +574,11 @@ const read = (input: { readonly path: string; readonly text: string }): Markdown
   const lines = input.text.split(/\r?\n/u)
   const front = frontMatterOf(lines)
   if (front === undefined || !('work' in front.fields)) return { _tag: 'NotWork' }
-  const decoded = decodeFrontMatter(front.fields, decodeOptions)
+  const links = linkBlockOf(lines, front)
+  if (Result.isFailure(links)) return { _tag: 'Malformed', path: input.path, issues: [links.failure] }
+  const proposals = proposalLinesOf(lines, front)
+  const withLinks = links.success === undefined ? front.fields : { ...front.fields, links: links.success }
+  const decoded = decodeFrontMatter(Array.isReadonlyArrayEmpty(proposals) ? withLinks : { ...withLinks, proposals }, decodeOptions)
   if (Result.isFailure(decoded)) return { _tag: 'Malformed', path: input.path, issues: [{ line: 1, message: decoded.failure.message }] }
   const meta = decoded.success
   const body = lines.slice(front.bodyStart)
@@ -507,6 +641,7 @@ const read = (input: { readonly path: string; readonly text: string }): Markdown
     phases: meta.work === 'plan' ? [...new Set(meta.phases ?? [])].sort() : [],
     audience: meta.audience ?? null,
     title: heading === undefined ? input.path : heading.replace(/^#\s+/u, '').trim(),
+    links: meta.links ?? null,
     items,
     asks,
   }

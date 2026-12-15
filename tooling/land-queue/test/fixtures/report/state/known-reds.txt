@@ -1,0 +1,5 @@
+main bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb 2026-12-10 13:00:00
+checked *
+red apps/demo/test/broken.test.ts > a demo app > fails
+red tools/f/test/flaky.test.ts > f > g
+red apps/demo/test/quiet.test.ts > quiet > never refused

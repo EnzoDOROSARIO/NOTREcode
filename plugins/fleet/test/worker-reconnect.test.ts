@@ -1,6 +1,6 @@
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Deferred, Effect, Exit, FileSystem, Option, Path, Queue, Ref, Schedule, Schema, Scope } from 'effect'
 import { Socket } from 'effect/socket'
 import { fleetEnroll, fleetPlugin } from '../src/index.ts'
@@ -23,6 +23,7 @@ const workerHome = (prefix: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const root = yield* fs.makeTempDirectoryScoped({ prefix })
+
     return path.join(root, 'worker')
   })
 
@@ -57,6 +58,7 @@ const lossyCoordinator = (heartbeatMs: number) =>
         )
         .pipe(Effect.ignore),
     )
+
     const address = server.address
     const port = address._tag === 'InetAddressV4' || address._tag === 'InetAddressV6' ? address.port : 0
     return { url: `ws://127.0.0.1:${port}`, hellos }

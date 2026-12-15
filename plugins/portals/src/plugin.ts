@@ -1,30 +1,22 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { portalsPanel } from './ui-metadata.ts'
-import { serveUiFolder } from '@notrecode/docklayout/serve-ui'
+import { portalsPanel, portalsStatusItem } from './ui-metadata.ts'
 import { KeyIdentities, loadInstallationIdentity } from '@notrecode/federation'
 import { type KeyIdentity } from '@notrecode/federation/identity'
-import {
-  contribute,
-  CurrentInvocation,
-  definePlugin,
-  delegationChain,
-  Kernel,
-  type KernelShape,
-  KernelHandle,
-  KernelNotReady,
-  type Participant,
-  Verdict,
-  whenLoaded,
-} from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { delegationChain } from '@notrecode/kernel/delegation'
+import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape, KernelHandle, KernelNotReady } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { type Right, threadsAccess } from '@notrecode/members/contracts'
 import { processesList, processesScratchList } from '@notrecode/processes/contracts'
 import { RelayCarriers } from '@notrecode/relay/carrier'
 import { PortalChannelRefused, RelayPortals } from '@notrecode/relay/config'
 import { relayStatus } from '@notrecode/relay/contracts'
 import { migrate } from '@notrecode/storage'
-import { Clock, Context, Effect, Layer, Option, Path, PubSub, Schema, Stream } from 'effect'
+import { Clock, Context, Effect, Layer, Match, Option, PubSub, Schema, Stream } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { Socket } from 'effect/socket'
@@ -108,12 +100,6 @@ const describeError = (error: unknown): string =>
   error instanceof Error
     ? error.message
     : Option.match(Schema.decodeUnknownOption(FailureMessage)(error), { onNone: () => 'the portal stream failed', onSome: each => each.message })
-
-/** The plugin's own `ui/` folder, served through `ui.module` like every plugin's UI (`serveUiFolder`). */
-const uiRoot = Effect.gen(function* () {
-  const path = yield* Path.Path
-  return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
-})
 
 const storeFailure = (message: string) =>
   new PortalStorageFailure({ message, hint: 'Retry; if it keeps failing, check that the SQLite database file is writable and not locked.' })
@@ -344,22 +330,22 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           return yield* kernel.invoke(threadsAccess, { thread }).pipe(
             Effect.map(access => access.rights),
             // Each tag keeps its meaning; a failure that is not the members guard's own is not turned into success.
-            Effect.mapError(error => {
-              switch (error._tag) {
-                case 'OperationDenied':
-                  return refused('forbidden', error.reason, error.hint ?? `Ask a thread manager to share the thread with you.`)
-                case 'MembersFailure':
-                  return refused('invalid', `the thread ${thread} cannot be read: ${error.message}`, error.hint)
-                case 'ResolutionError':
-                  return refused(
+            Effect.mapError(error =>
+              Match.value(error).pipe(
+                Match.tag('OperationDenied', denied =>
+                  refused('forbidden', denied.reason, denied.hint ?? `Ask a thread manager to share the thread with you.`),
+                ),
+                Match.tag('MembersFailure', failed => refused('invalid', `the thread ${thread} cannot be read: ${failed.message}`, failed.hint)),
+                Match.tag('ResolutionError', () =>
+                  refused(
                     'members-off',
                     `membership is not answering, so nobody but the owner may open a portal`,
                     'Retry; if it keeps failing, check that the members plugin is healthy (`notre doctor`).',
-                  )
-                default:
-                  return storeFailure(`the thread access could not be checked (${error._tag})`)
-              }
-            }),
+                  ),
+                ),
+                Match.orElse(other => storeFailure(`the thread access could not be checked (${other._tag})`)),
+              ),
+            ),
           )
         })
 
@@ -415,6 +401,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
               `the process ${input.process} exports no port${input.portName === undefined ? '' : ` named ${input.portName}`}`,
               'Pass the port it actually listens on with `--port`, or start the process with an exported port.',
             )
+
           return named[1]
         })
 
@@ -484,6 +471,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           } satisfies NewPortal
           yield* store.insert(stored)
           yield* record({ portal: id, thread: input.thread, at, kind: 'opened', participant: invocation.participant.id, carrier: null })
+
           return { ...stored, status: 'open' as const }
         }).pipe(Effect.withSpan('portal open'))
 
@@ -503,6 +491,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           // Every open channel ends now, and the gateway stops accepting this portal's cookies.
           yield* PubSub.publish(ended, portal.id)
           if (gateway !== undefined) yield* gateway.close(portal.id)
+
           return closed
         }).pipe(Effect.withSpan('portal close'))
 
@@ -521,6 +510,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           const extended = yield* store.extend({ id: portal.id, expiresAt, now: at })
           if (extended === null) return yield* notFound(portal.id)
           yield* record({ portal: portal.id, thread: portal.thread, at, kind: 'extended', participant: invocation.participant.id, carrier: null })
+
           return extended
         }).pipe(Effect.withSpan('portal extend'))
 
@@ -530,6 +520,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           const held = yield* requireRight(kernel, input.thread, 'read')
           const at = yield* now
           const portals = yield* store.list({ thread: input.thread, now: at })
+
           const canManage = held.includes('manage')
           return portals.map(portal => listed(portal, canManage))
         }).pipe(Effect.withSpan('portal list'))
@@ -595,6 +586,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           const portal = yield* portalById(input.id, at)
           yield* requireRight(kernel, portal.thread, 'read')
           yield* ensureOpen(portal, at, invocation.participant.id)
+
           return { url: yield* gateway.ticketUrl({ portal: portal.id, participant: invocation.participant }) }
         }).pipe(Effect.withSpan('portal ticket'))
 
@@ -635,6 +627,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
               hint: 'Set `relay.url` in the plugin config (`notre plugins configure relay`) and hold the connection with `notre serve`, then mint the link again.',
               needs: [relayNeed],
             })
+
           return {
             link: PortalLinks.format({
               portal: portal.id,
@@ -650,6 +643,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
         Effect.gen(function* () {
           const route = yield* store.route({ id, now: at })
           if (route === null) return yield* notFound(id)
+
           return route
         })
 
@@ -701,6 +695,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
               'Read the portal again (`notre portals list <thread>`) and move the route from the generation it shows.',
             )
           yield* record({ portal: portal.id, thread: portal.thread, at, kind: 'moved', participant: invocation.participant.id, carrier: null })
+
           // The portal itself stays exactly as it was, gateway listener and browser sessions included: each request
           // resolves the route again, so a viewer that was already connected reaches the new service on its next one.
           return moved
@@ -717,6 +712,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           yield* ensureOpen(portal, at, viewer.id)
           yield* record({ portal: portal.id, thread: portal.thread, at, kind: 'connected', participant: viewer.id, carrier: carrier ?? null })
           const route = yield* routeOf(portal.id, at)
+
           return { port: route.port, epoch: route.epoch, generation: route.generation }
         }).pipe(Effect.withSpan('portal connect'))
 
@@ -831,6 +827,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
             return yield* notFound(portal.id)
           }
           yield* record({ portal: portal.id, thread: portal.thread, at, kind: 'published', participant: invocation.participant.id, carrier: null })
+
           return published
         }).pipe(Effect.withSpan('portal publish'))
 
@@ -847,6 +844,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           const cleared = yield* store.publish({ id: portal.id, publicUrl: null, now: at })
           if (cleared === null) return yield* notFound(portal.id)
           yield* record({ portal: portal.id, thread: portal.thread, at, kind: 'unpublished', participant: invocation.participant.id, carrier: null })
+
           return cleared
         }).pipe(Effect.withSpan('portal unpublish'))
 
@@ -905,24 +903,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
         })
 
       // The status bar's count of this thread's open portals (`statusbar.items`): off with `plugins.builtin.portals.config.panel`.
-      const ui = settings.panel
-        ? [
-            yield* serveUiFolder({ plugin: 'portals', root: yield* uiRoot }),
-            contributeUi({
-              plugin: 'portals',
-              entries: [
-                {
-                  _tag: 'SlotItem',
-                  plugin: 'portals',
-                  slot: 'statusbar.items',
-                  id: 'portals.status',
-                  title: 'Portals',
-                  source: { _tag: 'Module', path: 'ui/portals-status.js' },
-                },
-              ],
-            }),
-          ]
-        : []
+      const ui = settings.panel ? [contributeUi({ plugin: 'portals', entries: [portalsStatusItem] })] : []
 
       return [
         contribute(portalsOpen).impl({ name: 'sqlite-listen', strength: 'default', run: open }),

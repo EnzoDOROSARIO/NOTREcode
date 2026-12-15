@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Cause, Effect, Exit, FileSystem, Path } from 'effect'
-import { assertBrowserSafe, nodeGlobalsOf, repositoryRootOf, specifiersOf } from './browser-safe.ts'
+import { assertBrowserSafe, nodeGlobalsOf, specifiersOf } from './browser-safe.ts'
+import { repositoryRootOf } from './repository-root.ts'
 
 const refusalOf = (exit: Exit.Exit<unknown, unknown>) => (Exit.isFailure(exit) ? Cause.pretty(exit.cause) : '')
 
@@ -15,6 +16,7 @@ const fixture = Effect.gen(function* () {
       const directory = path.join(root, 'packages', name)
       yield* fs.makeDirectory(path.join(directory, 'src'), { recursive: true })
       yield* fs.writeFileString(path.join(directory, 'package.json'), `${JSON.stringify({ name: `@notrecode/${name}`, exports: { '.': './src/index.ts' } })}\n`)
+
       return directory
     })
   const safe = yield* packageOf('safe')
@@ -27,6 +29,7 @@ const fixture = Effect.gen(function* () {
   // The specifier is built at run time, so this repository's own no-node-imports guard never sees a copy of it.
   const builtin = ['node', 'path'].join(':')
   yield* fs.writeFileString(path.join(unsafe, 'src', 'index.ts'), `import { join } from '${builtin}'\nexport const where = join\n`)
+
   return { root, safe: path.join(safe, 'src', 'index.ts'), unsafe: path.join(unsafe, 'src', 'index.ts') }
 })
 

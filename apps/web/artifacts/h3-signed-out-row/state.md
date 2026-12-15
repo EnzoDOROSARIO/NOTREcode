@@ -58,7 +58,7 @@ and then a delayed `Loaded` with A and B: A stays absent, B stays listed.
 element added or removed at that width. What the phone reader sees is decided by the DOM assertions above, so the proof
 is the scene case rather than a second layout path: after the revoke answers, the panel's only status about this device
 is `#sessions-signed-out` ("This device is signed out. This page shows the sign-in screen within five seconds, and
-`mao web login` mints a fresh link."), with no `data-session-self="true"` row and no sign-out action beneath it.
+`notre web login` mints a fresh link."), with no `data-session-self="true"` row and no sign-out action beneath it.
 
 ## Captures
 

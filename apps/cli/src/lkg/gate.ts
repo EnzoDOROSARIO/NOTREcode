@@ -1,8 +1,9 @@
-import { Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
+import { Effect, FileSystem, Option, Path, Record, Ref, Schema } from 'effect'
 import { LkgData } from './data.ts'
 import { type Captured, capture, shellQuote } from './process.ts'
 import { untilReadyLine } from './ready-line.ts'
 import type { GateCheck, MigrationRef } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 interface GateInput {
   /** The candidate's dist directory (bundle, chunks, maybe the Bun binary). */
@@ -41,22 +42,22 @@ const dataLocationKeys = new Set(['dataDir', 'sqlite'])
  * Builds the home the candidate runs on: the live `config.json` minus its data location (so a candidate that cannot
  * decode the user's config is refused) and a `VACUUM INTO` snapshot of the live database.
  */
-const prepareDataHome = (options: { readonly input: GateInput; readonly home: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    yield* fs.makeDirectory(path.join(options.home, 'data'), { recursive: true })
-    const config = path.join(options.input.liveHome, 'config.json')
-    if (yield* fs.exists(config)) {
-      const text = yield* fs.readFileString(config)
-      const decoded = Schema.decodeUnknownOption(ConfigObject)(text)
-      const kept = Option.map(decoded, value => Object.fromEntries(Object.entries(value).filter(([key]) => !dataLocationKeys.has(key))))
-      yield* fs.writeFileString(path.join(options.home, 'config.json'), Option.match(kept, { onNone: () => text, onSome: value => JSON.stringify(value) }))
-    }
-    const database = path.join(options.home, 'data', 'notrecode.sqlite')
-    if (yield* fs.exists(options.input.liveDatabase)) yield* LkgData.snapshotDatabase({ from: options.input.liveDatabase, to: database })
-    return database
-  })
+const prepareDataHome = Effect.fn('data home prepare')(function* (options: { readonly input: GateInput; readonly home: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  yield* fs.makeDirectory(path.join(options.home, 'data'), { recursive: true })
+  const config = path.join(options.input.liveHome, 'config.json')
+  if (yield* fs.exists(config)) {
+    const text = yield* fs.readFileString(config)
+    const decoded = Schema.decodeUnknownOption(ConfigObject)(text)
+    const kept = Option.map(decoded, value => Record.filter(value, (_, key) => !dataLocationKeys.has(key)))
+    yield* fs.writeFileString(path.join(options.home, 'config.json'), Option.match(kept, { onNone: () => text, onSome: value => JSON.stringify(value) }))
+  }
+  const database = path.join(options.home, 'data', 'notrecode.sqlite')
+  if (yield* fs.exists(options.input.liveDatabase)) yield* LkgData.snapshotDatabase({ from: options.input.liveDatabase, to: database })
+
+  return database
+})
 
 /**
  * The health gate. Each check runs the candidate as a separate process on its own home, never on the live one, and the
@@ -91,7 +92,7 @@ export const runGate = Effect.fn('lkg gate')(function* (input: GateInput) {
     path.join(serveHome, 'config.json'),
     JSON.stringify({ server: { host: '127.0.0.1', tokens: [{ token: 'secret:LKG_GATE', participant: { id: 'lkg-gate', kind: 'human' } }] } }),
   )
-  const gateToken = crypto.randomUUID()
+  const gateToken = WallClock.randomId()
   const database = yield* prepareDataHome({ input, home: dataHome })
   const data = yield* LkgData.readMigrations(database)
 
@@ -190,6 +191,7 @@ export const runGate = Effect.fn('lkg gate')(function* (input: GateInput) {
         }))
       )
         return Option.none<string>()
+
       return Option.some(version)
     })
 
@@ -197,6 +199,7 @@ export const runGate = Effect.fn('lkg gate')(function* (input: GateInput) {
   const finish = (migrations: ReadonlyArray<MigrationRef>) =>
     Effect.gen(function* () {
       const all = yield* Ref.get(checks)
+
       return {
         ok: all.length > 0 && all.every(check => check.ok),
         version: Option.getOrElse(passed, () => 'unknown'),

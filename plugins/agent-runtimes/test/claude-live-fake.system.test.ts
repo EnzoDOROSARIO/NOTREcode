@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * `fixtures/claude-live/fake-claude.mjs`, the fake `claude` later runtime tests put on PATH, replays a recorded session:
@@ -38,6 +39,7 @@ const replay = (lines: ReadonlyArray<string>) =>
           [Stream.runCollect(Stream.splitLines(Stream.decodeText(child.stdout))), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout: [...stdout].filter(line => line !== ''), stderr, exitCode: Number(exitCode) }
       }),
     )
@@ -47,6 +49,7 @@ const recordedLines = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const text = yield* fs.readFileString(yield* path.fromFileUrl(capture))
+
   return text
     .split('\n')
     .filter(line => line !== '')
@@ -59,7 +62,7 @@ describe('the fake claude', () => {
       Effect.gen(function* () {
         const records = yield* recordedLines
         const stdin = records.flatMap(record => (record.dir === 'stdin' ? [decodeSentUser(record.data)] : []))
-        const live = stdin.map(() => crypto.randomUUID())
+        const live = stdin.map(() => WallClock.randomId())
         const written = stdin.map((message, index) => JSON.stringify({ ...message, uuid: live[index] }))
         const result = yield* replay(written)
         assert.strictEqual(result.exitCode, 0, result.stderr)

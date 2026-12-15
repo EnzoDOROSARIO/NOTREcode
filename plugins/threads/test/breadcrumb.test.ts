@@ -14,6 +14,8 @@ const node = (id: string, parent: string | null) => ({
   model: null,
   state: 'idle' as const,
   host: '',
+  startedAt: null,
+  endedAt: null,
 })
 const family = [node('root', null), node('a', 'root'), node('b', 'root'), node('a1', 'a'), node('a1x', 'a1'), node('a1y', 'a1')]
 
@@ -63,5 +65,40 @@ describe('the thread breadcrumb lineage', () => {
 
   it('is nothing for a thread outside the tree', () => {
     assert.isNull(Lineage.of(family, 'elsewhere'))
+  })
+
+  // Owner 2026-12-14: the "N sub-threads" list named titles only; DSH's switcher says each one's state and how long it worked.
+  it('lists the running sub-threads by default, says how many it hides, and every one when asked', () => {
+    const kids = [
+      { ...node('run', 'root'), state: 'working' as const, startedAt: 1_000 },
+      { ...node('asks', 'root'), state: 'waiting' as const, startedAt: 2_000 },
+      { ...node('done', 'root'), startedAt: 1_000, endedAt: 66_000 },
+      { ...node('broke', 'root'), state: 'failed' as const, startedAt: 1_000, endedAt: 3_000 },
+      node('never', 'root'),
+    ]
+    const running = Lineage.filtered({ nodes: kids, current: 'root', showAll: false })
+    assert.deepStrictEqual(
+      running.shown.map(each => each.id),
+      ['run', 'asks'],
+    )
+    assert.strictEqual(running.hidden, 3)
+    assert.deepStrictEqual(
+      Lineage.filtered({ nodes: kids, current: 'root', showAll: true }).shown.map(each => each.id),
+      ['run', 'asks', 'done', 'broke', 'never'],
+    )
+    // The thread you are on stays listed, whatever it does.
+    assert.include(
+      Lineage.filtered({ nodes: kids, current: 'done', showAll: false }).shown.map(each => each.id),
+      'done',
+    )
+    assert.deepStrictEqual(
+      kids.map(each => Lineage.status(each)),
+      ['working', 'waiting', 'done', 'failed', 'idle'],
+    )
+    // Running: to now; settled: start to end; nothing on record: no duration at all.
+    assert.deepStrictEqual(
+      kids.map(each => Lineage.duration(each, 126_000)),
+      ['2m 05s', '2m 04s', '1m 05s', '2s', ''],
+    )
   })
 })

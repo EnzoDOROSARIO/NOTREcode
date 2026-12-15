@@ -13,11 +13,11 @@
           "file": "plugins/compositions/test/compositions.test.ts",
           "test": "reorders and disables contributions as data; explain shows who arranged what; dryRun changes nothing"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/compositions-configure.txt" },
+        { "kind": "cli", "recording": "plugins/compositions/artifacts/compositions-configure.txt" },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/compositions-desktop-01-operations.png",
-          "phone": "apps/web/artifacts/compositions-phone-01-operations.png"
+          "desktop": "plugins/compositions/artifacts/compositions-desktop-01-operations.png",
+          "phone": "plugins/compositions/artifacts/compositions-phone-01-operations.png"
         }
       ]
     },
@@ -33,9 +33,9 @@
           "file": "plugins/compositions/test/compositions.test.ts",
           "test": "history, diff and rollback: a rollback is a new version that restores the old behavior"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/compositions-history.txt" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/compositions-diff.txt" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/compositions-rollback.txt" }
+        { "kind": "cli", "recording": "plugins/compositions/artifacts/compositions-history.txt" },
+        { "kind": "cli", "recording": "plugins/compositions/artifacts/compositions-diff.txt" },
+        { "kind": "cli", "recording": "plugins/compositions/artifacts/compositions-rollback.txt" }
       ]
     },
     {
@@ -50,9 +50,9 @@
           "file": "plugins/compositions/test/compositions.test.ts",
           "test": "an agent proposes with a before/after preview; it cannot configure or approve; a person approves and it applies"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/compositions-proposals.txt" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/compositions-approve.txt" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/compositions-resolve.txt" }
+        { "kind": "cli", "recording": "plugins/compositions/artifacts/compositions-proposals.txt" },
+        { "kind": "cli", "recording": "plugins/compositions/artifacts/compositions-approve.txt" },
+        { "kind": "cli", "recording": "plugins/compositions/artifacts/compositions-resolve.txt" }
       ]
     },
     {
@@ -67,7 +67,7 @@
           "file": "plugins/compositions/test/compositions.test.ts",
           "test": "changes are validated against the live registry; a rejected plan stores nothing and keeps serving"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/compositions-configure-invalid.txt" }
+        { "kind": "cli", "recording": "plugins/compositions/artifacts/compositions-configure-invalid.txt" }
       ]
     },
     {
@@ -92,19 +92,24 @@
     {
       "id": "operations-panel",
       "title": "The operations panel draws the arrangement of an operation",
-      "summary": "The compositions plugin contributes a layout panel: `ui.module` serves its frame, so a person can open Operations in the app and read the arrangement of an operation, its contributions and its versions. Each plan switches between its phase table and a graph: the phases as columns in call order (stacked on a phone or a narrow panel), a card per contribution, the guards' combine rule, the winner marked, shadowed and skipped ones with their reason; arrow keys move between cards and a card opens its plugin's page. The graph's script loads the first time Graph is picked.",
+      "summary": "The compositions plugin contributes the Operations panel, an Effect UI island loaded when it is opened, so a person can read the live registry by namespace, filter it by kind, Extended or Unresolved and search it, and open the arrangement of one operation. Each plan switches between its phase table and a graph: the phases as columns in call order (stacked in a narrow panel), a card per contribution, the guards' combine rule, the winner marked, shadowed and skipped ones with their reason; a card opens its plugin's page beside the panel. The search, the filters and Table | Graph are the panel's own URL state.",
       "surfaces": ["web"],
       "operations": ["compositions.blocks"],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/compositions/test/compositions.test.ts",
-          "test": "the panel is a layout contribution and its frame is served by ui.module"
+          "test": "the panel is a layout contribution drawn by the plugin’s own Effect UI island"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/compositions/test/operations.effect.test.ts",
+          "test": "two panels keep their own state: a row opened and a filter picked in one leave the other alone"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/compositions-desktop-01-operations.png",
-          "phone": "apps/web/artifacts/compositions-phone-01-operations.png"
+          "desktop": "plugins/compositions/artifacts/compositions-desktop-01-operations.png",
+          "phone": "plugins/compositions/artifacts/compositions-phone-01-operations.png"
         },
         {
           "kind": "unit",
@@ -113,8 +118,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/operations-graph-desktop.png",
-          "phone": "apps/web/artifacts/operations-graph-phone.png"
+          "desktop": "plugins/compositions/artifacts/operations-graph-desktop.png",
+          "phone": "plugins/compositions/artifacts/operations-graph-phone.png"
         }
       ]
     }

@@ -14,7 +14,7 @@ const hostsOf = (env: Readonly<Record<string, string | undefined>>) => {
 
 /**
  * `plans/17-verification-debt.md` CP5: compute-microvm against the user's own hosts, read-only. Runs
- * `plugins/compute/test/microvm-real.system.test.ts`, which probes each host over ssh (BatchMode, ConnectTimeout 5)
+ * `plugins/compute-microvm/test/microvm-real.system.test.ts`, which probes each host over ssh (BatchMode, ConnectTimeout 5)
  * and reports KVM, the binaries, and the engine and isolation `compute.provision --provider microvm` would choose. It never
  * installs or starts anything (the lifecycle is `compute/microvm-lifecycle`).
  */
@@ -33,12 +33,13 @@ export const microvmReal: Check = {
       if (hosts === '') return Checks.skipped('no host: set NOTRECODE_VERIFY_MICROVM_HOSTS to name=user@host[,…]')
       const result = yield* Commands.run({
         command: 'pnpm',
-        args: ['exec', 'vitest', 'run', 'plugins/compute/test/microvm-real.system.test.ts', '--project', 'system'],
+        args: ['exec', 'vitest', 'run', 'plugins/compute-microvm/test/microvm-real.system.test.ts', '--project', 'system'],
         cwd: context.repoRoot,
         env: { NOTRECODE_VERIFY_MICROVM: '1', NOTRECODE_VERIFY_MICROVM_HOSTS: hosts },
         timeoutMs: 180_000,
       })
       yield* Checks.requireThat(result.exitCode === 0, `the microVM probe run exited ${result.exitCode}`, Checks.tail(result.stdout, result.stderr))
+
       const lines = `${result.stdout}\n${result.stderr}`.match(/microvm-real [^"\n]+/gu) ?? []
       if (lines.length === 0) return Checks.skipped('the probe test printed no host line (was NOTRECODE_VERIFY_MICROVM passed through?)')
       if (lines.every(line => line.includes('reachable=false')))
@@ -226,6 +227,7 @@ export const microvmLifecycle: Check = {
           /processes=0/u.test(left.stdout) && /directory=gone/u.test(left.stdout) && /taps=0/u.test(left.stdout) && /netns=0/u.test(left.stdout),
           `leftovers on ${target}: ${leftovers}`,
         )
+
         return Checks.passed(
           `a rootless Firecracker ${firecrackerVersion} microVM on ${target} (guest kernel ${ran}) booted the rootfs compute.microvm.image.build made (${image?.[2] ?? '?'}), enrolled through MMDS, ran fleet.run and was released; gate: ${summary}; prepared ${linked.stdout.trim().split('\n').at(-1) ?? '?'} MB; after cleanup: ${leftovers}`,
           Checks.quote(result.stdout, 8),

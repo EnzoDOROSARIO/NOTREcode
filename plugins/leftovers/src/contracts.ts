@@ -1,4 +1,5 @@
-import { defineOperation, idempotencyKeyField } from '@notrecode/kernel'
+import { idempotencyKeyField } from '@notrecode/kernel/idempotency-key'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Option, Schema } from 'effect'
 
 /**
@@ -287,6 +288,9 @@ export type KindReport = typeof KindReport.Type
 export const leftoversList = defineOperation({
   id: 'leftovers.list',
   kind: 'query',
+  exposure: ['admin'],
+  // Fans out over the seam implementations the loaded plugins register (the kinds it reports as unread otherwise).
+  readsSeams: true,
   description:
     'What the installation no longer needs and can remove: orphaned processes, thread workspaces whose thread is archived or gone, parked runs, expired artifacts, and anything a starter recorded as owned whose owner is gone (a server, a daemon, a background job, a scratch home), with the kinds that could not be read. The preview `leftovers.remove` takes ids from: it re-scans, so an id that disappeared is refused. Read-only.',
   input: Schema.Struct({
@@ -305,6 +309,7 @@ export const leftoversList = defineOperation({
 export const leftoversRemove = defineOperation({
   id: 'leftovers.remove',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Removes leftovers listed by leftovers.list: cancels parked runs, stops orphaned processes through processes.stop (never by pid), deletes expired artifacts and removes thread workspaces whose thread is gone. Cannot be undone: requires confirm: true and runs only when the user asked. Only what a fresh leftovers.list shows is touched; every other id answers removed: false.',
   input: Schema.Struct({

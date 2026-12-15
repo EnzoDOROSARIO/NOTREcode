@@ -1,5 +1,5 @@
 import { agentPresetsResolve, PresetResolution, PresetResolveFailed } from '@notrecode/agent-loop/seams'
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 
@@ -45,8 +45,8 @@ export const ToolPolicy = Schema.Union([
 export type ToolPolicy = typeof ToolPolicy.Type
 
 /** `inherit` keeps the agent's approval mode; `ask` asks before every change. There is no looser value. */
-export const PresetApprovals = Schema.Literals(['inherit', 'ask'])
-export type PresetApprovals = typeof PresetApprovals.Type
+const PresetApprovals = Schema.Literals(['inherit', 'ask'])
+type PresetApprovals = typeof PresetApprovals.Type
 
 /**
  * Where a preset's notes live. `shared` (default): every note the memory plugin holds reaches the digest as before.
@@ -55,11 +55,11 @@ export type PresetApprovals = typeof PresetApprovals.Type
  */
 const PresetMemory = Schema.Literals(['shared', 'own'])
 
-export const PresetBudget = Schema.Struct({
+const PresetBudget = Schema.Struct({
   /** Model calls per turn; the lower of this and the agent's own `maxSteps` applies. */
   maxSteps: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))),
 })
-export type PresetBudget = typeof PresetBudget.Type
+type PresetBudget = typeof PresetBudget.Type
 
 /** A preset as data: what `.notrecode/agents/<id>.json`, `<home>/agents/<id>.json` and the plugin config hold. */
 export const AgentPreset = Schema.Struct({
@@ -129,7 +129,7 @@ const WriteTarget = Schema.Literals(['home', 'project'])
 const Errors = Schema.Union([PresetNotFound, PresetWriteFailed])
 
 /** What `remove` did, or (`confirmed: false`) what it would do: the copy it deletes and what shows instead. */
-export const AgentPresetRemoval = Schema.Struct({
+const AgentPresetRemoval = Schema.Struct({
   id: PresetId,
   confirmed: Schema.Boolean,
   /** The home or project file it deletes (or would), `null` when there is none to delete. */
@@ -139,7 +139,7 @@ export const AgentPresetRemoval = Schema.Struct({
 })
 
 /** What `disable` and `enable` did to the hidden list, and the preset's state afterwards. */
-export const AgentPresetVisibility = Schema.Struct({
+const AgentPresetVisibility = Schema.Struct({
   id: PresetId,
   /** Whether the list changed: disabling a disabled preset (or enabling an enabled one) is a no-op. */
   changed: Schema.Boolean,
@@ -151,6 +151,7 @@ export const AgentPresetVisibility = Schema.Struct({
 export const agentPresetsList = defineOperation({
   id: 'agentPresets.list',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'Every agent preset (role prompt, model, tool policy, approvals) with its source: home files, then trusted project files, then plugin config, then the built-ins. Read-only.',
   input: Schema.Struct({ tag: Schema.optionalKey(Schema.String) }),
@@ -230,6 +231,7 @@ export const agentPresetsEnable = defineOperation({
 export const agentPresetsSet = defineOperation({
   id: 'agentPresets.set',
   kind: 'mutation',
+  exposure: ['ui'],
   description:
     "Chooses the agent preset of a thread (with threadId) or the installation default (without); `inherit` drops a thread's own choice so it follows the default; `none` runs the thread with no preset even under a default. Applies from the thread's next turn, never the running one. An agent may only switch its own thread to a preset that is not looser (same approvals, no wider tools, no higher step cap); anything else asks a person. Run only when the user asked.",
   input: Schema.Struct({ threadId: Schema.optionalKey(Schema.String), preset: PresetChoice }),

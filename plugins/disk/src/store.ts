@@ -156,6 +156,7 @@ export const makeDiskStore = (sql: SqlClient.SqlClient) => {
       const stores = yield* decodeStores(row.stores)
       const unattributed = yield* decodeUnattributed(row.unattributed)
       const errors = yield* decodeErrors(row.errors)
+
       return {
         at: row.at,
         elapsedMs: row.elapsedMs,
@@ -196,6 +197,7 @@ export const makeDiskStore = (sql: SqlClient.SqlClient) => {
         Effect.gen(function* () {
           const decoded = yield* decodeLinkRow(row)
           const holders = yield* decodeHolders(decoded.holders)
+
           return { key: decoded.key, bytes: decoded.bytes, links: decoded.links, holders } satisfies DiskLink
         }),
       )

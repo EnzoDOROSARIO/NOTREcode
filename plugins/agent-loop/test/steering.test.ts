@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ModelMessage, ModelRequest } from '@notrecode/models/contracts'
 import { type RunEventBody, runsWatch, type RunState } from '@notrecode/runs'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
@@ -15,6 +15,7 @@ const startThread = (text: string) =>
     const kernel = yield* Kernel
     const thread = yield* kernel.invoke(threadsCreate, { title: 'steering' })
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+
     return thread.id
   })
 
@@ -31,6 +32,7 @@ const settled = (runId: string) =>
       Stream.filter((event): event is Extract<RunEventBody, { _tag: 'Lifecycle' }> => event._tag === 'Lifecycle' && settledStates.includes(event.state)),
       Stream.runHead,
     )
+
     return Option.getOrThrow(event)
   })
 

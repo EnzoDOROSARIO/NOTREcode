@@ -3,11 +3,11 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { platform, type Viewport } from './dev-session.ts'
-import { servedBundle, setupLeft } from './served-app.ts'
+import { openThreads, platform, servedBundle, setupLeft, type Viewport } from '@notrecode/web-testing'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
- * Multiplayer M5 on the real app (docs/research/multiplayer-web-2026-12-06.md): the phone approval from an invitation to
+ * Multiplayer M5 on the real app (research/multiplayer-web-2026-12-06.md): the phone approval from an invitation to
  * everyone's receipt. One real `notre serve`, the owner's page at 1280 px and a member invitation's page (named Bea, allowed
  * to approve) at 390 px on one thread whose run parks on a write. Bea approves on her phone; both pages then read
  * "Approved by Bea" where the buttons were, and the owner never pressed anything.
@@ -111,6 +111,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
     )
     if (Option.isNone(line))
       return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
+
     return { child, url: line.value }
   })
 
@@ -125,6 +126,7 @@ const call = (options: { readonly url: string; readonly token: string; readonly 
           body: JSON.stringify(options.body),
         }),
       )
+
       return { status: response.status, body: yield* Effect.tryPromise(() => response.text()) }
     }),
     answered => ({ ...answered, ok: answered.status === 200 }),
@@ -135,6 +137,7 @@ const callOk = (options: { readonly url: string; readonly token: string; readonl
   Effect.gen(function* () {
     const answered = yield* call(options)
     if (!answered.ok) return yield* Effect.die(new Error(`${options.operation} answered ${answered.status}: ${answered.body}`))
+
     return answered.body
   })
 
@@ -148,7 +151,7 @@ const InboxKinds = Schema.Struct({ items: Schema.Array(Schema.Struct({ kind: Sch
  */
 const openThread = (page: Page, viewport: Viewport, title: string, threadId: string) =>
   Effect.gen(function* () {
-    if (viewport.touch === true) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
+    if (viewport.touch === true) yield* openThreads(page, viewport)
     yield* Effect.promise(async () => {
       const row = page.locator('#threads li[data-thread]', { hasText: title })
       // Nothing was sent in it yet, so the list files it in the closed "Empty drafts" group: one press opens the group.
@@ -187,9 +190,9 @@ const multiplayerSession = (invite: InviteAsk) =>
       scriptFile,
       JSON.stringify([{ toolCalls: [{ name: 'fs_write', params: { path: 'notes.txt', content: 'token=sk-live-123\n' } }] }, { text: ['Written.'] }]),
     )
-    const ownerToken = `owner-${crypto.randomUUID()}`
+    const ownerToken = `owner-${WallClock.randomId()}`
     // Two people the owner shares the thread with by name (M10): Lee may approve, Carol only reads.
-    const people = { lee: `lee-${crypto.randomUUID()}`, carol: `carol-${crypto.randomUUID()}` }
+    const people = { lee: `lee-${WallClock.randomId()}`, carol: `carol-${WallClock.randomId()}` }
     const port = yield* reservePort
     const publicUrl = `http://${tailnetHost}:${String(port)}`
     yield* fs.writeFileString(
@@ -264,6 +267,7 @@ const multiplayerSession = (invite: InviteAsk) =>
           Effect.promise(() => context.newPage()),
           (current: Page) => Effect.promise(() => current.close()),
         )
+
         page.on('pageerror', error => pageErrors.push(`${label}: ${error.message}`))
         const received: Array<string> = []
         traffic.set(page, received)
@@ -302,6 +306,7 @@ const multiplayerSession = (invite: InviteAsk) =>
       yield* Effect.promise(() => owner.fill('#message-draft', 'Write the notes'))
       yield* Effect.promise(() => owner.locator('#send').click())
       yield* Effect.promise(() => owner.locator('#approve').waitFor({ state: 'visible', timeout: 30_000 }))
+
       return owner
     })
 
@@ -312,6 +317,7 @@ const multiplayerSession = (invite: InviteAsk) =>
         yield* Effect.promise(() => guest.goto(invitation.link))
         yield* connected(guest)
         yield* openThread(guest, phone, title, thread.id)
+
         return guest
       })
 
@@ -352,6 +358,7 @@ const multiplayerSession = (invite: InviteAsk) =>
         )
         yield* Effect.promise(() => page.goto(link.link))
         yield* connected(page)
+
         return page
       })
 

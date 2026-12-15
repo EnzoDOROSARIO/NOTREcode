@@ -1,6 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, Stdio } from 'effect'
-import { contribute, definePlugin, makeKernel, Verdict, withInvocation } from '../src/index.ts'
+import { contribute, Verdict } from '../src/contribution.ts'
+import { withInvocation } from '../src/invocation.ts'
+import { makeKernel } from '../src/kernel.ts'
+import { definePlugin } from '../src/plugin.ts'
 import { coreThreads, threadsList } from '../test/fixtures.ts'
 
 const input = { project: 'p1' }
@@ -32,6 +35,7 @@ const measure = (label: string, iterations: number, run: Effect.Effect<unknown, 
     for (let index = 0; index < 5_000; index++) yield* run
     const start = performance.now()
     for (let index = 0; index < iterations; index++) yield* run
+
     const elapsed = performance.now() - start
     return { label, nsPerCall: Math.round((elapsed * 1e6) / iterations) }
   })

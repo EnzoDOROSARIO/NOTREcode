@@ -1,4 +1,7 @@
-import { CallerGrant, CallerOwner, contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CallerGrant, CallerOwner } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { activityPanel } from './ui-metadata.ts'
 import { Clock, Effect, Option } from 'effect'
@@ -69,8 +72,8 @@ const hostOnly = (kind: string): KindBucket => ({
  * installation owner's own session (`CallerOwner`): it is the person at this machine over a transport, so the host-only
  * kinds stay readable there.
  *
- * This package depends on `@notrecode/kernel` and `effect` only: the exposure entries and the Activity panel are data in
- * `src/exposures.ts`, and the runtime built-in (`packages/runtime/src/activity-builtin.ts`) turns them into contributions.
+ * The exposure entries are data in `src/exposures.ts`; the built-in entry (`src/builtin.ts`) turns them into
+ * contributions.
  */
 export const activityPlugin = (options: ActivityOptions = {}) =>
   definePlugin({
@@ -142,6 +145,7 @@ export const activityPlugin = (options: ActivityOptions = {}) =>
           const window = input.since === undefined ? Option.none<number>() : sinceMillis(input.since)
           const cutoff = Option.isNone(window) ? null : (yield* Clock.currentTimeMillis) - window.value
           const buckets = yield* Effect.forEach(requested, kind => readKind(kind, cutoff, limit), { concurrency: 4 })
+
           const level = input.level
           const filtered = buckets
             .flatMap(bucket => bucket.entries)

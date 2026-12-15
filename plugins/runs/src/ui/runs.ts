@@ -15,7 +15,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * The Runs panel (`plans/work/plugin-ui.md` §4, chunk G), rebuilt after GitHub Actions' run list, Inngest's filter bar
- * and Temporal's state words (docs/research/panels-r29b-2026-12-05.md): one row per run, named by the thread it drives
+ * and Temporal's state words (plugins/runs/README.md): one row per run, named by the thread it drives
  * (its title from `threads.list`, an optional peer) or by its kind, a state mark, the first line of a failure under the
  * name in red, the duration and age at the end, the short id muted; running runs first, a running run nothing moved for
  * ten minutes flagged as maybe stuck; All / Running / Failed as the state filter; the whole row opens the run's stored
@@ -127,6 +127,7 @@ export class LoadRuns extends Command.Service<LoadRuns>()('runs-island/LoadRuns'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       const titles = client.invokeById('threads.list', { limit: 200, includeArchived: true }).pipe(
         Effect.flatMap(value => Schema.decodeUnknownEffect(ThreadTitles)(value)),
         Effect.map(page => page.threads.map(thread => ({ id: thread.id, title: thread.title }))),
@@ -168,6 +169,7 @@ export class LoadRunTrace extends Command.Service<LoadRunTrace>()('runs-island/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       const tracesOf = (query: Schema.Json) =>
         client.invokeById('traces.list', query).pipe(
           Effect.flatMap(value => Schema.decodeUnknownEffect(RunTraces)(value)),
@@ -183,6 +185,7 @@ export class LoadRunTrace extends Command.Service<LoadRunTrace>()('runs-island/L
           if (own !== undefined) return RunsMessage.OpenedTrace({ traceId: own.traceId })
           // Nothing of this run: which truth it is depends on whether the store holds spans at all.
           const [any] = yield* tracesOf({ limit: 1 })
+
           return any === undefined ? RunsMessage.TraceAbsent({ runId: input.runId }) : RunsMessage.TraceMissing({ runId: input.runId })
         })
       return (input: { readonly runId: string; readonly threadId: string | null; readonly since: number; readonly until: number }) =>

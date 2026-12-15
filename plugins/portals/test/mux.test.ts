@@ -83,6 +83,7 @@ const fixtureApp = (
       return HttpServerResponse.text(JSON.stringify({ contentType: request.headers['content-type'] ?? null, body: received }))
     }
     if (path === '/old') return HttpServerResponse.redirect(`${yield* Ref.get(state.base)}/new`)
+
     return HttpServerResponse.text('missing', { status: 404 })
   })
 
@@ -134,6 +135,7 @@ const harness = (options: HarnessOptions = {}) =>
 
     yield* serveMux({ duplex: host, open: request => forwardPortal(forward)(request) }).pipe(Effect.forkScoped)
     const client = yield* clientMux({ duplex: viewer, maxPayload: defaultMaxPayload })
+
     return { client, fixtures, hostRecords, hostRecordMax, port, origin } satisfies Harness
   })
 
@@ -197,6 +199,7 @@ describe('portal mux', () => {
             (size, index) =>
               Effect.gen(function* () {
                 const conversation = yield* client.request({ method: 'GET', path: `/body/${index}/${size}`, headers: {} })
+
                 return { index, expected: bytesOf({ seed: index, size }), body: yield* collectBytes(conversation.body) }
               }),
             { concurrency: 8 },

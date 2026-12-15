@@ -1,6 +1,7 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Ref, Schema } from 'effect'
 import { Socket } from 'effect/socket'
 import { connect } from '../src/client.ts'
@@ -29,6 +30,7 @@ const start = () =>
     const fixtures = yield* makeFixtures
     const kernel = yield* makeKernel([fixtures.plugin])
     const server = yield* serveKernel({ kernel })
+
     return { ...fixtures, kernel, server }
   })
 
@@ -46,6 +48,7 @@ const rawHandshake = (url: string, frames: ReadonlyArray<string>, options: { rea
     const [first] = yield* pull
     const frame = yield* decodeServerFrame(first)
     const close = options.readClose === true ? (yield* Effect.flip(pull)).reason : undefined
+
     return { first: frame, close }
   }).pipe(Effect.scoped)
 

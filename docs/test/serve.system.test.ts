@@ -10,6 +10,7 @@ const platform = Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer)
 const fetchPage = (url: string) =>
   Effect.gen(function* () {
     const response = yield* (yield* HttpClient.HttpClient).get(url)
+
     return { status: response.status, contentType: response.headers['content-type'], body: yield* response.text }
   }).pipe(Effect.orDie)
 
@@ -43,6 +44,7 @@ const servingDocs = (env: Readonly<Record<string, string>>) =>
       Deferred.await(url),
       child.exitCode.pipe(Effect.flatMap(code => Effect.fail(new Error(`docs/src/serve.ts exited with ${code} before printing a URL`)))),
     )
+
     return { base, browser: Deferred.await(browser) }
   })
 

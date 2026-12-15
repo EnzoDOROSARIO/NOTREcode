@@ -1,6 +1,8 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { InvalidInput, Kernel, makeKernel, OperationDenied } from '@notrecode/kernel'
+import { InvalidInput, OperationDenied } from '@notrecode/kernel/errors'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Deferred, Effect, Fiber, Layer, Ref } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { Socket } from 'effect/socket'
@@ -20,6 +22,7 @@ const start = (limits: { readonly maxFrameBytes?: number; readonly maxInFlight?:
     const fixtures = yield* makeFixtures
     const kernel = yield* makeKernel([fixtures.plugin])
     const server = yield* serve({ expose, ...limits }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(tokens)))
+
     return { ...fixtures, server }
   })
 
@@ -76,6 +79,7 @@ describe('transport connection limits', () => {
           yield* writer.write(encodeClientFrame({ _tag: 'Hello', token: 'alice-token', protocol: { min: 2, max: 2 } }))
           const [welcome] = yield* pull
           const decoded = yield* decodeServerFrame(welcome)
+
           return decoded._tag === 'Welcome' ? decoded.limits : undefined
         }).pipe(Effect.scoped)
         const largestAttachment = Math.ceil((20 * 1024 * 1024) / 3) * 4

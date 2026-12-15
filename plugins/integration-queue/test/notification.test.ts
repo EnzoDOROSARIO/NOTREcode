@@ -3,16 +3,11 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeInboxPlugin } from '@notrecode/inbox'
 import { inboxList } from '@notrecode/inbox/contracts'
-import { type Invocation, Kernel, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { notificationRoutingPlugin } from '@notrecode/notification-routing'
-import {
-  notificationsMute,
-  notificationsSetQuietHours,
-  notificationsUnmute,
-  notifyRoute,
-  type RouteOutcome,
-  type RouteRequest,
-} from '@notrecode/notification-routing/contracts'
+import { notificationsMute, notificationsSetQuietHours, notificationsUnmute } from '@notrecode/notification-routing/contracts'
+import { notifyRoute, type RouteOutcome, type RouteRequest } from '@notrecode/runtime-contracts/notifications'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
@@ -53,6 +48,7 @@ const rowsFor = (kernel: KernelShape, who: Invocation) => kernel.invoke(inboxLis
 const parkedIn = (kernel: KernelShape) =>
   Effect.gen(function* () {
     const thread = yield* kernel.invoke(threadsCreate, { title: 'Fix login' }).pipe(withInvocation(alice))
+
     const parked: ParkedIntegration = {
       participant: alice.participant,
       title: 'Integration 1a2b3c4d conflicted',

@@ -53,6 +53,7 @@ const spawnNotre = (options: {
       [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
       { concurrency: 'unbounded' },
     )
+
     return { stdout, stderr, exitCode: Number(exitCode) }
   })
 

@@ -1,4 +1,4 @@
-import { PathLookup } from '@notrecode/runtime-contracts/which'
+import { PathLookup } from '@notrecode/host/which'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { editors, type EditorDefinition, type EditorId } from './editors.ts'
 
@@ -63,6 +63,7 @@ const findOnPath = (options: {
         if (yield* isExecutable(options.fs, candidate, windows)) return candidate
       }
     }
+
     return undefined
   })
 
@@ -103,6 +104,7 @@ export const detectionKey = Effect.fnUntraced(function* (options: DetectEditorsO
       Effect.orElseSucceed(() => `${folder}\tmissing`),
     ),
   )
+
   return [options.platform, options.env.PATH ?? '', ...stamps].join('\n')
 })
 
@@ -140,6 +142,7 @@ export const detectEditors = Effect.fn('editors detect')(function* (options: Det
       }
       const script = toolboxScriptPath(path, editor, options)
       if (script !== undefined && (yield* isExecutable(fs, script))) return script
+
       return undefined
     })
   // Each editor's probe is a few stats; running them one by one keeps the table's order and the disk quiet.
@@ -149,5 +152,6 @@ export const detectEditors = Effect.fn('editors detect')(function* (options: Det
     ),
   )).flat()
   yield* Effect.annotateCurrentSpan({ count: found.length })
+
   return found
 })

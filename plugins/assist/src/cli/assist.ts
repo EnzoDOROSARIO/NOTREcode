@@ -33,6 +33,7 @@ import {
   ReleaseSums,
 } from '../index.ts'
 import type { AssistSessionSummary } from '../sessions.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * `notre assist`: the helper's side of a help session someone else hosts.
@@ -57,31 +58,31 @@ export interface AssistInviteOptions {
 const settingOf = (caller: CallerShape, key: string) => caller.invoke(configResolve, { key }).pipe(Effect.map(resolved => resolved.value))
 
 /** The relay's two addresses as this installation's own Schema validates them, so a typo reads exactly as it did when the boot parsed it. */
-const relayOptionsOf = (caller: CallerShape) =>
-  Effect.gen(function* () {
-    const url = yield* settingOf(caller, 'relay.url')
-    const appUrl = yield* settingOf(caller, 'relay.appUrl')
-    return Schema.decodeUnknownOption(RelayOptions)({ url, appUrl })
-  })
+const relayOptionsOf = Effect.fn('relay options of')(function* (caller: CallerShape) {
+  const url = yield* settingOf(caller, 'relay.url')
+  const appUrl = yield* settingOf(caller, 'relay.appUrl')
+
+  return Schema.decodeUnknownOption(RelayOptions)({ url, appUrl })
+})
 
 /** The invite is minted on the helper's own relay: without one, `devices.pair` has nowhere to meet the host. */
-const requireRelay = (caller: CallerShape) =>
-  Effect.gen(function* () {
-    if ((yield* settingOf(caller, 'relay.enabled')) !== true)
-      return yield* failure(
-        'the relay is not enabled in this installation',
-        'A helper mints its invite on its own relay: enable it (`notre plugins enable relay`) and set relay.url (`notre config set relay.url wss://…`), then run notre assist again.',
-      )
-    const settings = yield* relayOptionsOf(caller)
-    const url = Option.getOrUndefined(Option.flatMap(settings, values => Option.fromUndefinedOr(values.url)))
-    const appUrl = Option.getOrUndefined(Option.flatMap(settings, values => Option.fromUndefinedOr(values.appUrl)))
-    if (url === undefined || appUrl === undefined)
-      return yield* failure(
-        'relay.url and relay.appUrl are not set',
-        'Set them with `notre config set relay.url wss://…` and `notre config set relay.appUrl https://…`, or deploy the relay (deploy/README.md).',
-      )
-    return { url, appUrl }
-  })
+const requireRelay = Effect.fn('relay require')(function* (caller: CallerShape) {
+  if ((yield* settingOf(caller, 'relay.enabled')) !== true)
+    return yield* failure(
+      'the relay is not enabled in this installation',
+      'A helper mints its invite on its own relay: enable it (`notre plugins enable relay`) and set relay.url (`notre config set relay.url wss://…`), then run notre assist again.',
+    )
+  const settings = yield* relayOptionsOf(caller)
+  const url = Option.getOrUndefined(Option.flatMap(settings, values => Option.fromUndefinedOr(values.url)))
+  const appUrl = Option.getOrUndefined(Option.flatMap(settings, values => Option.fromUndefinedOr(values.appUrl)))
+  if (url === undefined || appUrl === undefined)
+    return yield* failure(
+      'relay.url and relay.appUrl are not set',
+      'Set them with `notre config set relay.url wss://…` and `notre config set relay.appUrl https://…`, or deploy the relay (deploy/README.md).',
+    )
+
+  return { url, appUrl }
+})
 
 /** The four hashes this version's release published: embedded in the one-liner, never fetched by the host's script. */
 const releaseSums = (releaseUrl: string) =>
@@ -116,24 +117,23 @@ const releaseSums = (releaseUrl: string) =>
     })
   }).pipe(Effect.provide(FetchHttpClient.layer))
 
-const pairToHost = (link: string, name: string) =>
-  Effect.gen(function* () {
-    const parsed = PairingLinks.parse(link)
-    if (Option.isNone(parsed))
-      return yield* failure(
-        'the host sent a pairing link this installation cannot read',
-        'Ask them to run the line again; the link is minted for this session and cannot be edited by hand.',
-      )
-    return yield* pairDevice({ link: parsed.value, name }).pipe(
-      Effect.provide(Layer.mergeAll(relayCryptoLayer, Socket.layerWebSocketConstructorGlobal)),
-      Effect.mapError(error =>
-        failure(
-          `the host’s pairing refused this installation: ${error.message}`,
-          'The host may have stopped the session or revoked the device: ask them to run the line again.',
-        ),
-      ),
+const pairToHost = Effect.fn('pair to host')(function* (link: string, name: string) {
+  const parsed = PairingLinks.parse(link)
+  if (Option.isNone(parsed))
+    return yield* failure(
+      'the host sent a pairing link this installation cannot read',
+      'Ask them to run the line again; the link is minted for this session and cannot be edited by hand.',
     )
-  })
+  return yield* pairDevice({ link: parsed.value, name }).pipe(
+    Effect.provide(Layer.mergeAll(relayCryptoLayer, Socket.layerWebSocketConstructorGlobal)),
+    Effect.mapError(error =>
+      failure(
+        `the host’s pairing refused this installation: ${error.message}`,
+        'The host may have stopped the session or revoked the device: ask them to run the line again.',
+      ),
+    ),
+  )
+})
 
 /** The user's terminal until they stop the session: `q` or a closed terminal, exactly like the host's own stop key. */
 const waitForStop = Effect.gen(function* () {
@@ -154,91 +154,90 @@ const waitForStop = Effect.gen(function* () {
  * Mints the invite, prints the one line for the host, waits for its delivery, then joins the host's session and keeps the
  * credentials for as long as the session runs.
  */
-const assistInvite = (options: AssistInviteOptions, deliveries: Queue.Queue<AssistDelivery>) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const version = yield* CliVersion
-    const out = yield* Output
-    if (!Number.isInteger(options.minutes) || options.minutes < 1 || options.minutes > 525_600)
-      return yield* failure(
-        `--minutes must be between 1 and 525600 (one year), got ${options.minutes}`,
-        'Pass a whole number of minutes, for example --minutes 60.',
-      )
-    const relay = yield* requireRelay(caller)
-    const paths = yield* runtimePaths()
-    const installation = yield* loadInstallation({ home: paths.home })
-    const releaseUrl = ReleaseBaseUrl.resolve({ version, flag: options.releaseUrl, setting: installation.value.assist?.releaseBaseUrl })
-    const sums = yield* releaseSums(releaseUrl)
-    const peer = yield* caller.invoke(devicesPair, { peer: true, expose: ['assist.deliver'], ttlSeconds: 600 })
-    const invite: Invite = {
-      id: `inv_${crypto.randomUUID()}`,
-      peerLink: peer.link,
-      helper: options.name,
-      scope: options.scope,
-      minutes: options.minutes,
-      relayAppUrl: relay.appUrl,
-    }
-    const line = oneLiner({ invite: Invites.encode(invite), baseUrl: releaseUrl, sums })
-    yield* out.status(
-      `Assist someone: send them this one line. It downloads nothing permanently, needs no sudo, and asks to start the host side of this session. Your name (${options.name}) and the ${options.scope} scope appear on their consent screen; they may narrow the scope and the lifetime.`,
+const assistInvite = Effect.fn('assist invite')(function* (options: AssistInviteOptions, deliveries: Queue.Queue<AssistDelivery>) {
+  const caller = yield* Caller
+  const version = yield* CliVersion
+  const out = yield* Output
+  if (!Number.isInteger(options.minutes) || options.minutes < 1 || options.minutes > 525_600)
+    return yield* failure(
+      `--minutes must be between 1 and 525600 (one year), got ${options.minutes}`,
+      'Pass a whole number of minutes, for example --minutes 60.',
     )
-    yield* out.line(line)
-    yield* out.status('Waiting for them to run it. Then compare the 8-character code their screen shows before their machine lets this session in.')
+  const relay = yield* requireRelay(caller)
+  const paths = yield* runtimePaths()
+  const installation = yield* loadInstallation({ home: paths.home })
+  const releaseUrl = ReleaseBaseUrl.resolve({ version, flag: options.releaseUrl, setting: installation.value.assist?.releaseBaseUrl })
+  const sums = yield* releaseSums(releaseUrl)
+  const peer = yield* caller.invoke(devicesPair, { peer: true, expose: ['assist.deliver'], ttlSeconds: 600 })
+  const invite: Invite = {
+    id: `inv_${WallClock.randomId()}`,
+    peerLink: peer.link,
+    helper: options.name,
+    scope: options.scope,
+    minutes: options.minutes,
+    relayAppUrl: relay.appUrl,
+  }
+  const line = oneLiner({ invite: Invites.encode(invite), baseUrl: releaseUrl, sums })
+  yield* out.status(
+    `Assist someone: send them this one line. It downloads nothing permanently, needs no sudo, and asks to start the host side of this session. Your name (${options.name}) and the ${options.scope} scope appear on their consent screen; they may narrow the scope and the lifetime.`,
+  )
+  yield* out.line(line)
+  yield* out.status('Waiting for them to run it. Then compare the 8-character code their screen shows before their machine lets this session in.')
 
-    const serveFailed = yield* Deferred.make<string>()
-    yield* caller.stream(relayServe, {}).pipe(
-      Stream.runForEach(event => (event._tag === 'Connected' ? out.status('relay connected; waiting for the host to run the line') : Effect.void)),
-      // A stream failure reaches a command as the CLI renders it (the relay's own message), which is what this prints.
-      Effect.catch(error => Deferred.succeed(serveFailed, error.message)),
-      Effect.forkScoped,
-    )
-    const delivery = yield* Queue.take(deliveries).pipe(
-      Effect.raceFirst(
-        Deferred.await(serveFailed).pipe(
-          Effect.flatMap(message =>
-            Effect.fail(
-              failure(`the relay host stopped: ${message}`, 'Check that the relay is reachable from here (`notre relay status`), then run notre assist again.'),
-            ),
+  const serveFailed = yield* Deferred.make<string>()
+  yield* caller.stream(relayServe, {}).pipe(
+    Stream.runForEach(event => (event._tag === 'Connected' ? out.status('relay connected; waiting for the host to run the line') : Effect.void)),
+    // A stream failure reaches a command as the CLI renders it (the relay's own message), which is what this prints.
+    Effect.catch(error => Deferred.succeed(serveFailed, error.message)),
+    Effect.forkScoped,
+  )
+  const delivery = yield* Queue.take(deliveries).pipe(
+    Effect.raceFirst(
+      Deferred.await(serveFailed).pipe(
+        Effect.flatMap(message =>
+          Effect.fail(
+            failure(`the relay host stopped: ${message}`, 'Check that the relay is reachable from here (`notre relay status`), then run notre assist again.'),
           ),
         ),
       ),
-    )
+    ),
+  )
 
-    const paired = yield* pairToHost(delivery.link, options.name)
-    const now = yield* Clock.currentTimeMillis
-    const sessionId = `sess_${crypto.randomUUID()}`
-    const record = {
-      sessionId,
-      credentials: {
-        relay: paired.relay,
-        rendezvous: paired.rendezvous,
-        installation: paired.installation,
-        deviceId: paired.deviceId,
-        name: paired.name,
-        seed: paired.seed,
-        token: paired.token,
-      },
-      scope: delivery.scope,
-      minutes: delivery.minutes,
-      startedAt: now,
-      expiresAt: now + delivery.minutes * 60_000,
-      tools: delivery.tools,
-    } satisfies Parameters<typeof AssistSessions.write>[0]['record']
-    const file = yield* AssistSessions.write({ home: paths.home, record })
-    yield* Effect.addFinalizer(() =>
-      AssistSessions.remove({ home: paths.home, sessionId }).pipe(
-        Effect.andThen(out.status(`session ${sessionId} ended; its credentials are removed from ${file}`)),
-        Effect.orDie,
-      ),
-    )
-    yield* out.status(
-      `session live on ${paired.installation} (${delivery.scope}, ${delivery.minutes} min). Their screen should show code ${paired.sas}: compare it, then answer on their machine. Every call this session makes is logged there; their changes ask them first.`,
-    )
-    yield* out.status(
-      `\`notre assist mcp ${sessionId}\` serves exactly the ${delivery.tools.length} operations they granted to an MCP client; \`notre assist list\` shows this session; q then Enter ends it here.`,
-    )
-    yield* waitForStop
-  })
+  const paired = yield* pairToHost(delivery.link, options.name)
+  const now = yield* Clock.currentTimeMillis
+  const sessionId = `sess_${WallClock.randomId()}`
+  const record = {
+    sessionId,
+    credentials: {
+      relay: paired.relay,
+      rendezvous: paired.rendezvous,
+      installation: paired.installation,
+      deviceId: paired.deviceId,
+      name: paired.name,
+      seed: paired.seed,
+      token: paired.token,
+    },
+    scope: delivery.scope,
+    minutes: delivery.minutes,
+    startedAt: now,
+    expiresAt: now + delivery.minutes * 60_000,
+    tools: delivery.tools,
+  } satisfies Parameters<typeof AssistSessions.write>[0]['record']
+  const file = yield* AssistSessions.write({ home: paths.home, record })
+  yield* Effect.addFinalizer(() =>
+    AssistSessions.remove({ home: paths.home, sessionId }).pipe(
+      Effect.andThen(out.status(`session ${sessionId} ended; its credentials are removed from ${file}`)),
+      Effect.orDie,
+    ),
+  )
+  yield* out.status(
+    `session live on ${paired.installation} (${delivery.scope}, ${delivery.minutes} min). Their screen should show code ${paired.sas}: compare it, then answer on their machine. Every call this session makes is logged there; their changes ask them first.`,
+  )
+  yield* out.status(
+    `\`notre assist mcp ${sessionId}\` serves exactly the ${delivery.tools.length} operations they granted to an MCP client; \`notre assist list\` shows this session; q then Enter ends it here.`,
+  )
+  yield* waitForStop
+})
 
 /** One cell per column, each padded to its column in the cells a terminal counts; the last is left as it is. */
 const aligned = (rows: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<string> => {
@@ -259,35 +258,34 @@ const remaining = (session: AssistSessionSummary, now: number) =>
 const liveness = (session: AssistSessionSummary, now: number) => (session.expiresAt === null || session.expiresAt > now ? 'live' : 'expired')
 
 /** `notre assist list`: the live sessions, from the files their own sessions keep. */
-const assistList = () =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    const paths = yield* runtimePaths()
-    const now = yield* Clock.currentTimeMillis
-    const sessions = yield* AssistSessions.list({ home: paths.home, now })
-    yield* render(
-      sessions,
-      sessions.length === 0
-        ? Effect.forEach(
-            presentation.emptyState({
-              subject: 'no live help sessions',
-              next: { command: 'notre assist', why: 'starts one; it removes its credentials when it ends' },
-            }),
-            line => out.line(line),
-            { discard: true },
-          )
-        : Effect.gen(function* () {
-            // The session id is the copyable value, so it goes last: a trailing column is never padded, and the row fits the
-            // 80 columns a phone terminal gives the CLI. The helper's own name is prose next to it.
-            for (const line of aligned([
-              ['HELPER', 'SCOPE', 'EXPIRES', 'STATE', 'SESSION'],
-              ...sessions.map(session => [session.name, session.scope, remaining(session, now), liveness(session, now), session.sessionId]),
-            ]))
-              yield* out.line(line)
-            yield* out.status('next: notre assist mcp <session> — serves exactly the operations its host granted to an MCP client')
+const assistList = Effect.fn('assist list')(function* () {
+  const out = yield* Output
+  const paths = yield* runtimePaths()
+  const now = yield* Clock.currentTimeMillis
+  const sessions = yield* AssistSessions.list({ home: paths.home, now })
+  yield* render(
+    sessions,
+    sessions.length === 0
+      ? Effect.forEach(
+          presentation.emptyState({
+            subject: 'no live help sessions',
+            next: { command: 'notre assist', why: 'starts one; it removes its credentials when it ends' },
           }),
-    )
-  })
+          line => out.line(line),
+          { discard: true },
+        )
+      : Effect.gen(function* () {
+          // The session id is the copyable value, so it goes last: a trailing column is never padded, and the row fits the
+          // 80 columns a phone terminal gives the CLI. The helper's own name is prose next to it.
+          for (const line of aligned([
+            ['HELPER', 'SCOPE', 'EXPIRES', 'STATE', 'SESSION'],
+            ...sessions.map(session => [session.name, session.scope, remaining(session, now), liveness(session, now), session.sessionId]),
+          ]))
+            yield* out.line(line)
+          yield* out.status('next: notre assist mcp <session> — serves exactly the operations its host granted to an MCP client')
+        }),
+  )
+})
 
 /**
  * A stdio MCP client stops its server by closing stdin. The transport then interrupts the server's fiber and annotates
@@ -302,29 +300,28 @@ const closedStdin = (cause: Cause.Cause<unknown>) =>
  * only source of tool names and of the device credential, so a name the host did not grant is not listed, and the host's
  * refusal of one call is an MCP error result, never a silent success.
  */
-const assistMcp = (options: { readonly session: string }) =>
-  Effect.gen(function* () {
-    const paths = yield* runtimePaths()
-    const record = yield* AssistSessions.read({ home: paths.home, sessionId: options.session })
-    if (Option.isNone(record))
-      return yield* failure(
-        `no live help session ${options.session}`,
-        'Run `notre assist list`; a session removes its credentials when it ends, so start a new one with `notre assist` if the list is empty.',
-      )
-    const session = record.value
-    // The transport interrupts the fiber that built it (the one reading stdin), so the server gets its own fiber: its EOF
-    // interruption ends that fiber, never the command.
-    const served = yield* Effect.forkChild(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const client = yield* connect(RelaySocket.url(session.credentials), { token: session.credentials.token })
-          yield* Layer.launch(assistMcpLayer({ record: session, client }))
-        }),
-      ).pipe(Effect.provide(RelaySocket.layer(session.credentials)), Effect.provide(Socket.layerWebSocketConstructorGlobal)),
+const assistMcp = Effect.fn('assist mcp')(function* (options: { readonly session: string }) {
+  const paths = yield* runtimePaths()
+  const record = yield* AssistSessions.read({ home: paths.home, sessionId: options.session })
+  if (Option.isNone(record))
+    return yield* failure(
+      `no live help session ${options.session}`,
+      'Run `notre assist list`; a session removes its credentials when it ends, so start a new one with `notre assist` if the list is empty.',
     )
-    const exit = yield* Fiber.await(served)
-    if (Exit.isFailure(exit) && !closedStdin(exit.cause)) return yield* Effect.failCause(exit.cause)
-  })
+  const session = record.value
+  // The transport interrupts the fiber that built it (the one reading stdin), so the server gets its own fiber: its EOF
+  // interruption ends that fiber, never the command.
+  const served = yield* Effect.forkChild(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const client = yield* connect(RelaySocket.url(session.credentials), { token: session.credentials.token })
+        yield* Layer.launch(assistMcpLayer({ record: session, client }))
+      }),
+    ).pipe(Effect.provide(RelaySocket.layer(session.credentials)), Effect.provide(Socket.layerWebSocketConstructorGlobal)),
+  )
+  const exit = yield* Fiber.await(served)
+  if (Exit.isFailure(exit) && !closedStdin(exit.cause)) return yield* Effect.failCause(exit.cause)
+})
 
 const noFields = Schema.Struct({})
 
@@ -332,11 +329,11 @@ const noFields = Schema.Struct({})
  * What `notre assist` needs booted before it can mint anything: the plugin that delivers the host's pairing into this
  * session, and the queue the host's delivery lands in. Neither exists in a profile this command does not boot.
  */
-const prepareInvite = (): Effect.Effect<CliPreparation<Queue.Queue<AssistDelivery>>, never, PrepareServices> =>
-  Effect.gen(function* () {
-    const deliveries = yield* Queue.unbounded<AssistDelivery>()
-    return { plugins: [assistInvitePlugin({ deliveries })], pluginLoad: 'off', value: deliveries }
-  })
+const prepareInvite = Effect.fn('invite prepare')(function* (): Effect.fn.Return<CliPreparation<Queue.Queue<AssistDelivery>>, never, PrepareServices> {
+  const deliveries = yield* Queue.unbounded<AssistDelivery>()
+
+  return { plugins: [assistInvitePlugin({ deliveries })], pluginLoad: 'off', value: deliveries }
+})
 
 /**
  * `notre assist`: a contribution of `@notrecode/assist`, so help, completion and the typo guard read it from the manifest and

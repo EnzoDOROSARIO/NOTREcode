@@ -34,6 +34,7 @@ const session = (dirs: Scratch, env: Readonly<Record<string, string>> = {}) => {
     run: (args: ReadonlyArray<string>, options: { readonly stdin?: string } = {}) =>
       Effect.gen(function* () {
         const result: CliResult = yield* runCliIn({ home: dirs.home, project: dirs.project, args, env, ...options })
+
         const rendered = result.failure === undefined ? result.stdout : `${result.stdout}error: ${result.failure.message}\nhint: ${result.failure.hint}\n`
         lines.push(`$ notre ${args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${rendered.trimEnd()}`)
         return result
@@ -45,6 +46,7 @@ const session = (dirs: Scratch, env: Readonly<Record<string, string>> = {}) => {
 const newThread = (run: ReturnType<typeof session>['run'], title: string) =>
   Effect.gen(function* () {
     const created = yield* run(['threads', 'new', title])
+
     assert.isTrue(created.success, created.output)
     const id = created.stdout.trim().split('\n')[0] ?? ''
     assert.match(id, /^[0-9a-f-]{36}$/u, `threads new printed an id: ${created.output}`)
@@ -272,6 +274,7 @@ const fullId = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/u
 const newThreadOf = (dirs: Scratch, title: string) =>
   Effect.gen(function* () {
     const created = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', title] })
+
     assert.isTrue(created.success, created.output)
     const thread = created.stdout.trim().split('\n')[0] ?? ''
     assert.match(thread, /^[0-9a-f-]{36}$/u, created.output)

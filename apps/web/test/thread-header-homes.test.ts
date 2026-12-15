@@ -4,8 +4,7 @@ import * as AiAccounts from '@notrecode/ai-accounts/ui-metadata'
 import * as Processes from '@notrecode/processes/ui-metadata'
 import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
 import { slotCatalog } from '@notrecode/runtime-contracts/ui'
-import * as WorkspaceJj from '@notrecode/workspace-jj/ui-metadata'
-import { contextPlace } from '../src/web/shell/thread/context-shown.ts'
+import * as Workspace from '@notrecode/workspace/ui-metadata'
 
 /**
  * One home per fact (owner round 44, "too many buttons"): the context column owns where the thread works, what it has to
@@ -17,18 +16,10 @@ const drawsAt = (item: { readonly when?: Parameters<typeof slotWhenHolds>[0]['wh
   slotWhenHolds({ when: item.when, params: { threadId: 't1', context } })
 
 describe('thread header: one home per fact', () => {
-  it('reads the column as shown, folded to its toggle, or absent (a narrow pane or a phone shows the strip)', () => {
-    assert.strictEqual(contextPlace({ shown: true, open: null }), 'column')
-    assert.strictEqual(contextPlace({ shown: true, open: true }), 'column')
-    assert.strictEqual(contextPlace({ shown: true, open: false }), 'folded')
-    assert.strictEqual(contextPlace({ shown: false, open: null }), 'strip')
-    assert.strictEqual(contextPlace({ shown: false, open: false }), 'strip')
-  })
-
   it('keeps one compact Land in the bar only while the column cannot show its Changes card', () => {
-    assert.isFalse(drawsAt(WorkspaceJj.workspaceChip, 'column'), 'the Changes card has Land')
-    assert.isTrue(drawsAt(WorkspaceJj.workspaceChip, 'folded'), 'a folded column leaves Land one click away in the bar')
-    assert.isTrue(drawsAt(WorkspaceJj.workspaceChip, 'strip'), 'a narrow pane keeps Land in the bar')
+    assert.isFalse(drawsAt(Workspace.workspaceChip, 'column'), 'the Changes card has Land')
+    assert.isTrue(drawsAt(Workspace.workspaceChip, 'folded'), 'a folded column leaves Land one click away in the bar')
+    assert.isTrue(drawsAt(Workspace.workspaceChip, 'strip'), 'a narrow pane keeps Land in the bar')
   })
 
   it('drops the plan line above the composer while the Plan card is on screen', () => {
@@ -40,7 +31,7 @@ describe('thread header: one home per fact', () => {
   })
 
   it('leaves the meter line to the meter: nothing names the workspace under the composer', () => {
-    const items: ReadonlyArray<{ readonly _tag: string; readonly slot?: string }> = Object.values(WorkspaceJj)
+    const items: ReadonlyArray<{ readonly _tag: string; readonly slot?: string }> = Object.values(Workspace)
     assert.deepStrictEqual(
       items.filter(item => item._tag === 'SlotItem' && item.slot === 'thread.composer.meter'),
       [],
@@ -51,7 +42,7 @@ describe('thread header: one home per fact', () => {
     assert.strictEqual(Processes.portsChip.placement, 'menu')
     assert.deepStrictEqual(AiAccounts.routeChip.after, ['presence.watching'])
     assert.deepStrictEqual(AiAccounts.routeChip.before, ['reviews.diff-stat', 'invites.share'])
-    assert.deepStrictEqual(WorkspaceJj.workspaceChip.before, ['invites.share'])
+    assert.deepStrictEqual(Workspace.workspaceChip.before, ['invites.share'])
   })
 
   it('catalogues the column place as a param of the header and the dock', () => {

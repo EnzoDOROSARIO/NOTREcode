@@ -2,11 +2,13 @@
 import { Component, UiSchema } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { IslandInstance, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Layer, Schema, Stream } from 'effect'
-import { memoryUsageStore, type UsageRecordInput, usagePlugin, usageRecord } from '../src/index.ts'
+import { type UsageRecordInput, usageRecord } from '@notrecode/runtime-contracts/usage'
+import { memoryUsageStore, usagePlugin } from '../src/index.ts'
 import { ThreadMeter } from '../src/ui/thread-meter.ts'
 
 /**
@@ -55,8 +57,8 @@ const HostMessage = UiSchema.TaggedEnum({ Emitted: {} })
 const twoMeters = () => {
   const first = meterIn('p1', 'th-1')
   const second = meterIn('p2', 'th-2')
-  return Html.component({ name: 'TwoThreadMeters', model: Schema.Struct({}), message: HostMessage }).make({
-    init: () => ({}),
+  return Html.component({ name: 'TwoThreadMeters', model: Schema.Null, message: HostMessage }).make({
+    init: () => null,
     update: { Emitted: $ => $ },
     view: h =>
       h.div.children(

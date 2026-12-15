@@ -1,4 +1,0 @@
-$ mao traces list --run-id <run>
-STARTED                   MS    SPANS  ERR  ROOT          RUN                                   TRACE
-<time>    n.n 83     1    op agent.run  <id>  <trace>
-1 trace(s); open one with `mao traces get <trace>`

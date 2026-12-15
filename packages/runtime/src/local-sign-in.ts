@@ -1,4 +1,4 @@
-import type { Participant } from '@notrecode/kernel'
+import type { Participant } from '@notrecode/kernel/invocation'
 import type { Authenticated } from '@notrecode/transport'
 import { Effect, Option, Schema } from 'effect'
 import { HttpServerResponse, type HttpServerRequest } from 'effect/http'

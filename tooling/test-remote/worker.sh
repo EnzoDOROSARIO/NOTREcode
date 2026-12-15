@@ -4,6 +4,27 @@ umask 077
 
 cache=${XDG_CACHE_HOME:-"$HOME/.cache"}/notrecode/test-remote
 mkdir -p -- "$cache"
+# Take a test slot before the dependency cache, git commit or anything else: a busy host answers at once (exit 75) so the
+# coordinator's work queue can give the shard to another worker instead of parking it behind a lander or helper run.
+slots=${NOTRECODE_TEST_REMOTE_SLOTS:-2}
+held=0
+for slot in $(seq 1 "$slots"); do
+  exec 8>"$cache/slot-$slot"
+  if flock -n 8; then
+    held=1
+    break
+  fi
+  exec 8>&-
+done
+if [[ $held = 0 ]]; then
+  if [[ ${NOTRECODE_TEST_REMOTE_TRY_SLOT:-0} = 1 ]]; then
+    printf '[remote] busy: no free slot\n' >&2
+    exit 75
+  fi
+  printf '[remote] %s runs already on this host, waiting for a slot\n' "$slots" >&2
+  exec 8>"$cache/slot-$(($$ % slots + 1))"
+  flock 8
+fi
 export CI=1
 lock_hash=$(sha256sum pnpm-lock.yaml)
 lock_hash=${lock_hash%% *}
@@ -40,36 +61,47 @@ else
 fi
 exec 9>&-
 
+# The snapshot never carries history: `.git` and `.jj` are denied names, so a test that asks the VCS for this tree
+# (`tooling/cache` reads `git ls-files`, `git status` and `git rev-parse HEAD`) answered `not a git repository` here and
+# went red only on the worker. One commit of exactly the files this run sees gives those tests a repository that answers,
+# and it is this run's own: no sender history, refs or remotes travel with it. `.git/info/exclude` keeps the installed
+# `node_modules` out even in a workspace whose `.gitignore` does not name it.
+started_git=$(date +%s)
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  printf '[remote] the snapshot already is a git checkout\n' >&2
+elif ! command -v git >/dev/null 2>&1; then
+  printf '[remote] no git on this machine: a test that reads the VCS (tooling/cache) will fail here\n' >&2
+elif git init -q && printf 'node_modules\n' >.git/info/exclude && git add -A &&
+  git -c user.name='notrecode test:remote' -c user.email='test-remote@notrecode.invalid' commit -q -m 'test:remote snapshot'; then
+  printf '[remote] a scratch commit holds the tree (%s, %s files, %ss): tests that read the VCS work here\n' \
+    "$(git rev-parse --short HEAD)" "$(git ls-files | wc -l | tr -d ' ')" "$(( $(date +%s) - started_git ))" >&2
+else
+  printf '[remote] a scratch git commit could not be made here: a test that reads the VCS (tooling/cache) will fail\n' >&2
+fi
+
 project=$1
 shift
-# Every run starts its own fleet worker here, whichever machine sent it, so only a lock on this host counts them: hold
-# one of NOTRECODE_TEST_REMOTE_SLOTS slot locks for the whole run (fd 8 survives the exec below), or wait for one.
-slots=${NOTRECODE_TEST_REMOTE_SLOTS:-2}
-held=0
-for slot in $(seq 1 "$slots"); do
-  exec 8>"$cache/slot-$slot"
-  if flock -n 8; then
-    held=1
-    break
-  fi
-  exec 8>&-
-done
-if [[ $held = 0 ]]; then
-  printf '[remote] %s runs already on this host, waiting for a slot\n' "$slots" >&2
-  exec 8>"$cache/slot-$(($$ % slots + 1))"
-  flock 8
-fi
 if [[ $project = typecheck ]]; then
   # The snapshot carries no history, so there is no change to narrow to: the whole repository, as CI runs it.
   run=(node tooling/typecheck/main.ts --all)
+elif [[ $project = preflight ]]; then
+  run=(node tooling/preflight/main.ts)
 else
   run=(node node_modules/vitest/vitest.mjs run --project "$project" --maxWorkers=2 "$@")
 fi
+# The shard starts here, not when the coordinator queued it: the wall clock the coordinator enforces starts at this line
+# (2026-12-14: a shard waited 31 minutes for a slot and spent its whole wall waiting).
+printf '%s\n' '[remote] started' >&2
 # Hold this machine awake while the shard runs. The tool that does it is argv, not a shell string, so worker.ts builds the
 # prefix and this shell reads its words NUL-separated and runs them in front of vitest. Nothing watches a pid and nothing
 # sets a timer: the hold lasts exactly as long as the shard, and the cancel that kills the shard's process group takes the
 # inhibitor with it.
+# A refused inhibitor exits without running what it wraps, so ask for the same lock once before the shard: over SSH with
+# no logind session polkit answers "Access denied", and then the shard runs without the hold instead of failing.
+inhibit=$(command -v systemd-inhibit || true)
+refused=
+if [[ -n $inhibit ]] && ! "$inhibit" --what=sleep:idle --mode=block true 2>/dev/null; then refused=refused; fi
 keep_awake=()
 mapfile -d '' -t keep_awake < <(node tooling/test-remote/worker.ts keep-awake \
-  "$(command -v systemd-inhibit || true)" "$(command -v caffeinate || true)")
+  "$inhibit" "$(command -v caffeinate || true)" $refused)
 exec "${keep_awake[@]}" "${run[@]}"

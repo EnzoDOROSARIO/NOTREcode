@@ -1,11 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { layerFederatedInstallation } from '@notrecode/federation/node'
-import { type Exposure, toolsExposed } from '@notrecode/mcp/contracts'
+import { type Exposure, toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { teamPlugin } from '@notrecode/team'
 import { Effect, FileSystem, Layer, type Scope } from 'effect'
-import { adminOperations } from '../src/index.ts'
+import { expand } from './distributed-operations.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie))
@@ -14,7 +14,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 type Appended = {
   readonly phase: 'finalize'
   readonly name: string
-  readonly map: (output: ReadonlyArray<Exposure>, input: unknown) => Effect.Effect<ReadonlyArray<Exposure>>
+  readonly map: (output: ReadonlyArray<Exposure>, input: typeof toolsExposed.input.Type) => Effect.Effect<ReadonlyArray<Exposure>>
 }
 
 /**
@@ -43,7 +43,7 @@ const teamIngredients = Effect.gen(function* () {
 /**
  * Rule 11 collection, own commit: a roster names every teammate's installation key and url and the threads they see,
  * and `team.policy` decides whether whoever asks may join. So they are owner decisions like `team.remove`.
- * `grantOf` (packages/runtime/src/server.ts) hands every exposed tool that is not in `adminOperations` to a `@tools`
+ * `grantOf` (packages/runtime/src/server.ts) hands every exposed tool outside the admin audience to a `@tools`
  * client, which is what a paired phone and a relay device carry.
  *
  * Reading the ids from the plugin's `Tool` entries means the next `team.*` tool fails here instead of landing ungrouped.
@@ -58,7 +58,11 @@ describe('team tools are owner operations', () => {
         assert.include(tools, operation, `${operation} is a team tool, so it is part of what this test reads`)
       for (const operation of tools) {
         if (operation.startsWith('team.peer.')) continue
-        assert.include(adminOperations, operation, `${operation} changes or reveals a team, so a paired device must not reach it: add it to adminOperations`)
+        assert.include(
+          expand(['@admin']),
+          operation,
+          `${operation} changes or reveals a team, so a paired device must not reach it: add it to the admin audience (exposure on its contract)`,
+        )
       }
     }),
   )

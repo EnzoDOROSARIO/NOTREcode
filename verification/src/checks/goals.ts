@@ -41,6 +41,7 @@ export const goalsLiveRound: Check = {
         'the round asked for one tools_search and the turn made another number of them',
         Checks.quote(result.stdout, 12),
       )
+
       return Checks.passed('a live model loaded the goal tools with one tools_search and completed the goal with evidence', Checks.quote(result.stdout, 8))
     }),
 }

@@ -12,7 +12,7 @@ interface ServiceEquivalents {
 
 const serviceEquivalents: ServiceEquivalents = {
   fs: 'tools-core fs.* operations',
-  workingDirectory: 'the thread workspace (workspace-jj)',
+  workingDirectory: 'the thread workspace (workspace)',
   sessions: 'threads and agent-loop operations',
   sessionProjections: 'threads queries',
   sessionQuery: 'threads.search',
@@ -30,7 +30,7 @@ const serviceEquivalents: ServiceEquivalents = {
   web: 'web.fetch / web.search',
   subagents: 'agent.delegate',
   userQuestions: 'inbox questions',
-  workspaceRegistry: 'workspace-jj',
+  workspaceRegistry: 'workspace',
   configEditor: 'config.* operations',
 }
 
@@ -64,17 +64,14 @@ export interface ReportInput {
 }
 
 const clientRow = (pkg: DshPackage): ReadonlyArray<SkippedRow> =>
-  Option.match(pkg.client, {
-    onNone: () => [],
-    onSome: file => [
-      {
-        kind: 'client',
-        name: file.slice(pkg.root.length + 1),
-        reason:
-          'React client half (DSH slots, settings pages, composer actions): not mounted. NOTREcode web is Effect UI; React islands in a docklayout panel are not built (dsh-compat README, Gaps 1)',
-      },
-    ],
-  })
+  Option.toArray(
+    Option.map(pkg.client, (file): SkippedRow => ({
+      kind: 'client',
+      name: file.slice(pkg.root.length + 1),
+      reason:
+        'React client half (DSH slots, settings pages, composer actions): not mounted. NOTREcode web is Effect UI; React islands in a docklayout panel are not built (dsh-compat README, Gaps 1)',
+    })),
+  )
 
 const patchRows = (pkg: DshPackage): ReadonlyArray<SkippedRow> =>
   pkg.disables.map(id => ({

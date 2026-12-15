@@ -1,4 +1,6 @@
-import { CurrentInvocation, definePlugin, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { awaitApproval, runKind, runsApprove, runsStart } from '@notrecode/runs'
@@ -51,6 +53,7 @@ const open = <A>(stream: Stream.Stream<A, unknown>, as: Invocation) =>
       Effect.catch(error => Queue.fail(events, error)),
       Effect.forkScoped,
     )
+
     return { first: yield* Queue.take(events), next: Queue.take(events) }
   })
 
@@ -87,6 +90,7 @@ export const fixtureKinds = () =>
         run: input =>
           Effect.gen(function* () {
             yield* awaitApproval(`approve ${input.label}`)
+
             return input
           }),
       }),

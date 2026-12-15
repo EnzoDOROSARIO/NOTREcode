@@ -1,0 +1,54 @@
+{
+  "plugin": "cli-repl",
+  "features": [
+    {
+      "id": "resume-picker",
+      "title": "Pick a recent thread to resume from the terminal",
+      "summary": "`notre -r` with no id on a terminal lists this project's recent threads, the ones whose run still goes first, each with its last message; up/down or a digit picks, Enter resumes and prints the thread's history, Esc starts a new thread. Off a terminal the same flag continues the most recent thread.",
+      "surfaces": ["cli"],
+      "operations": ["threads.list", "messages.list"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/cli-repl/test/thread-picker.test.ts",
+          "test": "records the lines the picker draws"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/cli-repl/artifacts/resume-picker.txt"
+        }
+      ]
+    },
+    {
+      "id": "model-routes",
+      "title": "Pick a model in the REPL and its runtime follows",
+      "summary": "`/model <id>` with an id one CLI lists sets that CLI's agent too, a native id takes the thread back to the native agent, and a choice belongs to the thread it was made on: `/switch` restores each thread's own.",
+      "surfaces": ["cli"],
+      "operations": ["agents.list", "models.list", "threads.get", "messages.list"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/cli-repl/test/model-routes.system.test.ts",
+          "test": "a CLI id takes its runtime with it, and a native id moves the thread back to the native agent"
+        }
+      ]
+    },
+    {
+      "id": "prompt-first",
+      "title": "The REPL prompt answers before the runtime boots",
+      "summary": "The loop draws its prompt first and starts the boot right after it, once; `notre \"<prompt>\"`, `-c` and `--resume <id>` start the boot before their first call.",
+      "surfaces": ["cli"],
+      "operations": ["threads.create"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/cli-repl/test/prompt-before-boot.test.ts",
+          "test": "a REPL left at its first prompt starts the boot only after the prompt shows"
+        }
+      ]
+    }
+  ]
+}

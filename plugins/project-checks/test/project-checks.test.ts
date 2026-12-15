@@ -3,14 +3,18 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentStopCheck } from '@notrecode/agent-loop/seams'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
-import { contribute, defineOperation, definePlugin, type Invocation, type KernelShape, type Plugin, withInvocation } from '@notrecode/kernel'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { workspacesLandReady, workspacesRevision } from '@notrecode/workspace-jj/contracts'
+import { workspacesLandReady, workspacesRevision } from '@notrecode/workspace/contracts'
 import { Effect, FileSystem, Path, Ref, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { CheckRun, type CheckDefinition } from '../src/contracts.ts'
@@ -157,7 +161,7 @@ const withChecks = <A, E, const P extends ReadonlyArray<Plugin<any>> = readonly 
     yield* fs.makeDirectory(path.join(root, 'pkg'))
     const revision = yield* Ref.make('r1')
     return yield* Effect.gen(function* () {
-      const kernel = yield* makeKernelWithBus([exposureBase, layoutPlugin(), workspace(root, revision), projectChecksPlugin(options), ...extra])
+      const kernel = yield* makeKernelWithBus([exposureBase, uiHostPlugin(), workspace(root, revision), projectChecksPlugin(options), ...extra])
       return yield* body({ kernel, root, revision })
     }).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(root, 'checks.db') })))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
@@ -403,7 +407,7 @@ describe('checks operations', () => {
     10_000,
   )
 
-  it.live('a passed after-turn run asks workspace-jj to land the commit it covered; a failed one asks nothing', () =>
+  it.live('a passed after-turn run asks workspace to land the commit it covered; a failed one asks nothing', () =>
     Effect.gen(function* () {
       const asked = yield* Ref.make<ReadonlyArray<{ readonly thread: string; readonly checkedCommit: string }>>([])
       const lander = definePlugin({

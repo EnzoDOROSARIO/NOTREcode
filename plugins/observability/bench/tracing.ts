@@ -1,4 +1,4 @@
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect } from 'effect'
 import { memoryUsageStore, tracingPlugin, usagePlugin, usageReport } from '../src/index.ts'
 
@@ -8,6 +8,7 @@ const measure = (label: string, run: Effect.Effect<unknown, unknown>) =>
     for (let index = 0; index < 5_000; index++) yield* run
     const start = performance.now()
     for (let index = 0; index < iterations; index++) yield* run
+
     return { label, nsPerCall: Math.round(((performance.now() - start) * 1e6) / iterations) }
   })
 

@@ -61,7 +61,7 @@ thread's `workspace.root` (`@notrecode/tools-core`), and the recipe of a thread 
 
 ```ts
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { processesPlugin } from '@notrecode/processes'
 import { processesFollow, processesLogs, processesStart, processesStop } from '@notrecode/processes/contracts'
 import { Effect, Stream } from 'effect'
@@ -131,6 +131,13 @@ Evidence: [desktop](../../apps/web/artifacts/preview-desktop.png), [phone](../..
 8. **The environment is inherited, secrets included.** A dev server needs the real environment (`DATABASE_URL`, tokens).
    `tools-core`'s agent shell strips credential-looking names; a process the user started explicitly does not. `env` is
    merged over the supervisor's own environment, and `ports` are exported as `NOTRECODE_PORT_<NAME>`.
+
+## Design: the panel
+
+Running first with a state dot (Docker Desktop); a process is named by what it is and the thread that started it, never
+by an id (VS Code's terminals), the command muted, its port a link to `http://localhost:<port>`, the restart count when
+above zero (PM2). Exited, failed and stopped processes fold into one "N finished" group whose rows keep the line saying
+why they ended, with Restart and Logs and no Stop. CPU and memory graphs belong to the Host panel.
 
 ## Tests
 

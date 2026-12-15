@@ -1,9 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, invoke, type KernelShape } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { invoke, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Queue, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { awaitEvent, awaitTimer, runsCancel, runsGet, runsSignal, runsStart, runsWatch, runKind, WaitOutcome } from '../src/index.ts'
-import { activity } from '../src/index.ts'
+import { awaitEvent, awaitTimer, runKind } from '../src/authoring.ts'
+import { runsCancel, runsGet, runsSignal, runsStart, runsWatch, WaitOutcome } from '../src/index.ts'
+import { activity } from '../src/authoring.ts'
 import { fileLines, fixtureAppend, platform, restart, scratch } from './fixtures.ts'
 import { RunStates } from '../src/contracts.ts'
 
@@ -26,6 +30,7 @@ const waitsPlugin = definePlugin({
           yield* append('before')
           const fired = yield* awaitTimer({ duration: `${input.minutes} minutes` })
           yield* append('after')
+
           return fired
         }),
     }),
@@ -71,6 +76,7 @@ describe('durable waits (awaitTimer, awaitEvent, runs.signal)', () => {
             assert.strictEqual(early.state, 'waiting', 'nothing fires before the deadline')
             yield* TestClock.adjust('30 minutes')
             const run = yield* settled(session.kernel, 'sleep-1')
+
             return { run, appended: session.appended() }
           }),
       })
@@ -128,6 +134,7 @@ describe('durable waits (awaitTimer, awaitEvent, runs.signal)', () => {
             const first = yield* session.kernel.invoke(runsSignal, { event: 'deploy.done', data: { url: 'https://example.test' } })
             const again = yield* session.kernel.invoke(runsSignal, { event: 'deploy.done', runId: 'event-1', data: 'late' })
             const run = yield* session.kernel.invoke(runsGet, { runId: 'event-1' })
+
             return { first, again, run }
           }),
       })
@@ -167,6 +174,7 @@ describe('durable waits (awaitTimer, awaitEvent, runs.signal)', () => {
             const cancelled = yield* session.kernel.invoke(runsCancel, { runId: 'cancel-1' })
             yield* TestClock.adjust('2 minutes')
             const after = yield* session.kernel.invoke(runsSignal, { event: 'unused' })
+
             assert.deepStrictEqual(after.delivered, [])
             return { cancelled, appended: session.appended() }
           }),

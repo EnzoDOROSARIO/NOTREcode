@@ -1,6 +1,6 @@
 import { Effect, type FileSystem, type Path, Schema, type Scope, type Stdio, type Terminal } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
-import type { Plugin } from '@notrecode/kernel'
+import type { Plugin } from '@notrecode/kernel/plugin'
 import type { Caller } from './caller.ts'
 import type { Confirm } from './confirm.ts'
 import { failure } from './errors.ts'
@@ -97,6 +97,8 @@ export interface CliPreparation<P> {
    * `Caller` fails: a command that declares this never calls an operation.
    */
   readonly boot?: 'none'
+  /** `false`: boot without run recovery, so a command that only watches a run (`notre chat --follow`) never takes it over. */
+  readonly recoverRuns?: false
   /** Variables the boot reads ahead of the environment (`NOTRECODE_HOME` for a throwaway installation). */
   readonly environment?: Readonly<Record<string, string>>
   /** Handed back to `run`: the session the plugins guard, the queue they fill. */
@@ -142,6 +144,7 @@ export const defineCliCommand = <A extends Schema.Struct.Fields, F extends Schem
     Effect.gen(function* () {
       const args = yield* Schema.decodeUnknownEffect(options.args)(input.args)
       const flags = yield* Schema.decodeUnknownEffect(options.flags)(input.flags)
+
       return { args, flags }
     }).pipe(
       Effect.catchTag('SchemaError', error =>

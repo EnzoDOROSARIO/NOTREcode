@@ -4,7 +4,7 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ References · 1 ─────────────────────────────────────────────────────────┐ │
-│ │ › ● empty    directory · /tmp/maocode-tui-ref-sentinel/outside           │ │
+│ │ › ● empty    directory · /tmp/notrecode-tui-ref-sentinel/outside         │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

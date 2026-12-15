@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { Effect, Fiber, Tracer } from 'effect'
 import type { CheckDefinition } from '@notrecode/project-checks/contracts'
 import { type IntegrationEntry, type IntegrationQueueOptions, integrationsEnqueue } from '../src/contracts.ts'
@@ -47,10 +47,12 @@ const queueThenDrain = (input: {
           discard: true,
           concurrency: 1,
         })
+
         return prepared
       }).pipe(Effect.provide(platform)),
     )
     const kernel = yield* boot({ filename: input.filename, ...input.options })
+
     return { kernel, threads }
   })
 

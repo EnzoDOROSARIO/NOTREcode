@@ -1,7 +1,9 @@
-import { type GenerationInfo, Kernel, type OperationDef, type UnaryKind } from '@notrecode/kernel'
+import type { PluginControlShape } from '@notrecode/runtime-contracts/services'
+import { type GenerationInfo, Kernel } from '@notrecode/kernel/kernel-service'
+import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
 import { mcpServersAdd, mcpServersConfig, mcpServersRemove } from '@notrecode/mcp/contracts'
 import { promptsList, promptsRemove, promptsSave } from '@notrecode/prompt-stash/contracts'
-import type { PluginControlShape, PluginManifest } from '@notrecode/runtime'
+import type { PluginManifest } from '@notrecode/runtime'
 import { skillsAdd, skillsGet, skillsList, skillsRemove } from '@notrecode/skills/contracts'
 import {
   triggersCreate,
@@ -13,7 +15,7 @@ import {
   triggersUpdate,
   type TriggerSpec,
 } from '@notrecode/triggers/contracts'
-import { Cause, Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Cause, Clock, Effect, FileSystem, Match, Option, Path, Record, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
 import { ClaudeCode } from './claude-code.ts'
@@ -45,6 +47,7 @@ import { builtinPacks } from './packs.ts'
 import { Sources } from './sources.ts'
 import { type JsonObject, Store } from './store.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Runs `primary`, and `rollback` when it fails: the reported failure stays `primary`'s, and a rollback that also fails
@@ -181,6 +184,14 @@ const patchedConfig = (current: JsonObject, packSet: JsonObject, before: Schema.
 const isJsonArray = Schema.is(Schema.Array(Schema.Json))
 const decodeAgent = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }))
 
+/** What a record item says it applied or replaced, read back when the pack is removed. */
+const decodePromptApplied = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String, revision: Schema.String }))
+const decodeFilesApplied = Schema.decodeUnknownOption(Schema.Struct({ path: Schema.String }))
+const decodeSkillPrevious = Schema.decodeUnknownOption(
+  Schema.Struct({ files: Schema.Record(Schema.String, Schema.String), pack: Schema.NullOr(Schema.String) }),
+)
+const decodePluginPrevious = Schema.decodeUnknownOption(Schema.Struct({ installed: Schema.Boolean, enabled: Schema.Json, config: Schema.Json }))
+
 /** A pack document with every part present. */
 interface Contents {
   readonly plugins: ReadonlyArray<PackPlugin>
@@ -310,14 +321,16 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           ),
         ),
       )
+
       return decoded.files
     })
 
-  const writeBefore = (scope: ConfigScope, files: Record<string, string | null>) =>
+  const writeBefore = (scope: ConfigScope, files: Record.ReadonlyRecord<string, string | null>) =>
     Effect.gen(function* () {
       const path = yield* Path.Path
       const file = path.join(deps.packsDirectory, 'before', `${scope}.json`)
       yield* Store.writeJson(file, { scope, files })
+
       return file
     })
 
@@ -332,6 +345,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           failed(`${file} is not a pack installation record: ${error.message}`, 'Restore it from a backup, or delete it to forget the installation.'),
         ),
       )
+
       return Option.some(record)
     })
 
@@ -341,6 +355,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
     const directory = installedDirectory(path)
     if (!(yield* fs.exists(directory))) return []
     const names = (yield* fs.readDirectory(directory)).filter(name => name.endsWith('.json')).sort()
+
     return (yield* Effect.forEach(names, name => readRecord(name.slice(0, -'.json'.length)))).flatMap(each => (Option.isSome(each) ? [each.value] : []))
   })
 
@@ -349,6 +364,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const path = yield* Path.Path
       const file = recordFile(path, record.name)
       yield* Store.writeJson(file, toJson(Schema.encodeSync(PackRecord)(record)))
+
       return file
     })
 
@@ -363,6 +379,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         const pack = yield* Schema.decodeUnknownEffect(AnyPackJson)(yield* fs.readFileString(file)).pipe(
           Effect.mapError(error => failed(`${file} is not a valid pack: ${error.message}`, 'Fix it (packs.export writes a valid one) or remove it.')),
         )
+
         return upgrade(pack)
       }),
     )
@@ -397,6 +414,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           const texts = yield* Effect.forEach(listed, each => Effect.map(fs.readFileString(path.join(folder, each)), text => [each, text] as const), {
             concurrency: 8,
           })
+
           return [{ name, files: Object.fromEntries(texts) }]
         }),
       )
@@ -424,9 +442,10 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         Effect.gen(function* () {
           const parsed = yield* deps.parse({ source, path: subpath })
           // Each fetch gets its own directory, created here: git and npm run inside it, so it has to exist first.
-          const stage = path.join(options.stage, `fetch-${Math.random().toString(36).slice(2)}`)
+          const stage = path.join(options.stage, `fetch-${WallClock.randomFloat().toString(36).slice(2)}`)
           yield* fs.makeDirectory(stage, { recursive: true })
           const fetched = yield* Sources.fetchSource({ source: parsed, stage })
+
           return { root: fetched.root, describe: Sources.describeSource(parsed) }
         }).pipe(Effect.withSpan('pack fetch'))
       const isFile = (yield* fs.exists(local)) && (yield* fs.stat(local)).type === 'File'
@@ -526,6 +545,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           `no pack named ${input.name ?? '(none given)'}`,
           '`notre packs list` shows the packs; pass a name, a pack document, or a source (a pack directory, a Claude Code plugin folder, a git URL).',
         )
+
       return {
         document: found.document,
         origin: 'notrecode',
@@ -634,6 +654,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const filesAction = yield* Effect.gen(function* () {
         if (fileCopy === null) return 'unchanged' as const
         if (!(yield* fs.exists(filesRoot))) return 'add' as const
+
         return (yield* Store.contentHash(filesRoot)) === (yield* Store.contentHash(fileCopy.from)) ? ('unchanged' as const) : ('change' as const)
       })
       if (filesAction === 'unchanged') carry('files', name)
@@ -769,11 +790,13 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         steps.push({
           item: items[items.length - 1] ?? skip('skill', skill.name, detail, ''),
           apply: Effect.gen(function* () {
-            const before = Option.match(yield* Effect.option(call(skillsGet, { name: skill.name, files: true })), {
-              onNone: (): Schema.Json => null,
-              onSome: each => (each.origin === 'installed' ? { files: each.contents, pack: each.pack } : null),
-            })
+            const before = Option.getOrNull(
+              Option.map(yield* Effect.option(call(skillsGet, { name: skill.name, files: true })), each =>
+                each.origin === 'installed' ? { files: each.contents, pack: each.pack } : null,
+              ),
+            )
             yield* call(skillsAdd, { name: skill.name, files: skill.files, pack: name, replace: true })
+
             return { kind: 'skill', id: skill.name, previous: previousOf('skill', skill.name, before), applied: { name: skill.name } }
           }),
         })
@@ -811,6 +834,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           apply: Effect.gen(function* () {
             const before = (yield* call(mcpServersConfig, {})).find(each => each.server.name === server.name)
             yield* call(mcpServersAdd, { server, replace: true })
+
             return {
               kind: 'mcp',
               id: server.name,
@@ -846,10 +870,11 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           apply: Effect.gen(function* () {
             const before = yield* Effect.option(call(triggersGet, { id }))
             yield* applyTrigger(id, trigger, Option.isSome(before))
+
             return {
               kind: 'trigger',
               id,
-              previous: previousOf('trigger', id, Option.match(before, { onNone: () => null, onSome: current => toJson(specOf(current)) })),
+              previous: previousOf('trigger', id, Option.getOrNull(Option.map(before, current => toJson(specOf(current))))),
               applied: { id },
             }
           }),
@@ -892,6 +917,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
                 `the prompt library refused "${prompt.title}" (${saved.kind})`,
                 'Remove some saved prompts (notre prompts list) or raise prompt-stash maxPrompts, then retry.',
               )
+
             const added = saved.prompts.find(each => !before.has(each.id))
             if (added === undefined) return null
             return { kind: 'prompt', id: prompt.title, previous: null, applied: { id: added.id, revision: added.revision } }
@@ -944,13 +970,14 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
 
   const revertPrompt = (item: RecordItem) =>
     Effect.gen(function* () {
-      const applied = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String, revision: Schema.String }))(item.applied)
+      const applied = decodePromptApplied(item.applied)
       if (Option.isNone(applied)) return { outcome: 'kept' as const, reason: 'the record does not say which prompt was saved' }
       const current = (yield* call(promptsList, {})).prompts.find(each => each.id === applied.value.id)
       if (current === undefined) return { outcome: 'kept' as const, reason: 'already removed' }
       if (current.revision !== applied.value.revision)
         return { outcome: 'kept' as const, reason: 'edited since the pack saved it; remove it by hand (notre prompts) if it should go' }
       yield* call(promptsRemove, { id: applied.value.id, expectedRevision: current.revision, confirm: true })
+
       return { outcome: 'removed' as const, reason: null }
     })
 
@@ -967,14 +994,12 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         }
       switch (item.kind) {
         case 'files': {
-          const applied = Schema.decodeUnknownOption(Schema.Struct({ path: Schema.String }))(item.applied)
+          const applied = decodeFilesApplied(item.applied)
           if (Option.isSome(applied)) yield* fs.remove(applied.value.path, { recursive: true, force: true })
           return { outcome: 'removed' as const, reason: null }
         }
         case 'skill': {
-          const previous = Schema.decodeUnknownOption(
-            Schema.Struct({ files: Schema.Record(Schema.String, Schema.String), pack: Schema.NullOr(Schema.String) }),
-          )(item.previous)
+          const previous = decodeSkillPrevious(item.previous)
           if (Option.isNone(previous)) {
             yield* Effect.ignore(call(skillsRemove, { name: item.id, confirm: true }))
             return { outcome: 'removed' as const, reason: null }
@@ -1057,7 +1082,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const reasons = new Map<string, string>()
       const uninstall: Array<string> = []
       for (const item of items.filter(each => each.kind === 'plugin')) {
-        const previous = Schema.decodeUnknownOption(Schema.Struct({ installed: Schema.Boolean, enabled: Schema.Json, config: Schema.Json }))(item.previous)
+        const previous = decodePluginPrevious(item.previous)
         const known = view.known.find(each => each.id === item.id) ?? placeholderKnown(item.id)
         if (Option.isSome(previous) && !previous.value.installed && known.kind === 'installed') {
           uninstall.push(item.id)
@@ -1071,7 +1096,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           outcomes.set(`plugin:${item.id}`, 'removed')
           continue
         }
-        const before = Option.match(previous, { onNone: () => undefined, onSome: each => each })
+        const before = Option.getOrUndefined(previous)
         const enabledNow = known.configured
         const enabledThen = before !== undefined && typeof before.enabled === 'boolean' ? before.enabled : undefined
         const configNow = view.known.find(each => each.id === item.id) === undefined ? undefined : deps.effectiveConfig(view, known)
@@ -1144,10 +1169,11 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       if (uninstall.length > 0)
         yield* Store.writeLock(deps.lockFile, {
           lockfileVersion: 1,
-          plugins: Object.fromEntries(Object.entries(lock.plugins).filter(([id]) => !uninstall.includes(id))),
+          plugins: Record.filter(lock.plugins, (_, id) => !uninstall.includes(id)),
         })
       const result = yield* deps.transact({ edits, extra })
       for (const id of uninstall) yield* fs.remove(path.join(deps.pluginsDirectory, id), { recursive: true, force: true })
+
       return {
         files: [...uninstall.map(id => Store.describeChange(deps.lockFile, `${id} removed`)), ...result.files],
         generation: deps.changeOf(result.info),
@@ -1171,6 +1197,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       }
       const config = items.filter(each => each.kind === 'plugin' || each.kind === 'agent')
       const result = yield* revertConfig(config, scope, options)
+
       for (const item of config)
         reverted.push({
           kind: item.kind,
@@ -1193,13 +1220,14 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
     Effect.gen(function* () {
       const view = yield* deps.collect
       const digest = yield* Digest.Digest
+
       const state = view.known
         .map(known => ({ id: known.id, kind: known.kind, enabled: known.configured, config: deps.effectiveConfig(view, known) }))
         .sort((left, right) => left.id.localeCompare(right.id))
       const text = JSON.stringify({
         scope: options.scope,
         document: options.document,
-        installed: Option.match(options.previous, { onNone: () => null, onSome: record => record.items }),
+        installed: Option.getOrNull(Option.map(options.previous, record => record.items)),
         plugins: state,
       })
       return `sha256-${(yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text))).slice(0, 32)}`
@@ -1242,6 +1270,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         const planned = yield* planFor(resolved, input.scope, previous)
         const scope = input.scope ?? planned.scope
         const fingerprint = yield* fingerprintOf({ scope, document: resolved.document, previous })
+
         return toPlan(resolved, planned, Option.isSome(previous), scope, fingerprint)
       }),
     ).pipe(Effect.withSpan('pack preview', { attributes: { source: input.source === undefined ? 'name' : 'source' } }))
@@ -1264,7 +1293,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         : yield* Effect.forEach(
             [control.files.installation, control.files.project].filter(each => each !== null),
             file => Effect.map(Store.snapshot(file), text => [file, Option.getOrNull(text)] as const),
-          ).pipe(Effect.map(entries => Object.fromEntries(entries) as Record<string, string | null>))
+          ).pipe(Effect.map(entries => Object.fromEntries(entries) as Record.ReadonlyRecord<string, string | null>))
 
       const run = Effect.gen(function* () {
         // Items the new version dropped go first, so a renamed trigger or skill does not clash with its old self.
@@ -1293,6 +1322,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
               const granted = Grants.merge(plugin.lock?.grant, plugin.grant, grant)
               if (plugin.enabled !== false)
                 yield* deps.checkGrant({ id: plugin.id, manifest: result.manifest, granted, retry: `notre packs install ${resolved.document.name}` })
+
               return { id: plugin.id, entry: { ...result.entry, grant: granted } }
             }),
           { concurrency: 4 },
@@ -1359,6 +1389,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const file = yield* writeRecord(record)
       files.push(Store.describeChange(file, `${TextKit.plural({ count: record.items.length, one: 'item' })} recorded`))
       if (before !== undefined) files.push(Store.describeChange(yield* writeBefore(recordScope, before), 'config files before the pack recorded'))
+
       const contents = contentsOf(resolved.document)
       return {
         pack: resolved.document.name,
@@ -1418,6 +1449,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const snapshot = path.join(deps.packsDirectory, 'before', `${record.value.scope}.json`)
       yield* fs.remove(file, { force: true })
       yield* fs.remove(snapshot, { force: true })
+
       return { pack: input.name, items: result.reverted, files: [...result.files, Store.describeChange(file, 'deleted')], generation: result.generation }
     }).pipe(Effect.withSpan('pack remove'))
 
@@ -1477,6 +1509,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
     const view = yield* deps.collect
     const known = yield* knownPacks
     const installed = yield* records
+
     const byName = new Map(installed.map(record => [record.name, record]))
     return [
       ...known.map(each => summarize(each.document, each.origin, view, byName.get(each.document.name))),
@@ -1588,13 +1621,13 @@ const byKey = (items: ReadonlyArray<RecordItem>): ReadonlyArray<RecordItem> => {
  */
 const JsonObjectText = Schema.Record(Schema.String, Schema.Json)
 
-const snapshotObject = (snapshots: Record<string, string | null>, file: string): JsonObject =>
+const snapshotObject = (snapshots: Record.ReadonlyRecord<string, string | null>, file: string): JsonObject =>
   Option.match(Schema.decodeUnknownOption(Schema.fromJsonString(JsonObjectText))(snapshots[file] ?? '{}'), {
     onNone: () => ({}),
     onSome: value => value,
   })
 
-const withoutKey = (value: JsonObject, key: string): JsonObject => Object.fromEntries(Object.entries(value).filter(([each]) => each !== key))
+const withoutKey = (value: JsonObject, key: string): JsonObject => Record.remove(value, key)
 
 /** The spec of a stored trigger, as `triggers.create` takes it. */
 const specOf = (trigger: {
@@ -1660,19 +1693,14 @@ interface PackSource {
 type SourceFields = { -readonly [Key in keyof PackSource]: PackSource[Key] }
 
 /** The `source` (and `path`) a pack names so `packs.install` fetches the same plugin. */
-const packSource = (entry: LockEntry): PackSource => {
-  const source = entry.source
-  switch (source._tag) {
-    case 'Local':
-      return { source: source.path }
-    case 'Git': {
+const packSource = (entry: LockEntry): PackSource =>
+  Match.valueTags(entry.source, {
+    Local: (source): PackSource => ({ source: source.path }),
+    Git: (source): PackSource => {
       const git: SourceFields = { source: `git+${source.url}${source.ref === undefined ? '' : `#${source.ref}`}` }
       if (source.path !== undefined) git.path = source.path
       return git
-    }
-    case 'Npm':
-      return { source: `npm:${source.spec}` }
-    case 'Standard':
-      return { source: 'notrecode:standard' }
-  }
-}
+    },
+    Npm: (source): PackSource => ({ source: `npm:${source.spec}` }),
+    Standard: (): PackSource => ({ source: 'notrecode:standard' }),
+  })

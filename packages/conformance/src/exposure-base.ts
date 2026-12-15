@@ -1,5 +1,6 @@
-import { contribute, definePlugin } from '@notrecode/kernel'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { Effect } from 'effect'
 
 /** A base implementation of `tools.exposed`, so a plugin's own `exposeTools` marks load and read without the MCP plugin. */

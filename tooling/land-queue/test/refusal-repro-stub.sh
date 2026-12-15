@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # refusal-repro-stub.sh: every refusal carries a runnable repro and the failing log's tail (2026-12-08,
-# docs/research/land-parity-2026-12-08.md #2 — land's `repro: <commit> <command>` plus its 8 KB kept output). A refused
+# tooling/land-queue/README.md — land's `repro: <commit> <command>` plus its 8 KB kept output). A refused
 # line must print `repro=<sha> <command>` (the exact red step, runnable in a checkout of that sha) and leave the last 40
 # lines of its log in the gate record and in `landq.sh status --json`, so a helper fixes it without an ssh roundtrip.
 # Runs the real `land()` refusal path against a fake checkout and the real gates-main recorder.
@@ -54,7 +54,7 @@ check "the gate record carries the kept tail, last line first" 'grep -q "\"tail\
 mkdir -p "$T/fleet/landq" "$T/fleet/state"
 cp "$T/gates.jsonl" "$T/fleet/landq/gates.jsonl"
 printf '%s\t%s\t%s\t%s\t%s\n' 250 "2026-12-08 16:30:52" one refused "agent-imp-one gate=tests first=apps/web/test/a.test.ts" >"$T/fleet/landq/ledger.tsv"
-printf 'fleet=%s\nstate=%s\nrepo=%s\n' "$T/fleet" "$T/fleet/state" "$T/fleet/git" >"$T/q.conf"
+printf 'fleet=%s\nstate=%s\nrepo=%s\ncheckout=%s\n' "$T/fleet" "$T/fleet/state" "$T/fleet/git" "$WS" >"$T/q.conf"
 json=$(LANDQ_CONFIG=$T/q.conf LANDQ_LANDERS=fake bash "$(dirname "$LG")/landq.sh" status --json)
 check "landq.sh status --json is one JSON object" 'echo "$json" | node -e "let s=\"\";process.stdin.on(\"data\",d=>s+=d).on(\"end\",()=>JSON.parse(s))"'
 check "landq.sh status --json carries the refusal's repro" 'echo "$json" | grep -q "\"repro\":{\"sha\":\"$sha\",\"run\":\"pnpm install --frozen-lockfile && pnpm exec vitest run --project unit"'

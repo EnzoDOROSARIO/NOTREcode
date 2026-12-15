@@ -1,5 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel, makeKernel, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Clock, Deferred, Effect, Fiber, Layer, Option, Queue, Ref, Schedule, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -26,6 +30,7 @@ import {
 } from '../src/index.ts'
 import { approvalPlugin, clockAhead, fileLines, fixtureAppend, linesPlugin, platform, restart, scratch } from './fixtures.ts'
 import { elsewhereActiveStates } from '../src/contracts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const lines = (file: string, ...values: ReadonlyArray<string>) => ({ kind: 'fixture.lines', input: { path: file, lines: values }, runId: 'run-1' })
 
@@ -37,6 +42,7 @@ const gate = (line: string) =>
   Effect.gen(function* () {
     const reached = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()
+
     const plugin = definePlugin({
       id: 'gate',
       version: '1.0.0',
@@ -77,6 +83,7 @@ describe.concurrent('durable runs across in-process restarts', () => {
         use: session =>
           Effect.gen(function* () {
             const report = yield* recoverRuns().pipe(Effect.provideService(Kernel, session.kernel))
+
             return { report, appended: session.appended() }
           }),
       })
@@ -316,6 +323,7 @@ describe.concurrent('durable runs across in-process restarts', () => {
             yield* session.kernel.invoke(runsResume, { runId: 'run-1', rePin: true })
             const signalled = yield* session.kernel.invoke(runsApprove, { runId: 'run-1' })
             const detail = yield* session.kernel.invoke(runsGet, { runId: 'run-1' })
+
             return { run: signalled.run, plugins: detail.pin.plugins }
           }),
       })
@@ -349,6 +357,7 @@ describe.concurrent('durable runs across in-process restarts', () => {
           Effect.gen(function* () {
             const signalled = yield* session.kernel.invoke(runsApprove, { runId: 'run-1' })
             const detail = yield* session.kernel.invoke(runsGet, { runId: 'run-1' })
+
             return { run: signalled.run, plugins: detail.pin.plugins }
           }),
       })
@@ -682,12 +691,14 @@ describe('a driving process keeps its lease through a failed heartbeat', () => {
         yield* sql`BEGIN EXCLUSIVE`
         yield* Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
+
           return now > (yield* leaseUntil) + 5_500
         }).pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: failed => failed }))
         yield* sql`COMMIT`
 
         const extended = yield* Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
+
           return (yield* leaseUntil) > now + 500
         }).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: live => live }), Effect.timeoutOption('2 seconds'))
         assert.isTrue(Option.isSome(extended), 'the driver extended its lease again once the lock was gone')
@@ -701,7 +712,7 @@ describe('a run id read accepts the prefix a list prints', () => {
   it.live('runs.get finds the run from the first 8 characters, and runs.approve without an id answers the one waiting', () =>
     Effect.gen(function* () {
       const { db, file } = yield* scratch
-      const runId = crypto.randomUUID()
+      const runId = WallClock.randomId()
       yield* restart({
         db,
         use: session =>

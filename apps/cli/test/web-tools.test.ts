@@ -20,6 +20,7 @@ const fixture = Effect.gen(function* () {
     yield* HttpServer.serveEffect(
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
+
         const url = new URL(request.url, 'http://fixture')
         if (url.pathname === '/notes') return HttpServerResponse.text(page, { contentType: 'text/html; charset=utf-8', headers: { etag: '"n1"' } })
         if (url.pathname === '/searx/search')
@@ -49,6 +50,7 @@ const withConfig = (config: Schema.Json) =>
     const path = yield* Path.Path
     const dirs = yield* scratch
     yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ plugins: { builtin: { 'web-tools': { config } } } }))
+
     return dirs
   })
 

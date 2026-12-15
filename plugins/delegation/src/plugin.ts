@@ -1,21 +1,29 @@
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { contributeUi, type ToolView, uiContributions } from '@notrecode/runtime-contracts/ui'
-import { threadFactsContribution } from './thread-facts.ts'
+import { entries as catalogRows } from './exposures.ts'
+import { SubagentFacts } from './thread-facts.ts'
 import { firstModelResponse, makeStagger, type StaggerOptions } from '@notrecode/fanout'
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, withInvocation, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { runsGet, runsKinds, runsList } from '@notrecode/runs'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type Message, messagesList, messagesSend, threadsCreate, threadsGet, threadsLink, threadsModel } from '@notrecode/threads/contracts'
 import { triggersCreate, triggersDisable, triggersUpdate } from '@notrecode/triggers/contracts'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { BackgroundJobs } from './background-jobs.ts'
 import { childSettled } from './child-settled.ts'
+import { settledSteps } from './settled.ts'
 import { HandbackAdvice, type HandbackAdviceMode } from './handback-advice.ts'
 import {
   agentChildren,
   agentDelegate,
   type Child,
+  delegationCallSubagents,
   type ChildActivity,
   type ChildStatus,
   delegationActivity,
@@ -24,15 +32,22 @@ import {
   delegationReport,
   type DelegationResults,
   delegationRunning,
+  delegationThreadSubagents,
+  delegationThreadBackgroundJobs,
+  delegationSettled,
   delegationTurnChildren,
   operations,
   type TurnChild,
 } from './contracts.ts'
 import { ChildOutcome, cliTurnChildren, maxTurnChildDepth, oneLine } from './turn-children.ts'
+import { CallSubagents } from './call-subagents.ts'
 import {
+  callSubagentItems,
   resultsNoticeItem,
   rowSubagentsItem,
   subagentRowsItem,
+  subagentsCard,
+  backgroundJobsCard,
   subagentsPanel,
   subagentWorkingItem,
   turnSubagentsItem,
@@ -40,6 +55,7 @@ import {
 } from './ui-metadata.ts'
 import { RunStates } from '@notrecode/runs/contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface DelegationOptions {
   /** How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2. */
@@ -164,8 +180,8 @@ const describeFailure = (what: string, error: { readonly _tag: string; readonly 
  * subagent rows of the composer stack, the notices of its reports in the timeline).
  */
 const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly slot: string | undefined }): ReadonlyArray<unknown> => {
-  const items = [subagentRowsItem, subagentWorkingItem, resultsNoticeItem, turnSubagentsItem, turnSubagentsLiveItem, rowSubagentsItem]
-  if (input.slot === undefined) return [...input.entries, subagentsPanel, ...items]
+  const items = [subagentRowsItem, subagentWorkingItem, resultsNoticeItem, turnSubagentsItem, turnSubagentsLiveItem, rowSubagentsItem, ...callSubagentItems]
+  if (input.slot === undefined) return [...input.entries, subagentsPanel, subagentsCard, backgroundJobsCard, ...items]
   return [...input.entries, ...items.filter(item => item.slot === input.slot)]
 }
 
@@ -229,6 +245,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         const kernel = yield* Kernel
         const invocation = yield* CurrentInvocation
         const run = yield* Effect.option(kernel.invoke(runsGet, { runId: invocation.correlationId }))
+
         return Option.filter(run, detail => detail.kind === 'agent.turn')
       })
 
@@ -236,6 +253,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 50 })
+
           const answer = page.messages.find(message => message.author.kind === 'agent' && textOf(message) !== '')
           return answer === undefined ? null : textOf(answer)
         }).pipe(Effect.orElseSucceed(() => null))
@@ -245,6 +263,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 20 })
+
           return ChildOutcome.currentStep({ messages: page.messages, views })
         }).pipe(Effect.orElseSucceed(() => null))
 
@@ -255,6 +274,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const toolViews = Effect.gen(function* () {
         const kernel = yield* Kernel
         const entries = yield* kernel.invoke(uiContributions, {})
+
         return new Map(entries.flatMap(entry => (entry._tag === 'ToolView' ? [[entry.tool, entry] as const] : [])))
       }).pipe(Effect.orElseSucceed((): ReadonlyMap<string, ToolView> => new Map()))
 
@@ -363,7 +383,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               : post
             const model = task.model ?? Option.getOrUndefined(Option.map(turn, value => value.model))
             // The run id is chosen here, so the wake trigger can watch it before the child starts (agent.run takes it).
-            const runId = crypto.randomUUID()
+            const runId = WallClock.randomId()
             yield* sql`INSERT INTO delegations (child_thread, parent_thread, run_id, agent, title, task, depth, created_at, parent_run)
               VALUES (${child.id}, ${parentId}, ${runId}, ${agent ?? null}, ${title}, ${task.task}, ${depth}, ${at}, ${parentRun})`.pipe(
               Effect.mapError(storage('record delegation')),
@@ -445,6 +465,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             yield* Effect.forEach(children, child => kernel.invoke(threadsLink, { threadId: child.threadId, parentId, kind: 'delegation' }), {
               discard: true,
             }).pipe(Effect.mapError(failure('threads.link')))
+
           return {
             children,
             triggerId: trigger.id,
@@ -465,6 +486,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const settled = yield* Effect.forEach(rows, row =>
             Effect.gen(function* () {
               const run = yield* Effect.option(kernel.invoke(runsGet, { runId: row.run_id }))
+
               return {
                 threadId: row.child_thread,
                 runId: row.run_id,
@@ -495,7 +517,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                   if (!HandbackAdvice.due({ advice: handbackAdvice, state: child.state, answer: child.text, resumed: child.alreadyResumed })) return []
                   const advice = yield* HandbackAdvice.advise(kernel, { task: child.task, answer: child.text ?? '' })
                   if (Option.isNone(advice) || advice.value.verdict !== 'handback') return []
-                  const runId = crypto.randomUUID()
+                  const runId = WallClock.randomId()
                   // Posted as the delegation, not as the coordinator's agent: a task the coordinator's own agent wrote in
                   // the child thread would never be input to that agent.
                   yield* kernel
@@ -526,6 +548,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                     // The row already names the new run: a resume that could not start is the child's last answer.
                     Effect.ignore,
                   )
+
                   return [child.runId]
                 }),
               // One nudge at a time: a resumed child reads the task restated after its own answer, in thread order.
@@ -613,6 +636,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                   }),
               ),
             )
+
           return { messageId: message.id, runId: woken.runId, reported: reportedIds }
         }).pipe(Effect.withSpan('delegation report', { attributes: { parent: input.parentThreadId, children: input.runIds.length } }))
 
@@ -636,9 +660,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 task: row.task,
                 state: Option.match(run, { onNone: () => 'unknown', onSome: detail => detail.state }),
                 reported: row.reported_at !== null,
-                result: Option.match(Option.fromNullishOr(yield* lastResult(row.child_thread)), { onNone: () => null, onSome: text => text.slice(0, 2_000) }),
+                result: Option.getOrNull(Option.map(Option.fromNullishOr(yield* lastResult(row.child_thread)), text => text.slice(0, 2_000))),
                 triggerId: row.trigger_id,
               }
+
               return status
             }),
           )
@@ -665,6 +690,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             if (answer.next === null) break
             cursor = answer.next
           }
+
           return { toolCalls, lastMessage }
         }).pipe(Effect.orElseSucceed(() => ({ toolCalls: 0, lastMessage: null })))
 
@@ -682,6 +708,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 const run = yield* Effect.option(kernel.invoke(runsGet, { runId: row.run_id }))
                 if (Option.isNone(run) || RunStates.isTerminal(run.value.state)) return []
                 const read = yield* reading(row.child_thread)
+
                 const child: ChildActivity = {
                   threadId: row.child_thread,
                   runId: row.run_id,
@@ -699,17 +726,18 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               }),
             { concurrency: 4 },
           )
+
           return working.flat()
         }).pipe(Effect.withSpan('delegation activity', { attributes: { thread: input.threadId ?? null } }))
 
       /** The turn's messages, newest first in pages, until the pages reach back before the turn started. */
-      const turnMessages = (threadId: string, startedAt: number) =>
+      const turnMessages = (threadId: string, startedAt: number, pages = activityPages) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const messages: Array<Message> = []
           let cursor: number | null = null
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each page starts at the previous page's cursor
-          for (let page = 0; page < activityPages; page++) {
+          for (let page = 0; page < pages; page++) {
             const answer: typeof messagesList.output.Type = yield* kernel.invoke(
               messagesList,
               cursor === null ? { thread: threadId, order: 'desc', limit: 500 } : { thread: threadId, order: 'desc', limit: 500, cursor },
@@ -719,6 +747,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             if (answer.next === null || oldest === undefined || oldest.at < startedAt) break
             cursor = answer.next
           }
+
           return messages
         }).pipe(Effect.orElseSucceed((): ReadonlyArray<Message> => []))
 
@@ -751,6 +780,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             Effect.map(found => found.current?.model ?? null),
             Effect.orElseSucceed(() => null),
           )
+
           const reason = Option.getOrNull(Option.flatMap(run, found => Option.fromNullishOr(found.reason)))
           const result =
             state === 'failed'
@@ -768,7 +798,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             result: result === '' ? null : result,
             detail: detail === null || detail.trim() === '' ? null : TextKit.clip({ text: detail.trim(), max: 4_000 }),
             startedAt: Option.match(run, { onNone: () => input.row.created_at, onSome: found => found.createdAt }),
-            finishedAt: settled ? Option.match(run, { onNone: () => null, onSome: found => found.updatedAt }) : null,
+            finishedAt: settled ? Option.getOrNull(Option.map(run, found => found.updatedAt)) : null,
             current,
             steps: [],
             model,
@@ -830,8 +860,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             now: yield* Clock.currentTimeMillis,
           })
           const account = cli.length === 0 ? null : yield* accountOfTurn(turn)
+
           const named = account === null ? cli : cli.map(child => ({ ...child, account }))
-          return [...own, ...nested, ...named].toSorted((a, b) => a.startedAt - b.startedAt)
+          return [...own, ...nested, ...named].map(child => ({ ...child, turnRunId: input.runId })).toSorted((a, b) => a.startedAt - b.startedAt)
         }).pipe(Effect.withSpan('turn subagents list', { attributes: { thread: input.threadId, run: input.runId } }))
 
       /**
@@ -854,6 +885,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             Effect.map(decodeAccountNames),
             Effect.orElseSucceed(() => Option.none()),
           )
+
           return Option.match(listed, { onNone: () => id, onSome: views => views.find(view => view.account.id === id)?.account.displayName ?? id })
         })
 
@@ -864,20 +896,32 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
        */
       /** How many of a thread's latest turns are read for subagents still running: a background one outlives its turn. */
       const recentTurns = 6
-      const running = (input: typeof delegationRunning.input.Type) =>
+      /** A thread's latest turns, newest first: any run `agent.run` starts, read from the run kinds. */
+      const recentTurnsOf = (threadId: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const kinds = (yield* kernel.invoke(runsKinds, {})).filter(kind => kind.startOperation === 'agent.run').map(kind => kind.kind)
+          const turns = yield* Effect.forEach(kinds, kind => kernel.invoke(runsList, { kind, threadId, limit: recentTurns }), { concurrency: 'unbounded' })
+
+          return turns
+            .flat()
+            .toSorted((a, b) => b.updatedAt - a.updatedAt)
+            .slice(0, recentTurns)
+        })
+      /** The CLI subagents a thread's recent turns started, running and settled, each with the thread it is mirrored into. */
+      const mirroredSubagents = (threadId: string) =>
+        Effect.gen(function* () {
+          const perTurn = yield* Effect.forEach(yield* recentTurnsOf(threadId), turn => turnChildren({ threadId, runId: turn.runId }), { concurrency: 2 })
+
+          return perTurn.flat().filter(child => child.source === 'cli' && child.threadId !== null)
+        })
+      const running = (input: typeof delegationRunning.input.Type) =>
+        Effect.gen(function* () {
           const rows = yield* Effect.forEach(
             [...new Set(input.threads)],
             threadId =>
               Effect.gen(function* () {
-                const recent = (yield* Effect.forEach(kinds, kind => kernel.invoke(runsList, { kind, threadId, limit: recentTurns }), {
-                  concurrency: 'unbounded',
-                }))
-                  .flat()
-                  .toSorted((a, b) => b.updatedAt - a.updatedAt)
-                  .slice(0, recentTurns)
+                const recent = yield* recentTurnsOf(threadId)
                 const turn = recent[0]
                 if (turn === undefined) return []
                 // A CLI's background subagent outlives the turn that started it (owner 2026-12-12: the row listed none while
@@ -891,20 +935,88 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                     ),
                   { concurrency: 2 },
                 )
+
                 const children = perTurn.flat()
                 return children.length === 0 ? [] : [{ threadId, runId: turn.runId, children }]
               }),
             { concurrency: 4 },
           )
+
           return rows.flat()
         }).pipe(
           Effect.mapError(error => (error._tag === 'DelegationFailure' ? error : failure('reading the running turns')(error))),
           Effect.withSpan('running subagents read', { attributes: { threads: input.threads.length } }),
         )
 
+      /**
+       * The subagent calls of a thread's newest 1 000 messages, as their timeline rows read them: an older call's row keeps
+       * its title and reads no state, as a page that loaded that far back is rare and a read of the whole history is not.
+       */
+      const callSubagents = (input: typeof delegationCallSubagents.input.Type) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const messages = yield* turnMessages(input.threadId, 0, 2)
+          const settled = new Map(
+            yield* Effect.forEach(
+              CallSubagents.launchingRuns(messages),
+              runId =>
+                Effect.map(
+                  Effect.option(kernel.invoke(runsGet, { runId })),
+                  run => [runId, Option.match(run, { onNone: () => true, onSome: found => RunStates.isTerminal(found.state) })] as const,
+                ),
+              { concurrency: 4 },
+            ),
+          )
+          const now = yield* Clock.currentTimeMillis
+
+          return { calls: CallSubagents.of({ messages, settled: runId => settled.get(runId) ?? true, now }) }
+        }).pipe(Effect.withSpan('subagent calls read', { attributes: { thread: input.threadId } }))
+
       return [
+        whenLoaded(exposeTools({ name: 'delegation-catalog', defaults: true, entries: catalogRows })),
+        contribute(delegationCallSubagents).impl({ name: 'threads', run: callSubagents }),
         contribute(agentDelegate).impl({ name: 'threads', run: delegate }),
         contribute(delegationRunning).impl({ name: 'threads', run: running }),
+        contribute(delegationThreadSubagents).impl({
+          name: 'threads',
+          run: input =>
+            Effect.map(running({ threads: [input.threadId] }), answer => {
+              const children = (answer[0]?.children ?? []).toSorted(
+                (a, b) => Number(b.state === 'running') - Number(a.state === 'running') || a.startedAt - b.startedAt,
+              )
+              const rows = children.map(child => ({
+                ...child,
+                openKind: 'thread' as const,
+                openThreadId: child.threadId ?? input.threadId,
+                mark: child.state === 'running' ? ('running' as const) : child.state === 'failed' ? ('failed' as const) : ('passed' as const),
+                modelName: child.model === null ? null : child.model.slice(child.model.lastIndexOf('/') + 1),
+                since: child.state === 'running' ? child.startedAt : null,
+              }))
+              const runningCount = rows.filter(row => row.mark === 'running').length
+              return { rows, count: rows.length, running: runningCount, runningText: runningCount === 0 ? '' : `${String(runningCount)} running` }
+            }),
+        }),
+        contribute(delegationThreadBackgroundJobs).impl({
+          name: 'threads',
+          run: input =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              // The newest page is enough: a command older than it either ended long ago or its thread moved on.
+              const page = yield* kernel.invoke(messagesList, { thread: input.threadId, order: 'desc', limit: 300 })
+              const now = yield* Clock.currentTimeMillis
+
+              // A warm session's `*.background` run waits in `waiting` while it follows tasks, so any run still active
+              // on the thread can report a job's end. A failed read counts as not followed: a job whose end nobody can
+              // report reads `No end reported` rather than showing a timer forever.
+              const active = yield* kernel
+                .invoke(runsList, { threadId: input.threadId, states: ['queued', 'running', 'waiting', 'waitingApproval'], limit: 20 })
+                .pipe(Effect.orElseSucceed(() => []))
+              const rows = BackgroundJobs.of(page.messages.toReversed(), now, active.length > 0)
+              const runningCount = rows.filter(row => row.mark === 'running').length
+
+              return { rows, count: rows.length, running: runningCount, runningText: runningCount === 0 ? '' : `${String(runningCount)} running` }
+            }).pipe(Effect.mapError(failure("reading the thread's background commands"))),
+        }),
         contribute(delegationTurnChildren).impl({ name: 'threads', run: turnChildren }),
         DecisionCallers.declare({
           plugin: 'delegation',
@@ -920,7 +1032,11 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         contribute(delegationActivity).impl({ name: 'threads', run: activity }),
         contribute(delegationReport).impl({ name: 'threads', run: report }),
         contribute(agentChildren).impl({ name: 'threads', run: children }),
-        threadFactsContribution,
+        contribute(delegationSettled).impl({
+          name: 'threads',
+          run: settledSteps({ children: threadId => children({ threadId }), pollEvery: '500 millis' }),
+        }),
+        SubagentFacts.contribution({ subagentsOf: mirroredSubagents }),
         // The delegate tool's timeline row: how many tasks it handed out, and to how many children.
         contributeUi({
           plugin: 'delegation',
@@ -960,6 +1076,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               { _tag: 'Tool', operation: delegationActivity.id },
               { _tag: 'Tool', operation: delegationTurnChildren.id },
               { _tag: 'Tool', operation: delegationRunning.id },
+              { _tag: 'Tool', operation: delegationThreadSubagents.id },
+              { _tag: 'Tool', operation: delegationThreadBackgroundJobs.id },
             ],
           }),
         ].map(whenLoaded),

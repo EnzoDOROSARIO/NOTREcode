@@ -41,6 +41,7 @@ const jj = (input: { readonly root: string; readonly args: ReadonlyArray<string>
           message: `jj ${input.args[0] ?? ''} failed: ${stderr.trim().split('\n')[0] ?? ''}`,
           hint: hintFor(input.root),
         })
+
       return stdout
     }),
   ).pipe(
@@ -84,6 +85,7 @@ const workingFiles = Effect.fn('workstream working files read')(
         if (relative.endsWith('.md')) found.push({ path: relative, text: yield* fs.readFileString(path.join(input.root, relative)) })
       }
     }
+
     return found.sort((left, right) => (left.path < right.path ? -1 : 1))
   },
   (effect, input) =>
@@ -116,6 +118,7 @@ const history = Effect.fn('workstream history read')(function* (input: { readonl
   const window = new Set(windowed.split('\n').filter(line => line.length > 0))
   const linked = `(::(${input.to}) & (description(substring:"Work-") | description(substring:"This reverts commit"))) | ((${input.from})..(${input.to}))`
   const output = yield* jj({ root: input.root, args: ['log', '--no-graph', '--reversed', '-r', linked, '-T', template] })
+
   return revisionsOf(output, window)
 })
 
@@ -146,6 +149,7 @@ const ancestors = Effect.fn('workstream ancestors read')(function* (input: { rea
     root: input.root,
     args: ['log', '--no-graph', '-r', `::trunk() & (${revisions.join(' | ')})`, '-T', 'commit_id ++ "\\n"'],
   })
+
   const commits = output.split('\n').filter(line => line.length > 0)
   return new Set(revisions.filter(rev => commits.some(commit => commit.startsWith(rev))))
 })
@@ -158,6 +162,7 @@ const commitTimes = Effect.fn('workstream commit times read')(function* (input: 
     root: input.root,
     args: ['log', '--no-graph', '-r', `(${revisions.join(' | ')})`, '-T', `commit_id ++ "\\x1f" ++ committer.timestamp().format("%s") ++ "\\x1e"`],
   })
+
   return output
     .split(recordSeparator)
     .filter(record => record.trim().length > 0)
@@ -181,6 +186,7 @@ const canonicalRoot = Effect.fn('workstream root canonical')(
     if (!(yield* fs.exists(pointer))) return { root, jj: false }
     if ((yield* fs.stat(pointer)).type === 'Directory') return { root, jj: true }
     const store = path.resolve(path.join(root, '.jj'), (yield* fs.readFileString(pointer)).trim())
+
     return { root: path.dirname(path.dirname(store)), jj: true }
   },
   (effect, root) =>
@@ -191,6 +197,18 @@ const canonicalRoot = Effect.fn('workstream root canonical')(
  * Every revision the board stages from, in one `jj log`: commits on trunk naming work, commits off trunk naming work
  * (built, not landed), the window's landed commits with a `Changelog:` line, and the asks' `rev:` commits that exist.
  */
+/** The template and parser of one board revision row: every board read prints and reads the same fields. */
+const boardRevisionTemplate = `change_id ++ "\\x1f" ++ commit_id ++ "\\x1f" ++ if(self.contained_in("::trunk()"), "1", "0") ++ "\\x1f" ++ committer.timestamp().format("%s") ++ "\\x1f" ++ description ++ "\\x1e"`
+
+const boardRevisionRows = (output: string) =>
+  output
+    .split(recordSeparator)
+    .filter(record => record.trim().length > 0)
+    .map(record => {
+      const [change = '', commit = '', trunk = '', seconds = '', ...description] = record.replace(/^\n/u, '').split(fieldSeparator)
+      return { change, commit, onTrunk: trunk === '1', at: Number(seconds) * 1000, description: description.join(fieldSeparator) }
+    })
+
 const boardRevisions = Effect.fn('workstream board revisions read')(function* (input: {
   readonly root: string
   readonly revs: ReadonlyArray<string>
@@ -199,24 +217,34 @@ const boardRevisions = Effect.fn('workstream board revisions read')(function* (i
   const after = new Date(input.since).toISOString().replace(/\.\d{3}Z$/u, 'Z')
   const revs = [...new Set(input.revs)].map(rev => ` | present(${rev})`).join('')
   const revset = `(::trunk() & description(substring:"Work-")) | ((::visible_heads() ~ ::trunk()) & description(substring:"Work-")) | (::trunk() & committer_date(after:"${after}") & description(substring:"Changelog:"))${revs}`
-  const output = yield* jj({
-    root: input.root,
-    args: [
-      'log',
-      '--no-graph',
-      '-r',
-      revset,
-      '-T',
-      `change_id ++ "\\x1f" ++ commit_id ++ "\\x1f" ++ if(self.contained_in("::trunk()"), "1", "0") ++ "\\x1f" ++ committer.timestamp().format("%s") ++ "\\x1f" ++ description ++ "\\x1e"`,
-    ],
-  })
-  return output
-    .split(recordSeparator)
-    .filter(record => record.trim().length > 0)
-    .map(record => {
-      const [change = '', commit = '', trunk = '', seconds = '', ...description] = record.replace(/^\n/u, '').split(fieldSeparator)
-      return { change, commit, onTrunk: trunk === '1', at: Number(seconds) * 1000, description: description.join(fieldSeparator) }
-    })
+  const output = yield* jj({ root: input.root, args: ['log', '--no-graph', '-r', revset, '-T', boardRevisionTemplate] })
+
+  return boardRevisionRows(output)
+})
+
+/**
+ * The board rows that follow the call rather than the repository's life, so a cached read always asks for them fresh: the
+ * window's `Changelog:` commits (they follow `since`), the work commits off trunk (a thread's in-flight work) and the
+ * revisions the asks name. Together with the cached trunk `Work-` rows they are the rows the full read answers with.
+ */
+const boardBounded = Effect.fn('workstream board bounded revisions read')(function* (input: {
+  readonly root: string
+  readonly revs: ReadonlyArray<string>
+  readonly since: number
+}) {
+  const after = new Date(input.since).toISOString().replace(/\.\d{3}Z$/u, 'Z')
+  const revs = [...new Set(input.revs)].map(rev => ` | present(${rev})`).join('')
+  const revset = `(::trunk() & committer_date(after:"${after}") & description(substring:"Changelog:")) | ((::visible_heads() ~ ::trunk()) & description(substring:"Work-"))${revs}`
+  const output = yield* jj({ root: input.root, args: ['log', '--no-graph', '-r', revset, '-T', boardRevisionTemplate] })
+
+  return boardRevisionRows(output)
+})
+
+/** The commit `trunk()` names right now: one small read, and the point a cached board is up to date at. */
+const boardTrunkHead = Effect.fn('workstream board trunk head read')(function* (input: { readonly root: string }) {
+  const output = yield* jj({ root: input.root, args: ['log', '--no-graph', '-r', 'trunk()', '-T', 'commit_id'] })
+
+  return output.trim()
 })
 
 /** The trunk commits since `since` that touched the work files, newest first and at most `limit`, with their authors. */
@@ -233,12 +261,17 @@ const workCommits = Effect.fn('workstream work commits read')(function* (input: 
     args: [
       'log',
       '--no-graph',
+      // `--limit` on a newest-first revset, not `latest(…, N)`: jj stops walking as soon as the page is full, where
+      // `latest` evaluates the whole revset first (`files()` is the expensive part: 95 ms against 350 ms here).
+      '--limit',
+      String(input.limit),
       '-r',
-      `latest(::trunk() & files(${files}) & committer_date(after:"${after}"), ${String(input.limit)})`,
+      `::trunk() & files(${files}) & committer_date(after:"${after}")`,
       '-T',
       `commit_id ++ "\\x1f" ++ committer.timestamp().format("%s") ++ "\\x1f" ++ author.name() ++ "\\x1f" ++ author.email() ++ "\\x1f" ++ description.first_line() ++ "\\x1e"`,
     ],
   })
+
   return output
     .split(recordSeparator)
     .filter(record => record.trim().length > 0)
@@ -257,6 +290,24 @@ interface FileDiff {
 
 const commitMark = '\u001d'
 
+/** One commit's changed work files, from the lines of its diff (a chunk of `--git` output without its header). */
+const filesOf = (lines: ReadonlyArray<string>): ReadonlyArray<FileDiff> => {
+  const files: Array<FileDiff> = []
+  let current: FileDiff | undefined
+  for (const line of lines) {
+    const file = /^diff --git a\/(.+) b\/(.+)$/u.exec(line)
+    if (file !== null) {
+      current = { path: file[2] ?? '', removed: [], added: [] }
+      files.push(current)
+      continue
+    }
+    if (current === undefined || line.startsWith('--- ') || line.startsWith('+++ ')) continue
+    if (line.startsWith('-')) current.removed.push(line.slice(1))
+    else if (line.startsWith('+')) current.added.push(line.slice(1))
+  }
+  return files
+}
+
 /** Splits `jj log --git` output into each commit's changed lines per file, keyed by commit id. */
 const diffsOf = (output: string): ReadonlyMap<string, ReadonlyArray<FileDiff>> => {
   const byCommit = new Map<string, ReadonlyArray<FileDiff>>()
@@ -264,20 +315,7 @@ const diffsOf = (output: string): ReadonlyMap<string, ReadonlyArray<FileDiff>> =
     const [head = '', ...lines] = chunk.split('\n')
     const commit = head.trim()
     if (commit === '') continue
-    const files: Array<FileDiff> = []
-    let current: FileDiff | undefined
-    for (const line of lines) {
-      const file = /^diff --git a\/(.+) b\/(.+)$/u.exec(line)
-      if (file !== null) {
-        current = { path: file[2] ?? '', removed: [], added: [] }
-        files.push(current)
-        continue
-      }
-      if (current === undefined || line.startsWith('--- ') || line.startsWith('+++ ')) continue
-      if (line.startsWith('-')) current.removed.push(line.slice(1))
-      else if (line.startsWith('+')) current.added.push(line.slice(1))
-    }
-    byCommit.set(commit, files)
+    byCommit.set(commit, filesOf(lines))
   }
   return byCommit
 }
@@ -302,6 +340,7 @@ const workDiffs = Effect.fn('workstream work diffs read')(function* (input: {
       ...input.roots.map(each => `root:${JSON.stringify(each)}`),
     ],
   })
+
   return diffsOf(output)
 })
 
@@ -315,6 +354,8 @@ export const WorkstreamRepo = {
   commitTimes,
   canonicalRoot,
   boardRevisions,
+  boardBounded,
+  boardTrunkHead,
   workCommits,
   workDiffs,
 }

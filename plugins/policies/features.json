@@ -14,8 +14,8 @@
           "file": "plugins/policies/test/policies.test.ts",
           "test": "denies a matching agent call whatever the approval says, by operation id or tool name, and leaves the rest"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/policies-check.txt" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/policies-list.txt" }
+        { "kind": "cli", "recording": "plugins/policies/artifacts/policies-check.txt" },
+        { "kind": "cli", "recording": "plugins/policies/artifacts/policies-list.txt" }
       ]
     },
     {
@@ -45,7 +45,7 @@
           "file": "plugins/policies/test/policies.test.ts",
           "test": "only a person saves or removes rules; saved rules persist and reach another connection on the same file"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/policies-save.txt" }
+        { "kind": "cli", "recording": "plugins/policies/artifacts/policies-save.txt" }
       ]
     },
     {

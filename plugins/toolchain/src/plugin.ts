@@ -1,5 +1,6 @@
-import { contribute, definePlugin } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, FileSystem, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { toolchainPlan, toolchainRequirements, toolchainUpgrade } from './contracts.ts'
@@ -85,6 +86,7 @@ export const toolchainPlugin = (settings: { readonly upgrades: boolean; readonly
       const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
       // A host without a process service (a Worker, a browser) has no toolchain to read or raise.
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner)
+
       const project = settings.project
       return [
         contribute(toolchainRequirements).impl({ name: 'toolchain', run: () => Toolchain.table({ project }).pipe(Effect.provideContext(services)) }),

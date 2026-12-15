@@ -1,15 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
 import { Effect, FileSystem, Option, Path, Schedule } from 'effect'
-import { platform } from './dev-session.ts'
-import { servedBundle, startServe, startServeThroughLauncher } from './served-app.ts'
+import { platform, servedBundle, startServe, startServeThroughLauncher } from '@notrecode/web-testing'
 
 /**
  * A built scratch server dies with the test that launched it. The bundle proofs spawn real `notre serve` processes, and a
  * worker that dies — a cancelled run, a crashed file, a killed CI job — used to leave its server listening forever: the
  * child's stdin was `ignore`, so nothing in the server could notice its launcher was gone, and the only cleanup left was
  * a sweep that matched `notre serve :<port>` by title and age, which is a guess at ownership rather than a proof of it
- * (owner report, 2027-12: orphaned test servers after five emi reboots and a dozen Vibe gateway losses).
+ * (owner report, 2027-12: orphaned test servers after five wsl-box reboots and a dozen Vibe gateway losses).
  *
  * The fix is a pipe, not a sweep: `NOTRECODE_TEST_OWNER_PIPE=1` tells the server its stdin pipe is the test that owns it,
  * and EOF there stops it through the ordinary finalizers (listener closed, home's claim released). Nothing here sends a
@@ -39,6 +38,7 @@ const exitWithin = (child: { readonly exitCode: Effect.Effect<number, unknown> }
   Effect.gen(function* () {
     const code = yield* child.exitCode.pipe(Effect.orDie, Effect.timeoutOption('60 seconds'))
     if (Option.isNone(code)) return yield* Effect.die(new Error(`${what} was still running 60 s later`))
+
     return code.value
   })
 
@@ -58,6 +58,7 @@ describe('web: a built scratch server dies with the test that launched it', () =
               const home = path.join(scratch, name, 'home')
               const outside = path.join(scratch, name, 'outside')
               for (const directory of [home, outside]) yield* fs.makeDirectory(directory, { recursive: true })
+
               return { home, outside }
             })
           const bundle = path.join(yield* servedBundle, 'notre.mjs')

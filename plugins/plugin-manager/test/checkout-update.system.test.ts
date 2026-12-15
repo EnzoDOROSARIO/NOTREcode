@@ -40,6 +40,7 @@ const fixture = (later: ReadonlyArray<string>) =>
     yield* commit(origin, 'README.md', 'chore: first revision')
     yield* git(root, 'clone', '--quiet', origin, checkout)
     for (const [index, message] of later.entries()) yield* commit(origin, `file-${index}.txt`, message)
+
     return { origin, checkout }
   })
 
@@ -77,6 +78,18 @@ describe('Update notrecode: the checkout it runs from', () => {
             ['fix: two', 'Ada'],
             ['feat: one', 'Ada'],
           ],
+        )
+        // Every row carries its commit time (`%ct`, epoch ms), newest first: the panel and the CLI print that date.
+        const commitTimes = yield* Effect.forEach(fetched.incoming, revision =>
+          Effect.map(git(checkout, 'log', '-1', '--format=%ct', revision.commit), seconds => Number(seconds) * 1000),
+        )
+        assert.deepStrictEqual(
+          fetched.incoming.map(revision => revision.at),
+          commitTimes,
+        )
+        assert.deepStrictEqual(
+          fetched.incoming.map(revision => revision.at),
+          fetched.incoming.map(revision => revision.at).sort((left, right) => right - left),
         )
         assert.strictEqual(fetched.files, 3)
         assert.isFalse(fetched.installs)

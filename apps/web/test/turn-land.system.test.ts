@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation, jj } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, openSession, platform, press, seeAttached, seeText, type Viewport, waitStep } from './dev-session.ts'
+import { fill, openSession, platform, press, seeAttached, seeText, type Viewport, waitStep } from '@notrecode/web-testing'
 
 /**
  * VISION 5.18 on the real dev app: a turn that finished with revisions to land ends with dshfiles' turn-end offer, and
@@ -23,6 +23,7 @@ const makeProject = Effect.gen(function* () {
   yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
   yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@'], cwd: project })
   yield* jj({ args: ['new'], cwd: project })
+
   return project
 })
 
@@ -31,6 +32,7 @@ const door = (page: Page) =>
   Effect.gen(function* () {
     const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
     const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
+
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server: server ?? '', token: token ?? '', operation, input })
@@ -75,7 +77,7 @@ describe('web: Land from the end of the turn', () => {
           // Only the newest turn offers it.
           assert.strictEqual(yield* Effect.promise(() => page.locator('[data-turn-land="offer"]').count()), 1)
           // Beside the conversation the column's Changes card has Land (one home per fact), so the header draws none.
-          yield* seeAttached(page, '[data-part="context-column"] [data-context-card="workspace-jj.changes"] [data-context-action="land"]')
+          yield* seeAttached(page, '[data-part="context-column"] [data-context-card="workspace.changes"] [data-context-action="land"]')
           assert.strictEqual(yield* Effect.promise(() => page.locator('header [data-land]').count()), 0, 'the header leaves Land to the Changes card')
           yield* paths.shoot(page, 'turn-land/desktop-01-offer.png')
           yield* Effect.promise(() => page.locator(`${offer} [data-turn-land-summary]`).click())
@@ -103,7 +105,7 @@ describe('web: Land from the end of the turn', () => {
           yield* waitStep({
             page,
             step: 'the Changes card has nothing left to land',
-            locator: page.locator('[data-context-card="workspace-jj.changes"] [data-context-action="land"]'),
+            locator: page.locator('[data-context-card="workspace.changes"] [data-context-action="land"]'),
             state: 'detached',
           })
           yield* paths.shoot(page, 'turn-land/desktop-04-landed.png')

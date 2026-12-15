@@ -1,4 +1,5 @@
-import { CallerGrant, CallerOwner, CurrentInvocation, Kernel } from '@notrecode/kernel'
+import { CallerGrant, CallerOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { type Context, Effect, Option, Redacted, Schema } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
@@ -210,6 +211,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
         'the pairing registry answered in a shape this build does not read, so no machine counts as enrolled',
         'Check that the relay plugin is up to date (`notre doctor`), then retry.',
       )
+
     return listed.value.devices
   })
 
@@ -218,6 +220,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
       const now = yield* deps.now
       const found = enrollmentOf({ devices: yield* devices, deviceId: target.deviceId, now })
       if (!found.enrolled) return yield* found.failure
+
       return found.label
     })
 
@@ -350,6 +353,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
         revokedReason: null,
       }
       yield* deps.store.insert(record).pipe(Effect.mapError(storage))
+
       return record
     })
 
@@ -360,6 +364,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
       if (receipt.expiresAt > now || provisionStep(receipt.state, 'expire') === null) return receipt
       const expired: ProvisionReceipt = { ...receipt, state: 'expired' }
       yield* deps.store.save(expired).pipe(Effect.mapError(storage))
+
       return expired
     })
 
@@ -391,6 +396,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
         )
       const approved: ProvisionReceipt = { ...receipt, state: 'approved', approvedAt: yield* deps.now, approvedBy: invocation.participant.id }
       yield* deps.store.save(approved).pipe(Effect.mapError(storage))
+
       return approved
     })
 
@@ -432,6 +438,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
           `machine ${target.deviceId} has not registered a key, so nothing can be sealed for it`,
           'Open NOTREcode once on that machine (it registers its key with this installation), then send again.',
         )
+
       return decoded.value.key
     })
 
@@ -495,6 +502,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
       )
       const sent: ProvisionReceipt = { ...receipt, state: 'sent', sentAt: yield* deps.now }
       yield* deps.store.save(sent).pipe(Effect.mapError(storage))
+
       return sent
     }).pipe(Effect.withSpan('accounts provision carry', { attributes: { receipt: receipt.receipt } }))
 
@@ -589,6 +597,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
         revokedReason: null,
       }
       yield* deps.store.insert(received).pipe(Effect.mapError(storage))
+
       return received
     }).pipe(Effect.withSpan('accounts provision arrive', { attributes: { receipt } }))
 
@@ -682,6 +691,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
       if (provisionStep(receipt.state, 'revoke') === null) return receipt
       const revoked: ProvisionReceipt = { ...receipt, state: 'revoked', revokedAt: yield* deps.now, revokedReason: input.reason ?? null }
       yield* deps.store.save(revoked).pipe(Effect.mapError(storage))
+
       return revoked
     })
 
@@ -690,6 +700,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
       yield* requireOwner
       const now = yield* deps.now
       const receipts = yield* deps.store.list({ state: input.state, limit: input.limit ?? 50, now }).pipe(Effect.mapError(storage))
+
       return { receipts }
     })
 

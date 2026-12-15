@@ -61,11 +61,11 @@ describe('the go-to key sequences', () => {
   })
 
   it('names the two sequences the page binds, and each runs one page command', () => {
-    assert.equal(WebCommands.key(frame(), 'G N')?.command, WebCommands.id('thread.new'))
-    assert.equal(WebCommands.key(frame(), 'G S')?.command, WebCommands.id('settings.open'))
+    assert.equal(WebCommands.key({ snapshot: frame(), keys: 'G N', actions: [] })?.command, WebCommands.id('thread.new'))
+    assert.equal(WebCommands.key({ snapshot: frame(), keys: 'G S', actions: [] })?.command, WebCommands.id('settings.open'))
     // Every sequence the module can complete has a binding: a fold that can produce `G X` with nothing bound is a key
     // the person presses and nothing answers.
-    for (const key of sequenceKeys) assert.isDefined(WebCommands.key(frame(), `G ${key}`), `G ${key} is bound to a command`)
+    for (const key of sequenceKeys) assert.isDefined(WebCommands.key({ snapshot: frame(), keys: `G ${key}`, actions: [] }), `G ${key} is bound to a command`)
   })
 })
 

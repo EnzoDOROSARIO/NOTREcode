@@ -1,6 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { RelayCloseCodes, relayCryptoLayer, relayPlugin } from '@notrecode/relay'
 import { pairDevice, PairingLinks, RelaySocket } from '@notrecode/relay/client'
 import { devicesPair, relayServe } from '@notrecode/relay/contracts'
@@ -30,6 +33,7 @@ const makeFlow = Effect.gen(function* () {
   const pulled = yield* Ref.make(0)
   // audit-justified unbounded-queue: test signal, one entry per ended subscription
   const ended = yield* Queue.unbounded<void>()
+
   const plugin = definePlugin({
     id: 'relay-flow-fixtures',
     version: '1.0.0',
@@ -69,6 +73,7 @@ const bootRelay = Effect.gen(function* () {
     started => Effect.promise(() => started.dispose()),
   )
   const relay = (yield* Effect.promise(() => worker.url)).origin.replace(/^http/, 'ws')
+
   return { relay, persist, path }
 })
 
@@ -88,7 +93,7 @@ describe('Cloudflare relay flow control: a slow consumer through the Durable Obj
             relayPlugin({
               url: relay,
               appUrl: 'https://app.notrecode.test/',
-              expandExposure: entries => entries.flatMap(entry => (entry === '@default' ? [flowFlood.id] : [entry])),
+              expandExposure: options => options.expose.flatMap(entry => (entry === '@default' ? [flowFlood.id] : [entry])),
             }),
           ]).pipe(Effect.provide(sqlite))
           const connected = yield* Deferred.make<void>()

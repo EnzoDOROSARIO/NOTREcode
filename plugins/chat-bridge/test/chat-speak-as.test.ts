@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type Participant, withInvocation } from '@notrecode/kernel'
+import { type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect } from 'effect'
 import { budgetsOverride } from '../../budgets/src/contracts.ts'
 import { session } from '../../budgets/test/harness.ts'

@@ -2,27 +2,28 @@ import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { RevealListRow } from '@notrecode/web-plugin/keyboard-list'
 import { SelectField } from '@notrecode/web-plugin/select-field'
-import { Duration, Effect, Queue, Schema, Stream } from 'effect'
-import { classes, inlineError, truncate } from '../design/common.ts'
-import { css } from '../design/css.ts'
+import { Duration, Effect, Queue, Record, Schema, Stream } from 'effect'
+import { classes, inlineError } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
 import { describeError } from '../errors.ts'
-import { fuzzyMatches } from '../fuzzy.ts'
-import { iconMasks } from '@notrecode/web-plugin/icons'
+import { fuzzyMatches } from '@notrecode/threads/web/fuzzy'
+import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
 import { pageRegistry } from '../shell/page-registry.ts'
 import { overlayStyles } from './overlay-styles.ts'
 import { loadedShellActions, loadShellActions, PaletteContext } from './palette.ts'
-import { commandsOnly, everything, objectPage, PaletteRows } from './palette-rows.ts'
+import { commandsOnly, everything, objectPage, capturePage, PaletteRows } from './palette-rows.ts'
 import { PaletteScopes, ScopesRead } from './palette-scopes.ts'
 import { RowObject } from './row-object.ts'
 import { rowActions } from './row-actions.ts'
 import { bindingOf, isApple, keyLabel, shortcutFor, type Shortcut } from './shortcuts-list.ts'
 import { type BoundPaletteRow, WebCommands } from '../ui-control/commands.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
-import { PaletteCommand } from '../ui-control/palette-command.ts'
+import { PaletteCommand } from '@notrecode/web-plugin/palette-command'
 import { PickOption, ToolCatalog } from './palette-tool-catalog.ts'
 import { loadedPaletteTools, loadPaletteTools, PaletteTool, ToolForm, ToolResult } from './palette-tools.ts'
-import { descriptionNodes, shapeControl } from './setting-controls.ts'
+import { descriptionNodes, shapeControl } from '@notrecode/web-plugin/settings-form/controls'
+import { captureItems } from './palette-capture.ts'
 
 /**
  * The command palette's body as an Effect UI component (`plans/30-effect-ui.md`, phase 3): the query, the rows and the
@@ -45,6 +46,15 @@ export const PaletteProps = Schema.Struct({
   objectOnly: Schema.Boolean,
   /** Drawn as a phone's bottom sheet: the rows are the choices, so the query field waits for a tap instead of opening the keyboard. */
   sheet: Schema.Boolean,
+  /** A scope's create to run at once (`PaletteAction.Capture`), with the text still in the field; null otherwise. */
+  capture: Schema.NullOr(
+    Schema.Struct({
+      scope: Schema.String,
+      operation: Schema.String,
+      input: Schema.Record(Schema.String, Schema.Json),
+      list: Schema.optionalKey(Schema.String),
+    }),
+  ),
 })
 export type PaletteProps = typeof PaletteProps.Type
 
@@ -53,13 +63,23 @@ export const PaletteMessage = UiSchema.TaggedEnum({
   Moved: { key: Schema.String },
   Ran: { command: PaletteCommand },
   Closed: {},
-  /** A tab chosen by a click, a typed prefix, or Backspace in an empty field (back to Everything). */
+  /** A scope chosen from the chip's menu, a typed prefix, or Backspace in an empty field (back to Everything). */
   ScopeChosen: { scope: Schema.String },
-  /** A prefix pressed (a `?` row, the hint line, the Prefixes button's `?`): the field takes the focus, then the prefix. */
-  PrefixPicked: { prefix: Schema.String },
+  /** The chip's menu opened or closed. */
+  MenuToggled: {},
+  /** A row that types instead of running (the "N matching operations" row): the field takes the focus, then the text. */
+  FieldFilled: { value: Schema.String },
+  /** Retry on a failed scope: that scope's read runs again (council 2026-12-14). */
+  Retried: {},
   /** A row that opens a nested page (`Change theme…`): its rows alone, under its title, with an empty field. */
   PageOpened: { page: Schema.String, title: Schema.String },
+  /** ⌘K on a row that stands for an object: its curated actions, under a header that keeps the row's identity. */
+  ObjectOpened: { object: RowObject },
+  /** Back from a row's actions to the list it came from (Escape or the header's Back), query and highlight kept. */
+  ObjectBack: {},
   ScopesFound: { query: Schema.String, read: ScopesRead },
+  /** A scope's create answered: the items it made, drawn in place to open each (`PaletteScope.capture`). */
+  Captured: { scope: Schema.String, items: Schema.Array(Schema.Json) },
   ToolsLoaded: { tools: Schema.Array(PaletteTool) },
   ActionsLoaded: {},
   RowsRead: { name: Schema.String, answer: Schema.Json },
@@ -101,6 +121,48 @@ class LoadActions extends Command.Service<LoadActions>()('palette/LoadActions', 
   static readonly layer = this.toLayer(Effect.succeed(() => loadShellActions.pipe(Effect.as(PaletteMessage.ActionsLoaded()))))
 }
 
+/** A frame: a lazy body mounts some frames after the shell opened its dialog. */
+const nextFrame = Effect.promise(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())))
+
+/**
+ * The caret in the query field. A lazy component's first mount races the ref that names the field, and the one-shot
+ * `HtmlCommand.focus` of that mount found nothing: the palette opened with the caret still in the composer (dogfood
+ * 2026-12-14, the phone pass and the first ⌘K after a turn). It takes the focus across the next few frames instead, and
+ * a person's key or tap stops it at once.
+ */
+export class FocusInput extends Command.Service<FocusInput>()('palette/FocusInput', { args: {}, success: PaletteMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(() => {
+      let personActed = false
+      const acted = () => {
+        personActed = true
+      }
+      return Effect.gen(function* () {
+        document.addEventListener('keydown', acted, true)
+        document.addEventListener('pointerdown', acted, true)
+        let settled = 0
+        for (let frame = 0; frame < 60 && settled < 3 && !personActed; frame += 1) {
+          const element = document.querySelector<HTMLElement>('#palette-input')
+          if (element !== null && element.isConnected) {
+            if (document.activeElement !== element) element.focus()
+            settled += 1
+          }
+          yield* nextFrame
+        }
+
+        return PaletteMessage.Focused()
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            document.removeEventListener('keydown', acted, true)
+            document.removeEventListener('pointerdown', acted, true)
+          }),
+        ),
+      )
+    }),
+  )
+}
+
 /**
  * Every open reads `tools.list` again, so an operation a plugin just exposed is a row without a page reload; the first
  * open fetches the form, call and render code with it.
@@ -109,6 +171,7 @@ export class LoadTools extends Command.Service<LoadTools>()('palette/LoadTools',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         loadPaletteTools.pipe(
           Effect.flatMap(body => body.list(client)),
@@ -127,7 +190,8 @@ export class ReadRows extends Command.Service<ReadRows>()('palette/ReadRows', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return (rows: { readonly name: string; readonly operation: string; readonly input: Readonly<Record<string, Schema.Json>> }) =>
+
+      return (rows: { readonly name: string; readonly operation: string; readonly input: Record.ReadonlyRecord<string, Schema.Json> }) =>
         client.invokeById(rows.operation, rows.input).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(Schema.Json)),
           Effect.map(answer => PaletteMessage.RowsRead({ name: rows.name, answer })),
@@ -149,6 +213,7 @@ export class ReadScopes extends Command.Service<ReadScopes>()('palette/ReadScope
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ query, threadId }: { readonly query: string; readonly threadId: string }) =>
         (query === '' ? Effect.void : Effect.sleep(Duration.millis(150))).pipe(
           Effect.andThen(PaletteScopes.read({ query, threadId })),
@@ -174,6 +239,7 @@ export class ReadPicks extends Command.Service<ReadPicks>()('palette/ReadPicks',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({
         field,
         ...source
@@ -200,6 +266,7 @@ export class RunTool extends Command.Service<RunTool>()('palette/RunTool', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ operation, input }: { readonly operation: string; readonly input: Schema.Json }) =>
         loadPaletteTools.pipe(
           Effect.flatMap(body => body.answer(client, { _tag: 'RunTool', operation, input })),
@@ -209,6 +276,43 @@ export class RunTool extends Command.Service<RunTool>()('palette/RunTool', {
               : PaletteMessage.ToolFailed({ message: answer._tag === 'Failed' ? answer.message : answer.state }),
           ),
           Effect.catch(error => Effect.succeed(PaletteMessage.ToolFailed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/**
+ * A scope's create (`PaletteScope.capture`): the operation its row named, run with the input the declaration built — the
+ * typed title and, from a column's row, its status — answered as the items it made, so the palette confirms them in place
+ * rather than closing on a write nobody sees (`PaletteAction.Capture`).
+ */
+export class CaptureTo extends Command.Service<CaptureTo>()('palette/CaptureTo', {
+  args: {
+    scope: Schema.String,
+    operation: Schema.String,
+    input: Schema.Record(Schema.String, Schema.Json),
+    list: Schema.optionalKey(Schema.String),
+  },
+  success: PaletteMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({
+        scope,
+        operation,
+        input,
+        list,
+      }: {
+        readonly scope: string
+        readonly operation: string
+        readonly input: Record.ReadonlyRecord<string, Schema.Json>
+        readonly list?: string
+      }) =>
+        captureItems({ client, operation, input, list }).pipe(
+          Effect.map(items => PaletteMessage.Captured({ scope, items })),
+          Effect.catch(error => Effect.succeed(PaletteMessage.Failed({ message: describeError(error) }))),
         )
     }),
   )
@@ -253,7 +357,11 @@ const styles = {
     color: 'fg-subtle',
   }),
   input: css.class({
+    // A long query keeps its own column: the chip at the field's right never slides over the text, so the input may
+    // shrink to nothing (council 2026-12-14: the typed text ran under the scope chip).
     flex: 1,
+    minWidth: 0,
+    width: 0,
     height: '48px',
     padding: 0,
     border: 0,
@@ -265,14 +373,33 @@ const styles = {
     _placeholder: { color: 'fg-subtle' },
     phone: { height: '52px' },
   }),
-  list: css.class({ minHeight: 0, padding: 0.75, overflowY: 'auto' }),
+  /**
+   * A row that the list's bottom edge cuts keeps a gap before the footer's hairline, so it reads as a row below rather
+   * than as a row sliced by the bar (council r4: no half row looks clipped at the footer).
+   */
+  list: css.class({ minHeight: 0, padding: 0.75, paddingBlockEnd: '12px', overflowY: 'auto', scrollPaddingBlockEnd: '12px' }),
+  /** At rest a section label pins to the list's top: its rows never slide under it and a fold never shows it alone. */
+  sectionHeading: css.class({
+    position: 'sticky',
+    top: 0,
+    zIndex: 1,
+    margin: 0,
+    paddingBlock: 0.5,
+    paddingInline: 0.75,
+    backgroundColor: 'bg-raised',
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    fontWeight: 'medium',
+  }),
   row: css.class({
+    position: 'relative',
     display: 'flex',
     alignItems: 'center',
     gap: 1.25,
     width: '100%',
-    minHeight: '36px',
-    $raw: { padding: '7px 10px' },
+    minHeight: '40px',
+    paddingBlock: 1,
+    paddingInline: 1.5,
     border: 0,
     borderRadius: 'md',
     backgroundColor: 'transparent',
@@ -281,13 +408,144 @@ const styles = {
     fontSize: 'md',
     textAlign: 'left',
     cursor: 'pointer',
-    '&[data-active="true"]': { backgroundColor: 'bg-active' },
-    phone: { minHeight: '44px' },
+    // DESIGN: a selected row is a wash and an accent edge, so it reads in greyscale too; hover is the wash alone.
+    _hover: { backgroundColor: 'bg-hover' },
+    // B (council round 2): one wash read 1.17:1 over the panel; two layers of the same 8 % ink step it once.
+    '&[data-active="true"]': { backgroundColor: 'bg-active', backgroundImage: 'linear-gradient(to right, bg-active, bg-active)' },
+    '&[data-active="true"]::before': { content: '""', position: 'absolute', insetBlock: 0, insetInlineStart: 0, width: '2px', backgroundColor: 'accent' },
+    '&[data-lines="2"]': { minHeight: '44px' },
+    // A phone's row is the Touch row plus a step: 48 px, thumb-first (council 2026-12-14).
+    phone: { minHeight: '48px' },
   }),
   lines: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', flex: 1, minWidth: 0 }),
-  label: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  descriptionRow: css.class({ display: 'flex', maxWidth: '100%', color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
+  metaHead: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }),
+  metaTail: css.class({ flex: 'none' }),
+  label: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 'medium' }),
   match: css.class({ backgroundColor: 'transparent', color: 'accent-ink', fontWeight: 'semibold' }),
-  description: css.class({ maxWidth: '100%', color: 'fg-subtle', fontSize: 'xs' }),
+  /** The verb that takes something away reads in the danger ink, its plate in the danger wash (council 2026-12-14). */
+  dangerLabel: css.class({ color: 'danger-ink' }),
+  dangerPlate: css.class({ backgroundColor: 'danger-subtle', borderColor: 'danger-subtle', color: 'danger-ink' }),
+  /** A hairline above the one row that cannot be undone, splitting it from the page's reversible verbs. */
+  divider: css.class({ flex: 'none', height: '1px', marginInline: 0.75, marginBlock: 0.5, backgroundColor: 'border' }),
+  /** On the selected row's wash, the muted line and the noun take the next step of the text ramp (grey on grey). */
+  mutedOnActive: css.class({ color: 'fg-muted' }),
+  /**
+   * The row's glyph plate: 24 px, one identity tone (`kind-*`), neutral for anything the tone table does not know. The
+   * neutral plate keeps a hairline so it stays visible on the selected row's wash in light.
+   */
+  plate: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '28px',
+    height: '28px',
+    boxSizing: 'border-box',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-muted',
+    color: 'fg-muted',
+  }),
+  /** The glyph keeps its size inside the bigger plate: the tint must never outweigh the symbol. */
+  plateGlyph: css.class({ width: '16px', height: '16px' }),
+  /** A read in flight: a 2 px accent strip in the field's own hairline, so a cached list never looks frozen. */
+  loadingStrip: css.class({ flex: 'none', height: '2px', backgroundColor: 'accent' }),
+  /** The first open's rows, before any read answered: bars that say "loading", and that no key can select. */
+  skeleton: css.class({ display: 'flex', flexDirection: 'column', gap: 1, padding: 0.75 }),
+  skeletonRow: css.class({ display: 'flex', alignItems: 'center', gap: 1.25, minHeight: '40px', paddingBlock: 1, paddingInline: 1.5 }),
+  skeletonPlate: css.class({ flex: 'none', width: '28px', height: '28px', borderRadius: 'lg', backgroundColor: 'bg-muted' }),
+  skeletonLine: css.class({ flex: 1, height: '12px', borderRadius: 'xs', backgroundColor: 'bg-muted' }),
+  /** A scope whose read failed: its own row with a Retry, never a shorter list that reads as zero results. */
+  failures: css.class({ display: 'flex', flexDirection: 'column', flex: 'none' }),
+  failure: css.class({
+    display: 'flex',
+    flex: 'none',
+    alignItems: 'center',
+    gap: 1,
+    margin: 0,
+    paddingInline: 1.75,
+    paddingBlock: 0.75,
+    color: 'fg-muted',
+    fontSize: 'sm',
+  }),
+  /** The failure's own mark: a warning glyph, not a coloured sentence (council r3). */
+  failureGlyph: css.class({ width: '16px', height: '16px', color: 'warning-ink' }),
+  failureRetry: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    minHeight: '28px',
+    paddingInline: 0.75,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    fontWeight: 'medium',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    phone: { minHeight: '44px' },
+  }),
+  /** A phone's sheet: Cancel closes it, as a sheet's own chrome does. */
+  cancel: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    minHeight: '28px',
+    paddingInline: 0.5,
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+  }),
+  /** The actions page's header: the row's own glyph, label and kind, so the person never loses which row they act on. */
+  objectHead: css.class({
+    display: 'flex',
+    flex: 'none',
+    alignItems: 'center',
+    gap: 1.25,
+    paddingInline: 1.75,
+    paddingBlock: 1,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+  }),
+  back: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '28px',
+    height: '28px',
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'base',
+    cursor: 'pointer',
+    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
+  }),
+  objectMeta: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
+  /** A fixed slot for the row's `›`: the kind column keeps its column whether a row opens a page or not. */
+  chevronSlot: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '12px',
+    height: '16px',
+    color: 'fg-subtle',
+  }),
+  /** The noun at the row's right edge: a fixed column, so every row's word lands under the one above it. */
+  kind: css.class({ flex: 'none', minWidth: '72px', color: 'fg-subtle', fontSize: 'xs', textAlign: 'right' }),
+  /** The mark's own column, reserved on every row: a waiting row must not indent its plate or its title. */
+  stateSlot: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center', justifyContent: 'center', width: '14px', height: '14px' }),
   // DSH's thread marks: a ring while it works, a dot while it waits on someone, × when it failed, ✓ when done.
   state: css.class({
     display: 'inline-flex',
@@ -301,7 +559,6 @@ const styles = {
     color: 'fg-subtle',
     fontSize: 'sm',
     lineHeight: 1,
-    '&[data-state="idle"], &[data-state="none"]': { borderWidth: '1.5px', borderStyle: 'solid', borderColor: 'border-strong' },
     '&[data-state="working"]': { borderWidth: '1.5px', borderStyle: 'solid', borderColor: 'accent', borderTopColor: 'transparent' },
     '&[data-state="waiting"]': {
       borderWidth: '3px',
@@ -315,7 +572,6 @@ const styles = {
   }),
   // A phone has no keyboard to press them with.
   keys: css.class({ display: 'inline-flex', flex: 'none', gap: 0.5, phone: { display: 'none' } }),
-  chevron: css.class({ flex: 'none', color: 'fg-subtle' }),
   keysThen: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
   key: css.class({
     display: 'inline-flex',
@@ -334,40 +590,64 @@ const styles = {
     fontFamily: 'inherit',
     fontSize: 'xs',
   }),
-  tabsRow: css.class({ display: 'flex', flex: 'none', alignItems: 'center', gap: 1, paddingInline: 1.25, paddingBlock: 0.75 }),
-  tabs: css.class({ display: 'flex', flex: 1, minWidth: 0, gap: 0.25, overflowX: 'auto', scrollbarWidth: 'none' }),
-  tab: css.class({
-    flex: 'none',
-    minHeight: '28px',
-    paddingInline: 1.25,
-    border: 0,
-    borderRadius: 'md',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    cursor: 'pointer',
-    _hover: { color: 'fg' },
-    '&[aria-selected="true"]': { backgroundColor: 'bg-active', color: 'fg', fontWeight: 'medium' },
-    phone: { minHeight: '44px' },
-  }),
-  prefixesButton: css.class({
+  /** The one scope control: a chip at the field's right, before Ask the agent. */
+  chip: css.class({
     display: 'inline-flex',
     flex: 'none',
     alignItems: 'center',
-    gap: 0.75,
+    gap: 0.5,
     minHeight: '28px',
-    paddingInline: 0.75,
+    paddingInline: 1,
     border: 0,
-    borderRadius: 'md',
-    backgroundColor: 'transparent',
+    borderRadius: 'sm',
+    backgroundColor: 'bg-muted',
     color: 'fg-muted',
     font: 'inherit',
     fontSize: 'sm',
     cursor: 'pointer',
-    _hover: { color: 'fg' },
+    _hover: { color: 'fg', backgroundColor: 'bg-active' },
     phone: { minHeight: '44px', minWidth: '44px', justifyContent: 'center' },
   }),
+  /** The chip's menu, under the field: one row per scope, the chosen one marked. */
+  menu: css.class({
+    display: 'flex',
+    flex: 'none',
+    flexDirection: 'column',
+    gap: 'px',
+    padding: 0.75,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+  }),
+  menuRow: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.25,
+    minHeight: '32px',
+    paddingBlock: 0.5,
+    paddingInline: 1,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&[data-active="true"]': { backgroundColor: 'bg-active' },
+    phone: { minHeight: '44px' },
+  }),
+  menuPlate: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '20px',
+    height: '20px',
+    color: 'fg-muted',
+  }),
+  menuLabel: css.class({ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   hideOnPhone: css.class({ phone: { display: 'none' } }),
   ask: css.class({
     display: 'inline-flex',
@@ -386,39 +666,6 @@ const styles = {
     _hover: { color: 'fg', backgroundColor: 'bg-hover' },
     phone: { minHeight: '44px' },
   }),
-  tabPrefix: css.class({ marginLeft: 0.75, color: 'fg-subtle', fontSize: 'xs' }),
-  prefixHint: css.class({
-    display: 'flex',
-    flex: 'none',
-    alignItems: 'center',
-    gap: 0.5,
-    margin: 0,
-    paddingInline: 1.25,
-    paddingBlock: 0.5,
-    overflowX: 'auto',
-    scrollbarWidth: 'none',
-    borderTopWidth: '1px',
-    borderTopStyle: 'solid',
-    borderTopColor: 'border',
-    whiteSpace: 'nowrap',
-  }),
-  prefixPick: css.class({
-    display: 'inline-flex',
-    flex: 'none',
-    alignItems: 'center',
-    gap: 0.5,
-    minHeight: '28px',
-    paddingInline: 0.5,
-    border: 0,
-    borderRadius: 'md',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'xs',
-    cursor: 'pointer',
-    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
-    phone: { minHeight: '44px', minWidth: '44px', justifyContent: 'center' },
-  }),
   footer: css.class({
     display: 'flex',
     flex: 'none',
@@ -431,9 +678,12 @@ const styles = {
     borderTopColor: 'border',
     color: 'fg-muted',
     fontSize: 'xs',
-    phone: { display: 'none' },
+    // A phone keeps the bar (S5/S7): a finger must see how to open a row's actions and how to close.
+    phone: { display: 'flex', paddingBlock: 0.5 },
   }),
   hint: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5 }),
+  /** The action bar pushes the verbs left and the ways out right, as Raycast's does. */
+  footerGap: css.class({ flex: 1 }),
   form: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minHeight: 0, padding: 1.75, overflowY: 'auto' }),
   formHead: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1 }),
   title: css.class({ margin: 0, fontSize: 'base', fontWeight: 'semibold' }),
@@ -469,19 +719,46 @@ const styles = {
   table: css.class({ width: '100%', borderCollapse: 'collapse', fontSize: 'xs', '& th, & td': { paddingInline: 0.75, paddingBlock: 0.5, textAlign: 'left' } }),
 }
 
+/**
+ * A row's plate per identity tone (council 2026-12-14): the shell's whole tone→token table. A tone it does not know, and a
+ * command or an operation, draw the neutral plate — colour is decoration a contribution may add, never a requirement.
+ */
+const plateTones: Readonly<Record<string, string>> = {
+  thread: css.class({ backgroundColor: 'kind-thread-subtle', borderColor: 'kind-thread-subtle', color: 'kind-thread' }),
+  message: css.class({ backgroundColor: 'kind-message-subtle', borderColor: 'kind-message-subtle', color: 'kind-message' }),
+  backlog: css.class({ backgroundColor: 'kind-backlog-subtle', borderColor: 'kind-backlog-subtle', color: 'kind-backlog' }),
+  file: css.class({ backgroundColor: 'kind-file-subtle', borderColor: 'kind-file-subtle', color: 'kind-file' }),
+}
+
+const plateClass = (tone: string) => plateTones[tone] ?? ''
+
+/** What a state's mark says to a reader: the dot is decoration, the word is the fact. */
+const stateWords: Readonly<Record<string, string>> = { failed: 'Failed', done: 'Done', waiting: 'Waiting for you', working: 'Working' }
+
+/** The glyph a row's plate draws: the contributor's mask name, or the generic command glyph when it names none. */
+const glyphNameOf = (icon: string): keyof typeof iconMasks => (icon !== '' && isMask(icon) ? icon : 'command')
+
 const PaletteModel = Schema.Struct({
   query: Schema.String,
   /** The row the keys highlight; empty means the first one. */
   active: Schema.String,
-  /** The tab: Everything (`''`), the commands alone (`>`) or a scope's id. */
+  /** The chosen scope: Everything (`''`), the commands alone (`>`) or a scope's id. */
   scope: Schema.String,
+  /** The scope chip's menu is open. */
+  menu: Schema.Boolean,
   /** The scopes' last read: the tabs on offer and their rows for `scopedQuery`. */
+  /** This open's scopes read answered once: before it does, the list is skeleton bars, never a Commands-only resting list. */
+  answered: Schema.Boolean,
   /** The form opened from a row with every required field filled: its Run button takes the focus, one Enter runs it. */
   prefilled: Schema.Boolean,
   scoped: ScopesRead,
   scopedQuery: Schema.String,
   /** The open nested page's title, while `scope` is one (`page:<action>`). */
   pageTitle: Schema.String,
+  /** The row's object, while its actions page is open (⌘K on a row); the prop's object otherwise. */
+  object: Schema.NullOr(RowObject),
+  /** Where Escape returns when the actions page closes: the query and the highlighted row it opened from. */
+  before: Schema.NullOr(Schema.Struct({ query: Schema.String, active: Schema.String })),
   loading: Schema.Boolean,
   error: Schema.String,
   /** What `tools.list` offered at this open: one generated row per exposed operation. */
@@ -498,6 +775,8 @@ const PaletteModel = Schema.Struct({
   picks: Schema.Record(Schema.String, Schema.Array(PickOption)),
   result: Schema.NullOr(ToolResult),
   running: Schema.Boolean,
+  /** What a scope's create made at this open, and the scope it belongs to; `null` until one runs. */
+  captured: Schema.NullOr(Schema.Struct({ scope: Schema.String, items: Schema.Array(Schema.Json) })),
 })
 type PaletteModel = typeof PaletteModel.Type
 
@@ -517,10 +796,21 @@ const PaletteDef = Html.component({
 /** The row kind a plugin declares for the row the palette opened on, while that plugin is on. */
 const kindOf = (object: RowObject | null) => (object === null ? undefined : pageRegistry.rowKinds().find(kind => kind.kind === object.kind))
 
-/** The focused row's actions, from the exposed operations this open read. */
+/**
+ * The focused row's actions, from the exposed operations this open read, its destructive ones last (council 2026-12-14):
+ * the eight at most the kind curates, with the verb that cannot be undone at the bottom of the panel.
+ */
 const objectRowsOf = (model: PaletteModel, object: RowObject | null) => {
   const kind = kindOf(object)
-  return kind === undefined || object === null ? [] : PaletteRows.objectRows({ kind, object, tools: model.tools })
+  if (kind === undefined || object === null) return []
+  const body = loadedPaletteTools()
+  const destructive = (row: { readonly key: string }) => {
+    const operation = row.key.slice('object:'.length)
+    const tool = model.tools.find(each => each.operation === operation)
+    return body !== undefined && tool !== undefined && body.isDestructive(tool)
+  }
+  const rows = PaletteRows.objectRows({ kind, object, tools: model.tools })
+  return [...rows.filter(row => !destructive(row)), ...rows.filter(row => destructive(row))]
 }
 
 /** A form opened from a row gets the row's id in the field its operation names that kind by. */
@@ -532,7 +822,7 @@ const filledFromRow = (form: ToolForm, tools: ReadonlyArray<PaletteTool>, object
   return { form: { ...form, value: { [action.field]: object.id } }, prefilled: action.complete }
 }
 
-export const paletteRows = (model: PaletteModel, context: PaletteContext, object: RowObject | null = null): ReadonlyArray<BoundPaletteRow> =>
+export const paletteRows = (model: PaletteModel, context: PaletteContext, object: RowObject | null = model.object): ReadonlyArray<BoundPaletteRow> =>
   WebCommands.rows(
     PaletteRows.rows({
       query: model.query,
@@ -541,9 +831,19 @@ export const paletteRows = (model: PaletteModel, context: PaletteContext, object
       actions: loadedShellActions() ?? [],
       queried: model.queried,
       // A read for an older query lists nothing: its rows would run for words no longer typed.
-      scoped: model.scopedQuery === model.query.trim() ? model.scoped : { scopes: model.scoped.scopes, rows: {} },
+      scoped:
+        model.scopedQuery === model.query.trim()
+          ? model.scoped
+          : {
+              scopes: model.scoped.scopes,
+              rows: {},
+              ...(model.scoped.fallbacks === undefined ? {} : { fallbacks: model.scoped.fallbacks }),
+              ...(Object.keys(model.scoped.failures ?? {}).length === 0 ? {} : { failures: model.scoped.failures }),
+            },
       scope: model.scope,
       object: objectRowsOf(model, object),
+      loading: model.loading,
+      ...(model.captured === null ? {} : { captured: model.captured }),
     }),
   )
 
@@ -581,10 +881,16 @@ export const PaletteNoDeps = PaletteDef.make({
       query,
       active: '',
       scope: onObject ? objectPage : everything,
-      scoped: { scopes: PaletteScopes.known($.props.context.threadId), rows: {}, error: '' },
+      menu: false,
+      object: $.props.object,
+      before: null,
+      scoped: { scopes: PaletteScopes.known($.props.context.threadId), rows: {}, error: '', failures: {} },
       scopedQuery: '',
       pageTitle: onObject ? heading : '',
+      // Every open reads its scopes (the Recent rows at rest): before that answer the list is skeleton bars, so a resting
+      // palette never draws its Commands alone for as long as the Recent objects take to arrive (council r4).
       loading: query.trim() !== '',
+      answered: false,
       error: $.props.error,
       tools: [],
       actionsReady: loadedShellActions() !== undefined,
@@ -595,42 +901,83 @@ export const PaletteNoDeps = PaletteDef.make({
       picks: {},
       result: null,
       running: false,
+      captured: null,
     })
     const rows = rowReads(seeded.model, $.props.context)
     const opened = seeded.evolve({ asked: rows.asked })
-    const reads = [LoadTools.make(), ...(loadedShellActions() === undefined ? [LoadActions.make()] : []), ...rows.commands]
+    const capture = $.props.capture
+    const reads = [
+      LoadTools.make(),
+      ...(loadedShellActions() === undefined ? [LoadActions.make()] : []),
+      ...rows.commands,
+      // A scope's create the shell seeded (`PaletteAction.Capture`): its rows confirm what it made in place.
+      ...(capture === null
+        ? []
+        : [
+            CaptureTo.make({
+              scope: capture.scope,
+              operation: capture.operation,
+              input: capture.input,
+              ...(capture.list === undefined ? {} : { list: capture.list }),
+            }),
+          ]),
+    ]
     const search = [ReadScopes.make({ query: query.trim(), threadId: $.props.context.threadId })]
     // A form opened by a command takes its own focus as it mounts; the rows start in the query field, except on a sheet.
-    return $.props.tool === '' && !$.props.sheet
-      ? opened.run(
-          ...reads,
-          ...search,
-          HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused()),
-        )
-      : opened.run(...reads, ...search)
+    return $.props.tool === '' && !$.props.sheet ? opened.run(...reads, ...search, FocusInput.make()) : opened.run(...reads, ...search)
   },
   update: {
-    // A typed `t:` or `>` opens that tab and leaves the rest in the field, as DSH's prefixes and VS Code's `>` do.
+    // A typed `t:` or `>` picks that scope and leaves the rest in the field, as VS Code's `>` does; typing closes the menu.
     Typed: ($, { value }) => {
-      // `?` lists the prefixes in Everything, from any tab: nothing to search for.
-      if (value.trim() === PaletteScopes.help) return $.evolve({ query: value, scope: everything, active: '', loading: false, error: '' })
       const prefixed = PaletteScopes.prefixed(value, $.model.scoped.scopes)
       const query = prefixed?.rest ?? value
-      const typed = $.evolve({ query, scope: prefixed?.scope ?? $.model.scope, active: '', loading: query.trim() !== '', error: '' })
+      const typed = $.evolve({ query, scope: prefixed?.scope ?? $.model.scope, menu: false, active: '', loading: query.trim() !== '', error: '' })
       const rows = rowReads(typed.model, $.props.context)
       return typed.evolve({ asked: rows.asked }).run(...rows.commands, ReadScopes.make({ query: query.trim(), threadId: $.props.context.threadId }))
     },
-    ScopeChosen: ($, { scope }) => $.evolve({ scope, active: '' }).run(HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused())),
-    PrefixPicked: ($, { prefix }) => $.run(HtmlCommand.focus(PaletteInput, () => PaletteMessage.Typed({ value: prefix }))),
+    ScopeChosen: ($, { scope }) => $.evolve({ scope, menu: false, active: '' }).run(HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused())),
+    MenuToggled: $ => $.evolve({ menu: !$.model.menu }),
+    FieldFilled: ($, { value }) => $.run(HtmlCommand.focus(PaletteInput, () => PaletteMessage.Typed({ value }))),
+    Retried: $ => $.evolve({ loading: true, error: '' }).run(ReadScopes.make({ query: $.model.query.trim(), threadId: $.props.context.threadId })),
     PageOpened: ($, { page, title }) =>
-      $.evolve({ scope: page, pageTitle: title, query: '', active: '' }).run(
+      $.evolve({ scope: page, pageTitle: title, menu: false, query: '', active: '' }).run(
+        ReadScopes.make({ query: '', threadId: $.props.context.threadId }),
+        HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused()),
+      ),
+    // A scope's create answered: the field clears, and the items it made lead the rows to open each; a refusal keeps the
+    // text where it was, so it can be fixed and sent again.
+    Captured: ($, { scope, items }) =>
+      $.evolve({ captured: { scope, items }, scope: everything, pageTitle: '', query: '', active: '', loading: false, error: '' }).run(
         ReadScopes.make({ query: '', threadId: $.props.context.threadId }),
         HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused()),
       ),
     // VS Code's theme picker paints the editor as the arrows move: a row that previews what it would run tells the shell
     // which one the highlight is on, and which one it left.
+    ObjectOpened: ($, { object }) =>
+      $.evolve({
+        scope: objectPage,
+        object,
+        before: { query: $.model.query, active: $.model.active },
+        query: '',
+        active: '',
+        menu: false,
+      }).run(ReadScopes.make({ query: '', threadId: $.props.context.threadId })),
+    // Escape from a row's actions: Everything, with the query and the highlight the person had.
+    ObjectBack: $ => {
+      const before = $.model.before
+      return $.evolve({
+        scope: everything,
+        object: $.props.object,
+        before: null,
+        query: before?.query ?? $.model.query,
+        active: before?.active ?? '',
+      }).run(
+        ReadScopes.make({ query: before?.query.trim() ?? '', threadId: $.props.context.threadId }),
+        HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused()),
+      )
+    },
     Moved: ($, { key }) => {
-      const rows = paletteRows($.model, $.props.context, $.props.object)
+      const rows = paletteRows($.model, $.props.context)
       const before = rows.find(row => row.key === activeKey($.model, rows))
       const after = rows.find(row => row.key === key)
       const moved = $.evolve({ active: key }).run(RevealListRow.make({ id: `palette-row-${key}` }).pipe(Command.asNoop))
@@ -642,7 +989,7 @@ export const PaletteNoDeps = PaletteDef.make({
     Ran: ($, { command }) => $.emit(PaletteEvents.Ran({ command })),
     // Escape: a preview the highlight left behind is put back before the palette goes (`ShellAction.preview` with no input).
     Closed: $ => {
-      const rows = paletteRows($.model, $.props.context, $.props.object)
+      const rows = paletteRows($.model, $.props.context)
       const active = rows.find(row => row.key === activeKey($.model, rows))
       const closed = $.emit(PaletteEvents.Closed())
       return active?.previews === true ? $.emit(PaletteEvents.Unpreviewed({ command: active.command })).emit(PaletteEvents.Closed()) : closed
@@ -658,6 +1005,7 @@ export const PaletteNoDeps = PaletteDef.make({
       return $.evolve({
         scoped: read,
         scopedQuery: query,
+        answered: true,
         loading: false,
         // A refusal the shell seeded stays until the person types; a scope that could not be read says so.
         error: read.error === '' ? $.model.error : read.error,
@@ -665,7 +1013,10 @@ export const PaletteNoDeps = PaletteDef.make({
           $.model.scope === everything ||
           $.model.scope === commandsOnly ||
           $.model.scope.startsWith('page:') ||
-          read.scopes.some(scope => scope.id === $.model.scope)
+          // A quick add stays open while its scope is still on offer: its plugin turned off falls back to Everything.
+          read.scopes.some(scope =>
+            $.model.scope.startsWith('capture:') ? scope.capture !== undefined && capturePage(scope.id) === $.model.scope : scope.id === $.model.scope,
+          )
             ? $.model.scope
             : everything,
       })
@@ -713,7 +1064,7 @@ export const PaletteNoDeps = PaletteDef.make({
       const body = loadedPaletteTools()
       if (form === null || tool === undefined || body === undefined) return $
       const key = path.join('/')
-      const drafts = Object.fromEntries(Object.entries(form.drafts).filter(([draft]) => draft !== key && draft !== `${key}/$new`))
+      const drafts = Record.filter(form.drafts, (_, draft) => draft !== key && draft !== `${key}/$new`)
       const set = { ...form, value: body.setValue(tool, form.value, path, value), drafts, error: '' }
       // Raycast's dropdown argument: a pick on the field a step asks moves on by itself.
       const stepped = body.formOf(tool)
@@ -730,7 +1081,7 @@ export const PaletteNoDeps = PaletteDef.make({
         form: {
           ...form,
           value: body.unsetValue(form.value, path),
-          drafts: Object.fromEntries(Object.entries(form.drafts).filter(([draft]) => draft !== key)),
+          drafts: Record.filter(form.drafts, (_, draft) => draft !== key),
           error: '',
         },
       })
@@ -772,7 +1123,7 @@ export const PaletteNoDeps = PaletteDef.make({
   },
   subscriptions: () => [Subscription.make('commands', commandChanges)],
   view: (h, model) => {
-    const rows = paletteRows(model, h.props.context, h.props.object)
+    const rows = paletteRows(model, h.props.context)
     const active = activeKey(model, rows)
     const move = (delta: number) => {
       const key = PaletteRows.nextKey(rows, active, delta)
@@ -782,16 +1133,11 @@ export const PaletteNoDeps = PaletteDef.make({
     const ask = PaletteMessage.Ran({ command: { id: 'page.thread.new', input: { draft: model.query.trim() } } })
     /** A row runs its command, or opens its nested page (Linear's `Change theme…`). */
     const chose = (row: BoundPaletteRow) => {
-      if (row.fills !== undefined) return PaletteMessage.PrefixPicked({ prefix: row.fills })
+      if (row.fills !== undefined) return PaletteMessage.FieldFilled({ value: row.fills })
       return row.opens === undefined ? PaletteMessage.Ran({ command: row.command }) : PaletteMessage.PageOpened({ page: row.opens, title: row.label })
     }
     const ranOf = (key: string) => {
       const row = rows.find(candidate => candidate.key === key)
-      return row === undefined ? undefined : chose(row)
-    }
-    /** Mod+Enter: the row's secondary action, wherever the highlight is (Raycast's ⌘↵). */
-    const secondary = () => {
-      const row = rows.find(candidate => candidate.keys?.[0] === 'Mod')
       return row === undefined ? undefined : chose(row)
     }
     const onObject = model.scope === objectPage
@@ -799,9 +1145,30 @@ export const PaletteNoDeps = PaletteDef.make({
     const apple = isApple()
     const typed = model.query.trim()
 
-    /** The label with the characters the query matched marked, as Linear's menu highlights them. */
+    /**
+     * The label with the characters the query matched marked, as Linear's menu highlights them: a typed word that occurs
+     * in the label marks that run ("palette" in "Plan the palette redesign"), never letters scattered around it; a word
+     * with no contiguous run falls back to the fuzzy match.
+     */
+    const matched = (label: string) => {
+      const hits = new Set<number>()
+      if (typed === '') return hits
+      const lower = label.toLowerCase()
+      for (const word of typed
+        .toLowerCase()
+        .split(/[^a-z0-9]+/u)
+        .filter(part => part !== '')) {
+        const at = lower.indexOf(word)
+        if (at !== -1) {
+          for (let index = 0; index < word.length; index++) hits.add(at + index)
+          continue
+        }
+        for (const index of fuzzyMatches(word, label)) hits.add(index)
+      }
+      return hits
+    }
     const labelView = (label: string) => {
-      const hits = new Set(typed === '' ? [] : fuzzyMatches(typed, label))
+      const hits = matched(label)
       if (hits.size === 0) return h.span.class(styles.label).children(label)
       return h.span
         .class(styles.label)
@@ -809,12 +1176,11 @@ export const PaletteNoDeps = PaletteDef.make({
     }
 
     /** A scope row's state, as DSH's thread rows draw it: a ring while working, a dot while waiting, × failed, ✓ done. */
-    const stateView = (state: string) =>
-      h.span
-        .class(styles.state)
-        .attr('data-state', state === '' ? 'none' : state)
-        .attr('aria-hidden', 'true')
-        .children(state === 'failed' ? '×' : state === 'done' ? '✓' : '')
+    const stateView = (state: string) => {
+      const word = stateWords[state] ?? 'Working'
+      const glyph = state === 'failed' ? '×' : state === 'done' ? '✓' : ''
+      return h.span.class(styles.state).attr('data-state', state).attr('role', 'img').attr('aria-label', word).children(glyph)
+    }
 
     /**
      * The page-wide key that runs the row's command, at the row's far end: two caps and a word for a sequence ("G then
@@ -836,9 +1202,33 @@ export const PaletteNoDeps = PaletteDef.make({
               ),
           ]
 
+    // The noun at the row's right edge (council 2026-12-14): in the ordinary list it names what each row is; an explicitly
+    // scoped list and a row's actions page already say it in the chip or the header, so they omit the column (decision:
+    // omit). A phone sheet folds it into the muted line instead.
+    const showKind = !h.props.sheet && model.scope === everything
+
+    /** The muted line, split at its separators: the project truncates first, the age and the state word stay readable. */
+    const metaView = (row: BoundPaletteRow, onActive: boolean) => {
+      // A row a plugin contributes without a line (`PaletteScope.capture`'s create row) reads as its noun, never as the
+      // text "undefined" (and never throws the whole body away: a phone sheet drew nothing at all).
+      const description = row.description ?? ''
+      const line = description === '' ? (row.kind === '' ? '' : row.kind) : h.props.sheet && row.kind !== '' ? `${description} · ${row.kind}` : description
+      const [head, ...tail] = line.split(' · ')
+      return h.span
+        .class(classes(styles.descriptionRow, onActive && styles.mutedOnActive))
+        .children(h.span.class(styles.metaHead).children(head ?? ''), ...tail.map(part => h.span.class(styles.metaTail).children(` · ${part}`)))
+    }
+
     const rowView = (row: BoundPaletteRow) => {
-      // A row's own keys (a focused row's primary and secondary action) before the page-wide key of its command.
-      const shortcut = row.keys === undefined || row.keys.length === 0 ? shortcutFor(row.command.id) : { keys: row.keys, action: row.label, commands: [] }
+      // A row that opens a nested page runs nothing itself, so it prints no key: the chevron says what it does.
+      const shortcut =
+        row.opens !== undefined || row.fallback === true
+          ? undefined
+          : row.keys === undefined || row.keys.length === 0
+            ? shortcutFor(row.command.id)
+            : { keys: row.keys, action: row.label, commands: [] }
+      // An idle row carries no mark: an always-on hollow ring reported nothing and made every row look alike.
+      const marked = row.state !== undefined && row.state !== '' && row.state !== 'idle' && row.state !== 'none'
       return h.button
         .key(row.key)
         .attr('type', 'button')
@@ -846,35 +1236,117 @@ export const PaletteNoDeps = PaletteDef.make({
         .attr('role', 'option')
         .attr('id', `palette-row-${row.key}`)
         .attr('data-value', row.key)
+        .attr('data-lines', row.description === '' ? '1' : '2')
         .attr('data-active', row.key === active ? 'true' : 'false')
+        .attr('data-danger', row.danger === true ? 'true' : undefined)
         .attr('aria-selected', row.key === active ? 'true' : 'false')
         .attr('aria-keyshortcuts', shortcut === undefined ? undefined : WebKeys.ariaKeys(bindingOf(shortcut), apple))
         .on('click', chose(row))
         .children(
-          ...(row.state === undefined ? [] : [stateView(row.state)]),
+          // The mark's column is on every row: a waiting thread must not shift its plate or its title (council round 2).
           h.span
-            .class(styles.lines)
-            .children(labelView(row.label), ...(row.description === '' ? [] : [h.span.class(classes(styles.description, truncate)).children(row.description)])),
+            .class(styles.stateSlot)
+            .attr('data-mark', marked ? 'on' : 'off')
+            .children(marked ? stateView(row.state ?? '') : ''),
+          h.span
+            .class(classes(styles.plate, plateClass(row.tone), row.danger === true && styles.dangerPlate))
+            .attr('data-tone', row.tone === '' ? 'neutral' : row.tone)
+            .attr('aria-hidden', 'true')
+            .children(h.span.class(classes(styles.plateGlyph, iconMasks[glyphNameOf(row.icon)])).attr('data-icon', glyphNameOf(row.icon))),
+          h.span.class(styles.lines).children(
+            row.danger === true ? h.span.class(classes(styles.label, styles.dangerLabel)).children(row.label) : labelView(row.label),
+            // A phone's rows carry their kind only when it says something the glyph does not (Thread, Backlog): a
+            // command's own "Command" line under its generic plate was noise at 40 px (council r3).
+            ...(row.description === '' && (row.kind === '' || !h.props.sheet || row.kind === 'Command') ? [] : [metaView(row, row.key === active)]),
+          ),
           ...(row.fills === undefined ? keysView(shortcut) : [h.kbd.class(styles.key).children(row.fills)]),
-          ...(row.opens === undefined ? [] : [h.span.class(styles.chevron).attr('aria-hidden', 'true').children('›')]),
+          ...(showKind && row.kind !== ''
+            ? [
+                h.span
+                  .class(classes(styles.kind, row.key === active && styles.mutedOnActive))
+                  .attr('data-kind', row.kind)
+                  .children(row.kind),
+              ]
+            : []),
+          h.span
+            .class(styles.chevronSlot)
+            .attr('data-chevron', row.opens === undefined ? 'none' : 'page')
+            .attr('aria-hidden', 'true')
+            .children(row.opens === undefined ? '' : '›'),
         )
     }
 
-    /** Consecutive rows of one group under one heading, in the rows' own (keyboard) order. */
+    /**
+     * At rest the list holds two sections, Recent (the scopes' rows) and Commands (every verb); a typed query is one flat
+     * ranked list with no headings at all (council 2026-12-14), except the no-match block, which keeps its one heading so
+     * the rows read as what the query could be used with. A scoped list or a page names itself in the chip.
+     */
+    const fallbackShown = rows.some(row => row.fallback === true)
+    const headings = model.form === null && model.scope === everything && (typed === '' || fallbackShown)
+    const headingOf = (row: BoundPaletteRow) => (row.fallback === true ? row.group : row.group === 'Recent' ? 'Recent' : 'Commands')
     const sections = rows.reduce<Array<{ readonly heading: string; readonly rows: Array<BoundPaletteRow> }>>((found, row) => {
+      const heading = headings ? headingOf(row) : ''
       const last = found.at(-1)
-      if (last !== undefined && last.heading === row.group) last.rows.push(row)
-      else found.push({ heading: row.group, rows: [row] })
+      if (last !== undefined && last.heading === heading) last.rows.push(row)
+      else found.push({ heading, rows: [row] })
       return found
     }, [])
 
     const scopes = model.scoped.scopes
     const chosenScope = scopes.find(scope => scope.id === model.scope)
+    /** The quick add of a scope's `capture` this body shows, while `scope` is its page (`capture:<scope id>`). */
+    const captureScope = scopes.find(scope => scope.capture !== undefined && capturePage(scope.id) === model.scope)
+    const capture = captureScope?.capture
     const emptyText = () => {
       if (model.loading) return 'Searching…'
+      // The quick add says what to type in its placeholder: an empty line under it would say it twice.
+      if (capture !== undefined) return ''
       if (chosenScope !== undefined && typed === '') return `Type to search ${chosenScope.title.toLowerCase()}.`
       return chosenScope === undefined ? 'No commands or threads match.' : `No ${chosenScope.title.toLowerCase()} match.`
     }
+
+    /** The first open, before any read: bars in the rows' shape, and no key can select one (council 2026-12-14). */
+    const skeletons = () =>
+      h.div
+        .attr('id', 'palette-skeletons')
+        .class(styles.skeleton)
+        .attr('aria-hidden', 'true')
+        .children(
+          ...Array.from({ length: 5 }, (_, index) =>
+            h.div.key(`skeleton:${index}`).class(styles.skeletonRow).children(h.span.class(styles.skeletonPlate), h.span.class(styles.skeletonLine)),
+          ),
+        )
+
+    /**
+     * A read that failed: one row naming every scope that could not be answered, with the one Retry the arrow keys reach
+     * (council r3: a per-scope list of failures was three rows of the same sentence above the same retry).
+     */
+    const failuresView = () =>
+      h.div
+        .attr('id', 'palette-failures')
+        .class(styles.failures)
+        .children(
+          h.p
+            .class(styles.failure)
+            .attr(
+              'data-tip',
+              Object.entries(model.scoped.failures ?? {})
+                .map(([title, message]) => `${title}: ${message}`)
+                .join(' · '),
+            )
+            .children(
+              h.span.class(classes(styles.failureGlyph, iconMasks.alert)).attr('aria-hidden', 'true'),
+              h.span.children(`Could not read ${Object.keys(model.scoped.failures ?? {}).join(', ') || 'the palette'}`),
+              h.button
+                .attr('type', 'button')
+                .attr('id', 'palette-retry')
+                .class(styles.failureRetry)
+                // Reachable from the keys: the palette's own rows are the list, this button the way out of a dead read.
+                .attr('tabindex', '0')
+                .on('click', PaletteMessage.Retried())
+                .children('Retry'),
+            ),
+        )
 
     const listView = () =>
       h.div
@@ -883,85 +1355,189 @@ export const PaletteNoDeps = PaletteDef.make({
         .attr('role', 'listbox')
         .attr('aria-label', chosenScope?.title ?? 'Commands')
         .children(
-          ...sections.flatMap(section => [
-            h.p.class(overlayStyles.heading).children(section.heading),
-            h.div.class(overlayStyles.group).children(...section.rows.map(rowView)),
-          ]),
-          ...(rows.length === 0 ? [h.p.attr('id', 'palette-empty').class(overlayStyles.empty).children(emptyText())] : []),
+          // The first frame, before this open's scopes read answered: bars in the rows' shape, never a resting list that
+          // is missing its Recent section (council r4), and no key can select one.
+          ...(!model.answered && model.form === null ? [skeletons()] : []),
+          ...(model.answered || model.form !== null
+            ? sections.flatMap(section => [
+                ...(section.heading === ''
+                  ? []
+                  : [
+                      h.p
+                        .class(styles.sectionHeading)
+                        .attr('id', section.rows[0]?.fallback === true ? 'palette-section-fallback' : `palette-section-${section.heading.toLowerCase()}`)
+                        .children(section.heading),
+                    ]),
+                // The hairline before the verb that cannot be undone, on a row's actions page (council 2026-12-14).
+                h.div
+                  .class(overlayStyles.group)
+                  .children(
+                    ...section.rows.flatMap(row =>
+                      row.divided === true
+                        ? [h.div.key(`divider:${row.key}`).attr('data-divider', 'true').class(styles.divider), rowView(row)]
+                        : [rowView(row)],
+                    ),
+                  ),
+              ])
+            : []),
+          ...(model.answered && !model.loading && rows.length === 0 && model.form === null
+            ? [h.p.attr('id', 'palette-empty').class(overlayStyles.empty).children(emptyText())]
+            : []),
         )
 
-    const tabId = (id: string) => {
-      if (id === everything) return 'everything'
-      if (id === commandsOnly) return 'commands'
-      return id.startsWith('page:') ? 'page' : id.replace(/[^A-Za-z0-9_-]/gu, '-')
+    /** The one scope control (council 2026-12-14): the list in force, and a menu of every scope with its own prefix. */
+    const chipTitleOf = () => {
+      if (chosenScope !== undefined) return chosenScope.title
+      if (model.scope === commandsOnly) return 'Commands'
+      if (model.scope.startsWith('capture:')) return capture?.title ?? model.pageTitle
+      if (model.scope.startsWith('page:')) return model.pageTitle
+      return 'Everything'
+    }
+    const chipTitle = chipTitleOf()
+    /** What the field asks for: the actions page's actions, a capture's title, a scope's own words, or the whole palette. */
+    const placeholderOf = () => {
+      if (onObject) return 'Search actions…'
+      if (capture !== undefined) return capture.hint
+      if (chosenScope !== undefined) return `Search ${chosenScope.title.toLowerCase()}…`
+      return h.props.sheet ? 'Search…' : 'Search threads, messages and commands…'
+    }
+    const chipView = () =>
+      h.button
+        .attr('type', 'button')
+        .attr('id', 'palette-scope')
+        .attr('aria-haspopup', 'listbox')
+        .attr('aria-expanded', model.menu ? 'true' : 'false')
+        .attr('aria-controls', 'palette-scope-menu')
+        .class(styles.chip)
+        .on('click', PaletteMessage.MenuToggled())
+        .children(chipTitle, h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true'))
+
+    const menuRow = (id: string, title: string, prefix: string | undefined, icon: string) =>
+      h.button
+        .key(`scope:${id}`)
+        .attr('type', 'button')
+        .attr('role', 'option')
+        .attr('aria-selected', model.scope === id ? 'true' : 'false')
+        .attr('data-value', `scope-choice:${id}`)
+        .attr('data-active', model.scope === id ? 'true' : 'false')
+        .class(styles.menuRow)
+        .on('click', PaletteMessage.ScopeChosen({ scope: id }))
+        .children(
+          h.span
+            .class(styles.menuPlate)
+            .attr('aria-hidden', 'true')
+            .children(h.span.class(icon !== '' && isMask(icon) ? iconMasks[icon] : iconMasks.command)),
+          h.span.class(styles.menuLabel).children(title),
+          ...(prefix === undefined ? [] : [h.kbd.class(styles.key).children(prefix)]),
+        )
+
+    /** The actions page's header: Back, the row's plate, its label and its kind (council 2026-12-14). */
+    const objectHeader = () => {
+      const object = model.object
+      const kind = kindOf(object)
+      if (object === null || kind === undefined) return []
+      const icon = kind.icon !== undefined && isMask(kind.icon) ? iconMasks[kind.icon] : iconMasks.command
+      return [
+        h.div
+          .attr('id', 'palette-object')
+          .class(styles.objectHead)
+          .children(
+            h.button
+              .attr('type', 'button')
+              .attr('id', 'palette-back')
+              .class(styles.back)
+              .attr('aria-label', 'Back to the list')
+              .on('click', PaletteMessage.ObjectBack())
+              .children('‹'),
+            h.span
+              .class(classes(styles.plate, plateClass(kind.tone ?? '')))
+              .attr('data-tone', kind.tone ?? 'neutral')
+              .attr('aria-hidden', 'true')
+              .children(h.span.class(classes(styles.plateGlyph, icon))),
+            h.span
+              .class(styles.lines)
+              .children(
+                h.span.class(styles.label).children(object.label === '' ? object.id : object.label),
+                h.span.class(styles.objectMeta).children(kind.title),
+              ),
+          ),
+      ]
     }
 
-    /** DSH's tabs over the rows: Everything, then each scope a plugin contributes, in its rank order, with its prefix. */
-    const tab = (id: string, title: string, prefix?: string) =>
-      h.button
-        .key(`tab:${id}`)
-        .attr('type', 'button')
-        .attr('role', 'tab')
-        .attr('id', `palette-tab-${tabId(id)}`)
-        .attr('aria-selected', model.scope === id ? 'true' : 'false')
-        .attr('aria-controls', 'palette-list')
-        .class(styles.tab)
-        .on('click', PaletteMessage.ScopeChosen({ scope: id }))
-        .children(title, ...(prefix === undefined ? [] : [h.span.class(styles.tabPrefix).attr('aria-hidden', 'true').children(prefix)]))
-
-    const tabsView = () =>
-      h.div.class(styles.tabsRow).children(
-        h.div
-          .attr('role', 'tablist')
-          .attr('aria-label', 'Search in')
-          .class(styles.tabs)
-          .children(
-            tab(everything, 'Everything'),
-            ...scopes.map(scope => tab(scope.id, scope.title, scope.prefix === undefined ? undefined : `${scope.prefix}:`)),
-            ...(model.scope === commandsOnly ? [tab(commandsOnly, 'Commands', commandsOnly)] : []),
-            ...(model.scope.startsWith('page:') ? [tab(model.scope, model.pageTitle)] : []),
-          ),
-        h.button
-          .attr('type', 'button')
-          .attr('id', 'palette-prefixes')
-          .class(styles.prefixesButton)
-          .attr('aria-expanded', typed === PaletteScopes.help ? 'true' : 'false')
-          .attr('aria-controls', 'palette-list')
-          .on('click', PaletteMessage.PrefixPicked({ prefix: PaletteScopes.help }))
-          .children(h.kbd.class(styles.key).children('?'), h.span.class(styles.hideOnPhone).children('Prefixes')),
-      )
-
-    /** The empty palette's one line of prefixes (VS Code's Quick Open hint, DSH's prefix line): a press types one. */
-    const prefixHintView = () =>
+    const menuView = () =>
       h.div
-        .attr('id', 'palette-prefix-hint')
-        .class(styles.prefixHint)
+        .attr('id', 'palette-scope-menu')
+        .attr('role', 'listbox')
+        .attr('aria-label', 'Scopes')
+        .class(styles.menu)
         .children(
-          ...PaletteScopes.prefixes(scopes).map(entry =>
-            h.button
-              .key(`hint:${entry.prefix}`)
-              .attr('type', 'button')
-              .attr('aria-label', `${entry.title}: type ${entry.prefix}`)
-              .class(styles.prefixPick)
-              .on('click', PaletteMessage.PrefixPicked({ prefix: entry.prefix }))
-              .children(h.kbd.class(styles.key).children(entry.prefix), h.span.class(styles.hideOnPhone).children(entry.title)),
-          ),
+          menuRow(everything, 'Everything', undefined, 'command'),
+          ...scopes.map(scope => menuRow(scope.id, scope.title, scope.prefix === undefined ? undefined : `${scope.prefix}:`, scope.icon ?? 'command')),
+          menuRow(commandsOnly, 'Commands', commandsOnly, 'terminal'),
         )
 
-    /** The keys this list answers, as DSH's footer names them. */
+    /** Alt+↓ / Alt+↑ walks the scopes without opening the menu, so the chip is reachable from the keys alone. */
+    const scopeCycle = (delta: number) => {
+      const offerings = [everything, ...scopes.map(scope => scope.id), commandsOnly]
+      const at = offerings.indexOf(model.scope)
+      const index = at === -1 ? (delta > 0 ? 0 : offerings.length - 1) : (at + delta + offerings.length) % offerings.length
+      return PaletteMessage.ScopeChosen({ scope: offerings[index] ?? everything })
+    }
+
+    /** The first row's object the footer can act on: only a row that stands for an object has an actions page. */
+    const actionRow = rows.find(candidate => candidate.key === active)
+    const hasActions = actionRow?.object !== undefined
+    // Nothing to run (a read still in flight, an empty scope) means no key does anything: the bar names only the ways out
+    // (council r4), never a disabled Actions a finger cannot press.
+    const selectable = model.answered && rows.length > 0
+
+    /** The keys this list answers, as Raycast's action bar names them (council 2026-12-14). */
     const footerView = () =>
       h.div
         .attr('id', 'palette-footer')
         .class(styles.footer)
-        .attr('aria-hidden', 'true')
+        .attr('aria-hidden', h.props.sheet ? undefined : 'true')
         .children(
-          h.span.class(styles.hint).children(h.kbd.class(styles.key).children('↑'), h.kbd.class(styles.key).children('↓'), 'Navigate'),
-          h.span.class(styles.hint).children(h.kbd.class(styles.key).children('Enter'), onObject ? 'Run' : 'Open'),
-          ...(onObject
-            ? [h.span.class(styles.hint).children(h.kbd.class(styles.key).children(keyLabel('Mod', apple)), h.kbd.class(styles.key).children('↵'), 'Secondary')]
-            : []),
-          ...(model.scope === everything || onObject ? [] : [h.span.class(styles.hint).children(h.kbd.class(styles.key).children('⌫'), 'Everything')]),
-          h.span.class(styles.hint).children(h.kbd.class(styles.key).children('Esc'), onObject ? 'Back' : 'Close'),
+          ...(h.props.sheet
+            ? [
+                h.button.attr('type', 'button').attr('id', 'palette-cancel').class(styles.action).on('click', PaletteMessage.Closed()).children('Cancel'),
+                h.span.class(styles.footerGap),
+                ...(selectable && actionRow?.object !== undefined
+                  ? [
+                      h.button
+                        .attr('type', 'button')
+                        .attr('id', 'palette-actions')
+                        .class(styles.action)
+                        .on('click', PaletteMessage.ObjectOpened({ object: actionRow.object }))
+                        .children('Actions'),
+                    ]
+                  : []),
+                // The sheet's own Escape: one level back to the list, as the header's chevron is.
+                ...(onObject
+                  ? [
+                      h.button
+                        .attr('type', 'button')
+                        .attr('id', 'palette-sheet-back')
+                        .class(styles.action)
+                        .on('click', PaletteMessage.ObjectBack())
+                        .children('Back'),
+                    ]
+                  : []),
+              ]
+            : [
+                ...(selectable
+                  ? [h.span.class(styles.hint).children(h.kbd.class(styles.key).children('Enter'), onObject ? 'Run' : capture === undefined ? 'Open' : 'Add')]
+                  : []),
+                h.span.class(styles.footerGap),
+                ...(!selectable || onObject || !hasActions
+                  ? []
+                  : [
+                      h.span
+                        .class(styles.hint)
+                        .children(h.span.children('Actions'), h.kbd.class(styles.key).children(keyLabel('Mod', apple)), h.kbd.class(styles.key).children('K')),
+                    ]),
+                h.span.class(styles.hint).children(h.kbd.class(styles.key).children('Esc'), onObject ? 'Back' : 'Close'),
+              ]),
         )
 
     type FormFields = ReturnType<NonNullable<ReturnType<typeof loadedPaletteTools>>['formOf']>['fields']
@@ -1126,7 +1702,9 @@ export const PaletteNoDeps = PaletteDef.make({
           'keydown',
           ({ key }) => {
             if (key !== 'Escape' || model.form !== null) return undefined
-            return onObject ? PaletteMessage.ScopeChosen({ scope: everything }) : PaletteMessage.Closed()
+            // The chip's menu is one level: Escape closes it before the palette; the actions page one below that.
+            if (model.menu) return PaletteMessage.MenuToggled()
+            return onObject ? PaletteMessage.ObjectBack() : PaletteMessage.Closed()
           },
           { preventDefault: true },
         )
@@ -1138,23 +1716,43 @@ export const PaletteNoDeps = PaletteDef.make({
               .attr('id', 'palette-input')
               .class(styles.input)
               .attr('type', 'text')
-              .attr('aria-label', chosenScope === undefined ? 'Search commands and threads' : `Search ${chosenScope.title.toLowerCase()}`)
+              .attr(
+                'aria-label',
+                capture === undefined
+                  ? chosenScope === undefined
+                    ? 'Search commands and threads'
+                    : `Search ${chosenScope.title.toLowerCase()}`
+                  : capture.title,
+              )
               .attr('role', 'combobox')
               .attr('aria-expanded', 'true')
               .attr('aria-controls', 'palette-list')
               .attr('aria-activedescendant', active === '' ? '' : `palette-row-${active}`)
-              .attr('placeholder', chosenScope === undefined ? 'Search threads, messages and commands…' : `Search ${chosenScope.title.toLowerCase()}…`)
+              .attr('placeholder', placeholderOf())
               .value(model.query)
               .on('input', ({ value }) => PaletteMessage.Typed({ value }))
               .on(
                 'keydown',
-                ({ key, meta, ctrl }) => {
-                  if (key === 'ArrowDown') return move(1)
-                  if (key === 'ArrowUp') return move(-1)
-                  if (key === 'Enter' && (meta || ctrl)) return secondary()
+                ({ key, meta, ctrl, alt }) => {
+                  if (key === 'ArrowDown') return alt ? scopeCycle(1) : move(1)
+                  if (key === 'ArrowUp') return alt ? scopeCycle(-1) : move(-1)
+                  // ⌘K (and Mod+.) opens the highlighted row's own actions page when it stands for an object.
+                  if ((key === 'k' || key === '.') && (meta || ctrl)) {
+                    const row = rows.find(candidate => candidate.key === active)
+                    return row?.object === undefined ? undefined : PaletteMessage.ObjectOpened({ object: row.object })
+                  }
+                  // A row's own secondary key runs from anywhere in the list (Raycast's ⌘↵): Mod+Enter is the row that
+                  // declares it, never the highlight.
+                  if (key === 'Enter' && (meta || ctrl)) {
+                    const declared = rows.find(candidate => candidate.keys?.[0] === 'Mod')
+                    return declared === undefined ? undefined : chose(declared)
+                  }
                   if (key === 'Enter') return ranOf(active)
-                  // A row's actions are one level under Everything: Escape goes back to it before it closes.
-                  if (key === 'Escape') return onObject ? PaletteMessage.ScopeChosen({ scope: everything }) : PaletteMessage.Closed()
+                  // The chip's menu closes first; then a row's actions go back to their list; then the palette closes.
+                  if (key === 'Escape') {
+                    if (model.menu) return PaletteMessage.MenuToggled()
+                    return onObject ? PaletteMessage.ObjectBack() : PaletteMessage.Closed()
+                  }
                   // An empty field leaves Tab to the page: the focus moves on, to Ask the agent first.
                   if (key === 'Tab' && typed !== '') return ask
                   // Backspace in an empty field leaves the tab for Everything, as Raycast and Linear leave a nested page.
@@ -1163,16 +1761,23 @@ export const PaletteNoDeps = PaletteDef.make({
                 },
                 { preventDefault: true },
               ),
-            h.button
-              .attr('type', 'button')
-              .attr('id', 'palette-ask')
-              .class(styles.ask)
-              .on('click', ask)
-              .children(h.span.children('Ask the agent'), h.kbd.class(classes(styles.key, styles.hideOnPhone)).children('Tab')),
+            ...(h.props.sheet
+              ? []
+              : [
+                  h.button
+                    .attr('type', 'button')
+                    .attr('id', 'palette-ask')
+                    .class(styles.ask)
+                    .on('click', ask)
+                    .children(h.span.children('Ask the agent'), h.kbd.class(classes(styles.key, styles.hideOnPhone)).children('Tab')),
+                ]),
+            ...(onObject ? [] : [chipView()]),
           ),
+          ...(model.loading ? [h.div.attr('id', 'palette-loading').class(styles.loadingStrip)] : []),
+          ...(Object.keys(model.scoped.failures ?? {}).length === 0 ? [] : [failuresView()]),
           ...(model.form !== null && chosen !== undefined
             ? [formView(model.form, chosen)]
-            : [tabsView(), listView(), ...(model.query === '' && model.scope === everything ? [prefixHintView()] : [])]),
+            : [...(model.menu ? [menuView()] : []), ...(onObject ? objectHeader() : []), listView()]),
           model.error === ''
             ? h.p.attr('id', 'palette-error').children('')
             : h.p.attr('id', 'palette-error').class(inlineError).attr('role', 'alert').children(model.error),
@@ -1185,5 +1790,5 @@ export const PaletteNoDeps = PaletteDef.make({
 
 /** The palette on Effect UI: its Commands read through the page's connection, provided by the island at mount. */
 export const PaletteBody = PaletteNoDeps.pipe(
-  Component.provide([LoadActions.layer, LoadTools.layer, ReadScopes.layer, RunTool.layer, ReadRows.layer, ReadPicks.layer]),
+  Component.provide([LoadActions.layer, LoadTools.layer, ReadScopes.layer, RunTool.layer, ReadRows.layer, ReadPicks.layer, FocusInput.layer, CaptureTo.layer]),
 )

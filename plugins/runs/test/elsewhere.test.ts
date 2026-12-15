@@ -1,6 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, contribute, defineOperation, definePlugin, InvalidInput, Kernel, makeKernel, OperationDenied, Verdict } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { InvalidInput, OperationDenied } from '@notrecode/kernel/errors'
+import { CallerGrant } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { Effect, Fiber, Layer, Ref, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -501,6 +507,7 @@ const trackedJob = (
     yield* Ref.update(state.max, highest => Math.max(highest, running))
     // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- TestClock-driven: the schedule's window is what ends it
     yield* Effect.sleep(delay)
+
     return { state: 'idle' as const }
   }).pipe(Effect.ensuring(Ref.update(state.inflight, seen => seen - 1))),
 })

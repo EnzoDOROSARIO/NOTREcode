@@ -36,8 +36,10 @@ export class TuiItems {
   static readonly threads = 'threads'
   static readonly runs = 'runs'
   static readonly approvals = 'approvals'
-  static readonly reviews = 'reviews'
-  static readonly starters = 'starters'
+  /** The open thread's context cards, by `plugin.id`: the thread card and the lines above the composer. */
+  static readonly cards = 'cards'
+  /** The draft's suggested rows, by `source:id`. */
+  static readonly suggestions = 'suggestions'
   static readonly pastes = 'pastes'
 
   /** The rows of the open screen, by the screen's own id: what `tui.screen.act` names as `row`. */
@@ -168,11 +170,16 @@ const snapshotOf = (model: Model, revision: number): UiSnapshot => ({
     ),
     ...(model.run === null ? [] : rows(TuiItems.runs, [model.run.runId])),
     ...(model.pending === null ? [] : rows(TuiItems.approvals, [model.pending.key])),
-    ...(model.review === null ? [] : rows(TuiItems.reviews, [model.review.id])),
+    ...(model.cards === null || model.cards.thread !== model.selected
+      ? []
+      : rows(
+          TuiItems.cards,
+          model.cards.views.map(card => card.id),
+        )),
     ...(model.selected === null
       ? rows(
-          TuiItems.starters,
-          model.starters.map(task => task.id),
+          TuiItems.suggestions,
+          model.suggestions.map(row => `${row.source}:${row.id}`),
         )
       : []),
     ...rows(
@@ -589,119 +596,119 @@ interface TuiUiControllerOptions {
 const screenCommands = (): ReadonlyArray<TuiCommandBinding> => [screenActBinding(), screenConfirmBinding()]
 
 /** A controller over the terminal: the same order as the page -- decode, authority, `when`, Messages, one revision. */
-const makeController = (options: TuiUiControllerOptions): Effect.Effect<UiController> =>
-  Effect.gen(function* () {
-    const bindings = options.commands()
-    // Every key a person presses is a command too, unless the action it runs already declared that id: `ctrl+b` is
-    // `tui.panes.set`, and the press and the call share one declaration.
-    const every = [
-      ...bindings,
-      ...screenCommands(),
-      ...keyBindings.map(entry => entry.command).filter(command => !bindings.some(published => published.command.id === command.command.id)),
-    ]
-    const byId = new Map(every.map(binding => [binding.command.id, binding]))
-    if (byId.size !== every.length)
-      return yield* Effect.die(
-        new TuiUiControlError({
-          message: 'two commands share one id; the terminal looks a command up by id alone.',
-          hint: 'Give each command its own id in `commandsOf` or in `key-help.ts`.',
-        }),
-      )
-    // The one host this terminal owns tells the loop when a request must be drawn, and when one went away on its own
-    // (`close`, an interrupt): the controller is where the loop's `dispatch` lives, so it is what the host tells.
-    TuiDialogs.listen(options.dispatch)
+const makeController = Effect.fn('controller make')(function* (options: TuiUiControllerOptions): Effect.fn.Return<UiController> {
+  const bindings = options.commands()
+  // Every key a person presses is a command too, unless the action it runs already declared that id: `ctrl+b` is
+  // `tui.panes.set`, and the press and the call share one declaration.
+  const every = [
+    ...bindings,
+    ...screenCommands(),
+    ...keyBindings.map(entry => entry.command).filter(command => !bindings.some(published => published.command.id === command.command.id)),
+  ]
+  const byId = new Map(every.map(binding => [binding.command.id, binding]))
+  if (byId.size !== every.length)
+    return yield* Effect.die(
+      new TuiUiControlError({
+        message: 'two commands share one id; the terminal looks a command up by id alone.',
+        hint: 'Give each command its own id in `commandsOf` or in `key-help.ts`.',
+      }),
+    )
+  // The one host this terminal owns tells the loop when a request must be drawn, and when one went away on its own
+  // (`close`, an interrupt): the controller is where the loop's `dispatch` lives, so it is what the host tells.
+  TuiDialogs.listen(options.dispatch)
 
-    let frame = snapshotOf(options.model(), 0)
-    const log: Array<UiCommandRecord> = []
-    let pending = 0
-    let idle = yield* Deferred.make<void>()
-    yield* Deferred.succeed(idle, undefined)
+  let frame = snapshotOf(options.model(), 0)
+  const log: Array<UiCommandRecord> = []
+  let pending = 0
+  let idle = yield* Deferred.make<void>()
+  yield* Deferred.succeed(idle, undefined)
 
-    const begin = Effect.gen(function* () {
-      pending += 1
-      if (pending === 1) idle = yield* Deferred.make<void>()
-    })
-    const end = Effect.gen(function* () {
-      pending -= 1
-      if (pending === 0) yield* Deferred.succeed(idle, undefined)
-    })
-
-    const refuse = (id: string, caller: UiCaller, input: Schema.Json, code: UiRefusalCode, message: string, hint: string) =>
-      Effect.gen(function* () {
-        log.push({ seq: log.length, id, caller, input, outcome: 'refused', refused: code, revisionBefore: frame.revision, revisionAfter: frame.revision })
-        return yield* new UiCommandRefused({ code, command: id, caller, message, hint })
-      })
-
-    const body = (id: string, input: Schema.Json, caller: UiCaller): Effect.Effect<UiRunResult, UiCommandRefused> =>
-      Effect.gen(function* () {
-        const revisionBefore = frame.revision
-        const binding = byId.get(id)
-        if (binding === undefined)
-          return yield* refuse(
-            id,
-            caller,
-            input,
-            'unknown-command',
-            `\`${id}\` is not a command on this terminal.`,
-            `Use one of: ${[...byId.keys()].join(', ')}.`,
-          )
-        const { command } = binding
-        const decoded = yield* decodeUiInput(command, input, caller).pipe(
-          Effect.catchTag('UiCommandRefused', refusal => refuse(id, caller, input, refusal.code, refusal.message, refusal.hint)),
-        )
-        if (!command.permits(caller))
-          return yield* refuse(
-            id,
-            caller,
-            input,
-            'authority',
-            `\`${id}\` is a human command, and its caller is an agent.`,
-            `Ask the user to press \`${command.label}\` in the terminal, or use a command whose authority is \`any\`.`,
-          )
-        if (!command.allows(frame))
-          return yield* refuse(
-            id,
-            caller,
-            input,
-            'precondition',
-            `\`${id}\` does not apply to this frame (revision ${frame.revision}).`,
-            `Bring the terminal to the state \`${id}\` declares first: \`commands()\` reports what this frame permits.`,
-          )
-        // A binding that settles something outside the frame runs first, and its refusal is the call's: the host has
-        // already closed the box the Messages then close on the frame.
-        if (binding.settle !== undefined) {
-          const settled = yield* Effect.result(binding.settle(decoded, caller))
-          if (settled._tag === 'Failure') return yield* refuse(id, caller, input, settled.failure.code, settled.failure.message, settled.failure.hint)
-        }
-        const messages = binding.messages(decoded, options.model(), caller)
-        if (typeof messages === 'string')
-          return yield* refuse(id, caller, input, 'precondition', messages, `\`commands()\` reports what revision ${frame.revision} permits.`)
-        // A binding that refuses with its own code: a person's decision an agent may not take is `authority`, not a frame.
-        if (refusedByBinding(messages)) return yield* refuse(id, caller, input, messages.code, messages.message, messages.hint)
-        yield* options.dispatch(messages)
-        const next = snapshotOf(options.model(), revisionBefore + 1)
-        const findings = uiSnapshotFindings(next)
-        if (findings.length > 0)
-          return yield* Effect.die(
-            new TuiUiControlError({
-              message: `\`${id}\` published an invalid frame: ${findings.join('; ')}.`,
-              hint: 'Fix the Message this command sends: `uiSnapshotFindings` names the field the frame breaks.',
-            }),
-          )
-        const record: UiCommandRecord = { seq: log.length, id, caller, input: decoded, outcome: 'applied', revisionBefore, revisionAfter: next.revision }
-        log.push(record)
-        frame = next
-        return { record, snapshot: frame }
-      })
-
-    return {
-      commands: () => bindings.map(binding => binding.command),
-      snapshot: () => Effect.sync(() => frame),
-      run: (id, input, caller) => Effect.andThen(begin, body(id, input, caller)).pipe(Effect.ensuring(end)),
-      settled: () => Deferred.await(idle),
-      records: () => Effect.sync(() => log),
-    }
+  const begin = Effect.gen(function* () {
+    pending += 1
+    if (pending === 1) idle = yield* Deferred.make<void>()
   })
+  const end = Effect.gen(function* () {
+    pending -= 1
+    if (pending === 0) yield* Deferred.succeed(idle, undefined)
+  })
+
+  const refuse = (id: string, caller: UiCaller, input: Schema.Json, code: UiRefusalCode, message: string, hint: string) =>
+    Effect.gen(function* () {
+      log.push({ seq: log.length, id, caller, input, outcome: 'refused', refused: code, revisionBefore: frame.revision, revisionAfter: frame.revision })
+      return yield* new UiCommandRefused({ code, command: id, caller, message, hint })
+    })
+
+  const body = (id: string, input: Schema.Json, caller: UiCaller): Effect.Effect<UiRunResult, UiCommandRefused> =>
+    Effect.gen(function* () {
+      const revisionBefore = frame.revision
+      const binding = byId.get(id)
+      if (binding === undefined)
+        return yield* refuse(
+          id,
+          caller,
+          input,
+          'unknown-command',
+          `\`${id}\` is not a command on this terminal.`,
+          `Use one of: ${[...byId.keys()].join(', ')}.`,
+        )
+      const { command } = binding
+      const decoded = yield* decodeUiInput(command, input, caller).pipe(
+        Effect.catchTag('UiCommandRefused', refusal => refuse(id, caller, input, refusal.code, refusal.message, refusal.hint)),
+      )
+      if (!command.permits(caller))
+        return yield* refuse(
+          id,
+          caller,
+          input,
+          'authority',
+          `\`${id}\` is a human command, and its caller is an agent.`,
+          `Ask the user to press \`${command.label}\` in the terminal, or use a command whose authority is \`any\`.`,
+        )
+      if (!command.allows(frame))
+        return yield* refuse(
+          id,
+          caller,
+          input,
+          'precondition',
+          `\`${id}\` does not apply to this frame (revision ${frame.revision}).`,
+          `Bring the terminal to the state \`${id}\` declares first: \`commands()\` reports what this frame permits.`,
+        )
+      // A binding that settles something outside the frame runs first, and its refusal is the call's: the host has
+      // already closed the box the Messages then close on the frame.
+      if (binding.settle !== undefined) {
+        const settled = yield* Effect.result(binding.settle(decoded, caller))
+        if (settled._tag === 'Failure') return yield* refuse(id, caller, input, settled.failure.code, settled.failure.message, settled.failure.hint)
+      }
+      const messages = binding.messages(decoded, options.model(), caller)
+      if (typeof messages === 'string')
+        return yield* refuse(id, caller, input, 'precondition', messages, `\`commands()\` reports what revision ${frame.revision} permits.`)
+      // A binding that refuses with its own code: a person's decision an agent may not take is `authority`, not a frame.
+      if (refusedByBinding(messages)) return yield* refuse(id, caller, input, messages.code, messages.message, messages.hint)
+      yield* options.dispatch(messages)
+      const next = snapshotOf(options.model(), revisionBefore + 1)
+      const findings = uiSnapshotFindings(next)
+      if (findings.length > 0)
+        return yield* Effect.die(
+          new TuiUiControlError({
+            message: `\`${id}\` published an invalid frame: ${findings.join('; ')}.`,
+            hint: 'Fix the Message this command sends: `uiSnapshotFindings` names the field the frame breaks.',
+          }),
+        )
+
+      const record: UiCommandRecord = { seq: log.length, id, caller, input: decoded, outcome: 'applied', revisionBefore, revisionAfter: next.revision }
+      log.push(record)
+      frame = next
+      return { record, snapshot: frame }
+    })
+
+  return {
+    commands: () => bindings.map(binding => binding.command),
+    snapshot: () => Effect.sync(() => frame),
+    run: (id, input, caller) => Effect.andThen(begin, body(id, input, caller)).pipe(Effect.ensuring(end)),
+    settled: () => Deferred.await(idle),
+    records: () => Effect.sync(() => log),
+  }
+})
 
 /** The terminal's control layer: its frame, its commands, the rows its palette offers and the controller a driver holds. */
 export class TuiControl {

@@ -1,8 +1,11 @@
-import { contribute, CurrentInvocation, Kernel, KernelHandle, ParticipantSchema, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { ParticipantSchema } from '@notrecode/kernel/delegation'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { runsGet, runsKinds, runsList, runsWatch } from '@notrecode/runs/contracts'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type Message, MessagePart, messagesList, messagesSend } from '@notrecode/threads/contracts'
-import { Array as Arr, Cause, Clock, Effect, Option, Schema, Stream } from 'effect'
+import { Array, Cause, Clock, Effect, Option, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentRun, agentSteer } from './contracts.ts'
 import {
@@ -15,6 +18,7 @@ import {
   QueuedState,
   QueueFailure,
 } from './queue-contracts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The thread message queue (`queue-contracts.ts`): rows in this plugin's table until their turn has started. Every send
@@ -74,10 +78,13 @@ const decodeStepRead = Schema.decodeUnknownOption(StepRead)
 const answers = (message: Message, seq: number) => {
   if (message.author.kind !== 'agent' || message.seq <= seq) return false
   const stamps = message.parts.flatMap(part => (part._tag === 'Extension' && part.kind === 'agent.step' ? Option.toArray(decodeStepRead(part.data)) : []))
-  return stamps.length === 0 || stamps.some(stamp => stamp.promptThrough >= seq)
+  return Array.isReadonlyArrayEmpty(stamps) || stamps.some(stamp => stamp.promptThrough >= seq)
 }
 
 const activeStates: ReadonlyArray<string> = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
+
+/** The id prefix of a wake run (agent-runtimes `wake-<keeper>-<line>`). */
+const wakeRunPrefix = 'wake-'
 
 interface Row {
   readonly id: string
@@ -174,7 +181,8 @@ export const queueContributions = Effect.gen(function* () {
         if (moving === undefined) return { moved: false, messages: rows.map(toMessage) }
         const order = rows.filter(row => row.id !== id)
         order.splice(Math.min(index, order.length), 0, moving)
-        yield* Effect.forEach(Arr.zip(order, rows), ([row, slot]) => sql`UPDATE message_queue SET seq = ${slot.seq} WHERE id = ${row.id}`, { discard: true })
+        yield* Effect.forEach(Array.zip(order, rows), ([row, slot]) => sql`UPDATE message_queue SET seq = ${slot.seq} WHERE id = ${row.id}`, { discard: true })
+
         return { moved: true, messages: order.map(toMessage) }
       }),
     )
@@ -186,15 +194,22 @@ export const queueContributions = Effect.gen(function* () {
   const turnKinds = Effect.gen(function* () {
     const kernel = yield* Kernel
     const kinds = yield* kernel.invoke(runsKinds, {})
+
     return kinds.filter(kind => kind.startOperation === agentRun.id).map(kind => kind.kind)
   })
 
-  /** The thread's most recent turn of any runtime, or none. */
+  /**
+   * The thread's most recent turn of any runtime, or none. A wake run (`wake-…`: a warm session reading its background
+   * output) is not a turn the person's messages wait on: one that hung `running` held the queue for 20 hours (owner
+   * 2026-12-14), so it never stands in for the thread's turn.
+   */
   const lastTurn = (threadId: string) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
-      const latest = yield* Effect.forEach(yield* turnKinds, kind => kernel.invoke(runsList, { kind, threadId, limit: 1 }), { concurrency: 'unbounded' })
-      return Arr.reduce(latest.flat(), Option.none<(typeof latest)[number][number]>(), (last, run) =>
+      const latest = yield* Effect.forEach(yield* turnKinds, kind => kernel.invoke(runsList, { kind, threadId, limit: 8 }), { concurrency: 'unbounded' })
+      const turns = latest.map(runs => runs.filter(run => !run.runId.startsWith(wakeRunPrefix)).slice(0, 1))
+
+      return Array.reduce(turns.flat(), Option.none<(typeof latest)[number][number]>(), (last, run) =>
         Option.isSome(last) && last.value.updatedAt >= run.updatedAt ? last : Option.some(run),
       )
     })
@@ -230,6 +245,7 @@ export const queueContributions = Effect.gen(function* () {
         if (read.next === null) return false
         cursor = read.next
       }
+
       return false
     })
 
@@ -268,6 +284,7 @@ export const queueContributions = Effect.gen(function* () {
           const model = 'model' in request ? request.model : undefined
           const message = yield* kernel.invoke(messagesSend, { thread: row.thread_id, parts }).pipe(posted)
           yield* awaitAnswer(row.thread_id, message.seq)
+
           const threadId = row.thread_id
           const turn: typeof agentRun.input.Type =
             agent === undefined
@@ -280,13 +297,13 @@ export const queueContributions = Effect.gen(function* () {
           return (yield* kernel.invoke(agentRun, turn).pipe(posted)).runId
         })
       // A steer carries text only: a message with pictures or annotations waits for the running turn to end, then posts whole.
-      if (attachments.length > 0 && Option.isSome(last) && activeStates.includes(last.value.state))
+      if (Array.isReadonlyArrayNonEmpty(attachments) && Option.isSome(last) && activeStates.includes(last.value.state))
         return yield* new QueueFailure({
           message: 'a message with pictures, files or annotations is sent as the next turn, not into the running one',
           hint: 'Wait for the turn to end (it is sent then), or Stop the turn and press Send now.',
         })
       const started =
-        attachments.length > 0 || Option.isNone(last)
+        Array.isReadonlyArrayNonEmpty(attachments) || Option.isNone(last)
           ? yield* postAndRun(last)
           : yield* kernel.invoke(agentSteer, { runId: last.value.runId, text: row.text }).pipe(
               posted,
@@ -294,6 +311,7 @@ export const queueContributions = Effect.gen(function* () {
               Effect.map(steered => steered.runId),
             )
       yield* sql`DELETE FROM message_queue WHERE id = ${row.id}`
+
       return { runId: started }
     }).pipe(Effect.tapError(error => sql`UPDATE message_queue SET state = 'failed', error = ${reasonOf(error)} WHERE id = ${row.id}`.pipe(Effect.ignore)))
 
@@ -327,7 +345,7 @@ export const queueContributions = Effect.gen(function* () {
       row =>
         Effect.gen(function* () {
           const page = yield* kernel.invoke(messagesList, { thread: row.thread_id, correlationId: row.id, limit: 1 })
-          yield* page.messages.length === 0
+          yield* Array.isReadonlyArrayEmpty(page.messages)
             ? sql`UPDATE message_queue SET state = 'queued', error = NULL WHERE id = ${row.id} AND state = 'sending'`
             : sql`UPDATE message_queue SET state = 'uncertain', error = ${uncertainReason} WHERE id = ${row.id} AND state = 'sending'`
         }),
@@ -381,9 +399,9 @@ export const queueContributions = Effect.gen(function* () {
             const now = yield* Clock.currentTimeMillis
             const clientId = input.clientId ?? null
             const attachments = input.attachments ?? []
-            if (input.text.trim() === '' && attachments.length === 0)
+            if (input.text.trim() === '' && Array.isReadonlyArrayEmpty(attachments))
               return yield* new QueueFailure({ message: 'the message is empty', hint: 'Type a message or attach a picture or file, then queue it.' })
-            const attachmentsJson = attachments.length === 0 ? null : encodeAttachments(attachments)
+            const attachmentsJson = Array.isReadonlyArrayEmpty(attachments) ? null : encodeAttachments(attachments)
             const caller = (yield* CurrentInvocation).participant
             const senderJson = encodeSender(caller)
             // One transaction: the same sender id never stores two rows, and the answer is the row it stored first.
@@ -394,8 +412,9 @@ export const queueContributions = Effect.gen(function* () {
                     ? []
                     : yield* sql<Row>`SELECT id, thread_id, text, created_at, state, error, attachments, sender FROM message_queue WHERE thread_id = ${input.threadId} AND client_id = ${clientId}`
                 if (existing !== undefined) return { row: existing, fresh: false }
-                const id = crypto.randomUUID()
+                const id = WallClock.randomId()
                 yield* sql`INSERT INTO message_queue (id, thread_id, text, created_at, seq, client_id, state, attachments, sender) VALUES (${id}, ${input.threadId}, ${input.text}, ${now}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM message_queue), ${clientId}, 'queued', ${attachmentsJson}, ${senderJson})`
+
                 const row: Row = {
                   id,
                   thread_id: input.threadId,
@@ -413,6 +432,7 @@ export const queueContributions = Effect.gen(function* () {
             const last = yield* lastTurn(input.threadId)
             if (Option.isSome(last) && activeStates.includes(last.value.state)) return { queued: toMessage(stored.row), sent: null }
             const claimed = yield* claim(input.threadId, stored.row.id)
+
             if (Option.isNone(claimed)) return { queued: null, sent: null }
             return { queued: null, sent: yield* send(claimed.value) }
           }).pipe(Effect.mapError(failure('queueing the message'))),
@@ -437,6 +457,7 @@ export const queueContributions = Effect.gen(function* () {
         run: input =>
           Effect.gen(function* () {
             const claimed = yield* claim(input.threadId, input.id)
+
             if (Option.isNone(claimed)) return { sent: null }
             return { sent: yield* send(claimed.value) }
           }).pipe(Effect.mapError(failure('sending the message'))),

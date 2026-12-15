@@ -66,37 +66,35 @@ export class PageToolsLayout {
 }
 
 /** `notre page tools`: the WebMCP tools the paired tab registered, each with whether it only reads. */
-const tools = (pairing: string | undefined) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    yield* needRemote(caller)
-    const result = yield* caller.invoke(pageToolsOp, pairing === undefined ? {} : { pairing })
-    yield* render(
-      result,
-      Effect.gen(function* () {
-        const settings = yield* CliSettings
-        // A terminal that reports no columns (a pipe, or nothing measured one) gets the width these screens are drawn
-        // at, the same rule `notre status` follows.
-        const width = settings.width === undefined || settings.width <= 0 ? 80 : settings.width
-        for (const line of PageToolsLayout.lines(result, width)) yield* out.line(line)
-      }),
-    )
-  })
+const tools = Effect.fn('webmcp tools')(function* (pairing: string | undefined) {
+  const caller = yield* Caller
+  const out = yield* Output
+  yield* needRemote(caller)
+  const result = yield* caller.invoke(pageToolsOp, pairing === undefined ? {} : { pairing })
+  yield* render(
+    result,
+    Effect.gen(function* () {
+      const settings = yield* CliSettings
+      // A terminal that reports no columns (a pipe, or nothing measured one) gets the width these screens are drawn
+      // at, the same rule `notre status` follows.
+      const width = settings.width === undefined || settings.width <= 0 ? 80 : settings.width
+      for (const line of PageToolsLayout.lines(result, width)) yield* out.line(line)
+    }),
+  )
+})
 
 /** `notre page call`: one tool on the paired tab, answering the text it returned (`{}` when it returned none). */
-const call = (options: { readonly tool: string; readonly pairing: string | undefined; readonly input: string | undefined }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    yield* needRemote(caller)
-    const input = yield* inputOf(options.input)
-    const result = yield* caller.invoke(
-      pageCallOp,
-      options.pairing === undefined ? { tool: options.tool, input } : { pairing: options.pairing, tool: options.tool, input },
-    )
-    yield* render(result, out.line(result.text.length === 0 ? '{}' : result.text))
-  })
+const call = Effect.fn('webmcp call')(function* (options: { readonly tool: string; readonly pairing: string | undefined; readonly input: string | undefined }) {
+  const caller = yield* Caller
+  const out = yield* Output
+  yield* needRemote(caller)
+  const input = yield* inputOf(options.input)
+  const result = yield* caller.invoke(
+    pageCallOp,
+    options.pairing === undefined ? { tool: options.tool, input } : { pairing: options.pairing, tool: options.tool, input },
+  )
+  yield* render(result, out.line(result.text.length === 0 ? '{}' : result.text))
+})
 
 export const pageToolsCommand = defineCliCommand({
   args: Schema.Struct({}),

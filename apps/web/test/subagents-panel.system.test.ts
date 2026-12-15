@@ -1,8 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { pairedTools } from './paired-page.ts'
-import { openSession, platform, seeVisible, webmcpBrowser, type Viewport } from './dev-session.ts'
+import { openSession, pairedTools, platform, seeVisible, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
 
 /**
  * The Subagents panel on the real dev app, at 390 and 1280 px: a coordinator thread delegates two children through the
@@ -81,6 +80,7 @@ describe('Subagents panel', () => {
             const [apples, pears] = answer.children
             // One task, one child: the operation answers a child per task it started, in the order it was given them.
             if (apples === undefined || pears === undefined) return yield* Effect.die(new Error('agent.delegate answered fewer children than tasks'))
+
             return { coordinator, apples, pears }
           })
 

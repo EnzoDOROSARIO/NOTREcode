@@ -1,4 +1,4 @@
-$ mao plugins enable policies
+$ notre plugins enable policies
 enabled policies
   <tmp>/home/config.json: plugins.builtin.policies.enabled = true
   generation 3: +policies

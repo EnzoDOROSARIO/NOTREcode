@@ -1,12 +1,19 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, DecisionLog, defineOperation, definePlugin, type KernelShape, makeKernel, Verdict, withInvocation } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { DecisionLog } from '@notrecode/kernel/explain'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { SqlClient } from 'effect/sql'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import { DecisionRing, decisionRing, decisionsRecent, makeDecisionsPlugin, sqlDecisionRing } from '../src/index.ts'
+import { decisionsRecent } from '../src/decisions-contracts.ts'
+import { DecisionRing, decisionRing, makeDecisionsPlugin, sqlDecisionRing } from '../src/index.ts'
 
 const deny = (index: number) => ({ operationId: 'op', contribution: `p/guard-${index}`, verdict: Verdict.deny(`no ${index}`), correlationId: `c${index}` })
 
@@ -55,6 +62,7 @@ describe('sqlDecisionRing', () => {
       // The second one never saw them in memory; decisions.recent answers from the table, newest `capacity` rows only.
       const entries = yield* Effect.gen(function* () {
         const kernel = yield* makeKernel([makeDecisionsPlugin()])
+
         return (yield* kernel.invoke(decisionsRecent, {})).entries
       }).pipe(Effect.provide(sqlDecisionRing({ capacity: 3 }).pipe(Layer.provide(sqlite()))))
       assert.deepStrictEqual(
@@ -125,6 +133,7 @@ describe('allowed verdicts (B3)', () => {
         Effect.gen(function* () {
           const kernel = yield* makeKernel([guarded, makeDecisionsPlugin({ allowed: { sampleRate: 0.5 } })])
           yield* pings(kernel, 40)
+
           return (yield* kernel.invoke(decisionsRecent, { limit: 100 })).entries.map(entry => entry.correlationId)
         }),
       )

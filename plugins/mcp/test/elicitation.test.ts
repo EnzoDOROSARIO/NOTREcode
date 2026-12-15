@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { layerStaticTokens } from '@notrecode/transport'
 import { type Duration, Effect, Option, Queue, Schema, Stream } from 'effect'
 import { HttpEffect } from 'effect/http'
@@ -79,6 +80,7 @@ const endpoint = (kernel: KernelShape, options: Partial<McpServeOptions> = {}) =
     assert.isNotNull(session)
     if (session === null) return yield* Effect.die(new Error('the handshake handed out no session id'))
     yield* textOf({ jsonrpc: '2.0', method: 'notifications/initialized' }, session)
+
     return { post, textOf, session }
   })
 
@@ -93,6 +95,7 @@ const watch = (response: Response) =>
   Effect.gen(function* () {
     const incoming = yield* Queue.unbounded<string>()
     yield* Stream.runForEach(messagesOf(response), message => Queue.offer(incoming, message)).pipe(Effect.forkScoped)
+
     return incoming
   })
 

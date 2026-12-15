@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { fleetEnroll, fleetRun, fleetWorkers, runWorker } from '@notrecode/fleet'
-import { contribute, definePlugin } from '@notrecode/kernel'
-import { usageReport } from '@notrecode/observability'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { runsGet, runsRecover } from '@notrecode/runs'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Path, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -14,7 +15,7 @@ import {
   computeProviders,
   computeProvision,
   computeRelease,
-} from '../src/index.ts'
+} from '../src/contracts.ts'
 import { boot, coordinator, platformLayer, ratePerHour, scratch } from './harness.ts'
 
 const live = <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.scoped(body).pipe(Effect.provide(platformLayer))

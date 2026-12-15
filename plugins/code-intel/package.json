@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./ui/problems": "./src/ui/problems.ts",
     "./tui/problems": "./src/tui/problems.ts"
@@ -35,6 +36,14 @@
           "messages.list",
           "code.diagnostics"
         ]
+      }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "code"
+        ],
+        "summary": "Code intelligence: language-server diagnostics."
       }
     ]
   }

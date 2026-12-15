@@ -71,6 +71,13 @@
       "surfaces": ["web"],
       "operations": ["browser.status", "browser.snapshot", "browser.screenshot", "browser.close"],
       "vision": ["3.18", "16.12"],
+      "evidence": {
+        "web": {
+          "scenes": ["agent-browser-populated", "agent-browser-phone", "agent-browser-empty", "agent-browser-loading", "agent-browser-error"],
+          "screenshots": ["apps/web/artifacts/scene-agent-browser-populated-1280-dark.png", "apps/web/artifacts/scene-agent-browser-phone-390-dark.png"],
+          "recordings": []
+        }
+      },
       "proof": [
         {
           "kind": "unit",
@@ -79,13 +86,13 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/thread-browser-panel.system.test.ts",
+          "file": "plugins/agent-browser/test/thread-browser-panel.system.test.ts",
           "test": "shows the frame a real loopback browser captured in all four light and dark cells, and leaves no sidecar behind"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/thread-browser-desktop.png",
-          "phone": "apps/web/artifacts/thread-browser-phone.png"
+          "desktop": "plugins/agent-browser/artifacts/thread-browser-desktop.png",
+          "phone": "plugins/agent-browser/artifacts/thread-browser-phone.png"
         }
       ]
     }

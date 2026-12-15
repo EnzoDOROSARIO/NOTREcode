@@ -1,0 +1,241 @@
+import { defineOperation } from '@notrecode/kernel/operation'
+import { UsageEntry, UsageOutcome, UsagePurpose, usageRecord, usageReport, UsageStoreError } from '@notrecode/runtime-contracts/usage'
+import { Schema } from 'effect'
+
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+/** What one thread cost so far: the figures a thread's meter line, `notre usage thread` and an agent read alike. */
+export const ThreadUsage = Schema.Struct({
+  /** Agent turns run in the thread (`runs.list`); `null` when no runs plugin answered. */
+  turns: Schema.NullOr(Count),
+  /** Model calls recorded for the thread. */
+  steps: Count,
+  /** Input and output tokens together. */
+  tokens: Count,
+  /** The share of input tokens read from the provider's cache, in percent to two decimals; `null` before any input token. */
+  cacheHit: Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
+  costMicros: Count,
+  /** Input tokens the cache did not serve and that were not written into it: billed at the full input price. */
+  uncachedInputTokens: Count,
+  /** Input tokens read from the provider's cache. */
+  cachedInputTokens: Count,
+  /** Input tokens written into the provider's cache. */
+  cacheWriteTokens: Count,
+  outputTokens: Count,
+})
+export type ThreadUsage = typeof ThreadUsage.Type
+
+const ThreadInput = Schema.Struct({ threadId: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it.' }) })
+
+export const usageThread = defineOperation({
+  id: 'usage.thread',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    'What one thread consumed so far: agent turns, model calls (steps), tokens, the cache hit rate and the cost, and the tokens split into uncached input, cached input, cache writes and output. The figures the thread meter line and its Token usage popover show. Read-only.',
+  input: ThreadInput,
+  output: ThreadUsage,
+  error: UsageStoreError,
+})
+
+/** Where one thread's time went: the meter line's Thread statistics popover. Each figure is `null` when nothing measured it. */
+export const ThreadTiming = Schema.Struct({
+  /** Wall time of the model calls that reported one, summed. */
+  llmMs: Schema.NullOr(Count),
+  /** Wall time of the tool calls of the thread's agent turns, summed from the run journal; `null` when no runs plugin answered. */
+  toolMs: Schema.NullOr(Count),
+  /** The average time to the first token over the calls that reported one. */
+  ttftMs: Schema.NullOr(Count),
+  /** Output tokens per second of decoding (a call's wall time after its first token) over the timed calls. */
+  tokensPerSecond: Schema.NullOr(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))),
+})
+export type ThreadTiming = typeof ThreadTiming.Type
+
+export const usageThreadTiming = defineOperation({
+  id: 'usage.threadTiming',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    'Where one thread’s time went: the model calls’ wall time, the tool calls’ wall time (from the run journal), the average time to first token and the output tokens per second. A figure nothing measured is null, never zero. Read-only.',
+  input: ThreadInput,
+  output: ThreadTiming,
+  error: UsageStoreError,
+})
+
+/** One account, model and reasoning effort a thread ran on, over the span of its calls: the thread header's route list. */
+export const ThreadRoute = Schema.Struct({
+  /** The account the calls were billed to; `null` for calls recorded without one (a key, a local model). */
+  account: Schema.NullOr(Schema.String),
+  provider: Schema.String,
+  /** The full model id, `<provider>/<name>`. */
+  model: Schema.String,
+  /** The reasoning effort the thread asked for then (`threads.model`); `null` when none was sent or the thread history is unknown. */
+  effort: Schema.NullOr(Schema.String),
+  /** The first and the last call on this route, epoch milliseconds. */
+  firstAt: Count,
+  lastAt: Count,
+  /** Model calls on this route. */
+  calls: Count,
+  /** Agent turns that ended on this route (`runs.list`); `null` when no runs plugin answered. */
+  turns: Schema.NullOr(Count),
+  /**
+   * Those turns as runs of consecutive turn numbers, 1 for the thread's first turn: "turns 1–12" on one model, "13–20"
+   * on the next. Empty when no runs plugin answered or no turn ended on the route.
+   */
+  turnRanges: Schema.Array(Schema.Struct({ from: Count, to: Count })),
+})
+export type ThreadRoute = typeof ThreadRoute.Type
+
+export const usageThreadRoutes = defineOperation({
+  id: 'usage.threadRoutes',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    'Every account, model and reasoning effort one thread ran on, the one in use now first: each with its first and last call, its model calls and its agent turns. What the thread header lists under its model chip. Read-only.',
+  input: ThreadInput,
+  output: Schema.Struct({ routes: Schema.Array(ThreadRoute) }),
+  error: UsageStoreError,
+})
+
+export const UsageRequestsQuery = Schema.Struct({
+  /** Inclusive lower bound, epoch milliseconds. */
+  from: Schema.optionalKey(Count),
+  /** Exclusive upper bound, epoch milliseconds. */
+  to: Schema.optionalKey(Count),
+  outcome: Schema.optionalKey(UsageOutcome.annotate({ description: 'Only calls that ended this way: succeeded, failed or aborted.' })),
+  purpose: Schema.optionalKey(UsagePurpose.annotate({ description: 'Only calls made for this: agent, compaction, summary, cache-warm or other.' })),
+  thread: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls made in this thread (`notre threads list`).' })),
+  search: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(200)).annotate({ description: 'Only calls whose model, provider, account or project contains this text.' }),
+  ),
+  limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 })).annotate({ description: 'Rows per page, 1 to 200. Default 50.' })),
+  offset: Schema.optionalKey(Count.annotate({ description: 'Rows to skip, newest first: the next page starts at the rows already read.' })),
+})
+export type UsageRequestsQuery = typeof UsageRequestsQuery.Type
+
+/** One page of the request log, and how many calls of each outcome the filters match (the status chips' counts). */
+export const UsageRequests = Schema.Struct({
+  requests: Schema.Array(UsageEntry),
+  /** Calls the filters match, outcome aside: the sum of `outcomes`. */
+  total: Count,
+  outcomes: Schema.Struct({ succeeded: Count, failed: Count, aborted: Count }),
+})
+export type UsageRequests = typeof UsageRequests.Type
+
+export const usageRequests = defineOperation({
+  id: 'usage.requests',
+  kind: 'query',
+  exposure: ['default'],
+  description:
+    'The model-call log, newest first: model, account, project, thread, purpose, tokens, cache reads and writes, cost, duration, time to first token and how each call ended, with the count per outcome. Filter by time range, outcome, purpose, thread or text. Read-only.',
+  input: UsageRequestsQuery,
+  output: UsageRequests,
+  error: UsageStoreError,
+})
+
+/** How wide one bar of the charts is. A window with more than `maxBuckets` of them is drawn one grain coarser. */
+export const UsageGrain = Schema.Literals(['hour', 'day', 'week', 'month'])
+export type UsageGrain = typeof UsageGrain.Type
+
+/** What the charts split by: the series of usage over time and the rows of the distribution table. */
+export const UsageDimension = Schema.Literals(['model', 'provider', 'account', 'project', 'purpose'])
+export type UsageDimension = typeof UsageDimension.Type
+
+export const UsageDashboardQuery = Schema.Struct({
+  from: Count.annotate({ description: 'Start of the window, epoch milliseconds, inclusive.' }),
+  to: Count.annotate({ description: 'End of the window, epoch milliseconds, exclusive.' }),
+  grain: Schema.optionalKey(UsageGrain.annotate({ description: 'Bar width: hour, day (the default), week or month.' })),
+  group: Schema.optionalKey(
+    UsageDimension.annotate({ description: 'What the series and table split by: model (the default), provider, account, project or purpose.' }),
+  ),
+  purpose: Schema.optionalKey(UsagePurpose.annotate({ description: 'Only calls made for this: agent, compaction, summary, cache-warm or other.' })),
+  utcOffsetMinutes: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: -840, maximum: 840 })).annotate({
+      description: 'Minutes the reader’s clock is ahead of UTC, so a day bar starts at their midnight. Default 0 (UTC).',
+    }),
+  ),
+})
+export type UsageDashboardQuery = typeof UsageDashboardQuery.Type
+
+/** What a set of calls added up to. `tokens` everywhere below is input (cache reads and writes included) plus output. */
+export const UsageTotals = Schema.Struct({
+  requests: Count,
+  failures: Count,
+  /** Distinct threads the calls ran in. */
+  threads: Count,
+  inputTokens: Count,
+  cachedTokens: Count,
+  cacheWriteTokens: Count,
+  outputTokens: Count,
+  costMicros: Count,
+  estimatedCalls: Count,
+})
+export type UsageTotals = typeof UsageTotals.Type
+
+const UsageAmount = Schema.Struct({ requests: Count, tokens: Count, costMicros: Count })
+
+/** One key's share of the window: a row of the "where it went" map. `null` is calls recorded without one. */
+export const UsageShare = Schema.Struct({ key: Schema.NullOr(Schema.String), ...UsageAmount.fields })
+export type UsageShare = typeof UsageShare.Type
+
+/** One bar of the charts. Percentiles are milliseconds over the bar's answered calls; `null` when none was timed. */
+export const UsageBucket = Schema.Struct({
+  start: Count,
+  /** One amount per `series` key, in that order, then the `Other` amount when `other` is true. */
+  series: Schema.Array(UsageAmount),
+  uncachedTokens: Count,
+  cachedTokens: Count,
+  cacheWriteTokens: Count,
+  outputTokens: Count,
+  requests: Count,
+  failures: Count,
+  ttftP50: Schema.NullOr(Count),
+  ttftP90: Schema.NullOr(Count),
+  durationP50: Schema.NullOr(Count),
+  durationP90: Schema.NullOr(Count),
+})
+export type UsageBucket = typeof UsageBucket.Type
+
+export const UsageDashboard = Schema.Struct({
+  from: Count,
+  to: Count,
+  /** The previous window of the same length, which the deltas compare against: `[previousFrom, from)`. */
+  previousFrom: Count,
+  /** The grain drawn: the one asked for, or a coarser one when it would have drawn more than `maxBuckets` bars. */
+  grain: UsageGrain,
+  group: UsageDimension,
+  totals: UsageTotals,
+  previous: UsageTotals,
+  /** The keys the charts draw a series for, costliest first; the rest add up under `Other`. */
+  series: Schema.Array(Schema.NullOr(Schema.String)),
+  other: Schema.Boolean,
+  buckets: Schema.Array(UsageBucket),
+  /** The distribution table: every key of `group`, costliest first. */
+  rows: Schema.Array(Schema.Struct({ key: Schema.NullOr(Schema.String), ...UsageTotals.fields })),
+  /** The "where it went" map, for each of the four ways it can split the window. */
+  shares: Schema.Struct({
+    model: Schema.Array(UsageShare),
+    account: Schema.Array(UsageShare),
+    project: Schema.Array(UsageShare),
+    purpose: Schema.Array(UsageShare),
+  }),
+  /** One cell per day of the window (the last 366 at most), for the calendar. */
+  days: Schema.Array(Schema.Struct({ start: Count, ...UsageAmount.fields })),
+  /** The ten costliest threads of the window, with the project of their latest call. */
+  topThreads: Schema.Array(Schema.Struct({ thread: Schema.String, project: Schema.NullOr(Schema.String), ...UsageAmount.fields })),
+})
+export type UsageDashboard = typeof UsageDashboard.Type
+
+export const usageDashboard = defineOperation({
+  id: 'usage.dashboard',
+  kind: 'query',
+  exposure: ['default'],
+  description:
+    'Everything the Usage overview draws for one window, in one read: totals against the previous window of the same length, usage over time split by model, provider, account, project or purpose, the distribution table, where the cost went, a daily calendar, the token split with cache reads and writes, requests and failures, time-to-first-token and duration percentiles, and the costliest threads. Read-only.',
+  input: UsageDashboardQuery,
+  output: UsageDashboard,
+  error: UsageStoreError,
+})
+
+/** The usage operations a CLI may call, `usage.record` and `usage.report` included: what `notre ops list` shows for it. */
+export const usageOperations = [usageRecord, usageReport, usageDashboard, usageRequests, usageThread, usageThreadTiming, usageThreadRoutes] as const

@@ -14,6 +14,7 @@ const storeFile = (dirs: Scratch) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     const file = path.join(dirs.home, 'secrets', 'store.json')
     return {
       path: file,

@@ -1,6 +1,8 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { defineOperation, Kernel, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Deferred, Effect, Fiber, Queue, Ref, Schema, Stream } from 'effect'
 import { type Backlog, connect, type StreamLag } from '../src/client.ts'
 import { type Authenticated, layerStaticTokens, type ProtocolRange, serve } from '../src/index.ts'
@@ -22,6 +24,7 @@ const start = (options: { readonly protocol?: ProtocolRange } = {}) =>
       Effect.provideService(Kernel, kernel),
       Effect.provide(layerStaticTokens(tokens)),
     )
+
     return { ...fixtures, kernel, server }
   })
 
@@ -56,6 +59,7 @@ const slowConsumer = (options: {
       Stream.runDrain,
       Effect.forkScoped,
     )
+
     return { seen, largest, fiber }
   })
 

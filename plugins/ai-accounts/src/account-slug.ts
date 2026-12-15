@@ -3,7 +3,7 @@ import type { AccountKind } from './contracts.ts'
 
 /**
  * The default account id: `<provider>-<label slug>`, so an account is named for what it is (`claude-a`, `claude-r`,
- * `opencode-go-mathias`) instead of for the route it was imported from. The label is the display name without the
+ * `opencode-go-work`) instead of for the route it was imported from. The label is the display name without the
  * provider's own words ("Claude A" → `claude-a`, "GitHub Copilot 1" → `copilot-1`), or the instance id's label when a
  * row carries no name. A collision takes a numeric suffix (`claude-a-1`), so an import of two rows never has to fail
  * on a name. One rule, used by the DSH import, `accounts.add` and the id migration.
@@ -49,7 +49,7 @@ const of = (options: { readonly provider: string; readonly label: string | undef
 
 /**
  * The label a default id is built from: the display name when it is a name, else the source id without its provider
- * words and route hash (`claude_work_c956…` → `work`, `codex-alex2` → `alex2`).
+ * words and route hash (`claude_work_c956…` → `work`, `codex-work2` → `work2`).
  */
 const labelOf = (options: {
   readonly displayName: string | null

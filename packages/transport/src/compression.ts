@@ -2,7 +2,7 @@ import { Effect, Schema } from 'effect'
 import { ProtocolError } from './errors.ts'
 
 /**
- * Frame compression: the transport half of the payload decision [`bench/payload/README.md`](../../../bench/payload/README.md)
+ * Frame compression: the transport half of the payload decision [`verification/bench/payload/README.md`](../../../verification/bench/payload/README.md)
  * settles, and the one place a frame can get smaller without changing what an operation sends.
  *
  * What the bench measured on a 10 000-message thread: the whole-history `Element` frame is 8.9 MB of JSON text and

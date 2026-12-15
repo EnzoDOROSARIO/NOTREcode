@@ -27,6 +27,7 @@ const jj = (args: ReadonlyArray<string>, cwd: string) =>
           { concurrency: 'unbounded' },
         )
         if (exitCode !== 0) return yield* Effect.fail(new Error(`jj ${args.join(' ')} failed in ${cwd}: ${stderr}`))
+
         return stdout
       }),
     )
@@ -99,6 +100,7 @@ const maskedCheck = (options: {
       const baseline = yield* fs.readFileString(file)
       if (baseline !== text) return yield* Effect.fail(new Error(`${options.name}\n--- baseline\n${baseline}\n--- now\n${text}`))
     }
+
     return result
   })
 
@@ -191,7 +193,9 @@ describe('batch B2 commands print the same text locally and over --remote-url', 
         // Every operation these commands call, and nothing else: a 403 here is a command asking for something this
         // installation would not serve a token, not a parity failure.
         const parity = yield* remoteParity(dirs, {
-          expose: ['@default', '@admin', 'workspaces.recipe', 'checkpoints.list', 'tools.list', 'capabilities.list'],
+          // `tools.ids` is what `notre tools` reads since the compact listing (`l-cmd-tools-fast`): the parity server serves
+          // every operation these commands call, and nothing else.
+          expose: ['@default', '@admin', 'workspaces.recipe', 'checkpoints.list', 'tools.list', 'tools.ids', 'capabilities.list'],
           env,
         })
         const check = parity.check

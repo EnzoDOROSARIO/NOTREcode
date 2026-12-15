@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Match, Schema } from 'effect'
 import type { KeyPress } from '../input/keys.ts'
 import { Text } from '../render/text.ts'
 import type { Field } from './model.ts'
@@ -136,12 +136,10 @@ const editOffset = (text: string, caret: number, to: typeof movement.Type): numb
 
 const applyFieldEdit = (field: Field, edit: FieldEdit): Field => {
   const { text, caret } = field
-  switch (edit._tag) {
-    case 'Move':
-      return moveTo(field, editOffset(text, caret, edit.to), edit.extend)
-    case 'SelectAll':
-      return edit.caret === 'start' ? at(text, 0, text.length) : at(text, text.length, 0)
-    case 'Delete': {
+  return Match.valueTags(edit, {
+    Move: (edit): Field => moveTo(field, editOffset(text, caret, edit.to), edit.extend),
+    SelectAll: (edit): Field => (edit.caret === 'start' ? at(text, 0, text.length) : at(text, text.length, 0)),
+    Delete: (edit): Field => {
       const selected = selectionOf(field)
       if (selected !== null) return deleteRange(field, selected.from, selected.to)
       const offset = editOffset(text, caret, edit.to)
@@ -152,8 +150,8 @@ const applyFieldEdit = (field: Field, edit: FieldEdit): Field => {
         if (chip !== undefined) return deleteRange(field, chip.from, chip.to)
       }
       return deleteRange(field, Math.min(caret, offset), Math.max(caret, offset))
-    }
-  }
+    },
+  })
 }
 
 const fieldShortcut = (key: KeyPress): FieldEdit | undefined => {

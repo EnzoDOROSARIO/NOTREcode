@@ -30,17 +30,21 @@ const write = (file: string, content: string) =>
 
 const json = (value: Schema.Json) => `${JSON.stringify(value, null, 2)}\n`
 
-/** Every harness's files under one fake home (and a project directory for the per-project settings). */
+/**
+ * Every harness's files under one fake home (and a project directory for the per-project settings). OpenCode's config
+ * goes under `~/.config` whatever the OS, the way OpenCode itself lays it out.
+ */
 export const writeSettingsHome = (input: { readonly home: string; readonly project: string }) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
+    const configDirectory = path.join(input.home, '.config')
     const paths = {
       claudeJson: path.join(input.home, '.claude.json'),
       claudeSettings: path.join(input.home, '.claude', 'settings.json'),
       projectMcp: path.join(input.project, '.mcp.json'),
       projectClaudeSettings: path.join(input.project, '.claude', 'settings.json'),
       codexConfig: path.join(input.home, '.codex', 'config.toml'),
-      opencodeJson: path.join(input.home, '.config', 'opencode', 'opencode.jsonc'),
+      opencodeJson: path.join(configDirectory, 'opencode', 'opencode.jsonc'),
       piSettings: path.join(input.home, '.pi', 'agent', 'settings.json'),
     }
     const files: ReadonlyArray<readonly [string, string]> = [
@@ -116,6 +120,7 @@ export const writeSettingsHome = (input: { readonly home: string; readonly proje
       [paths.piSettings, json({ defaultProvider: 'anthropic', defaultModel: 'claude-sonnet-4-5' })],
     ]
     yield* Effect.forEach(files, entry => write(entry[0], entry[1]), { discard: true })
+
     return { home: input.home, project: input.project, paths } satisfies SettingsFixtureHome
   })
 

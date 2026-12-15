@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, Path } from 'effect'
 import { serveSandbox } from '../sandbox/serve.ts'
 import { capturePicture, captureLink, captureViewport, capturing, sceneClock } from './scene-captures.ts'
-import { writeScreenshot } from './screenshot-write.ts'
+import { writeScreenshot } from '@notrecode/web-testing/screenshot-write'
 
 /**
  * The Drops panel's send sheet in Chromium, on the `drop-populated` scene (its `drop.targets` fixture): a file dropped on
@@ -48,11 +48,11 @@ describe('web: the Drops send sheet', () => {
             )
             yield* Effect.promise(() => page.locator('[data-drop]').first().waitFor())
             yield* dropFile(page)
-            yield* Effect.promise(() => page.locator('[data-drop-send="release-notes.md"] [data-drop-target="cachyos"]').waitFor())
+            yield* Effect.promise(() => page.locator('[data-drop-send="release-notes.md"] [data-drop-target="build-box"]').waitFor())
             const rows = yield* Effect.promise(() => page.locator('[data-drop-target]').allInnerTexts())
             assert.deepStrictEqual(
               rows.map(row => row.replace(/\s+/gu, ' ').trim()),
-              ['MacBook device · online', 'cachyos installation · offline'],
+              ['MacBook device · online', 'build-box installation · offline'],
             )
             const height = yield* Effect.promise(() => page.locator('[data-drop-target="MacBook"]').evaluate(row => row.getBoundingClientRect().height))
             assert.isAtLeast(height, 44, 'a target row is a 44 px touch target')

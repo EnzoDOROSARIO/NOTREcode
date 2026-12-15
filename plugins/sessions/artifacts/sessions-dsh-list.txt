@@ -1,0 +1,5 @@
+$ notre sessions dsh-list
+dsh:session-fixture-1	<time>	working · List the files
+	/work/harness
+dsh:session-fixture-2	<time>	List the files…
+	/work/docs

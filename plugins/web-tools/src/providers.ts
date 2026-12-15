@@ -1,4 +1,4 @@
-import { contribute } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
 import { Duration, Effect, Redacted, Schema } from 'effect'
 import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
 import type { ProviderConfig, ProviderId } from './config.ts'
@@ -89,32 +89,35 @@ const statusHint = (provider: string, status: number) =>
       : `${provider} answered HTTP ${status}: retry, or list another provider first.`
 
 /** Sends one request and decodes the JSON body with `schema`; transport, status, timeout and shape errors are `WebSearchFailed`. */
-const call = <A>(options: { readonly provider: string; readonly request: HttpClientRequest.HttpClientRequest; readonly schema: Schema.Codec<A, unknown> }) =>
-  Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient
-    const response = yield* client.execute(options.request).pipe(
-      Effect.timeoutOrElse({
-        duration: timeout,
-        orElse: () => Effect.fail(failed(options.provider, `${options.provider} did not answer in time`, 'Retry later.')),
-      }),
-      Effect.mapError(error =>
-        error instanceof WebSearchFailed
-          ? error
-          : failed(options.provider, `${options.provider} request failed: ${error.message}`, 'Check the network, then retry.'),
+const call = Effect.fn('web-tools call')(function* <A>(options: {
+  readonly provider: string
+  readonly request: HttpClientRequest.HttpClientRequest
+  readonly schema: Schema.Codec<A, unknown>
+}) {
+  const client = yield* HttpClient.HttpClient
+  const response = yield* client.execute(options.request).pipe(
+    Effect.timeoutOrElse({
+      duration: timeout,
+      orElse: () => Effect.fail(failed(options.provider, `${options.provider} did not answer in time`, 'Retry later.')),
+    }),
+    Effect.mapError(error =>
+      error instanceof WebSearchFailed
+        ? error
+        : failed(options.provider, `${options.provider} request failed: ${error.message}`, 'Check the network, then retry.'),
+    ),
+  )
+  if (response.status >= 400)
+    return yield* failed(options.provider, `${options.provider} answered HTTP ${response.status}`, statusHint(options.provider, response.status))
+  return yield* HttpClientResponse.schemaBodyJson(options.schema)(response).pipe(
+    Effect.mapError(() =>
+      failed(
+        options.provider,
+        `${options.provider} returned an unexpected response`,
+        'The provider changed its API; report it, and list another provider first meanwhile.',
       ),
-    )
-    if (response.status >= 400)
-      return yield* failed(options.provider, `${options.provider} answered HTTP ${response.status}`, statusHint(options.provider, response.status))
-    return yield* HttpClientResponse.schemaBodyJson(options.schema)(response).pipe(
-      Effect.mapError(() =>
-        failed(
-          options.provider,
-          `${options.provider} returned an unexpected response`,
-          'The provider changed its API; report it, and list another provider first meanwhile.',
-        ),
-      ),
-    )
-  })
+    ),
+  )
+})
 
 const BraveResponse = Schema.Struct({
   web: Schema.optionalKey(

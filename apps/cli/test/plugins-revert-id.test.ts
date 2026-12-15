@@ -20,8 +20,10 @@ const files = {
     entry: 'src/spoke.ts',
     capabilities: { operations: ['spoke.hello'] },
   }),
-  'src/spoke.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+  'src/spoke.ts': `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Schema } from 'effect'
 
 const hello = defineOperation({

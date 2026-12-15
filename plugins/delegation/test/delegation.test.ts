@@ -1,11 +1,16 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun, agentsList } from '@notrecode/agent-loop'
-import { contribute, CurrentInvocation, defineOperation, definePlugin, delegationChain, Kernel, type Plugin, Verdict } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { delegationChain } from '@notrecode/kernel/delegation'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { builtin, builtinPlugins, local } from '@notrecode/runtime'
+import { builtin, local } from '@notrecode/runtime'
 import {
   messagesList,
   messagesSend,
@@ -14,13 +19,24 @@ import {
   ModelChanges,
   threadsCreate,
   threadsGet,
+  threadsLink,
   threadsModel,
   threadsTree,
 } from '@notrecode/threads/contracts'
+import { threadsFacts } from '@notrecode/threads/facts'
 import { runsList, runsWatch } from '@notrecode/runs'
 import { type Fire, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
-import { agentChildren, agentDelegate, delegationActivity, delegationPlugin, delegationRunning, delegationTurnChildren } from '../src/index.ts'
+import {
+  agentChildren,
+  agentDelegate,
+  delegationActivity,
+  delegationRunning,
+  delegationSettled,
+  delegationThreadSubagents,
+  delegationTurnChildren,
+} from '../src/contracts.ts'
+import { delegationPlugin } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 const decodeRecap = Schema.decodeUnknownEffect(Schema.Struct({ status: Schema.String, subagentsRunning: Schema.Number }))
@@ -126,7 +142,7 @@ const session = <A, E>(
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [...builtinPlugins.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
+    builtins: distribution => [...distribution.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
     plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin(delegation), ...fixtures],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
@@ -157,6 +173,7 @@ const whoamiFixture = (seen: Queue.Queue<ReadonlyArray<string>>) =>
             const invocation = yield* CurrentInvocation
             const chain = delegationChain(invocation.participant).map(hop => hop.id)
             yield* Queue.offer(seen, chain)
+
             return { chain }
           }),
       }),
@@ -255,6 +272,41 @@ describe('coordinator and subagents', () => {
               ['fired'],
               'one wake for the batch',
             )
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) and runs four scripted agent turns.
+    15_000,
+  )
+
+  it.live(
+    'delegation.settled names the subagents, then the turn their report wakes, and ends once the tree is quiet',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
+
+            const quiet = yield* kernel.invoke(threadsCreate, { title: 'nothing delegated' })
+            assert.deepStrictEqual(
+              yield* Stream.runCollect(kernel.stream(delegationSettled, { threadId: quiet.id, after: 'none' })),
+              [],
+              'a thread with no subagents ends at once',
+            )
+
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'fruit inventory' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Count the apples and the pears, in parallel.' }] })
+            const first = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'coordinator', wait: true })
+            const steps = yield* Stream.runCollect(kernel.stream(delegationSettled, { threadId: thread.id, after: first.runId }))
+            const wake = (yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId: thread.id })).find(run => run.runId !== first.runId)
+            assert.deepStrictEqual(steps, [
+              { _tag: 'Delegated', children: 2 },
+              { _tag: 'Woken', runId: wake?.runId ?? 'no wake turn' },
+            ])
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -619,6 +671,18 @@ describe('the subagents of each running turn', () => {
             assert.isString(delegated?.threadId, 'a delegated child links to its own thread')
             assert.strictEqual(cli?.callId, 'cli-1', 'a CLI subagent links to its call in the parent thread')
             assert.isNull(cli?.threadId, 'a CLI subagent is never a thread')
+            assert.strictEqual(cli?.turnRunId, turn.runId, 'each row names the turn that started it, so it can open on its own')
+
+            // Owner 2026-12-13: the context column's card lists them, each opening its own tab.
+            const column = yield* kernel.invoke(delegationThreadSubagents, { threadId: thread.id })
+            assert.deepStrictEqual(
+              column.rows.map(row => [row.name, row.mark, row.openKind, row.modelName]),
+              [
+                ['line', 'running', 'thread', 'default'],
+                ['Map the plugin', 'running', 'thread', 'haiku'],
+              ],
+            )
+            assert.deepInclude(column, { count: 2, running: 2, runningText: '2 running' })
 
             yield* Deferred.succeed(released, undefined)
             yield* kernel.stream(runsWatch, { runId: turn.runId }).pipe(
@@ -655,6 +719,31 @@ describe('the subagents of each running turn', () => {
               ],
               'a background subagent of an ended turn is listed while it runs, its settled siblings are not',
             )
+
+            // The thread it is mirrored into has no turn of its own: it reads the subagent's state and timing, working
+            // while it runs, then settled with the time it ended (owner 2026-12-14: it read idle while its rows arrived).
+            const mirror = yield* kernel.invoke(threadsCreate, { title: 'Land the stack' })
+            yield* kernel.invoke(threadsLink, { threadId: mirror.id, parentId: thread.id, kind: 'subagent' })
+            yield* kernel.invoke(messagesSend, {
+              thread: thread.id,
+              parts: [
+                { _tag: 'Extension', kind: 'agent.step', data: { runId: turn.runId, step: 101 } },
+                { _tag: 'Extension', kind: 'agent.subagent-thread', data: { parent: 'cli-2', threadId: mirror.id } },
+              ],
+            })
+            const [working] = (yield* kernel.invoke(threadsFacts, { threads: [mirror.id] })).facts
+            assert.deepInclude(working, { parent: thread.id, state: 'working', endedAt: null })
+            assert.isNumber(working?.startedAt, 'a running subagent says since when')
+            yield* kernel.invoke(messagesSend, {
+              thread: thread.id,
+              parts: [
+                { _tag: 'Extension', kind: 'agent.step', data: { runId: turn.runId, step: 102 } },
+                { _tag: 'ToolResult', callId: 'cli-2', output: { status: 'completed', summary: 'Landed' }, isError: false },
+              ],
+            })
+            const [ended] = (yield* kernel.invoke(threadsFacts, { threads: [mirror.id] })).facts
+            assert.deepInclude(ended, { state: 'idle', startedAt: working?.startedAt ?? -1 })
+            assert.isNumber(ended?.endedAt, 'a settled subagent says when it ended')
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
           [holdFixture(released)],
         )

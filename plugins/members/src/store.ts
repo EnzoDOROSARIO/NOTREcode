@@ -178,26 +178,25 @@ const encodeRights = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Right)
  * SQLite tables of the members plugin. Migrated on first use, not at boot: an installation that never asks about
  * membership never creates them.
  */
-export const makeStore = (sql: SqlClient.SqlClient) =>
-  Effect.gen(function* () {
-    const ready = yield* Effect.cached(
-      migrate({ plugin: 'members', migrations }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(failed('migrate'))),
-    )
-    const run = <A, E>(what: string, effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
-      Effect.flatMap(ready, () => effect.pipe(transaction, Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(failed(what))))
-    /** One statement, atomic on its own: no explicit transaction to hold a write lock across a scheduler yield. */
-    const runStatement = <A, E>(what: string, effect: Effect.Effect<A, E>) => Effect.flatMap(ready, () => Effect.mapError(effect, failed(what)))
+export const makeStore = Effect.fn('store make')(function* (sql: SqlClient.SqlClient) {
+  const ready = yield* Effect.cached(
+    migrate({ plugin: 'members', migrations }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(failed('migrate'))),
+  )
+  const run = <A, E>(what: string, effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+    Effect.flatMap(ready, () => effect.pipe(transaction, Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(failed(what))))
+  /** One statement, atomic on its own: no explicit transaction to hold a write lock across a scheduler yield. */
+  const runStatement = <A, E>(what: string, effect: Effect.Effect<A, E>) => Effect.flatMap(ready, () => Effect.mapError(effect, failed(what)))
 
-    /**
-     * Every guarded call reads the snapshot, so it takes no write lock and never waits behind another process's writer:
-     * one statement reads every table at one point in time (a transaction on a writable SQLite client begins IMMEDIATE),
-     * and an installation that never created the tables reads an empty snapshot instead of migrating to find nothing.
-     */
-    const snapshot: Effect.Effect<Snapshot, MembersFailure> = Effect.gen(function* () {
-      const created = yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'members_orgs'`
-      if (created.length === 0) return emptySnapshot
-      yield* ready
-      const rows = yield* sql`SELECT
+  /**
+   * Every guarded call reads the snapshot, so it takes no write lock and never waits behind another process's writer:
+   * one statement reads every table at one point in time (a transaction on a writable SQLite client begins IMMEDIATE),
+   * and an installation that never created the tables reads an empty snapshot instead of migrating to find nothing.
+   */
+  const snapshot: Effect.Effect<Snapshot, MembersFailure> = Effect.gen(function* () {
+    const created = yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'members_orgs'`
+    if (created.length === 0) return emptySnapshot
+    yield* ready
+    const rows = yield* sql`SELECT
           (SELECT json_group_array(json_object('id', id, 'name', name, 'is_default', is_default, 'created_by', created_by, 'created_at', created_at)
             ORDER BY created_at, id) FROM members_orgs) AS orgs,
           (SELECT json_group_array(json_object('org', org, 'participant', participant, 'project', project, 'name', name, 'source', source, 'role', role,
@@ -208,175 +207,176 @@ export const makeStore = (sql: SqlClient.SqlClient) =>
           (SELECT json_group_array(json_object('thread', thread, 'participant', participant, 'rights', rights, 'granted_by', granted_by, 'at', at)
             ORDER BY at, participant) FROM members_grants) AS grants,
           (SELECT json_group_array(json_object('thread', thread, 'policy', policy)) FROM members_thread_approvals) AS approvals`.pipe(
-        Effect.flatMap(rowsOf(SnapshotRow)),
-      )
-      return rows[0] === undefined ? emptySnapshot : toSnapshot(rows[0])
-    }).pipe(Effect.mapError(failed('read memberships')))
+      Effect.flatMap(rowsOf(SnapshotRow)),
+    )
 
-    /**
-     * Inserts or changes a membership in one statement. The `WHERE` on the update refuses to demote the last
-     * organization-wide owner, evaluated under SQLite's write lock: two processes demoting the two last owners at the same
-     * instant cannot both pass, whatever each read before. No row back means the demotion was refused.
-     */
-    const putMembership = (membership: Membership) =>
-      sql`INSERT INTO members_memberships (org, participant, project, name, source, role, added_by, added_at, reports_to)
+    return rows[0] === undefined ? emptySnapshot : toSnapshot(rows[0])
+  }).pipe(Effect.mapError(failed('read memberships')))
+
+  /**
+   * Inserts or changes a membership in one statement. The `WHERE` on the update refuses to demote the last
+   * organization-wide owner, evaluated under SQLite's write lock: two processes demoting the two last owners at the same
+   * instant cannot both pass, whatever each read before. No row back means the demotion was refused.
+   */
+  const putMembership = (membership: Membership) =>
+    sql`INSERT INTO members_memberships (org, participant, project, name, source, role, added_by, added_at, reports_to)
         VALUES (${membership.org}, ${membership.participant}, ${membership.project ?? ''}, ${membership.name}, ${membership.source}, ${membership.role}, ${membership.addedBy}, ${membership.addedAt}, ${membership.reportsTo})
         ON CONFLICT (org, participant, project) DO UPDATE SET role = excluded.role, name = COALESCE(excluded.name, members_memberships.name), reports_to = excluded.reports_to
         WHERE NOT (members_memberships.role = 'owner' AND excluded.role != 'owner' AND members_memberships.project = ''
           AND (SELECT COUNT(*) FROM members_memberships AS owners WHERE owners.org = excluded.org AND owners.role = 'owner' AND owners.project = '') <= 1)
         RETURNING participant`.pipe(Effect.map((rows): 'stored' | 'last-owner' => (rows.length > 0 ? 'stored' : 'last-owner')))
 
-    return {
-      snapshot,
-      createOrg: (org: Org, owner: Membership) =>
-        run(
-          'create the organization',
-          Effect.all(
+  return {
+    snapshot,
+    createOrg: (org: Org, owner: Membership) =>
+      run(
+        'create the organization',
+        Effect.all(
+          [
+            sql`INSERT INTO members_orgs (id, name, is_default, created_by, created_at) VALUES (${org.id}, ${org.name}, ${org.isDefault ? 1 : 0}, ${org.createdBy}, ${org.createdAt})`,
+            putMembership(owner),
+          ],
+          { discard: true },
+        ),
+      ),
+    removeOrg: (org: string) =>
+      run(
+        'remove the organization',
+        Effect.gen(function* () {
+          yield* Effect.all(
             [
-              sql`INSERT INTO members_orgs (id, name, is_default, created_by, created_at) VALUES (${org.id}, ${org.name}, ${org.isDefault ? 1 : 0}, ${org.createdBy}, ${org.createdAt})`,
-              putMembership(owner),
+              sql`DELETE FROM members_memberships WHERE org = ${org}`,
+              sql`DELETE FROM members_roles WHERE org = ${org}`,
+              sql`DELETE FROM members_projects WHERE org = ${org}`,
+              sql`DELETE FROM members_invitations WHERE org = ${org}`,
+              sql`DELETE FROM members_hiring WHERE org = ${org}`,
+              sql`DELETE FROM members_orgs WHERE id = ${org}`,
             ],
             { discard: true },
-          ),
-        ),
-      removeOrg: (org: string) =>
-        run(
-          'remove the organization',
-          Effect.gen(function* () {
-            yield* Effect.all(
-              [
-                sql`DELETE FROM members_memberships WHERE org = ${org}`,
-                sql`DELETE FROM members_roles WHERE org = ${org}`,
-                sql`DELETE FROM members_projects WHERE org = ${org}`,
-                sql`DELETE FROM members_invitations WHERE org = ${org}`,
-                sql`DELETE FROM members_hiring WHERE org = ${org}`,
-                sql`DELETE FROM members_orgs WHERE id = ${org}`,
-              ],
-              { discard: true },
-            )
-            // The oldest remaining organization becomes the default when the default one went.
-            yield* sql`UPDATE members_orgs SET is_default = 1 WHERE id = (SELECT id FROM members_orgs ORDER BY created_at, id LIMIT 1)
+          )
+          // The oldest remaining organization becomes the default when the default one went.
+          yield* sql`UPDATE members_orgs SET is_default = 1 WHERE id = (SELECT id FROM members_orgs ORDER BY created_at, id LIMIT 1)
               AND NOT EXISTS (SELECT 1 FROM members_orgs WHERE is_default = 1)`
-          }),
-        ),
-      putMembership: (membership: Membership) => runStatement('store the membership', putMembership(membership)),
-      /** Like `putMembership`: the sole organization-wide owner is never deleted, decided inside the one statement. */
-      removeMembership: (options: { readonly org: string; readonly participant: string; readonly project: string | null }) =>
-        runStatement(
-          'remove the membership',
-          Effect.gen(function* () {
-            const project = options.project ?? ''
-            const deleted =
-              yield* sql`DELETE FROM members_memberships WHERE org = ${options.org} AND participant = ${options.participant} AND project = ${project}
+        }),
+      ),
+    putMembership: (membership: Membership) => runStatement('store the membership', putMembership(membership)),
+    /** Like `putMembership`: the sole organization-wide owner is never deleted, decided inside the one statement. */
+    removeMembership: (options: { readonly org: string; readonly participant: string; readonly project: string | null }) =>
+      runStatement(
+        'remove the membership',
+        Effect.gen(function* () {
+          const project = options.project ?? ''
+          const deleted =
+            yield* sql`DELETE FROM members_memberships WHERE org = ${options.org} AND participant = ${options.participant} AND project = ${project}
               AND NOT (role = 'owner' AND project = ''
                 AND (SELECT COUNT(*) FROM members_memberships AS owners WHERE owners.org = ${options.org} AND owners.role = 'owner' AND owners.project = '') <= 1)
               RETURNING participant`
-            if (deleted.length > 0) {
-              if (project === '')
-                yield* sql`UPDATE members_memberships SET reports_to = NULL WHERE org = ${options.org} AND reports_to = ${options.participant}`
-              return 'removed' as const
-            }
-            const left =
-              yield* sql`SELECT participant FROM members_memberships WHERE org = ${options.org} AND participant = ${options.participant} AND project = ${project}`
-            return left.length > 0 ? ('last-owner' as const) : ('missing' as const)
-          }),
+          if (deleted.length > 0) {
+            if (project === '') yield* sql`UPDATE members_memberships SET reports_to = NULL WHERE org = ${options.org} AND reports_to = ${options.participant}`
+            return 'removed' as const
+          }
+          const left =
+            yield* sql`SELECT participant FROM members_memberships WHERE org = ${options.org} AND participant = ${options.participant} AND project = ${project}`
+
+          return left.length > 0 ? ('last-owner' as const) : ('missing' as const)
+        }),
+      ),
+    hiringOf: (org: string) =>
+      run(
+        'read the hiring policy',
+        sql`SELECT org, policy FROM members_hiring WHERE org = ${org}`.pipe(
+          Effect.flatMap(rowsOf(HiringRow)),
+          Effect.map(rows => rows.at(0)?.policy),
         ),
-      hiringOf: (org: string) =>
-        run(
-          'read the hiring policy',
-          sql`SELECT org, policy FROM members_hiring WHERE org = ${org}`.pipe(
-            Effect.flatMap(rowsOf(HiringRow)),
-            Effect.map(rows => rows.at(0)?.policy),
-          ),
-        ),
-      setHiring: (change: { readonly org: string; readonly policy: HiringPolicy }) =>
-        run(
-          'store the hiring policy',
-          sql`INSERT INTO members_hiring (org, policy) VALUES (${change.org}, ${change.policy}) ON CONFLICT (org) DO UPDATE SET policy = excluded.policy`,
-        ),
-      putRole: (role: CustomRole) =>
-        run(
-          'store the role',
-          sql`INSERT INTO members_roles (org, name, operations) VALUES (${role.org}, ${role.name}, ${encodeOperations(role.operations)})
+      ),
+    setHiring: (change: { readonly org: string; readonly policy: HiringPolicy }) =>
+      run(
+        'store the hiring policy',
+        sql`INSERT INTO members_hiring (org, policy) VALUES (${change.org}, ${change.policy}) ON CONFLICT (org) DO UPDATE SET policy = excluded.policy`,
+      ),
+    putRole: (role: CustomRole) =>
+      run(
+        'store the role',
+        sql`INSERT INTO members_roles (org, name, operations) VALUES (${role.org}, ${role.name}, ${encodeOperations(role.operations)})
             ON CONFLICT (org, name) DO UPDATE SET operations = excluded.operations`,
-        ),
-      removeRole: (options: { readonly org: string; readonly name: string }) =>
-        run(
-          'remove the role',
-          sql`DELETE FROM members_roles WHERE org = ${options.org} AND name = ${options.name} RETURNING name`.pipe(Effect.map(rows => rows.length > 0)),
-        ),
-      putProject: (entry: OrgProject) =>
-        run(
-          'store the project',
-          sql`INSERT INTO members_projects (project, org) VALUES (${entry.project}, ${entry.org}) ON CONFLICT (project) DO UPDATE SET org = excluded.org`,
-        ),
-      removeProject: (entry: OrgProject) =>
-        run(
-          'remove the project',
-          sql`DELETE FROM members_projects WHERE project = ${entry.project} AND org = ${entry.org} RETURNING project`.pipe(Effect.map(rows => rows.length > 0)),
-        ),
-      putInvitation: (invitation: Invitation, codeHash: string) =>
-        run(
-          'store the invitation',
-          sql`INSERT INTO members_invitations (id, org, role, project, code_hash, created_by, created_at, expires_at)
+      ),
+    removeRole: (options: { readonly org: string; readonly name: string }) =>
+      run(
+        'remove the role',
+        sql`DELETE FROM members_roles WHERE org = ${options.org} AND name = ${options.name} RETURNING name`.pipe(Effect.map(rows => rows.length > 0)),
+      ),
+    putProject: (entry: OrgProject) =>
+      run(
+        'store the project',
+        sql`INSERT INTO members_projects (project, org) VALUES (${entry.project}, ${entry.org}) ON CONFLICT (project) DO UPDATE SET org = excluded.org`,
+      ),
+    removeProject: (entry: OrgProject) =>
+      run(
+        'remove the project',
+        sql`DELETE FROM members_projects WHERE project = ${entry.project} AND org = ${entry.org} RETURNING project`.pipe(Effect.map(rows => rows.length > 0)),
+      ),
+    putInvitation: (invitation: Invitation, codeHash: string) =>
+      run(
+        'store the invitation',
+        sql`INSERT INTO members_invitations (id, org, role, project, code_hash, created_by, created_at, expires_at)
             VALUES (${invitation.id}, ${invitation.org}, ${invitation.role}, ${invitation.project}, ${codeHash}, ${invitation.createdBy}, ${invitation.createdAt}, ${invitation.expiresAt})`,
-        ),
-      invitations: (org: string) =>
-        run(
-          'read invitations',
-          sql`SELECT id, org, role, project, created_by, created_at, expires_at, accepted_by, accepted_at, revoked_at FROM members_invitations
+      ),
+    invitations: (org: string) =>
+      run(
+        'read invitations',
+        sql`SELECT id, org, role, project, created_by, created_at, expires_at, accepted_by, accepted_at, revoked_at FROM members_invitations
             WHERE org = ${org} ORDER BY created_at DESC, id`.pipe(
-            Effect.flatMap(rowsOf(InvitationRow)),
-            Effect.map(rows => rows.map(toInvitation)),
-          ),
+          Effect.flatMap(rowsOf(InvitationRow)),
+          Effect.map(rows => rows.map(toInvitation)),
         ),
-      invitation: (by: { readonly id: string } | { readonly codeHash: string }) =>
-        run(
-          'read the invitation',
-          ('id' in by
-            ? sql`SELECT id, org, role, project, created_by, created_at, expires_at, accepted_by, accepted_at, revoked_at FROM members_invitations WHERE id = ${by.id}`
-            : sql`SELECT id, org, role, project, created_by, created_at, expires_at, accepted_by, accepted_at, revoked_at FROM members_invitations WHERE code_hash = ${by.codeHash}`
-          ).pipe(
-            Effect.flatMap(rowsOf(InvitationRow)),
-            Effect.map(rows => rows.map(toInvitation).at(0)),
-          ),
+      ),
+    invitation: (by: { readonly id: string } | { readonly codeHash: string }) =>
+      run(
+        'read the invitation',
+        ('id' in by
+          ? sql`SELECT id, org, role, project, created_by, created_at, expires_at, accepted_by, accepted_at, revoked_at FROM members_invitations WHERE id = ${by.id}`
+          : sql`SELECT id, org, role, project, created_by, created_at, expires_at, accepted_by, accepted_at, revoked_at FROM members_invitations WHERE code_hash = ${by.codeHash}`
+        ).pipe(
+          Effect.flatMap(rowsOf(InvitationRow)),
+          Effect.map(rows => rows.map(toInvitation).at(0)),
         ),
-      revokeInvitation: (options: { readonly id: string; readonly at: number }) =>
-        run(
-          'revoke the invitation',
-          sql`UPDATE members_invitations SET revoked_at = ${options.at} WHERE id = ${options.id} AND accepted_at IS NULL AND revoked_at IS NULL`,
-        ),
-      /** Marks an invitation accepted unless it was used, revoked or expired meanwhile; true when this call won. */
-      acceptInvitation: (options: { readonly id: string; readonly by: string; readonly at: number }) =>
-        run(
-          'accept the invitation',
-          sql`UPDATE members_invitations SET accepted_by = ${options.by}, accepted_at = ${options.at}
+      ),
+    revokeInvitation: (options: { readonly id: string; readonly at: number }) =>
+      run(
+        'revoke the invitation',
+        sql`UPDATE members_invitations SET revoked_at = ${options.at} WHERE id = ${options.id} AND accepted_at IS NULL AND revoked_at IS NULL`,
+      ),
+    /** Marks an invitation accepted unless it was used, revoked or expired meanwhile; true when this call won. */
+    acceptInvitation: (options: { readonly id: string; readonly by: string; readonly at: number }) =>
+      run(
+        'accept the invitation',
+        sql`UPDATE members_invitations SET accepted_by = ${options.by}, accepted_at = ${options.at}
             WHERE id = ${options.id} AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ${options.at} RETURNING id`.pipe(
-            Effect.map(rows => rows.length > 0),
-          ),
+          Effect.map(rows => rows.length > 0),
         ),
-      setVisibility: (options: { readonly thread: string; readonly visibility: Visibility; readonly by: string; readonly at: number }) =>
-        run(
-          'store the thread visibility',
-          sql`INSERT INTO members_threads (thread, visibility, changed_by, changed_at) VALUES (${options.thread}, ${options.visibility}, ${options.by}, ${options.at})
+      ),
+    setVisibility: (options: { readonly thread: string; readonly visibility: Visibility; readonly by: string; readonly at: number }) =>
+      run(
+        'store the thread visibility',
+        sql`INSERT INTO members_threads (thread, visibility, changed_by, changed_at) VALUES (${options.thread}, ${options.visibility}, ${options.by}, ${options.at})
             ON CONFLICT (thread) DO UPDATE SET visibility = excluded.visibility, changed_by = excluded.changed_by, changed_at = excluded.changed_at`,
-        ),
-      setApprovals: (options: { readonly thread: string; readonly policy: ApprovalPolicy; readonly by: string; readonly at: number }) =>
-        run(
-          'store the approval policy',
-          sql`INSERT INTO members_thread_approvals (thread, policy, changed_by, changed_at) VALUES (${options.thread}, ${options.policy}, ${options.by}, ${options.at})
+      ),
+    setApprovals: (options: { readonly thread: string; readonly policy: ApprovalPolicy; readonly by: string; readonly at: number }) =>
+      run(
+        'store the approval policy',
+        sql`INSERT INTO members_thread_approvals (thread, policy, changed_by, changed_at) VALUES (${options.thread}, ${options.policy}, ${options.by}, ${options.at})
             ON CONFLICT (thread) DO UPDATE SET policy = excluded.policy, changed_by = excluded.changed_by, changed_at = excluded.changed_at`,
-        ),
-      putGrant: (options: { readonly thread: string; readonly grant: ThreadGrant }) =>
-        run(
-          'store the grant',
-          sql`INSERT INTO members_grants (thread, participant, rights, granted_by, at)
+      ),
+    putGrant: (options: { readonly thread: string; readonly grant: ThreadGrant }) =>
+      run(
+        'store the grant',
+        sql`INSERT INTO members_grants (thread, participant, rights, granted_by, at)
             VALUES (${options.thread}, ${options.grant.participant}, ${encodeRights(options.grant.rights)}, ${options.grant.grantedBy}, ${options.grant.at})
             ON CONFLICT (thread, participant) DO UPDATE SET rights = excluded.rights, granted_by = excluded.granted_by, at = excluded.at`,
-        ),
-      removeGrant: (options: { readonly thread: string; readonly participant: string }) =>
-        run('remove the grant', sql`DELETE FROM members_grants WHERE thread = ${options.thread} AND participant = ${options.participant}`),
-    }
-  })
+      ),
+    removeGrant: (options: { readonly thread: string; readonly participant: string }) =>
+      run('remove the grant', sql`DELETE FROM members_grants WHERE thread = ${options.thread} AND participant = ${options.participant}`),
+  }
+})
 
 export type MembersStore = Effect.Success<ReturnType<typeof makeStore>>

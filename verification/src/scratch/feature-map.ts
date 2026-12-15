@@ -146,6 +146,7 @@ const evidence = Effect.fn('feature-map evidence')(function* (options: { readonl
       const prefix = path.basename(entry.slice(0, star) + 'x').slice(0, -1)
       const full = path.join(options.repoRoot, directory)
       if (!(yield* fs.exists(full))) return false
+
       return (yield* fs.readDirectory(full)).some(file => file.startsWith(prefix))
     }).pipe(Effect.orElseSucceed(() => false))
   for (const row of options.rows)
@@ -156,6 +157,7 @@ const evidence = Effect.fn('feature-map evidence')(function* (options: { readonl
           message: `\`${entry}\` (row ${row.feature}, line ${row.line}) does not resolve to a file`,
           fix: 'Point it at the artifact or test that exists now, or write `none` when the feature has no recorded evidence.',
         })
+
   return findings
 })
 

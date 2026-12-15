@@ -25,6 +25,7 @@ const bundledApiUrl = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const file = yield* findNearbyFile(fs, path, 'isolation/plugin-api.mjs')
+
   if (file === undefined) return undefined
   return (yield* path.toFileUrl(file)).href
 }).pipe(Effect.orElseSucceed((): string | undefined => undefined))
@@ -45,32 +46,32 @@ export const childModulesFor = (options: { readonly children: ReadonlyArray<Plug
  *
  * Called only once a plugin file is about to load, so a boot that loads none pays nothing.
  */
-export const preparePluginApiSource = (directory: string) =>
-  Effect.gen(function* () {
-    const registered = registeredPluginApiModules()
-    if (registered === undefined)
-      return yield* new PluginApiShimFailed({
-        directory,
-        reason:
-          "this host registered no plugin API modules, so a plugin file's imports cannot resolve: a host that loads plugin files in its own process calls registerPluginApiModules (apps/cli/src/start.ts and packages/sdk/src/local.ts do)",
-        hint: 'Load plugin files through `notre` or the local SDK, which register the plugin API modules; an embedding host calls registerPluginApiModules first.',
-      })
-    // The loader a host registered imports its own module graph: a rejection here is a broken installation, and every
-    // plugin file of this source still loads if it imports nothing notrecode provides.
-    const publicModules = yield* Effect.tryPromise({
-      try: registered,
-      catch: cause =>
-        new PluginApiShimFailed({
-          directory,
-          reason: cause instanceof Error ? cause.message : String(cause),
-          hint: 'Reinstall notrecode or run notre doctor: this host could not import the plugin API modules it registers.',
-        }),
+export const preparePluginApiSource = Effect.fn('plugin api source prepare')(function* (directory: string) {
+  const registered = registeredPluginApiModules()
+  if (registered === undefined)
+    return yield* new PluginApiShimFailed({
+      directory,
+      reason:
+        "this host registered no plugin API modules, so a plugin file's imports cannot resolve: a host that loads plugin files in its own process calls registerPluginApiModules (apps/cli/src/start.ts and packages/sdk/src/local.ts do)",
+      hint: 'Load plugin files through `notre` or the local SDK, which register the plugin API modules; an embedding host calls registerPluginApiModules first.',
     })
-    const registry = pluginApiRegistry()
-    for (const module of publicModules) registry[module.specifier] = module.load
-    yield* writePluginApiShims({ directory, modules: publicModules })
-    const children: ReadonlyArray<PluginApiChildModule> = yield* Effect.forEach(publicModules, module =>
-      Effect.map(urlOf(module.specifier), url => ({ specifier: module.specifier, url })),
-    )
-    return childModulesFor({ children, bundled: yield* bundledApiUrl })
+  // The loader a host registered imports its own module graph: a rejection here is a broken installation, and every
+  // plugin file of this source still loads if it imports nothing notrecode provides.
+  const publicModules = yield* Effect.tryPromise({
+    try: registered,
+    catch: cause =>
+      new PluginApiShimFailed({
+        directory,
+        reason: cause instanceof Error ? cause.message : String(cause),
+        hint: 'Reinstall notrecode or run notre doctor: this host could not import the plugin API modules it registers.',
+      }),
   })
+  const registry = pluginApiRegistry()
+  for (const module of publicModules) registry[module.specifier] = module.load
+  yield* writePluginApiShims({ directory, modules: publicModules })
+  const children: ReadonlyArray<PluginApiChildModule> = yield* Effect.forEach(publicModules, module =>
+    Effect.map(urlOf(module.specifier), url => ({ specifier: module.specifier, url })),
+  )
+
+  return childModulesFor({ children, bundled: yield* bundledApiUrl })
+})

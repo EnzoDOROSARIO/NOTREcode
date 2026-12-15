@@ -1,4 +1,4 @@
-import { Option, Schema } from 'effect'
+import { Clock, Option, Schema } from 'effect'
 import type { RenderFormatterOutput } from './render-formatter-output.ts'
 import { TextKit } from './text.ts'
 
@@ -10,7 +10,8 @@ import { TextKit } from './text.ts'
  *
  * - `{path}` reads a dotted path (`{note.id}`) from the current row, falling back to the enclosing rows and the output;
  *   `{@count}` is the length of the list being rendered, `{@index}` the row's position from 1.
- * - `{path|format|format:arg}` pipes the value through formats: `time` (ISO from epoch milliseconds), `fixed:N`,
+ * - `{path|format|format:arg}` pipes the value through formats: `time` (ISO from epoch milliseconds), `ago` (how long
+ *   ago, `5m ago`, `Nov 27` past a week), `day` (a timeline's day heading: `Today`, `Yesterday`, `Dec 12`), `fixed:N`,
  *   `dollars` (micro-dollars), `bytes` (binary units: `1.5 KiB`, `17.5 GiB`), `join[:sep]`, `count[:field]` (array length, or how many have `field` truthy), `json`,
  *   `default:text` (when empty), `yes:text` / `no:text` (when truthy / falsy), `present:text` / `missing:text`,
  *   `unless:value` (empty when equal), `first` / `last` (an array's element), `pick:path` (a field of an object value),
@@ -21,8 +22,10 @@ import { TextKit } from './text.ts'
  *
  * A line whose template has placeholders and renders to nothing is left out; a literal `''` prints a blank line.
  * Blocks nest up to four levels: `{each}` repeats its lines per element of a list (an object's entries are
- * `{key, value}` rows), optionally filtered (`where`), sorted (`sort`, a dotted path) and cut (`take`); `{when}`
- * prints its lines only when its template renders to something.
+ * `{key, value}` rows), optionally filtered (`where`), sorted (`sort`, a dotted path), cut (`take`) and grouped
+ * (`group`: a template whose rendered text, changing from one row to the next, prints once as that group's heading—
+ * `group: '{at|day}'` over rows already newest first); `{when}` prints its lines only when its template renders to
+ * something.
  */
 
 /** One output line, or a status line (stderr in the CLI). */
@@ -43,6 +46,12 @@ const Blocks = <Inner extends Schema.Top>(inner: Inner) =>
       sort: Schema.optionalKey(Schema.String),
       /** Only the first rows. */
       take: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+      /**
+       * A group's heading template: printed once before each run of rows whose rendered text is the same, which is how a
+       * timeline reads by day (`'{at|day}'` over rows already ordered newest first). Rows that render to nothing group
+       * with nothing.
+       */
+      group: Schema.optionalKey(Schema.String),
     }),
     /** Lines printed only when the `when` template renders to something (`{commands|count}` …). */
     Schema.Struct({ when: Schema.String, lines: Schema.Array(inner) }),
@@ -110,10 +119,12 @@ const asArray = (value: unknown): ReadonlyArray<Json> | undefined => Option.getO
 
 /** The rows a template sees, innermost first, and the list it belongs to. */
 interface Scope {
-  readonly frames: ReadonlyArray<unknown>
-  readonly input: unknown
+  readonly frames: ReadonlyArray<Json | undefined>
+  readonly input: Json | undefined
   readonly count: number
   readonly index: number
+  /** The moment ages and day headings are read against: the renderer's clock, or the one a test pins. */
+  readonly now: number
 }
 
 const read = (value: unknown, path: string): Json | undefined => {
@@ -131,25 +142,29 @@ const lookup = (scope: Scope, path: string): Json | undefined => {
   return read(frame ?? scope.frames[0], path)
 }
 
-const isEmpty = (value: unknown) => value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)
+const isEmpty = (value: Json | undefined) => value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)
 
-const text = (value: unknown): string => {
+const text = (value: Json | undefined): string => {
   if (isEmpty(value)) return ''
   if (typeof value === 'string') return value
   if (typeof value === 'number' || typeof value === 'boolean') return String(value)
   return JSON.stringify(value)
 }
 
-const truthy = (value: unknown) => !isEmpty(value) && value !== false && value !== 0
+const truthy = (value: Json | undefined) => !isEmpty(value) && value !== false && value !== 0
 
 /** Applies one `|format[:arg]`; the result is still a value, so formats chain. */
-const format = (value: Json | undefined, spec: string): Json | undefined => {
+const format = (value: Json | undefined, spec: string, now: number): Json | undefined => {
   const colon = spec.indexOf(':')
   const name = colon === -1 ? spec : spec.slice(0, colon)
   const arg = colon === -1 ? undefined : spec.slice(colon + 1)
   switch (name) {
     case 'time':
       return typeof value === 'number' ? new Date(value).toISOString() : value
+    case 'ago':
+      return typeof value === 'number' ? TextKit.age({ now, at: value, style: 'detail' }) : value
+    case 'day':
+      return typeof value === 'number' ? TextKit.day({ now, at: value }) : value
     case 'fixed':
       return typeof value === 'number' ? value.toFixed(Number(arg ?? '0')) : value
     case 'dollars':
@@ -220,7 +235,7 @@ const format = (value: Json | undefined, spec: string): Json | undefined => {
 const placeholder = (scope: Scope, body: string) => {
   const [path = '', ...formats] = body.split('|')
   const guarded = formats.at(-1) === 'guard'
-  const value = (guarded ? formats.slice(0, -1) : formats).reduce(format, lookup(scope, path.trim()))
+  const value = (guarded ? formats.slice(0, -1) : formats).reduce((current, each) => format(current, each, scope.now), lookup(scope, path.trim()))
   return { text: guarded ? '' : text(value), present: !isEmpty(value) && !(guarded && value === false) }
 }
 
@@ -315,9 +330,14 @@ const linesOf = (lines: ReadonlyArray<RenderLine>, scope: Scope): ReadonlyArray<
       const rendered = entry.empty === undefined ? undefined : line(entry.empty, scope)
       return rendered === undefined ? [] : [{ status: false, text: rendered }]
     }
-    return list.flatMap((row, position) =>
-      linesOf(entry.lines, { frames: [row, ...scope.frames], input: scope.input, count: list.length, index: position + 1 }),
-    )
+    let heading: string | undefined
+    return list.flatMap((row, position) => {
+      const rowScope: Scope = { frames: [row, ...scope.frames], input: scope.input, count: list.length, index: position + 1, now: scope.now }
+      const grouped = entry.group === undefined ? undefined : line(entry.group, rowScope)
+      const printed = grouped === undefined || grouped === '' || grouped === heading ? [] : [{ status: false, text: grouped }]
+      heading = grouped ?? heading
+      return [...printed, ...linesOf(entry.lines, rowScope)]
+    })
   })
 
 /** Columns between two table cells. */
@@ -435,9 +455,9 @@ export class TableLayout {
   }
 }
 
-const tableOf = (spec: typeof TableRender.Type, output: unknown, input: unknown): Rendered => {
+const tableOf = (spec: typeof TableRender.Type, output: Json | undefined, input: Json | undefined, now: number): Rendered => {
   const rows = asArray(read(output, spec.rows ?? '')) ?? []
-  const root: Scope = { frames: [output], input, count: rows.length, index: 0 }
+  const root: Scope = { frames: [output], input, count: rows.length, index: 0, now }
   const after = linesOf(spec.after ?? [], root)
   if (rows.length === 0) {
     const empty = spec.empty === undefined ? undefined : line(spec.empty, root)
@@ -445,7 +465,7 @@ const tableOf = (spec: typeof TableRender.Type, output: unknown, input: unknown)
   }
   const columns = spec.columns.map(column => column.label)
   const cells = rows.map((row, position) =>
-    spec.columns.map(column => fill(column.value, { frames: [row, output], input, count: rows.length, index: position + 1 }).text),
+    spec.columns.map(column => fill(column.value, { frames: [row, output], input, count: rows.length, index: position + 1, now }).text),
   )
   const widths = naturalWidths({ columns, rows: cells })
   return {
@@ -459,11 +479,20 @@ const tableOf = (spec: typeof TableRender.Type, output: unknown, input: unknown)
  * Renders an operation's encoded output with a `Text` or `Table` spec. A `Formatter` spec is the caller's to run (it
  * calls an operation), so it renders `undefined` here.
  */
-export const renderOutput = (options: { readonly spec: RenderSpec; readonly output: unknown; readonly input?: unknown }): Rendered | undefined => {
+export const renderOutput = (options: {
+  readonly spec: RenderSpec
+  readonly output: unknown
+  readonly input?: unknown
+  /** The moment ages and day headings read against; defaults to now. */
+  readonly now?: number
+}): Rendered | undefined => {
   const spec = options.spec
+  const now = options.now ?? Clock.Clock.defaultValue().currentTimeMillisUnsafe()
   if (spec._tag === 'Formatter') return undefined
-  if (spec._tag === 'Table') return tableOf(spec, options.output, options.input)
-  const scope: Scope = { frames: [options.output], input: options.input, count: asArray(options.output)?.length ?? 0, index: 0 }
+  const output = asJson(options.output)
+  const input = asJson(options.input)
+  if (spec._tag === 'Table') return tableOf(spec, output, input, now)
+  const scope: Scope = { frames: [output], input, count: asArray(output)?.length ?? 0, index: 0, now }
   // A `pad` aligns a column, never a line's end: the padding a last column leaves is not printed.
   const lines = linesOf(spec.lines, scope).map(line => ({ ...line, text: line.text.replace(/\s+$/u, '') }))
   return { lines, table: undefined, after: [] }

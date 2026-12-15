@@ -63,6 +63,7 @@ export class LoadDecisions extends Command.Service<LoadDecisions>()('decisions/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.gen(function* () {
           const callers = yield* client.invoke(decisionCallers, {})
@@ -70,6 +71,7 @@ export class LoadDecisions extends Command.Service<LoadDecisions>()('decisions/L
           const list = yield* client.invoke(modelsList, {}).pipe(Effect.orElseSucceed((): ReadonlyArray<ModelInfo> => []))
           const recommendation = yield* client.invoke(modelsRecommend, {}).pipe(Effect.option)
           const read = yield* client.invokeById('config.get', { plugin: 'decide' }, { readOnly: true }).pipe(Effect.option)
+
           const settings = Option.getOrElse(
             Option.flatMap(read, value => Schema.decodeUnknownOption(DecideSettings)(value)),
             () => ({ settings: [] }),
@@ -80,7 +82,7 @@ export class LoadDecisions extends Command.Service<LoadDecisions>()('decisions/L
           return DecisionsMessage.Loaded({
             callers: [...callers],
             models: [...callable(list, Option.getOrUndefined(recommendation))],
-            recommended: Option.match(recommendation, { onNone: () => null, onSome: value => (value.fallback ? null : value.recommended) }),
+            recommended: Option.getOrNull(Option.map(recommendation, value => (value.fallback ? null : value.recommended))),
             judge: typeof judge === 'string' ? judge : null,
             jev: Option.match(jev, { onNone: () => false, onSome: value => value.enabled === true }),
           })
@@ -94,6 +96,7 @@ export class SetJudgeModel extends Command.Service<SetJudgeModel>()('decisions/S
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ model }) =>
         (model === '' ? client.invokeById('config.unset', { key: judgeModelKey }) : client.invokeById('config.set', { key: judgeModelKey, value: model })).pipe(
           Effect.as(DecisionsMessage.Saved()),

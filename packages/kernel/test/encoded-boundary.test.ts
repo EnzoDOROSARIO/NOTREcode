@@ -1,6 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema, Stream } from 'effect'
-import { type AnyOperation, contribute, defineOperation, definePlugin, makeKernel, type WireError } from '../src/index.ts'
+import { contribute } from '../src/contribution.ts'
+import { type WireError } from '../src/errors.ts'
+import { makeKernel } from '../src/kernel.ts'
+import { type AnyOperation, defineOperation } from '../src/operation.ts'
+import { definePlugin } from '../src/plugin.ts'
 
 /** An error an operation never declares: a plugin registered through `AnyOperation` can fail with one. */
 class StoreClosed extends Schema.TaggedError<StoreClosed>()('StoreClosed', { message: Schema.String }) {}

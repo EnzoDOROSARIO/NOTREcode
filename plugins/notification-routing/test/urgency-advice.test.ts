@@ -1,19 +1,16 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { Effect, Ref, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import {
-  inAppChannel,
-  notificationsPreferences,
-  notificationsSetPreference,
-  notificationsSetQuietHours,
-  notifyRoute,
-  type RouteChannelDecision,
-  type RouteOutcome,
-  type RouteRequest,
-} from '../src/contracts.ts'
+import { inAppChannel, notifyRoute, type RouteChannelDecision, type RouteOutcome, type RouteRequest } from '@notrecode/runtime-contracts/notifications'
+import { notificationsPreferences, notificationsSetPreference, notificationsSetQuietHours } from '../src/contracts.ts'
 import { notificationRoutingPlugin, type NotificationRoutingOptions } from '../src/index.ts'
 
 /** A fresh SQLite file per test: quiet windows are rows, and no test may see another's. */

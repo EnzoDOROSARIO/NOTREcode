@@ -4,7 +4,9 @@ import { artifactsPlugin } from '@notrecode/artifacts'
 import { makeDropPlugin, type DropPluginOptions } from '@notrecode/drop'
 import { dropNotificationKinds } from '@notrecode/drop/notification'
 import { makeInboxPlugin } from '@notrecode/inbox'
-import { type Invocation, type KernelShape, type Plugin, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { makeMembersPlugin } from '@notrecode/members'
 import { membersAdd, orgsCreate, threadsShare } from '@notrecode/members/contracts'
 import { makeParticipantsPlugin } from '@notrecode/participants'
@@ -81,6 +83,7 @@ export const dropServices = (options: DropKernelOptions = {}) =>
       Effect.gen(function* () {
         const dir = yield* scratch
         const path = yield* Path.Path
+
         const database = path.join(dir, 'drop.db')
         const secrets = layerEnvSecrets().pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: options.env ?? {} }))))
         const artifactsDir = path.join(dir, 'artifacts')
@@ -118,6 +121,7 @@ export const dropKernel = (options: DropKernelOptions = {}) =>
     // what they are about; the race itself is a repo-wide defect outside this plugin, reported with this chunk.
     yield* kernel.invokeEncoded('participants.resolve', { ids: [] }).pipe(withInvocation(root))
     yield* kernel.invokeEncoded('members.me', {}).pipe(withInvocation(root))
+
     return kernel
   })
 

@@ -117,7 +117,8 @@ notre memory note "Deploys go through the VPS now, not Fly." --replaces 6f1c2a44
 screen shows `superseded by n:<id8>` on a note whose place in the digest was taken.
 
 ```ts
-import { type Invocation, makeKernel, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { memoryDigest, memoryNote, memorySearch } from '@notrecode/memory/contracts'
 import { memoryPlugin } from '@notrecode/memory'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
@@ -151,8 +152,8 @@ program.pipe(Effect.provide(SqlitePlatform.node({ filename: 'memory.db' })))
 
 The `project` and `thread` on a stored note come from the invocation's scope chain, never from the input, so a caller
 cannot file a note under another project. `memory.digest` also defaults them from the invocation scope. `memory.forget`
-without `confirm: true` fails with `MemoryConfirmRequired` and changes nothing; an unknown id fails with
-`MemoryNoteNotFound`. Both hints say what to do next.
+without `confirm: true` is rejected as invalid input and changes nothing; an unknown id fails with
+`MemoryNoteNotFound`, whose hint says what to do next.
 
 ## With the agent loop
 
@@ -164,7 +165,7 @@ logged and the turn continues. `agent.context.memory` reports the notes and byte
 
 ## Design carried from the prototype
 
-1. **Redaction before storage.** `plugins/memory/src/redaction.ts` ports `@dshfiles/optmem-core`: private keys, JWTs,
+1. **Redaction before storage.** `redactText` (`@notrecode/runtime-contracts/text`) ports `@dshfiles/optmem-core`: private keys, JWTs,
    `sk-…`/GitHub/Slack/AWS/GCP/GitLab/npm token shapes, bearer tokens, `key = value` assignments and tokenized URLs.
    Text and tags are redacted on the way in, and the note records how many replacements it made
    (`[REDACTED:api-key]`, `[REDACTED:secret]`, …). Every read returns the redacted text, so search, list and digest
@@ -204,7 +205,7 @@ abstaining verdict suggests nothing, one save asks about three hits and never ab
 saves the note. `supersede.test.ts` proves a note saved with `replaces` removes the note it corrects from the digest and the default
 search, leaves it listed with `supersededBy`, returns it again with `includeSuperseded: true`, fails `MemoryNoteNotFound`
 on an unknown id without storing anything, and does all of that on the LIKE path as well as the FTS5 one.
-`redaction.test.ts` and `scoring.test.ts` cover the ported pure logic.
+`scoring.test.ts` covers the ported pure logic; `packages/runtime-contracts/test/redaction.test.ts` covers redaction.
 
 ## Open
 

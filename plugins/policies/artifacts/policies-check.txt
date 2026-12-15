@@ -1,0 +1,2 @@
+$ notre policies check shell_run --arguments '{"command":"git push --force"}'
+denied by no force push: Denied by policy “no force push”: rewrites shared history. Policies are fixed by the user (`notre policies list`); no approval or retry can allow this call, so choose another approach or ask the user to change the policy.

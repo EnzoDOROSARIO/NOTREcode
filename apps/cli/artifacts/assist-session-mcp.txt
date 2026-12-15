@@ -1,4 +1,0 @@
-$ mao assist mcp <session>  (stdin: initialize, tools/list, tools/call fs.read)
-initialize → {"name":"mao-assist","version":"0.1.0"}
-tools/list → fs.applyPatch, fs.edit, fs.glob, fs.grep, fs.read, fs.write, processes.list, shell.output, workspace.root
-tools/call fs.read → {"content":[{"type":"text","text":"{\n  \"path\": \"recording.txt\",\n  \"content\": \"1: the host let this be read\",\n  \"startLine\": 1,\n  \"endLine\": 1,\n  \"totalLines\": 1,\n  \"note\": null\n}"}],"structuredContent":{"path":"recording.txt","content":"1: the host let this be read","startLine":1,"endLine":1,"totalLines":1,"note":null}}

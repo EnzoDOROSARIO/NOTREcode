@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { type Installation, startInstallation } from '@notrecode/federation/node'
-import { type Participant, withInvocation } from '@notrecode/kernel'
+import { type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { presenceLeave, presencePlugin, presenceWatch } from '@notrecode/presence'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
@@ -25,9 +25,11 @@ const run = (cwd: string, command: string, args: ReadonlyArray<string>) =>
         // Drain stdout before waiting on the exit code: a full pipe would block the child.
         const stdout = yield* Stream.decodeText(handle.stdout).pipe(Stream.mkString)
         const exitCode = yield* handle.exitCode
+
         return { stdout, exitCode: Number(exitCode) }
       }),
     )
+
     assert.strictEqual(result.exitCode, 0, `${command} ${args.join(' ')}: ${result.stdout}`)
     return result.stdout
   })
@@ -60,6 +62,7 @@ const world = (prefix: string) =>
     yield* a.kernel.invoke(teamVisibility, { team: created.roster.team, thread: thread.id, level: 'team' }).pipe(as(owner))
     // A member caches the roster it saw; a second joiner reaches the others on their own next feed, so warm `b`.
     yield* b.kernel.invoke(teamFeed, {}).pipe(as(bob))
+
     const resource = `notre://${a.did.slice('did:key:'.length)}/thread/${thread.id}`
     return { a, b, c, owner, teammate, bob, eve, team: created.roster.team, thread: thread.id, resource }
   })
@@ -68,6 +71,7 @@ const world = (prefix: string) =>
 const rowOnC = (started: { readonly c: Installation; readonly eve: Participant; readonly resource: string }) =>
   Effect.gen(function* () {
     const feed = yield* started.c.kernel.invoke(teamFeed, {}).pipe(as(started.eve))
+
     const row = feed.rows.find(each => each.thread === started.resource)
     assert.isDefined(row, 'the shared thread is in the teammate’s feed')
     return { row: row!, problems: feed.problems }

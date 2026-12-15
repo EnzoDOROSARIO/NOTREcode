@@ -2,7 +2,7 @@
 
 Claude Code and Codex hooks run unmodified in NOTREcode (plan 01 §External hooks, `DECIDED` 2026-11-23). Each `hooks.json` handler becomes a typed contribution, so it gets ordering, conflict errors and `operations.explain` like any plugin; its command receives the same stdin JSON as in Claude Code and answers with the same exit codes and JSON.
 
-Recorded CLI sessions: [`hooks-list-pending.txt`](../../apps/cli/artifacts/hooks-list-pending.txt), [`hooks-approve.txt`](../../apps/cli/artifacts/hooks-approve.txt), [`hooks-blocked.txt`](../../apps/cli/artifacts/hooks-blocked.txt).
+Recorded CLI sessions: [`hooks-list-pending.txt`](../../plugins/external-hooks/artifacts/hooks-list-pending.txt), [`hooks-approve.txt`](../../plugins/external-hooks/artifacts/hooks-approve.txt), [`hooks-blocked.txt`](../../plugins/external-hooks/artifacts/hooks-blocked.txt).
 
 ```console
 $ notre hooks list

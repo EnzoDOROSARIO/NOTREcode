@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { pairingPlugin } from '@notrecode/pairing'
 import { pairingAccept, pairingDecide, pairingOffer, pairingRequests } from '@notrecode/pairing/contracts'
 import { PairingDoors, relayCryptoLayer, relayPlugin } from '@notrecode/relay'
@@ -56,12 +56,14 @@ const observed = (bound: Array<Endpoint>): Iroh => {
 
 const unavailable = async () => undefined
 
-const expandExposure = (entries: ReadonlyArray<string>) => entries.flatMap(entry => (entry === '@default' ? ['devices.self'] : [entry]))
+const expandExposure = (options: { readonly expose: ReadonlyArray<string> }) =>
+  options.expose.flatMap(entry => (entry === '@default' ? ['devices.self'] : [entry]))
 
 const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'relay.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -95,6 +97,7 @@ const installation = (load: () => Promise<Iroh | undefined>) =>
       Effect.forkScoped,
     )
     yield* Deferred.await(connected)
+
     /** Owner side of a `code` join: wait for the request, then let it in, as `notre get-help` does after comparing codes. */
     const approveNext = (offer: string) =>
       Effect.gen(function* () {
@@ -107,6 +110,7 @@ const installation = (load: () => Promise<Iroh | undefined>) =>
       })
     const offerCode = Effect.gen(function* () {
       const offer = yield* kernel.invoke(pairingOffer, { method: 'code', grant: { expose: [] }, ttlSeconds: 600 })
+
       const code = offer.present.find(present => present.kind === 'code')?.value ?? ''
       return { offer, code, door: Option.getOrThrow(PairingDoors.parse(code)) }
     })

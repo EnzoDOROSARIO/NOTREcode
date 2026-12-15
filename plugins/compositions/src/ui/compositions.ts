@@ -73,6 +73,7 @@ export class LoadProposals extends Command.Service<LoadProposals>()('composition
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(compositionsProposals, {}).pipe(
           Effect.match({
@@ -93,6 +94,7 @@ export class LoadHistory extends Command.Service<LoadHistory>()('compositions-is
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(compositionsHistory, { limit: historyLimit }).pipe(
           Effect.match({
@@ -112,6 +114,7 @@ export class Approve extends Command.Service<Approve>()('compositions-island/App
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(compositionsApprove, { id, confirm: true }).pipe(
           Effect.match({
@@ -131,6 +134,7 @@ export class Reject extends Command.Service<Reject>()('compositions-island/Rejec
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(compositionsReject, { id }).pipe(
           Effect.match({
@@ -151,6 +155,7 @@ export class ShowDiff extends Command.Service<ShowDiff>()('compositions-island/S
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ from, to }: { readonly from: number; readonly to: number }) =>
         client.invoke(compositionsDiff, { from, to }).pipe(
           Effect.match({
@@ -170,6 +175,7 @@ export class Rollback extends Command.Service<Rollback>()('compositions-island/R
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ version }: { readonly version: number }) =>
         client.invoke(compositionsRollback, { to: version, confirm: true }).pipe(
           Effect.match({

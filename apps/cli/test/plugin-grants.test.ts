@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { type CliResult, recordOutput, runCliIn } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** A plugin that asks to read a secret and write its data directory: installing it needs a grant. */
 const vaultFiles = {
@@ -13,7 +14,9 @@ const vaultFiles = {
     entry: 'src/vault.ts',
     capabilities: { operations: ['vault.ping'], permissions: ['secrets', 'fs'], access: { secrets: ['TOKEN'], fs: { write: ['$data'] } } },
   }),
-  'src/vault.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+  'src/vault.ts': `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 const ping = defineOperation({ id: 'vault.ping', kind: 'query', description: 'Answers pong.', input: Schema.Struct({}), output: Schema.String })
 export default definePlugin({ id: 'vault', version: '1.0.0', operations: [ping], setup: Effect.succeed([contribute(ping).impl({ name: 'pong', run: () => Effect.succeed('pong') })]) })
@@ -31,7 +34,7 @@ describe('notre plugins grants', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         // Inside the package, so the installed plugin resolves @notrecode/kernel and effect from this package's node_modules.
-        const root = path.join(import.meta.dirname, '..', '.runtime', `grants-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+        const root = path.join(import.meta.dirname, '..', '.runtime', `grants-${WallClock.randomId()}`)
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
         const home = path.join(root, 'home')
         const project = path.join(root, 'project')

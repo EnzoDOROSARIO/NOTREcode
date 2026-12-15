@@ -1,10 +1,14 @@
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { agent } from '@notrecode/kernel-test/invocation'
 import { Effect, Layer } from 'effect'
 import { TestClock } from 'effect/testing'
-import { memoryUsageStore, sqlUsageStore, UsageStore, usageDashboard, usagePlugin, type UsageRecordInput, usageRecord } from '../src/index.ts'
+import { usageDashboard } from '../src/usage-contracts.ts'
+import { type UsageRecordInput, usageRecord } from '@notrecode/runtime-contracts/usage'
+import { memoryUsageStore, sqlUsageStore, UsageStore, usagePlugin } from '../src/index.ts'
 
 /**
  * `usage.dashboard` (the Usage overview, after dshfiles' Usage page): one read answers every chart, on both stores, from

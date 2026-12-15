@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { hmacHex, macLayer, triggersCreate, triggersHistory } from '@notrecode/triggers'
 import { Clock, Effect, Layer, Option } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
@@ -14,6 +14,7 @@ const deliver = (url: string, body: string, headers: Record<string, string>) =>
     const response = yield* client.execute(
       HttpClientRequest.post(url).pipe(HttpClientRequest.bodyText(body, 'application/json'), HttpClientRequest.setHeaders(headers)),
     )
+
     return { status: response.status, body: yield* response.json }
   }).pipe(Effect.orDie)
 

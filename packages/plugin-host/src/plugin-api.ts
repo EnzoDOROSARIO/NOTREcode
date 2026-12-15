@@ -126,15 +126,14 @@ const shimSource = (specifier: string, exports: ReadonlyArray<string>) => {
   ].join('\n')
 }
 
-const writeIfChanged = (file: string, text: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const previous = yield* fs.readFileString(file).pipe(Effect.option)
-    if (previous._tag === 'Some' && previous.value === text) return
-    yield* fs.makeDirectory(path.dirname(file), { recursive: true })
-    yield* fs.writeFileString(file, text)
-  })
+const writeIfChanged = Effect.fn('if changed write')(function* (file: string, text: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const previous = yield* fs.readFileString(file).pipe(Effect.option)
+  if (previous._tag === 'Some' && previous.value === text) return
+  yield* fs.makeDirectory(path.dirname(file), { recursive: true })
+  yield* fs.writeFileString(file, text)
+})
 
 /** What marks a shim tree as notrecode's: a real dependency a user installed is never overwritten. */
 const generatedMarker = 'notrecodePluginApi'

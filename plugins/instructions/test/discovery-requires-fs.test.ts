@@ -20,6 +20,7 @@ const settings: DiscoveryOptions = {
   cacheCapacity: 8,
   racyWindowMillis: 2_000,
   home: '/nonexistent-home',
+  nativeRules: () => undefined,
 }
 
 // Compiles only while discovery declares the filesystem it reads with: a requirement erased from the type is `false`.

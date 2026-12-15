@@ -4,7 +4,7 @@ import { increasesOf, resolveBase } from '../ratchet.ts'
 
 const web = 'apps/web/src/bundle-size.ts'
 const sdk = 'packages/sdk/test/browser-bundle-size.test.ts'
-const dock = 'packages/docklayout/test/bundle-size.ts'
+const dock = 'plugins/docklayout/test/bundle-size.ts'
 
 const cases = [
   {
@@ -24,7 +24,7 @@ const cases = [
     old: 17_200,
     next: 17_300,
   },
-  ...['tooling/knip/caps.json', 'tooling/lint-ratchet/caps.json', 'verification/features/caps.json'].map(file => ({
+  ...['tooling/knip/caps.json', 'verification/features/caps.json'].map(file => ({
     file,
     before: '{"other":3}',
     after: '{"new":2,"other":1}',

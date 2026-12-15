@@ -1,3 +1,3 @@
-$ mao improve review
+$ notre improve review
 no proposals
 warning: no signal is recurring yet: 1 key(s) were seen in fewer than 2 threads and fewer than 3 times. `improve.signals` lists them; plugins.builtin.self-improve.config.recurring lowers the bar.

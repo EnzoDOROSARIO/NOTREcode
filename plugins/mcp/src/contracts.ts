@@ -1,138 +1,7 @@
-import { contribute, defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
-import { CliNaming } from '@notrecode/runtime-contracts/cli-naming'
-import { RenderSpec } from '@notrecode/runtime-contracts/render'
+import { ToolDescriptor, toolsExposed, toolsList, ToolsListInput } from '@notrecode/runtime-contracts/exposure'
 import { settingSourceKey } from '@notrecode/runtime-contracts/settings'
-
-/**
- * Where a field's candidate values come from: the `id` (or `name`) of each row of an exposed list operation's output, or
- * the row field `value` names; a picker shows the row's `label` field (else its title or name).
- */
-export const CompletionSource = Schema.Struct({
-  list: Schema.NonEmptyString,
-  rows: Schema.optionalKey(Schema.String),
-  value: Schema.optionalKey(Schema.String),
-  label: Schema.optionalKey(Schema.String),
-})
-
-/**
- * Who calls a tool: `people` (the default) see it among the palette's operations; `agents` marks plumbing an agent or a
- * pairing drives (a paired terminal's actions, a page's WebMCP calls), still listed under the palette's `>` commands.
- */
-export const ToolAudience = Schema.Literals(['people', 'agents'])
-
-/** An operation a plugin offers as a tool to other plugins, agents and MCP callers. */
-export const ToolExposure = Schema.TaggedStruct('Tool', {
-  operation: Schema.NonEmptyString,
-  /** A query is read-only by default; set it for a mutation that changes nothing. */
-  readOnly: Schema.optionalKey(Schema.Boolean),
-  /** Destroys or overwrites state: MCP clients show it with a warning. */
-  destructive: Schema.optionalKey(Schema.Boolean),
-  title: Schema.optionalKey(Schema.String),
-  /** How the CLI, the TUI and the web palette show the result as text (`@notrecode/runtime-contracts/render`); omitted is pretty JSON. */
-  render: Schema.optionalKey(RenderSpec),
-  /** The command-line spelling of the generated `notre` command; without it the path is the id and flags are the fields. */
-  cli: Schema.optionalKey(CliNaming),
-  /** Input field → the exposed list whose rows complete it, and the dotted path to those rows (`backlog.list`, `columns`). */
-  complete: Schema.optionalKey(Schema.Record(Schema.String, CompletionSource)),
-  /** `agents` keeps plumbing out of the palette's everyday list; omitted is `people`. */
-  audience: Schema.optionalKey(ToolAudience),
-})
-export type ToolExposure = typeof ToolExposure.Type
-
-/**
- * An operation deliberately not offered as a tool, with the reason: a plugin-to-plugin seam, a boot step, an agent-only
- * tool. `tools.list` ignores it; `pnpm run audit` counts an operation that is neither exposed nor internal as unclassified.
- */
-export const InternalExposure = Schema.TaggedStruct('Internal', {
-  operation: Schema.NonEmptyString,
-  reason: Schema.NonEmptyString,
-})
-export type InternalExposure = typeof InternalExposure.Type
-
-/** Live state as an MCP resource: `read` answers `resources/read`; each element of `watch` sends `resources/updated`. */
-export const ResourceExposure = Schema.TaggedStruct('Resource', {
-  uri: Schema.NonEmptyString,
-  name: Schema.NonEmptyString,
-  description: Schema.optionalKey(Schema.String),
-  read: Schema.NonEmptyString,
-  readInput: Schema.optionalKey(Schema.Json),
-  watch: Schema.optionalKey(Schema.NonEmptyString),
-  watchInput: Schema.optionalKey(Schema.Json),
-})
-export type ResourceExposure = typeof ResourceExposure.Type
-
-/**
- * An operation a plugin's own views call and nothing else does (a panel's live feed, a stream it plays): discoverable
- * through `tools.ids` (`views`), never offered as a tool to agents or MCP callers, and never part of what `@tools` grants a
- * remote client.
- */
-export const ViewExposure = Schema.TaggedStruct('View', {
-  operation: Schema.NonEmptyString,
-  reason: Schema.NonEmptyString,
-})
-export type ViewExposure = typeof ViewExposure.Type
-
-export const Exposure = Schema.Union([ToolExposure, ResourceExposure, InternalExposure, ViewExposure])
-export type Exposure = typeof Exposure.Type
-
-export const toolsExposed = defineOperation({
-  id: 'tools.exposed',
-  kind: 'query',
-  description:
-    'What plugins mark as exposed: operations offered as tools and live state offered as resources. Plugins add entries with `exposeTools` (a finalize contribution); `tools.list` resolves them against the registry.',
-  input: Schema.Struct({}),
-  output: Schema.Array(Exposure),
-})
-
-export const ToolDescriptor = Schema.Struct({
-  /** The operation id; also the MCP tool name (MCP allows letters, digits, `_`, `-` and `.`). */
-  operation: Schema.String,
-  kind: Schema.Literals(['query', 'mutation']),
-  title: Schema.optionalKey(Schema.String),
-  description: Schema.String,
-  readOnly: Schema.Boolean,
-  destructive: Schema.Boolean,
-  /** JSON Schema 2020-12 of the encoded input, the same document `notre ops describe <id>` prints as `input`. */
-  inputSchema: Schema.Json,
-  outputSchema: Schema.Json,
-  render: Schema.optionalKey(RenderSpec),
-  cli: Schema.optionalKey(CliNaming),
-  complete: Schema.optionalKey(Schema.Record(Schema.String, CompletionSource)),
-  audience: Schema.optionalKey(ToolAudience),
-})
-export type ToolDescriptor = typeof ToolDescriptor.Type
-
-export const ResourceDescriptor = Schema.Struct({
-  uri: Schema.String,
-  name: Schema.String,
-  description: Schema.String,
-  read: Schema.String,
-  readInput: Schema.Json,
-  watch: Schema.NullOr(Schema.String),
-  watchInput: Schema.Json,
-})
-export type ResourceDescriptor = typeof ResourceDescriptor.Type
-
-export const ToolsListInput = Schema.Struct({
-  /** Only these operation ids. */
-  operations: Schema.optionalKey(Schema.Array(Schema.String)),
-  /** `exposed` (default): what plugins marked plus `include`; `all`: every unary operation in the registry. */
-  scope: Schema.optionalKey(Schema.Literals(['exposed', 'all'])),
-  /** Extra operation ids or `prefix.*` patterns to expose on top of the marked ones. */
-  include: Schema.optionalKey(Schema.Array(Schema.String)),
-  exclude: Schema.optionalKey(Schema.Array(Schema.String)),
-})
-export type ToolsListInput = typeof ToolsListInput.Type
-
-export const toolsList = defineOperation({
-  id: 'tools.list',
-  kind: 'query',
-  description:
-    'Exposed operations as tools with the JSON Schema of their input and output, and exposed resources. Agents and the MCP server derive their tool lists from it.',
-  input: ToolsListInput,
-  output: Schema.Struct({ tools: Schema.Array(ToolDescriptor), resources: Schema.Array(ResourceDescriptor) }),
-})
 
 export const toolsIds = defineOperation({
   id: 'tools.ids',
@@ -162,6 +31,7 @@ export type ToolsSearchInput = typeof ToolsSearchInput.Type
 export const toolsSearch = defineOperation({
   id: 'tools.search',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'Finds tools by what they do: words (ranked over tool ids and descriptions), `/regex/`, or `select:id,id`. Returns ids and short descriptions, best first; an agent that searches gets the full schemas of the matches on its next step and can call them. Use it before saying a capability is missing.',
   input: ToolsSearchInput,
@@ -224,19 +94,6 @@ export type SurfaceMode = typeof SurfaceMode.Type
  * progressive surface past either. Every exposed tool stays reachable through `tools.search`, `tools.describe` and
  * `tools.call` either way.
  */
-/**
- * A tool's name for a person when its exposure declares none: its description's first sentence, cut to a title's
- * length (`List threads, newest first.` → `List threads, newest first`). The catalogue's titles and the settings form's
- * chips both read it, so one rule names a tool everywhere it is picked.
- */
-export const toolDisplayName = (text: string): string => {
-  // Already a name (a free-typed client, `gemini-cli`): no sentence to cut, and the id itself is what it is.
-  if (!/\s/u.test(text.trim())) return text.trim()
-  const [first = ''] = text.split(/(?<=[.!?])\s/u)
-  const cut = first.trim().replace(/[.!?]$/u, '')
-  return cut.length <= 80 ? cut : `${cut.slice(0, 77).trimEnd()}…`
-}
-
 export const ToolSurface = Schema.Struct({
   mode: Schema.optionalKey(SurfaceMode),
   /** Always-listed tools in the progressive surface: operation ids or `prefix.*`. Default: the harness's thread, message and inbox basics. */
@@ -293,6 +150,7 @@ export type ToolsSurfaceOutput = typeof ToolsSurfaceOutput.Type
 export const toolsSurface = defineOperation({
   id: 'tools.surface',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'What one channel (`mcp`, `webmcp`) lists as tools now: the flat exposed list, or past the configured size a small core plus tools.search, tools.describe and tools.call, with token estimates for both. Read-only.',
   input: ToolsSurfaceInput,
@@ -430,6 +288,7 @@ export const LoginError = Schema.Union([McpServerNotFound, McpStorageFailure, Mc
 export const mcpServersLogin = defineOperation({
   id: 'mcp.servers.login',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Start the OAuth sign-in of a remote (HTTP) MCP server: discovers its authorization server, registers notrecode as a client when it allows that, and answers the URL a person opens in a browser; the browser comes back to `redirectUri` with a code for mcp.servers.loginComplete. `notre mcp login <name>` runs both steps with a loopback redirect. Person-only; runs only when the user asked.',
   input: Schema.Struct({
@@ -446,6 +305,7 @@ export const mcpServersLogin = defineOperation({
 export const mcpServersLoginComplete = defineOperation({
   id: 'mcp.servers.loginComplete',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Finish an OAuth sign-in mcp.servers.login started: exchanges the browser's code for tokens, stores them as secret references (never answered, logged or traced), points the server's Authorization header at them and reconnects. The access token is refreshed on its own when the server refuses it. Person-only; runs only when the user asked.",
   input: Schema.Struct({
@@ -459,6 +319,7 @@ export const mcpServersLoginComplete = defineOperation({
 export const mcpServersLogout = defineOperation({
   id: 'mcp.servers.logout',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Sign out of a remote MCP server: deletes the tokens mcp.servers.loginComplete stored and drops the Authorization header that used them; mcp.servers.login signs in again. Needs an explicit `confirm: true`. Person-only; runs only when the user asked.',
   input: Schema.Struct({
@@ -472,6 +333,7 @@ export const mcpServersLogout = defineOperation({
 export const mcpServersAdd = defineOperation({
   id: 'mcp.servers.add',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Register an MCP server (stdio command or HTTP URL) and expose its tools as `mcp.<name>.<tool>` operations. Header and environment values may be `secret:ALIAS`. Runs only when the user asked; `mcp.servers.remove` reverses it.',
   input: Schema.Struct({ server: ServerConfig, replace: Schema.optionalKey(Schema.Boolean) }),
@@ -482,6 +344,7 @@ export const mcpServersAdd = defineOperation({
 export const mcpServersList = defineOperation({
   id: 'mcp.servers.list',
   kind: 'query',
+  exposure: ['ui'],
   description: 'Configured MCP servers: connection state, the operations their tools registered, and the last connection error.',
   input: Schema.Struct({}),
   output: Schema.Array(ServerStatus),
@@ -491,6 +354,7 @@ export const mcpServersList = defineOperation({
 export const mcpServersRemove = defineOperation({
   id: 'mcp.servers.remove',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Remove an MCP server: disconnects it and unregisters its tools' operations. Runs only when the user asked: needs an explicit `confirm: true`; add it again to undo.",
   input: Schema.Struct({ name: Schema.String, confirm: Schema.Literal(true) }),
@@ -503,6 +367,7 @@ const SwitchInput = Schema.Struct({ name: Schema.String.annotate({ description: 
 export const mcpServersDisable = defineOperation({
   id: 'mcp.servers.disable',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Switch an MCP server off: it disconnects and its tools leave every agent, but its configuration stays, and saving it again keeps it off. Runs only when the user asked; `mcp.servers.enable` switches it back on.',
   input: SwitchInput,
@@ -513,6 +378,7 @@ export const mcpServersDisable = defineOperation({
 export const mcpServersEnable = defineOperation({
   id: 'mcp.servers.enable',
   kind: 'mutation',
+  exposure: ['admin'],
   description: 'Switch an MCP server back on: it connects and registers its tools again. Runs only when the user asked; `mcp.servers.disable` reverses it.',
   input: SwitchInput,
   output: ServerStatus,
@@ -530,6 +396,7 @@ export type ServerConfigReport = typeof ServerConfigReport.Type
 export const mcpServersConfig = defineOperation({
   id: 'mcp.servers.config',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'The stored configuration of MCP servers (all, or `name`): transport, command or URL, arguments, tool filter. A header or environment value that looks like a credential (its name, or a token shape) is only ever shown as a `secret:ALIAS` reference: a literal one becomes `secret:<KEY>` and is listed in `redacted`, so the result is safe to export or share.',
   input: Schema.Struct({ name: Schema.optionalKey(Schema.String) }),
@@ -540,6 +407,7 @@ export const mcpServersConfig = defineOperation({
 export const mcpServersRefresh = defineOperation({
   id: 'mcp.servers.refresh',
   kind: 'mutation',
+  exposure: ['admin'],
   description: "Reconnect failed MCP servers and list every server's tools again, re-registering their operations. Runs only when the user asked.",
   input: Schema.Struct({ name: Schema.optionalKey(Schema.String) }),
   output: Schema.Array(ServerStatus),
@@ -615,6 +483,7 @@ export type EventFilter = typeof EventFilter.Type
 export const eventsWatch = defineOperation({
   id: 'events.watch',
   kind: 'subscription',
+  exposure: ['admin'],
   description:
     'Live events (MCP server notifications and anything plugins publish), filtered by source and type. Automations bind triggers to it; pass the last `seq` as `after` to resume.',
   input: EventFilter,
@@ -626,6 +495,7 @@ export const eventsWatch = defineOperation({
 export const eventsRecent = defineOperation({
   id: 'events.recent',
   kind: 'query',
+  exposure: ['admin'],
   description: 'The most recent retained events, oldest first, filtered like `events.watch`.',
   input: Schema.Struct({ ...EventFilter.fields, limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))) }),
   output: Schema.Array(HarnessEvent),
@@ -669,10 +539,3 @@ export const operations = [
   eventsRecent,
   eventsPublish,
 ] as const
-
-/**
- * The exposure convention: a plugin marks what it offers by returning this contribution from its setup. Entries naming
- * operations that are not loaded are ignored by `tools.list`, so a plugin may mark optional operations.
- */
-export const exposeTools = (options: { readonly name: string; readonly entries: ReadonlyArray<Exposure> }) =>
-  contribute(toolsExposed).finalize({ name: `expose-${options.name}`, map: exposed => Effect.succeed([...exposed, ...options.entries]) })

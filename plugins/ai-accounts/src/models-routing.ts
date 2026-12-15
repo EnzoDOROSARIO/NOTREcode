@@ -1,4 +1,8 @@
-import { contribute, definePlugin, type InvokeError, Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { ModelError, type ModelPart, type ModelRequest, modelsAccount, modelsInvoke, modelsList, modelsPayers, providerOf } from '@notrecode/models'
 import { Effect, Option, Ref, Result, Stream } from 'effect'
 import { type Account, type AccountView, accountsList, accountsMarkRefused, accountsSelect, localHost } from './contracts.ts'
@@ -100,6 +104,7 @@ const routePinned = (next: Next, request: ModelRequest, account: string): Stream
   Stream.unwrap(
     Effect.gen(function* () {
       const view = yield* managedView(request, account)
+
       if (Option.isNone(view)) return next(request)
       const refusal = pinRefusal(providerOf(request.model), view.value)
       return refusal === null ? next(request) : Stream.fail(pinnedError(request, refusal))
@@ -118,6 +123,7 @@ const routeAccounts = (next: Next, request: ModelRequest): Stream.Stream<ModelPa
     Effect.gen(function* () {
       if ((yield* apiAccountsFor(provider)).length === 0) return next(request)
       const kernel = yield* Kernel
+
       const attempt = (exclude: ReadonlyArray<string>): Stream.Stream<ModelPart, ModelError | InvokeError, Kernel> =>
         Stream.unwrap(
           Effect.gen(function* () {
@@ -147,6 +153,7 @@ const routeAccounts = (next: Next, request: ModelRequest): Stream.Stream<ModelPa
             )
             const account = selection.account.id
             const streamed = yield* Ref.make(false)
+
             return next({ ...request, account }).pipe(
               Stream.tap(() => Ref.set(streamed, true)),
               Stream.catchIf(
@@ -163,6 +170,7 @@ const routeAccounts = (next: Next, request: ModelRequest): Stream.Stream<ModelPa
                         }),
                       )
                       yield* Effect.annotateCurrentSpan({ 'account.fallback.from': account, 'account.fallback.reason': error.reason })
+
                       return attempt([...exclude, account])
                     }),
                   ),
@@ -199,6 +207,7 @@ const payersFor = Effect.fn('accounts payers')(function* (provider: string) {
   const rows = yield* apiAccountsFor(provider)
   if (rows.length === 0) return Option.none()
   const selected = yield* Effect.result(kernel.invoke(accountsSelect, { kind: 'api', provider }))
+
   const ranked = Result.isSuccess(selected) ? [selected.success.account.id, ...selected.success.alternatives] : []
   const skipped = Result.isSuccess(selected) ? selected.success.skipped : selected.failure._tag === 'NoAccountAvailable' ? selected.failure.skipped : []
   const usable = ranked.flatMap(id => {
@@ -249,6 +258,7 @@ export const aiAccountsModelsPlugin = () =>
               }
               if ((yield* apiAccountsFor(input.provider)).length === 0) return yield* fallThrough
               const selection = yield* Effect.option(kernel.invoke(accountsSelect, { kind: 'api', provider: input.provider }))
+
               return Option.isNone(selection) ? null : modelAccountOf(selection.value.account)
             }),
         }),

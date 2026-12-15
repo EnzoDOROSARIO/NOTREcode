@@ -1,4 +1,8 @@
-import { contribute, defineOperation, definePlugin, Kernel, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Ref, Schema, Scope, Stream } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import type { Socket } from 'effect/socket'
@@ -113,6 +117,7 @@ export const makeRuntimeApp = (options: { readonly runtime: string }) =>
     const provided = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       of(effect).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(tokens)))
     const app = yield* provided(makeTransportApp({ expose, streamBuffer, health: true }))
+
     const running: RuntimeApp = {
       // `makeTransportApp` answers with the platform's own `HttpServerResponse`; the runtime wants the web one.
       handler: (request: Request) =>

@@ -1,0 +1,6 @@
+{
+  "path": "apps/web/artifacts/capture-stamps.json",
+  "exitCode": 0,
+  "rule": "stamps",
+  "source": "the still-flat apps/web/artifacts/capture-stamps.json, the one case merge-tool.ts already resolved; kept so the delegation cannot drop it."
+}

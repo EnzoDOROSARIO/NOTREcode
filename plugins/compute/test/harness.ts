@@ -3,7 +3,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { inProcessComputePlugin } from '@notrecode/compute-local'
 import { type Coordinator, fleetPlugin } from '@notrecode/fleet'
-import { type KernelShape, makeKernel, type Plugin } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { memoryUsageStore, usagePlugin } from '@notrecode/observability'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
@@ -25,6 +27,7 @@ export const scratch = Effect.gen(function* () {
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })
   yield* fs.writeFileString(path.join(workspace, 'hello.txt'), 'hello from the workspace\n')
+
   return { root, workspace, db: path.join(root, 'compute.sqlite'), homes: path.join(root, 'machines') }
 })
 export type Scratch = Effect.Success<typeof scratch>
@@ -58,6 +61,7 @@ export const boot = Effect.fn('compute test boot')(function* (input: {
     ...(input.adapters ?? [inProcessComputePlugin({ homeRoot: input.dir.homes, costMicrosPerHour: ratePerHour })]),
     ...(input.extra ?? []),
   ]).pipe(Effect.provideContext(services))
+
   return kernel
 })
 

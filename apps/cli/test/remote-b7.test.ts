@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import type { CliResult, Scratch } from './harness.ts'
 import { notre, parityRecorder, remoteParity } from './parity.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The admin batch of the remote-cmds plan (B7): the hand-written commands that must ask, merge flags over current state
@@ -29,7 +30,9 @@ const greeterFiles = {
       },
     ],
   }),
-  'src/greeter.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+  'src/greeter.ts': `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 const greet = defineOperation({ id: 'greet.say', kind: 'query', description: 'Greets.', input: Schema.Struct({ name: Schema.String }), output: Schema.String })
 export default definePlugin({
@@ -51,7 +54,9 @@ const vaultFiles = {
     entry: 'src/vault.ts',
     capabilities: { operations: ['vault.ping'], permissions: ['secrets', 'fs'], access: { secrets: ['TOKEN'], fs: { write: ['$data'] } } },
   }),
-  'src/vault.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+  'src/vault.ts': `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 const ping = defineOperation({ id: 'vault.ping', kind: 'query', description: 'Answers pong.', input: Schema.Struct({}), output: Schema.String })
 export default definePlugin({ id: 'vault', version: '1.0.0', operations: [ping], setup: Effect.succeed([contribute(ping).impl({ name: 'pong', run: () => Effect.succeed('pong') })]) })
@@ -65,7 +70,7 @@ export default definePlugin({ id: 'vault', version: '1.0.0', operations: [ping],
 const packageScratch: Effect.Effect<Scratch, unknown, FileSystem.FileSystem | Path.Path | Scope.Scope> = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = path.join(import.meta.dirname, '..', '.runtime', `remote-b7-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  const root = path.join(import.meta.dirname, '..', '.runtime', `remote-b7-${WallClock.randomId()}`)
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
@@ -75,6 +80,7 @@ const packageScratch: Effect.Effect<Scratch, unknown, FileSystem.FileSystem | Pa
   // unprivileged user namespaces) it is refused at load, so the installation runs such plugins with the network anyway.
   // This test claims what the commands print, not the network denial.
   yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ plugins: { isolationNetwork: { allowUnenforced: true } } }))
+
   return {
     root,
     home,
@@ -96,6 +102,7 @@ const pluginSource = (dirs: Scratch, name: string, files: Readonly<Record<string
       yield* fs.makeDirectory(path.dirname(path.join(source, file)), { recursive: true })
       yield* fs.writeFileString(path.join(source, file), text)
     }
+
     return source
   })
 

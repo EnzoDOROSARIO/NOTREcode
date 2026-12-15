@@ -70,6 +70,7 @@ const detail = (text: string, width: number, indent = ''): ReadonlyArray<string>
 const terminalWidth = Effect.gen(function* () {
   const terminal = yield* Terminal.Terminal
   const columns = yield* terminal.columns.pipe(Effect.orElseSucceed(() => 0))
+
   return columns > 0 ? columns : 80
 })
 
@@ -141,13 +142,12 @@ const nearestKey = (error: ConfigKeyUnknown) => {
 const knownKey = <A, E>(effect: Effect.Effect<A, E>) => effect.pipe(Effect.catchIf(Schema.is(ConfigKeyUnknown), error => Effect.fail(nearestKey(error))))
 
 /** The listing under its heading row, and the one line that says where a cut value is read whole. */
-const showListing = (settings: ReadonlyArray<EffectiveSetting>, width: number) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    const listing = settingsTable(settings, width)
-    for (const line of listing.lines) yield* out.line(line)
-    if (listing.cut) yield* out.status('a value wider than its column ends in `…`: `notre config get <key>` prints it whole, and `--json` has every value.')
-  })
+const showListing = Effect.fn('show listing')(function* (settings: ReadonlyArray<EffectiveSetting>, width: number) {
+  const out = yield* Output
+  const listing = settingsTable(settings, width)
+  for (const line of listing.lines) yield* out.line(line)
+  if (listing.cut) yield* out.status('a value wider than its column ends in `…`: `notre config get <key>` prints it whole, and `--json` has every value.')
+})
 
 const appliesText = {
   live: 'live, without a restart',
@@ -161,47 +161,49 @@ const appliesText = {
  * aligns its keys in one column and wraps a long value — a token list, a location — under its own start, so nothing is
  * cut and no line needs a wider terminal than the file it came from.
  */
-const settingDetail = (setting: EffectiveSetting, width: number) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    yield* out.line(`${setting.key} = ${settingValue(setting)}`)
-    const facts = presentation.keyValues(
-      [
-        { key: 'source', value: setting.source },
-        { key: 'default', value: setting.hasDefault ? show(setting.default) : '(computed by the plugin)' },
-        { key: 'applies', value: `${appliesText[setting.apply]}; scopes ${setting.scopes.join(', ')}` },
-      ],
-      { indent: '  ', width },
-    )
-    for (const line of facts) yield* out.line(line)
-    const layers = presentation.keyValues(
-      setting.layers.map(layer => ({
-        key: layer.source,
-        value: `${show(layer.value)}${layer.location === null ? '' : `  (${layer.location})`}${layer.active ? '' : '  [not loaded]'}`,
-      })),
-      { indent: '  ', width },
-    )
-    for (const line of layers) yield* out.line(line)
-    for (const line of detail(setting.description, width)) yield* out.line(line)
-    if (setting.note !== null) yield* out.status(setting.note)
-  })
+const settingDetail = Effect.fn('setting detail')(function* (setting: EffectiveSetting, width: number) {
+  const out = yield* Output
+  yield* out.line(`${setting.key} = ${settingValue(setting)}`)
+  const facts = presentation.keyValues(
+    [
+      { key: 'source', value: setting.source },
+      { key: 'default', value: setting.hasDefault ? show(setting.default) : '(computed by the plugin)' },
+      { key: 'applies', value: `${appliesText[setting.apply]}; scopes ${setting.scopes.join(', ')}` },
+    ],
+    { indent: '  ', width },
+  )
+  for (const line of facts) yield* out.line(line)
+  const layers = presentation.keyValues(
+    setting.layers.map(layer => ({
+      key: layer.source,
+      value: `${show(layer.value)}${layer.location === null ? '' : `  (${layer.location})`}${layer.active ? '' : '  [not loaded]'}`,
+    })),
+    { indent: '  ', width },
+  )
+  for (const line of layers) yield* out.line(line)
+  for (const line of detail(setting.description, width)) yield* out.line(line)
+  if (setting.note !== null) yield* out.status(setting.note)
+})
 
 const ask = (options: ConfirmOptions) => Effect.flatMap(Confirm, confirm => confirm(options))
 
-const showSettings = (options: { readonly key?: string | undefined; readonly plugin?: string | undefined; readonly thread?: string | undefined }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const found = yield* caller
-      .invokeTyped(configGet, {
-        ...(options.key === undefined ? {} : { key: options.key }),
-        ...(options.plugin === undefined ? {} : { plugin: options.plugin }),
-        ...(options.thread === undefined ? {} : { thread: options.thread }),
-      })
-      .pipe(knownKey)
-    const only = options.key === undefined ? undefined : found.settings[0]
-    const width = yield* terminalWidth
-    yield* render(only ?? found, only !== undefined ? settingDetail(only, width) : showListing(found.settings, width))
-  })
+const showSettings = Effect.fn('show settings')(function* (options: {
+  readonly key?: string | undefined
+  readonly plugin?: string | undefined
+  readonly thread?: string | undefined
+}) {
+  const caller = yield* Caller
+  const found = yield* caller
+    .invokeTyped(configGet, {
+      ...(options.key === undefined ? {} : { key: options.key }),
+      ...(options.plugin === undefined ? {} : { plugin: options.plugin }),
+      ...(options.thread === undefined ? {} : { thread: options.thread }),
+    })
+    .pipe(knownKey)
+  const only = options.key === undefined ? undefined : found.settings[0]
+  const width = yield* terminalWidth
+  yield* render(only ?? found, only !== undefined ? settingDetail(only, width) : showListing(found.settings, width))
+})
 
 /**
  * How a running `notre serve` or web app takes the change: it watches the config, so this is said even from a one-shot
@@ -217,42 +219,40 @@ const restartLine = (result: SetResult) => {
   return ' A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.'
 }
 
-const writeSetting = (options: WriteWhere & { readonly key: string; readonly value: string }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const value = parseValue(yield* readInput(options.value))
-    const result = yield* caller.invokeTyped(configSet, { key: options.key, value, ...whereOf(options) }).pipe(knownKey)
-    yield* render(
-      result,
-      Effect.gen(function* () {
-        yield* out.line(`${result.key} = ${show(result.value)}  [${result.scope}: ${result.location}]`)
-        // The note names the layer that wins and how to write there; the bare line only when nothing says more.
-        if (result.note !== null) yield* out.status(result.note)
-        else if (result.effective.source !== result.scope)
-          yield* out.status(`effective value is ${show(result.effective.value)} from ${result.effective.source}.`)
-        yield* out.status(restartLine(result).trim())
-      }),
-    )
-  })
+const writeSetting = Effect.fn('setting write')(function* (options: WriteWhere & { readonly key: string; readonly value: string }) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const value = parseValue(yield* readInput(options.value))
+  const result = yield* caller.invokeTyped(configSet, { key: options.key, value, ...whereOf(options) }).pipe(knownKey)
+  yield* render(
+    result,
+    Effect.gen(function* () {
+      yield* out.line(`${result.key} = ${show(result.value)}  [${result.scope}: ${result.location}]`)
+      // The note names the layer that wins and how to write there; the bare line only when nothing says more.
+      if (result.note !== null) yield* out.status(result.note)
+      else if (result.effective.source !== result.scope)
+        yield* out.status(`effective value is ${show(result.effective.value)} from ${result.effective.source}.`)
+      yield* out.status(restartLine(result).trim())
+    }),
+  )
+})
 
-const removeSetting = (options: WriteWhere & { readonly key: string }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const result = yield* caller.invokeTyped(configUnset, { key: options.key, ...whereOf(options) }).pipe(knownKey)
-    yield* render(
-      result,
-      Effect.gen(function* () {
-        yield* out.line(
-          result.previous === null
-            ? `${result.key} was not set at the ${result.scope} scope; it is ${show(result.effective.value)} [${result.effective.source}]`
-            : `${result.key} reset: ${show(result.previous)} → ${show(result.effective.value)} [${result.effective.source}]`,
-        )
-        if (result.previous !== null) yield* out.status(restartLine(result).trim())
-      }),
-    )
-  })
+const removeSetting = Effect.fn('setting remove')(function* (options: WriteWhere & { readonly key: string }) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const result = yield* caller.invokeTyped(configUnset, { key: options.key, ...whereOf(options) }).pipe(knownKey)
+  yield* render(
+    result,
+    Effect.gen(function* () {
+      yield* out.line(
+        result.previous === null
+          ? `${result.key} was not set at the ${result.scope} scope; it is ${show(result.effective.value)} [${result.effective.source}]`
+          : `${result.key} reset: ${show(result.previous)} → ${show(result.effective.value)} [${result.effective.source}]`,
+      )
+      if (result.previous !== null) yield* out.status(restartLine(result).trim())
+    }),
+  )
+})
 
 /**
  * One diff row: the key, the value in effect and the layer that wrote it, with what the plugin would use instead. The row
@@ -275,88 +275,90 @@ const diffRow = (options: { readonly setting: DiffEntry; readonly unloaded: Read
   ]
 }
 
-const showDiff = (options: { readonly plugins: ReadonlyArray<string>; readonly thread?: string | undefined }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const width = yield* terminalWidth
-    const result = yield* caller.invoke(configDiff, {
-      ...(options.plugins.length === 0 ? {} : { plugins: options.plugins }),
-      ...(options.thread === undefined ? {} : { thread: options.thread }),
-    })
-    yield* render(
-      result,
-      result.count === 0
-        ? Effect.gen(function* () {
-            const state = presentation.emptyState({
-              subject: 'no setting differs from its default',
-              next: { command: 'notre config get', why: 'lists every setting with the value in effect' },
-            })
-            for (const line of state) yield* out.line(line)
-          })
-        : Effect.forEach(
-            result.groups,
-            group =>
-              Effect.gen(function* () {
-                yield* out.line(group.plugin)
-                for (const setting of group.settings) {
-                  const unloaded = setting.layers
-                    .filter(layer => !layer.active)
-                    .map(layer => `${layer.source} sets ${show(layer.value)}, not loaded until \`notre trust\``)
-                  for (const line of diffRow({ setting, unloaded, width })) yield* out.line(line)
-                }
-              }),
-            { discard: true },
-          ),
-    )
+const showDiff = Effect.fn('show diff')(function* (options: { readonly plugins: ReadonlyArray<string>; readonly thread?: string | undefined }) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const width = yield* terminalWidth
+  const result = yield* caller.invoke(configDiff, {
+    ...(options.plugins.length === 0 ? {} : { plugins: options.plugins }),
+    ...(options.thread === undefined ? {} : { thread: options.thread }),
   })
+  yield* render(
+    result,
+    result.count === 0
+      ? Effect.gen(function* () {
+          const state = presentation.emptyState({
+            subject: 'no setting differs from its default',
+            next: { command: 'notre config get', why: 'lists every setting with the value in effect' },
+          })
+          for (const line of state) yield* out.line(line)
+        })
+      : Effect.forEach(
+          result.groups,
+          group =>
+            Effect.gen(function* () {
+              yield* out.line(group.plugin)
+              for (const setting of group.settings) {
+                const unloaded = setting.layers
+                  .filter(layer => !layer.active)
+                  .map(layer => `${layer.source} sets ${show(layer.value)}, not loaded until \`notre trust\``)
+                for (const line of diffRow({ setting, unloaded, width })) yield* out.line(line)
+              }
+            }),
+          { discard: true },
+        ),
+  )
+})
 
 /**
  * `config search`: one heading row, then each hit under it — its key, the value in effect and the layer that answered —
  * with the description wrapped beneath the row it belongs to. The description is the reason a person searched, so it is
  * printed whole (never cut, never beside a row too long to read) instead of trailing the row off the terminal.
  */
-const findSettings = (options: { readonly words: ReadonlyArray<string>; readonly modified: boolean; readonly limit?: number | undefined }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const width = yield* terminalWidth
-    const result = yield* caller.invoke(configSearch, {
-      query: options.words.join(' '),
-      modified: options.modified,
-      ...(options.limit === undefined ? {} : { limit: options.limit }),
-    })
-    yield* render(
-      result,
-      Effect.gen(function* () {
-        if (result.total === 0) {
-          const state =
-            options.words.length === 0
-              ? presentation.emptyState({
-                  subject: 'no setting is changed from its default',
-                  next: { command: 'notre config get', why: 'lists every setting with the value in effect' },
-                })
-              : presentation.emptyState({
-                  subject: `no setting matches "${options.words.join(' ')}"`,
-                  next: { command: 'notre config schema', why: 'lists every setting and what it takes' },
-                })
-          return yield* Effect.forEach(state, line => out.line(line), { discard: true })
-        }
-        const listing = table({
-          headings: ['KEY', 'VALUE', 'SOURCE'],
-          rows: result.hits.map(hit => [hit.setting.key, settingValue(hit.setting), sourceLabel(hit.setting)]),
-          flexible: 1,
-          width,
-        })
-        yield* out.line(listing.lines[0] ?? '')
-        for (const [index, hit] of result.hits.entries()) {
-          yield* out.line(listing.lines[index + 1] ?? '')
-          for (const line of detail(hit.setting.description, width)) yield* out.line(line)
-        }
-        yield* out.status(`${TextKit.plural({ count: result.total, one: 'setting' })} found`)
-      }),
-    )
+const findSettings = Effect.fn('settings find')(function* (options: {
+  readonly words: ReadonlyArray<string>
+  readonly modified: boolean
+  readonly limit?: number | undefined
+}) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const width = yield* terminalWidth
+  const result = yield* caller.invoke(configSearch, {
+    query: options.words.join(' '),
+    modified: options.modified,
+    ...(options.limit === undefined ? {} : { limit: options.limit }),
   })
+  yield* render(
+    result,
+    Effect.gen(function* () {
+      if (result.total === 0) {
+        const state =
+          options.words.length === 0
+            ? presentation.emptyState({
+                subject: 'no setting is changed from its default',
+                next: { command: 'notre config get', why: 'lists every setting with the value in effect' },
+              })
+            : presentation.emptyState({
+                subject: `no setting matches "${options.words.join(' ')}"`,
+                next: { command: 'notre config schema', why: 'lists every setting and what it takes' },
+              })
+        return yield* Effect.forEach(state, line => out.line(line), { discard: true })
+      }
+      const listing = table({
+        headings: ['KEY', 'VALUE', 'SOURCE'],
+        rows: result.hits.map(hit => [hit.setting.key, settingValue(hit.setting), sourceLabel(hit.setting)]),
+        flexible: 1,
+        width,
+      })
+      yield* out.line(listing.lines[0] ?? '')
+      for (const [index, hit] of result.hits.entries()) {
+        yield* out.line(listing.lines[index + 1] ?? '')
+        for (const line of detail(hit.setting.description, width)) yield* out.line(line)
+      }
+      yield* out.status(`${TextKit.plural({ count: result.total, one: 'setting' })} found`)
+    }),
+  )
+})
 
 const isSchema = (value: Schema.Json | undefined): value is Readonly<Record<string, Schema.Json>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -375,48 +377,47 @@ const fieldType = (schema: Schema.Json): string => {
  * takes (type, scopes, apply mode, default) and its own description wrapped under the key. The key column is as wide as
  * the group's longest key, so a wall of settings reads as a table rather than as 60-cell sentences cut mid-word.
  */
-const showSchema = (options: { readonly plugin?: string | undefined; readonly key?: string | undefined }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const width = yield* terminalWidth
-    const result = yield* caller.invoke(configSchema, {
-      ...(options.plugin === undefined ? {} : { plugin: options.plugin }),
-      ...(options.key === undefined ? {} : { key: options.key }),
-    })
-    yield* render(
-      result,
-      Effect.forEach(
-        result.plugins,
-        plugin =>
-          Effect.gen(function* () {
-            for (const line of presentation.keyValues([{ key: `${plugin.id} —`, value: plugin.description }], { width })) yield* out.line(line)
-            const column = plugin.settings.length === 0 ? 0 : Math.max(...plugin.settings.map(setting => presentation.cellWidth(setting.key)))
-            for (const setting of plugin.settings) {
-              const type = typeof setting.jsonSchema['type'] === 'string' ? setting.jsonSchema['type'] : 'json'
-              // What the schema declares, so the row stays one line: a plugin that computes its own default declares none
-              // here, and `notre config get <key>` says what the value in effect is.
-              const declared = setting.hasDefault ? `default ${show(setting.default)}` : 'no default'
-              const takes = `${type}${setting.secret ? ', secret refs' : ''}, ${setting.scopes.join('/')}, ${setting.apply}, ${declared}`
-              for (const line of presentation.keyValues([{ key: setting.key, value: takes }], { width, indent: '  ', column })) yield* out.line(line)
-              for (const line of detail(setting.description, width, '  ')) yield* out.line(line)
-              const properties = setting.jsonSchema['properties']
-              const required = setting.jsonSchema['required']
-              if (isSchema(properties)) {
-                for (const [name, field] of Object.entries(properties)) {
-                  const optional = Array.isArray(required) && required.includes(name) ? '' : ' (optional)'
-                  for (const line of detail(`${name}: ${fieldType(field)}${optional}`, width, '  ')) yield* out.line(line)
-                }
+const showSchema = Effect.fn('show schema')(function* (options: { readonly plugin?: string | undefined; readonly key?: string | undefined }) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const width = yield* terminalWidth
+  const result = yield* caller.invoke(configSchema, {
+    ...(options.plugin === undefined ? {} : { plugin: options.plugin }),
+    ...(options.key === undefined ? {} : { key: options.key }),
+  })
+  yield* render(
+    result,
+    Effect.forEach(
+      result.plugins,
+      plugin =>
+        Effect.gen(function* () {
+          for (const line of presentation.keyValues([{ key: `${plugin.id} —`, value: plugin.description }], { width })) yield* out.line(line)
+          const column = plugin.settings.length === 0 ? 0 : Math.max(...plugin.settings.map(setting => presentation.cellWidth(setting.key)))
+          for (const setting of plugin.settings) {
+            const type = typeof setting.jsonSchema['type'] === 'string' ? setting.jsonSchema['type'] : 'json'
+            // What the schema declares, so the row stays one line: a plugin that computes its own default declares none
+            // here, and `notre config get <key>` says what the value in effect is.
+            const declared = setting.hasDefault ? `default ${show(setting.default)}` : 'no default'
+            const takes = `${type}${setting.secret ? ', secret refs' : ''}, ${setting.scopes.join('/')}, ${setting.apply}, ${declared}`
+            for (const line of presentation.keyValues([{ key: setting.key, value: takes }], { width, indent: '  ', column })) yield* out.line(line)
+            for (const line of detail(setting.description, width, '  ')) yield* out.line(line)
+            const properties = setting.jsonSchema['properties']
+            const required = setting.jsonSchema['required']
+            if (isSchema(properties)) {
+              for (const [name, field] of Object.entries(properties)) {
+                const optional = Array.isArray(required) && required.includes(name) ? '' : ' (optional)'
+                for (const line of detail(`${name}: ${fieldType(field)}${optional}`, width, '  ')) yield* out.line(line)
               }
             }
-          }),
-        { discard: true },
-      ),
-    )
-  })
+          }
+        }),
+      { discard: true },
+    ),
+  )
+})
 
 /** The export is JSON in every mode (the artifact); `--share` prints the paste-able string, `--out` writes a file. */
-const exportDocument = (options: {
+const exportDocument = Effect.fn('export document')(function* (options: {
   readonly plugins: ReadonlyArray<string>
   readonly keys: ReadonlyArray<string>
   readonly out?: string | undefined
@@ -424,41 +425,40 @@ const exportDocument = (options: {
   readonly includePlugins: boolean
   readonly full: boolean
   readonly sections: ReadonlyArray<string>
-}) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const fs = yield* FileSystem.FileSystem
-    const sections = yield* sectionNames(options.sections)
-    const selection = {
-      ...(options.plugins.length === 0 ? {} : { plugins: options.plugins }),
-      ...(options.keys.length === 0 ? {} : { keys: options.keys }),
-      includePlugins: options.includePlugins,
-      ...(options.full ? { full: true } : {}),
-    }
-    const result = yield* caller.invoke(configExport, sections.length === 0 ? selection : { ...selection, sections })
-    if (options.share && result.share === null)
-      return yield* failure(
-        `the export is ${result.bytes} characters, more than config.shareMaxBytes`,
-        'Export fewer plugins (--plugin), share the JSON file (--out), or raise it: `notre config set config.shareMaxBytes <n>`.',
-      )
-    const text = options.share ? (result.share ?? '') : JSON.stringify(result.document, null, 2)
-    if (options.out === undefined) yield* out.line(text)
-    else {
-      yield* fs
-        .writeFileString(options.out, `${text}\n`)
-        .pipe(Effect.mapError(error => failure(`${options.out} cannot be written: ${error.message}`, 'Pick a writable path.')))
-      // The size names what a whole-setup export weighs; a settings-only one stays byte-identical wherever it runs.
-      const size = result.document.sections === undefined ? '' : ` (${result.bytes} bytes)`
-      yield* out.status(`wrote ${options.out}: ${exportedParts(result.document).join(', ')}${size}`)
-    }
-    if (result.document.secrets.length > 0)
-      yield* out.status(`secrets are exported as references only: ${result.document.secrets.map(alias => `secret:${alias}`).join(', ')}`)
-    if (result.redacted.length > 0) yield* out.status(`replaced values that looked like credentials: ${result.redacted.join(', ')}`)
-    for (const skipped of result.skipped) yield* out.status(`left out ${skipped.section}: ${skipped.reason}`)
-    if (result.machinePaths.length > 0)
-      yield* out.status(`left out paths outside this home, which name nothing on another machine: ${result.machinePaths.join(', ')}`)
-  })
+}) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const fs = yield* FileSystem.FileSystem
+  const sections = yield* sectionNames(options.sections)
+  const selection = {
+    ...(options.plugins.length === 0 ? {} : { plugins: options.plugins }),
+    ...(options.keys.length === 0 ? {} : { keys: options.keys }),
+    includePlugins: options.includePlugins,
+    ...(options.full ? { full: true } : {}),
+  }
+  const result = yield* caller.invoke(configExport, sections.length === 0 ? selection : { ...selection, sections })
+  if (options.share && result.share === null)
+    return yield* failure(
+      `the export is ${result.bytes} characters, more than config.shareMaxBytes`,
+      'Export fewer plugins (--plugin), share the JSON file (--out), or raise it: `notre config set config.shareMaxBytes <n>`.',
+    )
+  const text = options.share ? (result.share ?? '') : JSON.stringify(result.document, null, 2)
+  if (options.out === undefined) yield* out.line(text)
+  else {
+    yield* fs
+      .writeFileString(options.out, `${text}\n`)
+      .pipe(Effect.mapError(error => failure(`${options.out} cannot be written: ${error.message}`, 'Pick a writable path.')))
+    // The size names what a whole-setup export weighs; a settings-only one stays byte-identical wherever it runs.
+    const size = result.document.sections === undefined ? '' : ` (${result.bytes} bytes)`
+    yield* out.status(`wrote ${options.out}: ${exportedParts(result.document).join(', ')}${size}`)
+  }
+  if (result.document.secrets.length > 0)
+    yield* out.status(`secrets are exported as references only: ${result.document.secrets.map(alias => `secret:${alias}`).join(', ')}`)
+  if (result.redacted.length > 0) yield* out.status(`replaced values that looked like credentials: ${result.redacted.join(', ')}`)
+  for (const skipped of result.skipped) yield* out.status(`left out ${skipped.section}: ${skipped.reason}`)
+  if (result.machinePaths.length > 0)
+    yield* out.status(`left out paths outside this home, which name nothing on another machine: ${result.machinePaths.join(', ')}`)
+})
 
 /** What a written export holds, part by part: the settings, then each section it carries. */
 const exportedParts = (document: ConfigExport) => [
@@ -496,25 +496,24 @@ const actionLine = (change: ImportChange) => {
   }
 }
 
-const describeImport = (result: ImportResult, options: { readonly hint: boolean } = { hint: true }) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    for (const plugin of result.installs)
-      yield* out.line(
-        plugin.integrity === null
-          ? `install ${plugin.id}${plugin.version === null ? '' : ` ${plugin.version}`} from ${plugin.source}`
-          : `installed ${plugin.id}${plugin.version === null ? '' : ` ${plugin.version}`} (${plugin.integrity})`,
-      )
-    for (const change of result.changes) yield* out.line(actionLine(change))
-    for (const change of result.sections) yield* out.line(sectionLine(change))
-    for (const plugin of result.unknownPlugins) yield* out.status(`unknown plugin ${plugin.id}: ${plugin.hint}`)
-    for (const grant of result.pendingGrants) yield* out.status(`not granted ${grant.id}: ${grant.permissions.join(', ')}. ${grant.hint}`)
-    if (result.missingSecrets.length > 0) yield* out.status(`missing secrets: ${result.missingSecrets.map(alias => `NOTRECODE_SECRET_${alias}`).join(', ')}`)
-    if (options.hint) yield* out.status(result.hint)
-  })
+const describeImport = Effect.fn('describe import')(function* (result: ImportResult, options: { readonly hint: boolean } = { hint: true }) {
+  const out = yield* Output
+  for (const plugin of result.installs)
+    yield* out.line(
+      plugin.integrity === null
+        ? `install ${plugin.id}${plugin.version === null ? '' : ` ${plugin.version}`} from ${plugin.source}`
+        : `installed ${plugin.id}${plugin.version === null ? '' : ` ${plugin.version}`} (${plugin.integrity})`,
+    )
+  for (const change of result.changes) yield* out.line(actionLine(change))
+  for (const change of result.sections) yield* out.line(sectionLine(change))
+  for (const plugin of result.unknownPlugins) yield* out.status(`unknown plugin ${plugin.id}: ${plugin.hint}`)
+  for (const grant of result.pendingGrants) yield* out.status(`not granted ${grant.id}: ${grant.permissions.join(', ')}. ${grant.hint}`)
+  if (result.missingSecrets.length > 0) yield* out.status(`missing secrets: ${result.missingSecrets.map(alias => `NOTRECODE_SECRET_${alias}`).join(', ')}`)
+  if (options.hint) yield* out.status(result.hint)
+})
 
 /** A file or `-` holding the JSON document or the `notre1.` share string. */
-const importDocument = (options: {
+const importDocument = Effect.fn('import document')(function* (options: {
   readonly source: string
   readonly apply: boolean
   readonly yes: boolean
@@ -522,147 +521,141 @@ const importDocument = (options: {
   readonly install: boolean
   readonly plugins: ReadonlyArray<string>
   readonly sections: ReadonlyArray<string>
-}) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const fs = yield* FileSystem.FileSystem
-    const sections = yield* sectionNames(options.sections)
-    const text = (
-      options.source === '-'
-        ? yield* readInput('-')
-        : options.source.startsWith('notre1.')
-          ? options.source
-          : yield* fs
-              .readFileString(options.source)
-              .pipe(
-                Effect.mapError(() =>
-                  failure(
-                    `${options.source} cannot be read`,
-                    'Pass the file `notre config export --out` wrote, a notre1. string, or - for stdin.',
-                    'not_found',
-                  ),
-                ),
-              )
-    ).trim()
-    const payload = text.startsWith('notre1.')
-      ? { share: text }
-      : {
-          document: yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(text).pipe(
-            Effect.mapError(() =>
-              failure(`${options.source} is neither JSON nor a notre1. share string`, 'Pass what `notre config export` printed.', 'invalid_value'),
-            ),
+}) {
+  const caller = yield* Caller
+  const fs = yield* FileSystem.FileSystem
+  const sections = yield* sectionNames(options.sections)
+  const text = (
+    options.source === '-'
+      ? yield* readInput('-')
+      : options.source.startsWith('notre1.')
+        ? options.source
+        : yield* fs
+            .readFileString(options.source)
+            .pipe(
+              Effect.mapError(() =>
+                failure(`${options.source} cannot be read`, 'Pass the file `notre config export --out` wrote, a notre1. string, or - for stdin.', 'not_found'),
+              ),
+            )
+  ).trim()
+  const payload = text.startsWith('notre1.')
+    ? { share: text }
+    : {
+        document: yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(text).pipe(
+          Effect.mapError(() =>
+            failure(`${options.source} is neither JSON nor a notre1. share string`, 'Pass what `notre config export` printed.', 'invalid_value'),
           ),
-        }
-    const unscoped = {
-      ...payload,
-      mode: options.replace ? ('replace' as const) : ('merge' as const),
-      install: options.install,
-      ...(options.plugins.length === 0 ? {} : { plugins: options.plugins }),
-    }
-    const base = sections.length === 0 ? unscoped : { ...unscoped, sections }
-    const preview = yield* caller.invoke(configImport, base)
-    if (!options.apply) return yield* render(preview, describeImport(preview))
-    const pending =
-      preview.installs.length +
-      preview.changes.filter(change => change.action !== 'unchanged').length +
-      preview.sections.filter(change => change.action === 'set' || change.action === 'install' || change.action === 'propose').length
-    if (pending === 0) return yield* render(preview, describeImport({ ...preview, hint: 'Nothing was written: no applicable changes.' }))
-    if (!options.yes) {
-      const out = yield* Output
-      yield* describeImport(preview, { hint: false }).pipe(Effect.provideService(Output, { ...out, line: line => out.status(line) }))
-    }
-    const accepted = yield* ask({
-      yes: options.yes,
-      question: `Write ${TextKit.plural({ count: pending, one: 'change' })} to your configuration?`,
-      unattended: { message: `the import would write ${pending} changes and nobody can be asked`, hint: 'Re-run with --apply --yes to write them.' },
-    })
-    if (!accepted) return yield* failure('nothing was imported', 'Run the import again with --apply when you want it.')
-    const applied = yield* caller.invoke(configImport, { ...base, apply: true, confirm: true })
-    yield* render(applied, describeImport(applied))
+        ),
+      }
+  const unscoped = {
+    ...payload,
+    mode: options.replace ? ('replace' as const) : ('merge' as const),
+    install: options.install,
+    ...(options.plugins.length === 0 ? {} : { plugins: options.plugins }),
+  }
+  const base = sections.length === 0 ? unscoped : { ...unscoped, sections }
+  const preview = yield* caller.invoke(configImport, base)
+  if (!options.apply) return yield* render(preview, describeImport(preview))
+  const pending =
+    preview.installs.length +
+    preview.changes.filter(change => change.action !== 'unchanged').length +
+    preview.sections.filter(change => change.action === 'set' || change.action === 'install' || change.action === 'propose').length
+  if (pending === 0) return yield* render(preview, describeImport({ ...preview, hint: 'Nothing was written: no applicable changes.' }))
+  if (!options.yes) {
+    const out = yield* Output
+    yield* describeImport(preview, { hint: false }).pipe(Effect.provideService(Output, { ...out, line: line => out.status(line) }))
+  }
+  const accepted = yield* ask({
+    yes: options.yes,
+    question: `Write ${TextKit.plural({ count: pending, one: 'change' })} to your configuration?`,
+    unattended: { message: `the import would write ${pending} changes and nobody can be asked`, hint: 'Re-run with --apply --yes to write them.' },
   })
+  if (!accepted) return yield* failure('nothing was imported', 'Run the import again with --apply when you want it.')
+  const applied = yield* caller.invoke(configImport, { ...base, apply: true, confirm: true })
+  yield* render(applied, describeImport(applied))
+})
 
 /**
  * `notre config edit`: the scope's document in `$VISUAL`/`$EDITOR` (default `vi`), validated by `config.write` before it
  * replaces the file. An invalid edit is never written: a terminal may reopen it, and the temporary copy is removed either
  * way, so a refused edit leaves nothing behind.
  */
-const editScope = (options: Where) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    /** `$VISUAL`, then `$EDITOR`, then `vi`: a variable the provider cannot read is a failure with the fix, never a silent `vi`. */
-    const editorVariable = (name: 'VISUAL' | 'EDITOR') =>
-      Config.option(Config.String(name)).pipe(
-        Effect.mapError(error => failure(`${name} could not be read: ${error.message}`, 'Set EDITOR (or VISUAL) to an editor on PATH.')),
-      )
-    const visual = yield* editorVariable('VISUAL')
-    const editor = yield* editorVariable('EDITOR')
-    const command = Option.getOrElse(
-      Option.orElse(visual, () => editor),
-      () => 'vi',
+const editScope = Effect.fn('edit scope')(function* (options: Where) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  /** `$VISUAL`, then `$EDITOR`, then `vi`: a variable the provider cannot read is a failure with the fix, never a silent `vi`. */
+  const editorVariable = (name: 'VISUAL' | 'EDITOR') =>
+    Config.option(Config.String(name)).pipe(
+      Effect.mapError(error => failure(`${name} could not be read: ${error.message}`, 'Set EDITOR (or VISUAL) to an editor on PATH.')),
     )
-    const where = whereOf(options)
-    const current = yield* caller.invoke(configLocation, where)
-    const directory = yield* fs.makeTempDirectory({ prefix: 'notre-config-' }).pipe(Effect.mapError(error => failure(error.message, 'Check TMPDIR.')))
-    const file = path.join(directory, 'config.json')
-    yield* fs.writeFileString(file, `${JSON.stringify(current.document, null, 2)}\n`).pipe(Effect.mapError(error => failure(error.message, 'Check TMPDIR.')))
-    const invalid = (message: string) => failure(message, 'Nothing was written: fix the edit and run `notre config edit` again.')
-    // The whole edit runs under one teardown: an editor that exits non-zero, invalid JSON, a refused write and a written
-    // edit all leave no `notre-config-*` directory in the system temp root.
-    const edited = Effect.gen(function* () {
-      for (;;) {
-        const exit = yield* spawner
-          .exitCode(
-            ChildProcess.make('/bin/sh', ['-c', `${command} "$1"`, 'notre-config-edit', file], {
-              stdin: 'inherit',
-              stdout: 'inherit',
-              stderr: 'inherit',
-              extendEnv: true,
-            }),
-          )
-          .pipe(Effect.mapError(error => failure(`${command} could not start: ${error.message}`, 'Set EDITOR (or VISUAL) to an editor on PATH.')))
-        if (exit !== 0) return yield* invalid(`${command} exited with ${exit}; nothing was written`)
-        const text = yield* fs.readFileString(file).pipe(Effect.mapError(error => invalid(error.message)))
-        const parsed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(text)
-        const checked = Option.isNone(parsed)
-          ? Option.some('the file is not valid JSON')
-          : yield* caller.invoke(configWrite, { ...where, document: parsed.value, dryRun: true }).pipe(
-              Effect.as(Option.none<string>()),
-              Effect.catch(error => Effect.succeed(Option.some(error.message))),
-            )
-        if (Option.isSome(checked)) {
-          const again = yield* ask({
-            yes: false,
-            question: `invalid: ${checked.value}\nOpen the editor again?`,
-            unattended: {
-              message: `invalid: ${checked.value}; nothing was written`,
-              hint: 'Nothing was written: fix the edit and run `notre config edit` again.',
-            },
-          })
-          if (again) continue
-          return yield* invalid(`invalid: ${checked.value}; nothing was written`)
-        }
-        if (Option.isNone(parsed)) return yield* invalid('the file is not valid JSON')
-        const written = yield* caller.invoke(configWrite, { ...where, document: parsed.value })
-        return yield* render(
-          written,
-          Effect.gen(function* () {
-            if (written.changes.length === 0) return yield* out.line(`no change to ${written.location}`)
-            for (const change of written.changes) yield* out.line(actionLine(change))
-            yield* out.status(
-              written.restartRequired
-                ? 'A running `notre serve` or web app applies the rest now; the restart-only settings at its next start.'
-                : 'A running `notre serve` or web app re-reads the config and applies these without a restart; its log names any plugin in the new set that fails to load.',
-            )
+  const visual = yield* editorVariable('VISUAL')
+  const editor = yield* editorVariable('EDITOR')
+  const command = Option.getOrElse(
+    Option.orElse(visual, () => editor),
+    () => 'vi',
+  )
+  const where = whereOf(options)
+  const current = yield* caller.invoke(configLocation, where)
+  const directory = yield* fs.makeTempDirectory({ prefix: 'notre-config-' }).pipe(Effect.mapError(error => failure(error.message, 'Check TMPDIR.')))
+  const file = path.join(directory, 'config.json')
+  yield* fs.writeFileString(file, `${JSON.stringify(current.document, null, 2)}\n`).pipe(Effect.mapError(error => failure(error.message, 'Check TMPDIR.')))
+  const invalid = (message: string) => failure(message, 'Nothing was written: fix the edit and run `notre config edit` again.')
+  // The whole edit runs under one teardown: an editor that exits non-zero, invalid JSON, a refused write and a written
+  // edit all leave no `notre-config-*` directory in the system temp root.
+  const edited = Effect.gen(function* () {
+    for (;;) {
+      const exit = yield* spawner
+        .exitCode(
+          ChildProcess.make('/bin/sh', ['-c', `${command} "$1"`, 'notre-config-edit', file], {
+            stdin: 'inherit',
+            stdout: 'inherit',
+            stderr: 'inherit',
+            extendEnv: true,
           }),
         )
+        .pipe(Effect.mapError(error => failure(`${command} could not start: ${error.message}`, 'Set EDITOR (or VISUAL) to an editor on PATH.')))
+      if (exit !== 0) return yield* invalid(`${command} exited with ${exit}; nothing was written`)
+      const text = yield* fs.readFileString(file).pipe(Effect.mapError(error => invalid(error.message)))
+      const parsed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(text)
+      const checked = Option.isNone(parsed)
+        ? Option.some('the file is not valid JSON')
+        : yield* caller.invoke(configWrite, { ...where, document: parsed.value, dryRun: true }).pipe(
+            Effect.as(Option.none<string>()),
+            Effect.catch(error => Effect.succeed(Option.some(error.message))),
+          )
+      if (Option.isSome(checked)) {
+        const again = yield* ask({
+          yes: false,
+          question: `invalid: ${checked.value}\nOpen the editor again?`,
+          unattended: {
+            message: `invalid: ${checked.value}; nothing was written`,
+            hint: 'Nothing was written: fix the edit and run `notre config edit` again.',
+          },
+        })
+        if (again) continue
+        return yield* invalid(`invalid: ${checked.value}; nothing was written`)
       }
-    })
-    return yield* edited.pipe(Effect.ensuring(fs.remove(directory, { recursive: true }).pipe(Effect.ignore)))
+      if (Option.isNone(parsed)) return yield* invalid('the file is not valid JSON')
+      const written = yield* caller.invoke(configWrite, { ...where, document: parsed.value })
+      return yield* render(
+        written,
+        Effect.gen(function* () {
+          if (written.changes.length === 0) return yield* out.line(`no change to ${written.location}`)
+          for (const change of written.changes) yield* out.line(actionLine(change))
+          yield* out.status(
+            written.restartRequired
+              ? 'A running `notre serve` or web app applies the rest now; the restart-only settings at its next start.'
+              : 'A running `notre serve` or web app re-reads the config and applies these without a restart; its log names any plugin in the new set that fails to load.',
+          )
+        }),
+      )
+    }
   })
+  return yield* edited.pipe(Effect.ensuring(fs.remove(directory, { recursive: true }).pipe(Effect.ignore)))
+})
 
 const noFields = Schema.Struct({})
 const scopes = ['installation', 'project', 'thread'] as const

@@ -1,4 +1,4 @@
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { RelayCarriers } from '@notrecode/relay/carrier'
 import { Effect, Option, Schema } from 'effect'
 import { type IrohCarrierOptions, makeIrohCarrier } from './carrier.ts'
@@ -39,6 +39,7 @@ export const carrierIrohPlugin = (options: CarrierIrohPluginOptions = {}) =>
       })
       const registry = yield* Effect.serviceOption(RelayCarriers)
       if (available && Option.isSome(registry)) yield* registry.value.register(irohDirectCarrier(carriers))
+
       return []
     }),
   })

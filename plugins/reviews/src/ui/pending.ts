@@ -9,6 +9,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 import { type ReviewSummary, reviewsList } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The pending-reviews panel (`plans/work/plugin-ui.md` §4, row G `reviews`): every review waiting for a decision, with
@@ -49,11 +50,12 @@ export class LoadPendingReviews extends Command.Service<LoadPendingReviews>()('r
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(reviewsList, { status: 'pending', limit: pageSize }).pipe(
           // The read's own clock reading rides the answer, so every row's age is drawn from one moment.
           Effect.match({
-            onSuccess: rows => PendingReviewsMessage.Loaded({ rows, now: Date.now() }),
+            onSuccess: rows => PendingReviewsMessage.Loaded({ rows, now: WallClock.currentTimeMillis() }),
             onFailure: error => PendingReviewsMessage.Failed({ message: describeError(error) }),
           }),
         )
@@ -84,7 +86,7 @@ const styles = {
 
 const PendingReviewsModel = Schema.Struct({
   rows: reviewsList.output,
-  /** The clock reading the last answer carried: each row's age is drawn from it, never from `Date.now()` in a view. */
+  /** The clock reading the last answer carried: each row's age is drawn from it, never from `WallClock.currentTimeMillis()` in a view. */
   now: Schema.Number,
   /** Whether a read answered: before it does, no count and no empty state claim there is nothing waiting. */
   loaded: Schema.Boolean,

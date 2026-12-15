@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./harness": "./src/harness.ts",
     "./notification": "./src/notification.ts",
@@ -30,14 +31,15 @@
     "@notrecode/agent-runtime-contracts": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
+    "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/observability": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/threads": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/triggers": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
@@ -46,12 +48,6 @@
     "yaml": "catalog:"
   },
   "devDependencies": {
-    "@notrecode/drop": "workspace:*",
-    "@notrecode/events-bus": "workspace:*",
-    "@notrecode/inbox": "workspace:*",
-    "@notrecode/relay": "workspace:*",
-    "@notrecode/secret-stores": "workspace:*",
-    "@notrecode/threads": "workspace:*",
     "happy-dom": "catalog:"
   },
   "notrecode": {
@@ -131,6 +127,21 @@
         ],
         "capabilities": [],
         "json": "ProvisionReceipt"
+      }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "accounts"
+        ],
+        "summary": "Provider accounts used through their official CLIs: list, add, sign in, enable or disable them, and provision one onto another machine."
+      },
+      {
+        "path": [
+          "accounts",
+          "provision"
+        ],
+        "summary": "Hand one account to another enrolled machine: plan it, approve the plan, send it, list and revoke what was sent."
       }
     ],
     "tui": [

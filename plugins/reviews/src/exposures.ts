@@ -1,4 +1,4 @@
-import type { Exposure } from '@notrecode/mcp/contracts'
+import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 import type { RenderLine } from '@notrecode/runtime-contracts/render'
 import {
   envelopesCreate,
@@ -12,6 +12,7 @@ import {
   reviewsReject,
   reviewsRequestChanges,
   reviewsSubmit,
+  reviewsWaiting,
 } from './contracts.ts'
 import { reviewsMarkViewed, reviewsThreadDiff } from './thread-diff.ts'
 
@@ -38,6 +39,25 @@ const commentLines: ReadonlyArray<string> = ['  {file}:{line}{side|map:old= (old
  */
 export const reviewExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: reviewsList.id },
+  {
+    _tag: 'Tool',
+    operation: reviewsWaiting.id,
+    render: {
+      _tag: 'Text',
+      lines: [
+        { when: '{review|missing:1}', lines: ['no review waits for a decision'] },
+        {
+          when: '{review|present:1}',
+          lines: [
+            '{review.id}',
+            'status       {review.status}  ({review.mode}, round {review.round})',
+            '{review.files} {review.files|map:1=file,*=files}, {review.comments} {review.comments|map:1=comment,*=comments}',
+            'next: notre review show {review.id}',
+          ],
+        },
+      ],
+    },
+  },
   {
     _tag: 'Tool',
     operation: reviewsGet.id,
@@ -107,7 +127,7 @@ export const reviewExposures: ReadonlyArray<Exposure> = [
     // `threads diff` already compares two threads' message branches (`threads.diff`), so the change set reads as what it
     // returns: the thread's changes, with the review group's spelling as the alias.
     cli: {
-      // The change set lives in the thread workspace: the one-shot command boots workspace-jj to read it.
+      // The change set lives in the thread workspace: the one-shot command boots workspace to read it.
       capabilities: ['workspace'],
       path: ['threads', 'changes'],
       positional: [{ field: 'threadId', env: 'NOTRE_THREAD_ID' }],
@@ -195,4 +215,40 @@ export const envelopeExposures: ReadonlyArray<Exposure> = [
   },
   { _tag: 'Tool', operation: envelopesList.id },
   { _tag: 'Tool', operation: envelopesRevoke.id, cli: { capabilities: [] }, render: { _tag: 'Text', lines: envelopeLines } },
+]
+
+/** The harness catalog’s reviews rows, moved next to the plugin that owns them (composition wave 6c). */
+export const catalogEntries: ReadonlyArray<Exposure> = [
+  {
+    _tag: 'Tool',
+    operation: 'reviews.changes',
+    cli: { flags: { threadId: 'thread', runId: 'run' } },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'changes ({source|map:jj=the thread workspace,none=nothing to review,tool-calls=the files its tool calls wrote}): {files|count} {files|count|map:1=file,*=files}{truncated|yes: (truncated)}',
+        { each: 'files', lines: ['{status|map:added=A,modified=M,deleted=D,renamed=R}  [[{oldPath} → ]]{path}  +{additions} -{deletions}'] },
+        { when: '{files|count|map:0=1,*=}', lines: ['no file changed; `notre threads changes <thread>` reads a workspace diff.'] },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'reviews.mode',
+    cli: { flags: { runId: 'run', threadId: 'thread' } },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{mode|map:off=off: the run ends without a review,human=a person reviews it,agent=a reviewer agent reads it first,agent-then-human=a reviewer agent reads it and a person decides}',
+        'next: `notre config set plugins.builtin.reviews.config.mode <mode>`',
+      ],
+    },
+  },
+
+  { _tag: 'Internal', operation: 'reviews.open', reason: 'called by a run body when its agent stops' },
+
+  { _tag: 'Internal', operation: 'reviews.decision', reason: 'the held run reads its stored decision after the event' },
+
+  { _tag: 'Internal', operation: 'envelopes.invoke', reason: 'runs an asking call admitted by an active envelope; envelopes.create is the exposed write' },
 ]

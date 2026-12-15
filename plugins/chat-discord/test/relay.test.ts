@@ -44,6 +44,7 @@ const server = (options: { readonly channel: FakeChannel; readonly home: string;
           Effect.succeed(press.button.endsWith(':approve') ? { _tag: 'Update', text: `approved by ${press.authorId}` } : { _tag: 'Reply', text: 'not yours' }),
       })
       .pipe(Scope.provide(options.scope))
+
     const reaches = (matches: (connection: ChatConnection) => boolean) =>
       adapter.connectionChanges.pipe(Stream.filter(matches), Stream.runHead, Effect.timeout('4 seconds'), Effect.map(Option.getOrThrow))
     return { adapter, relay, discord, reaches, release, nextInbound: Queue.take(inbound).pipe(Effect.timeout('4 seconds')) }

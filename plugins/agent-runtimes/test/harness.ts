@@ -1,9 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { it } from '@effect/vitest'
 import { agentLoopPlugin } from '@notrecode/agent-loop'
-import { contribute, CurrentInvocation, definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { runsGet } from '@notrecode/runs'
-import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
 import { messagesList, messagesSend, threadsCreate, type Message, type MessagePart } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schedule, Schema, type Scope } from 'effect'
@@ -11,8 +14,11 @@ import { Host } from '@notrecode/host'
 import { KeeperClient } from '../src/keeper/client.ts'
 import { decodeKeeperRecord } from '../src/keeper/wire.ts'
 import { fakeProtocolCli } from '@notrecode/agent-runtime-contracts/testing'
+import { agentExternalAccount } from '@notrecode/agent-runtime-contracts/accounts'
+import { sessionMarkerKind } from '@notrecode/agent-runtime-contracts/ids'
+import type { ExternalProtocol, McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
+import type { ExternalAgentDefinition } from '@notrecode/agent-runtime-contracts/runtime-options'
 import {
-  agentExternalAccount,
   CliLedger,
   claudeCodeRuntime,
   codexRuntime,
@@ -22,13 +28,9 @@ import {
   opencodeRuntime,
   piRuntime,
   PlainChatRoot,
-  sessionMarkerKind,
   vibeRuntime,
   withProtocols,
-  type ExternalAgentDefinition,
-  type ExternalProtocol,
 } from '../src/index.ts'
-import type { McpGatewayServer } from '@notrecode/agent-runtime-contracts'
 
 const NoConfig = Schema.Struct({})
 
@@ -73,6 +75,7 @@ export const scratch = Effect.gen(function* () {
   const home = path.join(root, 'home')
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })
+
   return {
     home,
     workspace,
@@ -217,7 +220,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [...builtinPlugins, agentLoop],
+    builtins: distribution => [...distribution, agentLoop],
     plugins: [fixtureWorkspace({ root: options.workspace, withoutThread: options.home }), ...runtimes.map(chatting), ...(options.plugins ?? [])],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
@@ -260,6 +263,7 @@ export const threadWith = (text: string) =>
     const kernel = yield* Kernel
     const thread = yield* kernel.invoke(threadsCreate, { title: 'opencode task' })
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+
     return thread.id
   })
 
@@ -327,6 +331,7 @@ export const threadWithScreenshot = Effect.gen(function* () {
       { _tag: 'AttachmentRef', uri: stored.value.uri, mediaType: 'image/png', name: 'shot.png', size: stored.value.size },
     ],
   })
+
   return thread.id
 })
 
@@ -343,6 +348,7 @@ export const keeperOf = (home: string, runId: string) =>
         Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: record => Option.exists(record, each => each.childPid !== null) }),
         Effect.timeout('15 seconds'),
       )
+
     return Option.getOrThrow(read)
   })
 

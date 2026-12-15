@@ -17,9 +17,9 @@
 | Opening one thread                        | same, click a sidebar row                                             | 57–63 calls, 20 script requests                                                       |
 | Opening Settings                          | same, `#open-settings`                                                | 9 calls, 4 script requests                                                            |
 
-The probe is a throwaway Playwright script against one scripted scratch instance (`verify-maocode`): it records every
+The probe is a throwaway Playwright script against one scripted scratch instance (`verify-notrecode`): it records every
 request, every `Invoke`/`Stream` frame with its input and the time of its first answer. It is not committed; slice L9
-turns it into `bench/web-boot`.
+turns it into `verification/bench/web-boot`.
 
 ## Findings
 
@@ -61,7 +61,7 @@ turns it into `bench/web-boot`.
 8. Slow reads on the boot path: `installation.updates` 250–1 930 ms (`plugins/plugin-manager/src/ui/update-chip.ts`),
    `processes.count` 100–430 ms, `threads.facts` 130–500 ms. They do not gate the first frame but hold a server fiber
    each and compete with the reads that do.
-9. `server.clients` every ~3 s while the page is open (`plugins/server-clients/ui/clients-chip`), visible or not.
+9. `server.clients` every ~3 s while the page is open (`plugins/server-clients/src/ui/clients-chip.ts`), visible or not.
 10. `docklayout.set` writes the layout after boot and after each open even when nothing the user did changed it.
 
 ### Opening a thread
@@ -78,7 +78,7 @@ turns it into `bench/web-boot`.
 ### Calls at boot after L2, L3 and L4 (2026-12-04)
 
 Same probe (Invoke/Stream frames the page sends in its first 5 s, 1280×800, one warm-up load first), on one scratch
-instance per side with three threads made by `mao threads new`, this Mac. Vite dev page (`verification/src/scratch`
+instance per side with three threads made by `notre threads new`, this Mac. Vite dev page (`verification/src/scratch`
 `up`), not the built page: the frames are the same, the script requests are not, so only calls are compared.
 
 | Operation          | `main@origin` `692d94d9` | After L2+L3+L4 | Slice |
@@ -129,10 +129,10 @@ Files: `apps/web/src/vite-config.ts`, `apps/web/src/web/entry.ts`, `apps/web/src
 
 ### L2 — One follower for the page's `web.*` settings (done)
 
-Done as `apps/web/src/web/web-settings.ts` (`followWebSettings`): a refcount over a `SubscriptionRef` per connection,
+Done as `plugins/threads/src/ui/web-settings.ts` (`followWebSettings`): a refcount over a `SubscriptionRef` per connection,
 not `Stream.share`, which cost the initial chunks 2.5 kB gz. Test: `apps/web/test/web-settings.test.ts`.
 
-Files: new `apps/web/src/web/web-settings.ts`; `shell/shell-subscriptions.ts`, `shell/theme-part.ts`,
+Files: new `plugins/threads/src/ui/web-settings.ts`; `shell/shell-subscriptions.ts`, `shell/theme-part.ts`,
 `shell/thread/thread-view-part.ts` (the `preferences` stream only).
 
 1. One `config.get { plugin: 'web' }` and one `config.changes` stream, shared by the page (`Stream.share` with a
@@ -202,7 +202,7 @@ Files: `views/thread-list-component.ts` (row pointer-enter / focus), `shell/chro
 1. Pointer-enter or focus on a thread row for 80 ms starts the thread panel's lazy imports (timeline, composer,
    header) and `threads.get`; the Settings button does the same for the Settings chunks. Idle after boot prefetches the
    timeline chunk once.
-2. Test first: `bundle-budget.test.ts`-style build plus a browser test (`MAOCODE_SCREENSHOTS=1`) that hovers a row,
+2. Test first: `bundle-budget.test.ts`-style build plus a browser test (`NOTRECODE_SCREENSHOTS=1`) that hovers a row,
    then clicks, and asserts no script request after the click.
 
 ### L8 — Fewer, larger lazy chunks
@@ -213,9 +213,9 @@ Files: `apps/web/src/vite-config.ts` only.
    count and bytes; keep a value only when the initial budget holds and the 5 s request count drops.
 2. Proof: bundle-size table plus the probe's request count.
 
-### L9 — Keep the probe: `bench/web-boot`
+### L9 — Keep the probe: `verification/bench/web-boot`
 
-Files: new `bench/web-boot/` (README, script).
+Files: new `verification/bench/web-boot/` (README, script).
 
 1. The Playwright probe used for this plan, against a scratch instance's built page: requests, calls per operation,
    duplicates, time to first `threads.list` answer. Numbers go in the README, never in a test assertion.
@@ -226,7 +226,7 @@ Lives in the kernel client / transport, in this order: in-flight dedup of identi
 the calls made in the same tick into one frame, then per-kind hover/idle prefetch (reads only, cancelled when the hover
 ends; L7). The duplicates measured above (Reads at boot, Opening a thread) justify starting now.
 
-`DECIDED` (maocode lead, 2026-12-04): the server's contract handshake sends each operation's kind, so `invokeById`
+`DECIDED` (notrecode lead, 2026-12-04): the server's contract handshake sends each operation's kind, so `invokeById`
 reads can join and merge like `invoke`; only queries merge, never mutations. Next slice, no code yet.
 
 ## Upstream notes (not filed, owner 2026-12-04)
@@ -250,6 +250,6 @@ The owner asked not to file these upstream; they stay here as notes.
 ## Resume here
 
 L1–L4 implemented, one revision each, and integrated on main (boot calls 55 → 40–41 measured before the no-replay
-default; `threads.watch` late followers now open their own stream, so remeasure with `bench/web-boot`). Next: the
+default; `threads.watch` late followers now open their own stream, so remeasure with `verification/bench/web-boot`). Next: the
 handshake sending operation kinds (decision above), L5 (one thread feed), then same-tick batching for the reads asked
 twice one after the other, then L6.

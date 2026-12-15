@@ -1,4 +1,4 @@
-import type { Exposure } from '@notrecode/mcp/contracts'
+import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 import {
   triggersCreate,
   triggersDisable,
@@ -94,4 +94,17 @@ export const triggerExposures: ReadonlyArray<Exposure> = [
       lines: ['removed {id} · {source.type} · {summary}; its history stays (notre triggers history {id}).'],
     },
   },
+]
+
+/** The harness catalog’s triggers rows, moved next to the plugin that owns them (composition wave 6c). */
+export const catalogEntries: ReadonlyArray<Exposure> = [
+  { _tag: 'Internal', operation: 'triggers.run', reason: 'subscription: the trigger supervisor `notre serve` holds; triggers.history is the exposed read' },
+
+  { _tag: 'Internal', operation: 'triggers.source', reason: 'subscription internal to the triggers plugin: one source’s events from its cursor' },
+
+  { _tag: 'Internal', operation: 'triggers.admit', reason: 'guard seam: budgets refuse a trigger fire here' },
+
+  { _tag: 'Internal', operation: 'triggers.check', reason: 'internal to the triggers plugin: decodes a source config' },
+
+  { _tag: 'Internal', operation: 'triggers.webhook', reason: 'one HTTP delivery to a webhook trigger, verified by its signature' },
 ]

@@ -13,20 +13,17 @@
  * - `checkInvariants(outcome, baseline, outcome.ledger, outcome.committedAtStart)` lists the I1–I6 violations.
  * - `formatFailure({ schedule, outcome, violations })` is the message every assertion uses.
  */
-import { definePlugin, Kernel, type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schedule as EffectSchedule, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
+import { activity, awaitEvent, awaitTimer, type RunControl, runKind, RunScope } from '../../src/authoring.ts'
 import {
-  activity,
-  awaitEvent,
-  awaitTimer,
   recoverRuns,
   ActivityTimedOut,
-  type RunControl,
-  runKind,
-  RunScope,
   runsCancel,
   runsPlugin,
   runsResume,
@@ -160,6 +157,7 @@ const harnessPlugin = (ledger: Ledger) =>
             yield* awaitTimer({ duration: '1 hour' })
             yield* activity('C', sideEffect(ledger), { output: Unit })
             yield* awaitTimer({ duration: '1 hour' })
+
             return { event: event._tag === 'Received' ? JSON.stringify(event.data) : 'timed-out' }
           }),
       }),
@@ -369,6 +367,7 @@ const runStep = (session: Session, step: DriveStep) => {
       const exit: Exit.Exit<unknown, unknown> = yield* Fiber.await(fiber)
       return { crashed: session.faults.dead, error: errorOf(exit) }
     }
+
     if (winner._tag === 'exit') return { crashed: session.faults.dead, error: errorOf(winner.exit) }
     return { crashed: session.faults.dead, error: undefined }
   }).pipe(
@@ -408,6 +407,7 @@ const finalize = (session: Session) =>
       const row = yield* session.reader.run
       if (Option.match(row, { onNone: () => true, onSome: isSettledRun })) return { crashed: false, next: session.run.schedule.steps.length } satisfies Finished
     }
+
     return { crashed: false, next: session.run.schedule.steps.length } satisfies Finished
   })
 
@@ -477,11 +477,13 @@ const lifetime = (run: FaultRun, index: number, startAt: number) =>
           faults.armed = true
           run.ledger.lifetime = index
           const result = yield* process(session, startAt)
+
           faults.armed = false
           return result
         }),
       ),
     )
+
     return { ...finished, faults }
   })
 
@@ -504,9 +506,12 @@ const readOutcome = (run: FaultRun) =>
       // The real inspector view: the assertions about attempts are about what a user reads, not about the raw events.
       const kernel = yield* makeKernel([runsOptions(), harnessPlugin(run.ledger)]).pipe(Effect.provideContext(services))
       const timeline = yield* kernel.invoke(runsTimeline, { runId: RUN_ID })
-      const output = Option.match(
-        Option.flatMap(row, entry => Option.fromNullishOr(entry.output)),
-        { onNone: () => null, onSome: text => Option.getOrNull(decodeOutput(text)) },
+
+      const output = Option.getOrNull(
+        Option.flatMap(
+          Option.flatMap(row, entry => Option.fromNullishOr(entry.output)),
+          decodeOutput,
+        ),
       )
       const applied = run.ledger.entries
         .filter(entry => entry.outcome === 'applied')
@@ -514,7 +519,7 @@ const readOutcome = (run: FaultRun) =>
         .sort()
       const outcome: Outcome = {
         state: Option.match(view, { onNone: () => 'absent', onSome: value => value.state }),
-        reason: Option.match(view, { onNone: () => null, onSome: value => value.reason }),
+        reason: Option.getOrNull(Option.map(view, value => value.reason)),
         output,
         compensation: Option.flatMap(row, entry => Option.fromNullishOr(entry.compensation)).pipe(Option.getOrNull),
         committed: [...committed].sort(),

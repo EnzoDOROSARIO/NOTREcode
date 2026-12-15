@@ -1,14 +1,24 @@
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
-import { CallerGrant, contribute, CurrentInvocation, definePlugin, type Invocation, Kernel, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CallerGrant, CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { reportHealth } from '@notrecode/observability/health'
 import { migrate, type Migration } from '@notrecode/storage'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import type { NotificationSeverity } from '@notrecode/runtime-contracts/notifications'
+import {
+  inAppChannel,
+  type NotificationSeverity,
+  notifyRoute,
+  type RouteChannelDecision,
+  type RouteOutcome,
+  type UrgencyAdvice,
+} from '@notrecode/runtime-contracts/notifications'
 import { Clock, Effect, Option, Ref, Result, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
-  inAppChannel,
   NotificationSelectors,
   type NotificationAudienceUnsupported,
   type NotificationKindInfo,
@@ -21,15 +31,11 @@ import {
   notificationsSetPreference,
   notificationsSetQuietHours,
   notificationsUnmute,
-  notifyRoute,
   type PreferencesView,
   type QuietHours,
-  type RouteChannelDecision,
   RoutingStorageFailure,
-  type RouteOutcome,
   type RouteRequest,
   type SentTest,
-  type UrgencyAdvice,
 } from './contracts.ts'
 import { makePreferencesStore, migrations, type Principal, PreferenceRules } from './preferences-store.ts'
 import { notificationRulesSection } from './ui-metadata.ts'
@@ -82,6 +88,7 @@ const adviceCacheMillis = 5 * 60_000
 /** Only a readable verdict, reason and author count: an answer in any other shape is an abstention, never an urgent. */
 const JudgeAnswer = Schema.Struct({ verdict: Schema.Literals(['pass', 'fail']), reason: Schema.String, decidedBy: Schema.String })
 const decodeJudgeAnswer = Schema.decodeUnknownOption(JudgeAnswer)
+const decodeDeviceRows = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ device: Schema.String })))
 
 /**
  * The advice permission is a column on the window row it narrows, so re-saving quiet hours keeps the person's answer
@@ -155,7 +162,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
       const adviceDevices = (principal: Principal) =>
         sql`SELECT device FROM notification_routing_quiet_hours
           WHERE participant = ${principal.participant} AND installation = ${principal.installation ?? ''} AND breakthrough_by_advice = 1`.pipe(
-          Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ device: Schema.String })))(rows)),
+          Effect.flatMap(rows => decodeDeviceRows(rows)),
           Effect.map(rows => new Set(rows.map(row => row.device))),
           Effect.mapError(storageFailure('quiet hours could not be read')),
           Effect.withSpan('notification routing read advice permission'),
@@ -167,6 +174,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
           const rules = yield* store.rules(principal)
           const windows = yield* store.quietWindows(principal)
           const allowed = yield* adviceDevices(principal)
+
           const effective = listedKinds.flatMap(kind =>
             channels.map(channel => ({ kind, channel, ...PreferenceRules.decide({ rules, kind, subject: undefined, channel, device: undefined }) })),
           )
@@ -239,6 +247,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
                   'Narrow the audience: address one participant or one thread, or raise maxRecipients with the fan-out measured.',
                 ),
               )
+
             return ordered
           }),
         )
@@ -281,6 +290,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
             decidedBy: decoded.value.decidedBy,
           }
           yield* Ref.update(adviceCache, entries => new Map(entries).set(key, { advice, at: now }))
+
           return advice
         }).pipe(Effect.withSpan('notification routing urgency advice', { attributes: { kind: input.kind } }))
 
@@ -310,6 +320,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
                   window === undefined ? breakthrough.includes(input.severity) : (window.quiet.breakthrough ?? breakthrough.includes(input.severity))
                 // Only a window the person opened to advice may be broken by one; read only when it could matter.
                 const adviceBreaks = quiet && window !== undefined ? (yield* adviceDevices(principal)).has(window.device ?? '') : false
+
                 return { recipient, rules, window: window?.quiet, quiet, breaks, adviceBreaks }
               }),
             { concurrency: 'unbounded' },
@@ -320,6 +331,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
             urgencyAdvice === 'decide' && quietSettings !== undefined && quietSettings.window !== undefined
               ? yield* adviceFor(input, quietSettings.window, now)
               : undefined
+
           const recipients = settings.map(entry => {
             const decided = requested.map((channel): RouteChannelDecision => {
               // A channel this installation has no adapter for cannot deliver, whatever the rules say.
@@ -421,6 +433,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
             )
           const kind = input.kind ?? '*'
           yield* kindSelector(kind)
+
           return { kind, subject: input.subject ?? null }
         })
 
@@ -524,6 +537,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
                       }),
                   ),
                 )
+
               return { kind, title, channels: enabled }
             }),
         }),

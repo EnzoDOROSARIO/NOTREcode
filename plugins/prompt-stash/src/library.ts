@@ -13,6 +13,7 @@ import {
 } from './contracts.ts'
 import { matchesPromptSearch, searchablePromptValue } from './search.ts'
 import { makeStore, type PromptSnapshot } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** Ported from `@dshfiles/prompt-stash` `src/library.ts` (MIT): the labels, order and bounds of the shared library. */
 
@@ -101,8 +102,8 @@ export const makeLibrary = (options: {
             return { kind: 'limit' as const, ...libraryOf(revisionOf(snapshot), snapshot.prompts) }
           const at = yield* Clock.currentTimeMillis
           const candidate: SavedPrompt = {
-            id: existing?.id ?? input.id ?? crypto.randomUUID(),
-            revision: crypto.randomUUID(),
+            id: existing?.id ?? input.id ?? WallClock.randomId(),
+            revision: WallClock.randomId(),
             title: content.title,
             text: content.text,
             updatedAt: at,
@@ -112,6 +113,7 @@ export const makeLibrary = (options: {
             return { kind: 'limit' as const, ...libraryOf(revisionOf(snapshot), snapshot.prompts) }
           const revision = nextRevision(snapshot, at)
           yield* store.save(candidate, revision)
+
           return {
             kind: 'applied' as const,
             ...libraryOf(revision, [...snapshot.prompts.filter(prompt => prompt.id !== candidate.id), candidate]),
@@ -127,6 +129,7 @@ export const makeLibrary = (options: {
             return { kind: 'conflict' as const, ...libraryOf(revisionOf(snapshot), snapshot.prompts) }
           const revision = nextRevision(snapshot, yield* Clock.currentTimeMillis)
           yield* store.remove(input.id, revision)
+
           return {
             kind: 'applied' as const,
             ...libraryOf(

@@ -2,8 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation, jj } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { railOfferedKey } from '../src/web/shell/rail-offers.ts'
-import { openSession, platform, seeAttached, seeText, type Viewport, waitStep } from './dev-session.ts'
+import { railOfferedKey } from '@notrecode/web-plugin/rail-offers'
+import { openSession, platform, seeAttached, seeText, type Viewport, waitStep } from '@notrecode/web-testing'
 
 /**
  * The chrome around the thread's context column, on the real dev app with a scratch JJ thread that has changes:
@@ -31,6 +31,7 @@ const makeProject = Effect.gen(function* () {
   yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
   yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@'], cwd: project })
   yield* jj({ args: ['new'], cwd: project })
+
   return project
 })
 
@@ -55,6 +56,7 @@ const fixture = (page: Page, project: string) =>
     yield* jj({ args: ['describe', '-m', 'feat: the app is ready'], cwd: workspace })
     yield* jj({ args: ['new'], cwd: workspace })
     yield* fs.writeFileString(path.join(workspace, 'notes.md'), '# Notes\n')
+
     return thread
   })
 
@@ -211,7 +213,7 @@ describe("web: the context column's chrome", () => {
           const page = yield* open(desktop)
           const thread = yield* fixture(page, project)
           yield* openThread(page, desktop, thread)
-          const changes = `[data-thread-panel="${thread}"] [data-part="context-column"] [data-context-card="workspace-jj.changes"]`
+          const changes = `[data-thread-panel="${thread}"] [data-part="context-column"] [data-context-card="workspace.changes"]`
           yield* seeAttached(page, `${changes} [data-context-place="review"]`)
           yield* seeAttached(page, `[data-thread-panel="${thread}"] header #diff-stat`)
           yield* seeAttached(page, `[data-thread-panel="${thread}"] header [data-share="open"]`)

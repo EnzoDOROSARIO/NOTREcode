@@ -8,6 +8,7 @@ import { Effect, Stream, SubscriptionRef } from 'effect'
 export const makeLanes = Effect.gen(function* () {
   const queries = yield* SubscriptionRef.make(0)
   const bulk = yield* SubscriptionRef.make(0)
+
   const idle = SubscriptionRef.changes(queries).pipe(
     Stream.filter(count => count === 0),
     Stream.runHead,

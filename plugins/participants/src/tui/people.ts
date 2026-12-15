@@ -19,7 +19,7 @@ const Listed = Schema.Struct({ profiles: Schema.Array(ProfileOf) })
 const RowKey = Schema.Struct({ participant: Schema.String })
 
 /** What a profile is, in one character: a person, an agent, a paired device, another installation, a service. */
-const badge: Readonly<Record<ProfileKind, string>> = { human: '●', agent: '▸', device: '▫', peer: '◇', service: '◦' }
+const badge = { human: '●', agent: '▸', device: '▫', peer: '◇', service: '◦' } satisfies Readonly<Record<ProfileKind, string>>
 
 /** Where the name came from, in the words a person reads: a nickname, a call that stored it, or the default. */
 const source = (profile: Profile): string => {

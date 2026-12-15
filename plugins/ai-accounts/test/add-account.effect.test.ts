@@ -32,6 +32,7 @@ const shell = "CLAUDE_CONFIG_DIR='/profiles/claude/claude-1' claude auth login"
 const opened = () =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(AddAccountDialogNoDeps, { scope: 'test' })
+
     return s.resolve(LoadProviders, AddAccountMessage.LoadedProviders({ providers }))
   })
 

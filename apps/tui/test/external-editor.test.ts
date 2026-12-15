@@ -31,6 +31,7 @@ const appendingEditor = Effect.gen(function* () {
   const file = path.join(root, 'editor.sh')
   yield* fs.writeFileString(file, '#!/bin/sh\nprintf \' world\\n\' >> "$1"\n')
   yield* fs.chmod(file, 0o755)
+
   return file
 })
 

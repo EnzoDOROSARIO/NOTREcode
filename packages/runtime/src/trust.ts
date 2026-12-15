@@ -1,7 +1,18 @@
 import { type FileChangeStamp, FileStamp, sameFileStamp } from '@notrecode/host'
-import { CurrentInvocation, defineOperation } from '@notrecode/kernel'
-import { Cause, Clock, Config, Context, Deferred, Effect, FileSystem, Option, Path, type PlatformError, Ref, Schema } from 'effect'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { Cause, Clock, Config, Deferred, Effect, FileSystem, Option, Path, type PlatformError, Record, Ref, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
+import {
+  type TrustChange,
+  type TrustConfigFile,
+  TrustError,
+  type TrustInfo,
+  type TrustLoads,
+  type TrustPolicy,
+  TrustReport,
+  type TrustStoreShape,
+} from '@notrecode/runtime-contracts/services'
 import { isInstallationHome, PluginSourceName } from './config.ts'
 
 /**
@@ -11,89 +22,7 @@ import { isInstallationHome, PluginSourceName } from './config.ts'
  * fingerprint of those files, so a trusted project that changes asks again.
  */
 
-const trustLevels = ['trusted', 'untrusted', 'changed'] as const
-export const TrustLevel = Schema.Literals(trustLevels)
-export type TrustLevel = typeof TrustLevel.Type
-
-/** Why a project is trusted: a stored human grant, `trust.default: "trusted"`, `NOTRECODE_TRUST_ALL=1`, or nothing to load. */
-const trustSources = ['store', 'default', 'environment', 'nothing-to-load', 'none'] as const
-export const TrustSource = Schema.Literals(trustSources)
-export type TrustSource = typeof TrustSource.Type
-
-/** The project config file and the top-level keys it sets, so `trust.status` can say what would load. */
-export const TrustConfigFile = Schema.Struct({ path: Schema.String, keys: Schema.Array(Schema.String) })
-export type TrustConfigFile = typeof TrustConfigFile.Type
-
-/** A directory that would be a plugin source once the project is trusted. */
-export const TrustLoadDirectory = Schema.Struct({ name: Schema.String, directory: Schema.String, exists: Schema.Boolean })
-export type TrustLoadDirectory = typeof TrustLoadDirectory.Type
-
-/** What a trusted project would load. Paths are absolute; `.notrecode` files are relative to it. */
-export const TrustLoads = Schema.Struct({
-  config: Schema.NullOr(TrustConfigFile),
-  files: Schema.Array(Schema.String),
-  /** `.notrecode/` files above the per-file cap: fingerprinted by size, mtime and their first and last 64 KiB. */
-  large: Schema.Array(Schema.String),
-  plugins: Schema.Array(Schema.String),
-  directories: Schema.Array(TrustLoadDirectory),
-  /** Claude Code / Codex files in the project that declare hooks (`.claude/settings*.json`, `.codex/hooks.json`). */
-  hooks: Schema.Array(Schema.String),
-})
-export type TrustLoads = typeof TrustLoads.Type
-
-export const TrustReport = Schema.Struct({
-  /** Canonical (real) path: the trust store is keyed by it. */
-  project: Schema.String,
-  status: TrustLevel,
-  source: TrustSource,
-  /** Content hash of the project config, hooks and plugin file list. */
-  fingerprint: Schema.String,
-  /** The fingerprint a human granted, when there is a grant for this project. */
-  trustedFingerprint: Schema.NullOr(Schema.String),
-  reaskOnChange: Schema.Boolean,
-  loads: TrustLoads,
-  /** What to do about an untrusted or changed project; `null` when nothing needs doing. */
-  hint: Schema.NullOr(Schema.String),
-})
-export type TrustReport = typeof TrustReport.Type
-
-/** The trust slice of `runtime.info`. */
-export const TrustInfo = Schema.Struct({
-  project: Schema.String,
-  status: TrustLevel,
-  source: TrustSource,
-  fingerprint: Schema.String,
-  hint: Schema.NullOr(Schema.String),
-})
-export type TrustInfo = typeof TrustInfo.Type
-
-export class TrustError extends Schema.TaggedError<TrustError>()('TrustError', {
-  reason: Schema.String,
-  hint: Schema.String,
-}) {}
-
-/** What the runtime does when a grant or a revoke lands in the process: load or unload the project sources. */
-export interface TrustChange {
-  readonly report: TrustReport
-  readonly previous: TrustLevel | null
-}
-
 type TrustReaction = (change: TrustChange) => Effect.Effect<void>
-
-export interface TrustStoreShape {
-  /** `trusted | untrusted | changed` for a project path, with what would load. Read-only. */
-  readonly status: (project: string) => Effect.Effect<TrustReport, TrustError>
-  /** Records a human grant pinned to the current fingerprint. */
-  readonly grant: (input: { readonly project: string; readonly confirm: boolean }) => Effect.Effect<TrustReport, TrustError>
-  /** Forgets the grant for a project. */
-  readonly revoke: (input: { readonly project: string }) => Effect.Effect<TrustReport, TrustError>
-  /** Installed once by the runtime, so a grant applies to the plugin host without a restart. */
-  readonly setReaction: (reaction: TrustReaction) => Effect.Effect<void>
-  /** Replaces `trust.default` / `trust.reaskOnChange` when the installation config changes; the next `status` uses them. */
-  readonly setPolicy: (policy: TrustPolicy) => Effect.Effect<void>
-}
-
-export class TrustStore extends Context.Service<TrustStore, TrustStoreShape>()('notrecode/runtime/TrustStore') {}
 
 export const TrustStatusInput = Schema.Struct({
   /** The project directory; defaults to the runtime's project. */
@@ -115,6 +44,7 @@ export const TrustRevokeInput = Schema.Struct({
 export const trustStatus = defineOperation({
   id: 'trust.status',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Reports whether a project directory is trusted, untrusted or changed since it was trusted, and what would load from its .notrecode/ (config keys, plugin files, plugin directories). Read-only.',
   input: TrustStatusInput,
@@ -125,6 +55,7 @@ export const trustStatus = defineOperation({
 export const trustGrant = defineOperation({
   id: 'trust.grant',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Trusts a project directory so its .notrecode/ config, plugins and hooks load, pinned to a content fingerprint. Runs only when the user asked: needs an explicit `confirm: true` and only a human participant may grant. Takes effect in this runtime without a restart: its plugins, profiles and config keys are re-applied on the new generation.',
   input: TrustGrantInput,
@@ -141,12 +72,6 @@ export const trustRevoke = defineOperation({
   output: TrustReport,
   error: TrustError,
 })
-
-/** The installation settings that decide whether a project may load before a grant. */
-export interface TrustPolicy {
-  readonly default: 'ask' | 'trusted'
-  readonly reaskOnChange: boolean
-}
 
 const StoredGrant = Schema.Struct({ fingerprint: Schema.String, grantedAt: Schema.Number, grantedBy: Schema.String })
 
@@ -238,34 +163,33 @@ type FingerprintEntry =
   | { readonly _tag: 'Link'; readonly key: string; readonly target: string }
 
 /** Reads the grant store; an unreadable or corrupt file trusts nobody and says how to fix it. */
-const emptyStore: Readonly<Record<string, typeof StoredGrant.Type>> = {}
+const emptyStore: Record.ReadonlyRecord<string, typeof StoredGrant.Type> = {}
 
-const readStore = (options: { readonly fs: FileSystem.FileSystem; readonly file: string }) =>
-  Effect.gen(function* () {
-    if (!(yield* options.fs.exists(options.file))) return emptyStore
-    const text = yield* options.fs.readFileString(options.file)
-    const decoded = yield* Effect.result(Schema.decodeUnknownEffect(TrustFile)(text))
-    if (decoded._tag === 'Failure') {
-      yield* Effect.logWarning(
-        `${options.file} is unreadable (${decoded.failure.message}), so no project is trusted. Fix or remove it; trusting a project again rewrites it.`,
-      )
-      return emptyStore
-    }
-    return decoded.success.projects
-  })
+const readStore = Effect.fn('store read')(function* (options: { readonly fs: FileSystem.FileSystem; readonly file: string }) {
+  if (!(yield* options.fs.exists(options.file))) return emptyStore
+  const text = yield* options.fs.readFileString(options.file)
+  const decoded = yield* Effect.result(Schema.decodeUnknownEffect(TrustFile)(text))
+  if (decoded._tag === 'Failure') {
+    yield* Effect.logWarning(
+      `${options.file} is unreadable (${decoded.failure.message}), so no project is trusted. Fix or remove it; trusting a project again rewrites it.`,
+    )
+    return emptyStore
+  }
 
-const writeStore = (options: {
+  return decoded.success.projects
+})
+
+const writeStore = Effect.fn('store write')(function* (options: {
   readonly fs: FileSystem.FileSystem
   readonly file: string
   readonly home: string
-  readonly projects: Readonly<Record<string, typeof StoredGrant.Type>>
-}) =>
-  Effect.gen(function* () {
-    const json = yield* Schema.encodeEffect(TrustFile)({ version: 1, projects: options.projects })
-    yield* options.fs.makeDirectory(options.home, { recursive: true })
-    yield* options.fs.writeFileString(`${options.file}.tmp`, json)
-    yield* options.fs.rename(`${options.file}.tmp`, options.file)
-  })
+  readonly projects: Record.ReadonlyRecord<string, typeof StoredGrant.Type>
+}) {
+  const json = yield* Schema.encodeEffect(TrustFile)({ version: 1, projects: options.projects })
+  yield* options.fs.makeDirectory(options.home, { recursive: true })
+  yield* options.fs.writeFileString(`${options.file}.tmp`, json)
+  yield* options.fs.rename(`${options.file}.tmp`, options.file)
+})
 
 /**
  * The trust store of one installation. Keyed by canonical project path; each grant pins a fingerprint of the project
@@ -295,7 +219,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
   const hashes = new Map<string, ReadonlyMap<string, HashedFile>>()
 
   /**
-   * A file's hash, reused while its change stamp holds (bench/recompute/trust-status.ts: every `config.get` hashed all of
+   * A file's hash, reused while its change stamp holds (verification/bench/recompute/trust-status.ts: every `config.get` hashed all of
    * `.notrecode/`). A stamp within the racy window of the moment it was hashed is never reused: a second write in the same
    * timestamp tick would leave it unchanged. A host without stamps hashes every time.
    */
@@ -312,6 +236,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
         const changed = stamp.value.mtimeNs > stamp.value.ctimeNs ? stamp.value.mtimeNs : stamp.value.ctimeNs
         hashed.next.set(absolute, { stamp: stamp.value, hash: digested, racy: now - changed < racyWindowNanos })
       }
+
       return digested
     })
 
@@ -324,6 +249,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       const stamp = yield* stamps.stamp(absolute)
       if (Option.isSome(stamp)) return { type: stamp.value.kind, size: stamp.value.size, mtimeMillis: Number(stamp.value.mtimeNs / 1_000_000n), stamp }
       const info = yield* fs.lstat(absolute)
+
       const mtimeMillis = Option.match(info.mtime, { onNone: () => 0, onSome: date => date.getTime() })
       return { type: info.type, size: info.size, mtimeMillis, stamp: Option.none<FileChangeStamp>() }
     })
@@ -333,6 +259,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
     Effect.gen(function* () {
       const { absolute, key, stat } = options
       if (stat.type === 'SymbolicLink') return Option.some({ _tag: 'Link', key, target: yield* fs.readLink(absolute) } satisfies FingerprintEntry)
+
       if (stat.type !== 'File') return Option.none<FingerprintEntry>()
       if (stat.size <= BigInt(maxHashedFileBytes)) return Option.some({ _tag: 'File', key, absolute, stamp: stat.stamp } satisfies FingerprintEntry)
       return Option.some({ _tag: 'Large', key, absolute, size: stat.size, mtimeMillis: stat.mtimeMillis } satisfies FingerprintEntry)
@@ -378,6 +305,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
           ),
         )
       yield* visit(options.root, '')
+
       return entries.toSorted((left, right) => left.key.localeCompare(right.key))
     })
 
@@ -385,6 +313,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
     Effect.gen(function* () {
       const buffer = new Uint8Array(length)
       const read = yield* file.read(buffer, { position })
+
       return buffer.subarray(0, read)
     })
 
@@ -398,12 +327,14 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
           const file = yield* fs.open(entry.absolute, { flag: 'r', noFollow: true })
           const head = yield* readRange(file, 0n, fingerprintEdgeBytes)
           const tail = yield* readRange(file, entry.size - BigInt(fingerprintEdgeBytes), fingerprintEdgeBytes)
+
           const combined = new Uint8Array(head.length + tail.length)
           combined.set(head)
           combined.set(tail, head.length)
           return combined
         }),
       )
+
       return `large:${entry.key}:${entry.size}:${entry.mtimeMillis}:${yield* hashBytes(edges)}`
     })
 
@@ -445,10 +376,9 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       const hints = Option.isSome(parsed)
         ? yield* Effect.option(Schema.decodeUnknownEffect(ProjectHints)(parsed.value))
         : Option.none<typeof ProjectHints.Type>()
-      const config: TrustConfigFile | null = Option.match(configText, {
-        onNone: () => null,
-        onSome: () => ({ path: configPath, keys: Option.match(parsed, { onNone: () => [], onSome: raw => Object.keys(raw) }) }),
-      })
+      const config: TrustConfigFile | null = Option.getOrNull(
+        Option.map(configText, () => ({ path: configPath, keys: Option.match(parsed, { onNone: () => [], onSome: raw => Object.keys(raw) }) })),
+      )
 
       const declared = Option.match(hints, {
         onNone: (): ReadonlyArray<string> => [],
@@ -487,6 +417,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
                 }),
               { concurrency: fingerprintConcurrency },
             )
+
             return { parts: [], entries: entries.flatMap(entry => (Option.isSome(entry) ? [entry.value] : [])) }
           }),
         { concurrency: fingerprintConcurrency },
@@ -512,6 +443,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
             if (!Option.exists(info, value => value.type === 'File')) return []
             const bytes = yield* fs.readFile(absolute)
             const declared = yield* Effect.option(Schema.decodeUnknownEffect(Schema.fromJsonString(HooksDeclared))(decoder.decode(bytes)))
+
             return Option.exists(declared, value => Object.keys(value.hooks).length > 0) ? [{ relative, absolute, bytes }] : []
           }),
         { concurrency: fingerprintConcurrency },
@@ -573,7 +505,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
     })
 
   // Opening the web page asks `config.get` and `profiles.list` about two dozen times at once, each walking and hashing
-  // `.notrecode/` again (bench/recompute/trust-status.ts).
+  // `.notrecode/` again (verification/bench/recompute/trust-status.ts).
   const inspectShared = singleFlight(inspect)
 
   const statusOf = (project: string) =>
@@ -581,8 +513,9 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       const current = yield* Ref.get(policy)
       const inspected = yield* inspectShared(project)
       const projects = yield* readStore({ fs, file: storeFile })
+
       const stored = Option.fromNullishOr(projects[project])
-      const trustedFingerprint = Option.match(stored, { onNone: () => null, onSome: grant => grant.fingerprint })
+      const trustedFingerprint = Option.getOrNull(Option.map(stored, grant => grant.fingerprint))
       const empty = inspected.loads.files.length === 0 && inspected.loads.plugins.length === 0 && inspected.loads.hooks.length === 0
       const { status, source } = trustOf({ trustAll, policy: current, empty, stored, fingerprint: inspected.fingerprint })
       const hint =
@@ -639,6 +572,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
         })
         const report = yield* statusOf(project)
         yield* reactionOf({ report, previous: before.status })
+
         return report
       }),
     )
@@ -653,10 +587,11 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
           fs,
           file: storeFile,
           home: options.home,
-          projects: Object.fromEntries(Object.entries(projects).filter(([key]) => key !== project)),
+          projects: Record.remove(projects, project),
         })
         const report = yield* statusOf(project)
         yield* reactionOf({ report, previous: before.status })
+
         return report
       }),
     )

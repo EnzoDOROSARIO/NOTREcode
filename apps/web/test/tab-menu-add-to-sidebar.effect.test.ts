@@ -3,7 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { type TabFacts, TabMenuView } from '../src/web/shell/tab-menu-view.ts'
+import { type TabFacts, TabMenuView } from '@notrecode/web-plugin/tab-menu-view'
 
 /**
  * A main-area tab's menu offers to add it to a sidebar (the lead's round: right-click a tab, Add to left or right
@@ -23,6 +23,7 @@ const facts = (over: Partial<TabFacts>): TabFacts => ({
   place: 'main',
   maximized: false,
   copiable: false,
+  shown: true,
   pluginEntries: [],
   ...over,
 })

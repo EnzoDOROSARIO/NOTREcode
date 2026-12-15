@@ -22,6 +22,10 @@ export interface TransferLimits {
 /** One workspace-dependent operation a placed workspace ran on a worker: the encoded output, or its own encoded error. */
 export type WorkspaceOperationResult = { readonly _tag: 'Output'; readonly output: unknown } | { readonly _tag: 'Failed'; readonly error: unknown }
 
+/** A `shell.run` input that asks for a background job. */
+const BackgroundInput = Schema.Struct({ background: Schema.Literal(true) })
+const isBackgroundInput = Schema.is(BackgroundInput)
+
 const sizeLabel = (bytes: number) =>
   bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`
 
@@ -68,8 +72,7 @@ export class WorkspaceTransfer {
    * A background job's id would name a job in the worker's own kernel, so a placed workspace runs foreground commands
    * only: the job would die with the placement and its id would mean nothing at the home.
    */
-  static readonly isBackgroundShell = (operation: string, input: unknown) =>
-    operation === 'shell.run' && typeof input === 'object' && input !== null && 'background' in input && input.background === true
+  static readonly isBackgroundShell = <Input>(operation: string, input: Input) => operation === 'shell.run' && isBackgroundInput(input)
 
   /**
    * The plan an upload follows: one chunk per file, in path order, so the index is the same on both sides however each

@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { local, type Runtime } from '@notrecode/runtime'
 import { type Migration, migrate, openStorage, type StorageDriver } from '@notrecode/storage'
 import { sqlStorageCases } from '@notrecode/storage/testing'
@@ -136,6 +136,7 @@ const bootLocal = <A, E>(options: {
 const titles = Effect.gen(function* () {
   const kernel = yield* Kernel
   const page = yield* Effect.flatMap(kernel.invokeEncoded('threads.list', {}), Schema.decodeUnknownEffect(ThreadPage))
+
   return page.threads.map(thread => thread.title).toSorted()
 })
 

@@ -1,8 +1,7 @@
 import { assert, describe, it, type TestContext } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Path, Schema } from 'effect'
-import { fill, openSession, platform, press, seeAttached, seeText, webmcpBrowser, type Viewport } from './dev-session.ts'
-import { pairedTools } from './paired-page.ts'
+import { fill, openSession, pairedTools, platform, press, seeAttached, seeText, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
 
 /**
  * The caret overlay on a real engine (plan invite-collab C7): mounted standalone over a textarea, it draws one labelled
@@ -28,8 +27,9 @@ describe('composer cursors in a real browser', () => {
       context =>
         Effect.gen(function* () {
           const path = yield* Path.Path
-          // `/@fs/` serves the probe by absolute path from Vite, as the browser-only modules the page cannot import.
-          const probe = `/@fs${path.join(import.meta.dirname, 'fixtures', 'composer-cursors-probe.ts')}`
+          // `/@fs/` serves the probe by absolute path from Vite, as the browser-only modules the page cannot import. The probe
+          // lives with the overlay in the drafts plugin; this test moves there with the browser session helpers.
+          const probe = `/@fs${path.join(import.meta.dirname, '..', '..', '..', 'plugins', 'drafts', 'test', 'fixtures', 'composer-cursors-probe.ts')}`
           const { openAt } = yield* openComposerSession(context, '[]')
           const page = yield* openAt(desktop, '/')
           yield* seeAttached(page, 'body')

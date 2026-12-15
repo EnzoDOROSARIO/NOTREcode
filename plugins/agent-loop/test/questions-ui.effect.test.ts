@@ -12,7 +12,7 @@ import { questionsCard, questionsPanel } from '../src/ui-metadata.ts'
 import { AnswerQuestion, LoadBoard, Questions, QuestionsMessage, ReadOpening, ReadThreadsSeen, UseReplyCommand, questionsUrl } from '../src/ui/questions.ts'
 
 /**
- * The Questions panel (`docs/research/thread-questions-2026-12-08.md` §8.3): one list of "Asked you" and "You asked",
+ * The Questions panel (`plugins/agent-loop/README.md`): one list of "Asked you" and "You asked",
  * grouped Open / Answered / History, an open row answering in place through `questions.answer`, a proposed reply
  * confirmed with one press, and every filter in the panel's own URL state — so two panels keep their own view (rule 7).
  */
@@ -128,6 +128,7 @@ const empty: QuestionBoard = {
 const opened = (url: Partial<typeof questionsUrl.defaults> = {}, boardValue: QuestionBoard = board, seenAt: number | null = null) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(Questions, {})
+
     s.resolve(questionsUrl.reading, { ...questionsUrl.defaults, ...url })
       .resolve(ReadOpening, QuestionsMessage.Opened({ thread: '', item: '' }))
       .resolve(questionsUrl.writing, undefined)
@@ -163,7 +164,7 @@ describe('the card and the panel agree on what is new', () => {
 
   it.effect('dots the same rows on the card and in the panel, and the panel puts only the old ones under Earlier', () =>
     Effect.gen(function* () {
-      const card = ContextCards.view({ card: questionsCard, answer: fixture, threadId: 't-1', since: seen })
+      const card = ContextCards.view({ now: 0, card: questionsCard, answer: fixture, threadId: 't-1', since: seen })
       const cardNew = (card?.rows ?? []).filter(each => each.new).map(each => each.label)
       assert.deepStrictEqual(cardNew, ['Ship the composer behind a flag?'], 'the answer under "Latest answer" shows its check, not a dot')
       // The card counts exactly the dots it draws: the panel's open "1 new"; the answer is told apart by its check.
@@ -174,6 +175,7 @@ describe('the card and the panel agree on what is new', () => {
       const pinned = (status: 'open' | 'answered', item = '') =>
         Effect.gen(function* () {
           const scene = yield* HtmlScene.make(Questions, {})
+
           return scene
             .resolve(questionsUrl.reading, { ...questionsUrl.defaults, status })
             .resolve(ReadOpening, QuestionsMessage.Opened({ thread: 't-1', item }))
@@ -237,10 +239,10 @@ describe('Questions panel', () => {
   // Codex-ask14: the card declares it is done as data (`settled`), so the strip and the fold never read a "✓" in its words.
   it.effect('the thread card reads answered and declares itself settled once every question is answered, not before', () =>
     Effect.sync(() => {
-      const done = ContextCards.view({ card: questionsCard, answer: { ...board, settled: 'answered' }, threadId: 't-1' })
+      const done = ContextCards.view({ now: 0, card: questionsCard, answer: { ...board, settled: 'answered' }, threadId: 't-1' })
       assert.strictEqual(done?.summary, 'answered')
       assert.strictEqual(done?.settled, 'answered')
-      const waiting = ContextCards.view({ card: questionsCard, answer: board, threadId: 't-1' })
+      const waiting = ContextCards.view({ now: 0, card: questionsCard, answer: board, threadId: 't-1' })
       assert.strictEqual(waiting?.summary, '1 answered of 4')
       assert.strictEqual(waiting?.settled, undefined)
       assert.isTrue(Schema.is(ContextCard)(questionsCard), 'the declaration decodes')

@@ -5,6 +5,7 @@ import { Host } from '@notrecode/host'
 import { type AliasTable, type CommandAlias, commandAliases, type AliasConfig } from './command-aliases.ts'
 import { type CommandEntry, commandEntry, commandGroups, commandTable, describeCommand, visibleCommands } from './command-table.ts'
 import { contributedRoots } from './contributed-index.ts'
+import { contributedIndex } from './contributed.gen.ts'
 import { type ContributedParsers, contributedTree } from './contributed.ts'
 import { type Generated, generatedCommands } from './exposed/commands.ts'
 import { generatedFor, leadingSettings, needsCurrent } from './exposed/load.ts'
@@ -63,8 +64,6 @@ const described =
 
 /** Mirrors the memory contract literals; the operation schemas stay the source of truth. */
 const operationKinds = ['query', 'mutation', 'stream', 'subscription'] as const
-const outputFormats = ['text', 'json', 'stream-json'] as const
-const permissionModes = ['ask', 'auto-edit', 'full-access', 'full-auto'] as const
 const shells = ['bash', 'zsh', 'fish'] as const
 
 /** Global settings, accepted before or after any command. Their values are read from argv before parsing (`settings.ts`). */
@@ -178,79 +177,6 @@ const agentFlag = Flag.optional(Flag.String('agent')).pipe(Flag.withDescription(
 const modelFlag = Flag.optional(Flag.String('model')).pipe(
   Flag.withDescription('Model id, e.g. anthropic/claude-sonnet-4-5 (`notre models list` shows the ids).'),
 )
-const yesFlag = Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Approve every parked tool call without asking.'))
-const workspaceFlag = Flag.Boolean('workspace').pipe(Flag.withDefault(false), Flag.withDescription("Create the new thread's JJ workspace together with it."))
-const permissionModeFlag = Flag.optional(Flag.Literals('permission-mode', permissionModes)).pipe(
-  Flag.withDescription("Set the thread's approval mode first (approvals.setMode): ask | auto-edit | full-access (full-auto is its old name)."),
-)
-
-const chat = Command.make(
-  'chat',
-  {
-    thread: Argument.optional(Argument.String('thread')).pipe(
-      Argument.withDescription(
-        'Thread id, or "new" to create one titled from the message (or from --title). One argument alone is the message, on a new thread.',
-      ),
-    ),
-    message: Argument.optional(Argument.String('message')).pipe(Argument.withDescription('The message to post before the turn starts; omit it with --follow.')),
-    agent: agentFlag,
-    model: modelFlag,
-    yes: yesFlag,
-    permissionMode: permissionModeFlag,
-    workspace: workspaceFlag,
-    title: Flag.optional(Flag.String('title')).pipe(
-      Flag.withDescription('Title of the new thread (default: the first line of the message); the landing queue describes the landed revision with it.'),
-    ),
-    attach: Flag.String('attach').pipe(
-      Flag.atLeast(0),
-      Flag.withDescription('Send a file with the message (repeatable): images and PDFs reach vision models, any file is kept as an artifact.'),
-    ),
-    follow: Flag.Boolean('follow').pipe(
-      Flag.withDefault(false),
-      Flag.withDescription('Attach to the turn already running on the thread instead of posting a message: streams it from where another client left off.'),
-    ),
-    after: Flag.optional(Flag.Int('after')).pipe(
-      Flag.withDescription('With --follow: the `cursor` of the last line you saw, to resume with no repeated and no lost event.'),
-    ),
-    ...remoteFlags,
-  },
-  config => {
-    const thread = Option.getOrUndefined(config.thread)
-    const message = Option.getOrUndefined(config.message)
-    // `notre chat "<prompt>"` is one turn on a new thread: the explicit form `notre` names when free text is refused
-    // (`cli.barePrompt`), and the shortest way to say the thing you want done. `new` stays the thread, so `notre chat new`
-    // is still the missing message it always was.
-    const target =
-      thread !== undefined && thread !== 'new' && message === undefined && !config.follow ? { thread: 'new', message: thread } : { thread, message }
-    const resolved = target.thread
-    if (resolved === undefined)
-      return Effect.fail(
-        cliErrors.failure(
-          'notre chat needs a thread and a message',
-          'Run `notre chat "<prompt>"` for one turn on a new thread, or `notre chat <thread> --follow` to attach to the turn already running there.',
-          'missing_required',
-        ),
-      )
-    return run(
-      () => import('./commands/chat.ts'),
-      module =>
-        module.runChat({
-          thread: resolved,
-          message: target.message,
-          agent: Option.getOrUndefined(config.agent),
-          model: Option.getOrUndefined(config.model),
-          yes: config.yes,
-          permissionMode: Option.getOrUndefined(config.permissionMode),
-          workspace: config.workspace,
-          title: Option.getOrUndefined(config.title),
-          attach: config.attach,
-          follow: config.follow,
-          after: Option.getOrUndefined(config.after),
-          target: targetOf(config),
-        }),
-    )
-  },
-).pipe(described('chat'))
 
 const serveInstall = Command.make(
   'install',
@@ -458,9 +384,6 @@ const repeated = (name: string, description: string) => Flag.String(name).pipe(F
 const logs = Command.make(
   'logs',
   {
-    process: Argument.optional(Argument.String('process')).pipe(
-      Argument.withDescription('A process name: reads its output instead of the shared server’s log.'),
-    ),
     lines: Flag.optional(Flag.Int('lines')).pipe(Flag.withDescription('Lines from the end (default 200).')),
     follow: Flag.Boolean('follow').pipe(
       Flag.withAlias('f'),
@@ -468,21 +391,64 @@ const logs = Command.make(
       Flag.withDescription('Keep printing what the log appends until the server stops.'),
     ),
     level: Flag.optional(Flag.String('level')).pipe(Flag.withDescription('Minimum level: warn drops info, error keeps only errors.')),
-    ...remoteFlags,
   },
   config =>
     run(
       () => import('./commands/logs.ts'),
       module =>
         module.logsCommand.logs({
-          process: Option.getOrUndefined(config.process),
           lines: Option.getOrUndefined(config.lines),
           follow: config.follow,
           level: Option.getOrUndefined(config.level),
-          target: targetOf(config),
         }),
     ),
 ).pipe(described('logs'))
+
+const toolsSelection = {
+  operations: repeated('operations', 'Only these operation ids (repeatable): `notre tools --operations a --operations b`.'),
+  include: repeated('include', 'Extra ids or `prefix.*` patterns to expose on top of the marked ones (repeatable).'),
+  exclude: repeated('exclude', 'Ids or `prefix.*` patterns to leave out (repeatable).'),
+  scope: Flag.optional(Flag.String('scope')).pipe(Flag.withDescription('`exposed` (default; what plugins marked) or `all` (every unary operation).')),
+}
+
+/** `notre tools`: the page of ids, and the `list` verb people type for it (`notre tools list` answers the same bytes). */
+const toolsPage = (verb: string) =>
+  Command.make(
+    verb,
+    {
+      limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Tools per page (default 40).')),
+      offset: Flag.optional(Flag.Int('offset')).pipe(Flag.withDescription('Skip this many tools: the page starts there.')),
+      query: Flag.optional(Flag.String('query')).pipe(Flag.withDescription('Only ids containing this text.')),
+      ...toolsSelection,
+      ...remoteFlags,
+    },
+    config => {
+      const scope = Option.getOrUndefined(config.scope)
+      if (scope !== undefined && scope !== 'exposed' && scope !== 'all')
+        return Effect.fail(cliErrors.failure(`--scope takes exposed or all, not ${scope}`, 'Run `notre tools --help` for its flags.', 'invalid_value'))
+      return run(
+        () => import('./commands/tools.ts'),
+        module =>
+          module.tools.list({
+            limit: Option.getOrElse(() => module.tools.defaultToolsLimit)(config.limit),
+            offset: Option.getOrElse(() => 0)(config.offset),
+            query: Option.getOrUndefined(config.query),
+            operations: config.operations,
+            include: config.include,
+            exclude: config.exclude,
+            scope,
+            target: targetOf(config),
+          }),
+      )
+    },
+  )
+
+/**
+ * The `tools` group: the page itself, its `list` verb (the word people type for it), and every generated verb exposures
+ * declare under `tools.*` (`describe`, `search`, …). One `withSubcommands` call, because effect/cli keeps only the last.
+ */
+const toolsGroup = (generated: Generated) =>
+  toolsPage('tools').pipe(generatedCommands.withGenerated(generated, 'tools', [toolsPage('list').pipe(described('tools list'))]), described('tools'))
 
 const tool = Command.make(
   'tool',
@@ -638,71 +604,70 @@ const tuiColors = ['auto', 'truecolor', '256', '16', 'none'] as const
  * TUI's 229 KB index), so a person reads the app while the attach or the boot runs. A refused `--url`, a thin client that
  * cannot connect or a boot that fails then hands the shell its screen back before the hint prints.
  */
-const tuiCommand = (options: {
+const tuiCommand = Effect.fn('tui command')(function* (options: {
   readonly url: string | undefined
   readonly tokenEnv: string | undefined
   readonly color: string | undefined
   readonly mouse: boolean | undefined
   readonly hot: boolean | undefined
-}) =>
-  Effect.gen(function* () {
-    const argv = [
-      ...(options.url === undefined ? [] : ['--url', options.url]),
-      ...(options.tokenEnv === undefined ? [] : ['--token-env', options.tokenEnv]),
-      ...(options.color === undefined ? [] : ['--color', options.color]),
-      ...(options.mouse === undefined ? [] : [options.mouse ? '--mouse' : '--no-mouse']),
-    ]
-    const env = yield* Effect.flatMap(Host, host => host.env)
-    const painted = yield* Effect.flatMap(
-      Effect.promise(() => import('@notrecode/tui/first-paint')),
-      module =>
-        module.firstPaint({ argv, env }).pipe(
-          Effect.provide(rawTerminal),
-          Effect.map(frame => (frame === false ? false : { mouse: frame.mouse, exit: module.Paint.exit })),
-        ),
-    )
-    // Once the loop runs it leaves the alternate screen itself; leaving it twice would move the cursor back over the hint.
-    const loopOwnsScreen = yield* Ref.make(false)
-    const rest = Effect.gen(function* () {
-      // `--hot` serves this checkout's modules, which a shared server's connection cannot do: it runs in-process. Without
-      // `--url` the loop starts before the shared server or the kernel answers (`runLocalTui`).
-      const url = options.url
-      const thin =
-        options.hot === true
-          ? false
-          : yield* Effect.flatMap(
-              Effect.promise(() => import('./shared-server/thin-tui.ts')),
-              module =>
-                url === undefined
-                  ? module.runLocalTui({
-                      ...options,
-                      onLoop: Ref.set(loopOwnsScreen, true),
-                      inProcess: boot =>
-                        Effect.flatMap(
-                          Effect.promise(() => import('./commands/tui.ts')),
-                          module => module.inProcessConnection(boot),
-                        ),
-                    })
-                  : module.runThinTui({ ...options, url }),
-            ).pipe(Effect.mapError(cliErrors.renderError))
-      if (thin) return
-      return yield* run(
-        () => import('./commands/tui.ts'),
-        module => module.tui(options),
-      )
-    })
-    if (painted === false) return yield* rest
-    const exit = painted.exit({ mouse: painted.mouse })
-    return yield* rest.pipe(
-      Effect.onError(() =>
-        Effect.gen(function* () {
-          if (yield* Ref.get(loopOwnsScreen)) return
-          const terminal = yield* Terminal.Terminal
-          yield* terminal.display(exit)
-        }).pipe(Effect.provide(rawTerminal), Effect.ignore),
+}) {
+  const argv = [
+    ...(options.url === undefined ? [] : ['--url', options.url]),
+    ...(options.tokenEnv === undefined ? [] : ['--token-env', options.tokenEnv]),
+    ...(options.color === undefined ? [] : ['--color', options.color]),
+    ...(options.mouse === undefined ? [] : [options.mouse ? '--mouse' : '--no-mouse']),
+  ]
+  const env = yield* Effect.flatMap(Host, host => host.env)
+  const painted = yield* Effect.flatMap(
+    Effect.promise(() => import('@notrecode/tui/first-paint')),
+    module =>
+      module.firstPaint({ argv, env }).pipe(
+        Effect.provide(rawTerminal),
+        Effect.map(frame => (frame === false ? false : { mouse: frame.mouse, exit: module.Paint.exit })),
       ),
+  )
+  // Once the loop runs it leaves the alternate screen itself; leaving it twice would move the cursor back over the hint.
+  const loopOwnsScreen = yield* Ref.make(false)
+  const rest = Effect.gen(function* () {
+    // `--hot` serves this checkout's modules, which a shared server's connection cannot do: it runs in-process. Without
+    // `--url` the loop starts before the shared server or the kernel answers (`runLocalTui`).
+    const url = options.url
+    const thin =
+      options.hot === true
+        ? false
+        : yield* Effect.flatMap(
+            Effect.promise(() => import('./shared-server/thin-tui.ts')),
+            module =>
+              url === undefined
+                ? module.runLocalTui({
+                    ...options,
+                    onLoop: Ref.set(loopOwnsScreen, true),
+                    inProcess: boot =>
+                      Effect.flatMap(
+                        Effect.promise(() => import('./commands/tui.ts')),
+                        module => module.inProcessConnection(boot),
+                      ),
+                  })
+                : module.runThinTui({ ...options, url }),
+          ).pipe(Effect.mapError(cliErrors.renderError))
+    if (thin) return
+    return yield* run(
+      () => import('./commands/tui.ts'),
+      module => module.tui(options),
     )
   })
+  if (painted === false) return yield* rest
+  const exit = painted.exit({ mouse: painted.mouse })
+  return yield* rest.pipe(
+    Effect.onError(() =>
+      Effect.gen(function* () {
+        if (yield* Ref.get(loopOwnsScreen)) return
+        const terminal = yield* Terminal.Terminal
+        yield* terminal.display(exit)
+      }).pipe(Effect.provide(rawTerminal), Effect.ignore),
+    ),
+  )
+})
 
 const tui = Command.make(
   'tui',
@@ -736,52 +701,6 @@ const tui = Command.make(
 ).pipe(described('tui'))
 
 /**
- * `notre replay`: keep a session (`record`) and open one (`play`). Both are local by construction — a recording holds the
- * answers a session got, so nothing in the player may call a kernel — which is why neither takes the remote flags.
- */
-const replay = Command.make('replay').pipe(
-  described('replay'),
-  Command.withSubcommands([
-    Command.make(
-      'record',
-      {
-        out: Flag.optional(Flag.String('out')).pipe(Flag.withDescription('The file to write (default: <home>/replays/<timestamp>.notrereplay).')),
-        color: Flag.optional(Flag.Literals('color', tuiColors)).pipe(Flag.withDescription('Color depth of the recorded session (default: auto).')),
-        mouse: Flag.optional(Flag.Boolean('mouse')).pipe(Flag.withDescription('Mouse reporting in the recorded session (default on).')),
-      },
-      config =>
-        run(
-          () => import('./commands/replay.ts'),
-          module =>
-            module.replay.record({
-              out: Option.getOrUndefined(config.out),
-              color: Option.getOrUndefined(config.color),
-              mouse: Option.getOrUndefined(config.mouse),
-            }),
-        ),
-    ).pipe(described('replay record')),
-    Command.make(
-      'play',
-      {
-        file: Argument.String('file').pipe(Argument.withDescription('A `.notrereplay` written by `notre replay record`.')),
-        color: Flag.optional(Flag.Literals('color', tuiColors)).pipe(Flag.withDescription('Color depth of the player (default: auto).')),
-        frameMs: Flag.optional(Flag.Int('frame-ms')).pipe(Flag.withDescription('How long one frame stays while playing, in milliseconds (default 500).')),
-      },
-      config =>
-        run(
-          () => import('./commands/replay.ts'),
-          module =>
-            module.replay.play({
-              file: config.file,
-              color: Option.getOrUndefined(config.color),
-              frameMillis: Option.getOrUndefined(config.frameMs),
-            }),
-        ),
-    ).pipe(described('replay play')),
-  ]),
-)
-
-/**
  * `notre -r` / `notre --resume` with no id asks for the picker. An Effect CLI flag always reads a value, so the argv rewrites
  * the bare flag to `--resume=`: the empty string is the picker request, and no thread id is ever empty.
  */
@@ -799,6 +718,17 @@ const normalizeBareResume = (args: ReadonlyArray<string>): ReadonlyArray<string>
   ]
 }
 
+/**
+ * `notre -p …` is the cli-headless plugin's `headless` command: `-p`/`--print` is dropped and the word put first, so the
+ * root keeps no turn code. `--detach` stays the core shared-server door (it boots nothing here), so it is left alone.
+ */
+const printToHeadless = (args: ReadonlyArray<string>): ReadonlyArray<string> => {
+  const end = args.indexOf('--')
+  const head = end === -1 ? args : args.slice(0, end)
+  if (!head.some(arg => arg === '-p' || arg === '--print') || head.includes('--detach')) return args
+  return ['headless', ...args.filter((arg, index) => (end !== -1 && index >= end) || (arg !== '-p' && arg !== '--print'))]
+}
+
 /** The picker request `normalizeBareResume` leaves in the flag's value. */
 const bareResume = (resume: string | undefined): boolean => resume === ''
 
@@ -811,38 +741,37 @@ const resumeThreadId = (resume: string | undefined): string | undefined => (resu
  * a failure to reach one, `--safe`, `--profile` and an LKG rollback; every other failure is a hint, never a silent second
  * runtime.
  */
-const replCommand = (options: {
+const replCommand = Effect.fn('repl command')(function* (options: {
   readonly agent: string | undefined
   readonly model: string | undefined
   readonly thread: string | undefined
   readonly continueLast: boolean
   readonly resumePick: boolean
   readonly initialPrompt: string | undefined
-}) =>
-  Effect.gen(function* () {
-    if (options.continueLast && (options.thread !== undefined || options.resumePick))
-      return yield* cliErrors.failure(
-        '-c and --resume both pick a thread',
-        'Use one: -c for the latest thread here, --resume [<id>] for a given thread or a picker.',
-        'invalid_value',
-      )
-    const thin = yield* Effect.flatMap(
-      Effect.promise(() => import('./shared-server/thin-repl.ts')),
-      module =>
-        module.runThinRepl({
-          repl: options,
-          inProcess: Effect.flatMap(
-            Effect.promise(() => import('./commands/repl.ts')),
-            repl => repl.inProcessRepl,
-          ).pipe(Effect.mapError(cliErrors.renderError)),
-        }),
-    ).pipe(Effect.mapError(cliErrors.renderError))
-    if (thin) return
-    return yield* run(
-      () => import('./commands/repl.ts'),
-      module => module.runRepl(options),
+}) {
+  if (options.continueLast && (options.thread !== undefined || options.resumePick))
+    return yield* cliErrors.failure(
+      '-c and --resume both pick a thread',
+      'Use one: -c for the latest thread here, --resume [<id>] for a given thread or a picker.',
+      'invalid_value',
     )
-  })
+  const thin = yield* Effect.flatMap(
+    Effect.promise(() => import('./shared-server/thin-repl.ts')),
+    module =>
+      module.runThinRepl({
+        repl: options,
+        inProcess: Effect.flatMap(
+          Effect.promise(() => import('./commands/repl.ts')),
+          repl => repl.inProcessRepl,
+        ).pipe(Effect.mapError(cliErrors.renderError)),
+      }),
+  ).pipe(Effect.mapError(cliErrors.renderError))
+  if (thin) return
+  return yield* run(
+    () => import('./commands/repl.ts'),
+    module => module.runRepl(options),
+  )
+})
 
 const repl = Command.make(
   'repl',
@@ -880,7 +809,6 @@ const root = {
     Flag.withDefault(false),
     Flag.withDescription('With -p: submit the turn to the running shared server and exit, printing the thread id (`notre server restart` starts one).'),
   ),
-  outputFormat: Flag.Literals('output-format', outputFormats).pipe(Flag.withDefault('text'), Flag.withDescription('-p output: text | json | stream-json.')),
   continueLast: Flag.Boolean('continue').pipe(
     Flag.withAlias('c'),
     Flag.withDefault(false),
@@ -894,16 +822,6 @@ const root = {
   ),
   agent: agentFlag,
   model: modelFlag,
-  yes: yesFlag,
-  permissionMode: permissionModeFlag,
-  workspace: workspaceFlag,
-  jsonSchema: Flag.optional(Flag.String('json-schema')).pipe(
-    Flag.withDescription('JSON Schema (inline or a file) the final answer must match: structured_output.'),
-  ),
-  includePartialMessages: Flag.Boolean('include-partial-messages').pipe(
-    Flag.withDefault(false),
-    Flag.withDescription('stream-json: also emit reasoning deltas and run activity events.'),
-  ),
 }
 
 const visibleNames = [...new Set(visibleCommands.map(entry => entry.path.split(' ')[0] ?? '').filter(name => name.length > 0))]
@@ -956,84 +874,69 @@ const defaultInterface = Effect.gen(function* () {
   return yield* setting.readDefaultInterface({ env })
 })
 
-const rootHandler = (config: {
+const rootHandler = Effect.fn('root handler')(function* (config: {
   readonly prompt: Option.Option<string>
   readonly print: boolean
   readonly detach: boolean
-  readonly outputFormat: (typeof outputFormats)[number]
   readonly continueLast: boolean
   readonly resume: Option.Option<string>
   readonly agent: Option.Option<string>
   readonly model: Option.Option<string>
-  readonly yes: boolean
-  readonly permissionMode: Option.Option<(typeof permissionModes)[number]>
-  readonly workspace: boolean
-  readonly jsonSchema: Option.Option<string>
-  readonly includePartialMessages: boolean
-}) =>
-  Effect.gen(function* () {
-    const prompt = Option.getOrUndefined(config.prompt)
-    if (config.continueLast && Option.isSome(config.resume))
-      return yield* cliErrors.failure(
-        '-c and --resume both pick a thread',
-        'Use one: -c for the latest thread here, --resume [<id>] for a given thread or a picker.',
-        'invalid_value',
-      )
-    if (config.detach && !config.print) return yield* detachRefusal('`notre` on its own opens the REPL.', 'invalid_value')
-    if (config.print)
-      return yield* run(
-        () => import('./commands/headless.ts'),
-        module =>
-          module.runHeadless({
-            prompt,
-            detach: config.detach,
-            outputFormat: config.outputFormat,
-            continueLast: config.continueLast,
-            resume: Option.getOrUndefined(config.resume),
-            agent: Option.getOrUndefined(config.agent),
-            model: Option.getOrUndefined(config.model),
-            yes: config.yes,
-            permissionMode: Option.getOrUndefined(config.permissionMode),
-            workspace: config.workspace,
-            jsonSchema: Option.getOrUndefined(config.jsonSchema),
-            includePartialMessages: config.includePartialMessages,
-          }),
-      )
-    const stdio = yield* Stdio.Stdio
-    const interactive = (yield* stdio.stdinIsTerminal) && (yield* stdio.stdoutIsTerminal)
-    // `cli.barePrompt: explicit` (the default) refuses a prompt here too, so the answer is the same whether the words came
-    // before or after `--`: one refusal, one hint, on a terminal and in a pipe alike. The guard refused the plain spellings
-    // before any boot; this catches what it leaves to the parser (`notre -- <prompt>`, a word after a global flag).
-    if (prompt !== undefined && (yield* barePromptOf) === 'explicit') return yield* unknownCommand(prompt)
-    if (!interactive) {
-      if (prompt !== undefined) return yield* unknownCommand(prompt)
-      // The same screen `notre --help` prints, from the same tables: a bare `notre` in a pipe is a person asking what to do.
-      const generated = yield* generatedFor.args(['--help'])
-      const out = yield* Output
-      return yield* out.line(helpTiers.render({ generated }))
-    }
-    // `cli.defaultInterface: tui` opens the full-screen UI; a prompt, an agent, a model, -c or --resume keep the REPL.
-    const plain = prompt === undefined && Option.isNone(config.agent) && Option.isNone(config.model) && !config.continueLast && Option.isNone(config.resume)
-    if (plain && (yield* defaultInterface) === 'tui')
-      return yield* tuiCommand({ url: undefined, tokenEnv: undefined, color: undefined, mouse: undefined, hot: undefined })
-    return yield* replCommand({
-      agent: Option.getOrUndefined(config.agent),
-      model: Option.getOrUndefined(config.model),
-      thread: resumeThreadId(Option.getOrUndefined(config.resume)),
-      continueLast: config.continueLast,
-      resumePick: bareResume(Option.getOrUndefined(config.resume)),
-      initialPrompt: prompt,
-    })
+}) {
+  const prompt = Option.getOrUndefined(config.prompt)
+  if (config.continueLast && Option.isSome(config.resume))
+    return yield* cliErrors.failure(
+      '-c and --resume both pick a thread',
+      'Use one: -c for the latest thread here, --resume [<id>] for a given thread or a picker.',
+      'invalid_value',
+    )
+  if (config.detach && !config.print) return yield* detachRefusal('`notre` on its own opens the REPL.', 'invalid_value')
+  // A `-p` without `--detach` never reaches the root: `printToHeadless` hands it to the cli-headless plugin.
+  if (config.print)
+    return yield* run(
+      () => import('./shared-server/detach.ts'),
+      module =>
+        module.detachPrompt({
+          prompt,
+          thread: Option.getOrUndefined(config.resume),
+          continueLast: config.continueLast,
+          agent: Option.getOrUndefined(config.agent),
+          model: Option.getOrUndefined(config.model),
+        }),
+    )
+  const stdio = yield* Stdio.Stdio
+  const interactive = (yield* stdio.stdinIsTerminal) && (yield* stdio.stdoutIsTerminal)
+  // `cli.barePrompt: explicit` (the default) refuses a prompt here too, so the answer is the same whether the words came
+  // before or after `--`: one refusal, one hint, on a terminal and in a pipe alike. The guard refused the plain spellings
+  // before any boot; this catches what it leaves to the parser (`notre -- <prompt>`, a word after a global flag).
+  if (prompt !== undefined && (yield* barePromptOf) === 'explicit') return yield* unknownCommand(prompt)
+  if (!interactive) {
+    if (prompt !== undefined) return yield* unknownCommand(prompt)
+    // The same screen `notre --help` prints, from the same tables: a bare `notre` in a pipe is a person asking what to do.
+    const generated = yield* generatedFor.args(['--help'])
+    const out = yield* Output
+    return yield* out.line(helpTiers.render({ generated }))
+  }
+  // `cli.defaultInterface: tui` opens the full-screen UI; a prompt, an agent, a model, -c or --resume keep the REPL.
+  const plain = prompt === undefined && Option.isNone(config.agent) && Option.isNone(config.model) && !config.continueLast && Option.isNone(config.resume)
+  if (plain && (yield* defaultInterface) === 'tui')
+    return yield* tuiCommand({ url: undefined, tokenEnv: undefined, color: undefined, mouse: undefined, hot: undefined })
+  return yield* replCommand({
+    agent: Option.getOrUndefined(config.agent),
+    model: Option.getOrUndefined(config.model),
+    thread: resumeThreadId(Option.getOrUndefined(config.resume)),
+    continueLast: config.continueLast,
+    resumePick: bareResume(Option.getOrUndefined(config.resume)),
+    initialPrompt: prompt,
   })
+})
 
 /** Every hand-written top-level command, in help order, by name: a subtree builds only the one an argv names. */
 const builders = [
   ['status', (generated: Generated) => generatedCommands.attach(generated, status)],
   ['ops', (generated: Generated) => generatedCommands.attach(generated, ops)],
-  ['chat', (generated: Generated) => generatedCommands.attach(generated, chat)],
   ['repl', (generated: Generated) => generatedCommands.attach(generated, repl)],
   ['tui', (generated: Generated) => generatedCommands.attach(generated, tui)],
-  ['replay', () => replay],
   ['guide', (generated: Generated) => generatedCommands.attach(generated, guide)],
   ['completions', (generated: Generated) => generatedCommands.attach(generated, completions)],
   ['serve', (generated: Generated) => generatedCommands.attach(generated, serve)],
@@ -1042,6 +945,7 @@ const builders = [
   ['setup', (generated: Generated) => generatedCommands.attach(generated, setup)],
   ['trust', (generated: Generated) => trust(generated)],
   ['logs', () => logs],
+  ['tools', (generated: Generated) => toolsGroup(generated)],
   ['tool', (generated: Generated) => generatedCommands.attach(generated, tool)],
   ['lkg', (generated: Generated) => lkg(generated)],
   ['upgrade', () => upgrade],
@@ -1155,31 +1059,31 @@ const missingSpelling = (message: string): string | undefined => {
   return option?.[1] === undefined ? undefined : `--${option[1].replace(/^--/u, '')}`
 }
 
-const fromParseError = (error: CliError.ShowHelp) =>
-  Effect.gen(function* () {
-    const formatter = yield* CliOutput.Formatter
-    const [first] = error.errors
-    const path = error.commandPath.join(' ')
-    // `--detach` is the root command's one-shot flag: anywhere else it is not a mistyped flag of that command, and the
-    // nearest local flag (`notre chat --attach`) does something else entirely.
-    if (first?._tag === 'UnrecognizedOption' && first.option === '--detach')
-      return yield* detachRefusal(`\`${path}\` runs the turn in this process.`, 'unknown_option')
-    const formatted = error.errors.map(each =>
-      formatter
-        .formatCliError(each)
-        .replace(/^\s*(?:error:\s*)?/iu, '')
-        .trim(),
-    )
-    const spelled = formatted.map(missingSpelling)
-    const message = spelled.length > 0 && spelled.every(each => each !== undefined) ? `${path} needs ${spelled.join(', ')}` : formatted.join('; ')
-    const suggestion = globalFlagSuggestion(error)
-    const hint = `Run \`${path} --help\` for its arguments and flags; \`notre guide commands\` lists every command.`
-    return cliErrors.failure(
-      message.length === 0 ? `invalid invocation of ${path}` : message,
-      suggestion === undefined ? hint : `Did you mean ${suggestion}? ${hint}`,
-      usageCodeOf(first?._tag ?? '') ?? 'invalid_value',
-    )
-  })
+const fromParseError = Effect.fn('from parse error')(function* (error: CliError.ShowHelp) {
+  const formatter = yield* CliOutput.Formatter
+  const [first] = error.errors
+  const path = error.commandPath.join(' ')
+  // `--detach` is the root command's one-shot flag: anywhere else it is not a mistyped flag of that command, and the
+  // nearest local flag (`notre chat --attach`) does something else entirely.
+  if (first?._tag === 'UnrecognizedOption' && first.option === '--detach')
+    return yield* detachRefusal(`\`${path}\` runs the turn in this process.`, 'unknown_option')
+
+  const formatted = error.errors.map(each =>
+    formatter
+      .formatCliError(each)
+      .replace(/^\s*(?:error:\s*)?/iu, '')
+      .trim(),
+  )
+  const spelled = formatted.map(missingSpelling)
+  const message = spelled.length > 0 && spelled.every(each => each !== undefined) ? `${path} needs ${spelled.join(', ')}` : formatted.join('; ')
+  const suggestion = globalFlagSuggestion(error)
+  const hint = `Run \`${path} --help\` for its arguments and flags; \`notre guide commands\` lists every command.`
+  return cliErrors.failure(
+    message.length === 0 ? `invalid invocation of ${path}` : message,
+    suggestion === undefined ? hint : `Did you mean ${suggestion}? ${hint}`,
+    usageCodeOf(first?._tag ?? '') ?? 'invalid_value',
+  )
+})
 
 /** Help and version go to stdout through `Output`; invalid invocations are rendered by `main` from the failure. */
 const presenterFor = (out: typeof Output.Service, afterHelp?: string) =>
@@ -1258,6 +1162,7 @@ const cachedGenerated = Effect.gen(function* () {
   const { exposedManifest } = yield* Effect.promise(() => import('./exposed/manifest.ts'))
   const { exposedPlan } = yield* Effect.promise(() => import('./exposed/plan.ts'))
   const manifest = yield* exposedManifest.inspect
+
   // Which plugin serves each operation, for the recovery path a failure prints: `origin` read here, because a command
   // renders its own failure where it happens and the printer cannot add it afterwards. No manifest, no claim.
   cliErrors.printWith({ owners: cliErrors.ownersOf(manifest.operations) })
@@ -1296,19 +1201,65 @@ const offOwnerOf = (words: ReadonlyArray<string>) =>
   }).pipe(Effect.orElseSucceed(() => undefined))
 
 /**
+ * The refusal a plugin's own declaration gives for a typed line while it is off, with this installation's home filled in.
+ * A declaration that names none leaves the guard's generic line (`off-plugin.ts`), so a plugin keeps its own words only
+ * where it wrote them.
+ */
+const whenOffOf = (id: string, words: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const spelled = contributedIndex.filter(
+      entry =>
+        entry.plugin === id && entry.whenOff !== undefined && entry.path.length <= words.length && entry.path.every((word, index) => word === words[index]),
+    )
+    const longest = spelled.toSorted((left, right) => right.path.length - left.path.length)[0]
+    if (longest?.whenOff === undefined) return undefined
+    const { locate } = yield* Effect.promise(() => import('./exposed/plugin-state.ts'))
+    const where = yield* locate
+
+    return {
+      message: longest.whenOff.message.replaceAll('{home}', where.home),
+      hint: longest.whenOff.hint.replaceAll('{home}', where.home),
+    }
+  }).pipe(Effect.orElseSucceed(() => undefined))
+
+/**
  * The plugin a typed command line belongs to while it is off. A word that names a plugin of this installation is that
  * plugin (`notre watchtower`); otherwise it is the built-in whose declaration spells the line — `notre traces` is the tracing
- * plugin's group, `notre code run` codemode's `code.run` under a `code` group code-intel serves too. Every answer comes from
+ * plugin's group, `notre codemode run` codemode's `codemode.run`. Every answer comes from
  * the declarations (`./exposed/manifest.ts`), never from a group's spelling: `accounts` is `ai-accounts`.
  */
-const offPluginFor = (words: ReadonlyArray<string>): Effect.Effect<OffPlugin | undefined, never, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const [word = ''] = words
-    const named = yield* pluginStateOf(word)
-    if (named === 'disabled' || named === 'builtin-off') return { id: word, command: `notre ${word}`, state: named }
-    const owner = yield* offOwnerOf(words)
-    return owner === undefined ? undefined : { id: owner.plugin, command: `notre ${words.join(' ')}`, state: owner.state, declared: true }
-  })
+const offPluginFor = Effect.fn('off plugin for')(function* (
+  words: ReadonlyArray<string>,
+): Effect.fn.Return<OffPlugin | undefined, never, FileSystem.FileSystem | Path.Path> {
+  const [word = ''] = words
+  const named = yield* pluginStateOf(word)
+  if (named === 'disabled' || named === 'builtin-off') {
+    // A plugin word below which the plugin declares the whole line names that line (`notre codemode run` is codemode's
+    // `codemode.run`), unless a hand-written group owns the words: `notre drop list` is the drop group's, and its own
+    // refusal names the group (`refuseMistypedCommand` leaves it to that group's parser).
+    const handWrittenBelow = handWrittenPaths.some(path => path.length > 1 && path[0] === word)
+    const owner = words.length > 1 && !handWrittenBelow ? yield* offOwnerOf(words) : undefined
+    const whenOff = yield* whenOffOf(word, words)
+
+    return {
+      id: word,
+      command: `notre ${owner?.plugin === word ? words.join(' ') : word}`,
+      state: named,
+      ...(whenOff === undefined ? {} : { whenOff }),
+    }
+  }
+  const owner = yield* offOwnerOf(words)
+  if (owner === undefined) return undefined
+  const whenOff = yield* whenOffOf(owner.plugin, words)
+
+  return {
+    id: owner.plugin,
+    command: `notre ${words.join(' ')}`,
+    state: owner.state,
+    declared: true,
+    ...(whenOff === undefined ? {} : { whenOff }),
+  }
+})
 
 /**
  * A typed line the tables know. A group word alone (`notre watchtower`) is not one: the paths carry a group so a word below
@@ -1324,32 +1275,33 @@ const isKnownLine = (words: ReadonlyArray<string>, paths: ReadonlyArray<Readonly
  * it on instead of printing the root's REPL help or offering to spend a model turn on the word. A declared word no plugin
  * claims (`layout`, a summary with nothing behind it) names the whole command list: never a dead end, never the root help.
  */
-const refuseUnservedGroup = (options: {
+const refuseUnservedGroup = Effect.fn('refuse unserved group')(function* (options: {
   readonly args: ReadonlyArray<string>
   readonly generated: Generated
-}): Effect.Effect<void, CliFailure, CliRequirements> =>
-  Effect.gen(function* () {
-    const words = typedCommandWords(options.args)
-    const [word = ''] = words ?? []
-    if (word === '') return
-    if (!helpTiers.unservedGroups({ entries: commandTable, groups: commandGroups, generated: options.generated }).has(word)) return
-    const owner = yield* offOwnerOf([word])
-    if (owner === undefined) {
-      // Nothing declares the word: a summary somebody wrote for commands no plugin here contributes.
-      const state = yield* pluginStateOf(word)
+}): Effect.fn.Return<void, CliFailure, CliRequirements> {
+  const words = typedCommandWords(options.args)
+  const [word = ''] = words ?? []
+  if (word === '') return
+  if (!helpTiers.unservedGroups({ entries: commandTable, groups: commandGroups, generated: options.generated }).has(word)) return
+  const owner = yield* offOwnerOf([word])
+  if (owner === undefined) {
+    // Nothing declares the word: a summary somebody wrote for commands no plugin here contributes.
+    const state = yield* pluginStateOf(word)
+    if (state !== 'disabled' && state !== 'builtin-off')
       return yield* Effect.fail(
-        state === 'disabled' || state === 'builtin-off'
-          ? offPluginFailure({ id: word, command: `notre ${word}`, state })
-          : cliErrors.failure(
-              `notre ${word} is not a command: nothing in this build serves the ${word} group`,
-              `notre --help --all lists every command this build has, and notre plugins list shows which plugins are on: one that contributes the group appears there once it is enabled.`,
-              'unknown_command',
-            ),
+        cliErrors.failure(
+          `notre ${word} is not a command: nothing in this build serves the ${word} group`,
+          `notre --help --all lists every command this build has, and notre plugins list shows which plugins are on: one that contributes the group appears there once it is enabled.`,
+          'unknown_command',
+        ),
       )
-    }
-    // Declared and off: the plugin, and the command that turns it on (the same answer or refuseMistypedCommand gives).
-    return yield* Effect.fail(offPluginFailure({ id: owner.plugin, command: `notre ${word}`, state: owner.state }))
-  })
+    const whenOff = yield* whenOffOf(word, words ?? [word])
+    return yield* Effect.fail(offPluginFailure({ id: word, command: `notre ${word}`, state, ...(whenOff === undefined ? {} : { whenOff }) }))
+  }
+  // Declared and off: the plugin, and the command that turns it on (the same answer or refuseMistypedCommand gives).
+  const whenOff = yield* whenOffOf(owner.plugin, words ?? [word])
+  return yield* Effect.fail(offPluginFailure({ id: owner.plugin, command: `notre ${word}`, state: owner.state, ...(whenOff === undefined ? {} : { whenOff }) }))
+})
 
 /** Whether this installation's config names a plugin of its own, read from the config files: no boot. */
 const configNamesPlugins = Effect.gen(function* () {
@@ -1379,121 +1331,120 @@ const declaredCommand = (words: ReadonlyArray<string>): CommandEntry | undefined
  * defer there and `runCli` asks again with the table its boot built. Refusing on a cold or stale cache made a real
  * generated command look like a typo (`export` → `import`).
  */
-const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options: {
+const refuseMistypedCommand = Effect.fn('refuse mistyped command')(function* <Known extends GeneratedCommandsKnown, R>(options: {
   readonly args: ReadonlyArray<string>
   /** `cli.barePrompt` of this installation: what a word that names no command means here. */
   readonly barePrompt: 'explicit' | 'chat'
   /** Read only when the words are not all hand-written, so a known command never pays for the manifest. */
   readonly generated: Effect.Effect<Known, never, R>
-}): Effect.Effect<Known | undefined, CliFailure, R | FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const words = typedCommandWords(options.args)
-    if (words === undefined || words.length === 0) return
-    const generated = yield* options.generated
-    const asksForHelp = options.args.some(arg => arg === '--help' || arg === '-h')
-    const asksForACommand = words.length > 1 || asksForHelp
-    const paths = [...handWrittenPaths, ...generated.paths]
-    /**
-     * A command the whole table knows (`notre hello greet Ada`, a generated command) is not judged at all; the boot's table
-     * is what knows it, and it is the one that answers. The commands this build hand-writes for a plugin's operations are
-     * the exception (`notre drop list` is in the table whether or not the drop plugin is on, so it would otherwise boot and
-     * report the operation id): those are judged below. `--help` is a question about a command, not a call, so the table
-     * answers it even then, and a command a plugin contributes (`notre budgets set`) answers for its own plugin.
-     */
-    const entry = declaredCommand(words)
-    // The interactive word alone: what opens does not depend on a plugin. Generated verbs below it (`notre tui tools`) are judged.
-    if (entry?.interactive === true && words.length === 1) return generated
-    const handWrittenForAPlugin = entry !== undefined && entry.plugin === undefined && !asksForHelp
-    const known = isKnownLine(words, paths)
-    if (known && !handWrittenForAPlugin) return generated
-    const mistyped = mistypedCommand({ words, paths })
-    /**
-     * A root word one keystroke from a command (or a prefix of one) is a typo whether or not this process has read the
-     * installation's table; a looser guess waits for it, because the word may be a command a plugin adds. A word below a
-     * group waits too, unless the table is current: that is where generated verbs live (`notre threads export`).
-     */
-    const certainTypo = mistyped !== undefined && mistyped.certain && (mistyped.index === 0 || generated.current)
-    const [word = ''] = words
-    const namesAGroup = isKnownCommand([word], paths)
-    // A command line this installation turned off is the command the person expected: name the plugin and the command
-    // that turns it on, before the word is guessed as a typo and before the parser or the root answers in its own words.
-    // A line no table declares, below a hand-written group (`notre drop lsit`), stays that group's business instead: its
-    // parser knows the verbs and suggests one. A prompt takes one argv (`notre "explain this"`) and is no command path, so
-    // it pays for no lookup.
-    const mayBeACommand = word !== '' && !/\s/u.test(word)
-    const off = mayBeACommand ? yield* offPluginFor(words) : undefined
-    // A line the off plugin declares (`notre accounts list`) is its command even below a group it fills itself
-    // (`notre accounts provision …`); a word only its group's name points at (`notre budgets lsit`) is the parser's typo.
-    const parserJudgesBelow = !known && off?.declared !== true && handWrittenPaths.some(path => path.length > 1 && path[0] === word)
-    if (off !== undefined && !parserJudgesBelow) return yield* Effect.fail(offPluginFailure(off))
-    if (certainTypo) {
-      const asPrompt = `${words.join(' ')}`
-      return yield* Effect.fail(
-        cliErrors.failure(
-          `unknown command "${mistyped.word}"`,
-          `Did you mean notre ${mistyped.suggestion}? To send it as a prompt anyway: ${promptForms(asPrompt, options.barePrompt)}. Run notre --help for every command.`,
-          'unknown_command',
-        ),
-      )
-    }
-    // A word that names no command is a prompt only when the whole command line is that one word (`notre "explain this"`,
-    // `notre hi`), and only while this installation still opts into it: under `cli.barePrompt: explicit` — the default —
-    // the word is no more a command than a mistyped one, so it is refused here with the forms that do start a turn. That
-    // judgment needs the current table for the same reason as the refusal below: the snapshot a cold home starts from
-    // lists no generated verb, so `notre context` (a generated command) would look like a prompt. A second word, or
-    // `--help`, asks for a command that does not exist in either mode.
-    // Only the root word is judged here: once it names a command, the words after it are that command's arguments
-    // (`notre context <threadId>`, `notre mode <thread> plan`), never command words the table has to list. A group's own
-    // verbs (`notre threads list`) are the parser's business for the same reason: the table lists the operations a
-    // command calls, not every subcommand a group builds.
-    if (options.barePrompt === 'explicit' && generated.current && !asksForACommand && !namesAGroup && word !== '')
-      return yield* Effect.fail(refuseBarePrompt(word))
-    if (!generated.current || !asksForACommand || namesAGroup) return generated
-    // A word the installation's config names as an installed plugin whose commands are missing from a current table: say
-    // which plugin and how to get it back, instead of the generic line about plugins a first-run reader has no plugin in.
-    const plugin = yield* pluginStateOf(word)
-    if (plugin === 'enabled')
-      return yield* Effect.fail(
-        cliErrors.failure(
-          `the ${word} plugin is installed, but its commands are not loaded`,
-          `notre plugins history says what its file did; fix that file, or reinstall it with notre plugins update ${word}.`,
-          'unknown_command',
-        ),
-      )
-    // A snapshot-sourced list speaks for a default installation only, and this one names plugins of its own in its config:
-    // the word may be a command they add once they load (`dsh`, from `dsh-compat`), so the snapshot's silence proves
-    // nothing here and the parser answers instead of a refusal.
-    if (generated.fromSnapshot) {
-      const named = yield* configNamesPlugins
-      if (named) return generated
-    }
+}): Effect.fn.Return<Known | undefined, CliFailure, R | FileSystem.FileSystem | Path.Path> {
+  const words = typedCommandWords(options.args)
+  if (words === undefined || words.length === 0) return
+  const generated = yield* options.generated
+  const asksForHelp = options.args.some(arg => arg === '--help' || arg === '-h')
+  const asksForACommand = words.length > 1 || asksForHelp
+  const paths = [...handWrittenPaths, ...generated.paths]
+  /**
+   * A command the whole table knows (`notre hello greet Ada`, a generated command) is not judged at all; the boot's table
+   * is what knows it, and it is the one that answers. The commands this build hand-writes for a plugin's operations are
+   * the exception (`notre drop list` is in the table whether or not the drop plugin is on, so it would otherwise boot and
+   * report the operation id): those are judged below. `--help` is a question about a command, not a call, so the table
+   * answers it even then, and a command a plugin contributes (`notre budgets set`) answers for its own plugin.
+   */
+  const entry = declaredCommand(words)
+  // The interactive word alone: what opens does not depend on a plugin. Generated verbs below it (`notre tui tools`) are judged.
+  if (entry?.interactive === true && words.length === 1) return generated
+  const handWrittenForAPlugin = entry !== undefined && entry.plugin === undefined && !asksForHelp
+  const known = isKnownLine(words, paths)
+  if (known && !handWrittenForAPlugin) return generated
+  const mistyped = mistypedCommand({ words, paths })
+  /**
+   * A root word one keystroke from a command (or a prefix of one) is a typo whether or not this process has read the
+   * installation's table; a looser guess waits for it, because the word may be a command a plugin adds. A word below a
+   * group waits too, unless the table is current: that is where generated verbs live (`notre threads export`).
+   */
+  const certainTypo = mistyped !== undefined && mistyped.certain && (mistyped.index === 0 || generated.current)
+  const [word = ''] = words
+  const namesAGroup = isKnownCommand([word], paths)
+  // A command line this installation turned off is the command the person expected: name the plugin and the command
+  // that turns it on, before the word is guessed as a typo and before the parser or the root answers in its own words.
+  // A line no table declares, below a hand-written group (`notre drop lsit`), stays that group's business instead: its
+  // parser knows the verbs and suggests one. A prompt takes one argv (`notre "explain this"`) and is no command path, so
+  // it pays for no lookup.
+  const mayBeACommand = word !== '' && !/\s/u.test(word)
+  const off = mayBeACommand ? yield* offPluginFor(words) : undefined
+  // A line the off plugin declares (`notre accounts list`) is its command even below a group it fills itself
+  // (`notre accounts provision …`); a word only its group's name points at (`notre budgets lsit`) is the parser's typo.
+  const parserJudgesBelow = !known && off?.declared !== true && handWrittenPaths.some(path => path.length > 1 && path[0] === word)
+  if (off !== undefined && !parserJudgesBelow) return yield* Effect.fail(offPluginFailure(off))
+  if (certainTypo) {
     const asPrompt = `${words.join(' ')}`
     return yield* Effect.fail(
       cliErrors.failure(
-        `unknown command "${word}"`,
-        `To send it as a prompt: ${promptForms(asPrompt, options.barePrompt)}. Run notre --help for every command; a plugin's own commands appear once its plugin is installed and enabled (notre plugins list).`,
+        `unknown command "${mistyped.word}"`,
+        `Did you mean notre ${mistyped.suggestion}? To send it as a prompt anyway: ${promptForms(asPrompt, options.barePrompt)}. Run notre --help for every command.`,
         'unknown_command',
       ),
     )
-  })
+  }
+  // A word that names no command is a prompt only when the whole command line is that one word (`notre "explain this"`,
+  // `notre hi`), and only while this installation still opts into it: under `cli.barePrompt: explicit` — the default —
+  // the word is no more a command than a mistyped one, so it is refused here with the forms that do start a turn. That
+  // judgment needs the current table for the same reason as the refusal below: the snapshot a cold home starts from
+  // lists no generated verb, so `notre context` (a generated command) would look like a prompt. A second word, or
+  // `--help`, asks for a command that does not exist in either mode.
+  // Only the root word is judged here: once it names a command, the words after it are that command's arguments
+  // (`notre context <threadId>`, `notre mode <thread> plan`), never command words the table has to list. A group's own
+  // verbs (`notre threads list`) are the parser's business for the same reason: the table lists the operations a
+  // command calls, not every subcommand a group builds.
+  if (options.barePrompt === 'explicit' && generated.current && !asksForACommand && !namesAGroup && word !== '')
+    return yield* Effect.fail(refuseBarePrompt(word))
+  if (!generated.current || !asksForACommand || namesAGroup) return generated
+  // A word the installation's config names as an installed plugin whose commands are missing from a current table: say
+  // which plugin and how to get it back, instead of the generic line about plugins a first-run reader has no plugin in.
+  const plugin = yield* pluginStateOf(word)
+  if (plugin === 'enabled')
+    return yield* Effect.fail(
+      cliErrors.failure(
+        `the ${word} plugin is installed, but its commands are not loaded`,
+        `notre plugins history says what its file did; fix that file, or reinstall it with notre plugins update ${word}.`,
+        'unknown_command',
+      ),
+    )
+  // A snapshot-sourced list speaks for a default installation only, and this one names plugins of its own in its config:
+  // the word may be a command they add once they load (`dsh`, from `dsh-compat`), so the snapshot's silence proves
+  // nothing here and the parser answers instead of a refusal.
+  if (generated.fromSnapshot) {
+    const named = yield* configNamesPlugins
+    if (named) return generated
+  }
+  const asPrompt = `${words.join(' ')}`
+  return yield* Effect.fail(
+    cliErrors.failure(
+      `unknown command "${word}"`,
+      `To send it as a prompt: ${promptForms(asPrompt, options.barePrompt)}. Run notre --help for every command; a plugin's own commands appear once its plugin is installed and enabled (notre plugins list).`,
+      'unknown_command',
+    ),
+  )
+})
 
 /**
  * This installation's `cli.aliases`, read before anything parses (`<home>/config.json`, one small file read, no boot).
  * A file that cannot be read never keeps a command from running: the declared aliases run, and the problem is said once
  * with the setting that fixes it.
  */
-const aliasesOf = (): Effect.Effect<AliasConfig, never, CliRequirements> =>
-  Effect.gen(function* () {
-    const config = yield* commandAliases
-      .readConfig()
-      .pipe(
-        Effect.catch(error =>
-          Effect.succeed<AliasConfig>({ configured: undefined, barePrompt: 'explicit', problem: `${error.message}; the declared aliases run instead.` }),
-        ),
-      )
-    if (config.problem !== undefined) yield* Effect.flatMap(Output, out => out.status(`warning: ${config.problem}`))
-    return config
-  })
+const aliasesOf = Effect.fn('aliases of')(function* (): Effect.fn.Return<AliasConfig, never, CliRequirements> {
+  const config = yield* commandAliases
+    .readConfig()
+    .pipe(
+      Effect.catch(error =>
+        Effect.succeed<AliasConfig>({ configured: undefined, barePrompt: 'explicit', problem: `${error.message}; the declared aliases run instead.` }),
+      ),
+    )
+  if (config.problem !== undefined) yield* Effect.flatMap(Output, out => out.status(`warning: ${config.problem}`))
+
+  return config
+})
 
 /** The `notre` command line. Effect log records (plugin-load warnings, failed boot recovery) are diagnostics: stderr,
  * never results. Usage errors and help become a `CliFailure` / success here, so `main` owns every exit code.
@@ -1505,7 +1456,9 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
   // `notre help` is the word for the global --help flag, never a prompt: without this, a terminal opened the REPL with
   // "help" as its first message and created a thread titled after it. `notre help <group>` is the same word for
   // `<group> --help`, so the help screen's own hint works: one renderer, whichever spelling a person tries.
-  const typed = normalizeBareResume(leading.args[0] === 'help' ? (leading.args.length === 1 ? ['--help'] : [...leading.args.slice(1), '--help']) : leading.args)
+  const typed = printToHeadless(
+    normalizeBareResume(leading.args[0] === 'help' ? (leading.args.length === 1 ? ['--help'] : [...leading.args.slice(1), '--help']) : leading.args),
+  )
   const command = Effect.gen(function* () {
     const aliasConfig = yield* aliasesOf()
     // The declared aliases first: they are plain data, so `notre t l` is `notre threads list` before the guard, the manifest's
@@ -1680,23 +1633,26 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
  * Runs the CLI and returns the process exit code: 0, or the failure's code after rendering it on stderr — the JSON
  * envelope with `--json` (and headless json/stream-json), `error:`/`hint:` lines otherwise. stdout never holds an error.
  */
-export const runMain = (args: ReadonlyArray<string>, options: RunCliOptions = {}): Effect.Effect<number, never, CliRequirements> =>
-  Effect.gen(function* () {
-    const settings = settingsFromArgs(args, options.environment ?? { stdoutIsTerminal: false, noColor: false, dumbTerminal: false })
-    // `--verbose` is read once, here, and before the command runs: a command renders its own failure where it happens
-    // (`cliErrors.renderError`), so the renderer has to know the flag the printer holds.
-    cliErrors.armInvocation({ verbose: settings.verbose })
-    const out = yield* Output
-    const exit = yield* Effect.exit(runCli(args, options))
-    if (exit._tag === 'Success') return 0
-    const failure = Cause.findErrorOption(exit.cause).pipe(Option.map(cliErrors.renderError))
-    if (Option.isNone(failure)) {
-      if (Cause.hasInterruptsOnly(exit.cause)) return errorCodes.cancelled
-      yield* out.status(`error: ${Cause.pretty(exit.cause)}`)
-      return 1
-    }
-    const error = failure.value
-    if (settings.json) yield* out.status(JSON.stringify(cliErrors.envelope(error)))
-    else yield* out.status(`error: ${error.message}\nhint: ${error.hint}`)
-    return cliErrors.exitCodeOf(error)
-  })
+export const runMain = Effect.fn('main run')(function* (
+  args: ReadonlyArray<string>,
+  options: RunCliOptions = {},
+): Effect.fn.Return<number, never, CliRequirements> {
+  const settings = settingsFromArgs(args, options.environment ?? { stdoutIsTerminal: false, noColor: false, dumbTerminal: false })
+  // `--verbose` is read once, here, and before the command runs: a command renders its own failure where it happens
+  // (`cliErrors.renderError`), so the renderer has to know the flag the printer holds.
+  cliErrors.armInvocation({ verbose: settings.verbose })
+  const out = yield* Output
+  const exit = yield* Effect.exit(runCli(args, options))
+  if (exit._tag === 'Success') return 0
+  const failure = Cause.findErrorOption(exit.cause).pipe(Option.map(cliErrors.renderError))
+  if (Option.isNone(failure)) {
+    if (Cause.hasInterruptsOnly(exit.cause)) return errorCodes.cancelled
+    yield* out.status(`error: ${Cause.pretty(exit.cause)}`)
+    return 1
+  }
+  const error = failure.value
+  if (settings.json) yield* out.status(JSON.stringify(cliErrors.envelope(error)))
+  else yield* out.status(`error: ${error.message}\nhint: ${error.hint}`)
+
+  return cliErrors.exitCodeOf(error)
+})

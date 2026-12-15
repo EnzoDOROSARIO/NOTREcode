@@ -1,0 +1,108 @@
+import type { DialogHost } from '@notrecode/ui-control/dialog'
+import { Effect, Match, Option, Schema } from 'effect'
+import type { Pending } from './attachments.ts'
+import { agentReads, type QueuedAttachment } from '@notrecode/web-plugin/agent-reads'
+import { describeError } from '@notrecode/web-plugin/errors'
+import type { KernelClient } from '@notrecode/web-plugin/client'
+import type { QueueChange } from './queue-change.ts'
+import { restoredFiles } from './paste-restore.ts'
+
+/** A refusal's words and recovery, as every kernel error carries them. */
+const Refusal = Schema.Struct({ message: Schema.String, hint: Schema.String })
+const refused = Schema.decodeUnknownOption(Refusal)
+
+/** A refused dialog's one line: its words and its recovery, in the page's own `message: hint.` shape. */
+const failureText = (error: unknown): string =>
+  Option.match(refused(error), { onNone: () => describeError(error), onSome: value => `${value.message}: ${value.hint}.` })
+
+/** What an edit took out of the queue, for the composer: its words and its files. */
+interface Edited {
+  readonly text: string
+  readonly files: ReadonlyArray<Pending>
+}
+
+/** A change's answer: why it was refused (`''` when it was not), and what an edit took out. */
+interface Changed {
+  readonly error: string
+  readonly edited: Edited | null
+}
+
+/**
+ * A queued message's stored files, read back as the composer holds a pasted one (owner 2026-12-12: an edit lost its
+ * picture; the same read puts back the files of a copied message, `paste-restore.ts`). Its annotations come back on their
+ * own: the annotations plugin restores the drafts a removed message held. A file that can no longer be read is left out
+ * rather than failing the edit.
+ */
+const filesOf = (client: KernelClient['Service'], parts: ReadonlyArray<QueuedAttachment>): Effect.Effect<ReadonlyArray<Pending>> =>
+  Effect.map(
+    restoredFiles(client, {
+      files: parts.flatMap(part =>
+        part._tag === 'AttachmentRef'
+          ? [
+              part.imageRef === undefined
+                ? { uri: part.uri, name: part.name ?? '', mediaType: part.mediaType, size: part.size ?? 0 }
+                : { uri: part.uri, name: part.name ?? '', mediaType: part.mediaType, size: part.size ?? 0, imageRef: part.imageRef },
+            ]
+          : [],
+      ),
+    }),
+    read => read.items,
+  )
+
+/**
+ * One queued message's change through `agent.queue.*`, loaded with the first change (the panel's `ChangeQueue` imports
+ * it): Move, Remove, Send now (a steer of the running turn), Run next (first in line while a turn runs, sent at once
+ * otherwise), Edit (taken out of the queue, its text answered for the composer), Retry (a failed one sent now) and Send
+ * again (an uncertain one, sent only after the person confirms in the page dialog: it may already be in the thread). A
+ * refusal is answered as words.
+ */
+export const runQueueChange = (
+  client: KernelClient['Service'],
+  dialogs: DialogHost,
+  input: { readonly threadId: string; readonly id: string; readonly change: QueueChange; readonly busy: boolean },
+): Effect.Effect<Changed> => {
+  const target = { threadId: input.threadId, id: input.id }
+  const done: Changed = { error: '', edited: null }
+  const change = input.change
+  const run: Effect.Effect<Changed, unknown> = Match.valueTags(change, {
+    Move: change => Effect.as(agentReads.of().queue.move(client, { ...target, index: change.index }), done),
+    Remove: () => Effect.as(agentReads.of().queue.remove(client, target), done),
+    SendNow: () => Effect.as(agentReads.of().queue.send(client, target), done),
+    RunNext: () =>
+      input.busy ? Effect.as(agentReads.of().queue.move(client, { ...target, index: 0 }), done) : Effect.as(agentReads.of().queue.send(client, target), done),
+    Edit: () =>
+      Effect.flatMap(agentReads.of().queue.remove(client, target), found =>
+        found.removed === null
+          ? Effect.succeed(done)
+          : Effect.map(filesOf(client, found.removed.attachments), (files): Changed => ({ error: '', edited: { text: found.removed?.text ?? '', files } })),
+      ),
+    Retry: () => Effect.as(agentReads.of().queue.send(client, target), done),
+    SendAgain: () =>
+      dialogs
+        .confirm({
+          plugin: 'agent-loop',
+          title: 'Send this message again?',
+          body: 'The server stopped after it was posted, so the agent may already have it. Check the thread first.',
+          confirmLabel: 'Send again',
+          tone: 'primary',
+        })
+        .pipe(
+          Effect.flatMap(confirmed => (confirmed ? Effect.as(agentReads.of().queue.send(client, target), done) : Effect.succeed(done))),
+          Effect.catch(busy => Effect.succeed({ error: failureText(busy), edited: null })),
+        ),
+  })
+  return run.pipe(Effect.catch(error => Effect.succeed({ error: describeError(error), edited: null })))
+}
+
+/**
+ * Every still-queued message steered into the running turn, top first (dshfiles' Cmd+Enter on an empty draft): they join
+ * the turn's next step instead of each opening a turn of its own.
+ */
+export const steerQueued = (client: KernelClient['Service'], threadId: string): Effect.Effect<void, unknown> =>
+  Effect.flatMap(agentReads.of().queue.list(client, { threadId }), listed =>
+    Effect.forEach(
+      listed.filter(queued => queued.state === 'queued'),
+      queued => agentReads.of().queue.send(client, { threadId, id: queued.id }),
+      { discard: true },
+    ),
+  )

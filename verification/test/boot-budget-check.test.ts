@@ -2,7 +2,7 @@ import { describe, expect, it } from '@effect/vitest'
 import { BootBudget, bootBudgetCheck } from '../src/checks/boot-budget.ts'
 
 /**
- * The line `acceptance/test/01-minimal-local-cli-boots-fast.test.ts` logs before it asserts, sample list and all, as a
+ * The line `verification/acceptance/test/01-minimal-local-cli-boots-fast.test.ts` logs before it asserts, sample list and all, as a
  * loaded machine prints it: the check reads this text and nothing else.
  */
 const logged = (opsBest: number, threadsBest: number) =>
@@ -17,7 +17,7 @@ const parsed = (output: string) => {
 
 describe('boot budget', () => {
   it('is the periodic check that closes plans/17 T14, and is never skipped for want of a key', () => {
-    expect(bootBudgetCheck).toMatchObject({ id: 'acceptance/boot-budget', ledger: 'T14', cost: 'machine', slow: true })
+    expect(bootBudgetCheck).toMatchObject({ id: 'verification/acceptance/boot-budget', ledger: 'T14', cost: 'machine', slow: true })
     expect(bootBudgetCheck.requires.env).toBeUndefined()
   })
 

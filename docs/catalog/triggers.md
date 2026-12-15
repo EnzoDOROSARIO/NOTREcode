@@ -1,7 +1,7 @@
 ---
 readme: plugins/triggers/README.md
-screenshots: apps/web/artifacts/desktop-wake-01-menu.png, apps/web/artifacts/desktop-wake-02-scheduled.png, apps/web/artifacts/phone-wake-02-scheduled.png
-recordings: apps/cli/artifacts/wake.txt
+screenshots: plugins/triggers/artifacts/desktop-wake-01-menu.png, plugins/triggers/artifacts/desktop-wake-02-scheduled.png, plugins/triggers/artifacts/phone-wake-02-scheduled.png
+recordings: plugins/triggers/artifacts/wake.txt
 ---
 
 The one wake primitive: a source (timer, run state, message, process, test, webhook, event, poll, script), an optional filter and an action. Anything can wake an agent.

@@ -50,8 +50,9 @@ the palette action. `spaces.scopeOf` is internal: members decides a call's right
 
 A page body is Markdown inside the draft's `text`, never a second document type. Media is
 `![alt](artifact:sha256:…)` and a renderer picks image, video or file from the media type (C5/C7). Agents edit text, the
-existing textarea binding already edits text, and a preview uses `packages/docklayout/src/markdown.ts`. A rich editor is
-`CANDIDATE` in the spaces rows of [plans/31](../../plans/31-deferred.md#spaces), not built.
+existing textarea binding already edits text, and the opt-in preview parses the draft with `@effect/ui/html/MarkdownParser`
+(no raw HTML) and draws it with `@effect/ui/html/Markdown`. A rich editor is `CANDIDATE` in the spaces rows of
+[plans/31](../../plans/31-deferred.md#spaces), not built.
 
 ## Server-side edits and co-editing
 
@@ -87,7 +88,7 @@ rather than failing a turn.
 A thread with no workspace is not a thread without pins (C8): the agent loop asks the workspace root and resolves the
 instructions in the thread's scope, so the tools' `installation-root` root answers when no JJ workspace exists for the
 thread and the profile has no project at all. `test/prompt-pins.test.ts` is the proof: a live runtime on a scratch home,
-no `workspace-jj` and no workspace created, one page pinned `inline` into one of two threads — that thread's prompt
+no `workspace` and no workspace created, one page pinned `inline` into one of two threads — that thread's prompt
 carries `Pages pinned into this thread` and the page's text, and the other thread carries neither. The browser half of
 C8 is the co-editing panel (`gn20-spaces-coedit`), not this test.
 

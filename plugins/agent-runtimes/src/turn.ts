@@ -1,7 +1,9 @@
 import { Host } from '@notrecode/host'
 import { type AgentEvent, postOnce } from '@notrecode/agent-loop'
 import { questionsAsk, questionsList, QuestionStored, questionsWithdraw } from '@notrecode/agent-loop/questions'
-import { type Invocation, type InvokeError, Kernel, withInvocation } from '@notrecode/kernel'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { TerminalNotification } from '@notrecode/inbox/osc'
 import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { reportHealth } from '@notrecode/observability/health'
@@ -11,15 +13,19 @@ import {
   type ModelChange,
   modelChangePartKind,
   type ModelRef,
+  messagesList,
   messagesSend,
   remoteStallPartKind,
+  threadsCreate,
   threadsGet,
+  threadsLink,
   threadsModel,
 } from '@notrecode/threads/contracts'
+import { turnTriggerPartKind } from '@notrecode/threads/contracts/turn-triggers'
 import { projectsList } from '@notrecode/threads/projects'
 import { approvalsGetMode, type ApprovalMode, isFullAccess, workspaceRoot } from '@notrecode/tools-core/contracts'
 import type { ChildProcessSpawner } from 'effect/process'
-import { Cause, Clock, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Ref, Result, Schema } from 'effect'
+import { Cause, Clock, Deferred, Duration, Effect, Fiber, FileSystem, Match, Option, Path, Ref, Result, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import {
   agentExternalAccount,
@@ -28,21 +34,18 @@ import {
   agentExternalSessionCarry,
   type ExternalAccountLease,
   ExternalAccountUnavailable,
-  ExternalAgentFailure,
-  type ExternalEvent,
-  type ExternalImage,
-  type ExternalProtocol,
-  type ExternalProtocolReport,
-  ExternalProcessResult,
-  type ExternalTurnInput,
-  type McpGatewayServer,
+} from '@notrecode/agent-runtime-contracts/accounts'
+import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
+import {
+  codexProtocolId,
   sessionMarkerKind,
   sessionSpentKind,
   subagentPartKind,
-  type ExternalSpent,
+  subagentThreadPartKind,
   vibeProtocolId,
-  codexProtocolId,
-} from '@notrecode/agent-runtime-contracts'
+} from '@notrecode/agent-runtime-contracts/ids'
+import type { ExternalImage, ExternalProtocol, ExternalProtocolReport, McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
+import { ExternalAgentFailure, ExternalProcessResult, type ExternalSpent, type ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
 import {
   externalStep,
   ExternalReceipt,
@@ -54,11 +57,14 @@ import {
   warmStep,
 } from './external-receipt.ts'
 import { ExternalThreadHistory } from './history.ts'
+import { type SubagentJson, SubagentThreads } from './subagent-threads.ts'
 import { McpGatewayServers } from './mcp-gateway.ts'
 import { publishAgentOsc } from './notification.ts'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
 import { type CliAnswer, type CliQuestion, type KeeperOptions, type PermissionRequest, runExternalProcess, type StartedCli } from './process.ts'
+import { SessionLines } from './session-lines.ts'
 import { cliModel } from './protocols.ts'
+import { WarmSpool } from './warm-unposted.ts'
 import { runCodexAppServerTurn } from './protocol-codex-app-server.ts'
 import { vibeSubscriptionEnvironment } from './protocol-vibe.ts'
 import { RemoteTurnNotDispatched, runRemoteExternalProcess } from './remote-process.ts'
@@ -141,21 +147,18 @@ const decodeReport = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Jso
 const remoteReportDirectory = '.notrecode-report'
 
 const partOf = (event: ExternalEvent): MessagePart | undefined => {
-  switch (event._tag) {
-    case 'Text':
-      return event.text.trim() === '' ? undefined : { _tag: 'Text', text: event.text }
-    case 'Reasoning':
-      return { _tag: 'Extension', kind: 'agent.reasoning', data: { text: event.text } }
-    case 'ToolCall':
-      return { _tag: 'ToolCall', callId: event.callId, tool: event.tool, input: event.input }
-    case 'ToolResult':
-      return { _tag: 'ToolResult', callId: event.callId, output: event.output, isError: event.isError }
-    // Apart from the agent's own rows: the turn's subagent list reads it as that subagent's transcript.
-    case 'Subagent':
-      return { _tag: 'Extension', kind: subagentPartKind, data: { parent: event.parent, activity: event.activity } }
-    default:
-      return undefined
-  }
+  return Match.value(event).pipe(
+    Match.withReturnType<MessagePart | undefined>(),
+    Match.tags({
+      Text: event => (event.text.trim() === '' ? undefined : { _tag: 'Text', text: event.text }),
+      Reasoning: event => ({ _tag: 'Extension', kind: 'agent.reasoning', data: { text: event.text } }),
+      ToolCall: event => ({ _tag: 'ToolCall', callId: event.callId, tool: event.tool, input: event.input }),
+      ToolResult: event => ({ _tag: 'ToolResult', callId: event.callId, output: event.output, isError: event.isError }),
+      // Apart from the agent's own rows: the turn's subagent list reads it as that subagent's transcript.
+      Subagent: event => ({ _tag: 'Extension', kind: subagentPartKind, data: { parent: event.parent, activity: event.activity } }),
+    }),
+    Match.orElse(() => undefined),
+  )
 }
 
 /**
@@ -282,6 +285,8 @@ export interface TurnDeps {
    */
   readonly onBackground: (wake: {
     readonly turn: ExternalTurnInput
+    /** The run of the turn that armed this watcher: it is not another live turn of the session. */
+    readonly runId: string
     readonly keeperId: string
     readonly after: number
     readonly taskIds: ReadonlyArray<string>
@@ -307,6 +312,7 @@ const plainChatDirectory = Effect.fn('plain chat directory')(function* (deps: Tu
         }),
     ),
   )
+
   return directory
 })
 
@@ -434,6 +440,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               )
               if (decision?._tag !== 'Approved') return false
               if (decision.remember === 'thread') yield* deps.remembered.keep(rememberKey, decision.by)
+
               return true
             })
     /** Whether this CLI can ask that person mid-turn: a permission prompt, an app-server, or Codex's app-server under a mode that asks. */
@@ -495,6 +502,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             )
             for (const left of open.filter(row => row.question === asked))
               yield* kernel.invoke(questionsWithdraw, { id: left.id, skipped }).pipe(withInvocation(as), Effect.ignore)
+
             return unanswered
           })
       : undefined
@@ -510,6 +518,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       runModel === null ? { agent: input.agent, sessionId: session, account } : { agent: input.agent, sessionId: session, account, model: runModel }
     const model = yield* Ref.make<string | null>(null)
     const failure = yield* Ref.make<string | null>(null)
+    /** Whether this wake turn already posted what started it (`turnTriggerPartKind`). */
+    const triggered = yield* Ref.make(false)
     /**
      * The running totals the CLI last reported (`Usage.ledger`): its process's, from zero each process, and its session's,
      * from what the thread kept for the session this attempt resumes.
@@ -663,8 +673,68 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       // The first answer names who handled it (owner round 37): the machine the CLI ran on and the account leased for it.
       const ranOn = yield* Ref.get(currentHost)
       const machine = ranOn === 'local' ? ((yield* (yield* Host).hostname) ?? 'this machine') : ranOn
+
       return { ...change, via: { machine, account: yield* Ref.get(currentAccount) } }
     })
+
+    /**
+     * Each CLI subagent this thread launched, mirrored into a thread of its own linked under this one (owner 2026-12-14: a
+     * subagent opens as any other thread, not a panel of its own). The launch call names it; a `SendMessage` resume is
+     * that launch at work again, found through the agent id its launch answered with.
+     */
+    const subagentThreads = new Map<string, string>()
+    const toolInputs = new Map<string, { readonly tool: string; readonly input: SubagentJson }>()
+    const launchByAgent = new Map<string, string>()
+    const noteCall = (callId: string, tool: string, value: SubagentJson) => toolInputs.set(callId, { tool, input: value })
+    const noteResult = (callId: string, output: SubagentJson) => {
+      const agentId = /agentId: ([\w-]+)/u.exec(JSON.stringify(output) ?? '')?.[1]
+      if (agentId !== undefined) launchByAgent.set(agentId, callId)
+    }
+    for (const message of history)
+      for (const part of message.parts) {
+        if (part._tag === 'ToolCall') noteCall(part.callId, part.tool, part.input)
+        if (part._tag === 'ToolResult') noteResult(part.callId, part.output)
+        if (part._tag === 'Extension' && part.kind === subagentThreadPartKind) {
+          const data = SubagentThreads.decode(part.data)
+          if (data !== undefined) subagentThreads.set(data.parent, data.threadId)
+        }
+      }
+    /** The call that launched the subagent an event belongs to: itself, or the launch a `SendMessage` resumes. */
+    const launchOf = (parent: string) => {
+      const call = toolInputs.get(parent)
+      if (call === undefined || call.tool !== 'SendMessage') return parent
+      const to = SubagentThreads.resumedAgent(call.input)
+      return to === undefined ? parent : (launchByAgent.get(to) ?? parent)
+    }
+    /**
+     * The thread a subagent is mirrored into, made (and linked under this thread) the first time it reports. It records
+     * the route the subagent runs on, so its header and composer name this runtime, account and model, not a default.
+     */
+    const subagentThread = (launch: string, started: { readonly name: string | null; readonly model: string | null } | null) =>
+      Effect.gen(function* () {
+        const known = subagentThreads.get(launch)
+        if (known !== undefined) return { threadId: known, made: false }
+        const launchInput = toolInputs.get(launch)?.input
+        const title = SubagentThreads.title(started?.name ?? SubagentThreads.nameOf(launchInput))
+        const made = yield* kernel.invoke(threadsCreate, input.project === undefined ? { title } : { title, project: input.project }).pipe(withInvocation(as))
+        yield* kernel.invoke(threadsLink, { threadId: made.id, parentId: input.threadId, kind: 'subagent' }).pipe(withInvocation(as))
+        subagentThreads.set(launch, made.id)
+        const route = SubagentThreads.routeOf({
+          agent: input.agent,
+          launch: launchInput,
+          started: started?.model ?? null,
+          // The model the CLI reported for this turn, as the step stamps (and the parent's subagent rows) name it.
+          turnModel: yield* reportedModel(),
+          account: (yield* Ref.get(currentAccount)) ?? input.account ?? null,
+        })
+        if (route !== null)
+          yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: route, scope: 'thread', thread: made.id }).pipe(
+            withInvocation(as),
+            Effect.catchCause(cause => Effect.logWarning("a subagent's thread could not record the model it runs on", { cause })),
+          )
+
+        return { threadId: made.id, made: true }
+      })
 
     /**
      * Posts one message of the turn. `key` makes it once: a keeper line applied again after a crash, before the keeper
@@ -720,6 +790,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           }
           if (event._tag === 'Failure') {
             yield* Ref.set(failure, event.message)
+            continue
+          }
+          // Only a turn the person did not start says what started it, once: a turn they started reads their message.
+          if (event._tag === 'Trigger') {
+            if (input.wake !== undefined && !(yield* Ref.getAndSet(triggered, true)))
+              parts.push({ _tag: 'Extension', kind: turnTriggerPartKind, data: { source: event.source, text: event.text } })
             continue
           }
           if (event._tag === 'RateLimits') {
@@ -815,8 +891,25 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           if (event._tag === 'Text' && event.text.trim() !== '') yield* effect(deps.publish({ _tag: 'TextDelta', ...base, delta: event.text }))
           const part = partOf(event)
           if (part !== undefined) parts.push(part)
+          if (event._tag === 'ToolCall') noteCall(event.callId, event.tool, event.input)
+          if (event._tag === 'ToolResult') noteResult(event.callId, event.output)
           if (event._tag === 'ToolCall') yield* Ref.update(toolCalls, count => count + 1)
         }
+        // Each subagent's own thread: made the first time it reports (this message names it), then given what it did.
+        const mirrored = new Map<string, Array<MessagePart>>()
+        if (live)
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
+          for (const event of events) {
+            if (event._tag !== 'Subagent') continue
+            const launch = launchOf(event.parent)
+            const child = yield* subagentThread(launch, event.activity._tag === 'Started' ? event.activity : null).pipe(
+              Effect.catchCause(cause => Effect.as(Effect.logWarning('a subagent could not get a thread of its own', { cause }), null)),
+            )
+            if (child === null) continue
+            if (child.made) parts.push({ _tag: 'Extension', kind: subagentThreadPartKind, data: { parent: launch, threadId: child.threadId } })
+            const own = SubagentThreads.partsOf(event.activity, toolInputs.get(launch)?.input)
+            if (own.length > 0) mirrored.set(child.threadId, [...(mirrored.get(child.threadId) ?? []), ...own])
+          }
         if (parts.length > 0) {
           yield* Ref.update(produced, count => count + 1)
           const change = yield* modelChange
@@ -830,6 +923,24 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           parts.unshift(...(change === undefined ? [stamp] : [stamp, { _tag: 'Extension' as const, kind: modelChangePartKind, data: change }]))
         }
         yield* effect(postKeyed(parts))
+        let mirroredPosts = 0
+        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
+        for (const [threadId, own] of mirrored) {
+          const [first, ...rest] = own
+          if (first === undefined) continue
+          mirroredPosts += 1
+          const send =
+            key === undefined
+              ? kernel.invoke(messagesSend, { thread: threadId, parts: [first, ...rest] }).pipe(withInvocation(as))
+              : postOnce({ threadId, parts: [first, ...rest], key: `${runId}:${key}/subagent/${String(mirroredPosts)}`, as }).pipe(
+                  withInvocation(as),
+                  Effect.provideService(Kernel, kernel),
+                )
+          yield* send.pipe(
+            Effect.asVoid,
+            Effect.catchCause(cause => Effect.logWarning('a subagent step could not reach its own thread', { cause })),
+          )
+        }
       })
     const onEvents = (events: ReadonlyArray<ExternalEvent>, key?: string) => applyEvents(events, true, key)
     const onReplayed = (events: ReadonlyArray<ExternalEvent>) => applyEvents(events, false)
@@ -969,6 +1080,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             if (Result.isFailure(bytes)) return yield* Effect.fail(`${picture.uri} is not valid base64`)
             const path = deps.path.join(directory, imageFileName(index, picture.name))
             yield* deps.fileSystem.writeFile(path, bytes.success)
+
             return { path, mediaType: picture.mediaType, base64: base64.value }
           }),
         )
@@ -1016,9 +1128,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       ]
       for (const directory of cleanup) keeperOwned.add(directory)
       // A warm session answers each pending message on its own line; with none (a synthetic prompt) the turn runs alone.
-      const messages = (deps.warmSessions === null || input.wake !== undefined ? [] : ExternalThreadHistory.linesOf(history, range)).map((line, index) =>
-        index === 0 ? { ...line, text: options.withContinuation(line.text) } : line,
-      )
+      // The pictures were written in `pictures` order; each line takes back its own (none when they could not be written).
+      const written = new Map(options.images.length === pictures.length ? pictures.map((picture, index) => [picture.uri, options.images[index]]) : [])
+      const messages = (deps.warmSessions === null || input.wake !== undefined ? [] : ExternalThreadHistory.linesOf(history, range)).map((line, index) => ({
+        uuid: line.uuid,
+        text: index === 0 ? options.withContinuation(line.text) : line.text,
+        images: line.pictures.flatMap(picture => written.get(picture.uri) ?? []),
+      }))
       const warm = deps.warmSessions
       const session =
         warm === null || (messages.length === 0 && input.wake === undefined)
@@ -1029,7 +1145,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               ...warm,
               wake: input.wake,
               onBackground: (at: { readonly keeperId: string; readonly after: number; readonly taskIds: ReadonlyArray<string> }) =>
-                deps.onBackground({ turn: input, ...at }).pipe(Effect.provideService(Kernel, kernel)),
+                deps.onBackground({ turn: input, runId, ...at }).pipe(Effect.provideService(Kernel, kernel)),
               // The late output a wake turn posts is tied to the tasks whose end it reported.
               onTasks: (taskIds: ReadonlyArray<string>) => scope.record('external-wake', { keeperId: input.wake?.keeperId ?? '', taskIds: [...taskIds] }),
               onStart: (at: ExternalWarmTurn) => scope.record(warmStep, { keeperId: at.keeperId, after: at.after, uuids: [...at.uuids] }),
@@ -1054,6 +1170,34 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       // A warm-session turn whose server died (S11): read it again from where it started in its session's lines.
       const warmTurn = (yield* dispatchRecord).warm
       if (Option.isSome(warmTurn)) return Option.some(yield* resumedWarm(deps.keeperHome, warmTurn.value))
+      // A wake turn never recorded a warm step: `input.wake` names the session keeper and the line it starts after.
+      if (input.wake !== undefined) {
+        const keeper = yield* KeeperClient.find({ home: deps.keeperHome, runId: input.wake.keeperId }).pipe(withPlatform)
+        if (Option.isSome(keeper))
+          return Option.some(yield* resumedWarm(deps.keeperHome, { keeperId: input.wake.keeperId, after: input.wake.after, uuids: [] }, input.wake))
+        // The keeper is gone too: post what its spool still holds for this wake and settle quietly, never a failure for
+        // a background notification.
+        const spool = yield* KeeperClient.readSpool({ home: deps.keeperHome, runId: input.wake.keeperId }).pipe(withPlatform)
+        if (Option.isSome(spool)) {
+          const from = Math.max(spool.value.acked, input.wake.after)
+          const answers = WarmSpool.recoveredOf({ ...spool.value, lines: spool.value.lines.filter(line => line.seq > from) })
+          yield* Effect.forEach(answers, answer =>
+            Effect.gen(function* () {
+              const key = WarmSpool.recoveredKeyOf({ keeperId: input.wake?.keeperId ?? '', seq: answer.seq })
+              const existing = yield* kernel
+                .invoke(messagesList, { thread: input.threadId, correlationId: key, order: 'desc', limit: 1 })
+                .pipe(withInvocation(as))
+              if (existing.messages.length > 0) return
+              yield* kernel
+                .invoke(messagesSend, { thread: input.threadId, parts: [{ _tag: 'Text', text: answer.text }] })
+                .pipe(withInvocation({ ...as, correlationId: key }))
+            }),
+          )
+        }
+        yield* KeeperClient.finish({ home: deps.keeperHome, runId: input.wake.keeperId }).pipe(withPlatform)
+
+        return Option.some({ exitCode: 0, signal: null, unhandledLines: 0, events: 0, stderr: '', ranOn: 'local', account: null, failedAccounts: [] })
+      }
       const record = yield* KeeperClient.find({ home: deps.keeperHome, runId }).pipe(withPlatform)
       // No keeper runs, but one left its spool (its server and then it went away): the turn settles from that.
       const spool = Option.isSome(record) ? Option.none<Spooled>() : yield* KeeperClient.readSpool({ home: deps.keeperHome, runId }).pipe(withPlatform)
@@ -1092,6 +1236,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           authorize: authorizeLaunch,
         },
       }).pipe(withPlatform)
+
       return Option.some({ ...result, ranOn: 'local', account, failedAccounts: [] })
     })
 
@@ -1100,13 +1245,25 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * started after (each message it posts is keyed by its line, so nothing posts twice) up to the result that answers its
      * messages; a keeper that is gone too is read from its spool. Nothing is written to the CLI again.
      */
-    const resumedWarm = (home: string, start: ExternalWarmTurn) =>
+    const resumedWarm = (
+      home: string,
+      start: ExternalWarmTurn,
+      wake?: { readonly keeperId: string; readonly after: number; readonly armedBy?: string | undefined },
+    ) =>
       Effect.gen(function* () {
         const record = yield* KeeperClient.find({ home, runId: start.keeperId }).pipe(withPlatform)
         const account = Option.isSome(record) ? record.value.account : null
         yield* Ref.set(currentAccount, account)
         yield* Ref.set(currentHost, 'local')
         const limits = deps.warmSessions ?? { idleMs: 600_000, backgroundPinMs: 14_400_000, maxWarmIdle: 1 }
+        // A steer written into the running turn after it started is in the thread, not in the run's recorded line: this
+        // drive waits for its answer too, or the steer's own answer is posted by no run (2026-12-12, a steer across a
+        // restart). Only a steer the session actually read counts: a crash between posting it and writing it to the CLI
+        // leaves one that will never be answered.
+        const spool = yield* KeeperClient.readSpool({ home, runId: start.keeperId }).pipe(withPlatform)
+        const read = new Set(Option.match(spool, { onNone: () => [], onSome: each => each.lines.flatMap(line => SessionLines.uuidsNamed(line.text)) }))
+        const steered = ExternalThreadHistory.steeredFor(history, runId).filter(uuid => read.has(uuid))
+        const resume = steered.length === 0 ? start : { ...start, uuids: [...start.uuids, ...steered] }
         const result = yield* runExternalProcess(deps.spawner, {
           binary: deps.binary,
           extraArgs: deps.args,
@@ -1132,14 +1289,23 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             authorize: authorizeLaunch,
             session: {
               threadId: input.threadId,
-              messages: ExternalThreadHistory.linesOf(history, range),
+              // A resumed turn's messages were written by the drive that started it: none goes out again. A wake turn
+              // wrote none at all.
+              messages: wake === undefined ? ExternalThreadHistory.linesOf(history, range).map(line => ({ uuid: line.uuid, text: line.text, images: [] })) : [],
               ...limits,
-              resume: start,
+              resume,
+              ...(wake === undefined
+                ? {}
+                : {
+                    wake,
+                    onTasks: (taskIds: ReadonlyArray<string>) => scope.record('external-wake', { keeperId: wake.keeperId, taskIds: [...taskIds] }),
+                  }),
               onBackground: (at: { readonly keeperId: string; readonly after: number; readonly taskIds: ReadonlyArray<string> }) =>
-                deps.onBackground({ turn: input, ...at }).pipe(Effect.provideService(Kernel, kernel)),
+                deps.onBackground({ turn: input, runId, ...at }).pipe(Effect.provideService(Kernel, kernel)),
             },
           },
         }).pipe(withPlatform)
+
         return { ...result, ranOn: 'local', account, failedAccounts: [] }
       })
 
@@ -1314,6 +1480,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             // The report lands after the process exits, and before the outcome is read: its failure text feeds the refusal check.
             // A remote turn's report was saved into the same directory by `fleet.exec`'s `Collected`, and read the same way.
             if (report !== undefined && exportDir !== null) yield* readReport(exportDir, report, outcome.signal !== null)
+
             return outcome
           })
         const ran = yield* withReportDir(exportDir =>
@@ -1393,6 +1560,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 ? { ...accountRequest([]), ...policy, strictQuota: true }
                 : { ...accountRequest([]), ...policy, strictQuota: true, requiredAccount }
             const answer = yield* kernel.invoke(agentExternalAccount, asked).pipe(withInvocation(as), Effect.result)
+
             if (answer._tag === 'Failure') {
               // Only a confirmed finite quota hold names a reset: every other refusal is final, and nothing starts.
               if (answer.failure._tag === 'ExternalAccountUnavailable' && answer.failure.resetAt !== undefined)
@@ -1497,6 +1665,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             : ExternalReceipt.neverLaunched(earlier.intent.value)
         const intent = ExternalReceipt.dispatch({ agent: input.agent, threadId: input.threadId, fenced: options.fenced })
         yield* scope.record(intentStep, intent)
+
         dispatched = intent
         return intent
       })
@@ -1527,6 +1696,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       () =>
         Effect.gen(function* () {
           const result = Option.getOrUndefined(yield* reattached) ?? (yield* attempts)
+
           return ExternalReceipt.of({
             intent: dispatched,
             result,
@@ -1586,6 +1756,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       })
     // A live reader waits for this before it closes the answer it streamed (`notre chat`, `-p`), as for a native turn.
     yield* deps.publish({ _tag: 'TurnFinished', runId, threadId: input.threadId, step: yield* Ref.get(step), stopReason: 'stop' })
+
     const output = {
       sessionId: storedSession,
       exitCode: outcome.exitCode,

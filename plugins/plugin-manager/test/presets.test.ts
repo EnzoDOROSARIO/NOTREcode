@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { AgentLoopSettings } from '@notrecode/agent-loop'
-import { Kernel } from '@notrecode/kernel'
-import { toolsList } from '@notrecode/mcp/contracts'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { builtin } from '@notrecode/runtime'
 import { Effect, FileSystem, Path } from 'effect'
 import {
@@ -31,7 +31,7 @@ const agentLoop = builtin({
   config: AgentLoopSettings,
   plugins: () => [],
 })
-const profile = { builtins: [...managerBuiltins, agentLoop] }
+const profile = { builtins: () => [...managerBuiltins, agentLoop] }
 
 /** A pack document over plugins this runtime serves, the shape `presets.install` writes (its plugins, no source). */
 const documentOf = (name: string, plugins: ReadonlyArray<string>): PackDocument => ({

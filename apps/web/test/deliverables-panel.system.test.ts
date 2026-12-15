@@ -2,8 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { writeScreenshotReported } from './screenshot-write.ts'
-import { fill, openSession, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, pressKey, seeAttached, seeText, type Viewport, writeScreenshotReported } from '@notrecode/web-testing'
 
 /**
  * The Deliverables panel on the real dev app, at 1280 and 390 px: the stored files, newest first, drawn by a
@@ -64,6 +63,7 @@ const notre = (options: { readonly home: string; readonly project: string; reado
       }),
     )
     if (Number(code) !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${Number(code)}: ${stderr}`))
+
     return stdout
   })
 
@@ -76,6 +76,7 @@ const threadId = (stdout: string) =>
     }).pipe(Effect.orDie)
     if (typeof decoded !== 'object' || decoded === null || !('id' in decoded) || typeof decoded.id !== 'string')
       return yield* Effect.die(new Error(`notre threads new answered no id: ${stdout}`))
+
     return decoded.id
   })
 
@@ -92,6 +93,7 @@ const seed = (options: { readonly home: string; readonly project: string }) =>
       ...options,
       args: ['artifacts', 'put', '--text', 'not this thread', '--media-type', 'text/plain', '--name', 'elsewhere.txt', '--thread', other, '--json'],
     })
+
     return thread
   })
 

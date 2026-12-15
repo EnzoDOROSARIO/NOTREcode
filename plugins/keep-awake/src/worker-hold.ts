@@ -65,16 +65,15 @@ interface WorkerHoldOptions {
  * assertion goes when the daemon stops with a shard still running. It needs `Host` and `ChildProcessSpawner` for the
  * platform's tool, and a `Scope` to hold it in.
  */
-const make = (options: WorkerHoldOptions = {}) =>
-  Effect.gen(function* () {
-    const inhibitor = options.inhibitor ?? Context.get(yield* Layer.build(systemInhibitorLayer({ commands: options.commands })), SleepInhibitor)
-    return yield* makeKeepAwake({
-      inhibitor,
-      enabled: options.enabled ?? true,
-      keepDisplayAwake: options.keepDisplayAwake ?? false,
-      systemSleepOnAc: options.systemSleepOnAc ?? false,
-    })
+const make = Effect.fn('keep-awake make')(function* (options: WorkerHoldOptions = {}) {
+  const inhibitor = options.inhibitor ?? Context.get(yield* Layer.build(systemInhibitorLayer({ commands: options.commands })), SleepInhibitor)
+  return yield* makeKeepAwake({
+    inhibitor,
+    enabled: options.enabled ?? true,
+    keepDisplayAwake: options.keepDisplayAwake ?? false,
+    systemSleepOnAc: options.systemSleepOnAc ?? false,
   })
+})
 
 /**
  * The worker daemon's own keep-awake seam: a worker holds one assertion for this machine while a shard, a command or a

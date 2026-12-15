@@ -1,12 +1,17 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type Invocation, Kernel, Verdict, withInvocation } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
-import { decisionsRecent } from '@notrecode/observability'
+import { decisionsRecent } from '@notrecode/observability/decisions'
 import { runsKinds, runsStart } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Ref, Schema } from 'effect'
-import { clientOperations, local, operationsContracts, operationsExplain, type ProfileOptions, Runtime, runtimeInfo } from '../src/index.ts'
+import { local, operationsContracts, operationsExplain, type ProfileOptions, Runtime, runtimeInfo } from '../src/index.ts'
 import { environment, fixtureStep, platform, scratch, shoutPlugin } from './harness.ts'
+import { expand } from './distributed-operations.ts'
 
 /** One process lifetime on `home`, as an entry point runs it: `use` runs inside the runtime layer, closed when it ends. */
 const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
@@ -106,6 +111,7 @@ describe('local profile', () => {
               'triggers',
               'delegation',
               'goals',
+              'models',
               'decide',
               'plans',
               'handoff',
@@ -113,27 +119,28 @@ describe('local profile', () => {
               'project-scripts',
               'host-monitor',
               'reviews',
+              'agent-loop',
+              'replay',
               'workflows',
               'agent-mail',
               'thread-notify',
-              'vision',
+              'artifacts',
               'workstream',
               'skills',
               'launcher',
               'web-tools',
-              'artifacts',
+              'drafts',
+              'members',
               'backup',
               'doctor',
               'secrets',
               'secret-stores',
-              'drafts',
-              'members',
-              'presence',
               'participants',
               'server-clients',
+              'ui-host',
               'docklayout',
               'webmcp',
-              'tui',
+              'tui-mcp',
               'web',
               'web-app',
               'web-auth',
@@ -148,6 +155,7 @@ describe('local profile', () => {
               'diagrams',
               'fork-sync',
               'annotations',
+              'cli-repl',
               'comments',
               'keep-awake',
               'side-chat',
@@ -155,7 +163,6 @@ describe('local profile', () => {
               'activity',
               'catch-up',
               'themes',
-              'tunnel',
               // Distributed last: it reads thread titles and publishes the low-space notice, so it loads once every plugin
               // it reads is up.
               'disk',
@@ -275,12 +282,15 @@ describe('local profile', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       // Inside the package, so the plugin file's imports resolve from this package's node_modules.
-      const home = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
-      yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
+      const runtimeDirectory = path.join(import.meta.dirname, '..', '.runtime')
+      yield* fs.makeDirectory(runtimeDirectory, { recursive: true })
+      const home = yield* fs.makeTempDirectoryScoped({ directory: runtimeDirectory })
       yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })
       yield* fs.writeFileString(
         path.join(home, 'plugins', 'hello.plugin.ts'),
-        `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+        `import { contribute } from '@notrecode/kernel/contribution'
+        import { defineOperation } from '@notrecode/kernel/operation'
+        import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 const hello = defineOperation({ id: 'hello.say', kind: 'query', description: 'Says hello.', input: Schema.Struct({}), output: Schema.String })
 export default definePlugin({ id: 'hello', version: '1.0.0', operations: [hello], setup: Effect.succeed([contribute(hello).impl({ name: 'hi', run: () => Effect.succeed('hi') })]) })
@@ -318,7 +328,7 @@ export default definePlugin({ id: 'hello', version: '1.0.0', operations: [hello]
           assert.deepInclude(encoded, { operationId: 'runtime.info', direct: true })
           const unknown = yield* Effect.flip(kernel.invokeEncoded('operations.explain', { operation: 'nope.nothing' }))
           assert.strictEqual(unknown._tag, 'ResolutionError')
-          assert.include(clientOperations, 'operations.explain')
+          assert.include(expand(['@default']), 'operations.explain')
         }),
       })
     }).pipe(Effect.provide(platform)),
@@ -419,7 +429,7 @@ export default definePlugin({ id: 'hello', version: '1.0.0', operations: [hello]
             assert.strictEqual(step?.input.$schema, 'https://json-schema.org/draft/2020-12/schema')
             const unknown = yield* Effect.flip(kernel.invokeEncoded('operations.contracts', { ids: ['nope.nothing'] }))
             assert.strictEqual(unknown._tag, 'ResolutionError')
-            assert.include(clientOperations, 'operations.contracts')
+            assert.include(expand(['@default']), 'operations.contracts')
           }),
         })
       }).pipe(Effect.provide(platform)),

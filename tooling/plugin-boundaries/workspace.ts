@@ -19,23 +19,27 @@ const Manifest = Schema.fromJsonString(
 const skipped = new Set(['node_modules', 'test', 'dist'])
 
 /** Every `.ts`/`.tsx` file under `directory`, named relative to it, never descending into a skipped directory. */
-const sourceNames = (directory: string, prefix = ''): Effect.Effect<ReadonlyArray<string>, unknown, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const entries = yield* fs.readDirectoryEntries(directory)
-    const found = yield* Effect.forEach(entries, entry =>
-      Effect.gen(function* () {
-        const name = `${prefix}${entry.name}`
-        // Dot directories (.runtime, .tmp, .cache) hold what tests and tools write at run time, never plugin sources;
-        // a test running beside this walk deletes them under it (the lander runs its gates in parallel).
-        if (entry.type === 'Directory')
-          return skipped.has(entry.name) || entry.name.startsWith('.') ? [] : yield* sourceNames(`${directory}/${entry.name}`, `${name}/`)
-        if (entry.type !== 'File') return []
-        return name.endsWith('.ts') || name.endsWith('.tsx') ? [name] : []
-      }),
-    )
-    return found.flat()
-  })
+const sourceNames = Effect.fn('source names')(function* (
+  directory: string,
+  prefix = '',
+): Effect.fn.Return<ReadonlyArray<string>, unknown, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem
+  const entries = yield* fs.readDirectoryEntries(directory)
+  const found = yield* Effect.forEach(entries, entry =>
+    Effect.gen(function* () {
+      const name = `${prefix}${entry.name}`
+      // Dot directories (.runtime, .tmp, .cache) hold what tests and tools write at run time, never plugin sources;
+      // a test running beside this walk deletes them under it (the lander runs its gates in parallel).
+      if (entry.type === 'Directory')
+        return skipped.has(entry.name) || entry.name.startsWith('.') ? [] : yield* sourceNames(`${directory}/${entry.name}`, `${name}/`)
+
+      if (entry.type !== 'File') return []
+      return name.endsWith('.ts') || name.endsWith('.tsx') ? [name] : []
+    }),
+  )
+
+  return found.flat()
+})
 
 /**
  * The specifiers one plugin's `exports` map publishes: `@notrecode/x` for `.`, `@notrecode/x/contracts` for `./contracts`.
@@ -48,53 +52,59 @@ const specifiersIn = (options: { readonly name: string; readonly exports: Export
 }
 
 /** Every plugin package of the workspace: its directory, its name, and the specifiers its exports map publishes. */
-const pluginPackages = (root: string): Effect.Effect<ReadonlyArray<PluginPackage>, unknown, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const directories = yield* fs.readDirectory(path.join(root, 'plugins'))
-    const packages = yield* Effect.forEach(
-      directories,
-      directory =>
-        Effect.gen(function* () {
-          const file = path.join(root, 'plugins', directory, 'package.json')
-          if (!(yield* fs.exists(file))) return undefined
-          const manifest = yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Manifest)))
-          return {
-            directory: `plugins/${directory}`,
-            name: manifest.name,
-            specifiers: specifiersIn({ name: manifest.name, exports: manifest.exports }),
-          } satisfies PluginPackage
-        }),
-      { concurrency: 'inherit' },
-    )
-    return packages.filter((entry): entry is PluginPackage => entry !== undefined)
-  })
+const pluginPackages = Effect.fn('plugin packages')(function* (
+  root: string,
+): Effect.fn.Return<ReadonlyArray<PluginPackage>, unknown, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directories = yield* fs.readDirectory(path.join(root, 'plugins'))
+  const packages = yield* Effect.forEach(
+    directories,
+    directory =>
+      Effect.gen(function* () {
+        const file = path.join(root, 'plugins', directory, 'package.json')
+        if (!(yield* fs.exists(file))) return undefined
+        const manifest = yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Manifest)))
+
+        return {
+          directory: `plugins/${directory}`,
+          name: manifest.name,
+          specifiers: specifiersIn({ name: manifest.name, exports: manifest.exports }),
+        } satisfies PluginPackage
+      }),
+    { concurrency: 'inherit' },
+  )
+
+  return packages.filter((entry): entry is PluginPackage => entry !== undefined)
+})
 
 /** Every TypeScript source of every plugin, except its tests: a test drives the real implementation on purpose. */
-const pluginSources = (root: string): Effect.Effect<ReadonlyArray<SourceFile>, unknown, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const directories = yield* fs.readDirectory(path.join(root, 'plugins'))
-    const files = yield* Effect.forEach(
-      directories,
-      directory => Effect.map(sourceNames(path.join(root, 'plugins', directory)), names => names.map(name => `plugins/${directory}/${name}`)),
-      { concurrency: 'inherit' },
-    )
-    return yield* Effect.forEach(
-      files.flat().toSorted(),
-      file => Effect.map(fs.readFileString(path.join(root, file)), text => ({ path: file, text }) satisfies SourceFile),
-      { concurrency: 'inherit' },
-    )
-  })
+const pluginSources = Effect.fn('plugin sources')(function* (
+  root: string,
+): Effect.fn.Return<ReadonlyArray<SourceFile>, unknown, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directories = yield* fs.readDirectory(path.join(root, 'plugins'))
+  const files = yield* Effect.forEach(
+    directories,
+    directory => Effect.map(sourceNames(path.join(root, 'plugins', directory)), names => names.map(name => `plugins/${directory}/${name}`)),
+    { concurrency: 'inherit' },
+  )
+  return yield* Effect.forEach(
+    files.flat().toSorted(),
+    file => Effect.map(fs.readFileString(path.join(root, file)), text => ({ path: file, text }) satisfies SourceFile),
+    { concurrency: 'inherit' },
+  )
+})
 
 /** Every import in the workspace's plugin sources that reaches into another plugin's files. */
-const crossings = (root: string): Effect.Effect<ReadonlyArray<CrossPluginImport>, unknown, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const [files, plugins] = yield* Effect.all([pluginSources(root), pluginPackages(root)], { concurrency: 'inherit' })
-    return PluginImports.cross({ files, plugins })
-  })
+const crossings = Effect.fn('plugin-boundaries crossings')(function* (
+  root: string,
+): Effect.fn.Return<ReadonlyArray<CrossPluginImport>, unknown, FileSystem.FileSystem | Path.Path> {
+  const [files, plugins] = yield* Effect.all([pluginSources(root), pluginPackages(root)], { concurrency: 'inherit' })
+
+  return PluginImports.cross({ files, plugins })
+})
 
 /** The workspace as this check reads it: every plugin package, every plugin source, and what crosses between them. */
 export class PluginWorkspace {

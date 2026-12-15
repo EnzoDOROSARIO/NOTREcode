@@ -1,8 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Cause, Effect, Exit, Option, Ref, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { runChild, runKind, runsGet, runsStart } from '../src/index.ts'
+import { runChild, runKind } from '../src/authoring.ts'
+import { runsGet, runsStart } from '../src/index.ts'
 import { RunScope } from '../src/run-scope.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 
@@ -21,6 +22,7 @@ const vanishingChild = (captured: Ref.Ref<Option.Option<SqlClient.SqlClient>>) =
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* Ref.set(captured, Option.some(sql))
+
       return [
         ...runKind({
           kind: 'fixture.parent-of-gone',
@@ -39,6 +41,7 @@ const vanishingChild = (captured: Ref.Ref<Option.Option<SqlClient.SqlClient>>) =
               const scope = yield* RunScope
               const sql = Option.getOrThrow(yield* Ref.get(captured))
               yield* sql`DELETE FROM runs WHERE run_id = ${scope.runId}`
+
               return {}
             }),
         }),

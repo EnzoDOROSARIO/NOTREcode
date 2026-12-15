@@ -1,7 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, withInvocation } from '@notrecode/kernel'
+import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
 import { ConfigProvider, Effect, FileSystem, Path } from 'effect'
 import { threadsArchive } from '../src/contracts.ts'
 import { byPlacement, projectsAdd, projectsBrowse, projectsList, projectsMove, projectsRemove } from '../src/projects-contracts.ts'
@@ -18,6 +18,7 @@ const scratchHome = Effect.gen(function* () {
   yield* fs.makeDirectory(path.join(home, 'dev', 'notes'), { recursive: true })
   yield* fs.makeDirectory(path.join(home, '.config'), { recursive: true })
   yield* fs.writeFileString(path.join(home, 'dev', 'README.md'), 'not a folder')
+
   return { home, path }
 })
 

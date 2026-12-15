@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { fill, openSession, platform, pressKey, seeVisible, text, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, pressKey, seeVisible, text, type Viewport } from '@notrecode/web-testing'
 
 /**
  * V149's browser proof: two people and an agent edit one space page at once.
@@ -64,6 +64,7 @@ const door = (page: Page) =>
   Effect.gen(function* () {
     const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
     const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
+
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
@@ -197,6 +198,7 @@ const savedRev = (page: Page) =>
       assert.fail(`the save was never confirmed: notice "${drawn}", error "${error}"`)
     }
     const line = yield* Effect.promise(() => notice.innerText())
+
     const revision = /revision (?<rev>\d+)\./u.exec(line)?.groups?.['rev']
     assert.isDefined(revision, `the notice names the revision: ${line}`)
     return Number(revision)

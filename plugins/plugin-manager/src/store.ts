@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Effect, FileSystem, Path, Record, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { IsolationGrant } from '@notrecode/plugin-host'
 import { ConfigFile, type JsonObject } from '@notrecode/runtime/config-file'
@@ -18,54 +18,53 @@ const orFail =
     Effect.mapError(effect, error => (error instanceof PluginOperationFailed ? error : failed(error.message, hint)))
 
 /** Relative POSIX paths of every file under `root`, sorted, without `.git` and `node_modules`. */
-const listFiles = (root: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const out: Array<string> = []
-    const walk = (relative: string): Effect.Effect<void, import('effect').PlatformError.PlatformError> =>
-      Effect.gen(function* () {
-        const entries = yield* fs.readDirectoryEntries(path.join(root, relative))
-        for (const entry of [...entries].sort((left, right) => left.name.localeCompare(right.name))) {
-          if (skipped.has(entry.name)) continue
-          const child = relative === '' ? entry.name : `${relative}/${entry.name}`
-          if (entry.type === 'Directory') yield* walk(child)
-          else if (entry.type === 'File') out.push(child)
-        }
-      })
-    yield* walk('')
-    return out
-  })
+const listFiles = Effect.fn('files list')(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const out: Array<string> = []
+  const walk = (relative: string): Effect.Effect<void, import('effect').PlatformError.PlatformError> =>
+    Effect.gen(function* () {
+      const entries = yield* fs.readDirectoryEntries(path.join(root, relative))
+      for (const entry of [...entries].sort((left, right) => left.name.localeCompare(right.name))) {
+        if (skipped.has(entry.name)) continue
+        const child = relative === '' ? entry.name : `${relative}/${entry.name}`
+        if (entry.type === 'Directory') yield* walk(child)
+        else if (entry.type === 'File') out.push(child)
+      }
+    })
+  yield* walk('')
+
+  return out
+})
 
 /** `sha256-<hex>` over each file's relative path and content hash: the same tree gives the same integrity anywhere. */
-const contentHash = (root: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const digest = yield* Digest.Digest
-    const files = yield* listFiles(root)
-    const lines = yield* Effect.forEach(
-      files,
-      file =>
-        Effect.map(
-          Effect.flatMap(fs.readFile(path.join(root, file)), bytes => digest.digestHex(Digest.sha256, bytes)),
-          hash => `${file}\0${hash}`,
-        ),
-      { concurrency: 16 },
-    )
-    return `sha256-${yield* digest.digestHex(Digest.sha256, encoder.encode(lines.join('\n')))}`
-  })
+const contentHash = Effect.fn('content hash')(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const digest = yield* Digest.Digest
+  const files = yield* listFiles(root)
+  const lines = yield* Effect.forEach(
+    files,
+    file =>
+      Effect.map(
+        Effect.flatMap(fs.readFile(path.join(root, file)), bytes => digest.digestHex(Digest.sha256, bytes)),
+        hash => `${file}\0${hash}`,
+      ),
+    { concurrency: 16 },
+  )
 
-const copyTree = (options: { readonly from: string; readonly to: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    for (const file of yield* listFiles(options.from)) {
-      const target = path.join(options.to, file)
-      yield* fs.makeDirectory(path.dirname(target), { recursive: true })
-      yield* fs.copyFile(path.join(options.from, file), target)
-    }
-  })
+  return `sha256-${yield* digest.digestHex(Digest.sha256, encoder.encode(lines.join('\n')))}`
+})
+
+const copyTree = Effect.fn('copy tree')(function* (options: { readonly from: string; readonly to: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  for (const file of yield* listFiles(options.from)) {
+    const target = path.join(options.to, file)
+    yield* fs.makeDirectory(path.dirname(target), { recursive: true })
+    yield* fs.copyFile(path.join(options.from, file), target)
+  }
+})
 
 const JsonText = Schema.fromJsonString(Schema.Json)
 export type { JsonObject } from '@notrecode/runtime/config-file'
@@ -84,16 +83,15 @@ const decodeLock = Schema.decodeUnknownEffect(Schema.fromJsonString(Lockfile))
 
 const emptyLock: Lockfile = { lockfileVersion: 1, plugins: {} }
 
-const readLock = (file: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    if (!(yield* fs.exists(file))) return emptyLock
-    return yield* decodeLock(yield* fs.readFileString(file)).pipe(
-      Effect.mapError(error =>
-        failed(`${file} is not a valid lockfile: ${error.message}`, 'Restore it from version control, or delete it and install the plugins again.'),
-      ),
-    )
-  })
+const readLock = Effect.fn('lock read')(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem
+  if (!(yield* fs.exists(file))) return emptyLock
+  return yield* decodeLock(yield* fs.readFileString(file)).pipe(
+    Effect.mapError(error =>
+      failed(`${file} is not a valid lockfile: ${error.message}`, 'Restore it from version control, or delete it and install the plugins again.'),
+    ),
+  )
+})
 
 const encodeLock = Schema.encodeSync(Schema.fromJsonString(Lockfile))
 
@@ -106,7 +104,7 @@ const writeLock = (file: string, lock: Lockfile) =>
     file,
     `${JSON.stringify(
       readBackJson(
-        encodeLock({ lockfileVersion: 1, plugins: Object.fromEntries(Object.entries(lock.plugins).sort(([left], [right]) => left.localeCompare(right))) }),
+        encodeLock({ lockfileVersion: 1, plugins: Record.fromEntries(Object.entries(lock.plugins).sort(([left], [right]) => left.localeCompare(right))) }),
       ),
       null,
       2,

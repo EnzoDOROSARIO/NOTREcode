@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { count, openSession, openThreads, platform, seeAttached, seeText, seeVisible, text, type Viewport } from './dev-session.ts'
+import { count, openSession, openThreads, platform, seeAttached, seeText, seeVisible, text, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The keep-awake status chip on the real app: the plugin holds an OS sleep inhibitor (`keep-awake.mode: on`, applied
@@ -30,6 +30,7 @@ const door = (page: Page) =>
   Effect.gen(function* () {
     const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
     const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
+
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
@@ -73,7 +74,7 @@ describe('web: keep-awake chip', () => {
             yield* reload(page)
             yield* openStatusRow(page, viewport)
 
-            // 15 s, not seeVisible's 5: a cold start under load (load1m ~13 on cachyos) took longer than 5 s to read the
+            // 15 s, not seeVisible's 5: a cold start under load (load1m ~13 on build-box) took longer than 5 s to read the
             // first `keepAwake.status` after the reload, and the chip then showed; the hold itself is not slower.
             yield* seeVisible(page, chip, 15_000)
             yield* seeText(page, chip, 'Keeping awake · 1')

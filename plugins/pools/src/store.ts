@@ -164,10 +164,10 @@ const failed = (what: string) => (cause: unknown) =>
     hint: 'Check that the SQLite database under NOTRECODE_HOME is writable and not locked by another process, then retry.',
   })
 
-const decodeAll =
-  <S extends Schema.Decoder<unknown>>(schema: S) =>
-  (rows: ReadonlyArray<unknown>) =>
-    Schema.decodeUnknownEffect(Schema.Array(schema))(rows)
+const decodeAll = <S extends Schema.Decoder<unknown>>(schema: S) => {
+  const decode = Schema.decodeUnknownEffect(Schema.Array(schema))
+  return (rows: ReadonlyArray<unknown>) => decode(rows)
+}
 
 const encodeJson = <S extends Schema.Codec<unknown, unknown>>(schema: S, value: S['Type']) => Schema.encodeSync(Schema.fromJsonString(schema))(value)
 
@@ -428,6 +428,7 @@ export const makeStore = Effect.gen(function* () {
         yield* sql`INSERT INTO pool_grant_spends (grant, at, units) VALUES (${options.id}, ${at}, ${options.units})`.pipe(
           Effect.mapError(failed('record what the grant spent')),
         )
+
         return { _tag: 'Admitted', allowance, spent: spent + options.units, remaining: allowance - spent - options.units } as const
       }),
   }

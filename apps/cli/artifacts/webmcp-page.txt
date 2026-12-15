@@ -1,19 +1,19 @@
-$ mao webmcp page http://127.0.0.1:5173
+$ notre webmcp page http://127.0.0.1:5173
 allowed: true
 operations: true
 page actions: true
 
-$ mao webmcp page http://192.168.1.10:3080
+$ notre webmcp page http://192.168.1.10:3080
 allowed: false
 operations: true
 page actions: true
-http://192.168.1.10:3080 is not in webmcp.origins; add it (`mao config set webmcp.origins '[…, "http://192.168.1.10:3080"]'`, or Settings → General → webmcp) to let agents drive this page.
+http://192.168.1.10:3080 is not in webmcp.origins; add it (`notre config set webmcp.origins '[…, "http://192.168.1.10:3080"]'`, or Settings → General → webmcp) to let agents drive this page.
 
-$ mao config set webmcp.origins '["http://localhost:*","http://127.0.0.1:*","http://192.168.1.10:3080"]'
+$ notre config set webmcp.origins '["http://localhost:*","http://127.0.0.1:*","http://192.168.1.10:3080"]'
 webmcp.origins = ["http://localhost:*","http://127.0.0.1:*","http://192.168.1.10:3080"]  [installation: <home>/config.json]
-A running `mao serve` or web app applies it now, without a restart.
+A running `notre serve` or web app applies it now, without a restart.
 
-$ mao webmcp page http://192.168.1.10:3080
+$ notre webmcp page http://192.168.1.10:3080
 allowed: true
 operations: true
 page actions: true

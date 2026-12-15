@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { runChild } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { openFolds } from './fixtures/folds.ts'
-import { fill, notreCli, openSession, platform, press, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { fill, notreCli, openSession, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Owner round 13 (R13-I): the new-thread page says where a thread will work, as t3code's run context and DSH's own
@@ -50,6 +50,7 @@ const makeFolders = Effect.gen(function* () {
   yield* fs.makeDirectory(server, { recursive: true })
   // A thread's worktree goes beside its project: remove it with the folders even when the test fails first.
   yield* Effect.addFinalizer(() => fs.remove(`${project}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
+
   return { project, server, tree }
 })
 
@@ -246,8 +247,11 @@ describe('web: where a new thread works', () => {
 
           // The phone's sheet: the same groups, 44 px rows and scope buttons a thumb can hit.
           const phonePage = yield* session.open(phone)
-          yield* seeVisible(phonePage, `${row} [data-project-chip]`, 15_000)
-          yield* Effect.promise(() => phonePage.locator(`${row} [data-project-chip]`).tap())
+          yield* Effect.promise(() => phonePage.locator('[data-wb-root][data-phone]').waitFor({ timeout: 15_000 }))
+          // The phone folds the folder chip into the composer's ⋯, which opens the same picker.
+          yield* Effect.promise(() => phonePage.locator('[id$="composer-more"]').first().click())
+          yield* seeVisible(phonePage, '[data-more-entry="page:folder"]', 10_000)
+          yield* Effect.promise(() => phonePage.locator('[data-more-entry="page:folder"]').click())
           yield* Effect.promise(() => phonePage.locator(`[data-folder-option="pick:${project}"]`).tap())
           yield* Effect.promise(() => phonePage.locator(`${row} button[data-start-where]`).tap())
           yield* seeVisible(phonePage, `[data-where-option="workspace:${tree}"]`, 10_000)
@@ -275,10 +279,13 @@ describe('web: where a new thread works', () => {
           yield* notreCli(session.home, ['projects', 'add', project])
           yield* notreCli(session.home, ['workspaces', 'start-default', 'workspace', '--project', project])
           const page = yield* session.open(phone)
+          yield* Effect.promise(() => page.locator('[data-wb-root][data-phone]').waitFor({ timeout: 15_000 }))
           const row = '[data-part="start-bar-row"]'
-          yield* seeVisible(page, `${row} [data-project-chip]`, 15_000)
+          // The folder chip is folded into the composer's ⋯ on a phone; its entry opens the same picker.
+          yield* Effect.promise(() => page.locator('[id$="composer-more"]').first().click())
+          yield* seeVisible(page, '[data-more-entry="page:folder"]', 10_000)
           yield* session.paths.shoot(page, 'new-thread-r13/phone-01-empty-page.png')
-          yield* Effect.promise(() => page.locator(`${row} [data-project-chip]`).tap())
+          yield* Effect.promise(() => page.locator('[data-more-entry="page:folder"]').click())
           yield* Effect.promise(() => page.locator(`[data-folder-option="pick:${project}"]`).tap())
           // The remembered pick: this folder's new threads start in a new worktree.
           yield* seeText(page, `${row} button[data-start-where]`, 'New worktree · main')

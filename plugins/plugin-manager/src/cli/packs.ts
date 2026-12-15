@@ -39,61 +39,62 @@ const marks = { add: '+', change: '~', unchanged: '=', remove: '-', skip: '!' } 
  * What a pack argument names: `-` or a `.json` file is a document (a `marketplace.json` is a source), an existing
  * directory or a git/npm URL is a source, anything else a pack name.
  */
-const selectorOf = (options: { readonly pack: string; readonly plugin?: string | undefined; readonly path?: string | undefined }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const extra = { ...(options.plugin === undefined ? {} : { plugin: options.plugin }), ...(options.path === undefined ? {} : { path: options.path }) }
-    const isDocument = options.pack === '-' || (options.pack.endsWith('.json') && path.basename(options.pack) !== 'marketplace.json')
-    if (isDocument) {
-      const pack = yield* decodePack(options.pack === '-' ? yield* readInput('-') : yield* fs.readFileString(options.pack)).pipe(
-        Effect.mapError(error =>
-          failure(`${options.pack} is not a pack: ${error.message}`, 'Export one with `notre packs export <name>` to see the format.', 'invalid_value'),
-        ),
-      )
-      return { pack }
-    }
-    const isSource = (yield* fs.exists(options.pack)) || /^(?:github:|git\+|git@|https?:\/\/|npm:|file:\/\/)/.test(options.pack)
-    return isSource ? { source: options.pack, ...extra } : { name: options.pack }
-  })
+const selectorOf = Effect.fn('selector of')(function* (options: {
+  readonly pack: string
+  readonly plugin?: string | undefined
+  readonly path?: string | undefined
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const extra = { ...(options.plugin === undefined ? {} : { plugin: options.plugin }), ...(options.path === undefined ? {} : { path: options.path }) }
+  const isDocument = options.pack === '-' || (options.pack.endsWith('.json') && path.basename(options.pack) !== 'marketplace.json')
+  if (isDocument) {
+    const pack = yield* decodePack(options.pack === '-' ? yield* readInput('-') : yield* fs.readFileString(options.pack)).pipe(
+      Effect.mapError(error =>
+        failure(`${options.pack} is not a pack: ${error.message}`, 'Export one with `notre packs export <name>` to see the format.', 'invalid_value'),
+      ),
+    )
+    return { pack }
+  }
+  const isSource = (yield* fs.exists(options.pack)) || /^(?:github:|git\+|git@|https?:\/\/|npm:|file:\/\/)/.test(options.pack)
 
-const planLines = (plan: { readonly items: ReadonlyArray<PlanItem>; readonly unmapped: ReadonlyArray<Unmapped> }) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    for (const item of plan.items)
-      yield* out.line(
-        `  ${marks[item.action]} ${item.kind.padEnd(7)} ${item.detail}${item.operation === null || item.action === 'unchanged' ? '' : `  [${item.operation}]`}${item.reason === null ? '' : `\n      ${item.reason}`}`,
-      )
-    if (plan.unmapped.length > 0) {
-      yield* out.line(`  not mapped (${plan.unmapped.length}):`)
-      for (const each of plan.unmapped) yield* out.line(`  ? ${each.part}: ${each.reason}\n      ${each.hint}`)
-    }
-  })
+  return isSource ? { source: options.pack, ...extra } : { name: options.pack }
+})
+
+const planLines = Effect.fn('plan lines')(function* (plan: { readonly items: ReadonlyArray<PlanItem>; readonly unmapped: ReadonlyArray<Unmapped> }) {
+  const out = yield* Output
+  for (const item of plan.items)
+    yield* out.line(
+      `  ${marks[item.action]} ${item.kind.padEnd(7)} ${item.detail}${item.operation === null || item.action === 'unchanged' ? '' : `  [${item.operation}]`}${item.reason === null ? '' : `\n      ${item.reason}`}`,
+    )
+  if (plan.unmapped.length > 0) {
+    yield* out.line(`  not mapped (${plan.unmapped.length}):`)
+    for (const each of plan.unmapped) yield* out.line(`  ? ${each.part}: ${each.reason}\n      ${each.hint}`)
+  }
+})
 
 const planHeader = (plan: PackPlan) =>
   `${plan.installed ? 'update' : 'install'} ${plan.origin === 'claude-code' ? 'Claude Code plugin' : 'pack'} ${plan.pack}${plan.version === null ? '' : `@${plan.version}`}${plan.source === null ? '' : ` from ${plan.source}`}`
 
 /** What a plan would do, and what a change did: `install`/`updated` reads as a result, `preview:` never does. */
-const showPlan = (plan: PackPlan) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    yield* out.line(planHeader(plan))
-    yield* planLines(plan)
-    for (const warning of plan.warnings) yield* out.line(`  warning: ${warning}`)
-  })
+const showPlan = Effect.fn('show plan')(function* (plan: PackPlan) {
+  const out = yield* Output
+  yield* out.line(planHeader(plan))
+  yield* planLines(plan)
+  for (const warning of plan.warnings) yield* out.line(`  warning: ${warning}`)
+})
 
 /**
  * A preview lists the plan and claims no result: it says it is a preview, and names the one command that applies it
  * (the same argument the reader typed, so it is copyable). A write prints `installed pack …` and its undo instead.
  */
-const showPreview = (plan: PackPlan, argument: string) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    yield* out.line(`preview: ${planHeader(plan)}`)
-    yield* planLines(plan)
-    for (const warning of plan.warnings) yield* out.line(`  warning: ${warning}`)
-    yield* out.status(`nothing applied yet: \`notre packs ${plan.installed ? 'update' : 'install'} ${argument}\` applies it`)
-  })
+const showPreview = Effect.fn('show preview')(function* (plan: PackPlan, argument: string) {
+  const out = yield* Output
+  yield* out.line(`preview: ${planHeader(plan)}`)
+  yield* planLines(plan)
+  for (const warning of plan.warnings) yield* out.line(`  warning: ${warning}`)
+  yield* out.status(`nothing applied yet: \`notre packs ${plan.installed ? 'update' : 'install'} ${argument}\` applies it`)
+})
 
 const marketplacePluginFlag = Schema.optionalKey(Schema.String.annotate({ description: 'The plugin to take from a Claude Code marketplace.' }))
 const packSubpathFlag = Schema.optionalKey(Schema.String.annotate({ description: 'Subdirectory of a git source that holds the pack.' }))
@@ -126,26 +127,25 @@ export const preview = defineCliCommand({
     }),
 })
 
-const showResult = (result: PackApplyResult, verb: string) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    const counts = (['add', 'change', 'remove', 'skip'] as const)
-      .map(action => [action, result.items.filter(item => item.action === action).length] as const)
-      .filter(([, count]) => count > 0)
-      .map(([action, count]) => `${count} ${pastTense[action]}`)
-    yield* out.line(`${verb} pack ${result.pack}: ${counts.join(', ') || 'nothing to change'}`)
-    if (result.installed.length > 0) yield* out.line(`  installed ${result.installed.join(', ')}`)
-    if (result.enabled.length > 0) yield* out.line(`  enabled ${result.enabled.join(', ')}`)
-    if (result.configured.length > 0) yield* out.line(`  configured ${result.configured.join(', ')}`)
-    for (const file of result.files) yield* out.line(`  ${file.file}: ${file.change}`)
-    const generation = result.generation
-    if (generation !== null)
-      yield* out.line(
-        `  generation ${generation.generation}: ${[...generation.added.map(id => `+${id}`), ...generation.removed.map(id => `-${id}`), ...generation.changed.map(id => `~${id}`)].join(' ') || 'no plugin changed'}`,
-      )
-    if (result.unmapped.length > 0) yield* out.line(`  ${result.unmapped.length} part(s) not mapped; notre packs preview lists them`)
-    yield* out.line(`  undo: notre packs remove ${result.pack}`)
-  })
+const showResult = Effect.fn('show result')(function* (result: PackApplyResult, verb: string) {
+  const out = yield* Output
+  const counts = (['add', 'change', 'remove', 'skip'] as const)
+    .map(action => [action, result.items.filter(item => item.action === action).length] as const)
+    .filter(([, count]) => count > 0)
+    .map(([action, count]) => `${count} ${pastTense[action]}`)
+  yield* out.line(`${verb} pack ${result.pack}: ${counts.join(', ') || 'nothing to change'}`)
+  if (result.installed.length > 0) yield* out.line(`  installed ${result.installed.join(', ')}`)
+  if (result.enabled.length > 0) yield* out.line(`  enabled ${result.enabled.join(', ')}`)
+  if (result.configured.length > 0) yield* out.line(`  configured ${result.configured.join(', ')}`)
+  for (const file of result.files) yield* out.line(`  ${file.file}: ${file.change}`)
+  const generation = result.generation
+  if (generation !== null)
+    yield* out.line(
+      `  generation ${generation.generation}: ${[...generation.added.map(id => `+${id}`), ...generation.removed.map(id => `-${id}`), ...generation.changed.map(id => `~${id}`)].join(' ') || 'no plugin changed'}`,
+    )
+  if (result.unmapped.length > 0) yield* out.line(`  ${result.unmapped.length} part(s) not mapped; notre packs preview lists them`)
+  yield* out.line(`  undo: notre packs remove ${result.pack}`)
+})
 
 export const install = defineCliCommand({
   args: Schema.Struct({ pack: packArgument }),

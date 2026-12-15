@@ -9,8 +9,8 @@ import { contextVariables } from '../src/context-env.ts'
  * are assembled from `packages/`, never from a plugin — `@notrecode/runtime` depends on every plugin, so a plugin specifier
  * in one of these files closes a cycle, and a distribution that ships without that plugin cannot start the command at
  * all. What a plugin owns reaches these files three ways instead: an operation id (the daemon names `agent.interrupt` and
- * the runs reads by id), a service tag in `@notrecode/runtime-contracts`, or the dynamic built-in entry a profile asks for
- * (`@notrecode/capability-builtins`).
+ * the runs reads by id), a service tag in `@notrecode/runtime-contracts`, or the built-in entry the distribution declares
+ * (its `./builtin` subpath, which the runtime imports).
  *
  * `/builtin` subpaths stay allowed on purpose: those modules are the entry point a profile hands the runtime, they carry
  * no plugin implementation and the runtime resolves the plugin itself when the entry is turned on.
@@ -26,15 +26,20 @@ const specifiersIn = (source: string): ReadonlyArray<{ readonly line: number; re
     specifier: match[1] ?? '',
   }))
 
+/** What a core file may name: a package or any `/builtin` entry. A plugin package, and every other subpath of one, is refused. */
+const allowed = (specifier: string, plugins: ReadonlySet<string>): boolean => specifier.endsWith('/builtin') || !plugins.has(packageOf(specifier))
+
 /**
- * What a core file may name: a package, the capability built-ins entry the profile composes, or any `/builtin` entry.
- * A plugin package, and every subpath of one, is what this list refuses.
+ * Known debt: `file specifier` for each plugin import a core seam still names. The thin REPL runs the cli-repl loop over the shared server's
+ * connection with agent-loop's turn calls; both leave when `@notrecode/cli-plugin` carries the `ReplHost` reference that
+ * makes the REPL a contributed row of cli-repl (plans/work/composition-from-profiles.md §10.4 A10). Only shrinks.
  */
-const allowed = (specifier: string, plugins: ReadonlySet<string>): boolean =>
-  specifier === '@notrecode/capability-builtins' ||
-  specifier.startsWith('@notrecode/capability-builtins/') ||
-  specifier.endsWith('/builtin') ||
-  !plugins.has(packageOf(specifier))
+const knownDebt = [
+  'apps/cli/src/shared-server/thin-repl-attach.ts @notrecode/agent-loop/cli/turn',
+  'apps/cli/src/shared-server/thin-repl-attach.ts @notrecode/cli-repl/loop',
+  'apps/cli/src/shared-server/thin-repl.ts @notrecode/agent-loop/cli/turn',
+  'apps/cli/src/shared-server/thin-repl.ts @notrecode/cli-repl/loop',
+]
 
 const root = `${import.meta.dirname}/../../..`
 
@@ -50,9 +55,11 @@ const pluginNames = Effect.gen(function* () {
       const file = path.join(root, 'plugins', directory, 'package.json')
       if (!(yield* fs.exists(file))) return undefined
       const manifest = yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeUnknownEffect(manifestName)))
+
       return manifest.name
     }).pipe(Effect.orDie),
   )
+
   return new Set(names.filter((name): name is string => name !== undefined))
 })
 
@@ -62,6 +69,7 @@ const guardedFiles = Effect.gen(function* () {
   const path = yield* Path.Path
   const directory = path.join(root, 'apps/cli/src/shared-server')
   const shared = yield* fs.readDirectory(directory)
+
   return [
     ...shared.filter(name => name.endsWith('.ts') && !name.endsWith('.test.ts')).map(name => `apps/cli/src/shared-server/${name}`),
     'apps/cli/src/profile.ts',
@@ -76,18 +84,35 @@ describe('the CLI core names no plugin', () => {
       const plugins = yield* pluginNames
       const files = yield* guardedFiles
       assert.isAbove(files.length, 2, 'the shared server has no modules: the walk found nothing to guard')
-      const offenders = yield* Effect.forEach(files, file =>
+      const named = yield* Effect.forEach(files, file =>
         Effect.gen(function* () {
           const source = yield* fs.readFileString(`${root}/${file}`)
+
           return specifiersIn(source)
             .filter(entry => !allowed(entry.specifier, plugins))
-            .map(entry => `${file}:${entry.line} names ${entry.specifier}, which a plugin package owns`)
+            .map(entry => ({ file, ...entry }))
         }).pipe(Effect.orDie),
       )
+      const isDebt = (entry: { readonly file: string; readonly specifier: string }) => knownDebt.includes(`${entry.file} ${entry.specifier}`)
       assert.deepStrictEqual(
-        offenders.flat(),
+        named
+          .flat()
+          .filter(entry => !isDebt(entry))
+          .map(entry => `${entry.file}:${entry.line} names ${entry.specifier}, which a plugin package owns`),
         [],
         'a core seam imports a plugin: call its operation by id, read its tag from @notrecode/runtime-contracts, or let the profile load it as a built-in entry',
+      )
+      assert.deepStrictEqual(
+        [
+          ...new Set(
+            named
+              .flat()
+              .filter(isDebt)
+              .map(entry => `${entry.file} ${entry.specifier}`),
+          ),
+        ].toSorted(),
+        knownDebt,
+        'a known-debt import is gone: delete it from `knownDebt` so the list only shrinks',
       )
     }).pipe(Effect.provide(NodeServices.layer)),
   )

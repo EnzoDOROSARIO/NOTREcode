@@ -194,6 +194,7 @@ export const makeStore = (sql: SqlClient.SqlClient, retention: { readonly maxPer
             checkpointId,
             hint: 'List the thread with `checkpoints.list { threadId }` and rewind one of the ids it returns.',
           })
+
         return found
       }),
 

@@ -1,7 +1,9 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { pairingOffer, pairingPlugin } from '@notrecode/pairing'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
@@ -74,11 +76,11 @@ const catalogPlugin = definePlugin({
 
 /**
  * `@default` is the real client set's shape (a read of threads and of the device's own row); `@admin` is the group that
- * pairs and lists devices and mints offers. The admin write ids are the runtime's own `adminOperations` members the
+ * pairs and lists devices and mints offers. The admin write ids are the runtime's `admin` audience members the
  * catalog above offers, so the relay's set and this expansion agree on what is admin.
  */
-const expandExposure = (entries: ReadonlyArray<string>) =>
-  entries.flatMap(entry =>
+const expandExposure = (options: { readonly expose: ReadonlyArray<string> }) =>
+  options.expose.flatMap(entry =>
     entry === '@default'
       ? ['devices.self']
       : entry === '@admin'
@@ -86,13 +88,11 @@ const expandExposure = (entries: ReadonlyArray<string>) =>
         : [entry],
   )
 
-/** The ids the runtime treats as `@admin`, as the relay plugin is handed them. */
-const adminExposure = [devicesPair.id, 'devices.list', 'devices.revoke', pairingOffer.id, secretsSet.id, webLogin.id]
-
 const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'relay.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -107,7 +107,7 @@ const installation = Effect.gen(function* () {
     threadsPlugin,
     pairingPlugin(),
     catalogPlugin,
-    relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.notrecode.test/', expandExposure, adminExposure }),
+    relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.notrecode.test/', expandExposure }),
   ])
   const connected = yield* Deferred.make<void>()
   yield* kernel.stream(relayServe, {}).pipe(
@@ -115,6 +115,7 @@ const installation = Effect.gen(function* () {
     Effect.forkScoped,
   )
   yield* Deferred.await(connected)
+
   /**
    * A pairing link granting `grants` to the device it pairs; `approve` is the owner-granted approval capability and
    * `deviceTtlSeconds` the device's lifetime (absent: it never expires).
@@ -122,6 +123,7 @@ const installation = Effect.gen(function* () {
   const pair = (grants: ReadonlyArray<string>, approve = false, deviceTtlSeconds?: number) =>
     Effect.gen(function* () {
       const pairing = yield* kernel.invoke(devicesPair, { expose: grants, approve, ...(deviceTtlSeconds === undefined ? {} : { deviceTtlSeconds }) })
+
       const link = PairingLinks.parse(pairing.link)
       if (Option.isNone(link)) throw new Error(`unparseable pairing link ${pairing.link}`)
       return link.value

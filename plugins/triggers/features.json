@@ -47,12 +47,12 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/wake.txt"
+          "recording": "plugins/triggers/artifacts/wake.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-wake-02-scheduled.png",
-          "phone": "apps/web/artifacts/phone-wake-02-scheduled.png"
+          "desktop": "plugins/triggers/artifacts/desktop-wake-02-scheduled.png",
+          "phone": "plugins/triggers/artifacts/phone-wake-02-scheduled.png"
         }
       ]
     },
@@ -78,9 +78,9 @@
     {
       "id": "wake-me",
       "title": "Wake me when…",
-      "summary": "`wake.me` is the one-liner: a timer, a PR merge, a script's next line or a webhook, with the message and agent the thread's next turn uses. It survives a restart, since the deadline is computed from when the trigger was created, and the web header's menu builds the same triggers.",
+      "summary": "`wake.me` is the one-liner: a timer, a PR merge, a script's next line or a webhook, with the message and agent the thread's next turn uses. It survives a restart, since the deadline is computed from when the trigger was created, and the web header's menu builds the same triggers. Above the composer, the triggers plugin's dock item lists the thread's armed triggers with how often each fired, Run now, Cancel and + Remind (30 minutes, 2 hours, tomorrow); a thread with nothing armed shows nothing.",
       "surfaces": ["web", "cli", "agent", "mcp"],
-      "operations": ["wake.me"],
+      "operations": ["wake.me", "triggers.list", "triggers.fire", "triggers.disable"],
       "proof": [
         {
           "kind": "unit",
@@ -93,13 +93,23 @@
           "test": "expands every `wake … on …` form into one trigger spec"
         },
         {
+          "kind": "unit",
+          "file": "plugins/triggers/test/thread-reminders.effect.test.ts",
+          "test": "lists the thread’s armed automations, runs one now, cancels one, and arms another reminder"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/triggers/test/thread-reminders.effect.test.ts",
+          "test": "two instances keep their own thread and their own open picker"
+        },
+        {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/wake.txt"
+          "recording": "plugins/triggers/artifacts/wake.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-wake-01-menu.png",
-          "phone": "apps/web/artifacts/phone-wake-01-menu.png"
+          "desktop": "plugins/triggers/artifacts/desktop-wake-01-menu.png",
+          "phone": "plugins/triggers/artifacts/phone-wake-01-menu.png"
         }
       ]
     },

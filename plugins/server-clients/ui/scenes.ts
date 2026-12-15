@@ -1,7 +1,7 @@
 import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
 
 /**
- * The Clients panel's scenes (`plugins/server-clients/ui/clients-panel.js`): what `server.clients` and `server.history`
+ * The Clients panel's scenes (`plugins/server-clients/src/ui/clients-panel.ts`): what `server.clients` and `server.history`
  * answer on a serving installation where this browser, a phone signed in with a login link and a paired laptop are
  * connected, and a CLI was seen earlier.
  */
@@ -83,7 +83,7 @@ const history = {
         transport: 'websocket',
         participant: { id: 'remote-cli', kind: 'human', installation: null },
         via: 'token',
-        client: { kind: 'cli', name: 'notre', host: 'cachyos' },
+        client: { kind: 'cli', name: 'notre', host: 'build-box' },
         remoteAddress: '100.64.0.9',
         remote: true,
         openedAt: openedAt - 3_600_000,

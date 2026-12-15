@@ -25,7 +25,7 @@ had skipped this step; the work that landed first time had done it.
 
 ## 2. Study precisely
 
-Write `docs/research/<topic>-<date>.md`, starting with a `# ` heading that names the question (`node --run regen` indexes it in `docs/research/README.md`; never edit that table):
+Write `research/<topic>-<date>.md`, starting with a `# ` heading that names the question (`node --run regen` indexes it in `research/README.md`; never edit that table):
 
 1. For each reference: the screen's anatomy (regions, hierarchy), measurements (row height, paddings, radii, type
    sizes), states (empty, loading, error, huge, narrow, phone), interactions (keys, hover, drag, undo), and what
@@ -66,20 +66,22 @@ actually see is not a round:
    nothing that names notrecode or the round. Seed realistic data and capture the hard states of §4 (1280 and 390).
 5. Pair each of our captures with the reference capture of the same screen. Name the files neutrally (`a-1280.png`,
    `b-1280.png`) and shuffle which side is ours, so a seat cannot tell where possible.
-6. **Seats (owner, 2026-12-08):** Claude Opus 5.5 (always one Opus seat), DeepSeek Flash on two accounts (mathias,
-   then alex) and GPT Sol, routed as [ask-council](../ask-council/SKILL.md) says — always at least two providers.
+6. **Seats (owner, 2026-12-08):** Claude Opus 5.5 (always one Opus seat), DeepSeek Flash on two OpenCode Go accounts (the first,
+   then the second) and GPT Sol, routed as [ask-council](../ask-council/SKILL.md) says — always at least two providers.
    Every prompt carries the image paths; pictures go to the seat as files, and a link or a text description is no vote.
    For each pair a seat scores each side /10 on layout, density, type, states and polish, names what the weaker side
    should copy, says which side it would ship, lists what lies outside this change apart, and ends with one line
    `MEDIAN <n>` for the pairs.
-7. Run `node --run council:check -- <round>/round.json`, then unblind and take the median of our side over the seats
+7. The round folder (captures, references, answers) lives outside the repository, in your scratch or a temp dir (the
+   repo is public); only the decision lands, as a `plans/` row, the owning README or the research doc.
+8. Run `node --run council:check -- <round>/round.json`, then unblind and take the median of our side over the seats
    that qualified. Fix what the seats named and run another round until the median is ≥ 8, or the remaining gaps are
    deliberate and written down with their reason.
-8. **At most 3 rounds under 8.** Then stop and hand the decision to the owner — an exception (land it with the gaps
+9. **At most 3 rounds under 8.** Then stop and hand the decision to the owner — an exception (land it with the gaps
    written down) or a rethink. As soon as the asks reverse an earlier round's, stop and send the scores too. Record
    each round's scores and the top findings in the tip's revision description and a
    [plans/17](../../../plans/17-verification-debt.md) row.
-9. Record each round's scores and the captures in the research doc.
+10. Record each round's scores in the research doc; the captures stay in the round folder.
 
 ## 6. Report
 

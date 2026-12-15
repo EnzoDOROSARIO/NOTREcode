@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsGet, runsTimeline } from '@notrecode/runs'
 import { Effect, Option, type Scope } from 'effect'
 import { reviewsAccept, reviewsList } from '../src/index.ts'
@@ -31,6 +31,7 @@ describe('a review held across a restart', () => {
           yield* untilState(Option.getOrThrow(run).runId, 'waiting')
           const [review] = yield* kernel.invoke(reviewsList, { threadId, status: 'pending' })
           if (review === undefined) return yield* Effect.die('no pending review')
+
           return { threadId, runId: review.runId, reviewId: review.id }
         }),
       )

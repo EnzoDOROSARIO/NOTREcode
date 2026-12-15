@@ -1,6 +1,7 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Schema } from 'effect'
-import { decisionsRecent, usageReport } from './contracts.ts'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
+import { decisionsRecent } from './decisions-contracts.ts'
 import type { TraceListQuery } from './trace-store.ts'
 import { InspectorEvent, type RunInspection, type TraceDetail, type TraceNotFound, type TraceStoreError, type TraceSummary } from './traces-contracts.ts'
 
@@ -87,99 +88,99 @@ const unavailable = (input: {
  * `runs.inspect`: one run joined across the plugins that know about it, each read through the kernel, so a missing
  * peer (runs, decisions, usage) shows up in `missing` instead of failing the whole view.
  */
-export const inspectRun = (options: {
+export const inspectRun = Effect.fn('inspect run')(function* (options: {
   readonly runId: string
   readonly list: (query: TraceListQuery) => Effect.Effect<ReadonlyArray<TraceSummary>, TraceStoreError>
   readonly get: (traceId: string) => Effect.Effect<TraceDetail, TraceStoreError | TraceNotFound>
-}): Effect.Effect<RunInspection, TraceStoreError, Kernel> =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const missing: Array<string> = []
-    const run = yield* kernel.invokeEncoded('runs.get', { runId: options.runId }).pipe(
-      Effect.flatMap(decodeRun),
-      Effect.map(value => ({ ok: true as const, value })),
-      Effect.catch(why('runs.get')),
-    )
-    if (!run.ok) missing.push(run.missing)
-    const timeline = yield* kernel.invokeEncoded('runs.timeline', { runId: options.runId }).pipe(
-      Effect.flatMap(decodeTimeline),
-      Effect.catch(error =>
-        Effect.as(
-          Effect.sync(() => missing.push(unavailable({ operation: 'runs.timeline', plugin: 'runs', error }))),
-          undefined,
-        ),
+}): Effect.fn.Return<RunInspection, TraceStoreError, Kernel> {
+  const kernel = yield* Kernel
+  const missing: Array<string> = []
+  const run = yield* kernel.invokeEncoded('runs.get', { runId: options.runId }).pipe(
+    Effect.flatMap(decodeRun),
+    Effect.map(value => ({ ok: true as const, value })),
+    Effect.catch(why('runs.get')),
+  )
+  if (!run.ok) missing.push(run.missing)
+  const timeline = yield* kernel.invokeEncoded('runs.timeline', { runId: options.runId }).pipe(
+    Effect.flatMap(decodeTimeline),
+    Effect.catch(error =>
+      Effect.as(
+        Effect.sync(() => missing.push(unavailable({ operation: 'runs.timeline', plugin: 'runs', error }))),
+        undefined,
       ),
-    )
-    const summaries = yield* options.list({ runId: options.runId, limit: 50 })
-    const traces = yield* Effect.forEach(summaries.toReversed(), summary =>
-      options.get(summary.traceId).pipe(Effect.catchTag('TraceNotFound', () => Effect.succeed(undefined))),
-    ).pipe(Effect.map(found => found.filter(trace => trace !== undefined)))
-    const correlations = new Set(traces.flatMap(trace => trace.tree.flatMap(span => span.attributes['correlation.id'] ?? [])))
-    const decisions = yield* kernel.invoke(decisionsRecent, { limit: 256 }).pipe(
-      Effect.map(result => result.entries.filter(entry => correlations.has(entry.correlationId))),
-      Effect.catch(error =>
-        Effect.as(
-          Effect.sync(() => missing.push(unavailable({ operation: 'decisions.recent', plugin: 'decisions', error }))),
-          [],
-        ),
+    ),
+  )
+  const summaries = yield* options.list({ runId: options.runId, limit: 50 })
+  const traces = yield* Effect.forEach(summaries.toReversed(), summary =>
+    options.get(summary.traceId).pipe(Effect.catchTag('TraceNotFound', () => Effect.succeed(undefined))),
+  ).pipe(Effect.map(found => found.filter(trace => trace !== undefined)))
+  const correlations = new Set(traces.flatMap(trace => trace.tree.flatMap(span => span.attributes['correlation.id'] ?? [])))
+  const decisions = yield* kernel.invoke(decisionsRecent, { limit: 256 }).pipe(
+    Effect.map(result => result.entries.filter(entry => correlations.has(entry.correlationId))),
+    Effect.catch(error =>
+      Effect.as(
+        Effect.sync(() => missing.push(unavailable({ operation: 'decisions.recent', plugin: 'decisions', error }))),
+        [],
       ),
-    )
-    const thread = run.ok ? run.value.threadId : null
-    const usage =
-      !run.ok || thread === null
-        ? null
-        : yield* kernel.invoke(usageReport, { groupBy: 'model', thread, from: run.value.createdAt, to: run.value.updatedAt + 1 }).pipe(
-            Effect.map(report => report.groups),
-            Effect.catch(error =>
-              Effect.as(
-                Effect.sync(() => missing.push(unavailable({ operation: 'usage.report', plugin: 'usage', error }))),
-                null,
-              ),
+    ),
+  )
+  const thread = run.ok ? run.value.threadId : null
+  const usage =
+    !run.ok || thread === null
+      ? null
+      : yield* kernel.invoke(usageReport, { groupBy: 'model', thread, from: run.value.createdAt, to: run.value.updatedAt + 1 }).pipe(
+          Effect.map(report => report.groups),
+          Effect.catch(error =>
+            Effect.as(
+              Effect.sync(() => missing.push(unavailable({ operation: 'usage.report', plugin: 'usage', error }))),
+              null,
             ),
-          )
-    const changes: ReadonlyArray<ThreadChange> =
-      !run.ok || thread === null
-        ? []
-        : yield* kernel.invokeEncoded('threads.model', { thread }).pipe(
-            Effect.flatMap(decodeThreadModel),
-            Effect.map(answer => answer.changes),
-            Effect.catch(error =>
-              Effect.as(
-                Effect.sync(() => missing.push(unavailable({ operation: 'threads.model', plugin: 'threads', error }))),
-                [],
-              ),
+          ),
+        )
+  const changes: ReadonlyArray<ThreadChange> =
+    !run.ok || thread === null
+      ? []
+      : yield* kernel.invokeEncoded('threads.model', { thread }).pipe(
+          Effect.flatMap(decodeThreadModel),
+          Effect.map(answer => answer.changes),
+          Effect.catch(error =>
+            Effect.as(
+              Effect.sync(() => missing.push(unavailable({ operation: 'threads.model', plugin: 'threads', error }))),
+              [],
             ),
-          )
-    // The change whose model call answered for this run, else the thread's model as it stood when the run settled.
-    const own = changes.filter(change => change.runId === options.runId)
-    const picked = own.at(-1) ?? (run.ok ? changes.filter(change => change.at <= run.value.updatedAt).at(-1) : undefined)
-    return {
-      run: run.ok
-        ? {
-            runId: run.value.runId,
-            kind: run.value.kind,
-            state: run.value.state,
-            reason: run.value.reason,
-            threadId: run.value.threadId,
-            createdAt: Math.max(0, Math.round(run.value.createdAt)),
-            updatedAt: Math.max(0, Math.round(run.value.updatedAt)),
-            planIdentity: run.value.pin?.identity ?? null,
-          }
-        : { runId: options.runId, kind: 'unknown', state: 'unknown', reason: null, threadId: null, createdAt: 0, updatedAt: 0, planIdentity: null },
-      duration: timeline?.duration ?? null,
-      timeline: timeline?.entries ?? [],
-      traces,
-      decisions,
-      usage,
-      model: picked === undefined ? null : { model: picked.to.model, effort: picked.to.effort, why: whyOf(picked, own.length > 0) },
-      modelChanges: own.map(change => ({
-        from: change.from?.model ?? null,
-        to: change.to.model,
-        reason: change.reason,
-        detail: change.detail,
-        by: change.by,
-        at: change.at,
-      })),
-      missing,
-    }
-  })
+          ),
+        )
+
+  // The change whose model call answered for this run, else the thread's model as it stood when the run settled.
+  const own = changes.filter(change => change.runId === options.runId)
+  const picked = own.at(-1) ?? (run.ok ? changes.filter(change => change.at <= run.value.updatedAt).at(-1) : undefined)
+  return {
+    run: run.ok
+      ? {
+          runId: run.value.runId,
+          kind: run.value.kind,
+          state: run.value.state,
+          reason: run.value.reason,
+          threadId: run.value.threadId,
+          createdAt: Math.max(0, Math.round(run.value.createdAt)),
+          updatedAt: Math.max(0, Math.round(run.value.updatedAt)),
+          planIdentity: run.value.pin?.identity ?? null,
+        }
+      : { runId: options.runId, kind: 'unknown', state: 'unknown', reason: null, threadId: null, createdAt: 0, updatedAt: 0, planIdentity: null },
+    duration: timeline?.duration ?? null,
+    timeline: timeline?.entries ?? [],
+    traces,
+    decisions,
+    usage,
+    model: picked === undefined ? null : { model: picked.to.model, effort: picked.to.effort, why: whyOf(picked, own.length > 0) },
+    modelChanges: own.map(change => ({
+      from: change.from?.model ?? null,
+      to: change.to.model,
+      reason: change.reason,
+      detail: change.detail,
+      by: change.by,
+      at: change.at,
+    })),
+    missing,
+  }
+})

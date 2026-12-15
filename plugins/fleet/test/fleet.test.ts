@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Deferred, Effect, Fiber, FileSystem, Path, PubSub, Stream } from 'effect'
 import type { CoordinatorEvent } from '../src/coordinator.ts'
 import { defaultCostModel, fleetDrain, fleetEnroll, fleetRun, fleetWorkers, testsPlan, testsRun } from '../src/index.ts'
@@ -9,7 +9,7 @@ import { runWorker } from '../src/worker.ts'
 import { expectedOutput, type FixtureTest, live, makeWorkspace, startCluster, testPath, waitForEmptyRunDirectories } from './cluster.ts'
 import { hostedTestFleetPlugin } from '../src/testing.ts'
 
-// Wall-clock claims (remote faster than local, tiny-job latency, time to recover from a kill) live in bench/wall-clock.ts.
+// Wall-clock claims (remote faster than local, tiny-job latency, time to recover from a kill) live in verification/bench/wall-clock.ts.
 const tests = (count: number, ms: number, historicalMs?: number): ReadonlyArray<FixtureTest> =>
   Array.from({ length: count }, (_, index) => ({ name: `t${String(index + 1).padStart(2, '0')}`, ms, historicalMs, fails: index === 2 }))
 

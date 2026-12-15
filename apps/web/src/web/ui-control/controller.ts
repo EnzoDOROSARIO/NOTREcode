@@ -59,113 +59,113 @@ const catalog = (commands: ReadonlyArray<UiCommand>): Effect.Effect<ReadonlyMap<
     : Effect.die(new WebUiControllerDefect('two commands share one id, and a controller looks a command up by id alone. Give every action its own name.'))
 }
 
-export const makeWebUiController = (options: WebUiControllerOptions): Effect.Effect<UiController> =>
-  Effect.gen(function* () {
-    yield* catalog(options.commands())
-    let frame: UiSnapshot = webUiSnapshot(options.model(), webPlaceOf(options.url()), 0)
-    const log: Array<UiCommandRecord> = []
-    // Calls in flight, from the moment `run` starts until the shell has drawn what it asked for.
-    let pending = 0
-    let idle = yield* Deferred.make<void>()
-    yield* Deferred.succeed(idle, undefined)
+export const makeWebUiController = Effect.fn('web ui controller make')(function* (options: WebUiControllerOptions): Effect.fn.Return<UiController> {
+  yield* catalog(options.commands())
+  let frame: UiSnapshot = webUiSnapshot(options.model(), webPlaceOf(options.url()), 0)
+  const log: Array<UiCommandRecord> = []
+  // Calls in flight, from the moment `run` starts until the shell has drawn what it asked for.
+  let pending = 0
+  let idle = yield* Deferred.make<void>()
+  yield* Deferred.succeed(idle, undefined)
 
-    const begin = Effect.gen(function* () {
-      pending += 1
-      if (pending === 1) idle = yield* Deferred.make<void>()
-    })
-    const end = Effect.gen(function* () {
-      pending -= 1
-      if (pending === 0) yield* Deferred.succeed(idle, undefined)
-    })
-
-    const refuse = (id: string, caller: UiCaller, input: Schema.Json, code: UiRefusalCode, message: string, hint: string) =>
-      Effect.gen(function* () {
-        log.push({ seq: log.length, id, caller, input, outcome: 'refused', refused: code, revisionBefore: frame.revision, revisionAfter: frame.revision })
-        return yield* new UiCommandRefused({ code, command: id, caller, message, hint })
-      })
-
-    const body = (id: string, input: Schema.Json, caller: UiCaller): Effect.Effect<UiRunResult, UiCommandRefused> =>
-      Effect.gen(function* () {
-        const revisionBefore = frame.revision
-        const byId = yield* catalog(options.commands())
-        const command = byId.get(id)
-        if (command === undefined)
-          return yield* refuse(
-            id,
-            caller,
-            input,
-            'unknown-command',
-            `\`${id}\` is not a command on this web surface.`,
-            `Use one of: ${[...byId.keys()].join(', ')}.`,
-          )
-        const decoded = yield* decodeUiInput(command, input, caller).pipe(
-          Effect.catchTag('UiCommandRefused', refusal => refuse(id, caller, input, refusal.code, refusal.message, refusal.hint)),
-        )
-        if (!command.permits(caller))
-          return yield* refuse(
-            id,
-            caller,
-            input,
-            'authority',
-            `\`${id}\` is a human command, and its caller is an agent.`,
-            `Ask the user to run \`${command.label}\` on the page, or use a command whose authority is \`any\`.`,
-          )
-        if (!command.allows(frame))
-          return yield* refuse(
-            id,
-            caller,
-            input,
-            'precondition',
-            `\`${id}\` does not apply to this frame (revision ${frame.revision}).`,
-            `Bring the page to the state \`${id}\` declares first: \`commands()\` reports what the current frame permits.`,
-          )
-        const action = options.action(id.startsWith(commandPrefix) ? id.slice(commandPrefix.length) : id)
-        if (action === undefined)
-          return yield* refuse(
-            id,
-            caller,
-            input,
-            'unknown-command',
-            `\`${id}\` has no action on this page: its chunk has not loaded, or the view left.`,
-            'Reopen the palette to list the actions this page offers now.',
-          )
-        const messages = action.run({
-          m: options.messages,
-          model: options.model(),
-          input: decoded,
-          // The channel the call came from travels with the kernel call it makes: a trace says whether a person clicked.
-          correlationId: caller._tag === 'agent' ? `webmcp:${id}:${log.length + 1}` : '',
-        })
-        // The action's own refusal is a precondition: the page is not in a state it can act in, and it just said why.
-        if (typeof messages === 'string')
-          return yield* refuse(
-            id,
-            caller,
-            input,
-            'precondition',
-            messages,
-            `\`commands()\` reports what revision ${frame.revision} permits; the page names the first step in its message.`,
-          )
-        yield* options.dispatch(messages)
-        const next = webUiSnapshot(options.model(), webPlaceOf(options.url()), revisionBefore + 1)
-        const findings = uiSnapshotFindings(next)
-        if (findings.length > 0)
-          return yield* Effect.die(
-            new WebUiControllerDefect(
-              `\`${id}\` published an invalid frame: ${findings.join('; ')}. Check the frame with \`uiSnapshotFindings\` before publishing it.`,
-            ),
-          )
-        const record: UiCommandRecord = { seq: log.length, id, caller, input: decoded, outcome: 'applied', revisionBefore, revisionAfter: next.revision }
-        log.push(record)
-        frame = next
-        return { record, snapshot: frame }
-      })
-
-    return {
-      commands: () => options.commands(),
-      snapshot: () => Effect.sync(() => frame),
-      run: (id, input, caller) => Effect.andThen(begin, body(id, input, caller)).pipe(Effect.ensuring(end)),
-      settled: () => Deferred.await(idle),
-      records: () => Effect.sync(() => log),
-    }
+  const begin = Effect.gen(function* () {
+    pending += 1
+    if (pending === 1) idle = yield* Deferred.make<void>()
   })
+  const end = Effect.gen(function* () {
+    pending -= 1
+    if (pending === 0) yield* Deferred.succeed(idle, undefined)
+  })
+
+  const refuse = (id: string, caller: UiCaller, input: Schema.Json, code: UiRefusalCode, message: string, hint: string) =>
+    Effect.gen(function* () {
+      log.push({ seq: log.length, id, caller, input, outcome: 'refused', refused: code, revisionBefore: frame.revision, revisionAfter: frame.revision })
+      return yield* new UiCommandRefused({ code, command: id, caller, message, hint })
+    })
+
+  const body = (id: string, input: Schema.Json, caller: UiCaller): Effect.Effect<UiRunResult, UiCommandRefused> =>
+    Effect.gen(function* () {
+      const revisionBefore = frame.revision
+      const byId = yield* catalog(options.commands())
+      const command = byId.get(id)
+      if (command === undefined)
+        return yield* refuse(
+          id,
+          caller,
+          input,
+          'unknown-command',
+          `\`${id}\` is not a command on this web surface.`,
+          `Use one of: ${[...byId.keys()].join(', ')}.`,
+        )
+      const decoded = yield* decodeUiInput(command, input, caller).pipe(
+        Effect.catchTag('UiCommandRefused', refusal => refuse(id, caller, input, refusal.code, refusal.message, refusal.hint)),
+      )
+      if (!command.permits(caller))
+        return yield* refuse(
+          id,
+          caller,
+          input,
+          'authority',
+          `\`${id}\` is a human command, and its caller is an agent.`,
+          `Ask the user to run \`${command.label}\` on the page, or use a command whose authority is \`any\`.`,
+        )
+      if (!command.allows(frame))
+        return yield* refuse(
+          id,
+          caller,
+          input,
+          'precondition',
+          `\`${id}\` does not apply to this frame (revision ${frame.revision}).`,
+          `Bring the page to the state \`${id}\` declares first: \`commands()\` reports what the current frame permits.`,
+        )
+      const action = options.action(id.startsWith(commandPrefix) ? id.slice(commandPrefix.length) : id)
+      if (action === undefined)
+        return yield* refuse(
+          id,
+          caller,
+          input,
+          'unknown-command',
+          `\`${id}\` has no action on this page: its chunk has not loaded, or the view left.`,
+          'Reopen the palette to list the actions this page offers now.',
+        )
+      const messages = action.run({
+        m: options.messages,
+        model: options.model(),
+        input: decoded,
+        // The channel the call came from travels with the kernel call it makes: a trace says whether a person clicked.
+        correlationId: caller._tag === 'agent' ? `webmcp:${id}:${log.length + 1}` : '',
+      })
+      // The action's own refusal is a precondition: the page is not in a state it can act in, and it just said why.
+      if (typeof messages === 'string')
+        return yield* refuse(
+          id,
+          caller,
+          input,
+          'precondition',
+          messages,
+          `\`commands()\` reports what revision ${frame.revision} permits; the page names the first step in its message.`,
+        )
+      yield* options.dispatch(messages)
+      const next = webUiSnapshot(options.model(), webPlaceOf(options.url()), revisionBefore + 1)
+      const findings = uiSnapshotFindings(next)
+      if (findings.length > 0)
+        return yield* Effect.die(
+          new WebUiControllerDefect(
+            `\`${id}\` published an invalid frame: ${findings.join('; ')}. Check the frame with \`uiSnapshotFindings\` before publishing it.`,
+          ),
+        )
+
+      const record: UiCommandRecord = { seq: log.length, id, caller, input: decoded, outcome: 'applied', revisionBefore, revisionAfter: next.revision }
+      log.push(record)
+      frame = next
+      return { record, snapshot: frame }
+    })
+
+  return {
+    commands: () => options.commands(),
+    snapshot: () => Effect.sync(() => frame),
+    run: (id, input, caller) => Effect.andThen(begin, body(id, input, caller)).pipe(Effect.ensuring(end)),
+    settled: () => Deferred.await(idle),
+    records: () => Effect.sync(() => log),
+  }
+})

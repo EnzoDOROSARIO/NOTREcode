@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { Effect, Layer } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
@@ -56,6 +57,7 @@ const writePass = (kernel: KernelShape, input: { readonly treeHash: string; read
       signer: Stores.signerFromSeed(input.machine),
     })
     yield* kernel.invoke(cachePut, { key, body: JSON.stringify(signed) })
+
     return key
   })
 

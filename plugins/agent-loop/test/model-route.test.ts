@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { configSet } from '@notrecode/config/contracts'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Exit, Schema } from 'effect'
@@ -44,6 +44,7 @@ describe('a thread’s model route', () => {
               thread: created.id,
             })
             yield* ask(created.id)
+
             return created.id
           }),
         )

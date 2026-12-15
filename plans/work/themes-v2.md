@@ -37,7 +37,7 @@ Koi Mosaic drawn live (`znxqzttq`), a reading sheet over a theme's picture (`mlv
 | --- | -------- | ------ |
 | T1  | **Full token roles.** A theme scheme carries optional role groups beside `colors`: `type` (UI and mono family, a size ramp step, weights, line height), `radius` (control, row, popover, card; clamped to DSH's scale by default, `unclamped: true` to leave it), `spacing` (density: `compact` / `cozy` / `comfortable` as a multiplier over `spacingTokens`), `shadow` (none / quiet / raised, per elevation), `motion` (duration scale, easing set, `none`). Every role is optional: an absent role keeps the default, so today's 17-colour themes stay valid. Values are typed and bounded (no free CSS strings), so a theme cannot break layout or inject CSS. | `PREFERRED` |
 | T2  | **`extends`.** `ThemeEntry.extends: <theme id>` resolves the parent first, then the child's roles over it, one level per step, cycles refused at decode. A theme forked in Settings is a child with only its overrides. | `PREFERRED` |
-| T3  | **Themes are data, with operations on every channel.** `themes.export` (one theme, resolved or as authored, `mao1.` share string reusing the `config.export` envelope), `themes.import` (preview first, then `apply`), `themes.diff` (two themes or a theme against its parent: one row per role key, `from` → `to`), `themes.fork` (writes a child with `extends`). A user theme lives in the installation's config, not in a plugin file. | `PREFERRED` |
+| T3  | **Themes are data, with operations on every channel.** `themes.export` (one theme, resolved or as authored, `notre1.` share string reusing the `config.export` envelope), `themes.import` (preview first, then `apply`), `themes.diff` (two themes or a theme against its parent: one row per role key, `from` → `to`), `themes.fork` (writes a child with `extends`). A user theme lives in the installation's config, not in a plugin file. | `PREFERRED` |
 | T4  | **Previews are painted by the page.** Settings › Appearance paints a theme into scoped miniature scenes (thread, composer, a panel), live and with no reload, the way VS Code's theme picker and shadcn's themes page do: any theme, or a fork beside its parent. The still pictures of built-in and marketplace themes come from our own CI's deterministic captures (`apps/web/test/scene-captures.ts`) and ship as data with the theme. A `themes.preview` operation that renders PNGs on a person's installation is `REJECTED` (lead's second pass, 2026-12-06): it would need a headless browser on every server (laptop, VPS, worker) for something the page paints itself. | `PREFERRED` |
 | T5  | **Component variants by reference, not by code.** A theme may pick a variant per kit component from a closed set the kit declares (`button: "flat" \| "outline" \| "solid"`, `row: "lined" \| "plain"`, `panelHeader: …`). The kit (round 40/41 work) owns the variants and their CSS; a theme only names them. Free per-component CSS overrides are `REJECTED` (they fork the shell and break every update). | `PREFERRED` |
 | T6  | **Third-party decorations load from the plugin's own folder.** The painter tries the bundled map, then `ui.module` for an installed plugin's decoration, under the same frame budget, Motion and reduced-motion rules. Shared with composability P8. | `PREFERRED` |
@@ -54,7 +54,7 @@ Floor from [composability §3](composability.md#3-performance-gates-todays-numbe
 1. Web entry stays ≤ 71 023 B gz and initial ≤ 340 062 B gz (measured 2026-12-06, Apple M4): role resolution is a
    pure function over the decoded theme, in the theme chunk, not the entry.
 2. Switching theme repaints with one `data-theme` change and one custom-property block; no layout of the panels changes
-   unless density or type changed. Bench: `bench/web-frame` gets a "switch theme" step; floor recorded by T1's slice.
+   unless density or type changed. Bench: `verification/bench/web-frame` gets a "switch theme" step; floor recorded by T1's slice.
 3. An animated decoration keeps its declared fps and stops off screen (already enforced by `qxqszpun`).
 4. The live preview paints inside one scoped container: it adds no chunk to the entry and never repaints the shell.
 
@@ -78,7 +78,7 @@ which collided with decisions T9–T11).
 
 ## 5. Blind council 2026-12-06 (per-question seats), verified
 
-Q3 (theming): Sol 4, Opus 5, Flash 6 (web colour theming 8, full custom look 4). [Research note](../../docs/research/blind-council-2026-12-06.md).
+Q3 (theming): Sol 4, Opus 5, Flash 6 (web colour theming 8, full custom look 4).
 New claims only, checked on main `wntxnksu`.
 
 | # | Claim (seat) | Verdict | Evidence |
@@ -99,13 +99,13 @@ New claims only, checked on main `wntxnksu`.
 | T13 | **A theme that cannot paint says so.** A picked theme whose plugin is off or missing paints the default and shows one notice with the recovery ("Turn on <plugin>" / "Pick another theme"). | `PREFERRED` |
 | T14 | **Third-party scenes run in the worker only.** Main-thread `decorate` stays for first-party (bundled) themes; a `Module` decoration (T6) may only use the worker scene contract. | `PREFERRED` |
 | T15 | `info` is painted (link and info notices) or removed from the role list; no required role that paints nothing. | `PREFERRED` |
-| T16 | **The Animated mark only for a scene that moves continuously.** A theme card carries the mark when its scene animates every frame (Koi Pond, Glyph Reef, Koi Mosaic), not when it only declares an `animation` it barely uses; the contract says which (`continuous: true` beside `fps`, or the scene's own declared kind). Today `apps/web/src/web/views/theme-cards.ts:70` marks any declared `animation`. | `DECIDED` (lead for the owner, 2026-12-06) |
-| T17 | **Adaptive resolution first.** An animated theme's canvas shrinks itself (a lower backing-store scale, then back up with headroom) when frames run past their budget, inside `serveThemeScene`, before any deeper renderer work (dirty rectangles per layer stay deferred). Closes the CPU-path shortfall of `docs/research/theme-render-audit-2026-12-06.md` §4 (Dither Dunes 12, Braille Stars 15, Snow Pines 32 fps). | `DECIDED` (lead for the owner, 2026-12-06) |
+| T16 | **The Animated mark only for a scene that moves continuously.** A theme card carries the mark when its scene animates every frame (Koi Pond, Glyph Reef, Koi Mosaic), not when it only declares an `animation` it barely uses; the contract says which (`continuous: true` beside `fps`, or the scene's own declared kind). | `DECIDED` (lead for the owner, 2026-12-06) |
+| T17 | **Adaptive resolution first.** An animated theme's canvas shrinks itself (a lower backing-store scale, then back up with headroom) when frames run past their budget, inside `serveThemeScene`, before any deeper renderer work (dirty rectangles per layer stay deferred). Closes the CPU-path shortfall of `plugins/themes/README.md` (Dither Dunes 12, Braille Stars 15, Snow Pines 32 fps). | `DECIDED` (lead for the owner, 2026-12-06) |
 
 | Slice | What | Fails first | Depends | State |
 | ----- | ---- | ----------- | ------- | ----- |
-| T15 | `info` role wired | `packages/design/test/preset.test.ts`: changing `info` changes `--mao-color-info` | — | open |
+| T15 | `info` role wired | `packages/design/test/preset.test.ts`: changing `info` changes `--notre-color-info` | — | built 2026-12-07 (`cf0c213dbb`) |
 | T13 | Missing-theme notice | `apps/web/test/theme-painter.test.ts`: a theme id with no contribution emits the notice | — | open |
-| T16 | Animated mark for continuous scenes only | `apps/web/test/theme-cards.test.ts`: a theme declaring `animation` without `continuous` gets no mark; Koi Pond keeps it | — | open |
-| T17 | Adaptive canvas scale in `serveThemeScene` | `packages/web-plugin/test/theme-scene.test.ts`: frames reported over budget under `TestClock` lower the scale one step; frames back under budget raise it after the hold; reduced motion unaffected | — | open |
-| T12 | Built-ins as contributions | `packages/design/test/preset.test.ts`: the preset holds no `_warm`/`_contrast` condition; byte-identical CSS for `default` | T1b | open |
+| T16 | Animated mark for continuous scenes only | `apps/web/test/theme-cards.test.ts`: a theme declaring `animation` without `continuous` gets no mark; Koi Pond keeps it | — | built 2026-12-06 (`8eefa0ad37`) |
+| T17 | Adaptive canvas scale in `serveThemeScene` | `packages/web-plugin/test/theme-scene.test.ts`: frames reported over budget under `TestClock` lower the scale one step; frames back under budget raise it after the hold; reduced motion unaffected | — | built 2026-12-06 (`218404853e`) |
+| T12 | Built-ins as contributions | `packages/design/test/preset.test.ts`: the preset holds no `_warm`/`_contrast` condition; byte-identical CSS for `default` | T1b | open (`_warm`/`_contrast` still in `preset.ts`) |

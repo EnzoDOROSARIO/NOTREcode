@@ -135,38 +135,39 @@ const matches = (segment: string, name: string): boolean => {
  * disk. Entries that select files (`deploy/*.ts`, `vitest.config.ts`) select no directory and are dropped here; a run
  * that needs them is the whole-repository run, because they are outside every workspace package.
  */
-export const expandInclude = (options: {
+export const expandInclude = Effect.fn('expand include')(function* (options: {
   readonly root: string
   readonly include: ReadonlyArray<string>
-}): Effect.Effect<ReadonlyArray<IncludeDirectory>, never, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const expand = (directories: ReadonlyArray<string>, segments: ReadonlyArray<string>): Effect.Effect<ReadonlyArray<string>, never, FileSystem.FileSystem> =>
-      Effect.gen(function* () {
-        const [segment, ...rest] = segments
-        if (segment === undefined) return directories
-        if (!segment.includes('*'))
-          return yield* expand(
-            directories.map(directory => path.join(directory, segment)),
-            rest,
-          )
-        const next: Array<string> = []
-        for (const directory of directories) {
-          const entries = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
-          for (const entry of entries) if (matches(segment, entry)) next.push(path.join(directory, entry))
-        }
-        return yield* expand(next, rest)
-      })
-    const found = yield* Effect.forEach(options.include, entry =>
-      Effect.gen(function* () {
-        const selected: Array<IncludeDirectory> = []
-        for (const candidate of yield* expand([options.root], entry.split('/'))) {
-          const info = yield* fs.stat(candidate).pipe(Effect.orElseSucceed((): { readonly type: string } | undefined => undefined))
-          if (info?.type === 'Directory') selected.push({ entry, directory: path.relative(options.root, candidate).split(path.sep).join('/') })
-        }
-        return selected
-      }),
-    )
-    return found.flat()
-  })
+}): Effect.fn.Return<ReadonlyArray<IncludeDirectory>, never, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const expand = (directories: ReadonlyArray<string>, segments: ReadonlyArray<string>): Effect.Effect<ReadonlyArray<string>, never, FileSystem.FileSystem> =>
+    Effect.gen(function* () {
+      const [segment, ...rest] = segments
+      if (segment === undefined) return directories
+      if (!segment.includes('*'))
+        return yield* expand(
+          directories.map(directory => path.join(directory, segment)),
+          rest,
+        )
+      const next: Array<string> = []
+      for (const directory of directories) {
+        const entries = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+        for (const entry of entries) if (matches(segment, entry)) next.push(path.join(directory, entry))
+      }
+      return yield* expand(next, rest)
+    })
+  const found = yield* Effect.forEach(options.include, entry =>
+    Effect.gen(function* () {
+      const selected: Array<IncludeDirectory> = []
+      for (const candidate of yield* expand([options.root], entry.split('/'))) {
+        const info = yield* fs.stat(candidate).pipe(Effect.orElseSucceed((): { readonly type: string } | undefined => undefined))
+        if (info?.type === 'Directory') selected.push({ entry, directory: path.relative(options.root, candidate).split(path.sep).join('/') })
+      }
+
+      return selected
+    }),
+  )
+
+  return found.flat()
+})

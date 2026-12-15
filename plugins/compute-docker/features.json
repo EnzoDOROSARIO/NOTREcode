@@ -21,12 +21,12 @@
         },
         {
           "kind": "system",
-          "file": "plugins/compute/test/docker.system.test.ts",
+          "file": "plugins/compute-docker/test/docker.system.test.ts",
           "test": "a container worker joins through host.docker.internal, runs a command and is removed on release"
         },
         {
           "kind": "system",
-          "file": "plugins/compute/test/adapters.system.test.ts",
+          "file": "plugins/compute-docker/test/adapter.system.test.ts",
           "test": "compute-docker: a fake docker CLI gets `--env NOTRECODE_ENROLLMENT_TOKEN` with the value only in its environment"
         }
       ]

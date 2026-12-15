@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Config, Effect, FileSystem, Option, Path } from 'effect'
-import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Add a machine in the Fleet panel (owner round 29, item 7): the join command with its copy icon, and the tailnet's
@@ -25,6 +25,7 @@ const fakeTailscaleOnPath = Effect.gen(function* () {
   const program = path.join(bin, 'tailscale')
   yield* fs.writeFileString(program, `#!/bin/sh\n[ "$1" = "status" ] && cat '${statusFile}'\nexit 0\n`)
   yield* fs.chmod(program, 0o755)
+
   return bin
 })
 

@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { healthList, healthReport } from '@notrecode/observability'
 import { Deferred, Effect, Layer } from 'effect'
 import { local, runtimeInfo } from '../src/index.ts'
@@ -28,6 +30,7 @@ describe('observer failures', () => {
           const kernel = yield* Kernel
           yield* kernel.invoke(runtimeInfo, {})
           yield* Deferred.await(reported)
+
           return (yield* kernel.invoke(healthList, {})).entries
         }).pipe(Effect.provide(local({ project: null, pluginLoad: 'off', plugins: [broken] }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
         const entry = entries.find(each => each.source === 'observer:broken-observer/die')

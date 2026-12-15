@@ -18,7 +18,7 @@ import { PreviewAddress, type PreviewPage } from '../preview-address.ts'
  * reload, open in the system browser). It is a frame of the address, so it shows the page exactly as a person's browser
  * does, logins and hot reload included; the agent's own headless browser is `agent-browser`'s panel.
  *
- * What it does not copy from DSH's Browser tab (`~/dev/dshfiles/plugins/@dshfiles/preview`), whose failures it was asked
+ * What it does not copy from DSH's Browser tab (`<dshfiles>/plugins/@dshfiles/preview`), whose failures it was asked
  * to avoid: a refused frame there looked like a stopped server (the probe was cached and a typed address never probed),
  * so here every address is asked about (`processes.probe`) before the frame is drawn, and a refusal, a dead port or a
  * mixed-content block each say so and offer the browser tab. A `localhost` address from a page reached over the network
@@ -69,6 +69,7 @@ export class ReadParams extends Command.Service<ReadParams>()('preview/ReadParam
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+
       const list = (name: string) => Option.getOrElse(Schema.decodeUnknownOption(Strings)(params[name] ?? '[]'), () => [])
       return () =>
         Effect.succeed(
@@ -93,6 +94,7 @@ export class LoadServers extends Command.Service<LoadServers>()('preview/LoadSer
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId }) =>
         threadId === ''
           ? Effect.succeed(PreviewMessage.ServersLoaded({ servers: [] }))
@@ -117,6 +119,7 @@ export class Probe extends Command.Service<Probe>()('preview/Probe', { args: { u
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ url }) =>
         client.invoke(processesProbe, { url, origin: pageOf().origin }).pipe(
           Effect.match({

@@ -1,4 +1,4 @@
-import { findOnPath } from '@notrecode/runtime-contracts/which'
+import { findOnPath } from '@notrecode/host/which'
 import { Effect, type FileSystem, Option, type Path, PlatformError } from 'effect'
 
 /**

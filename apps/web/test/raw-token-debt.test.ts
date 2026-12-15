@@ -186,6 +186,7 @@ const sourceDirectories: ReadonlyArray<string> = [
   '../../plugins/members/src/ui',
   '../../plugins/memory/src/ui',
   '../../plugins/models/src/ui',
+  '../../plugins/plugin-manager/src/ui',
   '../../plugins/portals/src/ui',
   '../../plugins/reviews/src/ui',
   '../../plugins/self-improve/src/ui',
@@ -229,6 +230,7 @@ const collectRawEscapes = (
         escapes.push(...rawEscapesIn(path.relative(root, file), text))
       }
     }
+
     return { files, escapes }
   })
 
@@ -282,10 +284,31 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   },
   // The replay's phone sheet is docked to the screen's bottom: it clears the home indicator, which no token spells.
   {
-    file: 'src/web/replay/scrubber.ts',
+    file: '../../plugins/threads/src/ui/scrubber.ts',
     recipe: 'styles.sheet',
     property: 'paddingBottom',
     value: 'max(16px, env(safe-area-inset-bottom))',
+    count: 1,
+  },
+  // The iPhone home-screen app clears the status bar, which no token spells.
+  { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.app.phone', property: 'paddingTop', value: 'env(safe-area-inset-top)', count: 1 },
+  { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.app.phone', property: 'paddingBottom', value: 'env(safe-area-inset-bottom)', count: 1 },
+  // A phone's thread bar keeps the room the dock's folded switcher sits in (its tab's icon and ×, or More panels alone
+  // on a bar that names the thread): the layout that draws the switcher counts it once, so the bar asks it for the room
+  // rather than spelling a number the switcher owns.
+  {
+    file: '../../plugins/threads/src/ui/thread-panel-part.ts',
+    recipe: 'styles.header.phoneLayout',
+    property: 'paddingRight',
+    value: 'var(--wb-panel-bar-room, 8px)',
+    count: 1,
+  },
+  // The open drawer's foot (the phone's status bar) clears the home indicator, as the composer does.
+  {
+    file: 'src/web/shell/chrome.ts',
+    recipe: 'shellStyles.statusRow.phone.[data-sidebar="open"] &',
+    property: 'paddingBottom',
+    value: 'max(8px, env(safe-area-inset-bottom))',
     count: 1,
   },
   { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareHeader', property: 'fontSize', value: '0', count: 1 },
@@ -293,7 +316,7 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareSm', property: 'fontSize', value: '0', count: 1 },
   // A long message's fold: the mask fades its last lines into the bubble, and no token spells a mask.
   {
-    file: 'src/web/views/timeline-component.ts',
+    file: '../../plugins/threads/src/ui/timeline-component.ts',
     recipe: 'styles.foldedBubble',
     property: 'maskImage',
     value: 'linear-gradient(to bottom, var(--notre-color-fg) calc(100% - 3lh), transparent)',
@@ -301,16 +324,28 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   },
   // `web.fontSize`: the thread panel sets the conversation's size per installation (13–18 px) on a custom property, and
   // a token would resolve it at the root instead of at the panel that sets it.
-  { file: 'src/web/views/timeline-component.ts', recipe: 'styles.timeline', property: 'fontSize', value: 'var(--notre-conversation-text, 14px)', count: 1 },
+  {
+    file: '../../plugins/threads/src/ui/timeline-component.ts',
+    recipe: 'styles.timeline',
+    property: 'fontSize',
+    value: 'var(--notre-conversation-text, 14px)',
+    count: 1,
+  },
   // DSH's phone prose step: the reader's own size, never under 15 px on a phone.
   {
-    file: 'src/web/views/timeline-component.ts',
+    file: '../../plugins/threads/src/ui/timeline-component.ts',
     recipe: 'styles.timeline.phone',
     property: 'fontSize',
     value: 'max(var(--notre-conversation-text, 14px), 15px)',
     count: 1,
   },
-  { file: 'src/web/views/composer-component.ts', recipe: 'styles.input', property: 'fontSize', value: 'var(--notre-conversation-text, 14px)', count: 1 },
+  {
+    file: '../../plugins/threads/src/ui/composer-component.ts',
+    recipe: 'styles.input',
+    property: 'fontSize',
+    value: 'var(--notre-conversation-text, 14px)',
+    count: 1,
+  },
   // The notch and the home bar: no token can read the device's insets, and a sheet is where they bite.
   {
     file: 'src/web/shell/settings-dialog.ts',
@@ -322,7 +357,7 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: 'src/web/shell/settings-dialog.ts', recipe: 'styles.sheet.phone', property: 'paddingTop', value: 'max(16px, env(safe-area-inset-top))', count: 1 },
   // The picker's phone sheet sits on the home bar: its last row keeps clear of it (no token spells an env() inset).
   {
-    file: 'src/web/views/picker-component.ts',
+    file: '../../plugins/models/src/ui/picker.ts',
     recipe: 'styles.panel.phone',
     property: 'paddingBottom',
     value: 'max(12px, env(safe-area-inset-bottom))',
@@ -387,7 +422,7 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   // Discover's filter sheet is a phone sheet on the home bar: its last group keeps clear of it (no token spells an
   // env() inset, and the spacing scale is numeric).
   {
-    file: 'src/web/views/discover-component.ts',
+    file: '../../plugins/plugin-manager/src/ui/discover/discover.ts',
     recipe: 'styles.sheet',
     property: 'paddingBottom',
     value: 'max(12px, env(safe-area-inset-bottom))',
@@ -411,14 +446,14 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     count: 1,
   },
   {
-    file: 'src/web/shell/thread/thread-panel-part.ts',
+    file: '../../plugins/threads/src/ui/thread-panel-part.ts',
     recipe: 'styles.composerColumn',
     property: 'paddingBottom',
     value: 'max(16px, env(safe-area-inset-bottom))',
     count: 1,
   },
   {
-    file: 'src/web/shell/thread/thread-panel-part.ts',
+    file: '../../plugins/threads/src/ui/thread-panel-part.ts',
     recipe: 'styles.composerColumn.[data-thread-empty="true"] &',
     property: 'paddingBottom',
     value: '12dvh',
@@ -427,24 +462,57 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   // The phone's context sheet is a docked tray: while it is open the timeline reserves the tray's stop (a `dvh`, which no
   // token spells) less what already sits under the timeline, so the newest turn stays above the tray.
   {
-    file: 'src/web/shell/thread/thread-panel-part.ts',
+    file: '../../plugins/threads/src/ui/thread-panel-part.ts',
     recipe: 'styles.scroll.body:has([data-part="context-sheet"]) &',
     property: 'paddingBottom',
     value: 'max(0px, calc(50dvh - 240px))',
     count: 1,
   },
   {
-    file: 'src/web/shell/thread/thread-panel-part.ts',
+    file: '../../plugins/threads/src/ui/thread-panel-part.ts',
     recipe: 'styles.scroll.body:has([data-part="context-sheet"][data-tall]) &',
     property: 'paddingBottom',
     value: 'max(0px, calc(92dvh - 240px))',
     count: 1,
   },
   // The card tone bar: the inset offset is a hairline, only the color is a token.
-  { file: 'src/web/ui/card-tones.ts', recipe: 'cardTones.accent', property: 'boxShadow', value: 'inset 2px 0 0 var(--notre-color-accent)', count: 1 },
-  { file: 'src/web/ui/card-tones.ts', recipe: 'cardTones.danger', property: 'boxShadow', value: 'inset 2px 0 0 var(--notre-color-danger)', count: 1 },
-  { file: 'src/web/ui/card-tones.ts', recipe: 'cardTones.success', property: 'boxShadow', value: 'inset 2px 0 0 var(--notre-color-success)', count: 1 },
-  { file: 'src/web/ui/card-tones.ts', recipe: 'cardTones.warning', property: 'boxShadow', value: 'inset 2px 0 0 var(--notre-color-warning)', count: 1 },
+  {
+    file: '../../packages/web-plugin/src/card-tones.ts',
+    recipe: 'cardTones.accent',
+    property: 'boxShadow',
+    value: 'inset 2px 0 0 var(--notre-color-accent)',
+    count: 1,
+  },
+  {
+    file: '../../packages/web-plugin/src/card-tones.ts',
+    recipe: 'cardTones.danger',
+    property: 'boxShadow',
+    value: 'inset 2px 0 0 var(--notre-color-danger)',
+    count: 1,
+  },
+  {
+    file: '../../packages/web-plugin/src/card-tones.ts',
+    recipe: 'cardTones.success',
+    property: 'boxShadow',
+    value: 'inset 2px 0 0 var(--notre-color-success)',
+    count: 1,
+  },
+  // The timeline review card, moved out of the shell into its plugin: it keeps `cardTones.accent`'s edge, which a plugin
+  // cannot import from the app; an inset shadow draws the 2 px edge without shifting the card's content as a border would.
+  {
+    file: '../../plugins/reviews/src/ui/review-card.ts',
+    recipe: 'styles.card',
+    property: 'boxShadow',
+    value: 'inset 2px 0 0 var(--notre-color-accent)',
+    count: 1,
+  },
+  {
+    file: '../../packages/web-plugin/src/card-tones.ts',
+    recipe: 'cardTones.warning',
+    property: 'boxShadow',
+    value: 'inset 2px 0 0 var(--notre-color-warning)',
+    count: 1,
+  },
   // A QR code's quiet zone is four modules, and a module's whole-pixel size depends on the code (`qr.ts`).
   { file: '../../packages/web-plugin/src/qr.ts', recipe: 'qrClasses.plate', property: 'padding', value: 'var(--qr-quiet)', count: 1 },
   // The kit's bottom sheet clears a phone's home indicator.
@@ -482,9 +550,6 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: '../../plugins/models/src/ui/models.ts', recipe: 'styles.badge', property: 'paddingInline', value: '7px', count: 1 },
   { file: '../../plugins/sessions/src/ui/past-sessions.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
   { file: '../../plugins/skills/src/ui/skills.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
-  { file: 'src/web/views/palette-component.ts', recipe: 'styles.row', property: 'padding', value: '7px 10px', count: 1 },
-  { file: 'src/web/views/plugin-manager-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
-  { file: 'src/web/views/plugins-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
   // The phone sheets sit off the dock's own inset: an 8 px gutter each side.
   // A thread row is a 44 px floor with the archive affordance inside it, so its text pad is asymmetric.
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.hitSelect', property: 'paddingBlock', value: '7px', count: 1 },
@@ -492,7 +557,7 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   // The inline rename field reaches 4 px left of the title, less its 1 px outline: 3 px keeps the text where the title was.
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.rename', property: 'paddingInline', value: '3px', count: 1 },
   // The tool body's rail: 3 px of hairline offset beside the 8 px indent.
-  { file: 'src/web/views/timeline-component.ts', recipe: 'styles.toolBody', property: 'marginLeft', value: '3px', count: 1 },
+  { file: '../../plugins/threads/src/ui/timeline-component.ts', recipe: 'styles.toolBody', property: 'marginLeft', value: '3px', count: 1 },
   // Team's open tab underline sits on the tab strip's 1 px border; the scale has no negative hairline.
   { file: '../../plugins/team/src/ui/team.ts', recipe: 'styles.tab', property: 'marginBottom', value: '-1px', count: 1 },
   // An MCP server's details line up under its name: the 32 px glyph plus the row's 12 px gap.

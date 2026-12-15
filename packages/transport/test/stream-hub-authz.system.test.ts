@@ -1,6 +1,8 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, makeKernel, OperationDenied } from '@notrecode/kernel'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Deferred, Effect, Exit, Layer, Option, PubSub, Queue, Ref, Stream } from 'effect'
 import { connect, type TransportClient } from '../src/client.ts'
 import { type Authenticated, type Exposure, layerStaticTokens, serve } from '../src/index.ts'
@@ -37,6 +39,7 @@ const start = (options: { readonly tokens: ReadonlyMap<string, Authenticated>; r
       Effect.provideService(Kernel, kernel),
       Effect.provide(layerStaticTokens(options.tokens)),
     )
+
     return { ...fixtures, server }
   })
 

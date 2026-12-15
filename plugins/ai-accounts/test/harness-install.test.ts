@@ -16,6 +16,7 @@ const fixtureRoot = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-install-' })
   const bin = path.join(root, 'bin')
   yield* fs.makeDirectory(bin, { recursive: true })
+
   const file = (name: string, body: string, mode = 0o755) =>
     fs.writeFileString(path.join(bin, name), body).pipe(Effect.andThen(fs.chmod(path.join(bin, name), mode)))
   return { root, bin, file, searchPath: bin }

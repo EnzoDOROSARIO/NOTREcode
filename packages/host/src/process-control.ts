@@ -91,7 +91,10 @@ const postedAt = (name: string, prefix: string): number | undefined => {
 const postSignal = (pid: number, signal: HostSignal, options?: MailboxOptions): void => {
   const directory = mailboxOf(options)
   mkdirSync(directory, { recursive: true, mode: 0o700 })
-  writeFileSync(`${directory}/${prefixOf(pid, signal)}${String(Date.now())}-${Math.random().toString(36).slice(2)}`, '', { mode: 0o600 })
+  // The clock a receiver compares with its own start (`performance.timeOrigin`), and a nonce so two letters in one
+  // millisecond are two files.
+  const sentAt = Math.floor(globalThis.performance.timeOrigin + globalThis.performance.now())
+  writeFileSync(`${directory}/${prefixOf(pid, signal)}${String(sentAt)}-${globalThis.crypto.randomUUID()}`, '', { mode: 0o600 })
 }
 
 /**

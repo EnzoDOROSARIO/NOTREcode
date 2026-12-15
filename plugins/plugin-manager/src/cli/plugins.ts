@@ -62,6 +62,7 @@ const stateWords = {
 const frameWidth = Effect.gen(function* () {
   const terminal = yield* Terminal.Terminal
   const columns = yield* terminal.columns.pipe(Effect.orElseSucceed(() => 0))
+
   return columns > 0 ? columns : 80
 })
 
@@ -117,12 +118,11 @@ const describeGeneration = (generation: GenerationChange) => {
 }
 
 /** What a change wrote and what it loaded: every path shows what changed (golden rule 4). */
-const describeChanges = (files: ReadonlyArray<FileChange>, generation: GenerationChange) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    for (const file of files) yield* out.line(`  ${file.file}: ${file.change}`)
-    yield* out.line(`  ${describeGeneration(generation)}`)
-  })
+const describeChanges = Effect.fn('describe changes')(function* (files: ReadonlyArray<FileChange>, generation: GenerationChange) {
+  const out = yield* Output
+  for (const file of files) yield* out.line(`  ${file.file}: ${file.change}`)
+  yield* out.line(`  ${describeGeneration(generation)}`)
+})
 
 /**
  * A plugin change boots the runtime anyway, so it also refreshes the generated-command manifest: the next `notre --help`
@@ -305,15 +305,14 @@ export const permissions = defineCliCommand({
     }),
 })
 
-const nextSteps = (steps: ReadonlyArray<OnboardingStepStatus>) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    const pending = steps.filter(step => step.status !== 'done')
-    if (pending.length === 0) return
-    yield* out.line('setup:')
-    for (const step of pending) yield* out.line(`  ${stepLine(step)}`)
-    yield* out.status('run `notre setup` to go through them')
-  })
+const nextSteps = Effect.fn('next steps')(function* (steps: ReadonlyArray<OnboardingStepStatus>) {
+  const out = yield* Output
+  const pending = steps.filter(step => step.status !== 'done')
+  if (pending.length === 0) return
+  yield* out.line('setup:')
+  for (const step of pending) yield* out.line(`  ${stepLine(step)}`)
+  yield* out.status('run `notre setup` to go through them')
+})
 
 const installWith = (options: {
   readonly source: string
@@ -459,15 +458,14 @@ export const remove = defineCliCommand({
     ),
 })
 
-const projectTrustHint = (remote: boolean) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    yield* out.line(
-      remote
-        ? 'If the next command still shows the old value, run notre trust status, then notre trust on the server in its project to review and load the changed config.'
-        : 'If the next command still shows the old value, run notre trust status, then notre trust in this project to review and load the changed config.',
-    )
-  })
+const projectTrustHint = Effect.fn('project trust hint')(function* (remote: boolean) {
+  const out = yield* Output
+  yield* out.line(
+    remote
+      ? 'If the next command still shows the old value, run notre trust status, then notre trust on the server in its project to review and load the changed config.'
+      : 'If the next command still shows the old value, run notre trust status, then notre trust in this project to review and load the changed config.',
+  )
+})
 
 const toggle = (options: {
   readonly id: string

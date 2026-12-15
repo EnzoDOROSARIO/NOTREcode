@@ -1,9 +1,10 @@
-import type { PaletteScope, RowKind } from '@notrecode/runtime-contracts/ui'
-import type { Schema } from 'effect'
-import { fuzzyRank } from '../fuzzy.ts'
+import type { PaletteFallback, PaletteScope, RowKind } from '@notrecode/runtime-contracts/ui'
+import { Record, type Schema } from 'effect'
+import { fuzzyRank } from '@notrecode/threads/web/fuzzy'
 import type { PaletteEntry, PaletteQuery, ShellAction } from '../shell-actions.ts'
 import type { PaletteContext, PaletteRow } from './palette.ts'
-import { PaletteScopes, type ScopeRow } from './palette-scopes.ts'
+import { MentionTemplating } from '@notrecode/threads/web/mention-templates'
+import type { ScopeRow } from './palette-scopes.ts'
 import { ToolCatalog } from './palette-tool-catalog.ts'
 import type { PaletteTool } from './palette-tools.ts'
 import type { RowObject } from './row-object.ts'
@@ -13,8 +14,11 @@ import { rowActions } from './row-actions.ts'
  * What the palette lists and in which keyboard order, in the palette's own chunk: the page's entry carries none of it.
  */
 
-/** The headings of the palette's own rows; a scope's rows sit under its title, or its rows at rest under theirs. */
-const groups = { context: 'This thread', actions: 'Actions', tools: 'Operations', prefixes: 'Prefixes' } as const
+/**
+ * The headings of the palette's own rows: at rest, the scopes' recent rows under Recent and every verb under Commands
+ * (council 2026-12-14); a typed query is one flat ranked list with no headings at all, so a group only breaks the tie.
+ */
+const groups = { context: 'This thread', actions: 'Actions', tools: 'Operations', recent: 'Recent', commandKind: 'Command' } as const
 
 /** Rows per scope in Everything: a glance; the scope's own tab lists all it read. */
 const everythingPerScope = 4
@@ -83,27 +87,51 @@ const qualityOf = (row: PaletteRow, query: string): { readonly tier: number; rea
 }
 
 /**
- * The rows a query names, best match first, as Raycast's and Linear's command menus order them: the group never puts a
- * worse match above a better one, and this palette's own group (what the focused thread can do now) leads a tie.
+ * One row and how well the query names it, or `null` for a row no word of the query names. A scope's row that matched
+ * inside the plugin's own index (a message whose text holds the query, a thread body) has no visible match: it keeps its
+ * place after every row the query names in its face, under the lowest tier (`unseen`).
  */
-const rankRows = (rows: ReadonlyArray<PaletteRow>, query: string): ReadonlyArray<PaletteRow> => {
-  const needle = query.trim()
-  if (needle === '') return rows
+interface RankedRow {
+  readonly row: PaletteRow
+  readonly quality: { readonly tier: number; readonly at: number } | null
+  readonly index: number
+}
+
+/** The quality a row the query names only inside the plugin's index gets: under every word its face shows. */
+const unseen = { tier: 0, at: 0 } as const
+
+/** The rows of one list with their quality, dropping the ones a query does not name at all. */
+const ranked = (rows: ReadonlyArray<PaletteRow>, query: string, keep: ReadonlyArray<PaletteRow> = []): ReadonlyArray<RankedRow> =>
+  rows.flatMap((row, index) => {
+    const quality = qualityOf(row, query)
+    if (quality === null && !keep.includes(row)) return []
+    return [{ row, index, quality: quality ?? unseen }]
+  })
+
+/**
+ * The rows a query names, best match first, as Raycast's and Linear's command menus order them: the group never puts a
+ * worse match above a better one, and this palette's own group (what the focused thread can do now) leads a tie. A
+ * query is one flat list (council 2026-12-14), so a thread whose title starts the typed word leads the commands that
+ * merely hold it somewhere.
+ */
+const orderRanked = (entries: ReadonlyArray<RankedRow>): ReadonlyArray<PaletteRow> => {
   const contextual = (row: PaletteRow) => (row.group === groups.context ? 0 : 1)
-  return rows
-    .flatMap((row, index) => {
-      const quality = qualityOf(row, needle)
-      return quality === null ? [] : [{ row, index, quality }]
-    })
+  return [...entries]
     .sort(
       (left, right) =>
-        right.quality.tier - left.quality.tier ||
+        (right.quality?.tier ?? 0) - (left.quality?.tier ?? 0) ||
         left.row.label.length - right.row.label.length ||
-        left.quality.at - right.quality.at ||
+        (left.quality?.at ?? 0) - (right.quality?.at ?? 0) ||
         contextual(left.row) - contextual(right.row) ||
         left.index - right.index,
     )
     .map(entry => entry.row)
+}
+
+const rankRows = (rows: ReadonlyArray<PaletteRow>, query: string): ReadonlyArray<PaletteRow> => {
+  const needle = query.trim()
+  if (needle === '') return rows
+  return orderRanked(ranked(rows, needle))
 }
 
 /**
@@ -114,7 +142,7 @@ const rankRows = (rows: ReadonlyArray<PaletteRow>, query: string): ReadonlyArray
 const actionRows = (input: {
   readonly actions: ReadonlyArray<ShellAction>
   readonly query: PaletteQuery
-  readonly queried: Readonly<Record<string, Schema.Json>>
+  readonly queried: Record.ReadonlyRecord<string, Schema.Json>
   /** The nested page open (`page:<action>`): its action's rows alone, every one of them. */
   readonly page?: string | undefined
 }): ReadonlyArray<PaletteRow> =>
@@ -128,8 +156,15 @@ const actionRows = (input: {
         label: entry.label,
         description: entry.description ?? '',
         keywords: entry.keywords,
-        action: { _tag: 'Page', name: action.name, input: entry.input },
+        // An entry that declares the operation whose form it opens runs that form's command instead (Raycast's argument
+        // form for a command whose arguments are not filled yet): `Add to backlog` with no title opens the title form.
+        action: entry.form === undefined ? { _tag: 'Page', name: action.name, input: entry.input } : { _tag: 'OpenTool', operation: entry.form },
         group,
+        // A command has no identity of its own unless its contributor names one: the plate stays neutral, and the right
+        // column names the verb's noun.
+        kind: entry.kind ?? groups.commandKind,
+        icon: entry.icon ?? (entry.form === undefined ? 'command' : 'terminal'),
+        tone: entry.tone ?? '',
       }
       return entry.previews === true ? { ...built, previews: true } : built
     }
@@ -171,7 +206,7 @@ const toolDescription = (tool: PaletteTool): string => {
 
 /**
  * The operation rows of one `tools.list` answer, by its identity: a row's description and keywords take three regular
- * expressions, and rebuilding every operation's row on each keystroke was the palette's top cost (`bench/web-frame`).
+ * expressions, and rebuilding every operation's row on each keystroke was the palette's top cost (`verification/bench/web-frame`).
  */
 const toolRowsOf = new WeakMap<ReadonlyArray<PaletteTool>, ReadonlyArray<PaletteRow>>()
 
@@ -191,6 +226,9 @@ const buildToolRows = (tools: ReadonlyArray<PaletteTool>): ReadonlyArray<Palette
     keywords: readableWords(tool.operation),
     action: { _tag: 'OpenTool', operation: tool.operation },
     group: groups.tools,
+    kind: 'Operation',
+    icon: 'terminal',
+    tone: '',
   }))
 
 /**
@@ -212,9 +250,16 @@ const rankTools = (rows: ReadonlyArray<PaletteRow>, query: string, inThread: boo
   return rows.filter(row => wordsStart(normalized, row.description))
 }
 
+/** A JSON object: the targets a command's nested input (a panel's params) fills. */
+const isJsonObject = (value: Schema.Json): value is { readonly [key: string]: Schema.Json } =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** A target in a command's input: a string that holds `{target}` yields it, and an object's values fill the same way. */
+const openValue = (value: Schema.Json, target: string): Schema.Json =>
+  typeof value === 'string' ? value.replaceAll('{target}', target) : isJsonObject(value) ? Record.map(value, nested => openValue(nested, target)) : value
+
 /** A scope's `open` input with `{target}` filled in its strings: the page command a pick runs. */
-const openInput = (input: Readonly<Record<string, Schema.Json>>, target: string): Schema.Json =>
-  Object.fromEntries(Object.entries(input).map(([key, value]) => [key, typeof value === 'string' ? value.replaceAll('{target}', target) : value]))
+const openInput = (input: Record.ReadonlyRecord<string, Schema.Json>, target: string): Schema.Json => Record.map(input, value => openValue(value, target))
 
 const scopeRows = (scope: PaletteScope, rows: ReadonlyArray<ScopeRow>, group: string): ReadonlyArray<PaletteRow> =>
   rows.map(row => ({
@@ -224,48 +269,222 @@ const scopeRows = (scope: PaletteScope, rows: ReadonlyArray<ScopeRow>, group: st
     keywords: '',
     action: { _tag: 'Page', name: scope.open.command.replace(/^page\./u, ''), input: openInput(scope.open.input, row.target) },
     group,
+    // The plugin that produced the row owns its identity: its noun, its glyph, its plate's tone.
+    kind: scope.kind ?? scope.title,
+    icon: scope.icon ?? '',
+    tone: scope.tone ?? '',
     state: row.state,
-  }))
-
-/** The `?` list: one row per prefix, a pick types it (`page.palette.open` with it as the query, for a caller outside). */
-const prefixRows = (scopes: ReadonlyArray<PaletteScope>): ReadonlyArray<PaletteRow> =>
-  PaletteScopes.prefixes(scopes).map(entry => ({
-    key: `prefix:${entry.prefix.replace(/:$/u, '')}`,
-    label: entry.title,
-    description: '',
-    keywords: '',
-    action: { _tag: 'Page', name: 'palette.open', input: { query: entry.prefix } },
-    group: groups.prefixes,
-    fills: entry.prefix,
+    // The row stands for an object when its scope names the kind (council 2026-12-14): ⌘K lists that kind's actions, and
+    // the archived state its scope declares narrows them to the ones that apply.
+    ...(scope.rowKind === undefined
+      ? {}
+      : {
+          object: {
+            kind: scope.rowKind,
+            id: row.target,
+            label: row.label,
+            ...(row.archived === undefined ? {} : { archived: row.archived }),
+          },
+        }),
   }))
 
 /** Everything's way to the operations a query names: a pick types `>` before the query, the commands tab. */
-const operationsRow = (query: string, count: number): ReadonlyArray<PaletteRow> =>
-  count === 0
-    ? []
-    : [
-        {
-          key: 'operations',
-          label: `${count === 1 ? '1 operation matches' : `${count} operations match`} “${query}”`,
-          description: '',
-          keywords: '',
-          action: { _tag: 'Page', name: 'palette.open', input: { query: `${commandsOnly}${query}` } },
-          group: groups.tools,
-          fills: `${commandsOnly}${query}`,
-        },
-      ]
+/** Council r3: the operations count was a selectable row that ran nothing; the `>` prefix is still one key away. */
+const operationsRow = (_query: string, _count: number): ReadonlyArray<PaletteRow> => []
 
 /** The nested page of one row's actions (Mod+.): a page, so the tabs, Backspace and Esc treat it as one. */
 export const objectPage = 'page:object'
 
-/** The keys a row's first two actions answer, Raycast's: Enter the primary, Mod+Enter the secondary. */
-const objectKeys: ReadonlyArray<ReadonlyArray<string>> = [['Enter'], ['Mod', 'Enter']]
+/** The quick-add page of one scope's `capture` (`PaletteScope.capture`): its columns, and the title typed so far. */
+export const capturePage = (scope: string) => `capture:${scope}`
+
+/** A letter or a digit: a query with none (`/`, `@`) names no word to create from. */
+const namesWords = (query: string) => /[\p{L}\p{N}]/u.test(query)
+
+/** Nothing the query names exactly: the words of a row that would be a create's duplicate are the same text. */
+const exactMatch = (rows: ReadonlyArray<{ readonly label: string }>, query: string) => {
+  const needle = query.trim().toLowerCase()
+  return rows.some(row => row.label.trim().toLowerCase() === needle)
+}
+
+/** What one `capture.input` holds for a typed text: `text` always, `status` from a column's row. */
+const captureInput = (
+  input: Record.ReadonlyRecord<string, Schema.Json>,
+  text: string,
+  status: string | undefined,
+): Record.ReadonlyRecord<string, Schema.Json> => ({ ...input, text, ...(status === undefined ? {} : { status }) })
+
+/**
+ * The row that turns the typed text into an item (`PaletteScope.capture`), or none: the scope declares no create, the
+ * field is empty, the query names no word, or a row already answers it exactly (typing a title that exists opens it).
+ */
+const createRows = (input: {
+  readonly scope: PaletteScope
+  readonly query: string
+  readonly group: string
+  /** The rows the query already lists: a create appears only when none names the text exactly. */
+  readonly listed: ReadonlyArray<{ readonly label: string }>
+}): ReadonlyArray<PaletteRow> => {
+  const capture = input.scope.capture
+  const query = input.query.trim()
+  if (capture === undefined || query === '' || !namesWords(query) || exactMatch(input.listed, query)) return []
+  const label = MentionTemplating.filled(capture.label, { row: { query: clampedQuery(query) }, now: 0 })[0]
+  if (label === undefined) return []
+  return [
+    {
+      key: `capture:${input.scope.id}`,
+      label,
+      description: '',
+      keywords: '',
+      // The create row is a command, tinted by what it makes (council r3: Add to backlog 2nd, backlog plate, `Command`).
+      kind: 'Command',
+      icon: input.scope.icon ?? '',
+      tone: input.scope.tone ?? '',
+      action: {
+        _tag: 'Capture',
+        scope: input.scope.id,
+        operation: capture.operation,
+        input: captureInput(capture.input, query, undefined),
+        ...(capture.list === undefined ? {} : { list: capture.list }),
+      },
+      group: input.group,
+    },
+  ]
+}
+
+/** A typed text in a create label or in the no-match heading: past 40 characters the middle goes, so both ends read. */
+const clampedQuery = (query: string) => (query.length <= 40 ? query : `${query.slice(0, 18)}…${query.slice(-18)}`)
+
+/** The quick add's columns, one row each (`New backlog item`): the title typed is in the field above them. */
+const columnRows = (scope: PaletteScope, query: string): ReadonlyArray<PaletteRow> => {
+  const capture = scope.capture
+  const title = query.trim()
+  if (capture === undefined || title === '') return []
+  return capture.statuses.map(status => ({
+    key: `${capturePage(scope.id)}:${status.value}`,
+    label: status.label,
+    description: '',
+    keywords: '',
+    kind: 'Command',
+    icon: scope.icon ?? '',
+    tone: scope.tone ?? '',
+    action: {
+      _tag: 'Capture' as const,
+      scope: scope.id,
+      operation: capture.operation,
+      input: captureInput(capture.input, title, status.value),
+      ...(capture.list === undefined ? {} : { list: capture.list }),
+    },
+    group: capture.title,
+  }))
+}
+
+/** The row that announces one made item, opening it: the scope's `open` on the item's `search.target` field. */
+const madeRows = (scope: PaletteScope, items: ReadonlyArray<Schema.Json>): ReadonlyArray<PaletteRow> => {
+  const capture = scope.capture
+  if (capture === undefined) return []
+  const targetPath = scope.search.target ?? 'id'
+  return items.flatMap(item => {
+    const label = MentionTemplating.filled(capture.made.label, { row: item, now: 0 })[0]
+    const target = MentionTemplating.textOf(MentionTemplating.fieldOf(item, targetPath))
+    if (label === undefined || target === '') return []
+    return [
+      {
+        key: `capture:${scope.id}:made:${target}`,
+        kind: 'Command',
+        icon: scope.icon ?? '',
+        tone: scope.tone ?? '',
+        label,
+        description: MentionTemplating.filled(capture.made.detail, { row: item, now: 0 }).join(' · '),
+        keywords: '',
+        action: { _tag: 'Page' as const, name: scope.open.command.replace(/^page\./u, ''), input: openInput(scope.open.input, target) },
+        group: scope.title,
+        state: 'done',
+      },
+    ]
+  })
+}
+
+/** The row under Actions that opens a capture's quick add, for a query whose words start its title. */
+const captureActions = (scopes: ReadonlyArray<PaletteScope>, query: string): ReadonlyArray<PaletteRow> =>
+  scopes.flatMap(scope => {
+    const capture = scope.capture
+    if (capture === undefined) return []
+    if (query !== '' && !wordsStart(query, `${capture.title} ${scope.title}`)) return []
+    return [
+      {
+        key: `capture:${scope.id}:page`,
+        label: capture.title,
+        description: '',
+        kind: 'Command',
+        icon: scope.icon ?? '',
+        tone: scope.tone ?? '',
+        keywords: `${scope.title} add create capture new`,
+        action: { _tag: 'Page' as const, name: 'palette.open', input: { query: '' } },
+        group: groups.actions,
+        opens: capturePage(scope.id),
+      },
+    ]
+  })
 
 /** One row's heading: its kind and its first line (`Thread: Fix the login`). */
 const objectHeading = (kind: RowKind, object: RowObject) => (object.label === '' ? `${kind.title} ${object.id}` : `${kind.title}: ${object.label}`)
 
 /** Under the row's heading (`Thread: Fix login`) an action reads as its verb: `threads.setProject` → Set Project. */
-const verbOf = (tool: PaletteTool) => tool.title ?? ToolCatalog.title({ ...tool, operation: tool.operation.split('.').slice(1).join('.') || tool.operation })
+const verbOf = (tool: PaletteTool) => ToolCatalog.verb(tool.operation)
+
+/**
+ * One glyph per action, read off the operation's own verb (`threads.archive` → archive): an actions page of six rows
+ * drew the same command glyph six times (council r3). An operation this table does not know keeps the command glyph.
+ */
+const actionGlyphs: Readonly<Record<string, string>> = {
+  archive: 'archive',
+  unarchive: 'refresh',
+  fork: 'branch',
+  rename: 'pencil',
+  export: 'download',
+  import: 'download',
+  setproject: 'folder',
+  setfolder: 'folder',
+  delete: 'trash',
+  purge: 'trash',
+  restore: 'refresh',
+  pin: 'pin',
+  unpin: 'pin',
+  snooze: 'clock',
+  wake: 'clock',
+  duplicate: 'copy',
+  link: 'link',
+  run: 'play',
+  start: 'play',
+  stop: 'stop',
+  interrupt: 'stop',
+  approve: 'check',
+  reject: 'close',
+  diff: 'graph',
+  land: 'merge',
+  rebase: 'branch',
+  commit: 'check',
+  push: 'arrowRight',
+  preview: 'eye',
+  review: 'eye',
+}
+
+/**
+ * The verbs whose action takes something away, so the actions page lists them last and never opens on one (council r3:
+ * Archive). The operation's own exposure may also say `destructive`; this table is the shell's reading of the verb when
+ * the exposure does not (threads.archive is a reversible hide, so its exposure keeps that fact out).
+ */
+const destructiveVerbs: ReadonlySet<string> = new Set(['archive', 'delete', 'purge', 'remove', 'destroy', 'discard', 'reset', 'drop'])
+
+/**
+ * The verbs that apply only in one archived state (`unarchive` restores an archived object, `archive` sets one aside): the
+ * actions page lists the one the object is in, as Linear offers Archive or Unarchive, never both (council 2026-12-14).
+ */
+const archivedVerbs: Readonly<Record<string, boolean>> = { archive: false, unarchive: true }
+
+/** The glyph an action's own verb names, or the command glyph the plate falls back to. */
+const actionGlyph = (operation: string): string => actionGlyphs[(operation.split('.').pop() ?? '').toLowerCase()] ?? ''
 
 /**
  * A focused row's actions as palette rows (`row-actions.ts`): each opens its operation's form, where the shell's reseed
@@ -273,30 +492,108 @@ const verbOf = (tool: PaletteTool) => tool.title ?? ToolCatalog.title({ ...tool,
  */
 const objectRows = (input: { readonly kind: RowKind; readonly object: RowObject; readonly tools: ReadonlyArray<PaletteTool> }): ReadonlyArray<PaletteRow> => {
   const byOperation = new Map(input.tools.map(tool => [tool.operation, tool]))
-  return rowActions({ kind: input.kind, tools: input.tools }).flatMap((action, index) => {
+  const verbOfOperation = (operation: string) => (operation.split('.').pop() ?? '').toLowerCase()
+  const destructive = (operation: string) => byOperation.get(operation)?.destructive === true || destructiveVerbs.has(verbOfOperation(operation))
+  // Only what applies to this object: a row that sets aside what is already set aside, or restores what never was, is gone.
+  // A scope that does not say leaves the archive verb on, since an open object is the common case.
+  const applies = (operation: string) => {
+    const archived = archivedVerbs[verbOfOperation(operation)]
+    if (archived === undefined) return true
+    return (input.object.archived ?? false) === archived
+  }
+  const ordered = [...rowActions({ kind: input.kind, tools: input.tools })]
+    .filter(action => applies(action.operation))
+    .sort((left, right) => Number(destructive(left.operation)) - Number(destructive(right.operation)))
+  return ordered.flatMap((action, index) => {
     const tool = byOperation.get(action.operation)
     if (tool === undefined) return []
+    const danger = destructive(action.operation)
     return [
       {
         key: `object:${action.operation}`,
         label: verbOf(tool),
-        description: toolDescription(tool),
+        // Council r3: the page is a list of verbs, one line each: the operation's own documentation belongs in its form.
+        description: '',
         keywords: readableWords(action.operation),
         action: { _tag: 'OpenTool', operation: action.operation },
         group: objectHeading(input.kind, input.object),
-        keys: objectKeys[index] ?? [],
+        // The actions page is homogeneous: its header names the object's kind, so no row repeats it.
+        kind: '',
+        icon: actionGlyph(action.operation),
+        tone: '',
+        // The verb that takes something away reads in the danger ink and sits under a hairline (council 2026-12-14).
+        ...(danger ? { danger: true, ...(index > 0 ? { divided: true } : {}) } : {}),
+        // No positional ⌘↵ on the page: the keys belong to the shell's bindings, not to a row's position.
+        keys: [],
       } satisfies PaletteRow,
     ]
   })
 }
 
-/** What the scopes' last read answered: the scopes on offer and their rows by scope id. */
+/** What the scopes' last read answered: the scopes on offer, their rows by scope id, and the no-match fallbacks. */
 export interface ScopedRows {
   readonly scopes: ReadonlyArray<PaletteScope>
-  readonly rows: Readonly<Record<string, ReadonlyArray<ScopeRow>>>
+  readonly rows: Record.ReadonlyRecord<string, ReadonlyArray<ScopeRow>>
+  /** The rows a plugin contributes for a query nothing matched (`palette-scopes.ts`), by `rank`. */
+  readonly fallbacks?: ReadonlyArray<PaletteFallback>
+  /** The scopes whose read failed, by title (`ScopesRead.failures`): they offer no fallback or create row. */
+  readonly failures?: Record.ReadonlyRecord<string, string>
 }
 
 const noScopes: ScopedRows = { scopes: [], rows: {} }
+
+/** The heading one dead query carries, under which every `PaletteFallback` row sits (Raycast's `Use "…" with…`). */
+/** The heading one dead query carries: past 40 characters a pasted text would wrap the list off the panel, so its middle
+ * goes and both of its ends stay readable (council 2026-12-14). */
+const fallbackHeading = (query: string) => `Use "${clampedQuery(query)}" with…`
+
+/**
+ * What the block is called when a scope could not be read: the query was never searched there, so the palette must not
+ * promise what it could be "used with" (council r4: the `Use "q" with…` heading over a failed read read as a result).
+ */
+const unreadHeading = 'Not searched'
+
+/** A fallback row's line: the first of its templates that fills with the query. */
+const fallbackLabel = (fallback: PaletteFallback, query: string): string =>
+  fallback.label.map(template => template.replaceAll('{query}', query)).find(line => line.trim() !== '') ?? `${fallback.plugin}:${fallback.id}`
+
+/** A fallback's input with `{query}` filled in its strings: the page command a pick runs. */
+const fallbackInput = (input: Record.ReadonlyRecord<string, Schema.Json>, query: string): Record.ReadonlyRecord<string, Schema.Json> =>
+  Record.map(input, value => (typeof value === 'string' ? value.replaceAll('{query}', query) : value))
+
+/** What a path looks like without a declared pattern: a separator, a home marker, or a dotted extension. */
+const pathLike = (query: string) => /[\\/~]/u.test(query) || /\.[A-Za-z0-9]+$/u.test(query)
+
+/** Whether a fallback names this query: every `noMatches` one does, and a `path` one only when it looks like a path. */
+const fallbackNames = (fallback: PaletteFallback, query: string): boolean => {
+  if (fallback.when === 'noMatches') return true
+  const pattern = fallback.pattern
+  if (pattern === undefined) return pathLike(query)
+  try {
+    return new RegExp(pattern, 'u').test(query)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The rows a dead query offers instead of nothing (council 2026-12-14, Raycast's `Use "…" with…`): what the page's plugins
+ * contribute for a query nothing matched, each one a page command with the query filled in. The first row is the one Enter
+ * runs.
+ */
+const fallbackRow = (fallback: PaletteFallback, query: string, heading: string): PaletteRow => ({
+  key: `fallback:${fallback.plugin}:${fallback.id}`,
+  label: fallbackLabel(fallback, query),
+  description: '',
+  keywords: fallback.keywords ?? '',
+  action: { _tag: 'Page', name: fallback.command.replace(/^page\./u, ''), input: fallbackInput(fallback.input, query) },
+  group: heading,
+  // A fallback is a command: the plate takes the tint of what it acts on, and the word stays the noun every command has.
+  kind: 'Command',
+  icon: fallback.icon ?? '',
+  tone: fallback.tone ?? '',
+  fallback: true,
+})
 
 /** Everything's tab, and the commands-only one a typed `>` opens; any other tab is a scope's id. */
 export const everything = ''
@@ -316,24 +613,34 @@ export class PaletteRows {
     /** The shell actions (`shell-actions.ts`), once their chunk is here. */
     readonly actions?: ReadonlyArray<ShellAction>
     /** The answers of the commands' row queries read at this open, by action name. */
-    readonly queried?: Readonly<Record<string, Schema.Json>>
+    readonly queried?: Record.ReadonlyRecord<string, Schema.Json>
     /** The scopes' rows for this query (`palette-scopes.ts`). */
     readonly scoped?: ScopedRows
     /** The tab: `everything`, `commandsOnly` or a scope's id. */
     readonly scope?: string
     /** The focused row's actions (`objectRows`), when the palette opened on one. */
     readonly object?: ReadonlyArray<PaletteRow>
+    /** A read is in flight: no fallback block yet (its rows are drawn after the read settles). */
+    readonly loading?: boolean
+    /** What a scope's create made at this open (`PaletteAction.Capture`): its rows confirm and open each item. */
+    readonly captured?: { readonly scope: string; readonly items: ReadonlyArray<Schema.Json> }
   }): ReadonlyArray<PaletteRow> => {
     const query = input.query.trim()
     const tab = input.scope ?? everything
     const scoped = input.scoped ?? noScopes
     const listed = (scope: PaletteScope, few: number) => {
       const rows = (scoped.rows[scope.id] ?? []).slice(0, few)
-      return scopeRows(scope, rows, query === '' ? (scope.recent?.title ?? scope.title) : scope.title)
+      // At rest every scope's rows share one Recent section; a typed query is one flat list, and the group only breaks ties.
+      return scopeRows(scope, rows, query === '' ? groups.recent : scope.title)
     }
     const chosen = scoped.scopes.find(scope => scope.id === tab)
-    if (chosen !== undefined) return listed(chosen, Number.POSITIVE_INFINITY)
-    if (tab === everything && query === PaletteScopes.help) return prefixRows(scoped.scopes)
+    // A scope's tab lists its rows, then the row that creates from what is typed when no row answers it exactly.
+    if (chosen !== undefined)
+      return [...listed(chosen, Number.POSITIVE_INFINITY), ...createRows({ scope: chosen, query, group: chosen.title, listed: scoped.rows[chosen.id] ?? [] })]
+    if (tab.startsWith('capture:')) {
+      const scope = scoped.scopes.find(scope => capturePage(scope.id) === tab)
+      return scope === undefined ? [] : columnRows(scope, query)
+    }
     const actionsOf = (page?: string) =>
       rankRows(actionRows({ actions: input.actions ?? [], query: { ...input.context, query: input.query }, queried: input.queried ?? {}, page }), query)
     const object = input.object ?? []
@@ -361,9 +668,50 @@ export class PaletteRows {
       return [...scopeRows(namer, [named], namer.title), ...leading, ...actions, ...tools, ...rest]
     }
     const scopes = scoped.scopes.flatMap(scope => listed(scope, everythingPerScope))
-    if (query !== '') return [...leading, ...actions, ...scopes, ...operationsRow(query, tools.length)]
+    const capturedScope = input.captured === undefined ? undefined : scoped.scopes.find(scope => scope.id === input.captured?.scope)
+    const capturedRows = capturedScope === undefined || input.captured === undefined ? [] : madeRows(capturedScope, input.captured.items)
+    if (query !== '') {
+      // Every scope that can create from the typed text, when nothing already answers it: one generic way out of a query
+      // no row names, declared by the owning plugin (a backlog item from a title).
+      const known = [...actions, ...tools, ...scoped.scopes.flatMap(scope => scoped.rows[scope.id] ?? [])]
+      const creates = scoped.scopes.flatMap(scope => createRows({ scope, query, group: scope.title, listed: known }))
+      const matched = [...leading, ...actions, ...scopes, ...operationsRow(query, tools.length)]
+      // A dead query offers what could be made or looked for instead (`PaletteFallback`), never a bare sentence; the
+      // scopes' own ways in and create rows join that block, under its one heading, as the plugins that declare them.
+      // Nothing is offered for a query whose scopes are still being read: the palette shows its skeletons, never a
+      // fallback that may be about to be replaced by a real hit (council r3: one deterministic set of rows).
+      if (matched.length === 0 && input.loading === true) return []
+      if (matched.length === 0) {
+        // A scope whose read failed is left out: its rows are unknown, so the palette offers neither its create nor a
+        // scope's way in, and the block's heading stops promising what the typed text could be used with (council r4).
+        const failed = new Set(Object.keys(scoped.failures ?? {}))
+        const offered = scoped.scopes.filter(scope => !failed.has(scope.title))
+        const heading = failed.size === 0 ? fallbackHeading(query) : unreadHeading
+        const ways = [
+          ...captureActions(offered, query),
+          ...creates.filter(row => {
+            const action = row.action
+            return action._tag === 'Capture' && offered.some(scope => scope.id === action.scope)
+          }),
+        ].map(row => ({ ...row, group: heading, fallback: true }))
+        const ranked = [
+          ...(scoped.fallbacks ?? [])
+            // A row that acts inside a thread waits for one, as its scope does: no fallback to a surface not on offer.
+            .filter(fallback => fallbackNames(fallback, query) && (fallback.needsThread !== true || input.context.threadId !== ''))
+            .map(fallback => ({ rank: fallback.rank, row: fallbackRow(fallback, query, heading) })),
+          ...ways.map(row => ({ rank: 20, row })),
+        ].sort((left, right) => left.rank - right.rank)
+        return ranked.map(entry => entry.row)
+      }
+      // One flat ranked list across the commands and the scopes' rows (council 2026-12-14): a thread title that starts the
+      // typed word outranks a command that only holds it inside another one. A scope row the plugin matched in its own
+      // index (a message body) keeps a place under every row the query names in its face, and the create rows stay last.
+      const rankedRows = orderRanked([...ranked([...leading, ...actions, ...operationsRow(query, tools.length)], query), ...ranked(scopes, query, scopes)])
+      return [...rankedRows, ...captureActions(scoped.scopes, query), ...creates]
+    }
     const context = actions.filter(row => row.group === groups.context)
-    return [...leading, ...context, ...scopes, ...actions.filter(row => row.group !== groups.context)]
+    // A row's curated actions lead Everything (⌘K on a focused row), then the scopes' recent rows and every verb.
+    return [...capturedRows, ...leading, ...scopes, ...context, ...actions.filter(row => row.group !== groups.context), ...captureActions(scoped.scopes, query)]
   }
 
   static readonly objectRows = objectRows

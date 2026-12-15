@@ -2,7 +2,8 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { makeMembersPlugin } from '@notrecode/members'
 import { orgsCreate, threadsShare, threadsUnshare } from '@notrecode/members/contracts'
@@ -29,6 +30,7 @@ const guest = human('guest:inv_a:1', { correlationId: 'corr-guest' })
 const databaseFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped(), 'portals.db')
 })
 
@@ -38,10 +40,12 @@ const fixturePort = Effect.gen(function* () {
   yield* server.serve(
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
+
       const cookie = request.headers.cookie ?? ''
       return HttpServerResponse.text(JSON.stringify({ path: request.url, cookie, viewer: request.headers['x-notre-portal-viewer'] ?? '' }))
     }),
   )
+
   return Number(new URL(HttpServer.formatAddress(server.address)).port)
 })
 

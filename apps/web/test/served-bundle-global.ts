@@ -2,13 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Effect, FileSystem, Option, Path } from 'effect'
 import type { TestProject } from 'vitest/node'
 import { TestLeaks } from '../../../tooling/test-leaks/leaks.ts'
-
-declare module 'vitest' {
-  interface ProvidedContext {
-    /** The run's directory for the one `notre` bundle the served web proofs share (`servedBundle` in `served-app.ts`). */
-    readonly servedBundleRun: string
-  }
-}
+// The `servedBundleRun` key `provide` writes is declared beside its reader, `servedBundle`.
+import type {} from '@notrecode/web-testing'
 
 const prefix = 'notrecode-served-bundle-'
 const ownedName = /^notrecode-served-bundle-(\d+)-/u
@@ -42,10 +37,12 @@ export class ServedBundleRuns {
         const owner = ownedName.exec(name)?.[1]
         if (owner !== undefined) return !options.live.has(Number(owner))
         const info = yield* fs.stat(path.join(options.root, name)).pipe(Effect.option)
+
         return Option.isSome(info) && Option.isSome(info.value.mtime) && options.now - info.value.mtime.value.getTime() >= ownerlessMs
       })
     const orphans = (yield* Effect.filter(yield* fs.readDirectory(options.root), orphaned)).toSorted().map(name => path.join(options.root, name))
     yield* Effect.forEach(orphans, orphan => fs.remove(orphan, { recursive: true, force: true }), { discard: true })
+
     return orphans
   })
 }
@@ -62,6 +59,7 @@ export const setup = async (project: TestProject) => {
       const path = yield* Path.Path
       const created = yield* fs.makeTempDirectory({ prefix: ServedBundleRuns.prefixFor(process.pid) })
       yield* ServedBundleRuns.sweep({ root: path.dirname(created), live: yield* TestLeaks.pids, now: yield* Clock.currentTimeMillis })
+
       return created
     }).pipe(Effect.provide(NodeServices.layer)),
   )

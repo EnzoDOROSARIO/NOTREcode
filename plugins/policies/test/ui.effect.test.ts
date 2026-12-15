@@ -5,8 +5,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Combobox, ComboboxEvents } from '@effect/ui-kit'
 import { OperationFormChild, OperationFormEvents } from '@notrecode/web-plugin/operation-form'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
-import { makeKernel } from '@notrecode/kernel'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import type { ListedRule } from '../src/contracts.ts'
@@ -35,6 +35,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'policies-ui.db') })
   }),
 ).pipe(Layer.provideMerge(NodeServices.layer))
@@ -80,7 +81,7 @@ const inRule = (name: string, locator: Parameters<typeof Locator.inside>[1]) => 
 describe('Policies panel', () => {
   it.effect('the policies plugin contributes one panel kind, drawn by its own Effect UI island', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([layoutPlugin(), policiesPlugin()])
+      const kernel = yield* makeKernel([uiHostPlugin(), policiesPlugin()])
       const entries = yield* kernel.invoke(uiContributions, {})
       const panels = entries.flatMap(entry => (entry._tag === 'PanelKind' && entry.plugin === 'policies' ? [entry] : []))
       assert.deepStrictEqual(

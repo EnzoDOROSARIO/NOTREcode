@@ -45,6 +45,7 @@ export const makeServerRowsStore: Effect.Effect<ServerRowsStore> = Effect.gen(fu
     Effect.as(true),
     Effect.catchCause(cause => Effect.as(Effect.logWarning('paired servers’ last rows are kept in memory only', { cause }), false)),
   )
+
   if (!ready) return memoryOnly
   return {
     load: sql`SELECT server, rows, answered_at FROM web_app_server_rows`.pipe(
@@ -52,12 +53,7 @@ export const makeServerRowsStore: Effect.Effect<ServerRowsStore> = Effect.gen(fu
       Effect.map(
         stored =>
           new Map(
-            stored.flatMap(row =>
-              Option.match(decodeRows(row.rows), {
-                onNone: () => [],
-                onSome: rows => [[row.server, { rows, answeredAt: row.answered_at }] as const],
-              }),
-            ),
+            stored.flatMap(row => Option.toArray(Option.map(decodeRows(row.rows), rows => [row.server, { rows, answeredAt: row.answered_at }] as const))),
           ),
       ),
       Effect.catchCause(cause => Effect.as(Effect.logWarning('paired servers’ last rows could not be read', { cause }), new Map<string, LastKnown>())),

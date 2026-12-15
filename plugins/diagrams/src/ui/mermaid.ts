@@ -19,6 +19,7 @@ export class Configure extends Command.Service<Configure>()('diagrams/Configure'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+
       return () => Effect.succeed(MermaidMessage.Configured({ source: params.text ?? null }))
     }),
   )

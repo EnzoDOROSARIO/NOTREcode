@@ -167,6 +167,7 @@ describe('two stacks', () => {
           ChildProcess.make('git', ['merge-file', '-p', '--diff3', current, base, other], { cwd: directory, stdin: 'ignore' }),
         )
         const [merged, code] = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), handle.exitCode], { concurrency: 2 })
+
         return { code, merged }
       }),
     )
@@ -249,6 +250,7 @@ describe('two stacks', () => {
             current: pages(left).get(file) ?? '',
             other: pages(right).get(file) ?? '',
           })
+
           return { file, ...result }
         })
 

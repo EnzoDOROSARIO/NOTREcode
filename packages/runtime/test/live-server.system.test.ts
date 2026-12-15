@@ -1,8 +1,9 @@
+import { ConfigStore, LiveConfig } from '@notrecode/runtime-contracts/services'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Layer, Option, Schedule } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
-import { ConfigStore, LiveConfig, Runtime, server } from '../src/index.ts'
+import { Runtime, server } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 const alice = 'alice-token-7c1e'
@@ -11,6 +12,7 @@ const bob = 'bob-token-91ad'
 const status = (options: { readonly url: string; readonly operation: string; readonly token: string }) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
+
     const request = HttpClientRequest.post(`${options.url}/invoke/${options.operation}`).pipe(
       HttpClientRequest.bodyText('{}', 'application/json'),
       HttpClientRequest.setHeader('authorization', `Bearer ${options.token}`),

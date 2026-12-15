@@ -15,8 +15,9 @@ import {
   computeRelease,
 } from '@notrecode/compute'
 import { fleetPlugin, fleetRun, fleetWorkers, runWorker } from '@notrecode/fleet'
-import { makeKernel } from '@notrecode/kernel'
-import { memoryUsageStore, usagePlugin, usageReport } from '@notrecode/observability'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { memoryUsageStore, usagePlugin } from '@notrecode/observability'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
@@ -86,6 +87,7 @@ const setup = Effect.fn('hetzner test setup')(function* (options: Omit<HetznerPl
     computePlugin({ enrollTimeoutMs: 5_000 }),
     hetznerComputePlugin({ resolveSecret, pollIntervalMs: 5, costMicrosPerHour: 1_000_000, ...options, apiUrl: stub.apiUrl }),
   ]).pipe(Effect.provideContext(services))
+
   return { kernel, stub, workspace }
 })
 
@@ -134,12 +136,15 @@ describe('compute-hetzner against a local Hetzner API stub', () => {
           const userData = server?.userData ?? ''
           const enrollment = cloudInit(userData).token
           assert.isAbove(enrollment.length, 10)
+          // The prefix is spelled once: the env var name has been renamed once already (MAOCODE_ → NOTRECODE_),
+          // and a fixed slice length silently under-read the line then (the rename landed and the slice stayed 40).
+          const envLine = `printf 'NOTRECODE_ENROLLMENT_TOKEN=%s\\n' '`
           assert.deepStrictEqual(
             userData
               .split('\n')
               .filter(line => line.includes(enrollment))
-              .map(line => line.slice(0, 40)),
-            ["printf 'NOTRECODE_ENROLLMENT_TOKEN=%s\\n' '"],
+              .map(line => line.slice(0, envLine.length)),
+            [envLine],
           )
           assert.include(userData, 'rm -f worker.env')
         }),

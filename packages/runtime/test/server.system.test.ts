@@ -1,16 +1,20 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { fleetEnroll } from '@notrecode/fleet/contracts'
-import { contribute, defineOperation, definePlugin, Kernel } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp'
-import { toolsIds, toolsList } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools, toolsList } from '@notrecode/runtime-contracts/exposure'
+import { toolsIds } from '@notrecode/mcp/contracts'
 import { installationInfo } from '@notrecode/federation/contracts'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { connect } from '@notrecode/transport/client'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
-import { adminOperations, InvalidConfig, Runtime, runtimeInfo, SecretNotFound, server } from '../src/index.ts'
+import { InvalidConfig, Runtime, runtimeInfo, SecretNotFound, server } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
+import { expand } from './distributed-operations.ts'
 
 const token = 'alice-token-7c1e'
 
@@ -23,6 +27,7 @@ const post = (options: { readonly url: string; readonly operation: string; reado
     const response = yield* client.execute(
       options.token === undefined ? request : HttpClientRequest.setHeader(request, 'authorization', `Bearer ${options.token}`),
     )
+
     return response.status
   }).pipe(Effect.orDie)
 
@@ -30,6 +35,7 @@ const get = (url: string) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
     const response = yield* client.execute(HttpClientRequest.get(url))
+
     return { status: response.status, body: yield* response.json }
   }).pipe(Effect.orDie)
 
@@ -37,6 +43,7 @@ const postFederation = (url: string, path: string, body: string) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
     const response = yield* client.execute(HttpClientRequest.post(`${url}${path}`).pipe(HttpClientRequest.bodyText(body, 'application/json')))
+
     return response.status
   }).pipe(Effect.orDie)
 
@@ -75,8 +82,12 @@ beforeAll(
           const dirs = yield* scratch
           yield* dirs.writeJson(dirs.installationFile, {
             ...aliceConfig,
-            fleet: { enabled: true, listen: { port: 0 } },
-            federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' },
+            plugins: {
+              builtin: {
+                fleet: { enabled: true, config: { listen: { port: 0 } } },
+                federation: { enabled: true, config: { publicUrl: 'http://127.0.0.1:7340' } },
+              },
+            },
           })
           yield* Effect.scoped(
             Effect.gen(function* () {
@@ -195,7 +206,7 @@ describe('server profile over loopback', () => {
              * `@tools` serves what `tools.list` offers minus the @admin family (`grantOf` drops it), the documented
              * carve-out: an @admin operation is still a `notre` command on this machine (rule 3), while a transport caller
              * needs `@admin` for it. Written down, because it is a permission set — an operation that joins or leaves it
-             * is a review event, not something the sweep may absorb by reading `adminOperations` back at run time. An
+             * is a review event, not something the sweep may absorb by reading the admin audience back at run time. An
              * owner-only operation (`ownerOnly`: leftovers' land, abandon and rescue) is refused the same way to every
              * token but the owner's, so it sits in the carve-out too.
              */
@@ -227,6 +238,7 @@ describe('server profile over loopback', () => {
               'mcp.servers.refresh',
               'mcp.servers.remove',
               'members.decide',
+              'models.catalog.refresh',
               'orgs.create',
               'orgs.hiring.set',
               'orgs.joinPolicy.set',
@@ -258,9 +270,6 @@ describe('server profile over loopback', () => {
               'trust.grant',
               'tui.call',
               'tui.tools',
-              'tunnel.start',
-              'tunnel.status',
-              'tunnel.stop',
               'web.accessRequests',
               'web.approveAccess',
               'web.denyAccess',
@@ -274,7 +283,7 @@ describe('server profile over loopback', () => {
             ]
             const verdicts = new Map(
               yield* Effect.forEach(
-                [...new Set([...offered, ...adminOperations])].sort(),
+                [...new Set([...offered, ...expand(['@admin'])])].sort(),
                 operation => Effect.map(post({ url: running.url, operation, token, body: 'null' }), status => [operation, status] as const),
                 { concurrency: 8 },
               ),
@@ -293,7 +302,7 @@ describe('server profile over loopback', () => {
             )
             // No @admin leak anywhere in the family, offered as a tool or not.
             assert.deepStrictEqual(
-              adminOperations.filter(operation => verdicts.get(operation) !== 403),
+              expand(['@admin']).filter(operation => verdicts.get(operation) !== 403),
               [],
               '@tools never widens to @admin',
             )
@@ -341,8 +350,12 @@ describe('server profile over loopback', () => {
           const fleetToken = 'fleet-token-3f9a'
           yield* dirs.writeJson(dirs.installationFile, {
             server: { host: '127.0.0.1', port: 0, tokens: [{ token: 'secret:FLEET', participant: { id: 'alice', kind: 'human' } }] },
-            fleet: { enabled: true, listen: { port: 0 } },
-            federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' },
+            plugins: {
+              builtin: {
+                fleet: { enabled: true, config: { listen: { port: 0 } } },
+                federation: { enabled: true, config: { publicUrl: 'http://127.0.0.1:7340' } },
+              },
+            },
           })
           yield* Effect.gen(function* () {
             const runtime = yield* Runtime

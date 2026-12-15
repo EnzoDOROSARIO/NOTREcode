@@ -1,4 +1,5 @@
-import { CallerGrant, type Kernel, type Participant, withInvocation } from '@notrecode/kernel'
+import { CallerGrant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { type Kernel } from '@notrecode/kernel/kernel-service'
 import { type NotificationKind, NotificationKinds, type PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { Clock, Effect, Schema } from 'effect'
 
@@ -44,32 +45,31 @@ export interface DropNotice {
  * is not, so drop never imports the inbox and an installation without it keeps working. The drop row stays the record;
  * a missing center is no failure, and delivery is best effort by the neutral contract.
  */
-export const publishDropNotice = (notice: DropNotice): Effect.Effect<PublishReceipt, never, Kernel> =>
-  Effect.gen(function* () {
-    const dedupeKey = dropReceivedDedupeKey(notice.drop)
-    const drop = notice.drop.slice(0, 200)
-    const subject = {
-      kind: 'drop',
-      id: drop,
-      ...(notice.thread === null ? {} : { thread: notice.thread }),
-    }
-    return yield* NotificationKinds.publish({
-      kind: dropReceivedKind,
-      payload: { dropId: notice.drop.slice(0, 200) },
-      audience: { _tag: 'Participant', participant: notice.participant.id },
-      eventId: dedupeKey.slice(0, 200),
-      dedupeKey,
-      subject,
-      title: notice.title.slice(0, 200),
-      body: notice.body.slice(0, 2_000),
-      url: notice.url.slice(0, 200),
-      occurredAt: yield* Clock.currentTimeMillis,
-    }).pipe(
-      withInvocation({
-        participant: dropProducer,
-        scope: notice.thread === null ? {} : { thread: notice.thread },
-        correlationId: `drop-notification:${notice.drop}`.slice(0, 200),
-      }),
-      Effect.provideService(CallerGrant, undefined),
-    )
-  })
+export const publishDropNotice = Effect.fn('drop notice publish')(function* (notice: DropNotice): Effect.fn.Return<PublishReceipt, never, Kernel> {
+  const dedupeKey = dropReceivedDedupeKey(notice.drop)
+  const drop = notice.drop.slice(0, 200)
+  const subject = {
+    kind: 'drop',
+    id: drop,
+    ...(notice.thread === null ? {} : { thread: notice.thread }),
+  }
+  return yield* NotificationKinds.publish({
+    kind: dropReceivedKind,
+    payload: { dropId: notice.drop.slice(0, 200) },
+    audience: { _tag: 'Participant', participant: notice.participant.id },
+    eventId: dedupeKey.slice(0, 200),
+    dedupeKey,
+    subject,
+    title: notice.title.slice(0, 200),
+    body: notice.body.slice(0, 2_000),
+    url: notice.url.slice(0, 200),
+    occurredAt: yield* Clock.currentTimeMillis,
+  }).pipe(
+    withInvocation({
+      participant: dropProducer,
+      scope: notice.thread === null ? {} : { thread: notice.thread },
+      correlationId: `drop-notification:${notice.drop}`.slice(0, 200),
+    }),
+    Effect.provideService(CallerGrant, undefined),
+  )
+})

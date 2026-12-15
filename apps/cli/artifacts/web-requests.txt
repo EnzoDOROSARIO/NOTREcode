@@ -1,12 +1,12 @@
 $ curl -X POST http://127.0.0.1:<port>/web/request -H "origin: http://127.0.0.1:<port>" -d '{"name":"Alice"}'
-{"requestId":"<kept by the browser>","matchCode":"fall-cattle","host":"127.0.0.1:<port>","expiresAt":1795801791222,"approveCommand":"mao approve fall-cattle","otherHome":true}
+{"requestId":"<kept by the browser>","matchCode":"fall-cattle","host":"127.0.0.1:<port>","expiresAt":1795801791222,"approveCommand":"notre approve fall-cattle","otherHome":true}
 
-$ mao web requests
+$ notre web requests
 id           who    from       client       match        expires
 A4EPV-EKGW5  Alice  127.0.0.1  curl/8.22.0  fall-cattle  2026-11-27T17:49:51.222Z
 
-$ mao web requests approve A4EPV-EKGW5
+$ notre web requests approve A4EPV-EKGW5
 approved A4EPV-EKGW5: the browser signs in as local on its next poll.
 
-$ mao web requests
+$ notre web requests
 nobody is waiting to sign in.

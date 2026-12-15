@@ -1,8 +1,8 @@
-# Dogfood J29: maocode fixes a real `tsrs --lsp` diagnostic
+# Dogfood J29: notrecode fixes a real `tsrs --lsp` diagnostic
 
 What this records: the seeded defect, the disposable project, the red run and the green one, **what the language server
-really answered** (verbatim), one scripted `mao` session on that project, and what a runner needs to reproduce it. This
-is [plans/17](../../../plans/17-verification-debt.md) L1: a real `tsrs --lsp` server reports the error, and maocode's
+really answered** (verbatim), one scripted `notre` session on that project, and what a runner needs to reproduce it. This
+is [plans/17](../../../plans/17-verification-debt.md) L1: a real `tsrs --lsp` server reports the error, and notrecode's
 own tools carry it from report to cleared.
 
 ## The seeded defect
@@ -68,14 +68,14 @@ connection (`fs.edit`'s own output) and the recheck agreed:
 
 The whole-project diff names `issue.ts` only; `notes.txt` and `tsconfig.json` are byte-identical.
 
-## The `mao` session
+## The `notre` session
 
-Scripted (`MAOCODE_SCRIPTED_MODEL`), so this is **mechanics, not model autonomy**: no provider was contacted and no
+Scripted (`NOTRECODE_SCRIPTED_MODEL`), so this is **mechanics, not model autonomy**: no provider was contacted and no
 tokens were spent. The run started with `PATH` as a shell has it, which is the interesting part.
 
-- Scratch: `HOME=/tmp/j29-dogfood/user`, `MAOCODE_HOME=/tmp/j29-dogfood/home`, project `/tmp/j29-dogfood/project`
+- Scratch: `HOME=/tmp/j29-dogfood/user`, `NOTRECODE_HOME=/tmp/j29-dogfood/home`, project `/tmp/j29-dogfood/project`
   (the fixture plus a `tsconfig.json` with `noPropertyAccessFromIndexSignature`, and `project/node_modules` linked at
-  this checkout's so a project-local `tsrs` exists). The live `~/.maocode` was never opened.
+  this checkout's so a project-local `tsrs` exists). The live `~/.notrecode` was never opened.
 - Brief: "A real tsrs diagnostic is seeded in issue.ts of this project. Use the code-intel tools: read the diagnostics,
   read the file, fix exactly that one file, then recheck that the diagnostic is gone." One run id, kept:
   **`ee92885f-9e6c-400e-a606-e2afc00947ee`**, thread `907afc7c-7bcb-47cd-b49e-1da0f76d5958`, agent `default`, model

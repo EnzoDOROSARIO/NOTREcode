@@ -1,15 +1,9 @@
-import {
-  type AnyOperation,
-  type ApprovalGrant,
-  type ApprovalIssuerShape,
-  ApprovalRequired,
-  CurrentApproval,
-  CurrentInvocation,
-  Kernel,
-  WireError,
-  withApproval,
-} from '@notrecode/kernel'
-import { Effect, Option, Schema } from 'effect'
+import { type ApprovalGrant, type ApprovalIssuerShape, CurrentApproval, withApproval } from '@notrecode/kernel/approval'
+import { ApprovalRequired, WireError } from '@notrecode/kernel/errors'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation } from '@notrecode/kernel/operation'
+import { Effect, Match, Option, Schema } from 'effect'
 import { allowedOperations } from './allowlist.ts'
 import { codeRun, type CodeRunInput, type CodeRunOutput, type ProgramCall } from './contracts.ts'
 import { type JournalEntry, makeJournal, makeReplay, type ProgramKey } from './journal.ts'
@@ -36,19 +30,13 @@ const replyFor = (operationId: string, error: WireError, encoded: Json): CallRep
     const message = [textField(inner, 'message'), textField(inner, 'hint')].filter(text => text !== undefined).join(' ') || JSON.stringify(inner)
     return { ok: false, error: { tag, operationId, message, data: inner } }
   }
-  const message = (() => {
-    switch (error._tag) {
-      case 'OperationDenied':
-        return `${operationId} was denied by ${error.by}: ${error.reason}`
-      case 'ApprovalRequired':
-        return `${operationId} needs approval: ${error.reason}`
-      case 'InvalidInput':
-      case 'ResolutionError':
-        return error.message
-      case 'PlanDrift':
-        return `the loaded plugins changed while the program ran (${error.expected} → ${error.actual}); run it again`
-    }
-  })()
+  const message = Match.valueTags(error, {
+    OperationDenied: error => `${operationId} was denied by ${error.by}: ${error.reason}`,
+    ApprovalRequired: error => `${operationId} needs approval: ${error.reason}`,
+    InvalidInput: error => error.message,
+    ResolutionError: error => error.message,
+    PlanDrift: error => `the loaded plugins changed while the program ran (${error.expected} → ${error.actual}); run it again`,
+  })
   return { ok: false, error: { tag: error._tag, operationId, message, data: encoded } }
 }
 
@@ -57,9 +45,9 @@ const grantInputOf = (operation: AnyOperation, input: Json) =>
   Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(Effect.orElseSucceed((): Json => input))
 
 /**
- * Runs `code.run`: resolves the caller's API, replays a paused run of the same program, runs the program in the
+ * Runs `codemode.run`: resolves the caller's API, replays a paused run of the same program, runs the program in the
  * sandbox and calls each operation as the caller. A call that needs approval saves the journal and fails the whole
- * program with `ApprovalRequired` on `code.run`, so an agent turn parks exactly as for a direct tool call; the re-run
+ * program with `ApprovalRequired` on `codemode.run`, so an agent turn parks exactly as for a direct tool call; the re-run
  * under the approval grant answers the completed calls from the journal and runs the approved call under its own grant.
  */
 export const makeProgramRunner = (options: {
@@ -94,6 +82,7 @@ export const makeProgramRunner = (options: {
             Effect.gen(function* () {
               if (error._tag === 'SchemaError') return yield* Effect.die(error)
               if (error._tag === 'ApprovalRequired') return yield* error
+
               return replyFor(operation.id, error, yield* Effect.orDie(Effect.flatMap(encodeWireError(error), toJson)))
             }),
           ),
@@ -136,6 +125,7 @@ export const makeProgramRunner = (options: {
               }),
             ),
           )
+
           completed.push({ operationId, input: inputText, reply })
           calls.push({ operationId, ok: reply.ok, replayed: false })
           return reply
@@ -149,6 +139,7 @@ export const makeProgramRunner = (options: {
         call,
       })
       yield* options.journal.clear(key)
+
       const output: CodeRunOutput = { ...outcome, calls }
       return output
     }).pipe(Effect.withSpan('codemode run'))

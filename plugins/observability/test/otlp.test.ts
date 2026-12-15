@@ -1,7 +1,7 @@
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Deferred, Effect, Layer, Queue, Schema } from 'effect'
 import { FetchHttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { type FinishedSpan, memoryUsageStore, usagePlugin } from '../src/index.ts'
@@ -51,11 +51,13 @@ const collector = (options: { readonly status: number; readonly expect: number }
           bodies.push(yield* Effect.flatMap(request.text, decodeBody))
           headers.push(request.headers)
           if (headers.length >= options.expect) yield* Deferred.succeed(received, undefined)
+
           return HttpServerResponse.text('{}', { status: options.status, contentType: 'application/json' })
         }).pipe(Effect.orDie),
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     return { baseUrl, bodies, headers, received: Deferred.await(received) }
   })
 

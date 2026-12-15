@@ -10,6 +10,7 @@ import { viewer } from '@notrecode/web-plugin/viewer'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { shellChannel } from '@notrecode/web-plugin/shell-channel'
+import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import {
   ArchiveSelected,
   ExpireToast,
@@ -62,12 +63,15 @@ const fact = (id: string, unread: boolean, empty = false) => ({
   empty,
   host: '',
   waitingOn: '',
+  model: '',
+  account: '',
 })
 
 /** A story whose first page is already loaded: the init's read resolved, so later commands assert exactly. */
 const loaded = (threads: ReadonlyArray<Thread> = [], next: string | null = null) =>
   Effect.gen(function* () {
     const s = yield* Story.make(ThreadListNoDeps, {})
+
     s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next, append: false, empty: [] }))
     // Two clock reads wait here: the init's own, and the one the received page asks for to keep the row ages honest.
     s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -82,6 +86,7 @@ const loaded = (threads: ReadonlyArray<Thread> = [], next: string | null = null)
 const loadedScene = (threads: ReadonlyArray<Thread>, options: { readonly facts: 'read' | 'pending' } = { facts: 'read' }) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(ThreadListNoDeps, {})
+
     s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next: null, append: false, empty: [] }))
     s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
     s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -160,6 +165,36 @@ describe('the thread list pages and searches', () => {
     }),
   )
 
+  // An archived thread leaves the first page the re-read answers: a row of that page is not a later page's, even when the
+  // list above it shifts up (the sidebar used to keep the archived row until a reload).
+  it.effect('a background refresh drops a row the first page no longer has, and keeps only the pages after it', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([thread('b', 3), thread('a', 2)], 'cursor-1')
+      s.send(ThreadListMessage.ReachedEnd())
+        .expectExact(LoadThreadsPage.make({ cursor: 'cursor-1', append: true }), WaitSlowMore.make({ cursor: 'cursor-1' }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('c', 1)], next: 'cursor-2', append: true, empty: [] }))
+        .resolve(WaitSlowMore, ThreadListMessage.SlowMore({ cursor: 'cursor-1' }))
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 11_000 }))
+        .check(current =>
+          assert.deepStrictEqual(
+            current.model.threads.map(entry => entry.id),
+            ['b', 'a', 'c'],
+          ),
+        )
+        .send(ThreadListMessage.Refresh())
+        .expectExact(LoadThreadsPage.make({ append: false, refresh: true }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 3)], next: 'cursor-1', append: false, empty: [], refresh: true }))
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 12_000 }))
+        .check(current =>
+          assert.deepStrictEqual(
+            current.model.threads.map(entry => entry.id),
+            ['b', 'c'],
+            'the archived row left, the second page stayed',
+          ),
+        )
+    }),
+  )
+
   it.effect('replaces the first page, appends the next one without duplicates, and reads the clock after each', () =>
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 2), thread('b', 1)], 'cursor-1')
@@ -225,8 +260,8 @@ describe('the thread list tells the shell what was picked', () => {
   it.effect('a picked row selects its thread, in its panel or beside it', () =>
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 2)])
-      s.send(ThreadListMessage.Selected({ threadId: 'a', title: 'Alpha', newTab: false })).emitted(
-        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'a', title: 'Alpha' } }),
+      s.send(ThreadListMessage.Selected({ threadId: 'a', title: 'Alpha', newTab: false, preview: true })).emitted(
+        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'a', title: 'Alpha', preview: true } }),
       )
       s.send(ThreadListMessage.Selected({ threadId: 'a', title: 'Alpha', newTab: true })).emitted(
         IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'a', title: 'Alpha', newTab: true } }),
@@ -312,6 +347,25 @@ describe('the thread list project avatar', () => {
   )
 })
 
+describe('the thread list row names its model and account', () => {
+  it.effect('scene: a row with a model shows its maker mark, model name and account; a row without one shows neither', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 1), thread('b', 1)], { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', ['a,b', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [{ ...fact('a', false), model: 'opencode-go/deepseek-v4.1-flash', account: 'opencode-go-mathias' }, fact('b', false)],
+        }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-part', 'row-model'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-part', 'row-model'))).toHaveText(/deepseek-v4\.1-flash/u)
+      s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-part', 'row-account'))).toHaveText('opencode-go-mathias')
+      s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-maker', 'deepseek'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-thread', 'b'), Locator.attr('data-part', 'row-model'))).toBeAbsent()
+    }),
+  )
+})
+
 describe('the thread list empty drafts', () => {
   it.effect('scene: a page that names its empty threads draws a draft in Empty drafts on the first draw, under Idle never', () =>
     Effect.gen(function* () {
@@ -340,6 +394,69 @@ describe('the thread list empty drafts', () => {
       s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'draft'))).toBeAbsent()
       s.expect(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.attr('data-thread', 'draft'))).toExist()
       s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'sent'))).toExist()
+    }),
+  )
+
+  it.effect('scene: a thread with a running turn or an agent message is never drawn as an empty draft', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ThreadListNoDeps, {})
+      s.resolve(
+        LoadThreadsPage,
+        ThreadListMessage.ReceivedPage({
+          threads: [thread('running', 3), thread('answered', 2), thread('draft', 1)],
+          next: null,
+          append: false,
+          empty: ['running', 'answered', 'draft'],
+        }),
+      )
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.subscription(
+        Subscription.keyOf('facts', ['running,answered,draft', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [{ ...fact('running', false, true), state: 'working', activity: 'Thinking' }, fact('answered', false), fact('draft', false, true)],
+        }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-section', 'active'), Locator.attr('data-thread', 'running'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'answered'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.text('1'))).toExist()
+      s.click(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.attr('aria-expanded')))
+      s.expect(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.attr('data-thread', 'draft'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.attr('data-thread', 'running'))).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.attr('data-thread', 'answered'))).toBeAbsent()
+    }),
+  )
+
+  it.effect('a refreshed page drops a thread that gained a message from Empty drafts', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(ThreadListNoDeps, {})
+      s.resolve(
+        LoadThreadsPage,
+        ThreadListMessage.ReceivedPage({
+          threads: [thread('a', 3), thread('b', 2), thread('c', 1)],
+          next: 'cursor-1',
+          append: false,
+          empty: ['b'],
+        }),
+      )
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      assert.deepStrictEqual(s.model.empty, ['b'])
+      // A later refresh re-reads the first page only (the second page stays loaded) and b now has messages.
+      s.send(ThreadListMessage.Refresh())
+        .expectExact(LoadThreadsPage.make({ append: false, refresh: true }))
+        .resolve(
+          LoadThreadsPage,
+          ThreadListMessage.ReceivedPage({
+            threads: [thread('a', 4), thread('b', 3)],
+            next: 'cursor-1',
+            append: false,
+            empty: [],
+            refresh: true,
+          }),
+        )
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 11_000 }))
+        .check(current => assert.deepStrictEqual(current.model.empty, [], 'b left Empty drafts'))
     }),
   )
 
@@ -458,6 +575,25 @@ describe('the thread list empty drafts', () => {
       s.expect(Locator.attr('data-section', 'idle')).toBeAbsent()
     }),
   )
+
+  it.effect('scene: a run the server does not count as working (an external CLI session) is counted under Active, not under Idle too', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('cli-a', 2), thread('cli-b', 1), thread('quiet', 1)])
+      s.subscription(
+        Subscription.keyOf('facts', ['cli-a,cli-b,quiet', 0]),
+        ThreadListMessage.LoadedFacts({ facts: [fact('cli-a', false), fact('cli-b', false), fact('quiet', false)] }),
+      )
+      // `threads.counts` counts `agent.turn` runs as working; an external session's run moves the rows live instead.
+      s.subscription(
+        Subscription.keyOf('counts', ['', '0:3:2']),
+        ThreadListMessage.LoadedCounts({ counts: { all: 3, archived: 0, pinned: 0, done: 0, unread: 0, working: 0 } }),
+      )
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'cli-a', state: 'running', refresh: false } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'cli-b', state: 'running', refresh: false } }))
+      s.expect(Locator.inside(Locator.attr('id', 'section-active'), Locator.text('2'))).toExist()
+      s.expect(Locator.inside(Locator.attr('id', 'section-idle'), Locator.text('1'))).toExist()
+    }),
+  )
 })
 
 describe('the thread list rows', () => {
@@ -473,6 +609,14 @@ describe('the thread list rows', () => {
       s.expect(Locator.attr('id', 'rename-a')).toExist()
       s.expect(Locator.attr('id', 'rename-empty-a')).toExist()
       s.expect(HtmlLocator.role('alert')).toHaveText('A thread needs a title.')
+    }),
+  )
+
+  it.effect('scene: a double-click on a row keeps the thread open in its tab, and does not start a rename', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2)])
+      s.fire(Locator.attr('id', 'select-a'), 'dblclick').emitted(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'a', title: 'a' } }))
+      s.expect(Locator.attr('id', 'rename-a')).toBeAbsent()
     }),
   )
 
@@ -728,6 +872,35 @@ describe('the thread list puts the rows a run is working on first', () => {
       s.expect(chip('busy')).toBeAbsent()
     }),
   )
+
+  // Owner 2026-12-13: "Active threads should not change order." A row someone is watching must not jump because a message
+  // landed in it or because its turn paused on a tool; only a thread starting or ending its run moves a row.
+  it.effect('scene: active rows keep their places when one gets a message or flips between running and waiting', () =>
+    Effect.gen(function* () {
+      const first = { ...thread('first', 5), createdAt: 1 }
+      const second = { ...thread('second', 4), createdAt: 2 }
+      const s = yield* loadedScene([first, second])
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'first', state: 'running', refresh: false } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'second', state: 'running', refresh: false } }))
+      const active = () => s.all(Locator.inside(Locator.attr('data-section', 'active'), Locator.attr('data-thread'))).map(node => node.attrs?.['data-thread'])
+      // The newer thread first, as a new row lands on top; from here on the two stay put.
+      assert.deepStrictEqual(active(), ['second', 'first'])
+      // A turn pauses on a tool in the newer one: it waits, and keeps its place.
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'second', state: 'waiting', refresh: false } }))
+      assert.deepStrictEqual(active(), ['second', 'first'])
+      // A message lands in the older one: the step asks for the page again, its `updatedAt` now past the other's, and it
+      // still keeps its place.
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'first', state: 'running', refresh: true } }))
+        .expectExact(LoadThreadsPage.make({ append: false, refresh: true }))
+        .resolve(
+          LoadThreadsPage,
+          ThreadListMessage.ReceivedPage({ threads: [{ ...first, updatedAt: 9 }, second], next: null, append: false, empty: [], refresh: true }),
+        )
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      assert.deepStrictEqual(active(), ['second', 'first'])
+    }),
+  )
 })
 
 /**
@@ -828,6 +1001,33 @@ describe("a row's menu lists the plugins' entries", () => {
       s.childEmit(Menu, 'row-menu', MenuEvents.Picked({ value: 'plugin:share/row' })).emitted(
         IslandEvents.RunCommand({ command: 'share.thread', input: { threadId: 'a' } }),
       )
+    }).pipe(Effect.scoped),
+  )
+})
+
+describe("a thread's sub-threads in the list", () => {
+  // Owner 2026-12-14: under a working thread each running subagent read twice, a line of its subagent list and a nested
+  // thread row. The list's line stays (the owner's pick); a sub-thread nests only once it settled, so each reads once.
+  it.effect("lists a running sub-thread once, on its parent's subagent list, and nests the settled ones", () =>
+    Effect.gen(function* () {
+      const before = pageRegistry.of()
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageRegistry.provide(before)))
+      pageRegistry.provide({ ...before, hasItems: slot => slot === 'thread.row.children' })
+      const s = yield* loadedScene([thread('lead', 3), thread('sub-a', 2), thread('sub-b', 1)], { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', ['lead,sub-a,sub-b', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), state: 'working', activity: 'Thinking' },
+            { ...fact('sub-a', false), state: 'working', activity: 'Using Bash', parent: 'lead' },
+            { ...fact('sub-b', false), parent: 'lead' },
+          ],
+        }),
+      )
+      s.expect(Locator.attr('aria-label', 'Show 1 subagent threads of lead')).toExist()
+      s.click(Locator.attr('data-row-children', 'lead'))
+      s.expect(Locator.attr('data-thread', 'sub-b')).toExist()
+      s.expect(Locator.attr('data-thread', 'sub-a')).toBeAbsent()
     }).pipe(Effect.scoped),
   )
 })

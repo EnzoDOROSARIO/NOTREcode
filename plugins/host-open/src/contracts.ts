@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { FsFailure, PathOutsideWorkspace } from '@notrecode/tools-core/contracts'
 import { Schema } from 'effect'
 import { EditorId } from './editors.ts'

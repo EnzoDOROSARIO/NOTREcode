@@ -1,13 +1,13 @@
 import { type ContributedSlash, ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
 import type { ContributedScreen } from '@notrecode/cli-plugin/tui'
-import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import { rankByLabel } from './fuzzy.ts'
 import type { Row } from './lists.ts'
 import type { Model } from './model.ts'
 import { contributedScreens } from './screens.gen.ts'
 import { ScreenRegistry } from './screens/index.ts'
 
-/** What a slash command does in the TUI. The names follow the REPL's (`apps/cli/src/command-table.ts` `replCommands`). */
+/** What a slash command does in the TUI. The names follow the REPL's (`plugins/cli-repl/src/repl-commands.ts` `replCommands`). */
 type SlashCommand =
   | 'new'
   | 'threads'
@@ -19,8 +19,6 @@ type SlashCommand =
   | 'interrupt'
   | 'steer'
   | 'now'
-  | 'goal'
-  | 'inbox'
   | 'palette'
   | 'help'
   | 'exit'
@@ -68,27 +66,10 @@ const commands: ReadonlyArray<Entry> = [
   { name: 'interrupt', argument: 'none', summary: 'Stop the running turn', when: model => model.run !== null },
   { name: 'steer', argument: 'required', summary: 'Steer the running turn at its next step', when: model => model.run !== null },
   { name: 'now', argument: 'required', summary: 'Interrupt the step in flight and continue with this message', when: model => model.run !== null },
-  {
-    name: 'goal',
-    argument: 'required',
-    usage: ' <verb>',
-    summary: 'Pause, resume or complete the goal of the open thread',
-    when: model => model.selected !== null && !model.unavailable.includes('goals'),
-  },
-  { name: 'inbox', argument: 'none', summary: 'What needs you', when: model => !model.unavailable.includes('inbox') },
   { name: 'palette', argument: 'none', summary: 'Every action and exposed operation', when: always },
   { name: 'help', argument: 'none', summary: 'The keys', when: always },
   { name: 'exit', argument: 'none', summary: 'Leave; a running turn stays durable', when: always },
   { name: 'quit', argument: 'none', summary: 'Same as /exit', when: always },
-]
-
-/** REPL slash commands that are one exposed operation on the open thread. Shown when the connection exposes it. */
-const operationCommands: ReadonlyArray<readonly [name: string, operation: string]> = [
-  ['tree', 'threads.tree'],
-  ['diff', 'threads.diff'],
-  ['context', 'agent.context'],
-  ['status', 'runtime.info'],
-  ['doctor', 'installation.doctor'],
 ]
 
 const firstSentence = (text: string) => (/^.*?[.!?](\s|$)/u.exec(text)?.[0] ?? text).trim()
@@ -114,20 +95,6 @@ const allRows = (model: Model): ReadonlyArray<SlashRow> => {
       argument: entry.argument,
       action: { _tag: 'Command', name: entry.name },
     }))
-  const aliases = operationCommands.flatMap(([name, operation]): ReadonlyArray<SlashRow> => {
-    const tool = tools.find(entry => entry.operation === operation)
-    if (tool === undefined || !usable(tool)) return []
-    return [
-      {
-        key: `slash:${name}`,
-        name,
-        label: `/${name}`,
-        detail: `${operation} · ${firstSentence(tool.description)}`,
-        argument: 'none',
-        action: { _tag: 'Operation', tool },
-      },
-    ]
-  })
   // A plugin's `/` command, as the web composer lists it: offered while the connection exposes its operation and, when it
   // acts on a thread, one is open. The shell's own names never yield to one (`/new`, `/exit`), and a screen of the same
   // name is listed first (`/plan` the screen, then `/plan` the mode).
@@ -162,7 +129,7 @@ const allRows = (model: Model): ReadonlyArray<SlashRow> => {
     argument: 'none',
     action: { _tag: 'Operation', tool },
   }))
-  return [...local, ...screenRows, ...contributed, ...aliases, ...operations]
+  return [...local, ...screenRows, ...contributed, ...operations]
 }
 
 /** The word being typed after `/` while the menu applies: `/mo` → `mo`; null once a space starts the arguments. */

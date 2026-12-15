@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, openSession, platform, press, seeGone, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, press, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * DSH's stack above the composer on the real dev app (owner round 5): while a turn waits on its tool's approval, the
@@ -40,6 +40,7 @@ const storedQueue = (page: Page) =>
     assert.isNotNull(threadId, 'the panel names its thread')
     const body = yield* invokeOperation({ server, token, operation: 'agent.queue.list', input: { threadId } })
     const listed = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Listed))(body)
+
     return listed.messages.map(message => message.text)
   })
 
@@ -132,7 +133,7 @@ describe('web: the composer stack and its queue', () => {
             yield* seeQueue(page, ['gamma', 'beta', 'alpha'])
             assert.deepStrictEqual(yield* storedQueue(page), ['gamma', 'beta', 'alpha'])
 
-            // The trash deletes one; Send now steers the running turn with another, which the thread then shows.
+            // The trash deletes one; Steer joins another to the running turn, which the thread then shows.
             yield* answered(
               page,
               Effect.promise(() => row(page, 'alpha').locator('[data-queue-action="remove"]').click()),
@@ -141,12 +142,12 @@ describe('web: the composer stack and its queue', () => {
             assert.deepStrictEqual(yield* storedQueue(page), ['gamma', 'beta'], 'the trash removed it from the store')
             yield* answered(
               page,
-              Effect.promise(() => row(page, 'beta').locator('[data-queue-action="send-now"]').click()),
+              Effect.promise(() => row(page, 'beta').locator('[data-queue-action="steer"]').click()),
             )
             yield* seeQueue(page, ['gamma'])
             yield* seeText(page, '#messages', 'beta')
             if (viewport === phone)
-              for (const action of ['remove', 'send-now', 'run-next', 'edit']) {
+              for (const action of ['remove', 'steer', 'edit']) {
                 const box = yield* Effect.promise(() => row(page, 'gamma').locator(`[data-queue-action="${action}"]`).boundingBox())
                 assert.isNotNull(box)
                 assert.isAtLeast(box.height, 44, `${action} keeps a 44 px target on a phone`)

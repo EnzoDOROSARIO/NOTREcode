@@ -1,9 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, invoke, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { invoke } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { type UsageEntry, usageRecord } from '@notrecode/runtime-contracts/usage'
 import { Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
-import { usageRecord as reexported } from '../src/index.ts'
+import { usageOperations } from '../src/usage-contracts.ts'
 
 /**
  * The usage contract's home (plans/31-deferred.md D). `usage.record` is how every producer reports what a model
@@ -11,8 +15,8 @@ import { usageRecord as reexported } from '../src/index.ts'
  * be able to record usage, which means the contract cannot live in the plugin whose default recorder it also is.
  *
  * Three claims: the contract is importable from `@notrecode/runtime-contracts` as the very object observability
- * re-exports (no second operation id, no second Schema); the producers and the two guards that read a receipt name that
- * path instead of reaching the observability package; and one recorder contribution is enough — a producer records a
+ * lists in its usage operations (no second operation id, no second Schema); the producers and the two guards that read
+ * a receipt name that path instead of reaching the observability package; and one recorder contribution is enough — a producer records a
  * receipt with the default `usagePlugin` absent, so budgets and pools keep reading the same entries a hosted profile
  * writes.
  */
@@ -53,7 +57,7 @@ const answer = defineOperation({
 const repositoryOf = Effect.map(Path.Path, path => path.resolve(import.meta.dirname, '..', '..', '..'))
 
 describe('the usage contract’s home', () => {
-  it.effect('@notrecode/runtime-contracts/usage exports the one usage.record operation observability re-exports', () =>
+  it.effect('@notrecode/runtime-contracts/usage exports the one usage.record operation observability lists', () =>
     Effect.gen(function* () {
       const shared = yield* sharedContract
       assert.isTrue(Option.isSome(shared), 'the usage contract lives only in the observability plugin, so a profile without it cannot record usage')
@@ -61,7 +65,7 @@ describe('the usage contract’s home', () => {
       assert.strictEqual(contract.usageRecord.id, 'usage.record')
       assert.strictEqual(contract.usageRecord.kind, 'mutation')
       // One object, not a parallel definition: a producer's invocation and a recorder's contribution must meet.
-      assert.strictEqual(contract.usageRecord, reexported)
+      assert.include(usageOperations, contract.usageRecord)
     }),
   )
 
@@ -73,7 +77,7 @@ describe('the usage contract’s home', () => {
       for (const producer of producers) {
         const specifiers = specifiersOf(yield* fs.readFileString(path.join(repository, producer)))
         assert.include(specifiers, contractPath, `${producer} records usage through the contract`)
-        for (const rejected of ['@notrecode/observability', '@notrecode/observability/contracts'])
+        for (const rejected of ['@notrecode/observability', '@notrecode/observability/usage'])
           assert.notInclude(specifiers, rejected, `${producer} must not reach the usage contract through ${rejected}`)
       }
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -87,7 +91,7 @@ describe('the usage contract’s home', () => {
       for (const consumer of typeConsumers) {
         const specifiers = specifiersOf(yield* fs.readFileString(path.join(repository, consumer)))
         assert.include(specifiers, contractPath, `${consumer} reads the receipt type from the contract`)
-        for (const rejected of ['@notrecode/observability', '@notrecode/observability/contracts'])
+        for (const rejected of ['@notrecode/observability', '@notrecode/observability/usage'])
           assert.notInclude(specifiers, rejected, `${consumer} must not reach the receipt type through ${rejected}`)
       }
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -126,6 +130,7 @@ describe('a recorder contribution without observability', () => {
                 at: 7,
               }
               yield* Ref.update(receipts, entries => [...entries, entry])
+
               return entry
             }),
         }),

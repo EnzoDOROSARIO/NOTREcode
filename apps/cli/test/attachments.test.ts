@@ -38,6 +38,7 @@ const prepare = Effect.gen(function* () {
   yield* fs.writeFile(dirs.file('dot.png'), png)
   yield* dirs.write('notes.md', '# Notes\nship it')
   const script = yield* withScript(dirs, [{ text: ['I see a single transparent pixel.'] }, { text: ['Still one pixel.'] }])
+
   return { dirs, env: script }
 })
 

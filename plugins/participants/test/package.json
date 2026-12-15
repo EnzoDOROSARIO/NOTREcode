@@ -9,7 +9,6 @@
     "@notrecode/federation": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/participants": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",

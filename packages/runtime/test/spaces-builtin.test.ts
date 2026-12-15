@@ -1,8 +1,12 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Layer, Option } from 'effect'
-import { builtinPlugins, local, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'
+import { local, type ProfileOptions, type Runtime, runtimeInfo, distributionBuiltins } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
   options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home })))))

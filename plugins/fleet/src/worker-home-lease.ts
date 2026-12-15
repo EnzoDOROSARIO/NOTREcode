@@ -1,5 +1,6 @@
 import { Host } from '@notrecode/host'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * One worker home is served by one process at a time. A home is not inert: `notre worker join` writes `worker.pid` in it
@@ -77,6 +78,7 @@ const readOwner = Effect.fn('fleet worker home lease read owner')(function* (fil
       onFailure: (error: { readonly reason: { readonly _tag: string } }) => ({ _tag: 'Failed' as const, reason: error.reason._tag }),
     }),
   )
+
   if (read._tag === 'Failed') return Option.none<LeaseOwner>()
   if (read.text.length > maxRecordBytes) return Option.none<LeaseOwner>()
   return decodeOwner(read.text)
@@ -120,6 +122,7 @@ const readWorkerPidMarker = Effect.fn('fleet worker home pid marker')(function* 
       onFailure: (error: { readonly reason: { readonly _tag: string } }) => ({ _tag: 'Failed' as const, reason: error.reason._tag }),
     }),
   )
+
   if (read._tag === 'Failed') return { _tag: 'Unreadable', reason: read.reason } satisfies WorkerPidMarker
   const text = read.text.trim()
   if (!/^[1-9][0-9]*$/.test(text)) return { _tag: 'Malformed', text: text.slice(0, 80) } satisfies WorkerPidMarker
@@ -161,7 +164,7 @@ export class WorkerHomeLease {
     const home = input.home
     const directory = leaseDirectory(path, home)
     const file = ownerFile(path, home)
-    const nonce = crypto.randomUUID()
+    const nonce = WallClock.randomId()
     const owner: LeaseOwner = { version: 1, nonce, pid: host.pid, role: input.role, acquiredAt: new Date().toISOString() }
     const temporary = path.join(directory, `${ownerFileName}.tmp-${nonce}`)
     const action = input.role === 'join' ? 'notre worker join' : 'notre worker cache clear'
@@ -188,6 +191,7 @@ export class WorkerHomeLease {
           // than leave a home that parks every later visit behind a record that was never written.
           Effect.tapError(() => fs.remove(directory, { recursive: true, force: true }).pipe(Effect.ignore)),
         )
+
         return { home, nonce, release: releaseOf({ home, nonce }) } satisfies HeldWorkerHome
       })
 
@@ -341,6 +345,7 @@ export class WorkerHomeLease {
           }),
         )
     }
+
     return roots
   })
 }

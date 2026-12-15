@@ -2,8 +2,10 @@ import { type ComputeAdapter, notConfigured, registerAdapter } from '@notrecode/
 import { ComputeFailure, type ComputeSpec, type Isolation, type ProviderInfo } from '@notrecode/compute/contracts'
 import { Shell } from '@notrecode/compute/shell'
 import { Ssh } from '@notrecode/compute/ssh'
-import { contribute, definePlugin, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { reportHealth } from '@notrecode/observability/health'
 import { Cause, Context, Deferred, Effect, FileSystem, Layer, Option, Path, Redacted, Schema, Semaphore } from 'effect'
 import { Digest } from 'effect/crypto'
@@ -48,7 +50,7 @@ const tokenShape = /^[A-Za-z0-9_-]{16,512}$/
 
 const provider = 'microvm'
 const configHint =
-  'Set fleet.compute.microvm: { "enabled": true, "sshPath": "/usr/bin/ssh", "hosts": [{ "name": "box", "target": "me@box", "image": "<OCI image with notre>" }] } — or a host with "transport": "local" — (notre config edit), then retry.'
+  'Turn on compute-microvm with { "sshPath": "/usr/bin/ssh", "hosts": [{ "name": "box", "target": "me@box", "image": "<OCI image with notre>" }] } as its config — or a host with "transport": "local" — (notre plugins configure compute-microvm), then retry.'
 
 const describeInfo = (options: MicrovmComputeOptions, configured: boolean, hint: string | null): ProviderInfo => ({
   provider,
@@ -209,6 +211,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
           const outcome = yield* exec({ host, script: MicrovmScripts.probe({ kvmDevice, host }), what: 'probe the host' })
           const judged = judge(host, MicrovmScripts.parseProbe({ host, stdout: outcome.stdout }), image)
           yield* Effect.annotateCurrentSpan({ host: host.name, kvm: judged.result.kvm, engine: judged.result.engine ?? 'none' })
+
           return judged
         }).pipe(Effect.withSpan('microvm host probe', { attributes: { host: host.name } }))
 
@@ -219,7 +222,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
             Effect.fail(
               new ComputeFailure({
                 message: `microVM host ${name} is no longer configured`,
-                hint: `Add ${name} back to fleet.compute.microvm.hosts, or remove the machine on that host by hand.`,
+                hint: `Add ${name} back to compute-microvm.hosts, or remove the machine on that host by hand.`,
               }),
             ),
           onSome: Effect.succeed,
@@ -351,6 +354,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
             script: MicrovmScripts.createContainer({ homeRoot, machineId: input.machineId }),
             what: 'create the machine directory',
           })
+
           return created(
             { ...base, home: yield* homeFrom(outcome.stdout, 'creating the machine directory'), binary: binaries.docker ?? 'docker' },
             decision.isolation,
@@ -408,6 +412,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
           if (parent.engine === 'smolvm' && warmPool > 0) yield* refillInBackground({ host, parent })
           // A warm-pool slot keeps the name it was held under.
           const handle: Handle = { ...parent, name: valueOf(outcome.stdout, 'vm') ?? name, home: yield* homeFrom(outcome.stdout, `forking ${parent.name}`) }
+
           return { handle: encodeHandle(handle), isolation: MicrovmScripts.isolationOf(parent.engine, false) }
         })
 
@@ -623,17 +628,13 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
               Effect.mapError(() =>
                 imageFailure(
                   `cannot read the worker bundle ${options.workerBundle}`,
-                  'Fix fleet.compute.microvm.workerBundle, or remove it to bundle the installed worker.',
+                  'Fix compute-microvm.workerBundle, or remove it to bundle the installed worker.',
                 ),
               ),
             )
         const entry = yield* path
           .fromFileUrl(new URL(import.meta.resolve('@notrecode/fleet/worker-main')))
-          .pipe(
-            Effect.mapError(() =>
-              imageFailure('cannot locate @notrecode/fleet/worker-main', 'Reinstall notrecode, or set fleet.compute.microvm.workerBundle.'),
-            ),
-          )
+          .pipe(Effect.mapError(() => imageFailure('cannot locate @notrecode/fleet/worker-main', 'Reinstall notrecode, or set compute-microvm.workerBundle.')))
         return yield* Effect.tryPromise({
           try: async () => {
             const rolldown = await import('rolldown')
@@ -643,7 +644,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
           catch: error =>
             imageFailure(
               `bundling the fleet worker failed: ${String(error)}`,
-              'Set fleet.compute.microvm.workerBundle to a prebuilt bundle, or run the fleet tests to see whether the worker builds.',
+              'Set compute-microvm.workerBundle to a prebuilt bundle, or run the fleet tests to see whether the worker builds.',
             ),
         })
       }).pipe(Effect.withSpan('microvm worker bundle'))
@@ -693,6 +694,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
             // Not a secret: stdin is simply the one channel without the argument-length limit.
             stdin: Redacted.make(Base64.encode(worker)),
           })).stdout
+
           return { host: host.name, path: valueOf(built, 'path') ?? '', hash, imageSha256: valueOf(built, 'sha') ?? '', cached: false, sizeMb }
         }).pipe(
           Effect.scoped,

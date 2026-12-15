@@ -1,8 +1,10 @@
-import { CurrentInvocation, Kernel, withInvocation } from '@notrecode/kernel'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsCancel, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema, Stream } from 'effect'
 import type { Stagger } from './stagger.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * One fan-out start loop, written once for every caller that needs N children each on its own thread and workspace
@@ -153,7 +155,7 @@ export const startChildren = ({
             )
           : undefined
         const workspace = Option.getOrNull(decodeWorkspace(createdWorkspace ?? {}))
-        const runId = spec.runId ?? crypto.randomUUID()
+        const runId = spec.runId ?? WallClock.randomId()
         yield* stagger.track(runId)
         // An agent's own messages are never input to it: when a child runs the caller's agent, the fan-out posts the
         // text on the caller's behalf instead.
@@ -187,6 +189,7 @@ export const startChildren = ({
         startedRunIds.push(row.runId)
         started.push(row)
         if (onSpawned !== undefined) yield* onSpawned(row)
+
         return row
       })
 

@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Host, type HostShape } from '@notrecode/host'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { secretBackends } from '@notrecode/runtime-contracts/secret-backends'
 import { ConfigProvider, Context, Effect, FileSystem, Layer, Ref } from 'effect'
 import { secretStoresPlugin } from '../src/plugin.ts'
@@ -32,6 +32,7 @@ const session = (options: { readonly bus: boolean }) =>
     const kernel = yield* makeKernel([secretStoresPlugin({ home, platform: 'linux' })]).pipe(
       Effect.provideContext(Context.add(Context.add(services, FileSystem.FileSystem, counting), Host, host)),
     )
+
     return { kernel, lookups }
   })
 

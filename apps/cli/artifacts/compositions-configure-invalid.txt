@@ -1,4 +1,0 @@
-$ mao operations configure --changes '[{"contribution":"inbox/mentions","band":"policy"}]'
-error: the composition does not fit the loaded plugins: inbox/mentions is an observe contribution: only prepare, around and finalize take a band or before/after
-hint: operations.explain <operation> lists the contributions and their phases; fix the ids or the phase-specific fields.
-[exit 1]

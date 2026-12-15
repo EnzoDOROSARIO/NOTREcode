@@ -24,7 +24,10 @@
           "file": "plugins/compute-microvm/test/microvm.test.ts",
           "test": "refuses plain docker by default with a hint naming gVisor and the opt-in, and runs it only with allowPlainDocker: true and a WEAK ISOLATION warning"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/compute-microvm-gvisor.txt" }
+        {
+          "kind": "cli",
+          "recording": "plugins/compute-microvm/artifacts/compute-microvm-gvisor.txt"
+        }
       ]
     },
     {
@@ -47,10 +50,13 @@
         },
         {
           "kind": "system",
-          "file": "plugins/compute/test/microvm-real.system.test.ts",
+          "file": "plugins/compute-microvm/test/microvm-real.system.test.ts",
           "test": "probes each host read-only and reports the isolation provisioning would choose there"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/compute-microvm-probe-real.txt" }
+        {
+          "kind": "cli",
+          "recording": "plugins/compute-microvm/artifacts/compute-microvm-probe-real.txt"
+        }
       ]
     },
     {
@@ -102,10 +108,13 @@
         },
         {
           "kind": "system",
-          "file": "plugins/compute/test/microvm.system.test.ts",
+          "file": "plugins/compute-microvm/test/microvm.system.test.ts",
           "test": "smolvm: a libkrun microVM gets its token through --secret-env, and compute.fork copies it into two machines that each enroll on their own"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/compute-microvm-fork.txt" }
+        {
+          "kind": "cli",
+          "recording": "plugins/compute-microvm/artifacts/compute-microvm-fork.txt"
+        }
       ]
     },
     {
@@ -125,7 +134,10 @@
           "file": "plugins/compute-microvm/test/image-real.system.test.ts",
           "test": "builds the Firecracker rootfs on the host over ssh and finds it again by content hash"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/compute-microvm-image.txt" }
+        {
+          "kind": "cli",
+          "recording": "plugins/compute-microvm/artifacts/compute-microvm-image.txt"
+        }
       ]
     }
   ]

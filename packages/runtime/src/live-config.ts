@@ -1,22 +1,10 @@
-import { Context, Effect, Option, Schema, type Stream } from 'effect'
-import { PendingRestart } from './schemas.ts'
+import type { ConfigStoreShape, JsonObject } from '@notrecode/runtime-contracts/services'
+import { Effect, Option, Schema } from 'effect'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
 import type { BuiltinPlugin } from './builtins.ts'
 import type { NotrecodeConfig } from './config.ts'
 import { ConfigResolveFailed, type ResolvedSetting, type ResolvedSource } from './config-resolve.ts'
-import type { ConfigStoreShape, JsonObject } from './config-store.ts'
-import type { PluginApplyFailed } from './plugin-control.ts'
 import { runtimeSettingOf, runtimeSettings, type SettingApply } from './settings.ts'
-
-export { PendingRestart }
-
-/** What one apply did: the keys whose effective value changed, the generation it swapped in, what waits for a restart. */
-export interface ConfigApplied {
-  /** `null` when nothing that applies live changed, so no generation was built. */
-  readonly generation: number | null
-  readonly changed: ReadonlyArray<string>
-  readonly pendingRestart: ReadonlyArray<PendingRestart>
-}
 
 /** The configuration the running generation was built from, and the raw documents it came from. */
 export interface LiveState {
@@ -27,24 +15,6 @@ export interface LiveState {
   /** The selected user profile's settings (`extends` applied), so `config.resolve` can name it; `null` without one. */
   readonly profile: JsonObject | null
 }
-
-export interface LiveConfigShape {
-  /** The effective configuration of the current generation. */
-  readonly current: Effect.Effect<NotrecodeConfig>
-  /**
-   * Re-reads the configuration through the `ConfigStore` and applies what changed: one make-before-break generation
-   * with the rebuilt built-ins, the server rebound or re-keyed, trust re-evaluated. A rejected generation keeps the
-   * previous one serving and fails with a hint. Unchanged documents are a no-op unless `force` (the plugin manager
-   * changed plugin files, not config).
-   */
-  readonly apply: (options?: { readonly force?: boolean }) => Effect.Effect<ConfigApplied, PluginApplyFailed>
-  /** `config.resolve`: one setting for a thread (thread layer first), else as the current generation applies it. */
-  readonly resolve: (input: { readonly key: string; readonly threadId?: string | undefined }) => Effect.Effect<ResolvedSetting, ConfigResolveFailed>
-  /** Every apply that changed something, as it lands. */
-  readonly applied: Stream.Stream<ConfigApplied>
-}
-
-export class LiveConfig extends Context.Service<LiveConfig, LiveConfigShape>()('notrecode/runtime/LiveConfig') {}
 
 const isRecord = (value: unknown): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -137,10 +107,11 @@ const makeResolver =
               }),
           ),
         )
-        const own = Option.match(document, { onNone: () => undefined, onSome: each => getAt(each, info.path) })
+        const own = Option.getOrUndefined(Option.map(document, each => getAt(each, info.path)))
         if (own !== undefined) return result(own, 'thread')
       }
       const state = yield* options.state
+
       return result(info.effective(state.config), liveSource({ info, effective: info.effective(state.config), state }))
     })
 

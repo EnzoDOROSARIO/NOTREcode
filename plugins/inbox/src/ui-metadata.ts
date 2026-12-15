@@ -1,7 +1,7 @@
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
- * Settings › Notifications as data, in the shape `ui.contributions` lists (`packages/docklayout/src/contracts.ts`, the
+ * Settings › Notifications as data, in the shape `ui.contributions` lists (`plugins/docklayout/src/contracts.ts`, the
  * `SettingsSection` variant of `UiContribution`).
  *
  * A local interface rather than a value typed by `@notrecode/docklayout/contracts`, because `plugins/inbox` cannot depend
@@ -82,4 +82,32 @@ export const rowBadge = {
   id: 'inbox.row-badge',
   title: 'Unread notices',
   source: { _tag: 'Island', module: '@notrecode/inbox/ui/row-badge' },
+} satisfies UiContribution
+
+/**
+ * The inbox's two counts as status items (`inbox.counts`): what is unread, and what waits on a person (warning tone).
+ * `notre status` prints them under Activity; a bar (the web's, the TUI's line) offers them hidden, beside the thread
+ * list's unread pill and the rail's bell, which count the same rows.
+ */
+export const unreadStatus = {
+  _tag: 'StatusItem',
+  plugin: 'inbox',
+  id: 'unread',
+  title: 'Unread',
+  query: { operation: 'inbox.counts', field: 'unread', watch: 'inbox.watch' },
+  label: ['inbox {count} unread · notre inbox'],
+  rank: 100,
+  hiddenByDefault: true,
+} satisfies UiContribution
+
+export const needsYouStatus = {
+  _tag: 'StatusItem',
+  plugin: 'inbox',
+  id: 'needs-you',
+  title: 'Needs you',
+  query: { operation: 'inbox.counts', field: 'needsYou', watch: 'inbox.watch' },
+  label: ['inbox {count} need you · notre inbox'],
+  tone: 'warning',
+  rank: 101,
+  hiddenByDefault: true,
 } satisfies UiContribution

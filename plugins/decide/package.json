@@ -6,7 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./config": "./src/config.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/decisions": "./src/ui/decisions.ts"
@@ -15,7 +15,6 @@
     "@effect/ui": "catalog:",
     "@notrecode/design": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",

@@ -4,7 +4,7 @@ import { Effect, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import { makeNodeHttpServer } from '@notrecode/transport'
-import { fill, openSession, openThreads, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, openSession, openThreads, platform, pressKey, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The Portals panel and the status-bar count on the real app: a thread opens a portal on a listening port through the
@@ -36,6 +36,7 @@ const fixture = (page: Page) =>
     const created = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Created))(body)
     // Its first message: a thread nothing was sent in is an empty draft, folded away from the list's sections.
     yield* invokeOperation({ server, token, operation: 'messages.send', input: { thread: created.id, parts: [{ _tag: 'Text', text: title }] } })
+
     return { thread: created.id, server, token }
   })
 
@@ -43,6 +44,7 @@ const fixture = (page: Page) =>
 const fixtureServer = Effect.gen(function* () {
   const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1', websocket: { clientTracking: false } })
   yield* server.serve(Effect.flatMap(HttpServerRequest.HttpServerRequest, () => Effect.succeed(HttpServerResponse.text('portal fixture ok'))))
+
   return { port: Number(new URL(HttpServer.formatAddress(server.address)).port) }
 })
 

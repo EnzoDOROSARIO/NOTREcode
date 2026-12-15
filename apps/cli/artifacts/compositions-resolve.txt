@@ -1,8 +1,0 @@
-$ mao compositions resolve
-composition v1 · identity ff71bedc9060679
-  source store v1 (installation, loaded)
-  inbox/mentions
-    enabled = false  ← store v1
-    reason = "quiet week"  ← store v1
-  reviews/review-comments
-    band = "policy"  ← store v1

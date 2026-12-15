@@ -3,9 +3,9 @@ import { Html } from '@effect/ui/html'
 import { Menu } from '@effect/ui-kit'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Schema } from 'effect'
-import { classes, truncate } from '../design/common.ts'
-import { css } from '../design/css.ts'
-import { PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
+import { classes, truncate } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
+import { PaletteCommand, pageCommandId } from '@notrecode/web-plugin/palette-command'
 
 /**
  * The status bar's items menu (VS Code's status bar context menu: one row per item, checked while it shows): a pick
@@ -74,13 +74,13 @@ type MenuParts = Component.Headless.Parts<typeof Menu>
 const StatusMenuDef = Html.component({
   name: 'StatusMenu',
   props: StatusMenuProps,
-  model: Schema.Struct({}),
+  model: Schema.Null,
   message: StatusMenuMessage,
   events: StatusMenuEvents,
 })
 
 export const StatusMenuView = StatusMenuDef.make({
-  init: () => ({}),
+  init: () => null,
   update: {
     Picked: ($, { value }) => {
       const item = $.props.items.find(entry => entry.id === value)

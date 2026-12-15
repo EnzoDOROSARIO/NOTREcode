@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { connect } from '@notrecode/transport/client'
 import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
@@ -37,6 +37,7 @@ const slowWatcher = (options: { readonly threadId: string; readonly open: Deferr
       Stream.runForEach(delivery => Queue.offer(received, delivery)),
       Effect.forkChild({ startImmediately: true }),
     )
+
     return { received, watching }
   })
 
@@ -59,6 +60,7 @@ const startThread = (text: string) =>
     const kernel = yield* Kernel
     const thread = yield* kernel.invoke(threadsCreate, { title: 'lag' })
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+
     return thread.id
   })
 

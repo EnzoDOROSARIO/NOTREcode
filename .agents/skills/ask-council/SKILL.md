@@ -7,8 +7,6 @@ description: Convene a council of models from different providers as parallel re
 
 ## Which council for which question
 
-Evidence: [council-and-design-lessons-2026-12-08.md](../../../docs/research/council-and-design-lessons-2026-12-08.md).
-
 | Question                                                                  | Council                                                                                   |
 | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | Which option, which product to copy, before anything is built             | `ask-rephrased` round 1, then this skill on our default; read the findings, not the score |
@@ -38,7 +36,7 @@ while blind seats reading the code scored it 5 and found defects the design text
 Always use Astra at medium effort for the GPT seat (owner, 2026-12-12).
 
 A visual or design council seats four by default (owner, 2026-12-08): Claude Opus 5.5, DeepSeek Flash on two accounts
-(mathias, then alex) and GPT Astra. It always keeps at least one Opus seat, and every round hands each seat the reference
+(your two OpenCode Go accounts, then the next one) and GPT Astra. It always keeps at least one Opus seat, and every round hands each seat the reference
 images themselves — a link is not a reference, and a round where a seat saw no image is invalid
 ([replicate-best §5](../replicate-best/SKILL.md#5-visual-council-before-landing)).
 
@@ -71,6 +69,8 @@ The owner may name other seats or efforts; his choice wins.
 5. Before reading a median, save each seat's answer in a round folder with a `round.json` manifest and run
    `node --run council:check -- <folder>/round.json`: it refuses an empty or preamble answer, a single provider, and
    for a visual round a seat with no picture, a link instead of a picture, or no Opus seat.
+6. Round folders, prompts, answers and pictures live outside the repository (your scratch or a temp dir; the repo is
+   public). Only the decision lands, as a `plans/` row or in the owning README; `docs/research` is refused.
 
 ## Seat biases
 
@@ -78,6 +78,25 @@ The owner may name other seats or efforts; his choice wins.
    "outside this change" list scored apart.
 2. Flash swings the most (8.5 → 7 → 6 on an unchanged pair) and scores a text description as if it were the screen:
    it counts only when `flash-seat.sh --image` wrote its `.saw` file, four pictures at most per call.
+3. GPT Sol is lenient and flat, sticky at 8: an 8 from it moves less than any other seat's number. In a checkout it is
+   never blind; run it from outside the repository.
+4. Decision rounds converge by construction: round 2 on our default scores about 7, round 3 with the seats' advice
+   folded in about 8 from every seat. The number measures how much of their own advice was taken; use the findings and
+   the references.
+
+## Rounds that did not count
+
+Each of these lost whole rounds; `node --run council:check` refuses most of them before the median is taken.
+
+1. A seat never saw the pictures: a text description or a script that sent no images.
+2. The prompt was eaten by the image flags (`codex exec -i` before the prompt).
+3. A stale or broken capture: a moved working copy, a PNG barely changed, a page not yet painted, a font that never
+   loaded, the scene viewer's own chrome in the frame.
+4. A weak reference (tutorial screenshots, recall with no capture) flatters our side; a reference at another device
+   pixel ratio makes ours read small.
+5. An empty or preamble-only answer read as agreement.
+6. One provider sitting as a council (two accounts of the same model).
+7. Asks that reverse after three or four rounds: stop and decide.
 
 ## Report
 

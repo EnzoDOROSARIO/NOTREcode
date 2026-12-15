@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Layer, Option, Path, Queue, Ref } from 'effect'
-import { Notices, type Notice } from '@notrecode/kernel'
+import { Notices, type Notice } from '@notrecode/kernel/notices'
 import { boot, scratch, type Recorded } from './harness.ts'
 
 const noticeOf = 'project triggers in'

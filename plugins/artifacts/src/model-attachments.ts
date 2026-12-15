@@ -1,4 +1,6 @@
-import { contribute, type InvokeError, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type ModelMessage, type ModelRequest, modelsInvoke, modelsList, type UserAttachment } from '@notrecode/models/contracts'
 import { Effect, Option, Result, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
@@ -94,6 +96,7 @@ const sightOf = Effect.fn('artifacts model sight')(function* (model: string) {
   const kernel = yield* Kernel
   if (Option.isNone(yield* Effect.option(kernel.operation(lookOperation)))) return { blindWithLook: false }
   const listed = yield* kernel.invoke(modelsList, {}).pipe(Effect.orElseSucceed(() => []))
+
   const known = listed.find(candidate => candidate.id === model)
   return { blindWithLook: known !== undefined && known.vision !== true }
 })
@@ -132,6 +135,7 @@ export const modelsAttachments = (options: { readonly get: Get; readonly maxInli
       )
       const loaded = new Map(uris.map((uri, index) => [uri, results[index]] as const))
       const sight = yield* sightOf(request.model)
+
       // Images are what the store holds, not what a reference claims to be; the newest of them win the budget.
       const images = withToolImages.flatMap((message, messageIndex) =>
         message.role === 'user' && message.attachments !== undefined

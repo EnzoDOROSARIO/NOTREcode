@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { type KindReport, type Leftover, leftoversList, leftoversRemove } from '@notrecode/leftovers/contracts'
 import { localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
@@ -73,6 +74,7 @@ const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>, items: Ref.Ref<ReadonlyArr
           Effect.gen(function* () {
             yield* record('leftovers.remove', input)
             yield* Ref.update(items, all => all.filter(item => !input.ids.includes(item.id)))
+
             return { outcomes: input.ids.map(id => ({ id, removed: true, message: 'Stopped.' })) }
           }),
       }),

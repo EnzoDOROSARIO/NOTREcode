@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, openSession, platform, press, pressKey, seeAttached, seeVisible, text, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, press, pressKey, seeAttached, seeVisible, text, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Count badges (owner round 9): three turns the review gate holds are three reviews waiting and three inbox notices. The
@@ -59,7 +59,7 @@ describe('count badges', () => {
             yield* fill(page, '#message-draft:visible', `Write the ${note} notes`)
             yield* press(page, '#message-draft:visible', 'Enter')
             yield* Effect.promise(() => page.locator('#approve:visible').click())
-            yield* seeAttached(page, '#review-card[data-status="pending"]:visible')
+            yield* seeAttached(page, '[data-review-card][data-status="pending"]:visible')
           }
 
           yield* pillText(page, '[data-badge="open-notifications"]', '3')
@@ -82,7 +82,7 @@ describe('count badges', () => {
 
           // Accepting the open thread's review settles its notice: both counts follow without a reload.
           yield* Effect.promise(() => page.locator('[data-wb-tab]', { hasText: 'Write the gamma notes' }).click())
-          yield* Effect.promise(() => page.locator('#review-accept:visible').first().click())
+          yield* Effect.promise(() => page.locator('[data-review-card] [data-review-action="accept"]:visible').first().click())
           yield* pillText(page, reviewsTab, '2')
           yield* pillText(page, '[data-badge="open-notifications"]', '2')
           assert.strictEqual(yield* text(page, '[data-badge="open-notifications"]'), '2')

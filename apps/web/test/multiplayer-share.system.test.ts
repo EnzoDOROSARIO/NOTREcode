@@ -3,8 +3,8 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { platform, type Viewport } from './dev-session.ts'
-import { servedBundle } from './served-app.ts'
+import { openThreads, platform, servedBundle, type Viewport } from '@notrecode/web-testing'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Multiplayer M8 on the real app (plans/work/multiplayer.md §9), and owner round 38's "invite in two clicks": Sam at 1280
@@ -82,6 +82,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
     )
     if (Option.isNone(line))
       return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
+
     return { child, url: line.value }
   })
 
@@ -97,6 +98,7 @@ const callOk = (options: { readonly url: string; readonly token: string; readonl
     )
     const body = yield* Effect.tryPromise(() => response.text())
     if (response.status !== 200) return yield* Effect.die(new Error(`${options.operation} answered ${response.status}: ${body}`))
+
     return body
   })
 
@@ -108,12 +110,14 @@ const Invites = Schema.fromJsonString(
 const KeptLink = Schema.fromJsonString(Schema.Struct({ link: Schema.NullOr(Schema.String) }))
 
 const openThread = (page: Page, viewport: Viewport, title: string, threadId: string) =>
-  Effect.promise(async () => {
-    if (viewport.touch === true) await page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click()
-    const row = page.locator('#threads li[data-thread]', { hasText: title })
-    await row.waitFor({ state: 'attached', timeout: 30_000 })
-    await row.locator('button').first().click()
-    await page.locator(`[data-thread-panel="${threadId}"]`).waitFor({ state: 'attached', timeout: 30_000 })
+  Effect.gen(function* () {
+    yield* openThreads(page, viewport)
+    yield* Effect.promise(async () => {
+      const row = page.locator('#threads li[data-thread]', { hasText: title })
+      await row.waitFor({ state: 'attached', timeout: 30_000 })
+      await row.locator('button').first().click()
+      await page.locator(`[data-thread-panel="${threadId}"]`).waitFor({ state: 'attached', timeout: 30_000 })
+    })
   })
 
 describe('web: the commenter role and Share', () => {
@@ -128,7 +132,7 @@ describe('web: the commenter role and Share', () => {
           const serveHome = path.join(scratch, 'serve-home')
           const outside = path.join(scratch, 'outside')
           for (const directory of [serveHome, outside]) yield* fs.makeDirectory(directory, { recursive: true })
-          const ownerToken = `owner-${crypto.randomUUID()}`
+          const ownerToken = `owner-${WallClock.randomId()}`
           const port = yield* reservePort
           yield* fs.writeFileString(
             path.join(serveHome, 'config.json'),
@@ -177,6 +181,7 @@ describe('web: the commenter role and Share', () => {
                 (instance: BrowserContext) => Effect.promise(() => instance.close()),
               )
               const page = yield* Effect.promise(() => context.newPage())
+
               page.on('pageerror', error => pageErrors.push(`${label}: ${error.message}`))
               page.setDefaultTimeout(60_000)
               return page
@@ -338,6 +343,7 @@ describe('web: the commenter role and Share', () => {
           yield* Effect.promise(() => sam.locator('[data-share="general"][data-access="anyone"]').waitFor({ state: 'visible', timeout: 30_000 }))
           const keptLink = Effect.gen(function* () {
             const listed = Schema.decodeUnknownSync(Invites)(yield* owner('invites.list', { thread }))
+
             const anyone = listed.invites.find(invite => invite.target === 'anyone' && (invite.status === 'pending' || invite.status === 'joined'))
             assert.isDefined(anyone, 'a live link for anyone')
             return Schema.decodeUnknownSync(KeptLink)(yield* owner('invites.link', { id: anyone?.id ?? '' })).link ?? ''

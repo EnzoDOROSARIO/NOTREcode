@@ -1,0 +1,743 @@
+/**
+ * The thread composer's field: a plain-text editor whose picked references are atomic inline nodes, as DSH's composer
+ * draws them (`@dshfiles/rich-composer`'s Lexical editor and its `ReferenceChipNode`, MIT): accent text with an icon, the
+ * width of what it says, never the width of its token. A textarea cannot draw that, because its text is the raw token
+ * (`@thread:<uuid>`) and its caret sits where that token's characters are; a chip drawn over it is either as wide as the
+ * token or leaves the caret beside the wrong letter.
+ *
+ * The wire format does not change: `value` is the draft as text, every reference written as its token
+ * (`@notrecode/runtime-contracts/mention-tokens`), and `selectionStart`, `selectionEnd` and `setSelectionRange` count in
+ * that text, where a reference is as long as its token and a caret is never inside one. The drafts store, the shared
+ * draft's CRDT, the other people's carets, the `@` list and the agent loop read and write that string as they read a
+ * textarea's. The browser keeps what an editor owes a person: the caret, selection, IME composition, Undo of typing, a
+ * phone's keyboard and its autocorrect. A paste inserts plain text.
+ *
+ * The element is defined with the composer's own chunk, so the field types at once; it draws no reference until the
+ * `@` completion's chunk hands it `references` (how a token reads, or `null` for one that stays text). A token the
+ * draft ends on is still being typed and stays text until something follows it.
+ *
+ * A reference is reached from the keyboard as Notion and Linear reach theirs: an arrow that would step over it picks it
+ * first (`data-picked`, the browser's selection around it), Enter or Space then opens its card (`mentionOpen`, which
+ * `mention-card.ts` answers), Escape closes the card and puts the caret back in the text after it, and the next arrow
+ * steps past it. Typing or Backspace while it is picked replaces or deletes it, as with any selection.
+ */
+import { Mentions, type MentionSpan } from '@notrecode/runtime-contracts/mention-tokens'
+import { CopiedMessages } from '@notrecode/web-plugin/clipboard'
+import { Attachments } from '@notrecode/threads/web/attachments'
+import { composerDrafted, composerEditorTag, composerRecalled, mentionClose, mentionOpen } from '@notrecode/threads/web/composer-field'
+import { type DraftCaret, ImageDraft } from '@notrecode/threads/web/image-draft'
+import { type ListEdit, MarkdownLists } from './markdown-lists.ts'
+
+/** How one token reads: its face's nodes, or `null` when its kind stays text. */
+export type ReferenceRenderer = (span: MentionSpan) => Node | null
+
+/** A point in the draft's DOM: a text node and an offset in it, or the editor and a child index. */
+interface DomPoint {
+  readonly node: Node
+  readonly offset: number
+}
+
+const isReference = (node: Node): node is HTMLElement => node instanceof HTMLElement && node.dataset.token !== undefined
+
+/**
+ * The `<br>` that ends the field: ours, for a draft that ends in a line break to show its empty last line, or the one a
+ * browser leaves after a deletion to keep the line's height. A block's last `<br>` draws no line of its own.
+ */
+const isTail = (node: Node): boolean =>
+  node instanceof HTMLBRElement && (node.dataset.tail !== undefined || (node.nextSibling === null && node.parentElement?.localName === composerEditorTag))
+
+/**
+ * A reference that starts a line has no text before it on that line, so a browser has nowhere to put the caret left of it:
+ * a click lands after it and Backspace there cannot join the line with the one above (owner 2026-12-11). A zero-width
+ * space in its own text node before it is that place; it is no character of the draft.
+ */
+const caretStop = '\u200B'
+
+/** How many draft characters `offset` of a text node stands after: a caret stop counts for none. */
+const draftLength = (text: string, offset: number) => text.slice(0, offset).replaceAll(caretStop, '').length
+
+/** The offset in a text node that stands after `length` draft characters, past any caret stop there. */
+const domOffset = (text: string, length: number) => {
+  let index = 0
+  for (let seen = 0; index < text.length && seen < length; index++) if (text[index] !== caretStop) seen++
+  while (text[index] === caretStop) index++
+  return index
+}
+
+/** The text a node stands for in the draft: a reference its token, a line break `\n`, a block its lines. */
+const textOf = (node: Node): string => {
+  if (node.nodeType === Node.TEXT_NODE) return (node.textContent ?? '').replaceAll(caretStop, '')
+  if (isReference(node)) return node.dataset.token ?? ''
+  if (isTail(node)) return ''
+  if (node instanceof HTMLBRElement) return '\n'
+  let text = ''
+  for (const child of node.childNodes) text += textOf(child)
+  // A block the browser wrapped a line in (Enter in an editor that ignores plain-text editing) is a line of its own.
+  return node instanceof HTMLDivElement || node instanceof HTMLParagraphElement ? `\n${text}` : text
+}
+
+/**
+ * The tokens that may be drawn as references: all but one the person may still be typing, the one the draft ends on or
+ * the caret (`typingAt`) stands right after, unless it is a reference already (`kept`, as `offset:token`), which
+ * deleting what followed it does not undo.
+ */
+const tokenSpans = (input: { readonly value: string; readonly kept: ReadonlySet<string>; readonly typingAt: number }): ReadonlyArray<MentionSpan> =>
+  Mentions.spans(input.value).filter(
+    span => (span.end < input.value.length && span.end !== input.typingAt) || input.kept.has(`${span.start}:${input.value.slice(span.start, span.end)}`),
+  )
+
+const nothingKept: ReadonlySet<string> = new Set()
+
+/** Whether `token` still reads as the one reference at `start` of `value`, or a word beside it made it another token. */
+const standsAt = (value: string, start: number, token: string): boolean =>
+  Mentions.spans(value).some(span => span.start === start && value.slice(span.start, span.end) === token) ||
+  [...value.matchAll(ImageDraft.pattern)].some(match => match.index === start && match[0] === token)
+
+const spacings: ReadonlyArray<readonly [left: boolean, right: boolean]> = [
+  [false, true],
+  [true, false],
+  [true, true],
+]
+
+/**
+ * The sides of a reference at `start` that need a space so a word typed against it stays a word of its own
+ * (`@Image1x` → `@Image1 x`, `x@thread:t2` → `x @thread:t2`); null when it stands as it is.
+ */
+const apart = (value: string, start: number, token: string): { readonly left: boolean; readonly right: boolean } | null => {
+  if (standsAt(value, start, token)) return null
+  const end = start + token.length
+  const spaced = (left: boolean, right: boolean) => `${value.slice(0, start)}${left ? ' ' : ''}${token}${right ? ' ' : ''}${value.slice(end)}`
+  for (const [left, right] of spacings) if (standsAt(spaced(left, right), left ? start + 1 : start, token)) return { left, right }
+  return null
+}
+
+const plainKey = (event: KeyboardEvent) => !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && !event.isComposing
+
+export class ComposerEditor extends HTMLElement {
+  static readonly tag = composerEditorTag
+  static readonly drafted = composerDrafted
+  static readonly recalled = composerRecalled
+  static readonly openedImage = 'draft-open-image'
+
+  /**
+   * The draft is an earlier message ↑ recalled and still unedited (DSH's prompt recall): ↑ on its first line goes older,
+   * ↓ on its last line newer, Escape back to the empty draft. With an empty draft ↑ starts the recall.
+   */
+  recalling = false
+
+  #references: ReferenceRenderer | null = null
+  #images: ReadonlyArray<string> = []
+  /** The selection in draft offsets, kept while focus is elsewhere, as a textarea keeps its own. */
+  #selection: readonly [number, number] = [0, 0]
+  #composing = false
+  /** A press is focusing the field: the browser puts the caret where it landed, so the kept selection must not. */
+  #pressed = false
+  /** The reference an arrow picked: Enter or Space opens its card, Escape goes back to the text. */
+  #picked: HTMLElement | null = null
+
+  connectedCallback() {
+    // A value the page wrote before the element was defined is an own property that hides the accessor below.
+    const early = Object.getOwnPropertyDescriptor(this, 'value')
+    if (early !== undefined) {
+      Reflect.deleteProperty(this, 'value')
+      this.value = String(early.value ?? '')
+    }
+    if (this.contentEditable !== 'false' || !this.hasAttribute('contenteditable')) this.#editable(true)
+    // A textbox that offers mentions and commands as you type: the composer's list says when it shows (`mention-composer.ts`).
+    this.setAttribute('role', 'combobox')
+    this.setAttribute('aria-multiline', 'true')
+    this.setAttribute('aria-autocomplete', 'list')
+    this.setAttribute('aria-haspopup', 'listbox')
+    if (!this.hasAttribute('aria-expanded')) this.setAttribute('aria-expanded', 'false')
+    this.spellcheck = true
+    this.addEventListener('beforeinput', this.#onBeforeInput)
+    this.addEventListener('input', this.#onInput)
+    this.addEventListener('paste', this.#onPaste)
+    this.addEventListener('compositionstart', this.#onCompositionStart)
+    this.addEventListener('compositionend', this.#onCompositionEnd)
+    this.addEventListener('pointerdown', this.#onPress)
+    this.addEventListener('focus', this.#onFocus)
+    this.addEventListener('blur', this.#onBlur)
+    // The window's capture phase: the page's views bind their keys in a capture listener on their root, which runs
+    // before this element's own, and a picked reference's Enter must reach no Send binding.
+    globalThis.addEventListener('keydown', this.#onKey, { capture: true })
+    globalThis.document.addEventListener('selectionchange', this.#onSelection)
+    this.#markEmpty()
+  }
+
+  disconnectedCallback() {
+    this.removeEventListener('beforeinput', this.#onBeforeInput)
+    this.removeEventListener('input', this.#onInput)
+    this.removeEventListener('paste', this.#onPaste)
+    this.removeEventListener('compositionstart', this.#onCompositionStart)
+    this.removeEventListener('compositionend', this.#onCompositionEnd)
+    this.removeEventListener('pointerdown', this.#onPress)
+    this.removeEventListener('focus', this.#onFocus)
+    this.removeEventListener('blur', this.#onBlur)
+    globalThis.removeEventListener('keydown', this.#onKey, { capture: true })
+    globalThis.document.removeEventListener('selectionchange', this.#onSelection)
+  }
+
+  /** The draft as text, each reference as its token. */
+  get value(): string {
+    let text = ''
+    for (const child of this.childNodes) text += textOf(child)
+    return text
+  }
+
+  /** Puts a draft in the field; the caret goes to its end while the field has focus, as a textarea's does. */
+  set value(next: string) {
+    if (next === this.value) return
+    this.#render(next)
+    const end = next.length
+    this.#selection = [end, end]
+    if (this.#focused()) this.setSelectionRange(end, end)
+  }
+
+  /** Puts a draft in the field with the caret at `caret`: a token that ends there is still being typed, not yet drawn. */
+  placeDraft(draft: { readonly value: string; readonly caret: number }) {
+    this.#render(draft.value, nothingKept, draft.caret)
+    this.setSelectionRange(draft.caret, draft.caret)
+  }
+
+  get selectionStart(): number {
+    return this.#readSelection()[0]
+  }
+
+  get selectionEnd(): number {
+    return this.#readSelection()[1]
+  }
+
+  get selectionDirection(): 'forward' | 'backward' | 'none' {
+    return 'none'
+  }
+
+  get readOnly(): boolean {
+    return this.contentEditable === 'false'
+  }
+
+  set readOnly(locked: boolean) {
+    this.#editable(!locked)
+  }
+
+  /** Selects `[start, end)` of the draft; an end inside a reference moves to its nearer edge. */
+  setSelectionRange(start: number, end: number, _direction?: 'forward' | 'backward' | 'none') {
+    this.#selection = [start, end]
+    if (!this.#focused()) return
+    const anchor = this.#pointAt(start)
+    const focus = this.#pointAt(end)
+    globalThis.getSelection()?.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset)
+  }
+
+  set draftCaret(caret: typeof DraftCaret.Type | null) {
+    if (caret !== null && caret.value === this.value) this.setSelectionRange(caret.offset, caret.offset)
+  }
+
+  set imageTokens(tokens: ReadonlyArray<string>) {
+    if (tokens.length === this.#images.length && tokens.every((token, index) => token === this.#images[index])) return
+    this.#images = tokens
+    this.redraw()
+  }
+
+  /** How tokens read: set by the `@` completion's chunk once it loads, and again whenever what they say changes. */
+  set references(renderer: ReferenceRenderer | null) {
+    this.#references = renderer
+    this.redraw()
+  }
+
+  /** Draws the references again (a label arrived), keeping the draft and its selection. */
+  redraw() {
+    if (this.#composing) return
+    const value = this.value
+    const [start, end] = this.#readSelection()
+    this.#render(value, new Set(this.#drawn()), start === end ? end : value.length)
+    if (this.#focused()) this.setSelectionRange(start, end)
+  }
+
+  /** Where the caret would be drawn at `index` of the draft: what the other people's carets are placed by. */
+  caretRect(index: number): DOMRect {
+    const point = this.#pointAt(index)
+    const range = document.createRange()
+    range.setStart(point.node, point.offset)
+    range.collapse(true)
+    const rect = range.getBoundingClientRect()
+    if (rect.height > 0) return rect
+    // An empty line or an empty field has no box to measure: a zero-width marker stands in for the caret.
+    const marker = document.createElement('span')
+    marker.textContent = '\u200b'
+    range.insertNode(marker)
+    const measured = marker.getBoundingClientRect()
+    const parent = marker.parentNode
+    marker.remove()
+    parent?.normalize()
+    return measured
+  }
+
+  #editable(on: boolean) {
+    if (!on) {
+      this.contentEditable = 'false'
+      return
+    }
+    try {
+      this.contentEditable = 'plaintext-only'
+    } catch {
+      // A browser with no plain-text editing: rich editing, with the paste and the line breaks taken over below.
+      this.contentEditable = 'true'
+    }
+  }
+
+  #focused(): boolean {
+    return globalThis.document.activeElement === this
+  }
+
+  #markEmpty() {
+    this.dataset.empty = this.value === '' ? 'true' : 'false'
+  }
+
+  #faces(value: string, kept: ReadonlySet<string>, typingAt: number) {
+    const mentions =
+      this.#references === null
+        ? []
+        : tokenSpans({ value, kept, typingAt }).flatMap(span => {
+            const face = this.#references?.(span)
+            return face === null || face === undefined ? [] : [{ start: span.start, end: span.end, face }]
+          })
+    const images =
+      this.#images.length === 0
+        ? []
+        : [...value.matchAll(ImageDraft.pattern)].flatMap(match => {
+            const token = match[0]
+            if (!this.#images.includes(token)) return []
+            const face = document.createElement('span')
+            face.dataset.imageReference = token
+            face.textContent = `@ Image ${token.slice('@Image'.length)}`
+            face.addEventListener('click', () => this.#openImage(token))
+            return [{ start: match.index, end: match.index + token.length, face }]
+          })
+    return [...mentions, ...images].sort((a, b) => a.start - b.start)
+  }
+
+  #openImage(imageRef: string) {
+    this.dispatchEvent(new CustomEvent(ComposerEditor.openedImage, { detail: { imageRef } }))
+  }
+
+  /** Rebuilds the DOM for `value`: its text and each available reference. */
+  #render(value: string, kept: ReadonlySet<string> = nothingKept, typingAt = value.length) {
+    const nodes: Array<Node> = []
+    let at = 0
+    // A redraw (a label arrived) keeps the picked reference picked: the node that stands at its offset takes it over.
+    const pickedAt = this.#picked?.isConnected === true ? this.#spanOf(this.#picked)[0] : -1
+    this.#picked = null
+    for (const span of this.#faces(value, kept, typingAt)) {
+      if (span.start < at) continue
+      if (span.start > at) nodes.push(document.createTextNode(value.slice(at, span.start)))
+      if (span.start === 0 || value[span.start - 1] === '\n') nodes.push(document.createTextNode(caretStop))
+      const reference = document.createElement('span')
+      reference.contentEditable = 'false'
+      reference.dataset.token = value.slice(span.start, span.end)
+      if (span.start === pickedAt) {
+        reference.dataset.picked = ''
+        this.#picked = reference
+      }
+      reference.append(span.face)
+      nodes.push(reference)
+      at = span.end
+    }
+    if (at < value.length) nodes.push(document.createTextNode(value.slice(at)))
+    if (value.endsWith('\n') || value === '') {
+      const tail = document.createElement('br')
+      tail.dataset.tail = ''
+      nodes.push(tail)
+    }
+    this.replaceChildren(...nodes)
+    this.#markEmpty()
+  }
+
+  /**
+   * The references the DOM holds, as `offset:token`: what the browser left after an edit. A reference it deleted whole
+   * is simply gone, so its Undo stays the browser's.
+   */
+  #drawn(): ReadonlyArray<string> {
+    const drawn: Array<string> = []
+    let at = 0
+    for (const child of this.childNodes) {
+      const text = textOf(child)
+      if (isReference(child)) drawn.push(`${at}:${text}`)
+      at += text.length
+    }
+    return drawn
+  }
+
+  /** The tokens `value` would draw as references now, in the form `#drawn` reads. */
+  #wanted(value: string): string {
+    const [start, end] = this.#readSelection()
+    return this.#faces(value, new Set(this.#drawn()), start === end ? end : value.length)
+      .map(span => `${span.start}:${value.slice(span.start, span.end)}`)
+      .join(' ')
+  }
+
+  /** The draft offset a DOM point stands at. */
+  #offsetOf(node: Node, offset: number): number {
+    if (node === this) {
+      let text = ''
+      for (const child of [...this.childNodes].slice(0, offset)) text += textOf(child)
+      return text.length
+    }
+    let total = 0
+    const walk = (parent: Node): boolean => {
+      for (const child of parent.childNodes) {
+        if (child === node) {
+          total += child.nodeType === Node.TEXT_NODE ? draftLength(child.textContent ?? '', offset) : textOf(child).length * (offset > 0 ? 1 : 0)
+          return true
+        }
+        if (child.contains(node)) {
+          // Inside a reference: the caret is at its nearer edge, which is its end once past its first character.
+          if (isReference(child)) {
+            total += textOf(child).length
+            return true
+          }
+          if (child instanceof HTMLDivElement || child instanceof HTMLParagraphElement) total += 1
+          if (walk(child)) return true
+          continue
+        }
+        total += textOf(child).length
+      }
+      return false
+    }
+    walk(this)
+    return total
+  }
+
+  /** The DOM point at a draft offset: inside a text node, or beside a reference (never inside one). */
+  #pointAt(index: number): DomPoint {
+    let left = Math.max(0, index)
+    const children = [...this.childNodes]
+    for (const [position, child] of children.entries()) {
+      const length = textOf(child).length
+      // The end of a line's text and the caret stop on the next line are one draft offset: the caret goes on the new line.
+      const stopFollows = left === length && children[position + 1]?.textContent === caretStop
+      if (child.nodeType === Node.TEXT_NODE && left <= length && !stopFollows) return { node: child, offset: domOffset(child.textContent ?? '', left) }
+      if (isReference(child) && left < length) return { node: this, offset: left * 2 < length ? position : position + 1 }
+      if (isTail(child)) return { node: this, offset: position }
+      left -= length
+    }
+    return { node: this, offset: children.length }
+  }
+
+  #readSelection(): readonly [number, number] {
+    const selection = globalThis.getSelection()
+    if (selection === null || selection.rangeCount === 0 || !this.#focused()) return this.#selection
+    const anchor = selection.anchorNode
+    const focus = selection.focusNode
+    if (anchor === null || focus === null || !this.contains(anchor) || !this.contains(focus)) return this.#selection
+    const a = this.#offsetOf(anchor, selection.anchorOffset)
+    const b = this.#offsetOf(focus, selection.focusOffset)
+    this.#selection = a <= b ? [a, b] : [b, a]
+    return this.#selection
+  }
+
+  readonly #onPress = () => {
+    this.#release()
+    this.#pressed = true
+    globalThis.addEventListener('pointerup', () => (this.#pressed = false), { once: true })
+  }
+
+  /** Focus from a key or a script finds the selection where it was left, as a textarea's does; a press places its own. */
+  readonly #onFocus = () => {
+    if (this.#pressed) return
+    const [start, end] = this.#selection
+    this.setSelectionRange(start, end)
+  }
+
+  /** A token left behind as the caret moves on is no longer being typed: it is drawn as a reference then. */
+  readonly #onSelection = () => {
+    if (!this.#focused()) return
+    this.#readSelection()
+    if (this.#composing) return
+    if (this.#wanted(this.value) !== this.#drawn().join(' ')) this.redraw()
+  }
+
+  readonly #onBlur = () => this.#release()
+
+  /** Where `reference` starts and ends in the draft. */
+  #spanOf(reference: HTMLElement): readonly [number, number] {
+    const start = this.#offsetOf(this, [...this.childNodes].indexOf(reference))
+    return [start, start + textOf(reference).length]
+  }
+
+  /** The reference the collapsed caret touches on one side, if any. */
+  #referenceBeside(side: 'after' | 'before'): HTMLElement | null {
+    const [start, end] = this.#readSelection()
+    if (start !== end) return null
+    let at = 0
+    for (const child of this.childNodes) {
+      const length = textOf(child).length
+      if (isReference(child) && (side === 'after' ? at === start : at + length === start)) return child
+      at += length
+    }
+    return null
+  }
+
+  #pick(reference: HTMLElement) {
+    this.#picked = reference
+    reference.dataset.picked = ''
+    const index = [...this.childNodes].indexOf(reference)
+    globalThis.getSelection()?.setBaseAndExtent(this, index, this, index + 1)
+    this.#selection = this.#spanOf(reference)
+  }
+
+  /** Lets go of the picked reference; with a side, the caret goes back to the text there. */
+  #release(side?: 'after' | 'before') {
+    const picked = this.#picked
+    if (picked === null) return
+    this.#picked = null
+    delete picked.dataset.picked
+    if (side === undefined || !picked.isConnected) return
+    const [start, end] = this.#spanOf(picked)
+    const at = side === 'after' ? end : start
+    this.setSelectionRange(at, at)
+  }
+
+  readonly #onKey = (event: KeyboardEvent) => {
+    if (event.target !== this) return
+    const picked = this.#picked
+    if (picked === null) {
+      const step = this.#recallStep(event)
+      if (step !== null) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        this.dispatchEvent(new CustomEvent(ComposerEditor.recalled, { detail: { step } }))
+        return
+      }
+      const list = this.#listEdit(event)
+      if (list !== null) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        this.setSelectionRange(list.start, list.end)
+        this.#insert(list.text)
+        return
+      }
+      if (!plainKey(event) || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+      const reference = this.#referenceBeside(event.key === 'ArrowRight' ? 'after' : 'before')
+      if (reference === null) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      this.#pick(reference)
+      return
+    }
+    const chip = picked.firstElementChild ?? picked
+    if (plainKey(event) && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      chip.dispatchEvent(new CustomEvent(mentionClose, { bubbles: true }))
+      this.#release(event.key === 'ArrowRight' ? 'after' : 'before')
+      return
+    }
+    if (plainKey(event) && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      const imageRef = chip.getAttribute('data-image-reference')
+      if (imageRef === null) chip.dispatchEvent(new CustomEvent(mentionOpen, { bubbles: true }))
+      else this.#openImage(imageRef)
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      chip.dispatchEvent(new CustomEvent(mentionClose, { bubbles: true }))
+      this.#release('after')
+    }
+  }
+
+  /** The recall step a key asks for: a multi-line draft keeps ↑ and ↓ for its own lines until the caret reaches its edge. */
+  #recallStep(event: KeyboardEvent): 'older' | 'newer' | 'leave' | null {
+    if (!plainKey(event)) return null
+    if (event.key === 'Escape') return this.recalling ? 'leave' : null
+    const [start, end] = this.#readSelection()
+    if (start !== end) return null
+    const value = this.value
+    if (event.key === 'ArrowUp' && (value.trim() === '' || (this.recalling && !value.slice(0, start).includes('\n')))) return 'older'
+    if (event.key === 'ArrowDown' && this.recalling && !value.slice(end).includes('\n')) return 'newer'
+    return null
+  }
+
+  /**
+   * Shift+Enter inside a Markdown list item continues or ends the list (`markdown-lists.ts`) instead of a bare line
+   * break; plain Enter always reaches the Send binding, as in dshfiles' composer (owner 2026-12-11: Enter on a `- ` line
+   * added a bullet instead of sending). Not while a recalled message waits to be sent again, nor while the `@` or `/`
+   * list is open.
+   */
+  #listEdit(event: KeyboardEvent): ListEdit | null {
+    const shiftEnter = event.key === 'Enter' && event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && !event.isComposing
+    if (!shiftEnter || this.#composing || this.recalling || this.getAttribute('aria-expanded') === 'true') return null
+    const [start, end] = this.#readSelection()
+    return MarkdownLists.enter({ value: this.value, start, end })
+  }
+
+  /** A line break is a `\n` in the draft wherever the browser would put a `<div>` or a `<br>`. */
+  readonly #onBeforeInput = (event: InputEvent) => {
+    if (this.#atCaretStop(event)) return
+    const joined = this.#joinedBy(event.inputType)
+    if (joined !== null) {
+      event.preventDefault()
+      this.#pick(joined)
+      return
+    }
+    if (event.inputType !== 'insertParagraph' && event.inputType !== 'insertLineBreak') return
+    event.preventDefault()
+    this.#insert('\n')
+  }
+
+  /**
+   * A deletion with the caret on a line's caret stop: the browser would delete the invisible stop and nothing else, so
+   * Backspace joins the line with the one above and Delete picks the reference after it, as everywhere else.
+   */
+  #atCaretStop(event: InputEvent): boolean {
+    const backward = event.inputType === 'deleteContentBackward'
+    if (!backward && event.inputType !== 'deleteContentForward') return false
+    const selection = globalThis.getSelection()
+    const node = selection?.anchorNode
+    if (selection === null || node === null || node === undefined || !selection.isCollapsed || node.textContent !== caretStop || node.parentNode !== this)
+      return false
+    event.preventDefault()
+    if (!backward) {
+      const reference = node.nextSibling
+      if (reference !== null && isReference(reference)) this.#pick(reference)
+      return true
+    }
+    const [start] = this.#readSelection()
+    if (start === 0) return true
+    const value = this.value
+    // A word ending the line above would merge with the token into no reference at all: a space keeps them apart.
+    const gap = start > 1 && !/\s/u.test(value.charAt(start - 2)) ? ' ' : ''
+    this.#render(`${value.slice(0, start - 1)}${gap}${value.slice(start)}`)
+    this.setSelectionRange(start - 1 + gap.length, start - 1 + gap.length)
+    this.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' }))
+    return true
+  }
+
+  /**
+   * The reference a one-character deletion would join to the word beside it, by deleting the space between them: that
+   * key picks the reference instead, and the next one deletes it whole, as a chip goes in Slack and GitHub.
+   */
+  #joinedBy(inputType: string): HTMLElement | null {
+    const backward = inputType === 'deleteContentBackward'
+    if (!backward && inputType !== 'deleteContentForward') return null
+    const [start, end] = this.#readSelection()
+    if (start !== end) return null
+    const value = this.value
+    const gap = backward ? start - 1 : start
+    if (!/^\s$/u.test(value.charAt(gap))) return null
+    const joined = `${value.slice(0, gap)}${value.slice(gap + 1)}`
+    let at = 0
+    for (const child of this.childNodes) {
+      const token = textOf(child)
+      if (isReference(child) && (backward ? at + token.length === gap : at === gap + 1)) return standsAt(joined, backward ? at : gap, token) ? null : child
+      at += token.length
+    }
+    return null
+  }
+
+  /**
+   * Keeps each drawn reference one token after the browser's edit: text typed against it gets a space between, so the
+   * chip never turns back into the text `@Image1x`, which reads as no image at all. True when it changed the draft.
+   */
+  #keepApart(): boolean {
+    let value = this.value
+    let [start, end] = this.#readSelection()
+    const drawn = this.#drawn().map(entry => {
+      const colon = entry.indexOf(':')
+      return { at: Number(entry.slice(0, colon)), token: entry.slice(colon + 1) }
+    })
+    let changed = false
+    // Right to left, so a space added after one reference never moves the ones before it.
+    for (const [index, reference] of [...drawn.entries()].reverse()) {
+      const sides = apart(value, reference.at, reference.token)
+      if (sides === null) continue
+      changed = true
+      const shift = (at: number, gap: number) => (at > gap ? at + 1 : at)
+      if (sides.right) {
+        const gap = reference.at + reference.token.length
+        value = `${value.slice(0, gap)} ${value.slice(gap)}`
+        start = shift(start, gap)
+        end = shift(end, gap)
+        for (const later of drawn.slice(index + 1)) later.at += 1
+      }
+      if (sides.left) {
+        const gap = reference.at
+        value = `${value.slice(0, gap)} ${value.slice(gap)}`
+        // The caret stays after what was typed, so the next key goes on with that word.
+        start = shift(start, gap)
+        end = shift(end, gap)
+        for (const moved of drawn.slice(index)) moved.at += 1
+      }
+    }
+    if (!changed) return false
+    this.#render(value, new Set(drawn.map(reference => `${reference.at}:${reference.token}`)))
+    this.setSelectionRange(start, end)
+    return true
+  }
+
+  readonly #onPaste = (event: ClipboardEvent) => {
+    // A message copied from this app carries its words apart from its quotes and file references: the attachments and the
+    // annotations come back on their own (`Attachments.pasted`, the annotations' chip), so the draft takes the words only.
+    const copied = CopiedMessages.of(event.clipboardData)
+    const text = copied === null ? (event.clipboardData?.getData('text/plain') ?? '') : copied.text
+    event.preventDefault()
+    // The composer's paste listener attaches a large paste as a text file instead (`Attachments.pasted`).
+    const attached =
+      copied === null && (event.clipboardData?.files.length ?? 0) === 0 && Attachments.isLargePaste(text) && this.closest('[data-part="composer"]') !== null
+    if (text !== '' && !attached) this.#insert(text.replaceAll('\r\n', '\n'))
+  }
+
+  /**
+   * Inserts text at the selection as typing does: the browser's own insertion, so Undo takes it back, and its one
+   * `input` event, so every listener reads the draft it made. A line break, which browsers insert as markup of their
+   * own, and a browser with no `insertText`, get the draft rebuilt and an `input` event of ours.
+   */
+  #insert(text: string) {
+    const [start, end] = this.#readSelection()
+    const before = this.value
+    // oxlint-disable-next-line typescript/no-deprecated -- the one editing call that keeps the browser's Undo stack
+    const inserted = !text.includes('\n') && globalThis.document.execCommand?.('insertText', false, text)
+    if (!inserted || this.value === before) {
+      const next = `${before.slice(0, start)}${text}${before.slice(end)}`
+      this.#render(next)
+      this.setSelectionRange(start + text.length, start + text.length)
+      this.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }))
+    }
+  }
+
+  readonly #onInput = () => {
+    this.#release()
+    this.#markEmpty()
+    if (this.#composing) return
+    this.#normalize()
+    this.dispatchEvent(new CustomEvent(ComposerEditor.drafted, { detail: { value: this.value } }))
+  }
+
+  #normalize() {
+    if (this.#keepApart()) return
+    // The browser's edits leave stray markup in a field it treats as rich text: a draft with nothing left holds nothing.
+    if (this.value === '' && this.childNodes.length > 0 && !(this.childNodes.length === 1 && isTail(this.childNodes[0] ?? this))) this.#render('')
+    // A token that gained a following character, or text typed into one, changes what is drawn as a reference.
+    const value = this.value
+    if (this.#wanted(value) !== this.#drawn().join(' ')) this.redraw()
+    else if (value.endsWith('\n') && !isTail(this.lastChild ?? this)) this.redraw()
+  }
+
+  readonly #onCompositionStart = () => {
+    this.#composing = true
+  }
+
+  readonly #onCompositionEnd = () => {
+    this.#composing = false
+    this.#onInput()
+  }
+}
+
+/** Defines the element once per page. */
+export const defineComposerEditor = () => {
+  if (globalThis.customElements !== undefined && globalThis.customElements.get(ComposerEditor.tag) === undefined)
+    globalThis.customElements.define(ComposerEditor.tag, ComposerEditor)
+}

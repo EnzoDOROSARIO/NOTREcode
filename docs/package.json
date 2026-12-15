@@ -14,11 +14,9 @@
     "@astrojs/starlight": "0.42.0",
     "@effect/platform-node": "catalog:",
     "@notrecode/conformance": "workspace:*",
-    "@notrecode/discover-ui": "workspace:*",
     "@notrecode/docklayout": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/plugin-manager": "workspace:*",
     "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
@@ -29,6 +27,7 @@
   },
   "devDependencies": {
     "@notrecode/cli": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "@playwright/test": "catalog:"
   }
 }

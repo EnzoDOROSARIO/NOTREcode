@@ -3,7 +3,7 @@ import type { HostAddress } from '@notrecode/host'
 /**
  * The origins this installation itself serves, so a page hosted by it registers tools without an opt-in: the transport's
  * bound address (`server.host:server.port`, `notre serve`'s URL), the LAN addresses a wildcard bind is reachable at, and
- * `federation.publicUrl` when set. Those pages are ours; any other origin (another machine's UI, a hosted build, a LAN
+ * `plugins.builtin.federation.config.publicUrl` when set. Those pages are ours; any other origin (another machine's UI, a hosted build, a LAN
  * address this installation does not bind) still needs `webmcp.origins`.
  *
  * Pure data in, patterns out: the plugin reads the settings (`config.resolve`) and the interfaces (`Host`) and calls this,
@@ -14,7 +14,7 @@ export interface ServedOriginsInput {
   readonly host: string | undefined
   /** `server.port`: the port `notre serve` binds. `0` picks one at runtime, which this cannot know: no pattern then. */
   readonly port: number | undefined
-  /** `federation.publicUrl`: the URL peers reach this installation at (http or https), when configured. */
+  /** `plugins.builtin.federation.config.publicUrl`: the URL peers reach this installation at (http or https), when configured. */
   readonly publicUrl: string | undefined
   /** The machine's interface addresses (`Host.networkAddresses`), read only for a wildcard bind. */
   readonly addresses: ReadonlyArray<HostAddress>

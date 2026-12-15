@@ -3,9 +3,9 @@ import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, IslandParams, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { KernelClient } from '@notrecode/web-plugin/client'
+import { Intent, KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Match, Schema, Stream } from 'effect'
 import { Annotation, AnnotationEvent, annotationsAdd, annotationsRemove, annotationsUpdate, annotationsWatch } from '../contracts.ts'
 import { FocusField } from './drafts-view.ts'
 import { annotationIcons } from './icons.ts'
@@ -60,20 +60,20 @@ export class WriteDraft extends Command.Service<WriteDraft>()('annotations/Write
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       const call = (threadId: string, write: typeof Write.Type, key: string): Effect.Effect<void, string> => {
-        switch (write._tag) {
-          case 'Add':
-            return client
+        return Match.valueTags(write, {
+          Add: write =>
+            client
               .invoke(annotationsAdd, { threadId, text: write.text, comment: write.comment, messageId: write.messageId, idempotencyKey: key })
-              .pipe(Effect.asVoid, Effect.mapError(describeError))
-          case 'Update':
-            return client.invoke(annotationsUpdate, { threadId, id: write.id, comment: write.comment }).pipe(Effect.asVoid, Effect.mapError(describeError))
-          case 'Remove':
-            return client.invoke(annotationsRemove, { threadId, id: write.id, confirm: true }).pipe(Effect.asVoid, Effect.mapError(describeError))
-        }
+              .pipe(Effect.asVoid, Effect.mapError(describeError)),
+          Update: write =>
+            client.invoke(annotationsUpdate, { threadId, id: write.id, comment: write.comment }).pipe(Effect.asVoid, Effect.mapError(describeError)),
+          Remove: write => client.invoke(annotationsRemove, { threadId, id: write.id, confirm: true }).pipe(Effect.asVoid, Effect.mapError(describeError)),
+        })
       }
       return ({ threadId, write }) => {
-        const key = write._tag !== 'Add' ? '' : write.key === '' ? globalThis.crypto.randomUUID() : write.key
+        const key = write._tag !== 'Add' ? '' : write.key === '' ? Intent.fresh() : write.key
         return call(threadId, write, key).pipe(
           Effect.tap(() => (write._tag === 'Add' ? Effect.sync(() => window.getSelection()?.removeAllRanges()) : Effect.void)),
           Effect.match({
@@ -90,6 +90,7 @@ const watched = Stream.unwrap(
   Effect.gen(function* () {
     const client = yield* KernelClient
     const threadId = (yield* IslandParams)['threadId'] ?? ''
+
     if (threadId === '') return Stream.empty
     return client.stream(annotationsWatch, { threadId }).pipe(Stream.map(event => LayerMessage.Watched({ threadId, event })))
   }),
@@ -299,19 +300,16 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
     // A server without the plugin, or a read this page may not make: the layer offers nothing rather than failing.
     WatchFailed: $ => $.evolve({ annotations: [] }),
     Reported: ($, { report }) => {
-      switch (report._tag) {
-        case 'Selected':
+      return Match.valueTags(report, {
+        Selected: report => {
           // The comment box holds its passage while the person types: a new selection does not move it.
           return $.model.composing ? $.evolve({}) : $.evolve({ selection: report.passage, active: null, error: '' })
-        case 'Unselected':
-          return $.model.composing ? $.evolve({}) : $.evolve({ selection: null })
-        case 'Placed':
-          return $.evolve({ pins: report.pins, active: followPin($.model.active, report) })
-        case 'PressedMark':
-          return $.evolve({ active: { id: report.id, anchor: report.line, pinned: true, editing: null }, selection: null })
-        case 'Dismissed':
-          return $.evolve({ active: null })
-      }
+        },
+        Unselected: () => ($.model.composing ? $.evolve({}) : $.evolve({ selection: null })),
+        Placed: report => $.evolve({ pins: report.pins, active: followPin($.model.active, report) }),
+        PressedMark: report => $.evolve({ active: { id: report.id, anchor: report.line, pinned: true, editing: null }, selection: null }),
+        Dismissed: () => $.evolve({ active: null }),
+      })
     },
     Annotated: $ => ($.model.selection === null ? $.evolve({}) : $.evolve({ composing: true, comment: '', saving: false, key: '' })),
     Typed: ($, { value }) => $.evolve({ comment: value }),
@@ -405,7 +403,7 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
               },
               { preventDefault: true },
             ),
-          model.error === '' ? null : h.p.attr('role', 'alert').class(styles.error).children(model.error),
+          model.error !== '' && h.p.attr('role', 'alert').class(styles.error).children(model.error),
           h.div.class(styles.actions).children(
             h.button.attr('type', 'button').class(buttonClasses.secondarySm).on('click', LayerMessage.Cancelled()).children('Cancel'),
             h.button

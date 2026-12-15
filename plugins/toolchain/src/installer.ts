@@ -1,5 +1,5 @@
 import { boundedOutput } from '@notrecode/kernel/bounded-output'
-import { findOnPath } from '@notrecode/runtime-contracts/which'
+import { findOnPath } from '@notrecode/host/which'
 import { Duration, Effect, FileSystem, Option, Path } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { PackageManagerName } from './contracts.ts'
@@ -80,6 +80,7 @@ const runQuery = Effect.fn('toolchain owner query')(function* (deps: {
       const [exitCode, stdout] = yield* Effect.all([handle.exitCode, out.capture(handle.stdout), boundedOutput({ maxBytes: 4096 }).capture(handle.stderr)], {
         concurrency: 'unbounded',
       })
+
       return { exitCode: Number(exitCode), stdout }
     }),
   ).pipe(
@@ -133,6 +134,7 @@ export class ToolInstaller {
       if (Option.isSome(claimed))
         return { manager: query.manager, path: real, evidence: `\`${command.join(' ')}\` answers \`${firstLine(claimed.value.stdout)}\`` } satisfies Installer
     }
+
     return { manager: null, path: real, evidence: `no package manager claims ${shownOf(onPath, real)}` } satisfies Installer
   })
 }

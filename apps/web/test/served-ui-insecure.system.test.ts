@@ -3,8 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { servedBundle, setupLeft } from './served-app.ts'
-import { platform } from './dev-session.ts'
+import { platform, servedBundle, setupLeft } from '@notrecode/web-testing'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The served UI over plain HTTP from a non-loopback address, the path the VPS trial advertised. A browser treats that
@@ -57,6 +57,7 @@ const startServe = (options: {
       Stream.runHead,
     )
     if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
+
     return { child, url: line.value }
   })
 
@@ -89,6 +90,7 @@ const mintLink = (options: { readonly url: string; readonly token: string }) =>
     const decoded: unknown = JSON.parse(body)
     if (typeof decoded !== 'object' || decoded === null || !('link' in decoded) || typeof decoded.link !== 'string')
       return yield* Effect.die(new Error(`web.login answered no link: ${body}`))
+
     return decoded.link
   })
 
@@ -139,8 +141,8 @@ describe('web: the served UI from an insecure origin', () => {
           // The served process runs from an empty directory: `GET /` can only answer from the assets the bundle carries.
           const outside = path.join(scratch, 'outside')
           for (const directory of [serveHome, remoteHome, outside]) yield* fs.makeDirectory(directory, { recursive: true })
-          const ownerToken = `owner-${crypto.randomUUID()}`
-          const macToken = `mac-${crypto.randomUUID()}`
+          const ownerToken = `owner-${WallClock.randomId()}`
+          const macToken = `mac-${WallClock.randomId()}`
           yield* fs.writeFileString(
             path.join(serveHome, 'config.json'),
             `${JSON.stringify(

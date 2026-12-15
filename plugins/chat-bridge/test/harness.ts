@@ -1,10 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin } from '@notrecode/agent-loop'
-import { CurrentInvocation, Kernel, type KernelShape, type Plugin } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { builtin, builtinPlugins, local } from '@notrecode/runtime'
+import { builtin, local } from '@notrecode/runtime'
 import { type Message, messagesList } from '@notrecode/threads/contracts'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Path, Queue, Schema, type Scope, Stream } from 'effect'
 import {
@@ -44,6 +46,7 @@ const recordingAdapter = (owners: ReadonlyArray<string>) =>
     const inbound = yield* Queue.unbounded<ChatInbound>()
     const commands = yield* Queue.unbounded<{ readonly command: ChatCommand; readonly answer: Deferred.Deferred<ChatCommandAnswer> }>()
     const presses = yield* Queue.unbounded<{ readonly press: ChatPress; readonly answer: Deferred.Deferred<ChatPressAnswer> }>()
+
     let listeners = 0
     let takeovers = 0
     /** The channels the bot can see; a test adds its own. */
@@ -73,6 +76,7 @@ const recordingAdapter = (owners: ReadonlyArray<string>) =>
           const post = input.buttons === undefined ? { place: input.place, text: input.text } : { place: input.place, text: input.text, buttons: input.buttons }
           posts.push(post)
           yield* Queue.offer(posted, post)
+
           return { id: `post-${posts.length}` }
         }),
       history: (input: { readonly place: string; readonly after: string }) =>
@@ -175,8 +179,8 @@ export const session = <A, E>(
     const runtime = local({
       project: null,
       pluginLoad: 'off',
-      builtins: [
-        ...builtinPlugins.filter(entry => entry.id !== 'chat-bridge'),
+      builtins: distribution => [
+        ...distribution.filter(entry => entry.id !== 'chat-bridge'),
         builtin({
           id: 'models',
           description: 'Scripted models.',

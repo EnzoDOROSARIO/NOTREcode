@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, openSession, platform, press, pressKey, type Viewport, composerValue } from './dev-session.ts'
+import { composerValue, fill, openSession, platform, press, pressKey, type Viewport } from '@notrecode/web-testing'
 
 /**
  * A short viewport (Q88): a phone-shaped Chromium page at 390 × 480, half the 390 × 844 the phone sessions measured
@@ -208,7 +208,7 @@ describe('a short viewport', () => {
      * The short-viewport quality session's finding 2: a resize that stays inside the phone widths (390 × 844 →
      * 390 × 480) drops the phone layout — `[data-wb-root][data-phone]` and `#sidebar` go away, `#open-sidebar` toggles
      * a `data-sidebar` nothing draws, and the page's own keys (Escape, ⌘K) stop answering, because the layout's
-     * `resize` subscription re-emits the phone flag it closed over at boot (`packages/docklayout/src/ui/update.ts`, the
+     * `resize` subscription re-emits the phone flag it closed over at boot (`plugins/docklayout/src/ui/update.ts`, the
      * `docklayout-viewport` subscription) instead of reading the media query again. Skipped, not deleted: it is the
      * failing-first test for that fix, and it un-skips with it.
      */

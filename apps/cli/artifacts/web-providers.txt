@@ -1,7 +1,7 @@
-$ mao web providers
+$ notre web providers
 ID          NAME               CONFIGURED  SETUP
 searxng     SearXNG            yes         {"id":"searxng","url":"https://your-searxng.example"} (JSON format enabled)
-brave       Brave Search       no          {"id":"brave","apiKey":"secret:BRAVE"} and export MAOCODE_SECRET_BRAVE
-tavily      Tavily             no          {"id":"tavily","apiKey":"secret:TAVILY"} and export MAOCODE_SECRET_TAVILY
-exa         Exa                no          {"id":"exa","apiKey":"secret:EXA"} and export MAOCODE_SECRET_EXA
+brave       Brave Search       no          {"id":"brave","apiKey":"secret:BRAVE"} and export NOTRECODE_SECRET_BRAVE
+tavily      Tavily             no          {"id":"tavily","apiKey":"secret:TAVILY"} and export NOTRECODE_SECRET_TAVILY
+exa         Exa                no          {"id":"exa","apiKey":"secret:EXA"} and export NOTRECODE_SECRET_EXA
 duckduckgo  DuckDuckGo (HTML)  no          {"id":"duckduckgo"} (no key; scrapes the HTML page)

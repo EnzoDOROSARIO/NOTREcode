@@ -1,8 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { Effect, Fiber, Ref, Schema, Stream } from 'effect'
-import { approvalDigest, awaitApproval, runKind, runsApprove, runsGet, runsList, runsRecover, runsReject, runsStart, runsWatch } from '../src/index.ts'
+import { approvalDigest } from '../src/approval-digest.ts'
+import { awaitApproval, runKind } from '../src/authoring.ts'
+import { runsApprove, runsGet, runsList, runsRecover, runsReject, runsStart, runsWatch } from '../src/index.ts'
 import { platform, restart, scratch } from './fixtures.ts'
 
 /**
@@ -27,6 +30,7 @@ const livePlugin = (entered: Ref.Ref<number>) =>
           Effect.gen(function* () {
             yield* Ref.update(entered, count => count + 1)
             const decision = yield* awaitApproval('the agent wants to run Bash', { key: 'call-1', request, live: true })
+
             return { decision: decision._tag }
           }),
       }),

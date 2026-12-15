@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 import { Count } from './contracts.ts'
 
@@ -24,6 +24,7 @@ export type ModelProvider = typeof ModelProvider.Type
 export const modelsProviders = defineOperation({
   id: 'models.providers',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "The built-in model providers this installation runs (DeepSeek, Anthropic, OpenAI, …): each one's name, how many models it lists and whether any can be called now. Reads models.list only.",
   input: Schema.Struct({}),

@@ -1,7 +1,11 @@
 import { Effect, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { isUnaryOperation, type KernelShape, WireError, withInvocation } from '@notrecode/kernel'
+import { WireError } from '@notrecode/kernel/errors'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { isUnaryOperation } from '@notrecode/kernel/operation-kind'
 import { contractManifest } from './manifest.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const participantKinds = ['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker'] as const
 
@@ -21,13 +25,14 @@ const invokeOverHttp = (kernel: KernelShape, operationId: string) =>
   Effect.gen(function* () {
     const headers = yield* HttpServerRequest.schemaHeaders(CallerHeaders)
     const body = yield* Effect.flatMap(HttpServerRequest.HttpServerRequest, request => request.json)
-    const correlationId = headers['x-correlation-id'] ?? crypto.randomUUID()
+    const correlationId = headers['x-correlation-id'] ?? WallClock.randomId()
     const invocation = {
       participant: { id: headers['x-notrecode-participant-id'] ?? 'anonymous', kind: headers['x-notrecode-participant-kind'] ?? 'service' },
       scope: {},
       correlationId,
     }
     const outcome = yield* kernel.invokeEncoded(operationId, body).pipe(withInvocation(invocation), Effect.result)
+
     if (outcome._tag === 'Success') return HttpServerResponse.jsonUnsafe({ output: outcome.success }, { headers: { 'x-correlation-id': correlationId } })
     const failure = outcome.failure
     // A domain error crosses as the operation's own encoded error, so clients validate it against the manifest's error schema.
@@ -60,5 +65,6 @@ const gatewayApp = (kernel: KernelShape) =>
 /** Serves the gateway on the current `HttpServer` (`NodeHttpServer.layer` at the entry point) for the lifetime of the scope. */
 export const serveGateway = Effect.fn('http-gateway serve')(function* (kernel: KernelShape) {
   yield* HttpServer.serveEffect()(gatewayApp(kernel))
+
   return { url: yield* HttpServer.addressFormattedWith(Effect.succeed) }
 })

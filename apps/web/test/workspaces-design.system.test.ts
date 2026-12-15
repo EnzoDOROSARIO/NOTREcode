@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { invokeOperation, jj } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, openSession, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, pressKey, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The Workspaces landing board on the real app (owner round 50, after DSH's Workspaces page): two real JJ projects, one
@@ -34,6 +34,7 @@ const makeProject = (name: string) =>
     yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
     yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@'], cwd: project })
     yield* jj({ args: ['new'], cwd: project })
+
     return project
   })
 
@@ -66,6 +67,7 @@ const fixture = (options: {
         if (work === 'described') yield* call('workspaces.snapshot', { thread, message: title })
         threads.set(title, thread)
       }
+
     return threads
   })
 

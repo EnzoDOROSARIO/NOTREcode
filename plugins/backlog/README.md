@@ -23,7 +23,7 @@ providers, sync engine), `~/.references/vibe-kanban` (`crates/db/src/models/task
 | 4   | dshfiles    | Priority `none/urgent/high/medium/low`, tags, parent/child, attention flags             | `ADOPT`  | Same vocabulary; attention gains `review` (a run is held) and `tracker` (the tracker disagrees).                                                                                           |
 | 5   | dshfiles    | Capture grammar (`bug:`, `!1`, `#tag` from free text), freshness, triage, peers, Notion | `ADAPT`  | Grammar and triage adopted in round 21 (`backlog.capture`, `backlog.triage`, the Feed layout: see "Views, keyboard and brain dumps"). Freshness, peers and Notion are still out.           |
 | 6   | dshfiles    | Leases swept by a background job                                                        | `ADAPT`  | Claims with `until`; `backlog.reconcile` releases expired ones, and renews the lease of an item whose run is still active.                                                                 |
-| 7   | Vibe Kanban | Task → attempt (agent run in its own worktree) → review → merge → done                  | `ADAPT`  | `backlog.start` = claim + `threads.create` + `workspaces.create` (workspace-jj) + prompt + `agent.run`. Several attempts per item are links (`relation: attempt`), no attempt table (VK1). |
+| 7   | Vibe Kanban | Task → attempt (agent run in its own worktree) → review → merge → done                  | `ADAPT`  | `backlog.start` = claim + `threads.create` + `workspaces.create` (workspace) + prompt + `agent.run`. Several attempts per item are links (`relation: attempt`), no attempt table (VK1).    |
 | 8   | Vibe Kanban | Merging moves the task to Done                                                          | `ADAPT`  | Accepting the review (with `integrate` when asked) moves the item to done through an `observe` on `reviews.accept` (VK3).                                                                  |
 | 9   | Vibe Kanban | The board is the product's center                                                       | `REJECT` | The board is one view (a sidebar "Board" button opening an overlay); threads stay the center (VK4).                                                                                        |
 | 10  | Paperclip   | Atomic checkout; a 409 means "someone else has it — never retry"                        | `ADOPT`  | `ClaimConflict` (claims are serialized), whose hint says not to retry; `backlog.start` claims before creating anything.                                                                    |
@@ -40,8 +40,12 @@ providers, sync engine), `~/.references/vibe-kanban` (`crates/db/src/models/task
 
 ## Views, keyboard and brain dumps
 
-The board follows Linear's issue views and dshfiles' feed; [docs/research/linear-board.md](../../docs/research/linear-board.md)
-has the sources and the adopt/adapt/defer table.
+The board follows Linear's issue views (layout, glyph set, card chips, bulk bar, peek, `C` to capture) and dshfiles'
+feed, composer and triage accept/dismiss. Not taken: Linear's colour per label and per status (DESIGN.md ships no
+identity hue), dshfiles' 12 px composer radius, the capture field's painted copy of the grammar (it broke selection; the
+parsed chips sit under the field), voice and attachments (no item file store yet). Deferred: swimlanes and saved views
+([plans/31-deferred.md](../../plans/31-deferred.md)); a link is the saved view. An estimate is one integer of points and a
+due date a calendar day, never a timestamp.
 
 1. **Board, List, Feed** (`Cmd/Ctrl+B` toggles board and list). Display options group by status, priority, assignee,
    label or parent (or none), order by manual, priority, created, updated or due (reversible except manual), and pick
@@ -75,9 +79,9 @@ todo ──backlog.start──▶ doing ──run stops──▶ review ──ac
 ```
 
 1. `backlog.start { id, agent?, model?, project?, instructions?, wait? }` claims the item for the agent (one winner under
-   concurrency), creates a thread titled `b:<id> <title>`, a JJ workspace when workspace-jj is loaded and there is a
+   concurrency), creates a thread titled `b:<id> <title>`, a JJ workspace when workspace is loaded and there is a
    project (`project`, else the caller's project scope, which the board and `notre` carry), posts the prompt, runs
-   `agent.run`, links thread/workspace/run as attempts and moves the item to doing. A workspace that workspace-jj's
+   `agent.run`, links thread/workspace/run as attempts and moves the item to doing. A workspace that workspace's
    `autoWorkspace` already made for the new thread is the attempt's (linked, not created twice). Every tool call of the
    attempt, and the AGENTS.md its prompt reads, resolve inside that workspace (`workspace.root` per thread).
 2. The reviews plugin decides the gate through `reviews.mode` (a seam this plugin added: its default impl is the old
@@ -222,8 +226,7 @@ backlog`, `notre config set backlog.enabled true`, the board's "Turn on" button,
 ## Channels
 
 One `exposeTools` declaration makes `backlog.list/get/ready/split/create/update/move/comment/claim/release/start/reconcile/sync/sources`
-agent tools and MCP tools, and `backlog.remove` a destructive one (needs `confirm: true`). The web runtime serves them to
-clients ([packages/runtime/src/exposure.ts](../../packages/runtime/src/exposure.ts)); `backlog.tracker.*` and
+agent tools and MCP tools, and `backlog.remove` a destructive one (needs `confirm: true`). The web runtime serves them toclients (each declares its audience, `exposure`, in [src/contracts.ts](src/contracts.ts)); `backlog.tracker.*` and
 `backlog.done` stay internal (the done rule's attributed branch is called by a plugin, never by an agent directly).
 The web board is this plugin's `backlog.board` panel, an Effect UI island at [src/ui/board.ts](src/ui/board.ts) (declared
 in [src/ui-metadata.ts](src/ui-metadata.ts) and opened by the rail foot's Board launcher or the palette; its filter is

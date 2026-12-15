@@ -2,7 +2,7 @@ import { artifactsGet } from '@notrecode/artifacts/contracts'
 import { Caller, type CallerShape, CliFailure, type CommandServices, defineCliCommand, failure, Output, render, renderElement } from '@notrecode/cli-plugin'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { Base64 } from 'effect/encoding'
-import { Effect, FileSystem, Path, Redacted, Result, Schema, Stdio, Stream } from 'effect'
+import { Effect, FileSystem, Path, Record, Redacted, Result, Schema, Stdio, Stream } from 'effect'
 import { Prompt } from 'effect/cli'
 import {
   type Drop,
@@ -22,6 +22,7 @@ import {
 } from '../contracts.ts'
 import { DropCryptoLayer, seal } from '../seal.ts'
 import { DropOptions } from '../settings.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** The defaults a send is refused against before any call; the server enforces the installation's own on top. */
 const defaults = Schema.decodeUnknownSync(DropOptions)({})
@@ -104,15 +105,15 @@ const pickTarget = (targets: ReadonlyArray<TargetCandidate>, name: string, threa
 }
 
 /** The whole of stdin: a text drop, a secret typed into a pipe, or a file's bytes with `-`. `--` ends the options only. */
-const readStdin = (takeAll: boolean) =>
-  Effect.gen(function* () {
-    const stdio = yield* Stdio.Stdio
-    const text = yield* Stream.mkString(Stream.decodeText(stdio.stdin)).pipe(
-      Effect.mapError(() => failure('stdin could not be read', 'Pipe the text in (`printf %s /etc/hosts | notre drop phone -`).')),
-    )
-    if (takeAll) return text
-    return text.endsWith('\n') ? (text.endsWith('\r\n') ? text.slice(0, -2) : text.slice(0, -1)) : text
-  })
+const readStdin = Effect.fn('stdin read')(function* (takeAll: boolean) {
+  const stdio = yield* Stdio.Stdio
+  const text = yield* Stream.mkString(Stream.decodeText(stdio.stdin)).pipe(
+    Effect.mapError(() => failure('stdin could not be read', 'Pipe the text in (`printf %s /etc/hosts | notre drop phone -`).')),
+  )
+
+  if (takeAll) return text
+  return text.endsWith('\n') ? (text.endsWith('\r\n') ? text.slice(0, -2) : text.slice(0, -1)) : text
+})
 
 /** A secret: a masked prompt on a terminal, stdin otherwise. Never a flag, which would put it in `ps` and the shell history. */
 const noSecret = failure(
@@ -120,19 +121,19 @@ const noSecret = failure(
   'Run it on a terminal and type the secret at the hidden prompt, or pipe it (`printf %s "$KEY" | notre drop phone --secret`).',
 )
 
-const readSecret = () =>
-  Effect.gen(function* () {
-    const stdio = yield* Stdio.Stdio
-    const terminal = yield* stdio.stdinIsTerminal
-    if (!terminal) {
-      const typed = yield* readStdin(false)
-      if (typed.length === 0) return yield* noSecret
-      return Redacted.make(typed)
-    }
-    const typed = yield* Prompt.run(Prompt.Password({ message: 'Secret (hidden):' })).pipe(Effect.catchTag('QuitError', () => Effect.fail(noSecret)))
-    if (Redacted.value(typed).length === 0) return yield* noSecret
-    return typed
-  })
+const readSecret = Effect.fn('secret read')(function* () {
+  const stdio = yield* Stdio.Stdio
+  const terminal = yield* stdio.stdinIsTerminal
+  if (!terminal) {
+    const typed = yield* readStdin(false)
+    if (typed.length === 0) return yield* noSecret
+    return Redacted.make(typed)
+  }
+  const typed = yield* Prompt.run(Prompt.Password({ message: 'Secret (hidden):' })).pipe(Effect.catchTag('QuitError', () => Effect.fail(noSecret)))
+  if (Redacted.value(typed).length === 0) return yield* noSecret
+
+  return typed
+})
 
 /**
  * The failure that means this installation has the drop plugin off, in the words the CLI's own no-boot guard used for the
@@ -164,57 +165,56 @@ export interface DropSendOptions {
 }
 
 /** Refuses an oversize file from its metadata alone: the check costs no read and happens before any call. */
-const checkSize = (source: string | undefined, maxBytes: number) =>
-  Effect.gen(function* () {
-    if (source === undefined || source === '-') return
-    const fs = yield* FileSystem.FileSystem
-    const info = yield* fs
-      .stat(source)
-      .pipe(Effect.mapError(() => failure(`cannot read ${source}`, 'Check the path and its permissions, then retry with an existing file.')))
-    if (Number(info.size) > maxBytes)
-      return yield* failure(
-        `${source} is ${info.size} bytes, above this installation’s ${maxBytes}-byte drop limit`,
-        'Send a smaller file, or raise `drop.maxBytes` in Settings › Plugins › Drop.',
-        'invalid_value',
-      )
-  })
+const checkSize = Effect.fn('size check')(function* (source: string | undefined, maxBytes: number) {
+  if (source === undefined || source === '-') return
+  const fs = yield* FileSystem.FileSystem
+  const info = yield* fs
+    .stat(source)
+    .pipe(Effect.mapError(() => failure(`cannot read ${source}`, 'Check the path and its permissions, then retry with an existing file.')))
+  if (Number(info.size) > maxBytes)
+    return yield* failure(
+      `${source} is ${info.size} bytes, above this installation’s ${maxBytes}-byte drop limit`,
+      'Send a smaller file, or raise `drop.maxBytes` in Settings › Plugins › Drop.',
+      'invalid_value',
+    )
+})
 
 /** The payload the source names: stdin text, a file read here (so `--remote-url` works), or the typed secret. */
-const payloadOf = (options: DropSendOptions, maxBytes: number) =>
-  Effect.gen(function* () {
-    const stdio = yield* Stdio.Stdio
-    if (options.secret) return { kind: 'secret' as const, value: yield* readSecret() }
-    if (options.source === undefined) {
-      const terminal = yield* stdio.stdinIsTerminal
-      if (terminal)
-        return yield* failure(
-          'nothing to send',
-          'Name a file or `-` for stdin (`notre drop phone ./build.log`, `git log | notre drop phone -`), or `--secret` for a secret.',
-          'missing_required',
-        )
-      const text = yield* readStdin(false)
-      if (text.length === 0) return yield* failure('stdin was empty, so nothing was sent', 'Pipe the text in, or name a file to send.')
-      return { kind: 'text' as const, text }
-    }
-    if (options.source === '-') return { kind: 'text' as const, text: yield* readStdin(false) }
-    // The bytes are read here, before any call, so an oversize file never reaches the wire.
-    const fs = yield* FileSystem.FileSystem
-    const bytes = yield* fs
-      .readFile(options.source)
-      .pipe(
-        Effect.mapError(() =>
-          failure(`cannot read ${options.source}`, 'Check the path and its permissions, then retry; the target can also take a file name with `--file`.'),
-        ),
-      )
-    if (bytes.length > maxBytes)
+const payloadOf = Effect.fn('payload of')(function* (options: DropSendOptions, maxBytes: number) {
+  const stdio = yield* Stdio.Stdio
+  if (options.secret) return { kind: 'secret' as const, value: yield* readSecret() }
+  if (options.source === undefined) {
+    const terminal = yield* stdio.stdinIsTerminal
+    if (terminal)
       return yield* failure(
-        `${options.source} is ${bytes.length} bytes, above this installation’s ${maxBytes}-byte drop limit`,
-        'Send a smaller file, or raise `drop.maxBytes` in Settings › Plugins › Drop.',
-        'invalid_value',
+        'nothing to send',
+        'Name a file or `-` for stdin (`notre drop phone ./build.log`, `git log | notre drop phone -`), or `--secret` for a secret.',
+        'missing_required',
       )
-    const name = fileNameOf(options.source)
-    return { kind: 'file' as const, base64: Base64.encode(bytes), name, mediaType: mediaTypeOf(name) }
-  })
+    const text = yield* readStdin(false)
+    if (text.length === 0) return yield* failure('stdin was empty, so nothing was sent', 'Pipe the text in, or name a file to send.')
+    return { kind: 'text' as const, text }
+  }
+  if (options.source === '-') return { kind: 'text' as const, text: yield* readStdin(false) }
+  // The bytes are read here, before any call, so an oversize file never reaches the wire.
+  const fs = yield* FileSystem.FileSystem
+  const bytes = yield* fs
+    .readFile(options.source)
+    .pipe(
+      Effect.mapError(() =>
+        failure(`cannot read ${options.source}`, 'Check the path and its permissions, then retry; the target can also take a file name with `--file`.'),
+      ),
+    )
+  if (bytes.length > maxBytes)
+    return yield* failure(
+      `${options.source} is ${bytes.length} bytes, above this installation’s ${maxBytes}-byte drop limit`,
+      'Send a smaller file, or raise `drop.maxBytes` in Settings › Plugins › Drop.',
+      'invalid_value',
+    )
+
+  const name = fileNameOf(options.source)
+  return { kind: 'file' as const, base64: Base64.encode(bytes), name, mediaType: mediaTypeOf(name) }
+})
 
 /** The sealed envelope a secret becomes for this recipient, or the refusal that says why it cannot be sealed. */
 const sealedPayloadOf = (options: {
@@ -268,16 +268,15 @@ const sendDrop = (options: DropSendOptions) =>
         // The row id and expiry are chosen here so the sealed header carries them: the server keeps a box it cannot open.
         dropId = `drp_${dropsBase32(crypto.getRandomValues(new Uint8Array(16)))}`
         const ttl = options.ttlSeconds ?? defaults.ttlSeconds ?? 86_400
-        expiresAt = Date.now() + ttl * 1_000
+        expiresAt = WallClock.currentTimeMillis() + ttl * 1_000
         payload = {
           kind: 'secret',
           envelope: yield* sealedPayloadOf({ secret: Redacted.value(read.value), recipient: found.participant, key: found.key, dropId, expiresAt }),
         }
       }
-      const present = Object.fromEntries(
-        Object.entries({ note: options.note, ttlSeconds: options.ttlSeconds, id: dropId, expiresAt, thread: options.thread }).filter(
-          ([, value]) => value !== undefined,
-        ),
+      const present = Record.filter(
+        { note: options.note, ttlSeconds: options.ttlSeconds, id: dropId, expiresAt, thread: options.thread },
+        value => value !== undefined,
       )
       const result = yield* caller.invoke(dropSend, { target: chosen.target, payload, ...present })
       yield* render(
@@ -316,7 +315,7 @@ const listTargets = (options: { readonly query: string | undefined; readonly thr
   withDrop(caller =>
     Effect.gen(function* () {
       const out = yield* Output
-      const query = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined))
+      const query = Record.filter(options, value => value !== undefined)
       const page = yield* caller.invoke(dropTargets, query)
       const ids = page.targets.map(candidate => describeTarget(candidate.target))
       yield* render(

@@ -13,6 +13,7 @@ import { bufferedOutput } from '../src/output.ts'
 import { generatedInput } from '../src/exposed/call.ts'
 import { fieldsOf } from '@notrecode/runtime-contracts/schema-fields'
 import { type CliResult, recordOutput, runCliIn, runMainIn, scratch, type Scratch } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const exposed = (operation: string, inputSchema: Schema.Json, extra: Partial<ExposedOperation> = {}): ExposedOperation => ({
   operation,
@@ -295,11 +296,12 @@ describe('planning commands from exposure', () => {
       const spec = Option.getOrUndefined(CommandSpec.resolve(cli, ['notre', ...command.path]))
       assert.isDefined(spec, `notre ${command.path.join(' ')} parses`)
     }
-    // `tools` is a hand-written leaf: the generated `tools search` became its subcommand, and `notre tools` still runs.
+    // `tools` is a hand-written group: its own `list` verb (the word people type for the page) comes first, then the
+    // generated `tools search`, and `notre tools` still runs.
     const tools = Option.getOrUndefined(CommandSpec.resolve(cli, ['notre', 'tools']))
     assert.deepStrictEqual(
       tools?.subcommands.map(sub => sub.name),
-      ['search'],
+      ['list', 'search'],
     )
     assert.deepStrictEqual(
       exposedPlan.entries(plan).map(entry => entry.path),
@@ -522,8 +524,10 @@ const notesFiles = {
     entry: 'src/notes.ts',
     capabilities: { operations: ['notes.*'] },
   }),
-  'src/notes.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+  'src/notes.ts': `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Schema } from 'effect'
 const Note = Schema.Struct({ id: Schema.String, text: Schema.String, tags: Schema.Array(Schema.String), priority: Schema.Literals(['low', 'high']) })
 const add = defineOperation({
@@ -589,7 +593,7 @@ describe('a third-party plugin appears in notre with no CLI edit', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         // Inside the package, so the installed plugin resolves @notrecode/kernel, @notrecode/mcp and effect from its node_modules.
-        const root = path.join(import.meta.dirname, '..', '.runtime', `generated-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+        const root = path.join(import.meta.dirname, '..', '.runtime', `generated-${WallClock.randomId()}`)
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
         const home = path.join(root, 'home')
         const project = path.join(root, 'project')
@@ -756,8 +760,10 @@ const journalFiles = {
     entry: 'src/journal.ts',
     capabilities: { operations: ['journal.*'] },
   }),
-  'src/journal.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+  'src/journal.ts': `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Schema } from 'effect'
 
 const Entry = Schema.Struct({ id: Schema.String, text: Schema.String, words: Schema.Array(Schema.String) })
@@ -868,8 +874,10 @@ const ledgerFiles = {
     entry: 'src/ledger.ts',
     capabilities: { operations: ['ledger.*'] },
   }),
-  'src/ledger.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+  'src/ledger.ts': `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Schema } from 'effect'
 
 const Entry = Schema.Struct({ id: Schema.String, title: Schema.String })

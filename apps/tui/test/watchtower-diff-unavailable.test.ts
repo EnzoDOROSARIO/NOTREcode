@@ -179,6 +179,7 @@ const open = (options: { readonly seed: boolean; readonly changes?: boolean; rea
     if (refusal !== undefined) yield* Effect.andThen(term.press('escape'), frameMatching(frames, inScreen, 'the screen after the refusal'))
     yield* term.press('escape', 'escape', 'ctrl+q')
     yield* Fiber.join(tui)
+
     return { narrow, wide, changes, refusal, calls: yield* Ref.get(calls) }
   })
 

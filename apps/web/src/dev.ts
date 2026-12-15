@@ -8,10 +8,11 @@ import { Config, ConfigProvider, Console, Context, Effect, FileSystem, Layer, Op
 import { Command, Flag } from 'effect/cli'
 import { createServer, loadEnv } from 'vite'
 import { demoToolsPlugin } from './server/demo-tool.ts'
-import { offlineModelFlag } from '@notrecode/capability-builtins/builtins'
+import { offlineModelFlag } from '@notrecode/runtime/scripted'
 import { webBuiltins } from './server/profile.ts'
 import { loadScriptedTurns } from './server/scripted.ts'
 import { webViteConfig } from './vite-config.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const packageDirectory = `${import.meta.dirname}/..`
 
@@ -91,6 +92,7 @@ export const opensBrowser = Effect.gen(function* () {
   const wanted = yield* Config.option(Config.String('NOTRECODE_OPEN'))
   if (Option.isSome(wanted)) return wanted.value !== '0' && wanted.value !== 'false'
   const ci = yield* Config.option(Config.String('CI'))
+
   return (yield* (yield* Stdio.Stdio).stdoutIsTerminal) && Option.isNone(ci)
 })
 
@@ -143,15 +145,12 @@ export const devConfig = (options: {
   /** `NOTRECODE_WEB_OWNER=1`: the page holds the owner's authority, as `notre serve` on loopback gives it (owner-only views). */
   readonly owner?: boolean | undefined
 }) => {
-  // `federation` is installation config, not a built-in: `NOTRECODE_WEB_ENABLE=federation` sets `federation.enabled`, with a
-  // `publicUrl` standing in for the fixed address federation wants (the dev transport binds port 0; no peer dials it).
-  const federation = options.enable.includes('federation')
-  // `fleet` is installation config too: `NOTRECODE_WEB_ENABLE=fleet` hosts a coordinator on a free loopback port.
-  const fleet = options.enable.includes('fleet')
-  const builtin: Record<string, DevBuiltinSettings> = Object.fromEntries(
-    options.enable.filter(id => id !== 'federation' && id !== 'fleet').map(id => [id, { enabled: true }]),
-  )
-  if (options.presenceHeartbeatMillis !== undefined) builtin.presence = { config: { heartbeatMillis: options.presenceHeartbeatMillis } }
+  const builtin: Record<string, DevBuiltinSettings> = Object.fromEntries(options.enable.map(id => [id, { enabled: true }]))
+  // `NOTRECODE_WEB_ENABLE=federation`: a `publicUrl` stands in for the fixed address federation wants (the dev transport
+  // binds port 0; no peer dials it). `fleet` hosts a coordinator on a free loopback port by default.
+  if (options.enable.includes('federation')) builtin.federation = { enabled: true, config: { publicUrl: 'http://127.0.0.1:7340' } }
+  // Presence is off in the shipped profile: a heartbeat is only read by an on presence, so asking for one turns it on.
+  if (options.presenceHeartbeatMillis !== undefined) builtin.presence = { enabled: true, config: { heartbeatMillis: options.presenceHeartbeatMillis } }
   if (options.reviewMode !== undefined) builtin.reviews = { config: { mode: options.reviewMode } }
   if (options.modelsAccounts !== undefined) builtin.models = { config: { accounts: options.modelsAccounts } }
   if (options.webmcpReads === true) builtin.webmcp = { config: { reads: true } }
@@ -166,7 +165,7 @@ export const devConfig = (options: {
     options.allowUnenforcedNetwork === true
       ? { load: 'watch' as const, builtin, isolationNetwork: { allowUnenforced: true } }
       : { load: 'watch' as const, builtin }
-  const config = {
+  return {
     participant: { ...devParticipant },
     plugins,
     server: {
@@ -184,9 +183,6 @@ export const devConfig = (options: {
     },
     approvals: { mode: 'ask' },
   }
-  const withFleet = fleet ? { ...config, fleet: { enabled: true } } : config
-  if (!federation) return withFleet
-  return { ...withFleet, federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' } }
 }
 
 export interface DevOptions {
@@ -228,7 +224,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   const path = yield* Path.Path
   const root = path.resolve(packageDirectory)
   const home = path.resolve(options.home)
-  const token = options.token ?? `dev-${crypto.randomUUID()}`
+  const token = options.token ?? `dev-${WallClock.randomId()}`
   const project = options.project === undefined ? null : path.resolve(options.project)
 
   yield* fs.makeDirectory(home, { recursive: true })
@@ -295,7 +291,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   ])
   if (safe) environment.set('NOTRECODE_SAFE', '1')
   if (secondToken !== undefined) environment.set('NOTRECODE_SECRET_WEB_SECOND_TOKEN', secondToken)
-  if (owner) environment.set(`NOTRECODE_SECRET_${OwnerTokens.alias}`, `owner-${crypto.randomUUID()}`)
+  if (owner) environment.set(`NOTRECODE_SECRET_${OwnerTokens.alias}`, `owner-${WallClock.randomId()}`)
   if (options.profile !== undefined) environment.set('NOTRECODE_PROFILE', options.profile)
   const devEnvironment = ConfigProvider.layerAdd(ConfigProvider.fromEnvRecord(Object.fromEntries(environment)), { asPrimary: true })
   const scripted = yield* loadScriptedTurns
@@ -369,6 +365,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   )
 
   const vite = yield* startVite
+
   const address = vite.httpServer?.address()
   const port = address !== null && typeof address === 'object' ? address.port : options.port
   return { url: `http://127.0.0.1:${port}`, wsUrl, home, project, scripted: scripted !== undefined, safe }

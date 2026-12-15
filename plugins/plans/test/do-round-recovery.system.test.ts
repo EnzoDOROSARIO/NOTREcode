@@ -12,11 +12,14 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { type Message, type MessagePart, messagesList, threadsCreate } from '@notrecode/threads/contracts'
 import { AgentLoopSettings, agentRun, ThreadSettings, turnRunKind } from '@notrecode/agent-loop'
-import { CallerGrant, contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape, type Plugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { type CheckDefinition, ProjectChecksOptions } from '@notrecode/project-checks/contracts'
 import { projectChecksPlugin } from '@notrecode/project-checks'
 import { runsList, runsRetry, runsStart } from '@notrecode/runs'
-import { builtin, builtinPlugins, local, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Ref, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -36,6 +39,7 @@ const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-plan-round-' })
+
   return { root, home: path.join(root, 'home') }
 })
 
@@ -97,6 +101,7 @@ const scriptedAgent = (input: { readonly faults: Ref.Ref<ReadonlyArray<RoundFaul
                 .pipe(Effect.orDie)
             )
             if (fault === 'die-after-turn-row') return yield* Effect.die('crashed after the turn row, before the round committed')
+
             return { runId: started.runId, started: true, state: started.state }
           }),
       }),
@@ -118,8 +123,8 @@ const session = <A, E>(input: {
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [
-      ...builtinPlugins.filter(entry => !['plans', 'goals', 'decide', 'triggers', 'delegation', 'advisor', 'project-checks'].includes(entry.id)),
+    builtins: distribution => [
+      ...distribution.filter(entry => !['plans', 'goals', 'decide', 'triggers', 'delegation', 'advisor', 'project-checks'].includes(entry.id)),
       builtin({ id: 'plans', description: 'Plans under test.', enabledByDefault: true, config: NoConfig, plugins: () => [plansPlugin()] }),
       // The loop defines `agent.run` and registers `agent.turn`, the kind a round's turn runs as. It loads lazily, as the
       // real profile loads it, so this file never imports the loop's module graph itself.

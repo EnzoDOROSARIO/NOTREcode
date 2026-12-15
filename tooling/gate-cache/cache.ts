@@ -85,32 +85,33 @@ const walkOf = (glob: string): Walk => {
 }
 
 /** Every file under one directory, as paths relative to the gate's root. A directory that is not there holds nothing. */
-const walk = (options: {
+const walk = Effect.fn('gate-cache walk')(function* (options: {
   readonly root: string
   readonly directory: string
-}): Effect.Effect<ReadonlyArray<string>, GateCacheFailure, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const list = (relative: string) =>
-      fs.readDirectory(relative === '' ? options.root : path.join(options.root, relative)).pipe(
-        Effect.catchTag('PlatformError', error => (error.reason._tag === 'NotFound' ? Effect.succeed<ReadonlyArray<string>>([]) : Effect.fail(error))),
-        Effect.mapError(error => unreadable(relative === '' ? '.' : relative, error)),
-      )
-    const files = yield* Effect.forEach(
-      yield* list(options.directory),
-      name =>
-        Effect.gen(function* () {
-          if (skipped.has(name)) return []
-          const relative = options.directory === '' ? name : `${options.directory}/${name}`
-          const info = yield* fs.stat(path.join(options.root, relative)).pipe(Effect.mapError(error => unreadable(relative, error)))
-          if (info.type === 'Directory') return yield* walk({ root: options.root, directory: relative })
-          return [relative]
-        }),
-      { concurrency: 8 },
+}): Effect.fn.Return<ReadonlyArray<string>, GateCacheFailure, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const list = (relative: string) =>
+    fs.readDirectory(relative === '' ? options.root : path.join(options.root, relative)).pipe(
+      Effect.catchTag('PlatformError', error => (error.reason._tag === 'NotFound' ? Effect.succeed<ReadonlyArray<string>>([]) : Effect.fail(error))),
+      Effect.mapError(error => unreadable(relative === '' ? '.' : relative, error)),
     )
-    return files.flat()
-  })
+  const files = yield* Effect.forEach(
+    yield* list(options.directory),
+    name =>
+      Effect.gen(function* () {
+        if (skipped.has(name)) return []
+        const relative = options.directory === '' ? name : `${options.directory}/${name}`
+        const info = yield* fs.stat(path.join(options.root, relative)).pipe(Effect.mapError(error => unreadable(relative, error)))
+        if (info.type === 'Directory') return yield* walk({ root: options.root, directory: relative })
+
+        return [relative]
+      }),
+    { concurrency: 8 },
+  )
+
+  return files.flat()
+})
 
 const slug = (gate: string) =>
   gate
@@ -127,41 +128,40 @@ const storedOption = <A>(schema: Schema.Codec<A, unknown>) =>
 const directoryOf = Effect.gen(function* () {
   const path = yield* Path.Path
   const env = yield* (yield* Host).env
+
   const given = env['NOTRECODE_GATE_CACHE_DIR']
   return given === undefined || given === '' ? path.join('node_modules', '.cache', 'notrecode-gates') : given
 })
 
-const entryPath = (scope: GateScope) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    return path.join(scope.root, yield* directoryOf, `${slug(scope.gate)}.json`)
-  })
+const entryPath = Effect.fn('entry path')(function* (scope: GateScope) {
+  const path = yield* Path.Path
+
+  return path.join(scope.root, yield* directoryOf, `${slug(scope.gate)}.json`)
+})
 
 /** A cache entry's text, or `undefined` when there is no readable file at that path. */
-const readText = (file: string): Effect.Effect<string | undefined, never, FileSystem.FileSystem> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    if (!(yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false)))) return undefined
-    return yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => undefined))
-  })
+const readText = Effect.fn('text read')(function* (file: string): Effect.fn.Return<string | undefined, never, FileSystem.FileSystem> {
+  const fs = yield* FileSystem.FileSystem
+  if (!(yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false)))) return undefined
+  return yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => undefined))
+})
 
 /** Write one entry, making its directory. A cache that cannot be written only costs a rerun, so it never fails the gate. */
-const writeEntry = (file: string, body: string): Effect.Effect<void, never, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    yield* fs.makeDirectory(path.dirname(file), { recursive: true }).pipe(Effect.ignore)
-    yield* fs.writeFileString(file, body).pipe(Effect.ignore)
-  })
+const writeEntry = Effect.fn('entry write')(function* (file: string, body: string): Effect.fn.Return<void, never, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  yield* fs.makeDirectory(path.dirname(file), { recursive: true }).pipe(Effect.ignore)
+  yield* fs.writeFileString(file, body).pipe(Effect.ignore)
+})
 
 /** The key of the last successful run, or `undefined` when there is no readable entry for this gate. */
-const readKey = (file: string): Effect.Effect<string | undefined, never, FileSystem.FileSystem> =>
-  Effect.gen(function* () {
-    const text = yield* readText(file)
-    if (text === undefined) return undefined
-    const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(Keyed))(text)
-    return Option.isSome(decoded) ? decoded.value.key : undefined
-  })
+const readKey = Effect.fn('key read')(function* (file: string): Effect.fn.Return<string | undefined, never, FileSystem.FileSystem> {
+  const text = yield* readText(file)
+
+  if (text === undefined) return undefined
+  const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(Keyed))(text)
+  return Option.isSome(decoded) ? decoded.value.key : undefined
+})
 
 /**
  * The fingerprint, or `undefined` when an input cannot be read: a cache that cannot take its key is a miss, so the gate
@@ -193,6 +193,7 @@ export class GateCache {
           if (entry.pattern.test(file)) selected.add(file)
         }
       }
+
       return [...selected].sort()
     })
 
@@ -222,6 +223,7 @@ export class GateCache {
         offset += chunk.byteLength
       }
       const key = yield* digest.digestHex(Digest.sha256, joined)
+
       return { key, files: files.length }
     }).pipe(Effect.provide(Digest.layerWebCrypto))
 
@@ -243,6 +245,7 @@ export class GateCache {
       if (!passed) return { cached: false }
       const key = current === undefined ? (yield* keyOrMiss(options.scope))?.key : current.key
       if (key !== undefined) yield* writeEntry(file, `${JSON.stringify({ version: 1, gate: options.scope.gate, key })}\n`)
+
       return { cached: false }
     })
 
@@ -280,6 +283,7 @@ export class GateCache {
       )
       if (Option.isNone(encoded)) return value
       yield* writeEntry(file, `${JSON.stringify({ version: 1, gate: options.scope.gate, key: current.key, value: encoded.value })}\n`)
+
       return value
     })
 }

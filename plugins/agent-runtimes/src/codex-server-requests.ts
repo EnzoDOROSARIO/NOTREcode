@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Option, Record, Schema } from 'effect'
 import type { CliAnswer, CliQuestion, PermissionRequest } from './process.ts'
 
 /**
@@ -21,7 +21,7 @@ const fieldsOf = (params: Schema.Json | undefined): typeof Fields.Type => Option
  * but the ids, which the row already carries.
  */
 const permissionOf = (id: string | number, method: string, fields: typeof Fields.Type): PermissionRequest => {
-  const input = Object.fromEntries(Object.entries(fields).filter(([name]) => name !== 'threadId' && name !== 'turnId' && name !== 'itemId'))
+  const input = Record.filter(fields, (_value, name) => name !== 'threadId' && name !== 'turnId' && name !== 'itemId')
   const itemId = fields['itemId']
   const tool =
     method.startsWith('item/fileChange') || method === 'applyPatchApproval' ? 'file_change' : method.startsWith('item/permissions') ? 'permissions' : 'shell'
@@ -47,7 +47,7 @@ const UserInputParams = Schema.Struct({
 
 const userInputAnswers = Effect.fn('codex user input answer')(function* (answerers: ServerRequestAnswerers, params: Schema.Json | undefined) {
   const decoded = Schema.decodeUnknownOption(UserInputParams)(params)
-  const answers: Record<string, Schema.Json> = {}
+  const answers: { [id: string]: Schema.Json } = {}
   if (Option.isNone(decoded) || answerers.question === undefined) return { answers }
   for (const asked of decoded.value.questions) {
     // A secret typed into a notrecode question would be stored with the thread: it is left unanswered instead.
@@ -60,6 +60,7 @@ const userInputAnswers = Effect.fn('codex user input answer')(function* (answere
     })
     answers[asked.id] = { answers: [...answer.selected, ...(answer.custom === null ? [] : [answer.custom])] }
   }
+
   return { answers }
 })
 
@@ -122,6 +123,7 @@ const elicitationAnswer = Effect.fn('codex elicitation answer')(function* (
     options: (field.enum ?? (field.type === 'boolean' ? ['true', 'false'] : [])).map(label => ({ label })),
     allowCustom: field.enum === undefined && field.type !== 'boolean',
   })
+
   const text = answer.selected[0] ?? answer.custom
   if (text === undefined || text === null) return decline
   return Option.match(fieldValue(field, text), { onNone: () => decline, onSome: value => ({ action: 'accept', content: { [name]: value } }) })
@@ -150,5 +152,6 @@ export const answerServerRequest = Effect.fn('codex server request answer')(func
     return { result: { decision: (yield* allowed(answerers, permissionOf(id, method, fields))) ? 'approved' : 'denied' } }
   if (method === 'item/tool/requestUserInput') return { result: yield* userInputAnswers(answerers, params) }
   if (method === 'mcpServer/elicitation/request') return { result: yield* elicitationAnswer(answerers, id, params) }
+
   return { error: { code: -32601, message: `notrecode cannot answer ${method}` } }
 })

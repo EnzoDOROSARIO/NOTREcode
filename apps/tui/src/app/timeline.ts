@@ -1,4 +1,4 @@
-// Ported from apps/web/src/web/timeline.ts (this repository, MIT): the TUI and the web build the same rows from a thread.
+// Ported from plugins/threads/src/ui/timeline.ts (this repository, MIT): the TUI and the web build the same rows from a thread.
 import { ContextReminder } from '@notrecode/agent-loop/context-reminder'
 import {
   Interrupts,
@@ -9,7 +9,7 @@ import {
   RemoteStalls,
   remoteStallPartKind,
 } from '@notrecode/threads/contracts'
-import { Option, Schema } from 'effect'
+import { Match, Option, Schema } from 'effect'
 import type { Style } from '../render/style.ts'
 import { Text } from '../render/text.ts'
 import { markdownLines, type Line, type Span } from './markdown.ts'
@@ -323,8 +323,8 @@ const itemRows = (
 ): ReadonlyArray<Line> => {
   const mark = selected ? '›' : ' '
   const rows: Array<Line> = []
-  switch (item._tag) {
-    case 'User': {
+  return Match.valueTags(item, {
+    User: item => {
       if (above) rows.push({ spans: [] })
       const steer = item.steer === undefined ? '' : ` · steer ${item.steer.mode} · ${item.steer.state}`
       rows.push({
@@ -343,8 +343,8 @@ const itemRows = (
       if (item.text !== '') for (const row of Text.wrap(item.text, Math.max(1, width - 3))) rows.push({ spans: [{ text: `  ${row}`, style: theme.text }] })
       previous.speaker = 'user'
       return rows
-    }
-    case 'Prose': {
+    },
+    Prose: item => {
       const speaker = item.author ?? 'agent'
       if (speaker !== previous.speaker) {
         if (above) rows.push({ spans: [] })
@@ -361,8 +361,8 @@ const itemRows = (
       const body = markdownLines(item.text + (item.live ? '▍' : ''), Math.max(1, width - 3), theme)
       for (const line of body) rows.push({ spans: [{ text: '  ', style: theme.text }, ...line.spans], ...(line.fill === undefined ? {} : { fill: line.fill }) })
       return rows
-    }
-    case 'Tool': {
+    },
+    Tool: item => {
       const open = expanded.includes(item.callId)
       const glyph = statusGlyph(item.status, theme)
       const head = `${mark} ${open ? '▾' : '▸'} ${item.tool} `
@@ -385,12 +385,13 @@ const itemRows = (
         }
       }
       return rows
-    }
-    case 'Notice':
+    },
+    Notice: item => {
       // A notice wraps inside the pane like any other row: a failover's reason is longer than a narrow transcript.
       for (const row of Text.wrap(`── ${item.text} ──`, Math.max(1, width - 2))) rows.push({ spans: [{ text: `  ${row}`, style: theme.faint }] })
       return rows
-    case 'Failure': {
+    },
+    Failure: item => {
       if (above) rows.push({ spans: [] })
       for (const [index, row] of Text.wrap(item.reason, Math.max(1, width - 5)).entries())
         rows.push({
@@ -408,12 +409,11 @@ const itemRows = (
             ],
           })
       return rows
-    }
-  }
-  return rows
+    },
+  })
 }
 
-/** The inline card under the transcript: a parked approval first, else a review waiting for a decision. */
+/** The inline card under the transcript: the agent's question, else a parked approval. */
 const cardRows = (model: Model, width: number, theme: Theme): ReadonlyArray<TimelineRow> => {
   const focused = model.focus === 'card'
   const title = (text: string): TimelineRow => ({
@@ -454,12 +454,6 @@ const cardRows = (model: Model, width: number, theme: Theme): ReadonlyArray<Time
     ]
   if (model.pending !== null)
     return [title('⏸ Approval needed'), ...body(model.pending.reason), keys(focused ? '[a] approve  [r] reject  [esc] later' : 'tab to answer · a approve')]
-  if (model.review !== null)
-    return [
-      title(`◆ Review: ${model.review.agent} · round ${model.review.round}`),
-      ...body(`${model.review.files} files · ${model.review.comments} comments`),
-      keys(focused ? '[a] accept  [c] request changes  [x] reject  [esc] later' : 'tab to decide'),
-    ]
   return []
 }
 
@@ -594,7 +588,6 @@ interface Drawn {
   readonly question: Model['question']
   readonly pending: Model['pending']
   readonly approvalViews: Model['approvalViews']
-  readonly review: Model['review']
   readonly error: string
   readonly transcript: Transcript
 }
@@ -619,7 +612,6 @@ const transcriptOf = (model: Model, width: number, theme: Theme): Transcript => 
     drawn.question === model.question &&
     drawn.pending === model.pending &&
     drawn.approvalViews === model.approvalViews &&
-    drawn.review === model.review &&
     drawn.error === model.error
   )
     return drawn.transcript
@@ -653,14 +645,13 @@ const transcriptOf = (model: Model, width: number, theme: Theme): Transcript => 
     question: model.question,
     pending: model.pending,
     approvalViews: model.approvalViews,
-    review: model.review,
     error: model.error,
     transcript,
   }
   return transcript
 }
 
-/** Whether the card (a waiting approval, question or review) falls inside the window. */
+/** Whether the card (a waiting approval or question) falls inside the window. */
 const cardDrawn = (window: ReadonlyArray<DrawnRow>): boolean => window.some(row => row.itemKey === 'card')
 
 /** The transcript the view, the keys and the mouse share: one thread's rows and the anchors a reader keeps. */
@@ -698,7 +689,7 @@ export class Timeline {
     return { rows: transcript.rows, blocks: transcript.blocks, calls }
   }
 
-  /** Whether the card (a waiting approval, question or review) falls inside the window. */
+  /** Whether the card (a waiting approval or question) falls inside the window. */
   static readonly drawn = cardDrawn
 
   /**

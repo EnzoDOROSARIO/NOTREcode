@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Notice } from '@notrecode/kernel'
+import type { Notice } from '@notrecode/kernel/notices'
 import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Path, Ref, Stdio, Stream } from 'effect'
 import { noticeSink } from '../src/notices.ts'
 import { bufferedOutput } from '../src/output.ts'
@@ -19,6 +19,7 @@ const parkingReader = () =>
     const calls = yield* Ref.make(0)
     const entered = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()
+
     const readFileString = (options: { readonly body: string }) =>
       Effect.gen(function* () {
         const index = yield* Ref.getAndUpdate(calls, current => current + 1)
@@ -26,6 +27,7 @@ const parkingReader = () =>
           yield* Deferred.succeed(entered, undefined)
           yield* Deferred.await(release)
         }
+
         return options.body
       })
     return { entered, release, readFileString }

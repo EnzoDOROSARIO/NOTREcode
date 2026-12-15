@@ -1,5 +1,12 @@
-import { Schema } from 'effect'
+import { Config, Effect, Schema } from 'effect'
 import { ModelId, Account, ModelRoute, Price, ReasoningEffort, type ModelRequest } from './contracts.ts'
+
+/**
+ * `x-kind`, as `@notrecode/runtime-contracts/settings` spells it: a literal here because every unit test that boots the
+ * models plugin loads this file, and importing the settings hub from it alone widened that hub's fan-in by 64 files
+ * (G15, measured 2026-12-14), so the annotation key is the one thing worth saying twice.
+ */
+const settingKindKey = 'x-kind'
 
 /**
  * `plugins.builtin.models.config`: what the boot decodes before it loads this plugin, so it lives with the other
@@ -7,13 +14,17 @@ import { ModelId, Account, ModelRoute, Price, ReasoningEffort, type ModelRequest
  * that imported the Schema from there put the plugin in its own import graph, and the chunk it shares with the loader's
  * `import('@notrecode/models')` shipped at boot.
  */
+/** An account and a route as the settings form draws them (`x-kind`): the contract's values, with a secret and a model picker. */
+const PickedAccount = Schema.Struct({ ...Account.fields, apiKey: Account.fields.apiKey.annotate({ [settingKindKey]: 'secret' }) })
+const PickedRoute = Schema.Struct({ ...ModelRoute.fields, model: ModelId.annotate({ [settingKindKey]: 'model' }) })
+
 export const ModelsSettings = Schema.Struct({
-  accounts: Schema.optionalKey(Schema.Array(Account)),
+  accounts: Schema.optionalKey(Schema.Array(PickedAccount)),
   /**
    * Each chain starts with the model callers ask for; retryable failures move to the next entry. An entry is a model id
    * (any account pays) or a route `{ model, account }` naming who pays: one id, or `{ ids, order, rest }`.
    */
-  fallbacks: Schema.optionalKey(Schema.Array(Schema.NonEmptyArray(Schema.Union([ModelId, ModelRoute])))).annotate({
+  fallbacks: Schema.optionalKey(Schema.Array(Schema.NonEmptyArray(Schema.Union([ModelId, PickedRoute])))).annotate({
     description:
       'Each chain starts with the model callers ask for; retryable failures move to the next entry. An entry is a model id (any account pays) or { model, account } naming who pays: an account id, or { ids, order: listed|best, rest: stop|any }.',
   }),
@@ -57,6 +68,19 @@ export const ModelsSettings = Schema.Struct({
   ).annotate({
     description:
       'Retry a rate-limited or overloaded call before giving up. On by default (6 retries, 2 s base, 30 s cap): a 429 that fails outright is worse, and a failed attempt costs no tokens. `retries: 0` turns it off.',
+  }),
+  /**
+   * Bounds a model stream that stalls: `firstByteMillis` before its first byte, `idleMillis` between parts. Defaults
+   * 600000 (10 min) and 900000 (15 min), the values opencode uses for DeepSeek; `0` turns a bound off.
+   */
+  streamTimeouts: Schema.optionalKey(
+    Schema.Struct({
+      firstByteMillis: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+      idleMillis: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+    }),
+  ).annotate({
+    description:
+      'Bounds a model stream that stalls: firstByteMillis before its first byte and idleMillis between parts (defaults 600000 and 900000, the values opencode uses for DeepSeek). `0` turns a bound off.',
   }),
 })
 export type ModelsSettings = typeof ModelsSettings.Type
@@ -220,3 +244,12 @@ export class ScriptedScript {
   static readonly steps = (turns: ReadonlyArray<SerializedTurn>): ReadonlyArray<ScriptedStep> =>
     turns.some(turn => turn.match !== undefined) ? routed(turns) : turns.map(toTurn)
 }
+
+/**
+ * `NOTRECODE_OFFLINE_MODEL=1`: the test-only switch that loads the offline demo model (the models entry's `offline`), for
+ * harnesses and scripted sessions that need a turn to answer without an account. Unset, unreadable or anything but true: off.
+ */
+export const offlineModelFlag = Config.Boolean('NOTRECODE_OFFLINE_MODEL').pipe(
+  Config.withDefault(false),
+  Effect.orElseSucceed(() => false),
+)

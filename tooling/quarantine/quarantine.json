@@ -191,6 +191,22 @@
       "since": "2026-12-08",
       "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this case red on main; the file passes twice alone on the M4 (load 10-13) in 1.1 s and 2 s. It drives the land lock on the real filesystem with 150 ms probes, so a gate host at two workers makes the probes race. The assertions stay",
       "issue": "plans/17-verification-debt.md Q16"
+    },
+    {
+      "file": "apps/web/test/served-ui-owner.system.test.ts",
+      "name": "web: the owner’s browser on `notre serve` > reads its profile, presets, plan and decisions with no refusal at 1280 and 390 px",
+      "owner": "lead",
+      "since": "2026-12-13",
+      "reason": "red on main 386b4ebb711f on the M4: the page never draws `[data-agent-plan=\"empty\"]` within 30 s; also red on d48fa766 (before b5f383529623), so not the paths change. The assertions stay",
+      "issue": "plans/17-verification-debt.md Q19"
+    },
+    {
+      "file": "apps/web/test/settings-saving-to.system.test.ts",
+      "name": "Settings > General > Saving to > with no profile of your own, New profile makes one from the built-in and Saving to names it",
+      "owner": "lead",
+      "since": "2026-12-13",
+      "reason": "red on main 386b4ebb711f on the M4: after New profile, Saving to never shows the `work0 profile` button pressed within 45 s; also red on d48fa766 (before b5f383529623), so not the paths change. The assertions stay",
+      "issue": "plans/17-verification-debt.md Q19"
     }
   ]
 }

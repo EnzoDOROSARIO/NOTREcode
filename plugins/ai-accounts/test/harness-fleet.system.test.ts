@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Exit } from 'effect'
 import {
   harnessFleetPlan,
@@ -56,6 +57,7 @@ const twoMachines = () =>
     const targetKernel = (yield* accountsKernel({ accounts: { cli: {}, machineId: targetMachineId } })).kernel
     const coordinatorWork = yield* workspace()
     const coordinatorKernel = (yield* accountsKernel({ accounts: { cli: {}, machineId: 'machine-coordinator' } })).kernel
+
     const target: Peer = { work: targetWork, kernel: targetKernel }
     return { target, coordinator: { work: coordinatorWork, kernel: coordinatorKernel } }
   })

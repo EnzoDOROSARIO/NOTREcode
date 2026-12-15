@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 import { scratch, session, type SessionOptions } from '../../agent-loop/test/harness.ts'
@@ -21,7 +21,7 @@ const model = 'scripted/default'
  * What a scripted turn function receives: the model request the loop sent, as the session harness declares it. The
  * request type lives in `@notrecode/models`, which this plugin does not depend on, so it is read off the harness's turns.
  */
-type TurnRequest = Parameters<Extract<SessionOptions['turns'][number], (...args: never[]) => unknown>>[0]
+type TurnRequest = Parameters<Extract<SessionOptions['turns'][number], (...args: never[]) => void>>[0]
 
 /** A check that runs `script` in /bin/sh (absolute, no PATH lookup). */
 const sh = (id: string, script: string, extra: Partial<CheckDefinition> = {}): CheckDefinition => ({
@@ -56,6 +56,7 @@ const turnsWith = (checks: ReadonlyArray<CheckDefinition>, replies: ReadonlyArra
         return yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
       }),
     )
+
     assert.deepInclude(run, { started: true, state: 'completed' })
     return requests
   })

@@ -21,6 +21,7 @@ const parser = { threadId: 'child-1', runId: 'run-1', title: 'Parser', state: 'c
 const loaded = (value: DelegationResults) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(ResultsNoticeNoDeps, {})
+
     s.expectHas(ReadResults.make()).resolve(ReadResults, ResultsNoticeMessage.Loaded({ results: value, at, now: at }))
     return s
   })

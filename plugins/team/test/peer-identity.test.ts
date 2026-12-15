@@ -1,16 +1,18 @@
 import { assert, describe, it } from '@effect/vitest'
 import { KeyIdentities, type KeyIdentity } from '@notrecode/federation'
 import { type Installation, startInstallation } from '@notrecode/federation/node'
-import { type Participant, withInvocation, WireError } from '@notrecode/kernel'
+import { WireError } from '@notrecode/kernel/errors'
+import { type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { makeMembersPlugin } from '@notrecode/members'
 import { threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { Clock, Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { nodeFederationLayer } from '../../federation/src/platform.ts'
 import { type RequestPayload, RequestWire } from '../../federation/src/wire.ts'
 import { teamCreate, teamFeed, teamInvite, teamJoin, teamList, teamPeerFeed, teamPeerJoin, teamPeerRoster, teamVisibility } from '../src/contracts.ts'
 import { teamPlugin } from '../src/plugin.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** Runs an operation as one participant: the shape `withInvocation` takes, so a Participant is never passed as an Invocation. */
 const as = (participant: Participant) => withInvocation({ participant, scope: {}, correlationId: `test-${participant.id.slice(-6)}` })
@@ -25,6 +27,7 @@ const run = (cwd: string, command: string, args: ReadonlyArray<string>) =>
         // Drain stdout before waiting on the exit code: a full pipe would block the child.
         const stdout = yield* Stream.decodeText(handle.stdout).pipe(Stream.mkString)
         const exitCode = yield* handle.exitCode
+
         return { stdout, exitCode: Number(exitCode) }
       }),
     )
@@ -56,6 +59,7 @@ const installations = (prefix: string) =>
     const team = created.roster.team
     const thread = yield* a.kernel.invoke(threadsCreate, { title: 'Owner plan', project }).pipe(as(owner))
     yield* a.kernel.invoke(teamVisibility, { team, thread: thread.id, level: 'team' }).pipe(as(owner))
+
     return { a, b, c, project, owner, bob, team }
   })
 
@@ -86,15 +90,16 @@ const strangerCall = (options: {
       input: options.input,
       participant: { id: options.identity.did, kind: 'human', installation: options.installation },
       audience: options.audience,
-      correlationId: `stranger-${crypto.randomUUID()}`,
-      nonce: crypto.randomUUID(),
-      issuedAt: Date.now(),
+      correlationId: `stranger-${WallClock.randomId()}`,
+      nonce: WallClock.randomId(),
+      issuedAt: yield* Clock.currentTimeMillis,
     }
     const encoded = RequestWire.encode(payload)
     const signature = yield* options.identity.sign(encoded)
     const response = yield* client.execute(
       HttpClientRequest.post(`${options.url}/federation/call`).pipe(HttpClientRequest.bodyJsonUnsafe({ payload: encoded, signature })),
     )
+
     return { status: response.status, json: yield* response.json }
   })
 

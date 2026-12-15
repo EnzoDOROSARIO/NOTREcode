@@ -14,7 +14,8 @@ import { makeFrames, makeTestTerminal, scratchHome } from './harness.ts'
  */
 
 /** A plugin file a person drops into the installation's directory: nothing but the public API, so it loads as a generation. */
-const droppedPlugin = `import { defineOperation, definePlugin } from '@notrecode/kernel'
+const droppedPlugin = `import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 
 const ping = defineOperation({ id: 'demo.ping', kind: 'query', description: 'Pings.', input: Schema.Struct({}), output: Schema.String })
@@ -131,11 +132,13 @@ describe('an agent driving the paired terminal', () => {
           assert.include(read.text, 'local', 'the status line names the connection')
           assert.include(read.text, lease.id.slice(0, 8), 'and the lease a caller has to name')
 
-          // A real change: the screen opens in the running terminal, and the frame the agent gets is the one it drew. Plugins
-          // is a core screen, so its spec is there before the call answers (a plugin's screen loads its module first).
+          // A real change: the screen opens in the running terminal. The shell draws no screen of its own: Plugins is the
+          // plugin-manager's, so the call answers with the overlay up and loading, and the module's title lands after it.
           const opened = yield* connection.invoke(tuiCallOp, { pairing: lease.id, action: 'tui.screen.open', input: { screen: 'plugins' } })
-          assert.include(opened.text, 'Plugins')
-          const drawn = yield* frames.until(seen => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'plugins')
+          assert.strictEqual(opened.action, 'tui.screen.open')
+          const drawn = yield* frames.until(
+            seen => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'plugins' && seen.text.includes('Plugins'),
+          )
           assert.strictEqual(drawn.model.overlay._tag, 'Screen')
 
           // The composer takes text only while no screen covers it: the controller refuses `tui.composer.type` over one.

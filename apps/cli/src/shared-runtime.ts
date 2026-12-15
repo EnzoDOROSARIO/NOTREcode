@@ -1,4 +1,4 @@
-import type { Kernel, KernelShape } from '@notrecode/kernel'
+import type { Kernel, KernelShape } from '@notrecode/kernel/kernel-service'
 import type { Runtime, RuntimeShape, Secrets } from '@notrecode/runtime'
 import { Context } from 'effect'
 

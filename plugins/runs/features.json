@@ -45,7 +45,7 @@
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/runs-follow.txt"]
+          "recordings": ["plugins/runs/artifacts/runs-follow.txt"]
         }
       },
       "operations": ["runs.approve", "runs.reject"],
@@ -72,22 +72,22 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/steer-approval.system.test.ts",
+          "file": "plugins/runs/test/steer-approval.system.test.ts",
           "test": "a steer into a parked turn, then the approval: the run resumes and draws one footer, with no crash"
         },
         {
           "kind": "system",
-          "file": "apps/cli/test/runs-follow.system.test.ts",
+          "file": "plugins/runs/test/runs-follow.system.test.ts",
           "test": "follow streams a parked run and exits 0 when another process approves it"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/runs-follow.txt"
+          "recording": "plugins/runs/artifacts/runs-follow.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-03-approval.png",
-          "phone": "apps/web/artifacts/phone-03-approval.png"
+          "desktop": "plugins/runs/artifacts/desktop-03-approval.png",
+          "phone": "plugins/runs/artifacts/phone-03-approval.png"
         }
       ]
     },
@@ -140,7 +140,7 @@
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/runs-follow.txt"]
+          "recordings": ["plugins/runs/artifacts/runs-follow.txt"]
         }
       },
       "operations": ["runs.pause", "runs.cancel", "runs.retry", "runs.skip"],
@@ -167,12 +167,12 @@
         },
         {
           "kind": "system",
-          "file": "apps/cli/test/runs-follow.system.test.ts",
+          "file": "plugins/runs/test/runs-follow.system.test.ts",
           "test": "stop refuses where nobody can be asked, and --yes cancels the run"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/runs-follow.txt"
+          "recording": "plugins/runs/artifacts/runs-follow.txt"
         }
       ]
     },
@@ -269,7 +269,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/runs-replay-session.txt"
+          "recording": "plugins/runs/artifacts/runs-replay-session.txt"
         }
       ]
     },
@@ -312,11 +312,6 @@
         },
         {
           "kind": "unit",
-          "file": "plugins/observability/test/inspector.test.ts",
-          "test": "joins the run journal, the span trees that drove it, the verdicts they met and the usage they recorded"
-        },
-        {
-          "kind": "unit",
           "file": "plugins/runs/test/timeline-failures.test.ts",
           "test": "the same tool failing the same way on several steps is one entry with a count"
         },
@@ -327,11 +322,11 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/runs-inspector-session.txt"
+          "recording": "plugins/runs/artifacts/runs-inspector-session.txt"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/runs-inspect.txt"
+          "recording": "plugins/runs/artifacts/runs-inspect.txt"
         }
       ]
     },
@@ -360,7 +355,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/runs-storage.txt"
+          "recording": "plugins/runs/artifacts/runs-storage.txt"
         }
       ]
     },

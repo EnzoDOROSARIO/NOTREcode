@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Context, Effect, Schema } from 'effect'
 
 /**
@@ -194,6 +194,7 @@ export const QuestionStored = Context.Reference<(question: Question) => Effect.E
 export const questionsAnswer = defineOperation({
   id: 'questions.answer',
   kind: 'mutation',
+  exposure: ['ui'],
   description:
     'Answer an open question: `selected` option labels and/or a `custom` text; neither skips it. The waiting agent continues with the answer. An expired question can still be answered: the asking thread gets the answer as a message and its agent is woken. Only a person answers. `fromMessageId` confirms the person’s own chat reply the agent proposed for this question, instead of the choices. Runs only when the user answers.',
   input: Schema.Struct({
@@ -289,6 +290,7 @@ export const questionsUnlink = defineOperation({
 export const questionsGet = defineOperation({
   id: 'questions.get',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'One question with its choices, preview and answer: by `id`, or the question a `questions.ask` tool call of a thread asked (`threadId` + `callId`, as the timeline card asks). Read-only.',
   input: Schema.Struct({
@@ -305,6 +307,7 @@ export const questionsGet = defineOperation({
 export const questionsList = defineOperation({
   id: 'questions.list',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'Questions asked of the caller, newest first; `status: "open"` (default) lists what still waits for an answer, and `status: "all"` every status including answered, withdrawn and expired. Read-only.',
   input: Schema.Struct({
@@ -317,7 +320,7 @@ export const questionsList = defineOperation({
 })
 
 /**
- * What the two records read as in one list (`docs/research/thread-questions-2026-12-08.md` §8.2): a question keeps its
+ * What the two records read as in one list (`plugins/agent-loop/README.md`): a question keeps its
  * own statuses and an ask its work stages, so the row normalizes only for grouping and filters. `direction` is the
  * person's side of the exchange, rendered "Asked you" or "You asked". `detail` is the one line the thread card and the
  * panel show, and `mark` its glyph state: computed here, never in a view.

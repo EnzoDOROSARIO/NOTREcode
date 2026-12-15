@@ -28,5 +28,5 @@ export const homeOf = (caller: CallerShape) =>
 export const federationOff = (directory: string) =>
   failure(
     'federation is not enabled in this installation',
-    `Turn it on with \`notre config set federation.enabled true\` (this installation's home: ${directory}), then \`notre serve\` so the other installation can reach you. That teammate gets their id from \`notre federation id\` on their machine; pass it as \`--with\`.`,
+    `Turn it on with \`notre plugins enable federation\` (this installation's home: ${directory}), then \`notre serve\` so the other installation can reach you. That teammate gets their id from \`notre federation id\` on their machine; pass it as \`--with\`.`,
   )

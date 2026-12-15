@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, FileSystem, Path } from 'effect'
 import { skillsImportable } from '../src/contracts.ts'
 import { skillsPlugin } from '../src/plugin.ts'
@@ -33,11 +33,12 @@ const scratch = Effect.gen(function* () {
   yield* Effect.addFinalizer(() => fs.chmod(locked, 0o755).pipe(Effect.ignore))
   yield* fs.chmod(locked, 0o000)
   yield* fs.makeDirectory(installed, { recursive: true })
+
   return { harness, installed }
 })
 
 const kernelOn = (dirs: { readonly harness: string; readonly installed: string }) =>
-  makeKernel([skillsPlugin({ installed: dirs.installed, harnessHome: dirs.harness, expose: false })])
+  makeKernel([skillsPlugin({ installed: dirs.installed, harnessHome: dirs.harness })])
 
 describe('skills importable with an unreadable entry', () => {
   it.live(

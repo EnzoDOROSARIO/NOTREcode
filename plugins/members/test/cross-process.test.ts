@@ -1,11 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, withInvocation } from '@notrecode/kernel'
-import { builtinPlugins, local } from '@notrecode/runtime'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { local, distributionBuiltins } from '@notrecode/runtime'
 import { messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { ConfigProvider, Context, Effect, Exit, FileSystem, Layer, Path } from 'effect'
 import { membersAdd, membersList, membersRemove, orgsCreate } from '../src/contracts.ts'
 import { alice, bob, open, root } from './harness.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /** The built-ins membership needs; the rest would only slow two boots down. */
 const builtins = builtinPlugins.filter(entry => ['threads', 'runs', 'members'].includes(entry.id))
@@ -14,7 +18,8 @@ const builtins = builtinPlugins.filter(entry => ['threads', 'runs', 'members'].i
 const runtimeOn = (home: string) =>
   Effect.gen(function* () {
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
-    const context = yield* Layer.build(local({ project: null, pluginLoad: 'off', builtins }).pipe(Layer.provide(environment)))
+    const context = yield* Layer.build(local({ project: null, pluginLoad: 'off', builtins: () => builtins }).pipe(Layer.provide(environment)))
+
     return Context.get(context, Kernel)
   })
 
@@ -32,6 +37,7 @@ const twoRuntimes = Effect.gen(function* () {
       events: { backend: 'sqlite', pollIntervalMs: 10 },
     }),
   )
+
   return [yield* runtimeOn(home), yield* runtimeOn(home)] as const
 })
 

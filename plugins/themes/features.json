@@ -21,7 +21,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/theme-part.test.ts",
+          "file": "plugins/themes/test/theme-part.test.ts",
           "test": "picking a contributed theme paints it and saves it with the motion choice kept"
         },
         {
@@ -31,33 +31,33 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/themes.system.test.ts",
+          "file": "plugins/themes/test/themes.system.test.ts",
           "test": "offers every theme with a preview, paints the picked one with its decoration at rest, and keeps it on reload"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/themes/themes-desktop-02-koi-pond-thread.png",
-          "phone": "apps/web/artifacts/themes/themes-phone-02-koi-pond-thread.png"
+          "desktop": "plugins/themes/artifacts/themes-desktop-02-koi-pond-thread.png",
+          "phone": "plugins/themes/artifacts/themes-phone-02-koi-pond-thread.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/themes/themes-motion-desktop-koi-pond-0.png",
-          "phone": "apps/web/artifacts/themes/themes-motion-phone-koi-pond.png"
+          "desktop": "plugins/themes/artifacts/themes-motion-desktop-koi-pond-0.png",
+          "phone": "plugins/themes/artifacts/themes-motion-phone-koi-pond.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/themes/themes-motion-desktop-snow-pines-0.png",
-          "phone": "apps/web/artifacts/themes/themes-motion-phone-snow-pines.png"
+          "desktop": "plugins/themes/artifacts/themes-motion-desktop-snow-pines-0.png",
+          "phone": "plugins/themes/artifacts/themes-motion-phone-snow-pines.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/themes/themes-desktop-01-koi-pond-light.png",
-          "phone": "apps/web/artifacts/themes/themes-phone-01-picker.png"
+          "desktop": "plugins/themes/artifacts/themes-desktop-01-koi-pond-light.png",
+          "phone": "plugins/themes/artifacts/themes-phone-01-picker.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/themes/themes-motion-desktop-glyph-reef.png",
-          "phone": "apps/web/artifacts/themes/themes-motion-phone-glyph-reef.png"
+          "desktop": "plugins/themes/artifacts/themes-motion-desktop-glyph-reef.png",
+          "phone": "plugins/themes/artifacts/themes-motion-phone-glyph-reef.png"
         }
       ]
     }

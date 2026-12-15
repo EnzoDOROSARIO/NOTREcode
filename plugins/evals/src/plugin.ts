@@ -1,4 +1,5 @@
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { Effect, FileSystem, Path } from 'effect'
@@ -32,6 +33,7 @@ export const evalsPlugin = (options: EvalsOptions = {}) =>
         path: yield* Path.Path,
         spawner: yield* ChildProcessSpawner.ChildProcessSpawner,
       })
+
       return [
         contribute(evalsTasks).impl({ name: 'files', strength: 'default', run: () => runner.tasks }),
         contribute(evalsNew).impl({ name: 'files', strength: 'default', run: runner.create }),

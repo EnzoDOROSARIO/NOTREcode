@@ -163,6 +163,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
                 yield* sql`SELECT id, detail AS excerpt FROM self_improve_patterns
                   WHERE key = ${row.key} AND ${filters({ kind, since: query.since })} ORDER BY at DESC, rowid DESC LIMIT 3`,
               )
+
               return {
                 key: row.key,
                 kind,
@@ -209,6 +210,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             ),
           )
           const total = yield* decodeCount(yield* sql`SELECT COUNT(*) AS total FROM self_improve_events WHERE ${filters(query)}`)
+
           return { signals, events: total[0]?.total ?? 0 }
         }),
       ),

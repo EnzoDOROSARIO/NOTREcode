@@ -110,7 +110,14 @@ const brandOf = (input: { readonly kind?: string; readonly provider?: string | n
   const fromProvider = namedBrands.find(([, pattern]) => pattern.test(provider.toLowerCase()))?.[0]
   if (fromProvider !== undefined) return fromProvider
   if (input.kind === 'api') return 'key'
-  const named = `${input.model ?? ''} ${input.agent ?? ''}`.toLowerCase()
+  const model = (input.model ?? '').toLowerCase()
+  // The model's own name after its route (`opencode-go/deepseek-v4.1-flash` is DeepSeek's), then the whole id.
+  const maker = model.slice(model.lastIndexOf('/') + 1)
+  if (maker !== '') {
+    const fromMaker = namedBrands.find(([, pattern]) => pattern.test(maker))?.[0]
+    if (fromMaker !== undefined) return fromMaker
+  }
+  const named = `${model} ${input.agent ?? ''}`.toLowerCase()
   return namedBrands.find(([, pattern]) => pattern.test(named))?.[0] ?? null
 }
 

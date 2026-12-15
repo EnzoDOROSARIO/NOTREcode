@@ -45,16 +45,16 @@ const where = card('host-open.where', {
   title: 'Where',
   strip: 'never',
   facts: [
-    { label: 'Machine', value: 'm1-perso', tip: null, icon: 'monitor', copy: null, open: null },
+    { label: 'Machine', value: 'mac-1', tip: null, icon: 'monitor', copy: null, open: null },
     { label: 'Folder', value: 'postplan own workspace', tip: '/srv/postplan-threads/thread-9037b303', icon: 'folder', copy: null, open: null },
   ],
 })
-const changes = card('workspace-jj.changes', {
+const changes = card('workspace.changes', {
   title: 'Changes',
   needs: 'A revision has conflicts: resolve them before landing',
   summary: 'main · 2 to land',
   actions: [
-    { id: 'land', title: 'Land', icon: null, command: 'page.workspacejj.land', input: {}, primary: true, places: true, quiet: false },
+    { id: 'land', title: 'Land', icon: null, command: 'page.workspace.land', input: {}, primary: true, places: true, quiet: false },
     { id: 'review', title: 'Review', icon: null, command: 'page.panel.open', input: {}, primary: false, places: true, quiet: false },
   ],
 })
@@ -80,7 +80,7 @@ const subagents = card('delegation.subagents', {
   ],
 })
 
-const props = { panel: 'p1', part: 'column', threadId: 't1', since: null, open: null, folded: [], phone: true, answering: false } as const
+const props = { panel: 'p1', part: 'column', threadId: 't1', since: null, open: null, folded: [], width: 320, phone: true, answering: false } as const
 
 const loaded = (
   cards: ReadonlyArray<ContextCardView>,
@@ -88,6 +88,7 @@ const loaded = (
 ) =>
   Effect.gen(function* () {
     const scene = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, ...patch })
+
     scene.subscription(Subscription.keyOf('read', ['t1', null]), ContextColumnMessage.Refresh())
     scene.expectHas(LoadCards.make({ threadId: 't1', since: null }))
     scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards }))
@@ -155,12 +156,12 @@ describe('the context column', () => {
       const scene = yield* loaded([changes, where, subagents])
       // What needs the person is the card's own header line, once: no second banner above the column.
       scene.expect(Locator.attr('data-part', 'context-attention')).toBeAbsent()
-      scene.expect(Locator.attr('data-context-card', 'workspace-jj.changes')).toHaveText(/A revision has conflicts: resolve them before landing/u)
-      assert.deepStrictEqual(cardIds(scene), ['workspace-jj.changes', 'host-open.where', 'delegation.subagents'])
+      scene.expect(Locator.attr('data-context-card', 'workspace.changes')).toHaveText(/A revision has conflicts: resolve them before landing/u)
+      assert.deepStrictEqual(cardIds(scene), ['workspace.changes', 'host-open.where', 'delegation.subagents'])
       scene
-        .expect(Locator.inside(Locator.attr('data-context-card', 'workspace-jj.changes'), Locator.attr('data-part', 'context-card-summary')))
+        .expect(Locator.inside(Locator.attr('data-context-card', 'workspace.changes'), Locator.attr('data-part', 'context-card-summary')))
         .toHaveText('A revision has conflicts: resolve them before landing')
-      scene.expect(Locator.attr('data-context-card', 'host-open.where')).toHaveText(/Machine.*m1-perso/su)
+      scene.expect(Locator.attr('data-context-card', 'host-open.where')).toHaveText(/Machine.*mac-1/su)
       // A folder reads by its name; its full path is the tooltip, always, not only when the name is cut.
       const folder = Locator.inside(Locator.attr('data-context-card', 'host-open.where'), Locator.attr('data-tip', '/srv/postplan-threads/thread-9037b303'))
       scene.expect(folder).toHaveText('postplan own workspace')
@@ -175,7 +176,7 @@ describe('the context column', () => {
         Locator.all(scene.root, Locator.attr('data-context-action', 'review')).map(node => node.attrs?.['data-primary']),
         [undefined],
       )
-      scene.click(Locator.attr('data-context-action', 'land')).emitted(ContextColumnEvents.Ran({ command: 'workspacejj.land', input: {} }))
+      scene.click(Locator.attr('data-context-action', 'land')).emitted(ContextColumnEvents.Ran({ command: 'workspace.land', input: {} }))
       scene.click(Locator.attr('data-part', 'context-row')).emitted(ContextColumnEvents.Ran({ command: 'thread.open', input: { threadId: 'c1' } }))
     }),
   )
@@ -242,6 +243,33 @@ describe('the context column', () => {
       scene.expect(Locator.attr('data-part', 'context-column')).toHaveAttribute('data-folded', '')
       scene.expect(Locator.attr('data-part', 'context-open')).toExist()
       scene.expect(Locator.attr('data-part', 'context-loading')).toBeAbsent()
+    }),
+  )
+
+  // Owner 2026-12-14: folded, the column is a strip with one icon per card; resting on one floats that card, pressing pins
+  // the column open on it.
+  it.effect('folded, draws one icon per card, floats a card on hover and pins the column open on it when pressed', () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([where, subagents], { open: false })
+      scene.expect(Locator.attr('data-card', 'delegation.subagents')).toExist()
+      scene.expect(Locator.attr('data-card', 'host-open.where')).toExist()
+      scene.expect(Locator.attr('data-part', 'context-peek')).toBeAbsent()
+      scene.fire(Locator.attr('data-card', 'delegation.subagents'), 'mouseenter')
+      scene.expect(Locator.inside(Locator.attr('data-part', 'context-peek'), Locator.attr('data-context-card', 'delegation.subagents'))).toExist()
+      scene
+        .click(Locator.attr('data-card', 'delegation.subagents'))
+        .emitted(ContextColumnEvents.Ran({ command: 'context.fold', input: { card: 'delegation.subagents', folded: false } }))
+        .emitted(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open: true } }))
+      scene.expect(Locator.attr('data-part', 'context-peek')).toBeAbsent()
+    }),
+  )
+
+  it.effect('open, keeps an edge for its width handle; folded, it has none', () =>
+    Effect.gen(function* () {
+      const open = yield* loaded([where])
+      open.expect(Locator.attr('data-part', 'context-edge')).toExist()
+      const folded = yield* loaded([where], { open: false })
+      folded.expect(Locator.attr('data-part', 'context-edge')).toBeAbsent()
     }),
   )
 
@@ -346,6 +374,31 @@ it.effect('a settled row with its answer reads as the transcript decision row: t
     column.expect(Locator.attr('data-part', 'context-row-avatar')).toBeAbsent()
     column.expect(Locator.attr('data-part', 'context-row-meta')).toBeAbsent()
     column.expect(Locator.attr('data-part', 'context-row-value')).toBeAbsent()
+  }),
+)
+
+// A finished background job has no avatar: its check sits inline before the title, not as a Questions decision row.
+it.effect('a passed row with a detail and no avatar keeps one row: glyph inline, title, muted detail, right-hand value', () =>
+  Effect.gen(function* () {
+    const row = { since: null, new: false, divider: null, open: null, links: [] }
+    const jobs = card('delegation.background-jobs', {
+      title: 'Background jobs',
+      rows: [
+        {
+          ...row,
+          label: 'Wake when any executor run finishes',
+          detail: 'until s=$(notre runs list …',
+          value: 'exit 0 · 4m 10s',
+          state: 'passed',
+          avatar: null,
+        },
+      ],
+    })
+    const column = yield* loaded([jobs])
+    column.expect(Locator.attr('data-part', 'context-row-decision')).toBeAbsent()
+    column.expect(Locator.attr('data-part', 'context-row-answer')).toBeAbsent()
+    column.expect(Locator.attr('data-part', 'context-row-mark')).toHaveCount(1)
+    column.expect(Locator.attr('data-part', 'context-row-value')).toHaveText('exit 0 · 4m 10s')
   }),
 )
 
@@ -462,7 +515,7 @@ describe("a phone's context strip", () => {
       scene.resolve(HtmlCommand.Focus, { found: true })
       scene.expect(Locator.attr('data-part', 'context-sheet')).toExist()
       scene.expect(Locator.attr('data-part', 'context-sheet-title')).toHaveText('Context')
-      assert.deepStrictEqual(cardIds(scene), ['workspace-jj.changes', 'host-open.where', 'delegation.subagents'])
+      assert.deepStrictEqual(cardIds(scene), ['workspace.changes', 'host-open.where', 'delegation.subagents'])
       // The first card's actions are pinned in the sheet's footer, drawn once, so the first stop never cuts them.
       scene.expect(Locator.inside(Locator.attr('data-part', 'context-sheet-footer'), Locator.attr('data-context-action', 'land'))).toExist()
       scene.expect(Locator.attr('data-context-action', 'land')).toHaveCount(1)
@@ -548,7 +601,7 @@ describe("a phone's context strip", () => {
 
   it.effect('a panel action opens where its view goes by default, and its chevron offers every place the dock has', () =>
     Effect.gen(function* () {
-      const graph = card('workspace-jj.changes', {
+      const graph = card('workspace.changes', {
         title: 'Changes',
         actions: [
           {
@@ -569,9 +622,9 @@ describe("a phone's context strip", () => {
         .emitted(ContextColumnEvents.Ran({ command: 'panel.open', input: { kind: 'vcs-history', params: { threadId: 't1' } } }))
       scene.expect(Locator.attr('data-context-place-item')).toBeAbsent()
       // The places are the kit's menu (a top-layer popover no card clips), anchored to the chevron it opened from.
-      const menu = 'place:context-p1-workspace-jj-changes-place-graph'
+      const menu = 'place:context-p1-workspace-changes-place-graph'
       scene.click(Locator.attr('data-context-place', 'graph')).expect(Locator.attr('data-context-place-item')).toHaveCount(5)
-      scene.expect(Locator.attr('data-context-place', 'graph')).toHaveAttribute('aria-controls', 'context-p1-workspace-jj-changes-place-graph-menu')
+      scene.expect(Locator.attr('data-context-place', 'graph')).toHaveAttribute('aria-controls', 'context-p1-workspace-changes-place-graph-menu')
       // This scene is a phone: its sheet has no room below the last card, so the places open above the chevron.
       scene.expect(Locator.attr('data-context-place-menu')).toHaveAttribute('data-context-place-menu', 'above')
       // A wide pane keeps the popover under the chevron, so it never covers the facts its card just showed.
@@ -593,6 +646,53 @@ describe("a phone's context strip", () => {
         .childEmit(Menu, menu, MenuEvents.Picked({ value: 'reset' }))
         .emitted(ContextColumnEvents.Ran({ command: 'panel.place.reset', input: { kind: 'vcs-history' } }))
       scene.expect(Locator.attr('data-context-place-item')).toBeAbsent()
+    }),
+  )
+})
+
+describe('the context column never waits forever', () => {
+  const opened = () =>
+    Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(ContextColumnNoDeps, props)
+      scene.subscription(Subscription.keyOf('read', ['t1', null]), ContextColumnMessage.Refresh())
+
+      return scene
+    })
+
+  it.effect('a busy run asks again while the read is out: the read finishes, then one more runs', () =>
+    Effect.gen(function* () {
+      const scene = yield* opened()
+      // A Claude Code run ends a tool call every few hundred ms; each one asked for the cards again and cut the read out.
+      scene.subscription(Subscription.keyOf('changes', 't1'), ContextColumnMessage.Refresh())
+      scene.subscription(Subscription.keyOf('changes', 't1'), ContextColumnMessage.Refresh())
+      assert.strictEqual(scene.interrupted.length, 0, 'no read was cut')
+      scene.expectExact(LoadCards.make({ threadId: 't1', since: null }))
+      scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [where] }))
+      scene.expect(Locator.attr('data-part', 'context-loading')).toBeAbsent()
+      scene.expect(Locator.attr('data-context-card', 'host-open.where')).toExist()
+      scene.expectExact(LoadCards.make({ threadId: 't1', since: null }))
+      scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [where, changes] }))
+      scene.expect(Locator.attr('data-context-card', 'workspace.changes')).toExist()
+      scene.expectNone()
+    }),
+  )
+
+  it.effect('a read that fails or runs out of time shows why with Retry, never a skeleton for good', () =>
+    Effect.gen(function* () {
+      const scene = yield* opened()
+      scene.resolve(LoadCards, ContextColumnMessage.LoadFailed({ threadId: 't1', message: 'the server did not answer within 15s' }))
+      scene.expect(Locator.attr('data-part', 'context-loading')).toBeAbsent()
+      scene.expect(Locator.attr('data-part', 'context-failed')).toHaveText(/did not answer within 15s/u)
+      scene.click(Locator.attr('data-part', 'context-retry'))
+      scene.expectExact(LoadCards.make({ threadId: 't1', since: null }))
+      scene.expect(Locator.attr('data-part', 'context-loading')).toExist()
+      scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [where] }))
+      scene.expect(Locator.attr('data-part', 'context-failed')).toBeAbsent()
+      // A later read that fails keeps the cards already drawn.
+      scene.subscription(Subscription.keyOf('every'), ContextColumnMessage.Refresh())
+      scene.resolve(LoadCards, ContextColumnMessage.LoadFailed({ threadId: 't1', message: 'Disconnected' }))
+      scene.expect(Locator.attr('data-context-card', 'host-open.where')).toExist()
+      scene.expect(Locator.attr('data-part', 'context-failed')).toBeAbsent()
     }),
   )
 })

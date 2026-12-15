@@ -50,6 +50,7 @@ export class LoadModels extends Command.Service<LoadModels>()('models-island/Loa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(modelsList, {}).pipe(
           Effect.match({
@@ -70,6 +71,7 @@ export class LoadRecommend extends Command.Service<LoadRecommend>()('models-isla
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(modelsRecommend, {}).pipe(
           Effect.match({
@@ -89,6 +91,7 @@ export class LoadLimits extends Command.Service<LoadLimits>()('models-island/Loa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ model }: { readonly model: string }) =>
         client.invoke(modelsLimits, { model }).pipe(
           Effect.match({
@@ -112,6 +115,7 @@ export class RefreshCatalog extends Command.Service<RefreshCatalog>()('models-is
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(modelsCatalogRefresh, {}).pipe(
           Effect.match({

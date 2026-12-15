@@ -161,12 +161,14 @@ export class LoadTeam extends Command.Service<LoadTeam>()('team-island/LoadTeam'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.gen(function* () {
           const teams = yield* client.invoke(teamList, {})
           // No team yet: the feed would refuse (`not-found`), and the panel shows how one is created instead.
           if (teams.length === 0) return TeamMessage.Loaded({ teams: [], rows: [], problems: [] })
           const feed = yield* client.invoke(teamFeed, {})
+
           return TeamMessage.Loaded({ teams: [...teams], rows: [...feed.rows], problems: [...feed.problems] })
         }).pipe(Effect.match({ onSuccess: loaded => loaded, onFailure: failed }))
     }),
@@ -181,6 +183,7 @@ export class InviteCode extends Command.Service<InviteCode>()('team-island/Invit
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ team }: { readonly team: string }) =>
         client
           .invoke(teamInvite, { team })
@@ -197,6 +200,7 @@ export class JoinWithLink extends Command.Service<JoinWithLink>()('team-island/J
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ url, code }: { readonly url: string; readonly code: string }) =>
         client.invoke(teamJoin, { url, code }).pipe(
           Effect.match({
@@ -235,6 +239,7 @@ export class LoadComments extends Command.Service<LoadComments>()('team-island/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread }: { readonly thread: string }) =>
         client
           .invoke(teamComments, { thread })
@@ -251,6 +256,7 @@ export class Comment extends Command.Service<Comment>()('team-island/Comment', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread, text }: { readonly thread: string; readonly text: string }) =>
         client.invoke(teamComment, { thread, text }).pipe(Effect.match({ onSuccess: () => TeamMessage.Commented({ thread }), onFailure: failed }))
     }),
@@ -265,6 +271,7 @@ export class SetLevel extends Command.Service<SetLevel>()('team-island/SetLevel'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: { readonly team: string; readonly thread?: string; readonly project?: string; readonly level: 'private' | 'team' | 'steerable' }) => {
         const target = input.thread === undefined ? (input.project === undefined ? undefined : { project: input.project }) : { thread: input.thread }
         if (target === undefined)
@@ -287,6 +294,7 @@ export class SetRole extends Command.Service<SetRole>()('team-island/SetRole', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ team, member, role }: { readonly team: string; readonly member: string; readonly role: 'admin' | 'member' }) =>
         (role === 'admin' ? client.invoke(teamPromote, { team, member }) : client.invoke(teamDemote, { team, member })).pipe(
           Effect.match({ onSuccess: () => TeamMessage.Changed(), onFailure: failed }),
@@ -303,6 +311,7 @@ export class AskRemoveMember extends Command.Service<AskRemoveMember>()('team-is
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ team, member, name }: { readonly team: string; readonly member: string; readonly name: string }) =>
         askPerson<typeof TeamMessage.Type>(dialogs, {
           plugin: 'team',
@@ -326,6 +335,7 @@ export class RemoveMember extends Command.Service<RemoveMember>()('team-island/R
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ team, member }: { readonly team: string; readonly member: string }) =>
         client.invoke(teamRemove, { team, member, confirm: true }).pipe(Effect.match({ onSuccess: () => TeamMessage.Changed(), onFailure: failed }))
     }),
@@ -566,28 +576,28 @@ const memberView = TeamDef.fragment((h, model: TeamModel, team: TeamView, member
         .class(panelClasses.rowMain)
         .children(h.span.class(styles.name).children(member.name), h.span.class(classes(panelClasses.mono, styles.address)).children(member.url)),
       h.span.class(styles.role).children(`${member.role}${owner ? ' · owner' : ''}`),
-      team.own && !owner
-        ? h.div.class(panelClasses.rowActions).children(
-            Button(h, {
-              props: { type: 'button', disabled: model.busy },
-              onPress: TeamMessage.ClickedRole({
-                team: team.signed.roster.team,
-                member: member.installation,
-                role: member.role === 'member' ? 'admin' : 'member',
-              }),
-            })
-              .attr('data-member-action', member.role === 'member' ? 'promote' : 'demote')
-              .class(buttonClasses.ghostSm)
-              .children(member.role === 'member' ? 'Make admin' : 'Make member'),
-            Button(h, {
-              props: { type: 'button', disabled: model.busy },
-              onPress: TeamMessage.ClickedRemove({ team: team.signed.roster.team, member: member.installation, name: member.name }),
-            })
-              .attr('data-member-action', 'remove')
-              .class(buttonClasses.dangerGhost)
-              .children('Remove'),
-          )
-        : null,
+      team.own &&
+        !owner &&
+        h.div.class(panelClasses.rowActions).children(
+          Button(h, {
+            props: { type: 'button', disabled: model.busy },
+            onPress: TeamMessage.ClickedRole({
+              team: team.signed.roster.team,
+              member: member.installation,
+              role: member.role === 'member' ? 'admin' : 'member',
+            }),
+          })
+            .attr('data-member-action', member.role === 'member' ? 'promote' : 'demote')
+            .class(buttonClasses.ghostSm)
+            .children(member.role === 'member' ? 'Make admin' : 'Make member'),
+          Button(h, {
+            props: { type: 'button', disabled: model.busy },
+            onPress: TeamMessage.ClickedRemove({ team: team.signed.roster.team, member: member.installation, name: member.name }),
+          })
+            .attr('data-member-action', 'remove')
+            .class(buttonClasses.dangerGhost)
+            .children('Remove'),
+        ),
     )
 })
 
@@ -599,9 +609,9 @@ const teamView = TeamDef.fragment((h, model: TeamModel, team: TeamView) =>
     .class(styles.team)
     .children(
       h.p.class(styles.meta).children(`${team.signed.roster.repoKey} · v${team.signed.roster.version} · ${team.verified ? 'verified' : 'unverified'}`),
-      model.invite !== null && model.invite.team === team.signed.roster.team
-        ? inviteView(h, { link: inviteLink(model.invite, served()), expiresAt: model.invite.expiresAt })
-        : null,
+      model.invite !== null &&
+        model.invite.team === team.signed.roster.team &&
+        inviteView(h, { link: inviteLink(model.invite, served()), expiresAt: model.invite.expiresAt }),
       h.section.class(panelClasses.section).children(
         h.div
           .class(styles.sectionHead)
@@ -613,19 +623,18 @@ const teamView = TeamDef.fragment((h, model: TeamModel, team: TeamView) =>
           .class(panelClasses.list)
           .children(...team.signed.roster.members.map(member => memberView(h, model, team, member))),
       ),
-      team.project === null
-        ? null
-        : h.div.class(styles.setting).children(
-            h.span.class(panelClasses.sectionTitle).children('Project visibility'),
-            levelControl(h, {
-              team: team.signed.roster.team,
-              project: team.project,
-              thread: null,
-              current: null,
-              busy: model.busy,
-              label: 'Project visibility',
-            }),
-          ),
+      team.project !== null &&
+        h.div.class(styles.setting).children(
+          h.span.class(panelClasses.sectionTitle).children('Project visibility'),
+          levelControl(h, {
+            team: team.signed.roster.team,
+            project: team.project,
+            thread: null,
+            current: null,
+            busy: model.busy,
+            label: 'Project visibility',
+          }),
+        ),
     ),
 )
 
@@ -635,9 +644,9 @@ const commentsView = TeamDef.fragment((h, model: TeamModel, row: TeamRow) =>
     .attr('data-comments', row.thread)
     .class(styles.comments)
     .children(
-      model.commentsOf === row.thread && model.comments.length === 0
-        ? h.p.class(settingsNote).children('No comment yet: a comment stays here, and the agent never reads it.')
-        : null,
+      model.commentsOf === row.thread &&
+        model.comments.length === 0 &&
+        h.p.class(settingsNote).children('No comment yet: a comment stays here, and the agent never reads it.'),
       ...(model.commentsOf === row.thread ? model.comments : []).map(comment =>
         h.div
           .key(comment.id)
@@ -688,7 +697,7 @@ const feedRowView = TeamDef.fragment((h, model: TeamModel, row: TeamRow) =>
           .class(buttonClasses.ghostSm)
           .children(model.commentsOf === row.thread ? 'Hide comments' : 'Comments'),
       ),
-      model.commentsOf === row.thread || model.draft !== '' ? commentsView(h, model, row) : null,
+      (model.commentsOf === row.thread || model.draft !== '') && commentsView(h, model, row),
     ),
 )
 
@@ -888,7 +897,7 @@ export const TeamNoDeps = TeamDef.make({
               : [],
         }),
         model.error === '' ? h.p.attr('id', 'team-error') : PanelParts.error(h, { message: model.error, id: 'team-error' }),
-        model.notice === '' ? null : h.p.attr('id', 'team-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
+        model.notice !== '' && h.p.attr('id', 'team-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
         teams.length === 0
           ? [
               // A joiner has no team yet: the link a teammate sent is the other way in.
@@ -942,32 +951,30 @@ export const TeamNoDeps = TeamDef.make({
                         })),
                       ],
                     }),
-                model.problems.length === 0
-                  ? null
-                  : h.ul
-                      .attr('data-feed-problems', '')
-                      .class(panelClasses.list)
-                      .children(
-                        ...model.problems.map(problem =>
-                          h.li
-                            .key(`${problem.member}:${problem.problem}`)
-                            .class(classes(panelClasses.row, panelClasses.rowStack))
-                            .children(
-                              h.span.class(styles.name).children(`${problem.member} did not answer`),
-                              h.p.class(styles.facts).children(problem.problem),
-                              h.p.class(styles.complete).children(problem.hint),
-                            ),
-                        ),
+                model.problems.length !== 0 &&
+                  h.ul
+                    .attr('data-feed-problems', '')
+                    .class(panelClasses.list)
+                    .children(
+                      ...model.problems.map(problem =>
+                        h.li
+                          .key(`${problem.member}:${problem.problem}`)
+                          .class(classes(panelClasses.row, panelClasses.rowStack))
+                          .children(
+                            h.span.class(styles.name).children(`${problem.member} did not answer`),
+                            h.p.class(styles.facts).children(problem.problem),
+                            h.p.class(styles.complete).children(problem.hint),
+                          ),
                       ),
-                shared.length === 0
-                  ? null
-                  : h.ul
-                      .attr('data-feed', '')
-                      .class(panelClasses.list)
-                      .children(...rows.map(row => feedRowView(h, model, row))),
-                shared.length > 0 && rows.length === 0
-                  ? h.p.attr('data-feed-filtered-empty', '').class(panelClasses.note).children(`Nothing from ${model.filter} right now.`)
-                  : null,
+                    ),
+                shared.length !== 0 &&
+                  h.ul
+                    .attr('data-feed', '')
+                    .class(panelClasses.list)
+                    .children(...rows.map(row => feedRowView(h, model, row))),
+                shared.length > 0 &&
+                  rows.length === 0 &&
+                  h.p.attr('data-feed-filtered-empty', '').class(panelClasses.note).children(`Nothing from ${model.filter} right now.`),
               ),
               joinView(h, model, 'Join another team'),
             ],

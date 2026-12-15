@@ -1,3 +1,0 @@
-$ mao web fetch http://127.0.0.1:<port>/notes
-error: refused to fetch http://127.0.0.1:<port>/notes: 127.0.0.1 is a loopback address
-hint: web.fetch only reaches public addresses. To reach this host on purpose, add "127.0.0.1" (or its CIDR range) to plugins.builtin.web-tools.config.fetch.allowHosts.

@@ -51,7 +51,7 @@ export interface IrohReach {
   readonly relayUrl: string | null
 }
 
-export interface IrohListening {
+interface IrohListening {
   readonly reach: IrohReach
   /** Resolves with the next peer's carrier: one connection, one bi-stream. */
   readonly accept: Effect.Effect<Carrier, IrohCarrierFailed>
@@ -103,52 +103,52 @@ const pathOf = (connection: Connection): Effect.Effect<CarrierPath, IrohCarrierF
  * `send` opens it, which is what makes the accepting side's `acceptBi` resolve. The end-to-end channel writes its hello
  * before reading anything, so neither side waits on a stream that does not exist yet.
  */
-const carrierOf = (options: {
+const carrierOf = Effect.fn('carrier of')(function* (options: {
   readonly connection: Connection
   readonly stream: Effect.Effect<BiStream, IrohCarrierFailed>
-}): Effect.Effect<Carrier, IrohCarrierFailed> =>
-  Effect.gen(function* () {
-    const path = yield* pathOf(options.connection)
-    const openedStream = yield* Effect.cached(options.stream)
-    const reading = Semaphore.makeUnsafe(1)
-    const writing = Semaphore.makeUnsafe(1)
-    const readExactly = (size: number) =>
-      Effect.gen(function* () {
-        const opened = yield* openedStream.pipe(
-          Effect.mapError(error => new CarrierClosed({ code: 1000, reason: `the iroh bi-stream did not open: ${error.message}` })),
-        )
-        return yield* Effect.tryPromise({
-          try: async () => Uint8Array.from(await opened.recv.readExact(size)),
-          catch: cause => new CarrierClosed({ code: 1000, reason: `the iroh connection ended while reading: ${describe(cause)}` }),
-        })
+}): Effect.fn.Return<Carrier, IrohCarrierFailed> {
+  const path = yield* pathOf(options.connection)
+  const openedStream = yield* Effect.cached(options.stream)
+
+  const reading = Semaphore.makeUnsafe(1)
+  const writing = Semaphore.makeUnsafe(1)
+  const readExactly = (size: number) =>
+    Effect.gen(function* () {
+      const opened = yield* openedStream.pipe(
+        Effect.mapError(error => new CarrierClosed({ code: 1000, reason: `the iroh bi-stream did not open: ${error.message}` })),
+      )
+      return yield* Effect.tryPromise({
+        try: async () => Uint8Array.from(await opened.recv.readExact(size)),
+        catch: cause => new CarrierClosed({ code: 1000, reason: `the iroh connection ended while reading: ${describe(cause)}` }),
       })
-    const receive = reading.withPermits(1)(
+    })
+  const receive = reading.withPermits(1)(
+    Effect.gen(function* () {
+      const header = yield* readExactly(frameBytes)
+      const size = new DataView(header.buffer, header.byteOffset, frameBytes).getUint16(0, false)
+      if (size === 0) return new Uint8Array(0)
+      return yield* readExactly(size)
+    }),
+  )
+  const send = (record: Uint8Array) =>
+    writing.withPermits(1)(
       Effect.gen(function* () {
-        const header = yield* readExactly(frameBytes)
-        const size = new DataView(header.buffer, header.byteOffset, frameBytes).getUint16(0, false)
-        if (size === 0) return new Uint8Array(0)
-        return yield* readExactly(size)
+        if (record.length > maxRecordBytes)
+          return yield* new CarrierWriteFailed({ message: `a ${record.length}-byte record exceeds the 2-byte frame (${maxRecordBytes} bytes)` })
+        const frame = new Uint8Array(frameBytes + record.length)
+        new DataView(frame.buffer).setUint16(0, record.length, false)
+        frame.set(record, frameBytes)
+        const opened = yield* openedStream.pipe(
+          Effect.mapError(error => new CarrierWriteFailed({ message: `the iroh bi-stream did not open: ${error.message}` })),
+        )
+        yield* Effect.tryPromise({
+          try: () => opened.send.writeAll(Array.from(frame)),
+          catch: cause => new CarrierWriteFailed({ message: `the iroh stream did not take the record: ${describe(cause)}` }),
+        })
       }),
     )
-    const send = (record: Uint8Array) =>
-      writing.withPermits(1)(
-        Effect.gen(function* () {
-          if (record.length > maxRecordBytes)
-            return yield* new CarrierWriteFailed({ message: `a ${record.length}-byte record exceeds the 2-byte frame (${maxRecordBytes} bytes)` })
-          const frame = new Uint8Array(frameBytes + record.length)
-          new DataView(frame.buffer).setUint16(0, record.length, false)
-          frame.set(record, frameBytes)
-          const opened = yield* openedStream.pipe(
-            Effect.mapError(error => new CarrierWriteFailed({ message: `the iroh bi-stream did not open: ${error.message}` })),
-          )
-          yield* Effect.tryPromise({
-            try: () => opened.send.writeAll(Array.from(frame)),
-            catch: cause => new CarrierWriteFailed({ message: `the iroh stream did not take the record: ${describe(cause)}` }),
-          })
-        }),
-      )
-    return { path, receive, send }
-  })
+  return { path, receive, send }
+})
 
 export const makeIrohCarrier = (options: IrohCarrierOptions = {}): IrohCarriers => {
   const settings = { relays: relaySettingOf(options.settings ?? {}), bindAddr: bindAddressOf(options.settings ?? {}) }
@@ -165,6 +165,7 @@ export const makeIrohCarrier = (options: IrohCarrierOptions = {}): IrohCarriers 
   const required = Effect.gen(function* () {
     const iroh = yield* binding
     if (iroh === undefined) return yield* unavailable
+
     return iroh
   })
 
@@ -178,6 +179,7 @@ export const makeIrohCarrier = (options: IrohCarrierOptions = {}): IrohCarriers 
       Effect.gen(function* () {
         const iroh = yield* required
         const bound = yield* IrohEndpoints.bind({ iroh, identity: input.identity, settings: options.settings ?? {} })
+
         const reach: IrohReach = {
           did: input.identity.did,
           endpoint: bound.endpoint.id().toString(),

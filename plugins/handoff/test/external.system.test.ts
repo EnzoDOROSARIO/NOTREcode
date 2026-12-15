@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend, threadsTree } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'

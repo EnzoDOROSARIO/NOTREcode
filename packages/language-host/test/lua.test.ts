@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { demo, exampleSpec, noGrant, outcomeOf, platform, serve, tagOf } from './harness.ts'
 import { makeLanguageHost } from '../src/index.ts'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 
 const tags = (grant = noGrant) => exampleSpec({ id: 'lua-tags', version: '1.0.0', kind: 'lua', directory: 'lua', entry: ['tags.lua'], grant })
 
@@ -13,6 +13,7 @@ const scripted = (body: string) =>
     const path = yield* Path.Path
     const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-lua-' })
     yield* fs.writeFileString(path.join(root, 'probe.lua'), body)
+
     return { id: 'probe', version: '1.0.0', kind: 'lua' as const, root, entry: ['probe.lua'], grant: noGrant }
   })
 

@@ -1,0 +1,4 @@
+{
+  "regenerate": "node tooling/composition/guards.ts --write exposure-ids",
+  "offenders": {}
+}

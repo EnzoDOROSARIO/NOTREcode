@@ -62,6 +62,7 @@ const toolchainOf = Effect.fn('cache toolchain')(function* (cwd: string) {
   const version = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ version: Schema.String })))(manifest).pipe(
     Effect.orElseSucceed(() => ({ version: 'unknown' })),
   )
+
   return [`node ${host.nodeVersion ?? 'unknown'}`, `${host.platform}-${host.arch}`, `vitest ${version.version}`, `installed ${yield* digest([installed])}`]
 })
 
@@ -87,14 +88,14 @@ export const taskKey = Effect.fn('cache task key')(function* (input: { readonly 
     ...envParts(input.task.env, input.context.environment),
     ...fileParts(inputs),
   ])
+
   return { key, inputs: inputs.length }
 })
 
-const store = (input: { readonly context: CacheContext; readonly entry: Entry }) =>
-  Effect.gen(function* () {
-    const entry = input.context.signer === undefined ? input.entry : yield* Stores.sign({ entry: input.entry, signer: input.context.signer })
-    yield* Effect.forEach(input.context.stores, target => target.put(entry), { concurrency: 'unbounded', discard: true })
-  })
+const store = Effect.fn('cache store')(function* (input: { readonly context: CacheContext; readonly entry: Entry }) {
+  const entry = input.context.signer === undefined ? input.entry : yield* Stores.sign({ entry: input.entry, signer: input.context.signer })
+  yield* Effect.forEach(input.context.stores, target => target.put(entry), { concurrency: 'unbounded', discard: true })
+})
 
 const tail = (text: string, lines = 40) => text.split('\n').slice(-lines).join('\n')
 
@@ -127,6 +128,7 @@ export const runTask = Effect.fn('cache task run')(function* (input: { readonly 
   if (ok && stable) {
     yield* store({ context: input.context, entry: { version: 1, key, task: input.task.name, ok, millis, at: new Date().toISOString(), log } })
   }
+
   return {
     task: input.task.name,
     key,
@@ -228,6 +230,7 @@ export const closureKeyOf = Effect.fn('cache vitest file key')(function* (input:
   readonly listing: (folder: string) => Effect.Effect<string>
 }) {
   const parts = yield* closureParts(input)
+
   if (parts === undefined) return Option.none<string>()
   return Option.some(yield* digest(['vitest result v3', input.project, `${input.file} ${input.tree.get(input.file) ?? 'missing'}`, ...parts]))
 })
@@ -404,6 +407,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
       yield* store({ context: input.context, entry: { version: 1, key: resultKey, task: `vitest ${file}`, ok: true, millis, at, log: '' } })
       stored++
     }
+
     if (unhandled > 0) notes.push(`${unhandled} unhandled error(s): nothing from this run was cached`)
     return {
       files: specifications.length,
@@ -478,6 +482,7 @@ export const runTypecheck = Effect.fn('cache typecheck run')(function* (input: {
         const found = input.context.read
           ? yield* Stores.lookup({ stores: input.context.stores, key, trust: input.context.trust, trusted: input.context.trusted })
           : Option.none()
+
         return { unit, key, hit: Option.isSome(found) ? found.value.from : undefined }
       }),
     { concurrency: 16 },
@@ -510,5 +515,6 @@ export const runTypecheck = Effect.fn('cache typecheck run')(function* (input: {
     for (const miss of misses)
       yield* store({ context: input.context, entry: { version: 1, key: miss.key, task: `typecheck ${miss.unit.id}`, ok: true, millis, at, log: '' } })
   }
+
   return { task: 'typecheck', units: outcomes, ok, millis, detail: `${misses.length} of ${units.length} units ran` }
 })

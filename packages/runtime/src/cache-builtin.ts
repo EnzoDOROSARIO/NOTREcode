@@ -1,6 +1,6 @@
 import { CacheOptions as CacheConfig } from '@notrecode/cache/settings'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /**
  * The fleet coordinator's result cache (`cache.*`). Off by default: a machine earns and reuses its own passes from its

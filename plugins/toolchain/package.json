@@ -10,8 +10,8 @@
     "./toolchain": "./src/toolchain.ts"
   },
   "dependencies": {
+    "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
   },

@@ -57,6 +57,11 @@
           "kind": "unit",
           "file": "plugins/decide/test/jev.test.ts",
           "test": "abstains on a timeout so the caller keeps its own rule, and the call still reaches the endpoint"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/decide/test/jev.test.ts",
+          "test": "resolves the Jev key through the runtime Secrets service when no resolver is passed"
         }
       ]
     },

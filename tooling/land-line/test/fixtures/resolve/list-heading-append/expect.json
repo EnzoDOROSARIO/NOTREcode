@@ -1,0 +1,6 @@
+{
+  "path": ".agents/skills/x.md",
+  "exitCode": 0,
+  "rule": "markdown",
+  "source": "the shape of seq 140/146: each side appends a bullet and its own section under the same heading (tooling/land-shard/README.md, plans/work/work-hierarchy.md)."
+}

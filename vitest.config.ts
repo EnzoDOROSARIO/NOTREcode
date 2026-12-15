@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitest/config'
 import { quarantinedFiles } from './tooling/quarantine/entries.ts'
 import FailureLoadReporter from './tooling/vitest/load-reporter.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** Tests that start real processes, browsers or workerd. Everything else runs in-process. */
 const system = ['poc/interop/test/*.test.ts', 'poc/machine-home-handoff/test/*.test.ts']
@@ -45,7 +46,7 @@ const shared = {
  * project's `globalSetup` (the file that builds and later removes that bundle) runs in this, the main, process. Both read
  * `NOTRECODE_ACCEPTANCE_RUN`, so it is set here as well as forwarded.
  */
-const acceptanceRun = `${Date.now()}-${Math.random().toString(36).slice(2)}`
+const acceptanceRun = `${WallClock.currentTimeMillis()}-${WallClock.randomFloat().toString(36).slice(2)}`
 process.env['NOTRECODE_ACCEPTANCE_RUN'] = acceptanceRun
 
 /**
@@ -97,7 +98,7 @@ export default defineConfig({
           // A test directory that is its own package links its parent under node_modules: never collect through it.
           // A quarantined file (tooling/quarantine/quarantine.json) is the `quarantine` project's job: it runs and
           // reports, it never gates a landing.
-          exclude: ['**/node_modules/**', 'acceptance/**', ...system, '**/*.system.test.ts', ...quarantinedFiles],
+          exclude: ['**/node_modules/**', 'verification/acceptance/**', ...system, '**/*.system.test.ts', ...quarantinedFiles],
         },
       },
       {
@@ -117,7 +118,7 @@ export default defineConfig({
             'tooling/*/test/**/*.system.test.ts',
             'verification/test/**/*.system.test.ts',
             // Only the scripted dry run of the benchmark suite; a real model run is `pnpm run eval`.
-            'evals/test/**/*.system.test.ts',
+            'verification/evals/test/**/*.system.test.ts',
           ],
           // The same list the `unit` project excludes, so a quarantined test leaves the gate whichever project collects it.
           exclude: ['**/node_modules/**', ...quarantinedFiles],
@@ -142,11 +143,11 @@ export default defineConfig({
         test: {
           ...shared,
           name: 'acceptance',
-          include: ['acceptance/test/**/*.test.ts'],
+          include: ['verification/acceptance/test/**/*.test.ts'],
           // One `notre` bundle for the whole run, keyed by this variable: twelve files used to build their own copy, each
           // queued on the web UI's build lock.
           env: { NOTRECODE_ACCEPTANCE_RUN: acceptanceRun },
-          globalSetup: ['./acceptance/support/bundle-teardown.ts'],
+          globalSetup: ['verification/acceptance/support/bundle-teardown.ts'],
         },
       },
     ],

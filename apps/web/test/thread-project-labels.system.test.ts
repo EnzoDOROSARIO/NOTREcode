@@ -4,7 +4,7 @@ import type { Thread } from '@notrecode/threads/contracts'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { ThreadRow } from '@notrecode/threads/ui/thread-list'
-import { listOption, openSession, openThreads, platform, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { listOption, openSession, openThreads, platform, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * VISION §10.17: two projects whose folder name is the same must still read as two groups. A person with `/work/alpha/web`
@@ -76,6 +76,7 @@ const sameNamedProjects = Effect.gen(function* () {
   const alpha = path.join(root, 'work', 'alpha', 'web')
   const beta = path.join(root, 'work', 'beta', 'web')
   for (const directory of [alpha, beta]) yield* fs.makeDirectory(directory, { recursive: true })
+
   return { alpha, beta }
 })
 
@@ -89,6 +90,7 @@ const door = (page: Page) =>
   Effect.gen(function* () {
     const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
     const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
+
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (title: string, project: string) =>

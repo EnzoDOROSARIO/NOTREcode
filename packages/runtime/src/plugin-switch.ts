@@ -1,9 +1,10 @@
+import { PluginControl, type PluginControlShape } from '@notrecode/runtime-contracts/services'
 import type { PluginSurface } from '@notrecode/runtime-contracts/plugin-surface'
-import { contribute, Kernel, type GenerationInfo } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel, type GenerationInfo } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
 import { ConfigFile } from './config-file.ts'
-import { PluginControl, type PluginControlShape } from './plugin-control.ts'
 import {
   PluginNotFound,
   pluginsDisable,
@@ -39,38 +40,38 @@ interface Entry {
   readonly reverted: string | undefined
 }
 
-const entriesOf = (control: PluginControlShape) =>
-  Effect.gen(function* () {
-    const config = yield* control.read.pipe(Effect.mapError(error => ConfigFile.failed(error.message, error.hint)))
-    const active = yield* control.active
-    const builtins: ReadonlyArray<Entry> = control.catalog.map(entry => ({
-      id: entry.id,
-      section: 'builtin',
-      name: entry.manifest?.name ?? entry.id,
-      description: entry.description,
-      configured: isBuiltinEnabled(entry, config),
-      members: active.members[entry.id] ?? [],
-      version: entry.manifest?.version ?? null,
-      core: entry.manifest?.core === true,
-      hosts: entry.manifest?.hosts ?? [],
-      declares: entry.manifest?.capabilities?.operations ?? [],
-      reverted: active.reverted[entry.id],
-    }))
-    const installed: ReadonlyArray<Entry> = Object.entries(config.plugins.installed).map(([id, settings]) => ({
-      id,
-      section: 'installed',
-      name: id,
-      description: '',
-      configured: settings.enabled !== false,
-      members: [id],
-      version: null,
-      core: false,
-      hosts: [],
-      declares: [],
-      reverted: undefined,
-    }))
-    return [...builtins, ...installed]
-  })
+const entriesOf = Effect.fn('entries of')(function* (control: PluginControlShape) {
+  const config = yield* control.read.pipe(Effect.mapError(error => ConfigFile.failed(error.message, error.hint)))
+  const active = yield* control.active
+
+  const builtins: ReadonlyArray<Entry> = control.catalog.map(entry => ({
+    id: entry.id,
+    section: 'builtin',
+    name: entry.manifest?.name ?? entry.id,
+    description: entry.description,
+    configured: isBuiltinEnabled(entry, config),
+    members: active.members[entry.id] ?? [],
+    version: entry.manifest?.version ?? null,
+    core: entry.manifest?.core === true,
+    hosts: entry.manifest?.hosts ?? [],
+    declares: entry.manifest?.capabilities?.operations ?? [],
+    reverted: active.reverted[entry.id],
+  }))
+  const installed: ReadonlyArray<Entry> = Object.entries(config.plugins.installed).map(([id, settings]) => ({
+    id,
+    section: 'installed',
+    name: id,
+    description: '',
+    configured: settings.enabled !== false,
+    members: [id],
+    version: null,
+    core: false,
+    hosts: [],
+    declares: [],
+    reverted: undefined,
+  }))
+  return [...builtins, ...installed]
+})
 
 const statusOf = (entry: Entry, loaded: ReadonlySet<string>): PluginStatus => {
   if (!entry.configured) return 'disabled'
@@ -102,20 +103,20 @@ const summaryOf = (entry: Entry, loaded: ReadonlySet<string>): PluginSummary => 
   diagnostics: entry.reverted === undefined ? [managerHint] : [entry.reverted, managerHint],
 })
 
-const scopeFile = (control: PluginControlShape, scope: SwitchScope | undefined) =>
-  Effect.gen(function* () {
-    if (scope === 'profile')
-      return yield* ConfigFile.failed(
-        'saving a plugin switch to a profile needs the plugin manager, which is off here',
-        'Enable it (`notre plugins enable plugin-manager`), or save the switch for this machine (drop --scope).',
-      )
-    if (scope !== 'project') return control.files.installation
-    if (control.files.project === null)
-      return yield* ConfigFile.failed('this runtime has no project', 'Run the command from the project directory, or use the installation scope.')
-    if (!(yield* control.projectTrusted))
-      return yield* ConfigFile.failed('this project is not trusted, so its .notrecode/config.json is not read', 'Trust it first: notre trust.')
-    return control.files.project
-  })
+const scopeFile = Effect.fn('scope file')(function* (control: PluginControlShape, scope: SwitchScope | undefined) {
+  if (scope === 'profile')
+    return yield* ConfigFile.failed(
+      'saving a plugin switch to a profile needs the plugin manager, which is off here',
+      'Enable it (`notre plugins enable plugin-manager`), or save the switch for this machine (drop --scope).',
+    )
+  if (scope !== 'project') return control.files.installation
+  if (control.files.project === null)
+    return yield* ConfigFile.failed('this runtime has no project', 'Run the command from the project directory, or use the installation scope.')
+  if (!(yield* control.projectTrusted))
+    return yield* ConfigFile.failed('this project is not trusted, so its .notrecode/config.json is not read', 'Trust it first: notre trust.')
+
+  return control.files.project
+})
 
 const changeOf = (info: GenerationInfo) => ({ generation: info.id, ...info.changes })
 
@@ -141,6 +142,7 @@ const setEnabled = (control: PluginControlShape, input: { readonly id: string; r
       Effect.mapError(error => ConfigFile.failed(error.message, error.hint)),
       Effect.tapError(() => ConfigFile.restore(file, previous)),
     )
+
     return {
       id: entry.id,
       files: [ConfigFile.describeChange(file, `plugins.${entry.section}.${entry.id}.enabled = ${input.enabled}`)],
@@ -151,6 +153,7 @@ const setEnabled = (control: PluginControlShape, input: { readonly id: string; r
 export const pluginSwitch = Effect.gen(function* () {
   const control = yield* PluginControl
   const platform = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
+
   const toggle = (input: { readonly id: string; readonly scope?: SwitchScope | undefined }, enabled: boolean) =>
     setEnabled(control, { ...input, enabled }).pipe(Effect.provideContext(platform))
   return [
@@ -160,6 +163,7 @@ export const pluginSwitch = Effect.gen(function* () {
       run: input =>
         Effect.gen(function* () {
           const generation = yield* (yield* Kernel).generation
+
           const loaded = new Set(generation.plugins.map(plugin => plugin.id))
           const query = input.query?.trim().toLowerCase() ?? ''
           return (yield* entriesOf(control))

@@ -41,6 +41,7 @@ export class Load extends Command.Service<Load>()('host-open-picker/Load', { arg
     Effect.gen(function* () {
       const client = yield* KernelClient
       const threadId = (yield* IslandParams).threadId ?? ''
+
       return () =>
         client.invoke(hostEditors, {}).pipe(
           Effect.match({
@@ -59,6 +60,7 @@ export class Open extends Command.Service<Open>()('host-open-picker/Open', { arg
     Effect.gen(function* () {
       const client = yield* KernelClient
       const threadId = (yield* IslandParams).threadId ?? ''
+
       return ({ editor }: { readonly editor: EditorId }) =>
         client.invoke(hostOpen, { thread: threadId, editor }).pipe(
           Effect.match({

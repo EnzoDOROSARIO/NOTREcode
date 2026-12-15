@@ -1,6 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { recoverRuns, runsPlugin, runsStart, runsWatch } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Deferred, Effect, Fiber, Layer, Option, Queue, Schema, Stream } from 'effect'
@@ -18,6 +21,7 @@ const ActionRun = Schema.Struct({ runId: Schema.String, kind: Schema.String })
 const fixtureWorld = Effect.gen(function* () {
   const home = yield* temporaryDirectory
   const alpha = yield* copyFixture('alpha', `${home}/alpha`)
+
   const options: WatchtowerOptions = {
     home,
     sources: [{ id: 'alpha', name: 'Alpha', localPath: alpha, docs: ['README.md'], packageDirs: ['packages'] }],
@@ -53,6 +57,7 @@ const supervise = (kernel: Effect.Success<ReturnType<typeof boot>>) =>
   Effect.gen(function* () {
     const fires = yield* Queue.unbounded<Fire>()
     yield* Effect.forkScoped(Stream.runForEach(kernel.stream(triggersRun, {}), fire => Queue.offer(fires, fire)))
+
     return fires
   })
 

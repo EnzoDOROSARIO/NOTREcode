@@ -23,6 +23,7 @@ const timeout = 120_000
 /** The checkout the suite runs from: the `vitest` these fixtures borrow, and the one the record belongs to. */
 const install = Effect.gen(function* () {
   const path = yield* Path.Path
+
   return path.resolve(import.meta.dirname, '../../..')
 })
 
@@ -34,6 +35,7 @@ const exec = (input: { readonly command: string; readonly args: ReadonlyArray<st
       const [exitCode, output] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.all))], {
         concurrency: 'unbounded',
       })
+
       return { exitCode: Number(exitCode), output }
     }),
   )
@@ -153,6 +155,7 @@ const stack = (input: { readonly commits: ReadonlyArray<Commit>; readonly cold?:
       .split('\n')
       .map(name => name.trim())
       .filter(name => name !== '')
+
     return { repo, base, tip, changed, jj, git } satisfies Stack
   })
 

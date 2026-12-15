@@ -1,6 +1,7 @@
 import type { Migration } from '@notrecode/storage'
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 // audit-justified error-hint: internal to the store; the plugin maps it to ArtifactStorageFailure, whose hint says what to do
 export class BlobStoreFailure extends Schema.TaggedError<BlobStoreFailure>()('BlobStoreFailure', {
@@ -44,6 +45,7 @@ export const filesystemArtifactStore = (options: { readonly root: string }): Lay
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
+
       const fileOf = (key: string) => {
         const hex = hexOf(key)
         return path.join(options.root, 'sha256', hex.slice(0, 2), hex)
@@ -55,7 +57,7 @@ export const filesystemArtifactStore = (options: { readonly root: string }): Lay
             const file = fileOf(key)
             if (yield* fs.exists(file)) return
             yield* fs.makeDirectory(path.dirname(file), { recursive: true })
-            const temporary = `${file}.${crypto.randomUUID()}.tmp`
+            const temporary = `${file}.${WallClock.randomId()}.tmp`
             yield* fs.writeFile(temporary, bytes)
             yield* fs.rename(temporary, file)
           }).pipe(Effect.mapError(failure('write', key))),
@@ -63,6 +65,7 @@ export const filesystemArtifactStore = (options: { readonly root: string }): Lay
           Effect.gen(function* () {
             const file = fileOf(key)
             if (!(yield* fs.exists(file))) return Option.none()
+
             return Option.some(yield* fs.readFile(file))
           }).pipe(Effect.mapError(failure('read', key))),
         remove: key => fs.remove(fileOf(key), { force: true }).pipe(Effect.mapError(failure('delete', key))),
@@ -95,6 +98,7 @@ export const sqliteArtifactStore: Layer.Layer<ArtifactStore, never, SqlClient.Sq
   ArtifactStore,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
+
     return {
       kind: 'sqlite',
       write: (key, bytes) =>

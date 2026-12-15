@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Layer, Path, Schema } from 'effect'
 import { local } from '../src/index.ts'
 import { ToolchainRequirements } from '@notrecode/toolchain/contracts'
@@ -18,8 +18,10 @@ const requirementsIn = (manifest: { readonly engines?: { readonly node: string }
     if (manifest !== null) yield* dirs.writeText(file, JSON.stringify(manifest))
     const answer = yield* Effect.gen(function* () {
       const kernel = yield* Kernel
+
       return Schema.decodeUnknownSync(ToolchainRequirements)(yield* kernel.invokeEncoded('toolchain.requirements', {}))
     }).pipe(Effect.provide(local({ project: dirs.project, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
+
     return { answer, file }
   })
 

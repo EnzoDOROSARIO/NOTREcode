@@ -1,5 +1,7 @@
 import { toolNameOf } from '@notrecode/agent-loop'
-import { contribute, CurrentInvocation, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type ModelRequest, modelsInvoke, type ToolSpec } from '@notrecode/models/contracts'
 import { Effect, Option, Stream } from 'effect'
 import { agentIdOf } from './allowlist.ts'
@@ -33,7 +35,7 @@ const codemodePrompt = (declarations: string, options: { readonly deferred?: boo
   ].join('\n')
 
 /**
- * `hybrid`: plain tools stay the default way to work, and `code_run` takes the batches. No declarations: the evals
+ * `hybrid`: plain tools stay the default way to work, and `codemode_run` takes the batches. No declarations: the evals
  * showed the typed API in every step's prompt is what made code mode cost more, and each tool's own schema is already
  * the input of its `api` call.
  */
@@ -50,9 +52,9 @@ const hybridRunNote =
 
 /**
  * The agent-loop integration: an `around` on `models.invoke` for agent participants that applies the agent's tool
- * mode to the request the loop built. `tools` removes `code_run`/`code_api`; `codemode` keeps only `code_run` and adds
+ * mode to the request the loop built. `tools` removes `codemode_run`/`codemode_api`; `codemode` keeps only `codemode_run` and adds
  * the typed API of the other offered tools to the system prompt; `both` keeps every tool and adds the API; `hybrid`
- * keeps every tool and adds a short batching note instead of the API. An agent whose allowlist lacks `code.run` is left
+ * keeps every tool and adds a short batching note instead of the API. An agent whose allowlist lacks `codemode.run` is left
  * unchanged in every mode.
  */
 export const toolModeContribution = (settings: {
@@ -60,7 +62,7 @@ export const toolModeContribution = (settings: {
   readonly agents: Readonly<Record<string, ToolMode>>
   /** A thread's own tool mode (`codemode.toolMode` set with `config.set --thread`); it wins over the agent's and the default. */
   readonly threadMode?: ((thread: string) => Effect.Effect<Option.Option<ToolMode>, never, Kernel>) | undefined
-  /** The sandbox backend `code.run` uses, which decides the language the prompt asks for. */
+  /** The sandbox backend `codemode.run` uses, which decides the language the prompt asks for. */
   readonly backend: CodemodeBackend
 }) => {
   const declarations = declarationsCache()
@@ -80,7 +82,7 @@ export const toolModeContribution = (settings: {
       const others = tools.filter(tool => tool.name !== runTool && tool.name !== apiTool)
       if (mode !== 'tools' && run === undefined && tools.length > 0 && !warned.has(agentId)) {
         warned.add(agentId)
-        yield* Effect.logWarning(`agent ${agentId} is in ${mode} tool mode but its tools do not include code.run; add 'code.run' to the agent's tools`)
+        yield* Effect.logWarning(`agent ${agentId} is in ${mode} tool mode but its tools do not include codemode.run; add 'codemode.run' to the agent's tools`)
       }
       if (mode === 'tools' || run === undefined) return others.length === tools.length ? request : { ...request, tools: others }
       if (request.system?.includes(marker) === true) return request
@@ -95,6 +97,7 @@ export const toolModeContribution = (settings: {
       const kernel = yield* Kernel
       const operations = (yield* kernel.operations).filter(operation => names.has(toolNameOf(operation.id)))
       const api = declarations((yield* kernel.generation).id, operations)
+
       const system = [request.system, codemodePrompt(api.text, { deferred, backend: settings.backend })]
         .filter(part => part !== undefined && part.length > 0)
         .join('\n\n---\n\n')

@@ -19,7 +19,7 @@ against a real `notre serve --port 0` on a temp home: [artifacts/server-clients-
 
 ## Authorization: `@admin` only
 
-All three operations are in the runtime's `adminOperations` (chunk B1), so only a token whose `server.expose` lists
+All three operations declare the `admin` audience (chunk B1), so only a token whose `server.expose` lists
 `@admin` may call them through the transport; `@default` and `@ui` tokens are refused with `OperationDenied`, not served
 a shortened list. The reason is rule 11: the answer names every connected participant, the address and host each one
 came from, and the id of the thread each in-flight call touches — including the owner's own Mac seen from a phone. The
@@ -71,15 +71,14 @@ The notification names the participant id only. A token or `secret:` value never
 
 ## Web UI: the status-bar chip and the Clients panel
 
-Both are Effect UI modules on the plugin UI API (the API presence's watching chip uses), served from this plugin's
-`ui/` folder through `ui.module`:
+Both are typed Effect UI islands (`src/ui/*.ts`, declared in `src/ui-metadata.ts`), bundled by the page and loaded
+only when drawn:
 
-1. `ui/clients-chip.js` (`statusbar.items`): `<remote> remote · <activeTurns> running` while a remote session is
+1. `src/ui/clients-chip.ts` (`@notrecode/server-clients/ui/clients-chip`, `statusbar.items`): `<remote> remote · <activeTurns> running` while a remote session is
    connected or an agent turn runs; a click lists every session (who, what client, where, since, the calls in flight).
    It renders nothing for a process that serves no server or a token without `@admin` — a denial is not an error in the
-   status bar — and stops asking in those cases. Otherwise it asks `server.clients` on a timer (`pollMillis`, default 3 s;
-   plugin UI modules have no stream invoke, so the `server.activity` subscription serves CLI and agent followers).
-2. `ui/clients-panel.js` (`PanelKind` `server-clients.clients`, "Clients"): one row per device, after GitHub's Sessions,
+   status bar — and stops asking in those cases. Otherwise it asks `server.clients` on a timer (`pollMillis`, 3 s).
+2. `src/ui/clients-panel.ts` (`@notrecode/server-clients/ui/clients-panel`, `PanelKind` `server-clients.clients`, "Clients"): one row per device, after GitHub's Sessions,
    Google's "Your devices" and Tailscale's Machines. A device is the sessions sharing a participant, a client, a
    platform and a host (or address), so a browser's reconnects and a CLI's one-shot calls fold into one row. "Connected
    now" comes first (a live dot, "This browser", since when, the threads it holds open by title, running a turn or
@@ -93,7 +92,7 @@ Both are Effect UI modules on the plugin UI API (the API presence's watching chi
    the phone layout has no panel chooser in v1: the status-bar chip's list is the phone's touch path.
 
 Every image below was captured by the system test against a real `notre serve` and a real remote `notre` call:
-`NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run apps/web/test/server-clients.system.test.ts`.
+`NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run plugins/server-clients/test/server-clients.system.test.ts`.
 
 ![The Clients panel: this browser and the remote notre as two connected devices, the CLI's sessions expanded](artifacts/server-clients-desktop-01-live.png)
 ![The remote notre under Seen before once it stopped](artifacts/server-clients-desktop-02-history.png)
@@ -110,10 +109,12 @@ row and `server.activity` answers after open and after close; the never-seen not
 `@default`/`@ui` denial with the `@admin` answer. The notification test loads the real inbox, threads and runs plugins,
 with a `runtime.info` fixture standing in for the runtime's owner participant.
 
-`plugins/server-clients/test/ui.test.ts` loads both web bodies through the layout registry against the real plugin and a
-real `ConnectionRegistry`: the chip hidden with nothing remote, then `2 remote · 1 running` and its list, hidden and
-silent when a denial comes back; the panel's device rows (live first, closed sessions folded into one count), its own disclosures per instance, and the recovery line when the
-token lacks `@admin`. `apps/web/test/server-clients.system.test.ts` is the cross-process proof: a real `notre serve` on a
+`plugins/server-clients/test/ui.test.ts` checks the two island contributions on the real plugin.
+`clients-chip.effect.test.ts` draws the chip as an Effect UI scene: hidden with nothing remote, then
+`2 remote clients · 1 turn running` and its list, a thread and the panel opened from it, hidden and silent after a
+denial, and the in-place rename. `clients-panel.effect.test.ts` draws the panel: device rows (live first, closed sessions
+folded into one count), two instances with their own disclosures and confirms, Disconnect, Revoke… behind its alert
+dialog, and the recovery line when the read is refused. `plugins/server-clients/test/server-clients.system.test.ts` is the cross-process proof: a real `notre serve` on a
 scratch home, a real `notre ops watch server.activity --remote-url http://<lan-ip>:<port>` from another home, the page
 pointed at that server, and the chip, the live device row with its folded sessions and the same device under "Seen before" asserted at 1280
 and 390 px.

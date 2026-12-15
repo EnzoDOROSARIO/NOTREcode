@@ -1,20 +1,27 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
+import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { makeMemoryRemote } from '@notrecode/sync/testing'
 import { defineWorkBackend, workstreamPlugin } from '@notrecode/workstream'
-import { type BackendApplyInput, workstreamBackends, workstreamSync } from '@notrecode/workstream/contracts'
-import { Effect, FileSystem, Path, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { WorkstreamFailure, workstreamBackends, workstreamSync } from '@notrecode/workstream/contracts'
+import { Effect } from 'effect'
+import { makeScratchRepository, scratchRepository } from './work-fixture.ts'
 
 /**
- * B1 of plans/work/workstream-backends.md: the tracker seam. A backend registered as a contribution is listed by
- * `workstream.backends`, receives one `Projection` per work node the window changed, and a sync called without
- * `dryRun: false` writes nothing and only lists the calls it would make.
+ * B1/B4/B6 of plans/work/workstream-backends.md: the tracker seam on the sync engine. A backend registered as a
+ * contribution is listed by `workstream.backends`, is read through `workstream.backend.pull` and written through
+ * `workstream.backend.write`; a sync called without `dryRun: false` reads the tracker, plans its writes and writes
+ * nothing, and one a person asked for runs the pass as a durable run. A second preview makes no call (the echo of our
+ * own write is the agreed base), and a tracker edit to a repository-owned field becomes a proposal, never an overwrite.
  */
 
-/** The mcp plugin's exposure registry, the way the other workstream tests mount it: `[ ]` until a backend plugin marks one. */
+/** The mcp plugin's exposure registry, the way the other workstream tests mount it: `[ ]` until a plugin marks one. */
 const exposureBase = definePlugin({
   id: 'exposure-base',
   version: '1.0.0',
@@ -22,171 +29,164 @@ const exposureBase = definePlugin({
   setup: Effect.succeed([contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) })]),
 })
 
-/** One registered backend that keeps what it was handed, and records a write only when the sync lets it write. */
-const memoryBackend = (received: Array<BackendApplyInput>, written: Array<BackendApplyInput>) =>
+/** A backend whose tracker is the engine's in-memory remote, so a test never reaches GitHub or Linear. */
+const memoryBackend = (remote: Effect.Success<ReturnType<typeof makeMemoryRemote>>) =>
   definePlugin({
     id: 'memory-backend',
     version: '1.0.0',
     setup: Effect.succeed([
       ...defineWorkBackend({
         backend: { id: 'memory', kind: 'github' },
-        run: input =>
-          Effect.sync(() => {
-            received.push(input)
-            if (!input.dryRun) written.push(input)
-            return {
-              calls: input.projections.map(projection => ({
-                backend: 'memory',
-                nodeId: projection.nodeId,
-                action: 'update' as const,
-                remoteId: `issue-${projection.nodeId}`,
-              })),
-              remote: input.projections.map(projection => ({
-                remoteId: `issue-${projection.nodeId}`,
-                url: `https://example.invalid/issues/${projection.nodeId}`,
-                assignee: null,
-                priority: null,
-                title: projection.title,
-                checklistText: '',
-              })),
-            }
-          }),
+        pull: input => remote.pull(input),
+        write: input => remote.write(input.request).pipe(Effect.mapError(error => new WorkstreamFailure({ message: error.message, hint: error.hint }))),
       }),
     ]),
   })
 
-const scratchRepository = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  const root = yield* fs.makeTempDirectoryScoped()
-  const config = path.join(root, '..', `${path.basename(root)}-jj.toml`)
-  yield* fs.writeFileString(config, 'user.name = "Test"\nuser.email = "test@example.invalid"\n')
-  const jj = (...args: ReadonlyArray<string>) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const handle = yield* spawner.spawn(ChildProcess.make('jj', args, { cwd: root, stdin: 'ignore', env: { JJ_CONFIG: config }, extendEnv: true }))
-        const [stdout] = yield* Effect.all([Stream.decodeText(handle.stdout).pipe(Stream.mkString), Stream.decodeText(handle.stderr).pipe(Stream.mkString)], {
-          concurrency: 2,
-        })
-        assert.strictEqual(Number(yield* handle.exitCode), 0, `jj ${args.join(' ')}`)
-        return stdout.trim()
-      }),
-    )
-  const write = (name: string, lines: ReadonlyArray<string>) =>
-    Effect.flatMap(fs.makeDirectory(path.join(root, 'plans', 'work'), { recursive: true }), () =>
-      fs.writeFileString(path.join(root, 'plans', 'work', name), lines.join('\n')),
-    )
-  yield* jj('git', 'init')
-  yield* write('web.md', ['---', 'work: workstream', 'id: ws000001', '---', '# Web parity'])
-  yield* write('files.md', [
-    '---',
-    'work: plan',
-    'id: pn000001',
-    'workstream: ws000001',
-    '---',
-    '# Files panel',
-    '- [ ] Highlight ^aaaa0001',
-    '- [ ] Edit ^aaaa0002',
-  ])
-  yield* write('terminal.md', ['---', 'work: plan', 'id: pn000002', 'workstream: ws000001', '---', '# Terminal', '- [ ] Paste ^bbbb0001'])
-  yield* jj('commit', '-m', 'docs(work): the files and terminal plans')
-  yield* jj('bookmark', 'create', 'base', '-r', '@-')
-  yield* write('files.md', [
-    '---',
-    'work: plan',
-    'id: pn000001',
-    'workstream: ws000001',
-    '---',
-    '# Files and search',
-    '- [x] Highlight ^aaaa0001',
-    '- [ ] Edit ^aaaa0002',
-    '- [ ] Search ^aaaa0003',
-  ])
-  yield* write('terminal.md', [
-    '---',
-    'work: plan',
-    'id: pn000002',
-    'workstream: ws000001',
-    '---',
-    '# Terminal',
-    '- [ ] Paste ^bbbb0001',
-    '- [ ] Split ^bbbb0002',
-  ])
-  yield* jj('commit', '-m', 'feat(files): highlight and search\n\nWork-Done: aaaa0001\nWork-Item: aaaa0002\nChangelog: Files highlights and searches.')
-  yield* jj('bookmark', 'create', 'main', '-r', '@-')
-  return { root, database: path.join(yield* fs.makeTempDirectoryScoped(), 'workstream.db') }
-})
+/** The sync a test drives: one kernel, one scratch repository, the fixture's window. */
+const makeSync =
+  (kernel: KernelShape, root: string) =>
+  (options: { readonly dryRun?: boolean } = {}) =>
+    kernel.invoke(workstreamSync, { root, from: 'base', to: 'main', ...options })
 
-/** One sync of the fixture's window from base to main, and what the registered backend and the caller saw. */
-const sync = (options: { readonly dryRun?: boolean }) =>
+const makeBackends = (kernel: KernelShape) => kernel.invoke(workstreamBackends, {})
+
+/** One scratch repository, one in-memory tracker, one kernel: the syncs below share one binding's state. */
+const withSync = <A, E>(
+  body: (input: {
+    readonly remote: Effect.Success<ReturnType<typeof makeMemoryRemote>>
+    readonly backends: ReturnType<typeof makeBackends>
+    readonly sync: ReturnType<typeof makeSync>
+  }) => Effect.Effect<A, E>,
+  repository = scratchRepository,
+) =>
   Effect.gen(function* () {
-    const scratch = yield* scratchRepository
-    const received: Array<BackendApplyInput> = []
-    const written: Array<BackendApplyInput> = []
+    const scratch = yield* repository
+    const remote = yield* makeMemoryRemote()
     return yield* Effect.gen(function* () {
-      const kernel = yield* makeKernel([exposureBase, workstreamPlugin(), memoryBackend(received, written)])
-      const backends = yield* kernel.invoke(workstreamBackends, {})
-      const window = { root: scratch.root, from: 'base', to: 'main' }
-      const result = yield* kernel.invoke(workstreamSync, options.dryRun === undefined ? window : { ...window, dryRun: options.dryRun })
-      return { backends, result, received, written }
+      const kernel = yield* makeKernel([exposureBase, runsPlugin(), workstreamPlugin(), memoryBackend(remote)])
+      return yield* body({ remote, backends: makeBackends(kernel), sync: makeSync(kernel, scratch.root) })
     }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 describe('workstream tracker backend seam', () => {
-  it.effect('hands one Projection per changed node to a registered backend and previews its calls, writing nothing', () =>
-    Effect.gen(function* () {
-      const { backends, result, received, written } = yield* sync({})
-      assert.deepStrictEqual(backends, [{ id: 'memory', kind: 'github' }], 'the registered backend is listed')
-      assert.strictEqual(result.dryRun, true, 'dryRun defaults to true')
-      assert.deepStrictEqual(
-        result.projections.map(projection => [projection.nodeId, projection.title, projection.status]),
-        [
-          ['pn000001', 'Files and search', 'partial'],
-          ['pn000002', 'Terminal', 'open'],
-        ],
-        'one Projection per work node the window changed, the untouched workstream file left out',
-      )
-      assert.deepStrictEqual(
-        result.projections[0]?.checklist.map(item => [item.id, item.checked]),
-        [
-          ['aaaa0001', true],
-          ['aaaa0002', false],
-          ['aaaa0003', false],
-        ],
-        'a box a landed Work-Done ticked reads done, an item only advanced does not',
-      )
-      assert.deepStrictEqual(
-        result.calls.map(call => [call.backend, call.nodeId, call.action]),
-        [
-          ['memory', 'pn000001', 'update'],
-          ['memory', 'pn000002', 'update'],
-        ],
-        'the preview lists the calls the backend would make',
-      )
-      assert.strictEqual(result.remote.length, 2, 'the remote state the backend read rides along')
-      assert.deepStrictEqual(
-        received.map(input => input.dryRun),
-        [true],
-        'the backend was asked once, dry',
-      )
-      assert.deepStrictEqual(written, [], 'a sync without dryRun: false writes nothing')
-    }),
+  it.effect('lists a registered backend and previews its plan, writing nothing to the tracker', () =>
+    withSync(({ remote, sync, backends: listBackends }) =>
+      Effect.gen(function* () {
+        const backends = yield* listBackends
+        const result = yield* sync()
+        assert.deepStrictEqual(backends, [{ id: 'memory', kind: 'github' }], 'the registered backend is listed')
+        assert.strictEqual(result.dryRun, true, 'dryRun defaults to true')
+        assert.deepStrictEqual(
+          result.projections.map(projection => [projection.nodeId, projection.kind, projection.title, projection.status]),
+          [
+            ['pn000001', 'issue', 'Files and search', 'partial'],
+            ['pn000002', 'issue', 'Terminal', 'open'],
+          ],
+          'one Projection per work node the window changed, the untouched workstream file left out',
+        )
+        assert.deepStrictEqual(
+          result.projections[0]?.checklist.map(item => [item.id, item.checked]),
+          [
+            ['aaaa0001', true],
+            ['aaaa0002', false],
+            ['aaaa0003', false],
+          ],
+          'a box a landed Work-Done ticked reads done, an item only advanced does not',
+        )
+        assert.deepStrictEqual(
+          result.passes.map(pass => [pass.backend.id, pass.runId, pass.plan.creates.map(create => create.localId)]),
+          [['memory', null, ['pn000001', 'pn000002']]],
+          'the preview plans one create per node the tracker does not hold, and starts no run',
+        )
+        assert.deepStrictEqual(yield* remote.calls, [], 'a preview writes nothing to the tracker')
+      }),
+    ),
   )
 
-  it.effect('writes only when the sync passes dryRun: false', () =>
-    Effect.gen(function* () {
-      const { result, received, written } = yield* sync({ dryRun: false })
-      assert.strictEqual(result.dryRun, false)
-      assert.deepStrictEqual(
-        written.map(input => input.projections.map(projection => projection.nodeId)),
-        [['pn000001', 'pn000002']],
-        'dryRun: false is the one way a backend writes',
-      )
-      assert.deepStrictEqual(
-        received.map(input => input.dryRun),
-        [false],
-      )
-    }),
+  it.effect('creates the tracker objects once, then plans nothing on the next preview', () =>
+    withSync(({ remote, sync }) =>
+      Effect.gen(function* () {
+        const written = yield* sync({ dryRun: false })
+        assert.strictEqual(written.dryRun, false)
+        assert.deepStrictEqual(
+          written.passes.map(pass => [pass.runId !== null, pass.plan.creates.length]),
+          [[true, 2]],
+          'a sync asked for starts the pass as a durable run',
+        )
+        const created = yield* remote.pull({ cursor: null })
+        assert.deepStrictEqual(
+          created.items.map(entity => entity.fields.title),
+          ['Files and search', 'Terminal'],
+          'the pass created one tracker object per node, titled as the work file reads',
+        )
+        const again = yield* sync()
+        assert.deepStrictEqual(
+          again.passes.map(pass => [pass.plan.creates.length, pass.plan.updates.length, pass.plan.archives.length]),
+          [[0, 0, 0]],
+          'the echo of our own write is the agreed base, so a second preview plans nothing',
+        )
+        assert.strictEqual((yield* remote.calls).length, 2, 'and it sends nothing else')
+      }),
+    ),
+  )
+
+  it.effect('never projects an internal node onto a tracker, and counts it as skipped', () =>
+    withSync(
+      ({ remote, sync }) =>
+        Effect.gen(function* () {
+          const preview = yield* sync()
+          assert.deepStrictEqual(
+            preview.passes.map(pass => pass.plan.creates.map(create => create.localId)),
+            [['pn000001', 'pn000002']],
+            'the internal plan and the plan of an internal workstream make no create',
+          )
+          assert.deepStrictEqual(
+            preview.projections.map(projection => projection.nodeId),
+            ['pn000001', 'pn000002'],
+            'and are not listed as changed nodes',
+          )
+          assert.strictEqual(preview.skipped, 3, 'the two internal plans and the internal workstream are counted as skipped')
+          const written = yield* sync({ dryRun: false })
+          assert.deepStrictEqual(
+            written.passes.map(pass => pass.plan.creates.length),
+            [2],
+          )
+          const created = yield* remote.pull({ cursor: null })
+          assert.deepStrictEqual(
+            created.items.map(entity => entity.fields.title).toSorted(),
+            ['Files and search', 'Terminal'],
+            'nothing internal reaches the tracker',
+          )
+        }),
+      makeScratchRepository({
+        'notes.md': ['---', 'work: plan', 'id: pn000003', 'workstream: ws000001', 'audience: internal', '---', '# Internal notes', '- [ ] Secret ^cccc0001'],
+        'ops.md': ['---', 'work: workstream', 'id: ws000002', 'audience: internal', '---', '# Ops'],
+        'keys.md': ['---', 'work: plan', 'id: pn000004', 'workstream: ws000002', '---', '# Rotate keys', '- [ ] Rotate ^cccc0002'],
+      }),
+    ),
+  )
+
+  it.effect('turns a tracker edit to a repository-owned field into a proposal, never an overwrite', () =>
+    withSync(({ remote, sync }) =>
+      Effect.gen(function* () {
+        yield* sync({ dryRun: false })
+        const created = yield* remote.pull({ cursor: null })
+        const files = created.items.find(entity => entity.fields.title === 'Files and search')
+        assert.isDefined(files, 'the plan was created')
+        yield* remote.edit(files.remoteId, { title: 'Files and search (edited in the tracker)' })
+        const preview = yield* sync()
+        assert.deepStrictEqual(
+          preview.passes.map(pass => pass.plan.proposals.map(proposal => [proposal.field, proposal.to])),
+          [[['title', 'Files and search (edited in the tracker)']]],
+          'the tracker edit becomes one proposal for the work file, and is not pushed over',
+        )
+        assert.deepStrictEqual(
+          preview.passes.map(pass => pass.plan.updates.length),
+          [0],
+          'nothing the repository owns is written back over the tracker',
+        )
+      }),
+    ),
   )
 })

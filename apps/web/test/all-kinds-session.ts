@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { ChildProcess } from 'effect/process'
-import { notreCli } from './dev-session.ts'
+import { notreCli } from '@notrecode/web-testing'
 
 /** What the tests that open every panel kind share: the plugins to turn on, a project, and when a body is drawn. */
 
@@ -29,6 +29,7 @@ export const pluginsOffByDefault = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-panels-list-' })
   const listed = Schema.decodeUnknownSync(Schema.fromJsonString(Plugins))(yield* notreCli(home, ['plugins', 'list', '--json']))
+
   return listed.flatMap(plugin => (plugin.status === 'disabled' ? [plugin.id] : []))
 })
 
@@ -56,6 +57,7 @@ export const makeProject = Effect.gen(function* () {
   yield* jj(['describe', '-m', 'base'])
   yield* jj(['bookmark', 'create', 'main', '-r', '@'])
   yield* jj(['new'])
+
   return root
 })
 

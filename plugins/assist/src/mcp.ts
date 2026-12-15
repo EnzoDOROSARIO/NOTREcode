@@ -1,6 +1,6 @@
-import type { WireError } from '@notrecode/kernel'
+import type { WireError } from '@notrecode/kernel/errors'
 import type { ClientError, TransportClient } from '@notrecode/transport/client'
-import { Context, Effect, Layer, Option, Schema } from 'effect'
+import { Context, Effect, Layer, Match, Option, Schema } from 'effect'
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 import type { AssistTool } from './contracts.ts'
 import type { AssistSessionRecord } from './sessions.ts'
@@ -18,26 +18,19 @@ import type { AssistSessionRecord } from './sessions.ts'
 const text = (value: string) => McpSchema.TextContent.make({ type: 'text', text: value })
 
 const described = (error: WireError | ClientError): string => {
-  switch (error._tag) {
-    case 'OperationDenied':
-      return `${error.operationId} was denied by ${error.by}: ${error.reason}`
-    case 'ApprovalRequired':
-      return `${error.operationId} needs the host's approval (${error.reason}); the host answers on its own terminal`
-    case 'InvalidInput':
-      return `${error.operationId} was refused by the host: ${error.message}`
-    case 'OperationFailed':
-      return `${error.operationId} failed on the host: ${JSON.stringify(error.error)}`
-    case 'PlanDrift':
-      return 'the host changed while this call was pinned; call the tool again'
-    case 'Unauthenticated':
-      return `the host refused this session: ${error.reason}. The session ended or was revoked; run \`notre assist\` again for a new one`
-    case 'Disconnected':
-      return 'the connection to the host dropped; call the tool again'
-    case 'ProtocolError':
-      return `the host answered the wrong protocol: ${error.message}`
-    default:
-      return `${error._tag}: ${'message' in error ? error.message : 'the host refused the call'}`
-  }
+  return Match.value(error).pipe(
+    Match.tags({
+      OperationDenied: error => `${error.operationId} was denied by ${error.by}: ${error.reason}`,
+      ApprovalRequired: error => `${error.operationId} needs the host's approval (${error.reason}); the host answers on its own terminal`,
+      InvalidInput: error => `${error.operationId} was refused by the host: ${error.message}`,
+      OperationFailed: error => `${error.operationId} failed on the host: ${JSON.stringify(error.error)}`,
+      PlanDrift: () => 'the host changed while this call was pinned; call the tool again',
+      Unauthenticated: error => `the host refused this session: ${error.reason}. The session ended or was revoked; run \`notre assist\` again for a new one`,
+      Disconnected: () => 'the connection to the host dropped; call the tool again',
+      ProtocolError: error => `the host answered the wrong protocol: ${error.message}`,
+    }),
+    Match.orElse(error => `${error._tag}: ${'message' in error ? error.message : 'the host refused the call'}`),
+  )
 }
 
 const StructuredOutput = Schema.Record(Schema.String, Schema.Json)
@@ -56,6 +49,7 @@ const callTool = (options: { readonly client: TransportClient; readonly tool: As
   Effect.gen(function* () {
     const input = Option.getOrElse(Schema.decodeUnknownOption(Schema.Json)(payload ?? {}), () => Schema.decodeUnknownSync(Schema.Json)({}))
     const answer = yield* Effect.result(options.client.invokeById(options.tool.operation, input))
+
     if (answer._tag === 'Failure') return errorResult(answer.failure)
     return toolResult(Option.getOrElse(Schema.decodeUnknownOption(Schema.Json)(answer.success), () => Schema.decodeUnknownSync(Schema.Json)({})))
   }).pipe(Effect.withSpan('assist mcp tool call', { attributes: { operation: options.tool.operation } }))

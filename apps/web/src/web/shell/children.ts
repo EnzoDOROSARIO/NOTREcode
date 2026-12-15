@@ -2,35 +2,39 @@ import { Component } from '@effect/ui'
 import { IslandInstance, IslandParams } from '@notrecode/web-plugin'
 import { pageOperationForm, pageSettingsForm } from '@notrecode/web-plugin/page-sources'
 import type { Panel } from '@notrecode/docklayout/tree'
-import { Layer } from 'effect'
+import { Layer, Record } from 'effect'
 import type { IslandEntry } from '../effect-ui/islands.ts'
+import { ThemePart } from './theme-part.ts'
 
 /**
- * The shell root's children that were islands of the Foldkit shell (`views/*-body.ts`): each loads with its first draw,
- * as its island did, so the page's entry chunk carries none of them (`test/bundle-budget.test.ts`).
+ * The shell root's lazy children: each loads with its first draw, so the page's entry chunk carries none of them
+ * (`test/bundle-budget.test.ts`).
  */
 
-const loadConfig = () => import('../views/config-component.ts').then(module => module.Config)
+const loadConfig = () => import('@notrecode/config/settings-form').then(module => module.Config)
 export const ConfigChild = Component.lazy('Config', loadConfig)
 // Settings' one renderer, for a plugin's view that shows a plugin's settings (the plugin panel's Settings tab).
 pageSettingsForm.provide(loadConfig)
 // The palette's operation form, for a plugin's view that asks a person for a call's input (the Policies tester).
 pageOperationForm.provide(() => import('../views/operation-form-component.ts').then(module => module.OperationFormLive))
-export const PluginManagerChild = Component.lazy('PluginManager', () => import('../views/plugin-manager-component.ts').then(module => module.PluginManager))
-export const PluginsChild = Component.lazy('Plugins', () => import('../views/plugins-component.ts').then(module => module.Plugins))
 export const ShortcutsChild = Component.lazy('Shortcuts', () => import('../views/shortcuts-component.ts').then(module => module.Shortcuts))
-export const OnboardingChild = Component.lazy('Onboarding', () => import('../views/onboarding-component.ts').then(module => module.Onboarding))
+/**
+ * The first-run card: the setup steps, its theme step included, read the page's `PageThemeHost`.
+ * The provide is the shell's own host layer, so the card's requirement stays the connection alone:
+ * the shell draws it as a `Content`, and a core region item takes the connection, not the theme host.
+ */
+const loadOnboarding = () => import('@notrecode/plugin-manager/web/onboarding').then(module => module.Onboarding.pipe(Component.provide(ThemePart.hostLayer)))
+export const OnboardingChild = Component.lazy('Onboarding', loadOnboarding)
 export const PaletteChild = Component.lazy('Palette', () => import('../views/palette-component.ts').then(module => module.PaletteBody))
 export const SetupNoticeChild = Component.lazy('SetupNotice', () => import('../views/setup-notice-component.ts').then(module => module.SetupNotice))
-export const PickerChild = Component.lazy('Picker', () => import('../views/picker-component.ts').then(module => module.PickerPanel))
 
 /** A panel's params as an island reads them (`IslandParams`): ids and names, so a stored JSON value becomes its text. */
-const paramsText = (params: Panel['params']): Readonly<Record<string, string>> =>
-  Object.fromEntries(Object.entries(params).map(([key, value]) => [key, typeof value === 'string' ? value : JSON.stringify(value)]))
+const paramsText = (params: Panel['params']): Record.ReadonlyRecord<string, string> =>
+  Record.map(params, value => (typeof value === 'string' ? value : JSON.stringify(value)))
 
 const islandChildren = new Map<string, ReturnType<typeof islandChildOf>>()
 
-const islandChildOf = (entry: IslandEntry, params: Readonly<Record<string, string>>, instance: string) =>
+const islandChildOf = (entry: IslandEntry, params: Record.ReadonlyRecord<string, string>, instance: string) =>
   Component.lazy(`Island:${entry.id}`, () =>
     entry
       .load()

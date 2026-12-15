@@ -42,60 +42,59 @@ const invalid = (message: string, hint: string) => new FleetConfigInvalid({ mess
 const sameName = (left: string, right: string) => left.toLowerCase() === right.toLowerCase()
 
 /** Cross-field rules the Schema cannot state: names are directory and session names, so they stay one safe token. */
-const validate = (fleet: Fleet) =>
-  Effect.gen(function* () {
-    if (fleet.hosts.length === 0) {
-      yield* Effect.fail(invalid('The fleet config names no hosts.', 'Add at least one host, or the cadence tools have nowhere to place work.'))
-    }
-    const seen: Array<string> = []
-    for (const host of fleet.hosts) {
-      if (!namePattern.test(host.name)) {
-        yield* Effect.fail(
-          invalid(
-            `Host name "${host.name}" is not a lowercase token.`,
-            'A host name is used as a directory and session name: lowercase letters, digits and dashes only.',
-          ),
-        )
-      }
-      if (seen.some(name => sameName(name, host.name))) {
-        yield* Effect.fail(invalid(`Host "${host.name}" appears twice.`, 'Give each machine one entry; roles say what it may do.'))
-      }
-      seen.push(host.name)
-      if (!Number.isSafeInteger(host.sessions) || host.sessions < 1) {
-        yield* Effect.fail(
-          invalid(`Host "${host.name}" allows ${host.sessions} sessions.`, 'A host needs a positive whole number of agent sessions; 0 means "do not use it".'),
-        )
-      }
-      if (host.transport === 'ssh' && (host.target ?? '') === '') {
-        yield* Effect.fail(invalid(`Host "${host.name}" is remote but names no ssh target.`, 'Add "target": "<user@host or ssh alias>" to that host.'))
-      }
-      for (const field of ['repo', 'worktrees', 'logs'] as const) {
-        if (host[field].trim() === '') {
-          yield* Effect.fail(invalid(`Host "${host.name}" has an empty ${field}.`, `Set "${field}" to a path on that machine.`))
-        }
-      }
-    }
-    if ((fleet.gates ?? []).length === 0) {
+const validate = Effect.fn('fleet-lead validate')(function* (fleet: Fleet) {
+  if (fleet.hosts.length === 0) {
+    yield* Effect.fail(invalid('The fleet config names no hosts.', 'Add at least one host, or the cadence tools have nowhere to place work.'))
+  }
+  const seen: Array<string> = []
+  for (const host of fleet.hosts) {
+    if (!namePattern.test(host.name)) {
       yield* Effect.fail(
-        invalid('The fleet config runs no gates.', 'Name the commands a land must pass on every host, cheapest first (for example "node --run typecheck").'),
+        invalid(
+          `Host name "${host.name}" is not a lowercase token.`,
+          'A host name is used as a directory and session name: lowercase letters, digits and dashes only.',
+        ),
       )
     }
-    return fleet
-  })
+    if (seen.some(name => sameName(name, host.name))) {
+      yield* Effect.fail(invalid(`Host "${host.name}" appears twice.`, 'Give each machine one entry; roles say what it may do.'))
+    }
+    seen.push(host.name)
+    if (!Number.isSafeInteger(host.sessions) || host.sessions < 1) {
+      yield* Effect.fail(
+        invalid(`Host "${host.name}" allows ${host.sessions} sessions.`, 'A host needs a positive whole number of agent sessions; 0 means "do not use it".'),
+      )
+    }
+    if (host.transport === 'ssh' && (host.target ?? '') === '') {
+      yield* Effect.fail(invalid(`Host "${host.name}" is remote but names no ssh target.`, 'Add "target": "<user@host or ssh alias>" to that host.'))
+    }
+    for (const field of ['repo', 'worktrees', 'logs'] as const) {
+      if (host[field].trim() === '') {
+        yield* Effect.fail(invalid(`Host "${host.name}" has an empty ${field}.`, `Set "${field}" to a path on that machine.`))
+      }
+    }
+  }
+  if ((fleet.gates ?? []).length === 0) {
+    yield* Effect.fail(
+      invalid('The fleet config runs no gates.', 'Name the commands a land must pass on every host, cheapest first (for example "node --run typecheck").'),
+    )
+  }
+
+  return fleet
+})
 
 /** Decode the owner's JSON, then the rules that need more than one field. */
-const decodeFleet = (text: string) =>
-  Effect.gen(function* () {
-    const fleet = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(FleetSchema), { onExcessProperty: 'error' })(text).pipe(
-      Effect.mapError(error =>
-        invalid(
-          `The fleet config does not match its schema: ${String(error.message).split('\n')[0]}`,
-          'Copy tooling/fleet-lead/fleet.example.json and keep every field it shows; unknown fields are refused on purpose.',
-        ),
+const decodeFleet = Effect.fn('fleet decode')(function* (text: string) {
+  const fleet = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(FleetSchema), { onExcessProperty: 'error' })(text).pipe(
+    Effect.mapError(error =>
+      invalid(
+        `The fleet config does not match its schema: ${String(error.message).split('\n')[0]}`,
+        'Copy tooling/fleet-lead/fleet.example.json and keep every field it shows; unknown fields are refused on purpose.',
       ),
-    )
-    return yield* validate(fleet)
-  })
+    ),
+  )
+  return yield* validate(fleet)
+})
 
 /** One line per host, for `fleet-lead hosts`; the target is the owner's, never a default of this tool. */
 const describeHost = (host: Host) =>

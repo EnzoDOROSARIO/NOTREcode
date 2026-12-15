@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import type { GenerationInfo } from '@notrecode/kernel'
+import type { GenerationInfo } from '@notrecode/kernel/kernel-service'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Stdio, Stream, Terminal } from 'effect'
 import { longLived } from '../src/long-lived.ts'
 import { stdioOutput } from '../src/output.ts'
@@ -14,7 +14,9 @@ import { scratch } from './harness.ts'
  */
 
 /** A plugin file as a person drops one into the installation's plugin directory: the public API, nothing else. */
-const droppedPlugin = `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+const droppedPlugin = `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 
 const say = defineOperation({ id: 'greet.say', kind: 'query', description: 'Says hello.', input: Schema.Struct({}), output: Schema.String })

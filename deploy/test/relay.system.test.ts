@@ -1,7 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { relayCryptoLayer, relayPlugin } from '@notrecode/relay'
 import { connect } from '@notrecode/transport/client'
 import { pairDevice, PairingLinks, RelaySocket } from '@notrecode/relay/client'
@@ -47,7 +47,7 @@ describe('Cloudflare relay: RelayRoom Durable Object in workerd', () => {
             relayPlugin({
               url: relay,
               appUrl: 'https://app.notrecode.test/',
-              expandExposure: entries => entries.flatMap(entry => (entry === '@default' ? ['threads.list'] : [entry])),
+              expandExposure: options => options.expose.flatMap(entry => (entry === '@default' ? ['threads.list'] : [entry])),
             }),
           ]).pipe(Effect.provide(sqlite))
           const connected = yield* Deferred.make<void>()

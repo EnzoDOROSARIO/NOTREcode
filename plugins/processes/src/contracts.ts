@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 const mutates = 'Mutates running processes: runs only when the user asked for this change.'
@@ -166,6 +166,7 @@ export type ProcessesError = typeof ProcessesError.Type
 export const processesStart = defineOperation({
   id: 'processes.start',
   kind: 'mutation',
+  exposure: ['admin'],
   description: `Starts a long-running command (dev server, watcher) under this installation's detached supervisor, so it survives harness restarts and plugin hot reloads. Idempotent by \`name\`: while a process with that name runs, the running one is returned instead of a duplicate. Its output goes to a log that \`processes.logs\` reads. ${mutates}`,
   input: Schema.Struct({
     name: ProcessName,
@@ -201,6 +202,7 @@ export const processesStart = defineOperation({
 export const processesInput = defineOperation({
   id: 'processes.input',
   kind: 'mutation',
+  exposure: ['admin'],
   description: `Types into a process started with \`terminal\`: \`data\` is what the keyboard sends, escape sequences and control characters included (\`\\r\` is Enter, \`\\u0003\` is Ctrl+C). ${mutates}`,
   input: Schema.Struct({
     name: ProcessName.annotate({ description: 'The process started with `terminal`, as `processes.list` names it.' }),
@@ -213,6 +215,7 @@ export const processesInput = defineOperation({
 export const processesResize = defineOperation({
   id: 'processes.resize',
   kind: 'mutation',
+  exposure: ['admin'],
   description: `Sets the size of a process's terminal in character cells, as a terminal window's resize does; the shell redraws for it. ${mutates}`,
   input: Schema.Struct({
     name: ProcessName.annotate({ description: 'The process started with `terminal`, as `processes.list` names it.' }),
@@ -225,6 +228,7 @@ export const processesResize = defineOperation({
 export const processesList = defineOperation({
   id: 'processes.list',
   kind: 'query',
+  exposure: ['default'],
   description: 'Every process this installation has started, running ones first, then by name; `thread` keeps only the ones that thread started. Read-only.',
   input: Schema.Struct({
     thread: Schema.optionalKey(Schema.String).annotate({ description: 'Only the processes this thread started.' }),
@@ -247,6 +251,7 @@ export type FrameProbe = typeof FrameProbe.Type
 export const processesProbe = defineOperation({
   id: 'processes.probe',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Whether a web address answers and lets a page at `origin` show it in a frame: `open`, `refused` (the X-Frame-Options or CSP frame-ancestors header that refuses it is in `detail`) or `unreachable`. One GET from the server, headers only, 3 s, no cookies. The preview panel asks before every address it frames. Read-only.',
   input: Schema.Struct({
@@ -262,6 +267,7 @@ export const processesProbe = defineOperation({
 export const processesCount = defineOperation({
   id: 'processes.count',
   kind: 'query',
+  exposure: ['default'],
   description: 'How many processes run now and how many failed: the count the Processes panel wears on its rail item and tab. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({ running: Schema.Int, failed: Schema.Int }),
@@ -271,6 +277,7 @@ export const processesCount = defineOperation({
 export const processesLogs = defineOperation({
   id: 'processes.logs',
   kind: 'query',
+  exposure: ['admin'],
   description: 'The last `tail` lines of a process log plus its current status. Read-only; works for a stopped process too.',
   input: Schema.Struct({
     name: ProcessName,
@@ -302,6 +309,7 @@ export type ProcessLogEvent = typeof ProcessLogEvent.Type
 export const processesFollow = defineOperation({
   id: 'processes.follow',
   kind: 'subscription',
+  exposure: ['admin'],
   description:
     'Follows a process log: a `Snapshot` of the requested tail, then an `Append` per new output and a `Status` whenever its status changes. Ends once the process stopped and its output is drained. Pass `from` with a previous cursor to continue a follow without replaying it.',
   input: Schema.Struct({
@@ -318,6 +326,7 @@ export const processesFollow = defineOperation({
 export const processesStop = defineOperation({
   id: 'processes.stop',
   kind: 'mutation',
+  exposure: ['admin'],
   description: `Stops a process and its whole process group (SIGTERM, then SIGKILL after a grace period) and keeps its record and log. An already stopped process is returned unchanged. ${mutates}`,
   input: Schema.Struct({
     name: ProcessName,
@@ -331,6 +340,7 @@ export const processesStop = defineOperation({
 export const processesRestart = defineOperation({
   id: 'processes.restart',
   kind: 'mutation',
+  exposure: ['admin'],
   description: `Stops a process if it runs and starts it again with the same command, cwd, environment and ports. Log output is appended. ${mutates}`,
   input: Schema.Struct({ name: ProcessName, timeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 60_000 }))) }),
   output: Process,
@@ -340,6 +350,7 @@ export const processesRestart = defineOperation({
 export const processesShutdown = defineOperation({
   id: 'processes.shutdown',
   kind: 'mutation',
+  exposure: ['admin'],
   description: `Stops every process and the supervisor itself, and answers once that supervisor is gone. Requires \`confirm: true\`: running dev servers and watchers stop. The next \`processes.start\` starts a fresh supervisor. ${mutates}`,
   input: Schema.Struct({
     confirm: Schema.Literal(true).annotate({ description: 'Must be true: this stops every managed process on the installation.' }),
@@ -493,6 +504,17 @@ export const processesScratchList = defineOperation({
   error: ProcessesError,
 })
 
+export const processesStatusLines = defineOperation({
+  id: 'processes.statusLines',
+  kind: 'query',
+  exposure: ['default'],
+  description:
+    'One row per running process: its name, its state, how long ago it started and the command that shows more. The Activity rows of `notre status`. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ lines: Schema.Array(Schema.String) }),
+  error: ProcessesError,
+})
+
 export const processOperations = [
   processesStart,
   processesInput,
@@ -508,6 +530,7 @@ export const processOperations = [
   processesScratchPark,
   processesScratchRestore,
   processesScratchList,
+  processesStatusLines,
 ] as const
 
 /** What the `processes-supervisor` plugin owns, so the supervisor can be stopped while the `processes` plugin is disabled. */

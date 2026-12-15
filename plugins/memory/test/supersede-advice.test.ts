@@ -1,5 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Ref, Schema } from 'effect'
 import { type Note, memoryList, memorySearch } from '../src/contracts.ts'
 import { memoryPlugin } from '../src/index.ts'
@@ -70,6 +74,7 @@ const storeRenderThenFly = (kernel: KernelShape) =>
       kind: 'feedback',
       text: 'Deploys use Fly now, not Render; the release bot pushes to it after green.',
     })
+
     return { render, fly }
   })
 

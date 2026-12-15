@@ -3,13 +3,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, FileSystem, Path, Queue, Schema, Stream } from 'effect'
 import { build, type RolldownOutput } from 'rolldown'
 import healthScreen from '@notrecode/observability/tui/health'
+import pluginsScreen from '@notrecode/plugin-manager/tui/plugins'
 import healthScenes from '../../../plugins/observability/ui/scenes.ts'
 import { bundleExternals } from '../../../tooling/build-externals.ts'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { bundleTui } from '../bench/bundle.ts'
 import { Sandbox } from '../sandbox/model.ts'
 import { runSandbox } from '../sandbox/viewer.ts'
-import { ScreenRegistry } from '../src/app/screens/index.ts'
 import { makeFrames, makeTestTerminal } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -26,8 +26,8 @@ const root = new URL('../../../', import.meta.url).pathname
 /** The repository index as the viewer discovers it: one entry, the Health declaration, with its five scenes. */
 const index = [{ file: SceneIndex.fileOf('health'), scenes: healthScenes }]
 
-/** What the viewer lists: the plugin screens a scene names (loaded), then every screen TUI core registers. */
-const listed = Sandbox.screens({ screens: [healthScreen, ...ScreenRegistry.core], index })
+/** What the viewer lists: the screen a scene names, and one no scene covers. */
+const listed = Sandbox.screens({ screens: [healthScreen, pluginsScreen], index })
 
 /** Everything the terminal was asked to draw, joined: the picker writes its own text and the TUI writes frames. */
 const drawnText = (terminal: { readonly output: ReadonlyArray<string> }): string => terminal.output.join('')
@@ -41,8 +41,8 @@ describe('the TUI scene picker', () => {
   it('lists every registered screen, with the scenes its plugin declares and nothing else', () => {
     assert.deepStrictEqual(
       listed.map(group => group.screen.id),
-      ['health', ...ScreenRegistry.core.map(screen => screen.id)],
-      'the plugin screens a scene names come first, then every screen TUI core registers, in registry order',
+      ['health', 'plugins'],
+      'every screen it is given, in order',
     )
     const health = listed.find(group => group.screen.id === 'health')
     assert.deepStrictEqual(
@@ -63,7 +63,7 @@ describe('the TUI scene picker', () => {
     )
     assert.deepStrictEqual(
       listed.filter(group => group.screen.id !== 'health').map(group => group.scenes.length),
-      Array.from({ length: ScreenRegistry.core.length }, () => 0),
+      [0],
       'a screen no plugin declared scenes for stays listed and uncovered',
     )
   })
@@ -71,16 +71,14 @@ describe('the TUI scene picker', () => {
   it('leaves out a screen this connection refuses to open, so no row opens nothing', () => {
     // A scene opens its screen by that screen's slash command; a screen whose `when` refuses this connection (here: no
     // thread open) must not offer its rows.
-    const [first] = ScreenRegistry.core
-    if (first === undefined) return assert.fail('core offers a screen')
-    const gated = { ...first, id: 'gated', when: (model: { readonly selected: string | null }) => model.selected !== null }
+    const gated = { ...pluginsScreen, id: 'gated', when: (model: { readonly selected: string | null }) => model.selected !== null }
     const noThread = { channel: 'local', selected: null, tools: null } as const
     assert.deepStrictEqual(
-      Sandbox.openable([...ScreenRegistry.core, gated], noThread).map(screen => screen.id),
-      ScreenRegistry.core.map(screen => screen.id),
+      Sandbox.openable([pluginsScreen, gated], noThread).map(screen => screen.id),
+      ['plugins'],
     )
     assert.include(
-      Sandbox.openable([...ScreenRegistry.core, gated], { ...noThread, selected: 't1' }).map(screen => screen.id),
+      Sandbox.openable([pluginsScreen, gated], { ...noThread, selected: 't1' }).map(screen => screen.id),
       'gated',
       'with a thread open the screen can open, so it is offered',
     )
@@ -148,6 +146,7 @@ const nextPicker = (pickers: Queue.Queue<string>) =>
       Effect.map(option => (option._tag === 'Some' ? option.value : undefined)),
     )
     if (next === undefined) return yield* Effect.die(new Error('the picker stopped drawing: no frame within 10 s, so the viewer hung'))
+
     return next
   })
 

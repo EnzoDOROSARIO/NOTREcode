@@ -42,11 +42,13 @@ const releaseServer = Effect.gen(function* () {
         if (request.url.endsWith('/cli/latest.txt')) return HttpServerResponse.text(`${address}/cli/0.0.9/\n`)
         if (request.url.endsWith('/SHA256SUMS')) return HttpServerResponse.text(yield* Ref.get(sums))
         if (request.url.endsWith('/notre-windows-x64.exe')) return HttpServerResponse.uint8Array(yield* Ref.get(asset))
+
         return HttpServerResponse.text('not found', { status: 404 })
       }),
     )
     return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
   }).pipe(Effect.provideContext(context))
+
   /** Publishes `bytes` as the Windows asset, with `hash` (its own by default) in SHA256SUMS beside the other targets'. */
   const publish = (bytes: Uint8Array, hash?: string) =>
     Effect.gen(function* () {
@@ -84,6 +86,7 @@ const runInstaller = (options: { readonly baseUrl: string; readonly dir: string 
         [child.exitCode, Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr))],
         { concurrency: 'unbounded' },
       )
+
       return { exitCode: Number(exitCode), output: `${stdout}${stderr}` }
     }),
   )

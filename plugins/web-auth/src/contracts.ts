@@ -1,4 +1,5 @@
-import { defineOperation, participantKinds } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { participantKinds } from '@notrecode/kernel/vocabulary'
 import { WebUrl } from '@notrecode/runtime-contracts/servers'
 import { Schema } from 'effect'
 
@@ -146,6 +147,7 @@ export const webRequestStatus = defineOperation({
 export const webAccessRequests = defineOperation({
   id: 'web.accessRequests',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'The pending sign-in requests: who asks, from which client and address, the two-word match code and when they expire, plus the last request that expired unanswered. Never the browser’s request id. Read-only; the owner compares the match code before approving.',
   input: Schema.Struct({}),
@@ -164,6 +166,7 @@ export type AccessRequestRole = typeof AccessRequestRole.Type
 export const webApproveAccess = defineOperation({
   id: 'web.approveAccess',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Approve one pending sign-in request: the browser’s next status poll receives a session token that acts as the approving owner. Takes the owner-facing request id, or the two-word match code the waiting page shows, after comparing it with the browser. Refuses a denied or expired request, and a viewer role until a read-only exposure group exists. Runs only when the user asked.',
   input: Schema.Struct({
@@ -189,6 +192,7 @@ export const webApproveAccess = defineOperation({
 export const webDenyAccess = defineOperation({
   id: 'web.denyAccess',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Refuse one pending sign-in request, by its id or its two-word match code: the browser’s next status poll says the owner refused, and the request can never be approved afterwards. Runs only when the user asked.',
   input: Schema.Struct({
@@ -207,6 +211,7 @@ export const webDenyAccess = defineOperation({
 export const webPublicOrigin = defineOperation({
   id: 'web.publicOrigin',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'The origin a browser on another machine reaches this server at, or null when it has none: a running public URL (tunnel.start) first, then the `web-auth.publicUrl` setting. Every copied page link (Share, invitations, login links, thread links) is built on it. Read-only.',
   input: Schema.Struct({}),
@@ -219,6 +224,7 @@ export const webPublicOrigin = defineOperation({
 export const webLogin = defineOperation({
   id: 'web.login',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Mint a single-use browser login link for this server's web UI: the code lives 10 minutes and is stored only as a hash. Runs only when the user asked.",
   input: Schema.Struct({
@@ -323,6 +329,7 @@ export const webGuestRevoke = defineOperation({
 export const webSessions = defineOperation({
   id: 'web.sessions',
   kind: 'query',
+  exposure: ['admin'],
   description: 'The browser sessions minted from login links: who, from where, when last seen, revoked or not. Never returns a token. Read-only.',
   input: Schema.Struct({ includeRevoked: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Also list the sessions already revoked.' })) }),
   output: Schema.Struct({ sessions: Schema.Array(WebSession) }),
@@ -332,6 +339,7 @@ export const webSessions = defineOperation({
 export const webRevoke = defineOperation({
   id: 'web.revoke',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'End a browser session: its next call is refused and it can no longer list threads. Cannot be undone (mint a new link). Runs only when the user asked.',
   input: Schema.Struct({ id: Bounded(100), confirm: Schema.Literal(true) }),
@@ -347,6 +355,7 @@ export const webRevoke = defineOperation({
 export const webExtend = defineOperation({
   id: 'web.extend',
   kind: 'mutation',
+  exposure: ['ui'],
   description:
     'Push a browser session’s expiry out to `days` from now, never backwards: a revoked or expired session cannot be extended. Past plugins.builtin.web-auth.config.sessionMaxDays (default 7) since the session was created, the call needs a person’s approval. Runs only when the user asked.',
   input: Schema.Struct({

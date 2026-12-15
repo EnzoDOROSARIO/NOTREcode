@@ -2,7 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { makeParticipantsPlugin } from '@notrecode/participants'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
@@ -20,6 +22,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'participants.db') })
   }),
 ).pipe(Layer.provideMerge(NodeServices.layer))
@@ -68,6 +71,7 @@ const agent = profile('agent:reviewer', { kind: 'agent', name: 'reviewer', defau
 const loaded = () =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(ProfileSettingsNoDeps, {})
+
     return s.resolve(LoadMe, ProfileMessage.Loaded({ me, avatar: '' })).resolve(LoadPeople, ProfileMessage.PeopleLoaded({ people: [me, agent] }))
   })
 

@@ -1,5 +1,9 @@
-import { callerRootedAtOwner, contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, type Participant, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { callerRootedAtOwner, CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Clock, Config, Context, Effect, Layer, Option, Result, Schema } from 'effect'
 import { Digest } from 'effect/crypto'
@@ -150,6 +154,7 @@ const makeParticipants = (options: {
           },
         )).flatMap(entry => (entry === null ? [] : [entry])),
       )
+
       return { rows, nicknames, devices, guests, agents }
     })
 
@@ -158,6 +163,7 @@ const makeParticipants = (options: {
       const caller = (yield* CurrentInvocation).participant
       const owner = yield* callerRootedAtOwner
       const loaded = yield* load({ ids, participant: caller })
+
       return ids.map(id =>
         profileOf({
           target: targetOf({ id, caller, rows: loaded.rows }),
@@ -206,6 +212,7 @@ const makeParticipants = (options: {
         })
       const hash = `sha256:${yield* options.sha256Hex(bytes)}`
       yield* store.putAvatar({ hash, mediaType, bytes })
+
       return hash
     })
 
@@ -285,6 +292,7 @@ const makeParticipants = (options: {
   const list = () =>
     Effect.gen(function* () {
       const rows = yield* store.rowsAll()
+
       const ids = [...new Set(rows.map(row => row.participant))]
       return { profiles: yield* profiles(ids) }
     })
@@ -297,6 +305,7 @@ const makeParticipants = (options: {
           message: `no participant uses the avatar ${input.hash}`,
           hint: 'The profile changed or the avatar was removed; read the participant again to see its current avatar.',
         })
+
       return { mediaType: found.media_type, base64: Base64.encode(found.bytes) }
     })
 
@@ -320,6 +329,7 @@ const makeParticipants = (options: {
         update: { name: input.name, color: input.color, avatar: settings.acceptPeerAvatars ? input.avatar : null },
       })
       yield* store.evictPeers(settings.maxPeerProfiles)
+
       return { participant: caller.id, stored: true }
     })
 
@@ -461,6 +471,7 @@ export const makeParticipantsPlugin = (options: ParticipantsOptions = {}) =>
       const provided = yield* Effect.serviceOption(Digest.Digest)
       const digest = Option.isSome(provided) ? provided.value : Context.get(yield* Layer.build(Digest.layerWebCrypto), Digest.Digest)
       const localUser = Option.getOrUndefined(yield* Config.String('USER').pipe(Config.option))
+
       const participants = makeParticipants({
         settings,
         store,

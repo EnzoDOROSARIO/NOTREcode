@@ -60,6 +60,7 @@ const markerOnceWritten = (worker: DevWorker, attempts = 100) =>
       yield* Effect.sleep('25 millis')
       body = yield* marker(worker)
     }
+
     return body
   })
 

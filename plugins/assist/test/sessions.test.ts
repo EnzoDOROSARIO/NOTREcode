@@ -9,7 +9,7 @@ const credentials = {
   rendezvous: 'rv_1',
   installation: 'did:key:zHost',
   deviceId: 'dev_1',
-  name: 'alex',
+  name: 'mine',
   seed: 'seed-not-a-secret-here',
   token: 'token-not-a-secret-here',
 }

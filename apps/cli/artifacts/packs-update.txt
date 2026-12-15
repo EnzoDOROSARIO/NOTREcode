@@ -1,7 +1,7 @@
-$ mao packs update review-kit --yes
+$ notre packs update review-kit --yes
 updated pack review-kit: nothing to change
   enabled prompt-stash, external-hooks
   configured external-hooks
   <tmp>/home/packs/installed/review-kit.json: 13 items recorded
-  9 part(s) not mapped; mao packs preview lists them
-  undo: mao packs remove review-kit
+  9 part(s) not mapped; notre packs preview lists them
+  undo: notre packs remove review-kit

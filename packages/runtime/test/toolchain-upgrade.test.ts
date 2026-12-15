@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Exit, FileSystem, Layer, Path, Schema } from 'effect'
 import { local } from '../src/index.ts'
 import { ToolchainPlan, ToolchainUpgrade } from '@notrecode/toolchain/contracts'
@@ -39,6 +40,7 @@ const fixtureHost = (options: { readonly brewFails?: boolean; readonly aptOwnsGi
           process.env.PATH = hostPath
         }),
     )
+
     return { bin, gitVersion: Effect.map(fs.readFileString(versionFile), text => text.trim()) }
   })
 

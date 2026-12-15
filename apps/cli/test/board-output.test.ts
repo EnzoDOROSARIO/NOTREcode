@@ -44,6 +44,7 @@ const seed = Effect.gen(function* () {
   yield* fs.makeDirectory(work, { recursive: true })
   yield* fs.writeFileString(path.join(work, 'open-work.md'), workstream)
   yield* fs.writeFileString(path.join(work, 'asks.md'), asks)
+
   return dirs
 })
 

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Queue, Ref, Schedule, Stream } from 'effect'
 import { type FleetExecEvent, fleetDrain, fleetEnroll, fleetExec } from '../src/contracts.ts'
@@ -27,6 +27,7 @@ const workerHome = (prefix: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const root = yield* fs.makeTempDirectoryScoped({ prefix })
+
     return path.join(root, 'worker')
   })
 

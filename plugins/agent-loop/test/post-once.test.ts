@@ -1,6 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { threadsPlugin } from '@notrecode/threads'

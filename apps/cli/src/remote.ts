@@ -1,7 +1,8 @@
 /* oxlint-disable antislop/no-export-bag -- this module is the one remote-call seam: `ServerCalls` groups the HTTP and socket
    surface, but `serverTarget` and `thinServerTarget` are the pre-boot target resolution `../caller.ts`, the contributed
    runtime and the tests import by name, both from the booted runtime and from the thin path's dynamic import. */
-import { type OperationDef, type StreamKind, type UnaryKind, WireError } from '@notrecode/kernel'
+import { WireError } from '@notrecode/kernel/errors'
+import { type OperationDef, type StreamKind, type UnaryKind } from '@notrecode/kernel/operation'
 import { layerEnvSecrets, type NotrecodeConfig, Runtime, type SecretNotFound, Secrets, type SecretsShape } from '@notrecode/runtime'
 import { sameAddress } from '@notrecode/runtime-contracts/servers'
 import type { Connection } from '@notrecode/sdk/client'
@@ -35,6 +36,7 @@ const machineName = Effect.scoped(
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const child = yield* spawner.spawn(ChildProcess.make('uname', ['-n'], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' }))
     const first = yield* child.stdout.pipe(Stream.decodeText(), Stream.splitLines, Stream.runHead, Effect.timeoutOption('1 second'))
+
     return Option.flatMap(Option.flatten(first), line => (line.trim() === '' ? Option.none<string>() : Option.some(line.trim())))
   }),
 ).pipe(Effect.orElseSucceed((): Option.Option<string> => Option.none()))
@@ -44,6 +46,7 @@ const clientIdentity = Effect.gen(function* () {
   const user = yield* firstSet(['USER', 'USERNAME'])
   const platform = yield* Config.option(Config.String('OSTYPE')).pipe(Effect.orElseSucceed((): Option.Option<string> => Option.none()))
   const host = yield* machineName
+
   let identity: ClientInfo = { kind: 'cli', name: 'notre', version }
   if (Option.isSome(user)) identity = { ...identity, user: user.value }
   if (Option.isSome(host)) identity = { ...identity, host: host.value }
@@ -81,77 +84,77 @@ const recordedOrigin = (home: string): Effect.Effect<Option.Option<string>> =>
   )
 
 /** The address and the token for one target, from a configuration and a secret store the caller already holds. */
-const targetFrom = (options: {
+const targetFrom = Effect.fn('target from')(function* (options: {
   readonly url?: string | undefined
   readonly server?: string | undefined
   readonly config: NotrecodeConfig
   readonly secrets: SecretsShape
-}): Effect.Effect<ServerTarget, CliFailure | SecretNotFound, ChildProcessSpawner.ChildProcessSpawner> =>
-  Effect.gen(function* () {
-    const config = options.config
-    if (options.server !== undefined && options.url !== undefined)
+}): Effect.fn.Return<ServerTarget, CliFailure | SecretNotFound, ChildProcessSpawner.ChildProcessSpawner> {
+  const config = options.config
+  if (options.server !== undefined && options.url !== undefined)
+    return yield* Effect.fail(
+      cliErrors.failure(
+        '--server and --remote-url name two different servers',
+        'Pass one: `--server <name>` for a server `notre servers add` paired, or `--remote-url <url>` for an address you know.',
+        'invalid_value',
+      ),
+    )
+  if (options.server !== undefined) {
+    const paired = (yield* serversOf(config)).find(entry => entry.name === options.server)
+    if (paired === undefined) {
+      const names = (yield* serversOf(config)).map(entry => entry.name)
       return yield* Effect.fail(
         cliErrors.failure(
-          '--server and --remote-url name two different servers',
-          'Pass one: `--server <name>` for a server `notre servers add` paired, or `--remote-url <url>` for an address you know.',
-          'invalid_value',
-        ),
-      )
-    if (options.server !== undefined) {
-      const paired = (yield* serversOf(config)).find(entry => entry.name === options.server)
-      if (paired === undefined) {
-        const names = (yield* serversOf(config)).map(entry => entry.name)
-        return yield* Effect.fail(
-          cliErrors.failure(
-            `no server is named ${options.server}`,
-            names.length === 0
-              ? 'Pair one first: run `notre web login` on the server, then `notre servers add <name> <url> --code <code>` here.'
-              : `Pair it with \`notre servers add ${options.server} <url> --code <code>\`, or use one of: ${names.join(', ')}.`,
-            'not_found',
-          ),
-        )
-      }
-      const token = yield* options.secrets.resolve(paired.token)
-      return {
-        url: paired.url.replace(/\/$/, ''),
-        token: Redacted.value(token),
-        server: paired.name,
-        client: yield* clientIdentity,
-        addressFrom: 'flag',
-        home: config.home,
-      }
-    }
-    const first = config.server.tokens[0]
-    if (first === undefined) {
-      // The address may be one this installation already paired: `--remote-url` is what `--help` documents for a
-      // `notre serve --port 0`, and telling that reader to hand-edit `server.tokens` is the one thing not to do. The
-      // pairing's token stays `--server`'s to use, so this names that flag rather than reading the secret here.
-      const named = options.url
-      const paired = named === undefined ? undefined : (yield* serversOf(config)).find(entry => sameAddress(entry.url, named))
-      return yield* Effect.fail(
-        cliErrors.failure(
-          'this installation has no server token, so a local command cannot reach its server',
-          paired === undefined
-            ? 'Add a token with `notre config edit` (server.tokens) and export the secret it references, or run `notre serve` on a loopback bind: it mints secret:SERVER_OWNER itself. A remote server can be paired with `notre servers add` instead.'
-            : `That address is the server \`${paired.name}\` this installation paired: pass \`--server ${paired.name}\`, which carries its token. Pair another with \`notre servers add <name> <url> --code <code>\`.`,
+          `no server is named ${options.server}`,
+          names.length === 0
+            ? 'Pair one first: run `notre web login` on the server, then `notre servers add <name> <url> --code <code>` here.'
+            : `Pair it with \`notre servers add ${options.server} <url> --code <code>\`, or use one of: ${names.join(', ')}.`,
+          'not_found',
         ),
       )
     }
-    // A `notre serve --port 0` binds a port nobody could have configured, and records it in `<home>/servers/served.json`:
-    // that record is this home's real address, and the configured one reaches whatever else listens there (on a shared
-    // host, another installation's server). `liveOrigin` also refuses a record whose pid died or whose `/health` is
-    // silent, so a stale record never wins over config. An explicit `--remote-url` always wins over both.
-    const token = yield* options.secrets.resolve(first.token)
-    const recorded = options.url === undefined ? yield* recordedOrigin(config.home) : Option.none<string>()
-    const url = options.url ?? Option.getOrElse(recorded, () => `http://${localHost(config.server.host)}:${config.server.port}`)
+    const token = yield* options.secrets.resolve(paired.token)
     return {
-      url: url.replace(/\/$/, ''),
+      url: paired.url.replace(/\/$/, ''),
       token: Redacted.value(token),
+      server: paired.name,
       client: yield* clientIdentity,
-      addressFrom: options.url !== undefined ? 'flag' : Option.isSome(recorded) ? 'recorded' : 'config',
+      addressFrom: 'flag',
       home: config.home,
     }
-  })
+  }
+  const first = config.server.tokens[0]
+  if (first === undefined) {
+    // The address may be one this installation already paired: `--remote-url` is what `--help` documents for a
+    // `notre serve --port 0`, and telling that reader to hand-edit `server.tokens` is the one thing not to do. The
+    // pairing's token stays `--server`'s to use, so this names that flag rather than reading the secret here.
+    const named = options.url
+    const paired = named === undefined ? undefined : (yield* serversOf(config)).find(entry => sameAddress(entry.url, named))
+    return yield* Effect.fail(
+      cliErrors.failure(
+        'this installation has no server token, so a local command cannot reach its server',
+        paired === undefined
+          ? 'Add a token with `notre config edit` (server.tokens) and export the secret it references, or run `notre serve` on a loopback bind: it mints secret:SERVER_OWNER itself. A remote server can be paired with `notre servers add` instead.'
+          : `That address is the server \`${paired.name}\` this installation paired: pass \`--server ${paired.name}\`, which carries its token. Pair another with \`notre servers add <name> <url> --code <code>\`.`,
+      ),
+    )
+  }
+  // A `notre serve --port 0` binds a port nobody could have configured, and records it in `<home>/servers/served.json`:
+  // that record is this home's real address, and the configured one reaches whatever else listens there (on a shared
+  // host, another installation's server). `liveOrigin` also refuses a record whose pid died or whose `/health` is
+  // silent, so a stale record never wins over config. An explicit `--remote-url` always wins over both.
+  const token = yield* options.secrets.resolve(first.token)
+  const recorded = options.url === undefined ? yield* recordedOrigin(config.home) : Option.none<string>()
+
+  const url = options.url ?? Option.getOrElse(recorded, () => `http://${localHost(config.server.host)}:${config.server.port}`)
+  return {
+    url: url.replace(/\/$/, ''),
+    token: Redacted.value(token),
+    client: yield* clientIdentity,
+    addressFrom: options.url !== undefined ? 'flag' : Option.isSome(recorded) ? 'recorded' : 'config',
+    home: config.home,
+  }
+})
 
 /**
  * `serverTarget` without a runtime: the configuration the files on disk hold and a secret store over the environment and
@@ -167,6 +170,7 @@ export const thinServerTarget = (options: {
   Effect.gen(function* () {
     const disk = yield* diskConfig({ project: yield* projectPath })
     const secrets = yield* Effect.service(Secrets).pipe(Effect.provide(layerEnvSecrets({ mapping: disk.config.secrets, homeSecrets: `${disk.home}/secrets` })))
+
     return Option.some(yield* targetFrom({ url: options.url, server: options.server, config: disk.config, secrets }))
   }).pipe(Effect.catch(error => (cliErrors.isCliFailure(error) ? Effect.fail(error) : Effect.succeed(Option.none<ServerTarget>()))))
 
@@ -231,6 +235,7 @@ const overSocket = <A>(target: ServerTarget, open: (connection: Connection) => S
       const connection = yield* sdk
         .remoteConnection(ServerCalls.webSocketUrl(target.url), { token: target.token, client: target.client })
         .pipe(Effect.mapError(error => (error._tag === 'Disconnected' ? ServerHttp.unreachable(target)(error) : cliErrors.renderError(error))))
+
       return open(connection)
     }).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal)),
   ).pipe(Stream.mapError(cliErrors.renderError))

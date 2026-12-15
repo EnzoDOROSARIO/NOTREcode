@@ -63,6 +63,7 @@ const run = (options: { readonly command: string; readonly args: ReadonlyArray<s
         }),
       ),
     )
+
     const [exitCode, stdout, stderr] = result
     const output: Output = { exitCode: Number(exitCode), stdout: stdout.trim(), stderr: stderr.trim() }
     return output
@@ -147,6 +148,7 @@ const makeForkSync = Effect.fn('fork sync make')(function* (config: ForkSyncConf
       const head = jj
         ? yield* text('jj', directory, ['log', '--no-graph', '-r', 'coalesce(@ ~ empty(), @-)', '-T', 'commit_id'])
         : yield* text('git', directory, ['rev-parse', 'HEAD'])
+
       const store = (args: ReadonlyArray<string>) => exec('git', directory, [`--git-dir=${gitDir}`, ...args])
       return {
         directory,
@@ -199,6 +201,7 @@ const makeForkSync = Effect.fn('fork sync make')(function* (config: ForkSyncConf
   const located = Effect.gen(function* () {
     if (config.checkout === null) return Option.none<string>()
     const exists = yield* fs.exists(config.checkout).pipe(Effect.orElseSucceed(() => false))
+
     return exists ? Option.some(config.checkout) : Option.none<string>()
   })
 
@@ -244,6 +247,7 @@ const makeForkSync = Effect.fn('fork sync make')(function* (config: ForkSyncConf
                 `${repository.head}..${up}`,
               ]),
             )
+
       const userVisible = changes.filter(change => change.visible).length
       const reasons = ForkRules.suggest({
         behind,
@@ -316,6 +320,7 @@ const makeForkSync = Effect.fn('fork sync make')(function* (config: ForkSyncConf
               .slice(1)
               .filter(line => line !== '')
       const dirty = repository.vcs === 'git' && (yield* text('git', repository.directory, ['status', '--porcelain', '--untracked-files=no'])) !== ''
+
       const blocked = blockerOf({ status: current, dirty, conflicts })
       const plan = method === 'up-to-date' ? [] : [commandFor({ method, upstream: `${remote}/${config.branch}`, jjUpstream: `${config.branch}@${remote}` })]
       const preview: SyncPreview = {
@@ -350,6 +355,7 @@ const makeForkSync = Effect.fn('fork sync make')(function* (config: ForkSyncConf
     else if (plan.method === 'fast-forward') yield* text('git', repository.directory, ['merge', '--ff-only', '--quiet', `${remote}/${config.branch}`])
     else yield* text('git', repository.directory, ['merge', '--no-edit', '--quiet', `${remote}/${config.branch}`])
     const after = yield* statusOf(yield* repositoryOf(repository.directory))
+
     const done: SyncDone = {
       method: plan.method,
       from: before.checkout?.head ?? '',

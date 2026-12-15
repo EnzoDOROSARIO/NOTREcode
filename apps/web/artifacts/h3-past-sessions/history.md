@@ -58,7 +58,7 @@ Green, after the reducer change (same command, same file):
 ✓ |unit| apps/web/test/islands-registry.test.ts (7 tests)
 ```
 
-Also run on the assigned host: `node --run typecheck` (affected: `@maocode/web`), `node --run lint` (0 errors, every
+Also run on the assigned host: `node --run typecheck` (affected: `@notrecode/web`), `node --run lint` (0 errors, every
 warning rule within its cap, no new finding), `node --run fmt:check` (4301 files formatted).
 
 ## 390 px proof: pending, not faked
@@ -67,8 +67,8 @@ The four PNGs this order names (`desktop-light.png`, `desktop-dark.png`, `phone-
 written here: the assigned host runs no browser and no scratch instance, and the pictures are evidence, so they are
 left out rather than copied from the pre-fix captures. What to capture, on a host that can:
 
-- `MAOCODE_SCREENSHOTS=1 pnpm exec vitest run apps/web/test/islands.system.test.ts --project system` refreshes the
-  section's existing evidence (`apps/web/artifacts/past-sessions-0*.png`, both viewports) from the scripted archive.
+- `NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run apps/web/test/islands.system.test.ts --project system` refreshes the
+  section's existing evidence (`plugins/sessions/artifacts/past-sessions-02-hits-desktop.png`, both viewports) from the scripted archive.
 - The phone pass asserts the 44 px targets already (`pastSessionsActions` in that test: the search, the row, Import,
   Load more); the detail block and its two buttons are the parts this change touches, so check them at 390 × 844 in
   both schemes.

@@ -1,4 +1,0 @@
-$ mao sessions dsh-get dsh:session-fixture-1
-List the files
-dsh:session-fixture-1 · /work/harness · working
-http://127.0.0.1:3080/?thread=session-fixture-1

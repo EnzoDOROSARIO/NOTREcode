@@ -1,0 +1,24 @@
+{
+  "plugin": "cli-chat",
+  "features": [
+    {
+      "id": "chat-turn",
+      "title": "One agent turn from the shell",
+      "summary": "`notre chat \"<prompt>\"` posts the message on a new thread, runs one turn and streams its text; a second message on the same thread continues it; a parked approval without --yes and without a terminal fails with a recovery hint.",
+      "surfaces": ["cli"],
+      "operations": ["threads.create", "messages.send", "agent.run", "runs.watch"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/cli-chat/test/chat.test.ts",
+          "test": "runs a scripted turn that edits a file in the project, streaming its text deltas, approving with --yes"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/cli-chat/test/chat.test.ts",
+          "test": "without --yes and without a terminal, a parked approval fails with a recovery hint"
+        }
+      ]
+    }
+  ]
+}

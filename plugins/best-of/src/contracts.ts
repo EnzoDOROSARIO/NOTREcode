@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -53,24 +53,24 @@ export const BestOfBatch = Schema.Struct({
 export type BestOfBatch = typeof BestOfBatch.Type
 
 /** One file's share of a candidate's patch. */
-export const BestOfFileDiff = Schema.Struct({ path: Schema.String, added: Count, removed: Count })
-export type BestOfFileDiff = typeof BestOfFileDiff.Type
+const BestOfFileDiff = Schema.Struct({ path: Schema.String, added: Count, removed: Count })
+type BestOfFileDiff = typeof BestOfFileDiff.Type
 
-export const BestOfDiffstat = Schema.Struct({
+const BestOfDiffstat = Schema.Struct({
   files: Schema.Array(BestOfFileDiff),
   added: Count,
   removed: Count,
   /** The patch was cut at a file boundary: the counts describe what was kept. */
   truncated: Schema.Boolean,
 })
-export type BestOfDiffstat = typeof BestOfDiffstat.Type
+type BestOfDiffstat = typeof BestOfDiffstat.Type
 
 /** `checks.done` for the attempt's thread, when the project-checks plugin is loaded. */
-export const BestOfChecks = Schema.Struct({ done: Schema.Boolean, freshness: Schema.String, reason: Schema.String })
-export type BestOfChecks = typeof BestOfChecks.Type
+const BestOfChecks = Schema.Struct({ done: Schema.Boolean, freshness: Schema.String, reason: Schema.String })
+type BestOfChecks = typeof BestOfChecks.Type
 
 /** `usage.report` for the attempt's thread, when a usage store records model calls. */
-export const BestOfUsage = Schema.Struct({
+const BestOfUsage = Schema.Struct({
   calls: Count,
   inputTokens: Count,
   outputTokens: Count,
@@ -79,7 +79,7 @@ export const BestOfUsage = Schema.Struct({
   /** Calls whose numbers were estimated rather than reported: their share of the totals is approximate. */
   estimatedCalls: Count,
 })
-export type BestOfUsage = typeof BestOfUsage.Type
+type BestOfUsage = typeof BestOfUsage.Type
 
 /** One attempt compared side by side with its siblings: the evidence a person decides on. */
 export const BestOfEvidence = Schema.Struct({

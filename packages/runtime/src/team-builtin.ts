@@ -1,10 +1,11 @@
-import { definePlugin } from '@notrecode/kernel'
+import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { TeamOptions } from '@notrecode/team/settings'
-import { Effect, Layer } from 'effect'
+import { FederationSettings } from '@notrecode/federation/settings'
+import { Effect, Layer, Option, Schema } from 'effect'
 import { builtin } from './builtin.ts'
 import type { BuiltinPlugin } from './builtins.ts'
-import { RuntimeConfig } from './config.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /**
  * Team space (`team.*`): a signed roster of installations working on the same repository, the commit trailer that links
@@ -33,7 +34,11 @@ export const teamBuiltin = (): BuiltinPlugin =>
     },
     // Imported only when the entry is enabled, so a boot that leaves it off never evaluates the plugin.
     load: async () => {
-      const [{ teamPlugin }, node] = await Promise.all([loadPlugin('@notrecode/team'), import('@notrecode/federation/node')])
+      const [{ teamPlugin }, node, hosted] = await Promise.all([
+        loadPlugin('@notrecode/team'),
+        import('@notrecode/federation/node'),
+        import('@notrecode/federation/hosted'),
+      ])
       return [
         definePlugin({
           id: teamPlugin.id,
@@ -41,7 +46,12 @@ export const teamBuiltin = (): BuiltinPlugin =>
           operations: teamPlugin.operations ?? [],
           setup: Effect.gen(function* () {
             const config = yield* RuntimeConfig
-            const url = config.federation.publicUrl ?? `http://${config.server.host}:${config.server.port}`
+            // The federation entry this one requires decoded the same settings; an invalid document already failed there.
+            const federation = Option.getOrElse(
+              Schema.decodeUnknownOption(FederationSettings)(config.plugins.builtin['federation']?.config ?? {}),
+              (): FederationSettings => ({}),
+            )
+            const url = yield* hosted.federationPublicUrl(federation)
             const services = yield* Layer.build(node.layerFederatedInstallation({ url }))
             return yield* Effect.provideContext(teamPlugin.setup, services)
           }),

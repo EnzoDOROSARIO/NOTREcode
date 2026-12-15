@@ -1,4 +1,4 @@
-$ mao packs install <repo>/plugins/plugin-manager/test/fixtures/claude-marketplace/plugins/review-kit --yes
+$ notre packs install <repo>/plugins/plugin-manager/test/fixtures/claude-marketplace/plugins/review-kit --yes
 installed pack review-kit: 11 added, 2 changed
   enabled prompt-stash, external-hooks
   configured external-hooks
@@ -9,5 +9,5 @@ installed pack review-kit: 11 added, 2 changed
   <tmp>/home/config.json: plugins.builtin.agent-loop.config.agents: +reviewer +scribe
   <tmp>/home/packs/installed/review-kit.json: 13 items recorded
   generation 3: +external-hooks +prompt-stash
-  9 part(s) not mapped; mao packs preview lists them
-  undo: mao packs remove review-kit
+  9 part(s) not mapped; notre packs preview lists them
+  undo: notre packs remove review-kit

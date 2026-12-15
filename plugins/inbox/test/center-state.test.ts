@@ -1,6 +1,6 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, type Invocation, withInvocation } from '@notrecode/kernel'
+import { CallerGrant, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { runsPlugin } from '@notrecode/runs'
 import { NotificationKinds, notifyPublish, notifyResolve } from '@notrecode/runtime-contracts/notifications'
 import { threadsPlugin } from '@notrecode/threads'

@@ -1,4 +1,4 @@
-import type { AnyOperation } from '@notrecode/kernel'
+import type { AnyOperation } from '@notrecode/kernel/operation'
 import { Result, Schema } from 'effect'
 
 type JsonSchema = typeof Schema.Json.Type
@@ -154,6 +154,7 @@ const typesFor = (operation: AnyOperation, method: string, taken: Set<string>) =
   Result.gen(function* () {
     const input = yield* documentOf(operation.input)
     const output = yield* documentOf(operation.output)
+
     let typeName = pascal(method)
     while (taken.has(typeName)) typeName = `${typeName}_`
     taken.add(typeName)
@@ -190,7 +191,7 @@ export const declarationsFor = (operations: ReadonlyArray<AnyOperation>): Declar
   const taken = new Map<string, Set<string>>()
   for (const operation of [...operations].sort((left, right) => left.id.localeCompare(right.id))) {
     if (operation.kind === 'stream' || operation.kind === 'subscription') {
-      skipped.push({ operationId: operation.id, reason: `a ${operation.kind} cannot be awaited once; code.run calls queries and mutations` })
+      skipped.push({ operationId: operation.id, reason: `a ${operation.kind} cannot be awaited once; codemode.run calls queries and mutations` })
       continue
     }
     const dot = operation.id.indexOf('.')
@@ -250,7 +251,7 @@ export const declarationsFor = (operations: ReadonlyArray<AnyOperation>): Declar
 }
 
 /**
- * Declarations per operation set and kernel generation: the prompt is rebuilt every step and `code.api` answers once per
+ * Declarations per operation set and kernel generation: the prompt is rebuilt every step and `codemode.api` answers once per
  * caller step, while the types only change when the operation set or the generation does.
  */
 export const declarationsCache = () => {

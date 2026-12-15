@@ -16,6 +16,7 @@ const run = (options: { readonly command: string; readonly args: ReadonlyArray<s
         [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
         { concurrency: 'unbounded' },
       )
+
       return { stdout, stderr, exitCode: Number(exitCode) }
     }),
   )
@@ -75,6 +76,7 @@ const readTree = (directory: string): Effect.Effect<string, unknown, FileSystem.
       },
       { concurrency: 'unbounded' },
     )
+
     return parts.join('\n')
   })
 
@@ -93,6 +95,7 @@ const servedPaths = (directory: string): Effect.Effect<ReadonlyArray<string>, un
           },
           { concurrency: 'unbounded' },
         )
+
         return found.flat().toSorted()
       })
     return yield* walk('')

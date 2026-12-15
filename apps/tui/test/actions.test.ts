@@ -1,13 +1,17 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Thread } from '@notrecode/threads/contracts'
-import type { Goal } from '@notrecode/goals/contracts'
 import { TuiActions } from '../src/app/actions.ts'
 import { step } from '../src/app/loop.ts'
 import { type Model, type Msg, TuiModel, emptyField } from '../src/app/model.ts'
 import type { Schema } from 'effect'
-import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import { darkTheme } from '../src/app/theme.ts'
 import { view } from '../src/app/view.ts'
+import { ScreenRegistry } from '../src/app/screens/index.ts'
+import pluginsSpec from '@notrecode/plugin-manager/tui/plugins'
+
+/** The Plugins screen is plugin-manager's: registered as its first `/plugins` would load it. */
+ScreenRegistry.remember(pluginsSpec)
 
 /**
  * The terminal's action registry is data first: each action declares its name, the JSON Schema of its input and the
@@ -182,34 +186,6 @@ describe('the terminal action registry', () => {
     const refused = call('tui.palette.run', { action: 'approve' }, pending)
     assert.include(String(refused), 'approve decides')
     assert.include(String(refused), 'presses it')
-    // Completing a goal is a person's word with their own evidence, so a paired agent never runs that row either.
-    const completing = call('tui.palette.run', { action: 'goal.complete' })
-    assert.include(String(completing), 'goal.complete decides')
-    assert.include(String(completing), 'presses it')
-    // goals.resume is human-only on the server: the TUI's own human connection must not resume it for a paired agent.
-    const goal: Goal = {
-      id: 'g1',
-      threadId: 't1',
-      objective: 'Ship the release notes.',
-      phase: 'paused',
-      revision: 3,
-      rounds: 3,
-      maxRounds: 12,
-      idleRounds: 0,
-      blockReports: 0,
-      reason: null,
-      evidence: null,
-      triggerId: 'goal-g1',
-      budgetId: null,
-      owner: 'local',
-      createdBy: 'local',
-      createdAt: 0,
-      updatedAt: 0,
-    }
-    const paused: Model = { ...base(), selected: 't1', goal }
-    assert.isArray(call('tui.palette.run', { action: 'goal.pause' }, { ...paused, goal: { ...goal, phase: 'active' } }), 'pausing stays open to an agent')
-    const resuming = call('tui.palette.run', { action: 'goal.resume' }, paused)
-    assert.include(String(resuming), 'goal.resume decides')
     assert.include(String(call('tui.palette.run', { action: 'nope' })), 'unknown palette row nope')
   })
 

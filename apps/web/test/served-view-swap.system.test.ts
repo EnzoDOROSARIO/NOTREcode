@@ -2,8 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Locator, type Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { ViewManifests } from '../src/view-manifest.ts'
-import { platform } from './dev-session.ts'
-import { buildWeb, runNotre, setupLeft, startOwnedServe } from './served-app.ts'
+import { buildWeb, platform, runNotre, setupLeft, startOwnedServe } from '@notrecode/web-testing'
 
 /**
  * A page open on `notre serve` when a new web build is served (`notre-update` then `notre serve --restart`): a build whose shell
@@ -109,6 +108,7 @@ const importersOf = (options: { readonly directory: string; readonly fileName: s
         new RegExp(`(?:from|import\\()\\s*["']\\./${name.replaceAll('.', '\\.')}["']`, 'u').test(code) ? [file] : [],
       ),
     )
+
     return importing.flat()
   })
 
@@ -196,6 +196,7 @@ const servedThenRestarted = (options: { readonly root: string; readonly own: str
     yield* fs.copy(options.next, served)
     // The successor runs with this command's environment: the same web directory, which now holds the next build.
     const restarted = yield* runNotre({ bundle: cliEntry, home, cwd: project, args: ['serve', '--restart', '--json'], env })
+
     assert.strictEqual(restarted.code, 0, `notre serve --restart: ${restarted.stderr}${restarted.stdout}`)
     return { page, loads: () => loads, url } satisfies Opened
   })

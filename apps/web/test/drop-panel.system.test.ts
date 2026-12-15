@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { fill, openSession, platform, pressKey, seeVisible, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, pressKey, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The Drops panel on the real dev app, at 1280 and 390 px: two people, one installation. The owner sends a text drop
@@ -32,6 +32,7 @@ const door = (page: Page) =>
   Effect.gen(function* () {
     const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
     const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
+
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
@@ -49,6 +50,7 @@ const threadForGuest = (call: DoorCall) =>
   Effect.gen(function* () {
     const thread = (yield* decode(Created, yield* call('threads.create', { title: 'Drop proof' }))).id
     yield* call('threads.share', { thread, with: guest, rights: ['read', 'queue'] })
+
     return thread
   })
 
@@ -63,6 +65,7 @@ const sendText = (call: DoorCall, options: { readonly thread: string; readonly t
         note: 'for the panel proof',
       }),
     )
+
     return sent.drop.id
   })
 
@@ -80,6 +83,7 @@ const paletteWith = (page: Page, row: { readonly query: string; readonly value: 
       if (yield* attachedWithin(page, selector, 20_000)) return selector
     }
     yield* seeVisible(page, selector, 60_000)
+
     return selector
   })
 
@@ -138,6 +142,7 @@ describe('Drops panel', () => {
             const call = yield* door(first)
             const created = yield* threadForGuest(call)
             yield* Effect.promise(() => first.close())
+
             return created
           })
 

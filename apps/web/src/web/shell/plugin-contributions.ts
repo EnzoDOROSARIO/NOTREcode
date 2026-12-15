@@ -2,7 +2,7 @@ import { encodedOperation } from '@notrecode/transport/client'
 import { Effect } from 'effect'
 import { pageDialogs } from '@notrecode/web-plugin/dialog'
 import { pageOperations } from '@notrecode/web-plugin/page-sources'
-import { pluginEffectUi } from '../effect-ui/plugin-module.ts'
+import { loadPluginModuleEffectUi } from '@notrecode/web-plugin/module'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
 import { toasts } from '@notrecode/web-plugin/toast'
@@ -40,6 +40,7 @@ export const makePluginContributions = (registry: ShellRegistry) => {
           concurrency: 'unbounded',
         },
       )
+
       const enabled = plugins.flatMap(plugin => (plugin.status === 'enabled' ? [plugin.id] : []))
       // What a slot item that reads an operation may draw on: a control whose list plugin is off leaves its field to the
       // generic control (golden rule 1), and one whose plugin is on loads as the page's plugin UI does.
@@ -48,7 +49,6 @@ export const makePluginContributions = (registry: ShellRegistry) => {
         registry,
         versions: generation.plugins,
         entries,
-        builtins: {},
         // The specifier lookup and the not-exposed wrapper load with the first island opened, not with the page.
         // The generated specifier table (`web/plugin-islands.gen.ts`) is a chunk of its own, fetched with the first plugin
         // island a page opens, through `ViewTables` so a newer build's table replaces it without a reload.
@@ -58,7 +58,7 @@ export const makePluginContributions = (registry: ShellRegistry) => {
         },
         // A prebuilt island (a plugin the page does not bundle) reads the page's own modules: the table loads with the first one.
         lend: () => import('./lend-modules.ts').then(module => module.lendPageModules()),
-        effectUi: pluginEffectUi,
+        effectUi: { load: loadPluginModuleEffectUi },
         invoke: client.invoke,
         invokeById: client.invokeById,
         // `api.stream`: the page's one stream channel, by id (a module holds no contract), resumed and shared like the shell's.

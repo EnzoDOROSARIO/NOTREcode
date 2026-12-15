@@ -9,6 +9,7 @@
     "@effect/vitest": "catalog:",
     "@notrecode/conformance": "workspace:*",
     "@notrecode/host": "workspace:*",
-    "@notrecode/language-host": "workspace:*"
+    "@notrecode/language-host": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*"
   }
 }

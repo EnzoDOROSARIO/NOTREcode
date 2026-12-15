@@ -1,9 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { Kernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { agent } from '@notrecode/kernel-test/invocation'
-import { toolsList } from '@notrecode/mcp/contracts'
+import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import type { ScriptedStep } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { runsGet, runsSignal, runsWatch } from '@notrecode/runs'
@@ -18,6 +19,7 @@ import {
   reviewsList,
   reviewsReject,
   reviewsRequestChanges,
+  reviewsWaiting,
 } from '../src/index.ts'
 import { lastUserText, messagesOf, scratch, session, startThread, untilState } from './harness.ts'
 
@@ -31,6 +33,8 @@ const pendingReview = (threadId: string) =>
     const kernel = yield* Kernel
     const [summary] = yield* kernel.invoke(reviewsList, { threadId, status: 'pending' })
     if (summary === undefined) return yield* Effect.die('no pending review')
+    // The thread's Review card reads the same review through `reviews.waiting`.
+    assert.deepStrictEqual(yield* kernel.invoke(reviewsWaiting, { threadId }), { review: summary })
     return yield* kernel.invoke(reviewsGet, { reviewId: summary.id })
   })
 
@@ -137,7 +141,7 @@ describe('review gates', () => {
           const accepted = yield* kernel.invoke(reviewsAccept, { reviewId: review.id, integrate: true })
           assert.strictEqual(accepted.status, 'accepted')
           assert.strictEqual(accepted.decidedBy, 'local')
-          assert.include(accepted.integration?.note ?? '', 'workspace-jj is not loaded')
+          assert.include(accepted.integration?.note ?? '', 'workspace is not loaded')
           yield* untilState(held.runId, 'completed')
 
           const closed = yield* Effect.flip(kernel.invoke(reviewsReject, { reviewId: review.id }))
@@ -162,6 +166,7 @@ describe('review gates', () => {
           const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
           assert.strictEqual(run.state, 'completed')
           assert.lengthOf(yield* kernel.invoke(reviewsList, { threadId }), 0)
+          assert.deepStrictEqual(yield* kernel.invoke(reviewsWaiting, { threadId }), { review: null })
           // One exposeTools declaration: the same entries reach agents (tools.search catalog) and MCP clients.
           const tools = (yield* kernel.invoke(toolsList, {})).tools.map(tool => tool.operation)
           assert.includeMembers(tools, ['reviews.list', 'reviews.accept', 'reviews.comment', 'reviews.submit', 'envelopes.create', 'envelopes.revoke'])

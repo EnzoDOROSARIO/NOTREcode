@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { adminOperations, exposureOf, guestOperations, uiOperations } from '../src/index.ts'
+import { expand } from './distributed-operations.ts'
 
 /**
  * Settings › Accounts reads the stored accounts, asks a CLI for its sign-in state, and lists one enabled account's
@@ -12,18 +12,18 @@ const writes = ['accounts.add', 'accounts.login'] as const
 
 describe('accounts exposure', () => {
   it('serves harness inventory only through admin exposure and never serves runtime argv', () => {
-    assert.include(exposureOf(['@admin']), 'harness.versions')
+    assert.include(expand(['@admin']), 'harness.versions')
     for (const exposure of ['@default', '@ui', '@guest', '@tools']) {
-      assert.notInclude(exposureOf([exposure]), 'harness.versions')
+      assert.notInclude(expand([exposure]), 'harness.versions')
     }
-    assert.notInclude(exposureOf(['@default', '@ui', '@guest', '@admin', '@tools']), 'harness.versionTargets')
+    assert.notInclude(expand(['@default', '@ui', '@guest', '@admin', '@tools']), 'harness.versionTargets')
   })
 
   it('keeps replacing a harness CLI on the installation owner, never a default client or a guest', () => {
-    const guests = new Set(guestOperations)
+    const guests = new Set(expand(['@guest']))
     for (const operation of ['harness.updatePlan', 'harness.update']) {
-      assert.include(exposureOf(['@admin']), operation)
-      for (const exposure of ['@default', '@ui', '@tools']) assert.notInclude(exposureOf([exposure]), operation)
+      assert.include(expand(['@admin']), operation)
+      for (const exposure of ['@default', '@ui', '@tools']) assert.notInclude(expand([exposure]), operation)
       assert.isFalse(guests.has(operation), `${operation} would let a guest rewrite an executable on this machine`)
     }
   })
@@ -31,24 +31,24 @@ describe('accounts exposure', () => {
   it('serves the one-call update — a notification action — to the installation owner only, like the plan it replaces', () => {
     // A card's Update action runs harness.updateNow under whoever clicked it, so a paired device holding @default would
     // otherwise rewrite an executable with one press and no preview.
-    assert.include([...adminOperations], 'harness.updateNow')
-    for (const exposure of ['@default', '@ui', '@tools']) assert.notInclude(exposureOf([exposure]), 'harness.updateNow')
-    assert.isFalse(new Set(guestOperations).has('harness.updateNow'))
+    assert.include([...expand(['@admin'])], 'harness.updateNow')
+    for (const exposure of ['@default', '@ui', '@tools']) assert.notInclude(expand([exposure]), 'harness.updateNow')
+    assert.isFalse(new Set(expand(['@guest'])).has('harness.updateNow'))
   })
 
   it('serves the account reads to a UI client, and the writes only to the installation owner', () => {
-    assert.includeMembers([...uiOperations], [...reads])
-    assert.includeMembers([...adminOperations], [...writes])
-    for (const operation of writes) assert.notInclude([...uiOperations], operation)
-    for (const operation of reads) assert.notInclude([...adminOperations], operation)
+    assert.includeMembers([...expand(['@ui'])], [...reads])
+    assert.includeMembers([...expand(['@admin'])], [...writes])
+    for (const operation of writes) assert.notInclude([...expand(['@ui'])], operation)
+    for (const operation of reads) assert.notInclude([...expand(['@admin'])], operation)
     // Adopting a detected login is a first-run action: it spends an existing subscription like the writes above.
-    assert.includeMembers([...adminOperations], ['accounts.adopt'])
+    assert.includeMembers([...expand(['@admin'])], ['accounts.adopt'])
   })
 
   it('is in neither @default nor @guest, so a plain client token and a guest never reach the owner’s accounts', () => {
-    const defaults = exposureOf(['@default'])
-    const ui = exposureOf(['@ui'])
-    const guests = new Set(guestOperations)
+    const defaults = expand(['@default'])
+    const ui = expand(['@ui'])
+    const guests = new Set(expand(['@guest']))
     for (const operation of [...reads, ...writes]) {
       assert.notInclude(defaults, operation)
       assert.isFalse(guests.has(operation), `${operation} would hand a guest the owner's accounts`)

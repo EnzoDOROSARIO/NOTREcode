@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { PluginSurface } from '@notrecode/runtime-contracts/plugin-surface'
 import { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { SettingsCategory } from '@notrecode/runtime-contracts/settings-category'
@@ -172,6 +172,7 @@ const SwitchScopeInput = {
 export const pluginsList = defineOperation({
   id: 'plugins.list',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Every plugin: built-in, installed and hot, with status (enabled, settings-only, disabled, failed, pending), version, source, the operations it exposes and may call, unmet requirements and diagnostics. `query` filters by id, name or description.',
   input: Schema.Struct({
@@ -187,6 +188,7 @@ export const pluginsList = defineOperation({
 export const pluginsEnable = defineOperation({
   id: 'plugins.enable',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Enable a plugin in the installation (default), project or active profile config and load it live. Fails with the missing requirements and how to fix them, or with the permissions to grant. `grant` adds accepted permissions to an installed plugin. Runs only when the user asked.',
   input: Schema.Struct({ id: Schema.String, ...SwitchScopeInput, grant: Schema.optionalKey(Schema.Array(GrantToken)) }),
@@ -197,6 +199,7 @@ export const pluginsEnable = defineOperation({
 export const pluginsDisable = defineOperation({
   id: 'plugins.disable',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Disable a plugin in the installation (default), project or active profile config and unload it live. A plugin other plugins require is refused unless `withDependents: true` turns them off with it (`plugins.impact` lists them first); the result names every plugin turned off. Runs only when the user asked.',
   input: Schema.Struct({

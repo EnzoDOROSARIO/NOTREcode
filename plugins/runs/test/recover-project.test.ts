@@ -1,6 +1,8 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type KernelShape, type Plugin, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate } from '@notrecode/threads/contracts'
@@ -27,6 +29,7 @@ const runtime = (options: { readonly db: string; readonly plugins?: ReadonlyArra
 const holdAt = (line: string) =>
   Effect.gen(function* () {
     const reached = yield* Deferred.make<void>()
+
     const plugin = crashPoints({
       emit: event => (event.type === 'paused' && event.key === line ? Deferred.succeed(reached, undefined) : Effect.void),
       pauseBefore: line,

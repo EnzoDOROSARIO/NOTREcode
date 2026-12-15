@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Cause, Context, Effect, Exit, Fiber, FileSystem, Layer, Path } from 'effect'
-import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { NoteRejected, notesCreate, notesPlugin, textSlugify } from '../src/contracts.ts'
 import { pythonPaths, pyTextPlugin } from '../src/python-plugins.ts'
 import { StdioContractViolation, type StdioConnection, StdioPluginExited } from '../src/stdio-plugin-host.ts'
@@ -12,6 +13,7 @@ const scriptWithSuffix = Effect.fn('script copy')(function* (suffix: string) {
   const target = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-interop-' }), 'text_plugin.py')
   const source = yield* fs.readFileString((yield* pythonPaths).textPluginScript)
   yield* fs.writeFileString(target, source.replace('SUFFIX = ""', `SUFFIX = "${suffix}"`))
+
   return target
 })
 

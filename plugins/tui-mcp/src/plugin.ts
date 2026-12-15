@@ -1,5 +1,7 @@
-import { contribute, definePlugin, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Schema } from 'effect'
 import { makeTuiChannel } from './channel.ts'
 import { operations, TuiMcpOptions, TuiUnavailable, tuiCallOp, tuiPairOp, tuiToolsOp } from './contracts.ts'
@@ -51,11 +53,12 @@ const exposures = exposeTools({
 
 export const makeTuiMcpPlugin = (options: TuiMcpOptions = {}) =>
   definePlugin({
-    id: 'tui',
+    id: 'tui-mcp',
     version: '0.1.0',
     operations,
     setup: Effect.gen(function* () {
       const settings = yield* Schema.decodeUnknownEffect(TuiMcpOptions)(options)
+
       const channel = makeTuiChannel()
       const pairing = settings.pairing ?? true
       return [
@@ -70,12 +73,10 @@ export const makeTuiMcpPlugin = (options: TuiMcpOptions = {}) =>
               : Effect.fail(
                   new TuiUnavailable({
                     message: 'Pairing a terminal is off for this installation.',
-                    hint: 'Turn it on with `notre config set tui.pairing true`.',
+                    hint: 'Turn it on with `notre config set tui-mcp.pairing true`.',
                   }),
                 ),
         }),
       ]
     }),
   })
-
-export const tuiMcpPlugin = makeTuiMcpPlugin()

@@ -1,5 +1,5 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
-import { Schema } from 'effect'
+import { Match, Schema } from 'effect'
 import { waitEdges } from '../board.ts'
 import { Link } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -201,18 +201,13 @@ const itemText = (output: Schema.Json) => {
 
 /** One item's line in the readiness view: what an agent would do with it, and the read that says why it cannot. */
 const reasonText = (reason: Schema.Schema.Type<typeof ReadinessReason>): string => {
-  switch (reason._tag) {
-    case 'Closed':
-      return `closed (${reason.status})`
-    case 'InProgress':
-      return `already ${reason.status}`
-    case 'Claimed':
-      return `claimed by ${reason.holder.id}`
-    case 'BlockedBy':
-      return `waits on ${refOf(reason.item)} (${reason.status})`
-    case 'OpenChildren':
-      return `open children ${reason.items.map(refOf).join(', ')}`
-  }
+  return Match.valueTags(reason, {
+    Closed: reason => `closed (${reason.status})`,
+    InProgress: reason => `already ${reason.status}`,
+    Claimed: reason => `claimed by ${reason.holder.id}`,
+    BlockedBy: reason => `waits on ${refOf(reason.item)} (${reason.status})`,
+    OpenChildren: reason => `open children ${reason.items.map(refOf).join(', ')}`,
+  })
 }
 
 /** What an agent can start now, ready ones first, then the ones that wait with the reason `backlog.ready` gave. */

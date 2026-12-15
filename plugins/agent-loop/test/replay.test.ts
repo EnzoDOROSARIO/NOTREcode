@@ -1,6 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import type { ScriptedStep, ScriptedTurn } from '@notrecode/models'
 import { runsDiffRecords, runsFork, runsPrune, runsRecord, runsReplay } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate, threadsTree } from '@notrecode/threads/contracts'
@@ -49,6 +52,7 @@ const startThread = (text: string) =>
     const kernel = yield* Kernel
     const thread = yield* kernel.invoke(threadsCreate, { title: 'task' })
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+
     return thread.id
   })
 
@@ -83,6 +87,7 @@ describe('agent turn replay and run records', () => {
             const kernel = yield* Kernel
             const threadId = yield* startThread('echo hi')
             const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
+
             assert.strictEqual(run.state, 'completed')
             return { runId: run.runId, threadId, messages: yield* transcript(threadId), record: yield* kernel.invoke(runsRecord, { runId: run.runId }) }
           }),
@@ -102,6 +107,7 @@ describe('agent turn replay and run records', () => {
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const report = yield* kernel.invoke(runsReplay, { runId: first.runId })
+
             return { report, messages: yield* transcript(first.threadId) }
           }),
         )
@@ -119,6 +125,7 @@ describe('agent turn replay and run records', () => {
             const report = yield* kernel.invoke(runsReplay, { runId: first.runId })
             const threadId = yield* startThread('echo hi')
             const second = yield* kernel.invoke(agentRun, { threadId, wait: true })
+
             return { report, diff: yield* kernel.invoke(runsDiffRecords, { a: first.runId, b: second.runId }) }
           }),
         )
@@ -163,6 +170,7 @@ describe('agent turn replay and run records', () => {
             const kernel = yield* Kernel
             const threadId = yield* startThread('echo hi')
             const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
+
             return { runId: run.runId, threadId, messages: yield* transcript(threadId), record: yield* kernel.invoke(runsRecord, { runId: run.runId }) }
           }),
         )

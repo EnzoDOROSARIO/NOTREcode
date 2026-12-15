@@ -18,6 +18,7 @@ const jj = (args: ReadonlyArray<string>, cwd: string) =>
           { concurrency: 'unbounded' },
         )
         if (exitCode !== 0) return yield* Effect.fail(new Error(`jj ${args.join(' ')} failed in ${cwd}: ${stderr}`))
+
         return stdout
       }),
     )
@@ -63,6 +64,7 @@ describe.concurrent('checkpoints CLI', () => {
           Effect.gen(function* () {
             const file = path.join(dirs.root, name)
             yield* fs.writeFileString(file, JSON.stringify(turns))
+
             return file
           })
         const firstScript = yield* writeScript('turn-one.json', [

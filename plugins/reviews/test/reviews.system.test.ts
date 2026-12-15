@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { Kernel } from '@notrecode/kernel'
-import { workspaceJjPlugin } from '@notrecode/workspace-jj'
-import { workspacesCreate } from '@notrecode/workspace-jj/contracts'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { workspacePlugin } from '@notrecode/workspace'
+import { workspacesCreate } from '@notrecode/workspace/contracts'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { reviewsAccept, reviewsComment, reviewsGet, reviewsList } from '../src/index.ts'
@@ -18,6 +18,7 @@ const jj = (cwd: string, args: ReadonlyArray<string>) =>
       const handle = yield* ChildProcess.make('jj', args, { cwd, env: jjEnvironment, extendEnv: true, stdin: 'ignore' })
       const [exitCode, stdout] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
       if (Number(exitCode) !== 0) return yield* Effect.die(`jj ${args.join(' ')} exited ${exitCode}`)
+
       return stdout
     }),
   ).pipe(Effect.provide(NodeServices.layer))
@@ -34,6 +35,7 @@ const initRepo = Effect.gen(function* () {
   yield* jj(root, ['describe', '-m', 'base'])
   yield* jj(root, ['bookmark', 'create', 'main', '-r', '@'])
   yield* jj(root, ['new'])
+
   return root
 })
 
@@ -49,7 +51,7 @@ describe('review gates on a JJ thread workspace', () => {
             home: dirs.home,
             workspace: dirs.workspace,
             reviews: { mode: 'human' },
-            plugins: [workspaceJjPlugin({ environment: jjEnvironment })],
+            plugins: [workspacePlugin({ environment: jjEnvironment })],
             turns: [{ toolCalls: [{ name: 'fs_write', params: { path: 'feature.txt', content: 'first\nsecond\n' } }] }, { text: ['added feature.txt'] }],
           },
           Effect.gen(function* () {
@@ -122,7 +124,7 @@ describe('review gates on a multi-repo thread workspace', () => {
             home: dirs.home,
             workspace: dirs.workspace,
             reviews: { mode: 'human' },
-            plugins: [workspaceJjPlugin({ environment: jjEnvironment })],
+            plugins: [workspacePlugin({ environment: jjEnvironment })],
             turns: [
               {
                 toolCalls: [

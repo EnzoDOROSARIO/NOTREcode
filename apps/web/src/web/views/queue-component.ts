@@ -3,14 +3,14 @@ import { Html } from '@effect/ui/html'
 import { agentQueueList, QueuedMessage } from '@notrecode/agent-loop/queue'
 import { Quotes } from '@notrecode/threads/contracts'
 import { Effect, Queue as Mailbox, Schema, Stream } from 'effect'
-import { classes, inlineError, phoneTargets, srOnly } from '../design/common.ts'
-import { css } from '../design/css.ts'
+import { classes, inlineError, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
 import { unlessNotExposed } from '../errors.ts'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { gripGlyph } from '@notrecode/web-plugin/grip'
 import { KernelClient } from '../kernel-client.ts'
-import { buttonClasses } from '../ui/button-classes.ts'
-import { QueueChange } from './queue-change.ts'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { QueueChange } from '@notrecode/threads/web/queue-change'
 import { stackCard, stackIcons, stackReadable, stackText } from '@notrecode/web-plugin/stack-card'
 
 /**
@@ -265,8 +265,22 @@ const styles = {
     _focusWithin: { opacity: 1 },
     touch: { opacity: 1 },
   }),
-  carries: css.class({ flex: 'none', fontSize: 'xs', color: 'fg-muted', whiteSpace: 'nowrap' }),
-  carriesOpen: css.class({ cursor: 'zoom-in', _hover: { color: 'fg', textDecoration: 'underline' } }),
+  carries: css.class({
+    flex: 'none',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '2',
+    fontSize: 'xs',
+    color: 'fg-muted',
+    whiteSpace: 'nowrap',
+    fontVariantNumeric: 'tabular-nums',
+    backgroundColor: 'transparent',
+    borderWidth: '0',
+    padding: '0',
+  }),
+  carriesOpen: css.class({ cursor: 'zoom-in', _hover: { color: 'fg' } }),
+  carriedGlyph: css.class({ display: 'inline-flex', alignItems: 'center', gap: '0.5' }),
+  carriedIcon: css.class({ width: '12px', height: '12px' }),
   imageRef: css.class({ color: 'accent', cursor: 'zoom-in', whiteSpace: 'nowrap' }),
   /** A row that did not go out: its state in words, the reason on hover and focus. */
   state: css.class({
@@ -286,10 +300,25 @@ const counted = (count: number, one: string) => (count === 0 ? [] : [`${count} $
  * What a queued message carries besides its words, which goes out with it: its pictures, files and annotations (the
  * annotations plugin moves the composer's drafts into the row it queues). `''` for words alone.
  */
-const carried = (attachments: QueuedMessage['attachments']): string => {
+const carriedCounts = (attachments: QueuedMessage['attachments']) => {
   const files = attachments.flatMap(part => (part._tag === 'AttachmentRef' ? [part] : []))
   const images = files.filter(file => file.mediaType.startsWith('image/')).length
-  return [...counted(images, 'image'), ...counted(files.length - images, 'file'), ...counted(Quotes.of(attachments).length, 'annotation')].join(' · ')
+  return { images, files: files.length - images, annotations: Quotes.of(attachments).length }
+}
+
+const carried = (attachments: QueuedMessage['attachments']): string => {
+  const counts = carriedCounts(attachments)
+  return [...counted(counts.images, 'image'), ...counted(counts.files, 'file'), ...counted(counts.annotations, 'annotation')].join(' · ')
+}
+
+/** The glyphs a row draws for what it carries (dshfiles' muted icon and count), the words staying its accessible name. */
+const carriedGlyphs = (attachments: QueuedMessage['attachments']) => {
+  const counts = carriedCounts(attachments)
+  return [
+    { icon: iconMasks.image, count: counts.images },
+    { icon: iconMasks.file, count: counts.files },
+    { icon: iconMasks.chat, count: counts.annotations },
+  ].filter(glyph => glyph.count > 0)
 }
 
 /** What a row that is not simply waiting says about itself: sending, not sent (with why) or maybe already sent. */
@@ -394,6 +423,10 @@ export const Queue = QueueDef.make({
               .on('click', QueueMessage.OpenedImages({ id: queued.id, imageRef: segment.imageRef }))
               .children(segment.imageRef),
       )
+    const glyphs = (queued: QueuedMessage) =>
+      carriedGlyphs(queued.attachments).map(glyph =>
+        h.span.class(styles.carriedGlyph).children(h.span.class(classes(glyph.icon, styles.carriedIcon)).attr('aria-hidden', 'true'), String(glyph.count)),
+      )
     const rows = model.messages.map((queued, index) => {
       const carries = carried(queued.attachments)
       return h.li
@@ -430,43 +463,45 @@ export const Queue = QueueDef.make({
             .class(classes(styles.text, stackText))
             .attrs(stackReadable(queued.text))
             .children(...wordsOf(queued)),
-          carries === ''
-            ? null
-            : imagesOf(queued, null).length === 0
-              ? h.span.class(styles.carries).attr('data-queue-carries', '').attr('aria-hidden', 'true').children(carries)
+          carries !== '' &&
+            (imagesOf(queued, null).length === 0
+              ? h.span
+                  .class(styles.carries)
+                  .attr('data-queue-carries', carries)
+                  .attr('data-tip', carries)
+                  .attr('aria-hidden', 'true')
+                  .children(...glyphs(queued))
               : h.button
                   .attr('type', 'button')
                   .class(classes(styles.carries, styles.carriesOpen))
-                  .attr('data-queue-carries', '')
+                  .attr('data-queue-carries', carries)
+                  .attr('data-tip', carries)
                   .attr('aria-label', `Open the pictures of: ${queued.text}`)
                   .on('click', QueueMessage.OpenedImages({ id: queued.id, imageRef: null }))
-                  .children(carries),
-          queued.state === 'queued'
-            ? null
-            : h.span
-                .class(styles.state)
-                .attr('data-state', queued.state)
-                .attr('data-tip', queued.error ?? undefined)
-                .children(stateWords[queued.state]),
+                  .children(...glyphs(queued))),
+          queued.state !== 'queued' &&
+            h.span
+              .class(styles.state)
+              .attr('data-state', queued.state)
+              .attr('data-tip', queued.error ?? undefined)
+              .children(stateWords[queued.state]),
           h.span.class(classes(styles.actions, phoneTargets)).children(
-            queued.state === 'failed'
-              ? iconButton(h, {
-                  part: 'retry',
-                  label: `Retry: ${queued.text}`,
-                  tip: 'Retry',
-                  icon: iconMasks.refresh,
-                  message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Retry' } }),
-                })
-              : null,
-            queued.state === 'uncertain'
-              ? iconButton(h, {
-                  part: 'send-again',
-                  label: `Send again: ${queued.text}`,
-                  tip: 'Send again (asks first: it may already be in the thread)',
-                  icon: iconMasks.refresh,
-                  message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'SendAgain' } }),
-                })
-              : null,
+            queued.state === 'failed' &&
+              iconButton(h, {
+                part: 'retry',
+                label: `Retry: ${queued.text}`,
+                tip: 'Retry',
+                icon: iconMasks.refresh,
+                message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Retry' } }),
+              }),
+            queued.state === 'uncertain' &&
+              iconButton(h, {
+                part: 'send-again',
+                label: `Send again: ${queued.text}`,
+                tip: 'Send again (asks first: it may already be in the thread)',
+                icon: iconMasks.refresh,
+                message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'SendAgain' } }),
+              }),
             iconButton(h, {
               part: 'up',
               label: `Move up: ${queued.text}`,
@@ -493,27 +528,19 @@ export const Queue = QueueDef.make({
               message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Edit' } }),
             }),
             iconButton(h, {
-              part: 'send-now',
-              label: `Steer the running turn with: ${queued.text}`,
-              tip: 'Send now: steer the running turn',
-              icon: stackIcons.forward,
-              message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'SendNow' } }),
-              disabled: !h.props.busy,
-            }),
-            iconButton(h, {
               part: 'remove',
               label: `Delete: ${queued.text}`,
               tip: 'Delete',
               icon: stackIcons.trash,
               message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Remove' } }),
             }),
+            // dshfiles' Steer: while a turn runs it joins that turn's next step; with none running it is sent at once.
             iconButton(h, {
-              part: 'run-next',
-              label: `Run next: ${queued.text}`,
-              tip: h.props.busy ? 'Run next' : 'Send',
+              part: 'steer',
+              label: h.props.busy ? `Steer the running turn with: ${queued.text}` : `Send now: ${queued.text}`,
+              tip: h.props.busy ? 'Steer' : 'Send',
               icon: stackIcons.paperPlane,
-              message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'RunNext' } }),
-              disabled: h.props.busy && index === 0,
+              message: QueueMessage.Pressed({ id: queued.id, change: { _tag: h.props.busy ? 'SendNow' : 'RunNext' } }),
             }),
           ),
         )
@@ -538,14 +565,13 @@ export const Queue = QueueDef.make({
             h.span.class(srOnly).children(model.folded ? 'Show the queue' : 'Fold the queue'),
           ),
         paused,
-        model.folded
-          ? null
-          : h.ul
-              .class(styles.list)
-              .attr('data-part', 'queue-list')
-              .onMount(DragQueued({}).pipe(Mount.map(drag => QueueMessage.Dragged({ drag }))))
-              .children(...rows),
-        model.error === '' ? null : h.p.class(inlineError).attr('role', 'alert').children(model.error),
+        !model.folded &&
+          h.ul
+            .class(styles.list)
+            .attr('data-part', 'queue-list')
+            .onMount(DragQueued({}).pipe(Mount.map(drag => QueueMessage.Dragged({ drag }))))
+            .children(...rows),
+        model.error !== '' && h.p.class(inlineError).attr('role', 'alert').children(model.error),
       )
   },
 })

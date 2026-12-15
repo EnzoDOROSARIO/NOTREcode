@@ -19,18 +19,18 @@ export type IdPrefixResolution =
  * It decides over the ids the query names, not over the rows it returned: a store that reaches one id twice (two
  * joins onto the same row) answered with that id twice, and that is one id, not two.
  */
-export const resolveIdPrefix = <E>(options: {
+export const resolveIdPrefix = Effect.fn('id prefix resolve')(function* <E>(options: {
   readonly raw: string
   readonly candidates: (prefix: string) => Effect.Effect<ReadonlyArray<string>, E>
-}): Effect.Effect<IdPrefixResolution, E> =>
-  Effect.gen(function* () {
-    const prefix = options.raw.trim()
-    const matching = prefix === '' ? [] : [...new Set((yield* options.candidates(prefix)).filter(id => id.startsWith(prefix)))]
-    const exact = matching.find(id => id === prefix)
-    if (exact !== undefined) return { _tag: 'Found', id: exact }
-    if (prefix.length < minIdPrefix) return { _tag: 'TooShort', prefix }
-    const [only] = matching
-    if (only === undefined) return { _tag: 'None', prefix }
-    if (matching.length > 1) return { _tag: 'Ambiguous', prefix, candidates: matching }
-    return { _tag: 'Found', id: only }
-  })
+}): Effect.fn.Return<IdPrefixResolution, E> {
+  const prefix = options.raw.trim()
+  const matching = prefix === '' ? [] : [...new Set((yield* options.candidates(prefix)).filter(id => id.startsWith(prefix)))]
+
+  const exact = matching.find(id => id === prefix)
+  if (exact !== undefined) return { _tag: 'Found', id: exact }
+  if (prefix.length < minIdPrefix) return { _tag: 'TooShort', prefix }
+  const [only] = matching
+  if (only === undefined) return { _tag: 'None', prefix }
+  if (matching.length > 1) return { _tag: 'Ambiguous', prefix, candidates: matching }
+  return { _tag: 'Found', id: only }
+})

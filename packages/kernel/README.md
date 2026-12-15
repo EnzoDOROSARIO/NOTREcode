@@ -4,6 +4,10 @@ The composition runtime everything else is built on. It knows operations, contri
 
 An **operation** is a typed contract (`id`, kind, Effect Schema input/output/error). A **contribution** extends one of its six phases. A **plan** is the compiled pipeline for one operation in one invocation; a **generation** is an immutable snapshot of loaded plugins, operations, contributions and plans. Plans are cached by generation and invocation key, so an operation nobody extends compiles to its implementation and a scoped or matched one resolves once per key (keyed plans live in a bounded LRU).
 
+## Entry points
+
+There is no root entry: every module is its own subpath in `package.json` (`@notrecode/kernel/operation` for `defineOperation`, `/plugin` for `definePlugin`, `/contribution` for `contribute`, `/errors`, `/kernel-service`, … one per `src/*.ts`), for first-party code and plugin authors alike, so a consumer loads only what it imports. The plugin host provides each subpath to plugin files (`packages/runtime/src/plugin-api-modules.ts`), `notrecode/no-barrel` keeps a forwarding module from coming back, and composition guard G15 counts the unit test files each module reaches. `node tooling/codemods/kernel-subpaths.ts --write` rewrites a root import a rebased change still carries.
+
 ## What it provides
 
 | Area              | Exports                                                                                                                                                                                                                                       |
@@ -29,7 +33,10 @@ An **operation** is a typed contract (`id`, kind, Effect Schema input/output/err
 - `resume: { cursor, from }` is the resume contract: `cursor(output)` reads an element's position and `from(input, cursor)` builds the input that continues after it.
 
 ```ts
-import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 
 const threadsList = defineOperation({
@@ -286,7 +293,7 @@ Kernel scope changes (plan 18: unforgeable grants, registered scope model, bound
 
 Observer failure hook (`onObserverFailure`, each observer wrapped in `catchCause` inside the detached fiber), Apple Silicon laptop under heavy load (several agents running tests), `node packages/kernel/bench/invoke.ts 500000`, ns/call over 3 runs each: before 777 / 1,808 / 1,130 direct plan, 2,418 / 5,347 / 4,576 one observer; after 957 / 1,383 / 875 direct plan, 2,596 / 4,184 / 4,368 one observer. The direct plan never reaches `notify` (path unchanged); the observer row adds one `catchCause` per observer, inside run-to-run noise on this loaded machine. The bench gained the `one detached observer` row for this measurement.
 
-Second architecture and second runtime (ledger P4), same bench and same 50,000 iterations: measured on 2026-11-29 on `cachyos-x86_64-alex`, AMD Ryzen 5 2600 (6 cores / 12 threads, 3.4 GHz max), Linux 6.18.65, `effect@4.1.5`, five runs per runtime — Node 24.21.0, and bun 1.4.4, which is not on that box's `PATH` and was run from its nix store path. The box is shared with other executors: load average stayed between 7.2 and 7.5 on 12 threads for the whole series.
+Second architecture and second runtime (ledger P4), same bench and same 50,000 iterations: measured on 2026-11-29 on a 12-thread Linux box (AMD Ryzen 5 2600, 6 cores / 12 threads, 3.4 GHz max), Linux 6.18.65, `effect@4.1.5`, five runs per runtime — Node 24.21.0, and bun 1.4.4, which is not on that box's `PATH` and was run from its nix store path. The box is shared with other executors: load average stayed between 7.2 and 7.5 on 12 threads for the whole series.
 
 | Workload                                                 | Node ns/call, median (min–max) | bun ns/call, median (min–max) |
 | -------------------------------------------------------- | ------------------------------ | ----------------------------- |

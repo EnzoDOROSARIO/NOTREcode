@@ -1,18 +1,11 @@
-import {
-  contribute,
-  CurrentInvocation,
-  definePlugin,
-  invoke,
-  localParticipant,
-  minIdPrefix,
-  type Participant,
-  resolveIdPrefix,
-  whenLoaded,
-  withInvocation,
-} from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
+import { CurrentInvocation, localParticipant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { invoke } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { serveUiFolder } from '@notrecode/docklayout/serve-ui'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { runsFork, runsPrune, runsStorage } from '@notrecode/runs/contracts'
 import { type Message, messagesList, type Thread, threadsGet, threadsList } from '@notrecode/threads/contracts'
 import { migrate } from '@notrecode/storage'
@@ -66,7 +59,7 @@ import { isTextual, sniffMediaType } from './sniff.ts'
 import { type Loaded, loadSource } from './sources.ts'
 import { namedMedia } from './message-media.ts'
 import { threadsAttachments } from './thread-attachments.ts'
-import { allMediaCommand, deliverablesPanel, mediaCommand, mediaMenuItem, mediaPanel } from './ui-metadata.ts'
+import { allMediaCommand, deliverablesPanel, mediaCommand, mediaMenuItem, mediaPanel, renderCardSlot } from './ui-metadata.ts'
 
 /**
  * The Deliverables panel's kind, as data (`src/ui-metadata.ts`): the page lists it in `ui.contributions`, so the palette
@@ -137,52 +130,52 @@ const aliasOf = (ref: string) => (ref.startsWith('secret:') ? ref.slice('secret:
  * account's endpoint). Credentials come from `secret:` references resolved here; a missing setting or resolver fails setup
  * with the recovery path instead of falling back to another store.
  */
-const s3LayerOf = (input: {
+const s3LayerOf = Effect.fn('s 3 layer of')(function* (input: {
   readonly kind: 's3' | 'r2'
   readonly block: S3Options | undefined
   readonly resolveSecret: ResolveSecret | undefined
   readonly now: () => Date
-}): Effect.Effect<Layer.Layer<ArtifactStore, never, HttpClient.HttpClient | Digest.Digest | Mac.Mac>, ArtifactStorageFailure> =>
-  Effect.gen(function* () {
-    const { kind, block } = input
-    if (block === undefined)
-      return yield* new ArtifactStorageFailure({
-        message: `the artifact store is ${kind} but plugins.builtin.artifacts.config.${kind} is not set`,
-        hint: s3ConfigHint(kind),
-      })
-    const resolveSecret = input.resolveSecret
-    if (resolveSecret === undefined)
-      return yield* new ArtifactStorageFailure({
-        message: `the artifact store is ${kind} but nothing resolves ${block.accessKeyId} and ${block.secretAccessKey} to credentials`,
-        hint: s3ConfigHint(kind),
-      })
-    const resolve = (ref: string) =>
-      resolveSecret(ref).pipe(
-        Effect.mapError(
-          error =>
-            new ArtifactStorageFailure({
-              message: `${ref} does not resolve: ${error.message}`,
-              hint: `Export the variable ${ref} names (NOTRECODE_SECRET_${aliasOf(ref)} unless the secrets mapping renames it) on the server, then retry.`,
-            }),
-        ),
-      )
-    const target = s3TargetOf(block, kind)
-    if (target === undefined)
-      return yield* new ArtifactStorageFailure({
-        message:
-          kind === 'r2'
-            ? 'the artifact store is r2 but neither r2.endpoint nor r2.accountId says where the bucket is'
-            : 'the artifact store is s3 but s3.endpoint does not say where the bucket is',
-        hint: s3ConfigHint(kind),
-      })
-    const credentials = yield* Effect.all({ accessKeyId: resolve(block.accessKeyId), secretAccessKey: resolve(block.secretAccessKey) })
-    return s3ArtifactStore({
-      ...target,
-      kind,
-      credentials: Effect.succeed({ accessKeyId: Redacted.value(credentials.accessKeyId), secretAccessKey: Redacted.value(credentials.secretAccessKey) }),
-      now: input.now,
+}): Effect.fn.Return<Layer.Layer<ArtifactStore, never, HttpClient.HttpClient | Digest.Digest | Mac.Mac>, ArtifactStorageFailure> {
+  const { kind, block } = input
+  if (block === undefined)
+    return yield* new ArtifactStorageFailure({
+      message: `the artifact store is ${kind} but plugins.builtin.artifacts.config.${kind} is not set`,
+      hint: s3ConfigHint(kind),
     })
+  const resolveSecret = input.resolveSecret
+  if (resolveSecret === undefined)
+    return yield* new ArtifactStorageFailure({
+      message: `the artifact store is ${kind} but nothing resolves ${block.accessKeyId} and ${block.secretAccessKey} to credentials`,
+      hint: s3ConfigHint(kind),
+    })
+  const resolve = (ref: string) =>
+    resolveSecret(ref).pipe(
+      Effect.mapError(
+        error =>
+          new ArtifactStorageFailure({
+            message: `${ref} does not resolve: ${error.message}`,
+            hint: `Export the variable ${ref} names (NOTRECODE_SECRET_${aliasOf(ref)} unless the secrets mapping renames it) on the server, then retry.`,
+          }),
+      ),
+    )
+  const target = s3TargetOf(block, kind)
+  if (target === undefined)
+    return yield* new ArtifactStorageFailure({
+      message:
+        kind === 'r2'
+          ? 'the artifact store is r2 but neither r2.endpoint nor r2.accountId says where the bucket is'
+          : 'the artifact store is s3 but s3.endpoint does not say where the bucket is',
+      hint: s3ConfigHint(kind),
+    })
+  const credentials = yield* Effect.all({ accessKeyId: resolve(block.accessKeyId), secretAccessKey: resolve(block.secretAccessKey) })
+
+  return s3ArtifactStore({
+    ...target,
+    kind,
+    credentials: Effect.succeed({ accessKeyId: Redacted.value(credentials.accessKeyId), secretAccessKey: Redacted.value(credentials.secretAccessKey) }),
+    now: input.now,
   })
+})
 
 const exposures = exposeTools({
   name: 'artifacts',
@@ -351,6 +344,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                   Layer.provide(Layer.mergeAll(Layer.succeed(FileSystem.FileSystem, fs.value), Layer.succeed(Path.Path, path.value))),
                 )
               : sqliteArtifactStore.pipe(Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)))
+
         return Context.get(yield* Layer.build(layer), ArtifactStore)
       })
       const store = Option.isSome(provided) ? provided.value : yield* buildStore()
@@ -433,6 +427,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
               hint: `Pass a longer prefix or the full id: ${resolution.candidates.join(', ')}.`,
             })
           if (resolution._tag === 'None') return yield* Effect.fail(notFound(resolution.prefix))
+
           return resolution.id
         })
 
@@ -445,6 +440,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           yield* store.remove(artifact.id).pipe(Effect.mapError(blobFailure))
           freedBytes += artifact.size
         }
+
         return { removed: expired.length, freedBytes }
       }).pipe(Effect.withSpan('artifacts prune'))
 
@@ -464,6 +460,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
             removed += 1
             freedBytes += artifact.size
           }
+
           return { removed, freedBytes }
         }).pipe(Effect.withSpan('artifacts release', { attributes: { holder } }))
 
@@ -510,6 +507,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         yield* entries.insert(artifact)
         // Another put of the same bytes may have inserted first: its row stays, with this put's pin or later expiry.
         yield* entries.refresh({ id, pinned, expiresAt })
+
         return (yield* entries.get(id)) ?? artifact
       })
 
@@ -544,6 +542,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         Effect.gen(function* () {
           const expiresAt = (yield* Clock.currentTimeMillis) + settings.handleTtlSeconds * 1000
           const token = yield* handles.issue(artifact.id, expiresAt)
+
           return { token, path: `/artifacts/${encodeURIComponent(artifact.id)}?token=${encodeURIComponent(token)}`, expiresAt }
         })
 
@@ -554,6 +553,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           const known = sizes.get(artifact.id)
           if (known !== undefined) return known
           const bytes = yield* readBytes(artifact).pipe(Effect.option)
+
           const size = Option.isSome(bytes) ? (imageSizeOf(bytes.value) ?? null) : null
           sizes.set(artifact.id, size)
           return size
@@ -569,6 +569,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
             messages.push(...read.messages)
             cursor = read.next
           }
+
           return messages
         })
 
@@ -596,6 +597,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
               ),
             { concurrency: 4 },
           )
+
           return new Map(matched)
         })
 
@@ -603,6 +605,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
       const draftsOf = (thread: Thread) =>
         Effect.gen(function* () {
           const messages = yield* messagesOf(thread.id)
+
           return MediaIndex.threadMedia({ thread, messages, expand: yield* expansionsOf(thread.id, messages) })
         })
 
@@ -614,6 +617,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           const artifact = yield* entries.get(id)
           if (artifact === undefined) return { ...draft, width: null, height: null, src: null }
           const size = draft.kind === 'image' || draft.kind === 'screenshot' ? yield* sizeOf(artifact) : null
+
           return { ...draft, width: size?.width ?? null, height: size?.height ?? null, src: (yield* handleFor(artifact)).path }
         })
 
@@ -632,31 +636,11 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         const sorted = MediaIndex.newestFirst(perThread.flat().filter(MediaIndex.keep(input)))
         const page = MediaIndex.pageOf({ items: sorted, cursor: input.cursor ?? '', limit: input.limit ?? 500 })
         yield* Effect.annotateCurrentSpan({ 'media.threads': threads.length, 'media.items': page.items.length })
+
         return { items: yield* Effect.forEach(page.items, filled), next: page.next, threads: threads.length }
       })
 
-      const cards =
-        options.cards === false
-          ? []
-          : [
-              // Reading the card module needs a filesystem: a host without one draws no card, and must still load.
-              ...(Option.isNone(path)
-                ? []
-                : [yield* serveUiFolder({ plugin: 'artifacts', root: path.value.resolve(yield* path.value.fromFileUrl(new URL('..', import.meta.url))) })]),
-              contributeUi({
-                plugin: 'artifacts',
-                entries: [
-                  {
-                    _tag: 'SlotItem',
-                    plugin: 'artifacts',
-                    slot: `timeline.card:${artifactsPut.id}`,
-                    id: 'artifacts.render-card',
-                    title: 'Page or diagram',
-                    source: { _tag: 'Module', path: 'ui/render-card.js' },
-                  },
-                ],
-              }),
-            ]
+      const cards = options.cards === false ? [] : [contributeUi({ plugin: 'artifacts', entries: [renderCardSlot] })]
 
       return [
         ...cards,
@@ -677,6 +661,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                 const small = yield* thumbnails.of({ artifact, bytes })
                 return { artifact, handle, text: null, truncated: false, base64: Base64.encode(small.bytes), thumbnail: small.facts }
               }
+
               const text = isTextual(artifact.mediaType) ? new TextDecoder().decode(bytes) : null
               const max = input.maxChars ?? settings.maxInlineTextChars
               const offset = input.offset ?? 0
@@ -706,6 +691,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                 limit: limit + 1,
                 after: after !== undefined && Number.isFinite(after.createdAt) ? after : undefined,
               })
+
               const artifacts = rows.slice(0, limit)
               const last = artifacts.at(-1)
               return { artifacts, next: rows.length > limit && last ? `${last.createdAt}:${last.id}` : null, totalBytes: yield* entries.totalBytes() }
@@ -719,6 +705,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
               const artifact = yield* lookup(yield* resolveId(input.id))
               yield* entries.remove(artifact.id)
               yield* store.remove(artifact.id).pipe(Effect.mapError(blobFailure))
+
               return { removed: artifact }
             }).pipe(Effect.withSpan('artifacts remove')),
         }),
@@ -761,6 +748,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                     }),
                 ),
               )
+
               return { id: artifact.id, path: file.value }
             }).pipe(Effect.withSpan('artifacts reveal')),
         }),
@@ -781,6 +769,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                   hint: 'The read handle expired or is not for this artifact: call artifacts.get again for a fresh one.',
                 })
               const artifact = yield* lookup(input.id)
+
               return { artifact, bytes: yield* readBytes(artifact) }
             }),
         }),

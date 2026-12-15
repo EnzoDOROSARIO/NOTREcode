@@ -4,11 +4,11 @@ import type { Plugin } from 'rolldown'
 /**
  * Every built-in plugin's `ui/` folder, embedded in the `notre` bundle the way `apps/web/dist` is: a plugin's UI files live
  * next to its sources, and a compiled binary has no folder to read (its plugin root resolves inside `$bunfs`), so every
- * panel said "This view could not load". `apps/cli/build.ts` inlines this map as `packages/docklayout/src/embedded-ui.ts`,
+ * panel said "This view could not load". `apps/cli/build.ts` inlines this map as `packages/runtime-contracts/src/ui-host-embedded.ts`,
  * which `serve-ui.ts` reads before the disk.
  *
- * The key is the served plugin id (`ui.module`'s `plugin`): a package's own name for every plugin but the two whose UI
- * files live in another package (`web-push` in the inbox package, `secrets` in the runtime package).
+ * The key is the served plugin id (`ui.module`'s `plugin`): a package's own name for every plugin but the one whose UI
+ * files live in another package (`web-push` in the inbox package).
  */
 
 export interface UiAssets {
@@ -25,10 +25,7 @@ class UiAssetsFailure extends Schema.TaggedError<UiAssetsFailure>()('UiAssetsFai
 }) {}
 
 /** Plugin ids whose `ui/` folder is not their own package's. */
-const borrowedUi = [
-  { plugin: 'web-push', directory: 'plugins/inbox' },
-  { plugin: 'secrets', directory: 'packages/runtime' },
-] as const
+const borrowedUi = [{ plugin: 'web-push', directory: 'plugins/inbox' }] as const
 
 const PackageJson = Schema.Struct({ name: Schema.optionalKey(Schema.String) })
 
@@ -63,6 +60,7 @@ const readUiFolder = (input: {
         }
       })
     yield* walk('')
+
     return files
   })
 
@@ -89,27 +87,28 @@ export const readUiFolders = (options: { readonly root: string }): Effect.Effect
     }
     for (const borrowed of borrowedUi) folders.push({ plugin: borrowed.plugin, directory: path.join(options.root, borrowed.directory) })
 
-    const map: Record<string, string> = {}
+    const map = new Map<string, string>()
     let bytes = 0
     for (const folder of folders) {
       if (!(yield* fs.exists(path.join(folder.directory, 'ui')).pipe(Effect.mapError(existsFailure(`${folder.plugin}'s ui/ folder`))))) continue
       for (const [key, source] of yield* readUiFolder({ plugin: folder.plugin, directory: path.join(folder.directory, 'ui') })) {
-        map[key] = source
+        map.set(key, source)
         bytes += new TextEncoder().encode(source).byteLength
       }
     }
-    const files = Object.fromEntries(Object.entries(map).sort(([left], [right]) => (left < right ? -1 : 1)))
+
+    const files = Object.fromEntries([...map].sort(([left], [right]) => (left < right ? -1 : 1)))
     return { files, count: Object.keys(files).length, bytes }
   })
 
 /**
- * The one module the build replaces: `embedded-ui.ts` exports the placeholder `null`, and this `load` hook answers it with
+ * The one module the build replaces: `ui-host-embedded.ts` exports the placeholder `null`, and this `load` hook answers it with
  * the generated map. The rest of the graph is untouched.
  */
 export const uiAssetsPlugin = (assets: UiAssets): Plugin => ({
   name: 'notre-plugin-ui',
   load(id) {
-    if (!id.replaceAll('\\', '/').endsWith('/packages/docklayout/src/embedded-ui.ts')) return null
+    if (!id.replaceAll('\\', '/').endsWith('/packages/runtime-contracts/src/ui-host-embedded.ts')) return null
     return `export const embeddedUi = ${JSON.stringify(assets.files)}\n`
   },
 })

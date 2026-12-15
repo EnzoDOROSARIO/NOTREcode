@@ -6,6 +6,7 @@ import { stdioPlugin } from './stdio-plugin-host.ts'
 export const pythonPaths = Effect.gen(function* () {
   const path = yield* Path.Path
   const directory = yield* path.fromFileUrl(new URL('./python/', import.meta.url))
+
   return { directory, textPluginScript: path.join(directory, 'text_plugin.py') }
 }).pipe(Effect.orDie)
 

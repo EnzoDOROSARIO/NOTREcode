@@ -31,7 +31,7 @@ export const optionalDefaultTools = [
   'processes.stop',
   'checkpoints.list',
   // Code mode's tool modes decide whether the model sees it; in the default `tools` mode it is removed from requests.
-  'code.run',
+  'codemode.run',
   // Coordinator and wake-ups (`@notrecode/delegation`, `@notrecode/triggers`): delegate, check children, schedule your own wake.
   'agent.delegate',
   'agent.children',
@@ -126,7 +126,7 @@ const droppedByFormat = { patch: ['fs.edit'], edit: ['fs.applyPatch'], both: [] 
 
 /**
  * Default keep-warm lifetimes, the routes a ping was measured to pay for itself on
- * ([docs/research/cache-expiry-2026-12-08.md](../../docs/research/cache-expiry-2026-12-08.md)): the Anthropic API's
+ * ([agent-loop README](../README.md)): the Anthropic API's
  * 5-minute cache (1 h with `ttl: '1h'`) and OpenCode Go's measured ~30 minutes. A model no pattern names is never warmed.
  */
 const defaultCacheLifetimes = (ttl: '5m' | '1h' | undefined) => ({ 'anthropic/*': ttl === '1h' ? 3600 : 300, 'opencode-go/*': 1800 })

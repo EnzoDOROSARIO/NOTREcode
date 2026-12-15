@@ -13,7 +13,7 @@ const viewport = () => ({ width: globalThis.innerWidth, height: globalThis.inner
  * The canvas's pixels for the window and the device pixels per CSS pixel they give: the animated theme contract's
  * ~1.5 megapixel bound, not the full device ratio. Drawn at 2560×1600 and more, every frame composited full-window layers
  * on the CPU wherever Chrome rasterises 2D canvases in software (Linux, a blocklisted GPU): Snow Pines drew 11 frames a
- * second there and 32 at this bound (`bench/theme-frames`).
+ * second there and 32 at this bound (`verification/bench/theme-frames`).
  */
 export const sceneCanvas = (window: { readonly width: number; readonly height: number; readonly pixelRatio: number }) => {
   const size = { width: window.width, height: window.height }

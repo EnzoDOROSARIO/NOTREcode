@@ -1,12 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path } from 'effect'
-import { type CliResult, runCliIn, scratch, type Scratch, withScript } from './harness.ts'
+import { type CliResult, runCliIn, scratch, type Scratch } from './harness.ts'
 import { writeRecording } from './scrub.ts'
 
 /**
  * The hand-shaped recordings under `artifacts/` that no other test regenerates: the models evidence (accounts,
- * providers, a bad key), `presence`, `runs storage` and the `notre page` refusal path. Each case drives the real CLI on a
+ * providers, a bad key), `presence` and the `notre page` refusal path. `runs storage` lives with the runs plugin
+ * (`plugins/runs/test/runs-storage.test.ts`). Each case drives the real CLI on a
  * scratch home and compares the committed transcript line for line, so drift goes red instead of aging silently.
  * `README.md` next to them states the convention; a normal run never rewrites, `NOTRECODE_SCREENSHOTS=1` does.
  */
@@ -32,7 +33,7 @@ const transcript = (lines: ReadonlyArray<string>) => lines.join('\n\n')
 
 const secrets = { NOTRECODE_SECRET_OPENCODE_GO_KEY: 'fake-not-a-real-key', NOTRECODE_SECRET_ANTHROPIC_API_KEY: 'fake-not-a-real-key' }
 const bothAccounts = JSON.stringify([
-  { id: 'alex', provider: 'opencode-go', apiKey: 'secret:OPENCODE_GO_KEY' },
+  { id: 'mine', provider: 'opencode-go', apiKey: 'secret:OPENCODE_GO_KEY' },
   { id: 'work', provider: 'anthropic', apiKey: 'secret:ANTHROPIC_API_KEY' },
 ])
 
@@ -41,7 +42,6 @@ interface Homes {
   readonly configured: Scratch
   readonly badKey: Scratch
   readonly noAccount: Scratch
-  readonly storage: Scratch
   readonly presence: Scratch
 }
 
@@ -54,7 +54,6 @@ const artifactCases = (homes: Homes) => {
   const configured = at(homes.configured)
   const badKey = at(homes.badKey)
   const noAccount = at(homes.noAccount)
-  const storage = at(homes.storage)
   const presence = at(homes.presence)
 
   const modelsProviders = Effect.gen(function* () {
@@ -79,15 +78,15 @@ const artifactCases = (homes: Homes) => {
         yield* configured(['models', 'recommend'], secrets),
       ),
       line(
-        'NOTRECODE_HOME=<scratch> notre accounts add --kind api --provider opencode-go --secret secret:OPENCODE_GO_KEY --id alex',
-        yield* configured(['accounts', 'add', '--kind', 'api', '--provider', 'opencode-go', '--secret', 'secret:OPENCODE_GO_KEY', '--id', 'alex']),
+        'NOTRECODE_HOME=<scratch> notre accounts add --kind api --provider opencode-go --secret secret:OPENCODE_GO_KEY --id mine',
+        yield* configured(['accounts', 'add', '--kind', 'api', '--provider', 'opencode-go', '--secret', 'secret:OPENCODE_GO_KEY', '--id', 'mine']),
       ),
       line('NOTRECODE_HOME=<scratch> notre accounts list', yield* configured(['accounts', 'list'])),
     ])
   })
 
   const modelsBadKey = Effect.gen(function* () {
-    const one = JSON.stringify([{ id: 'alex', provider: 'opencode-go', apiKey: 'secret:OPENCODE_GO_KEY' }])
+    const one = JSON.stringify([{ id: 'mine', provider: 'opencode-go', apiKey: 'secret:OPENCODE_GO_KEY' }])
     return transcript([
       line(`NOTRECODE_HOME=<scratch> notre config set models.accounts '${one}'`, yield* badKey(['config', 'set', 'models.accounts', one])),
       line(
@@ -102,7 +101,12 @@ const artifactCases = (homes: Homes) => {
   })
 
   const presenceSession = Effect.gen(function* () {
+    // Presence is off in the shipped default (who watches a thread needs other people), so the recording turns it on
+    // the way a person would; the enable itself is setup, not part of the transcript.
+    const enabled = yield* presence(['plugins', 'enable', 'presence'])
+    assert.isTrue(enabled.success, enabled.output)
     const created = yield* presence(['threads', 'new', 'presence check'])
+
     assert.isTrue(created.success, created.output)
     const thread = created.stdout.trim().split('\n')[0] ?? ''
     assert.match(thread, /^[0-9a-f-]{36}$/u, `threads new printed an id: ${created.output}`)
@@ -118,33 +122,19 @@ const artifactCases = (homes: Homes) => {
     }
   })
 
-  const runsStorage = Effect.gen(function* () {
-    const scripted = yield* withScript(homes.storage, [{ text: ['Recorded.'] }])
-    return transcript([
-      line('notre runs storage   # a fresh home', yield* storage(['runs', 'storage'])),
-      line('notre runs storage --json   # a fresh home', yield* storage(['runs', 'storage', '--json'])),
-      line(
-        'NOTRECODE_SCRIPTED_MODEL=turns.json notre -p "hi" --model scripted/default   # one scripted turn',
-        yield* storage(['-p', 'hi', '--model', 'scripted/default'], scripted),
-      ),
-      line('notre runs storage', yield* storage(['runs', 'storage'])),
-      line('notre runs storage --json', yield* storage(['runs', 'storage', '--json'])),
-    ])
-  })
-
   const pageRefusal = Effect.gen(function* () {
     return transcript([
-      line('notre page tools --pairing 3f5c9a2b   # a pairing id alone is not authority', yield* storage(['page', 'tools', '--pairing', '3f5c9a2b'])),
-      line('notre page call', yield* storage(['page', 'call'])),
+      line('notre page tools --pairing 3f5c9a2b   # a pairing id alone is not authority', yield* noAccount(['page', 'tools', '--pairing', '3f5c9a2b'])),
+      line('notre page call', yield* noAccount(['page', 'call'])),
     ])
   })
 
-  return { modelsProviders, modelsBadKey, presenceSession, runsStorage, pageRefusal }
+  return { modelsProviders, modelsBadKey, presenceSession, pageRefusal }
 }
 
 describe('hand-recorded CLI evidence stays true', () => {
   it.live(
-    'regenerates and compares models, presence, runs storage and the page refusal transcripts',
+    'regenerates and compares models, presence and the page refusal transcripts',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -154,7 +144,6 @@ describe('hand-recorded CLI evidence stays true', () => {
           configured: yield* scratch,
           badKey: yield* scratch,
           noAccount: yield* scratch,
-          storage: yield* scratch,
           presence: yield* scratch,
         }
         const pages = artifactCases(homes)
@@ -163,24 +152,23 @@ describe('hand-recorded CLI evidence stays true', () => {
           ['models-providers', yield* pages.modelsProviders],
           ['models-bad-key', yield* pages.modelsBadKey],
           ['presence-session', presence.text],
-          ['runs-storage', yield* pages.runsStorage],
           ['page-cli-refusal', yield* pages.pageRefusal],
         ]
         const replacements: ReadonlyArray<readonly [string, string]> = [
           [presence.thread, '<thread>'],
-          ...[homes.catalog, homes.configured, homes.badKey, homes.noAccount, homes.storage, homes.presence].flatMap(
-            (home): ReadonlyArray<readonly [string, string]> => [
-              [home.home, '<scratch>'],
-              [home.root, '<scratch>'],
-            ],
-          ),
+          ...[homes.catalog, homes.configured, homes.badKey, homes.noAccount, homes.presence].flatMap((home): ReadonlyArray<readonly [string, string]> => [
+            [home.home, '<scratch>'],
+            [home.root, '<scratch>'],
+          ]),
         ]
-        const directory = path.resolve(import.meta.dirname, '..', 'artifacts')
+        const appArtifacts = path.resolve(import.meta.dirname, '..', 'artifacts')
+        const directoryOf = (name: string) =>
+          name.startsWith('models-') ? path.resolve(import.meta.dirname, '..', '..', '..', 'plugins', 'models', 'artifacts') : appArtifacts
         const capture = Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_SCREENSHOTS')))
         const mismatches: Array<string> = []
         for (const [name, raw] of cases) {
           const text = normalize(raw, replacements)
-          const file = path.join(directory, `${name}.txt`)
+          const file = path.join(directoryOf(name), `${name}.txt`)
           if (capture === '1') {
             yield* writeRecording({ file, text: `${text}\n` })
             continue

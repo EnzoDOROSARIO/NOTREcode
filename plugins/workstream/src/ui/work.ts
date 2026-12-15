@@ -1,7 +1,7 @@
-import { Command, Component, Subscription, UiSchema, type View as UiView } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema, type View as UiView } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { AgentTones } from '@notrecode/agents/agent-glyphs'
+import { AgentTones } from '@notrecode/web-plugin/agent-glyphs'
 import { css } from '@notrecode/design/css'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { IslandEvents, IslandInstance, type IslandModule, IslandParams } from '@notrecode/web-plugin'
@@ -13,6 +13,7 @@ import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { classes, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { closeButton, dialogClasses } from '@notrecode/web-plugin/dialog-chrome'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { watchInView } from '@notrecode/web-plugin/in-view'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { PanelParts, panelClasses, panelIcons } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
@@ -23,7 +24,7 @@ import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { type BoardRow, BoardStage, BoardView, HistoryEntry, workstreamAsksClose, workstreamBoard, workstreamHistory } from '../contracts.ts'
 
 /**
- * The Workstreams panel (owner 2026-12-07; redesigned 2026-12-08, docs/research/workstream-panel-2026-12-08.md): every
+ * The Workstreams panel (owner 2026-12-07; redesigned 2026-12-08, plugins/workstream/README.md): every
  * work item and ask of every project by where it is on its way to the main line.
  *
  * - List (default): Linear's list grouped by stage, each group a foldable header with its count and its first twelve rows,
@@ -130,6 +131,8 @@ export const WorkMessage = UiSchema.TaggedEnum({
   Resolved: { id: Schema.String, state: Schema.String },
   /** The changelog's day rail or Jump to day: scroll to that day's heading. */
   JumpedToDay: { day: Schema.Number },
+  /** The day the changelog's reader is on, from its scroll. */
+  ScrolledToDay: { day: Schema.Number },
   /** A landed sentence's details opened or closed. */
   ToggledLine: { key: Schema.String },
   /** A changelog line's work item: the list opens on it. */
@@ -148,6 +151,7 @@ export class ReadOpening extends Command.Service<ReadOpening>()('work-island/Rea
     Effect.gen(function* () {
       const params = yield* IslandParams
       const instance = yield* Effect.serviceOption(IslandInstance)
+
       return () =>
         Effect.succeed(
           WorkMessage.Opened({
@@ -169,10 +173,12 @@ export class LoadBoard extends Command.Service<LoadBoard>()('work-island/LoadBoa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ window }: { readonly window: Window }) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
           const board = yield* client.invoke(workstreamBoard, { since: now - windowDays[window] * day })
+
           return WorkMessage.Loaded({ board, now })
         }).pipe(
           Effect.match({
@@ -192,6 +198,7 @@ export class ResolveAsk extends Command.Service<ResolveAsk>()('work-island/Resol
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: { readonly root: string; readonly id: string; readonly state: 'closed-by-owner' | 'declined'; readonly words: string }) =>
         client.invoke(workstreamAsksClose, { root: input.root, id: input.id, state: input.state, words: input.words, by: 'owner', apply: true }).pipe(
           Effect.match({
@@ -212,10 +219,12 @@ export class LoadHistory extends Command.Service<LoadHistory>()('work-island/Loa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: { readonly root: string; readonly item: string; readonly key: string; readonly window: Window }) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
           const read = yield* client.invoke(workstreamHistory, { root: input.root, item: input.item, since: now - windowDays[input.window] * day })
+
           return WorkMessage.HistoryLoaded({ key: input.key, entries: read.entries })
         }).pipe(
           Effect.match({
@@ -290,6 +299,8 @@ const WorkModel = Schema.Struct({
   openLine: Schema.String,
   /** The day the rail or Jump to day last went to, `0` before any. Transient. */
   jumpedDay: Schema.Number,
+  /** The day at the top of the changelog's scroll, `0` before any read. Transient. */
+  dayInView: Schema.Number,
   /** The sheet row whose history was asked for, `''` when none; its read's state and its changes, newest first. */
   historyKey: Schema.String,
   historyState: Schema.Literals(['loading', 'ready', 'failed']),
@@ -2506,10 +2517,7 @@ const lineDetails = (h: Html.H<typeof WorkMessage.Type>, model: WorkModel, sourc
             h.dt.children('Ids'),
             h.dd
               .class(styles.ids)
-              .children(
-                idCopy(h, { id: entry.commit, what: 'commit id' }),
-                entry.change === undefined ? null : idCopy(h, { id: entry.change, what: 'change id' }),
-              ),
+              .children(idCopy(h, { id: entry.commit, what: 'commit id' }), entry.change !== undefined && idCopy(h, { id: entry.change, what: 'change id' })),
             h.dt.children('Landed'),
             h.dd.children(h.time.attr('datetime', new Date(entry.at).toISOString()).children(landedAt(entry.at))),
             h.dt.children('Work'),
@@ -2569,17 +2577,37 @@ const lineView = (
 }
 
 /**
+ * The day in view: the day at the top of the changelog's scroll, read once per frame, or the day the rail or Jump to
+ * day last went to before the first read. The rail keeps the marked mark in its own scroll (over 90 days the marked
+ * day can sit outside it), and the phone's Jump to day select reads the same day. Mounted even while the rail is
+ * hidden on a phone, so the select stays current there too.
+ */
+export const WatchDays = Mount.makeStream('WatchDays', { args: {} }, (rail: HTMLElement) =>
+  watchInView(rail, {
+    scroller: () => rail.parentElement?.querySelector<HTMLElement>(':scope > [data-work-changelog-scroller]') ?? null,
+    marks: '[data-work-day-mark]',
+    targetOf: m => rail.parentElement?.querySelector<HTMLElement>(`[data-work-day="${m.dataset['workDayMark'] ?? ''}"]`) ?? null,
+    idOf: m => m.dataset['workDayMark'] ?? '',
+    // The phone's 52 px sticky Jump to day select covers the top of the scroller; a desktop's line is a third down.
+    line: s => s.getBoundingClientRect().top + Math.min(80, s.clientHeight / 3),
+  }),
+)
+
+/**
  * The day rail (the thread's minimap, Google Photos' scrubber, a contribution strip): one mark per day, newest on top,
- * its length the number of sentences that day, so busy days stand out; a press jumps to the day, the jumped one stays
- * marked, and a hover names the day and its count. On a phone a Jump to day select stands in for it.
+ * its length the number of sentences that day, so busy days stand out; a press jumps to the day, the day in view
+ * stays marked as the changelog scrolls, the marked mark stays in the rail's own scroll, and a hover names the day
+ * and its count. On a phone a Jump to day select stands in for it.
  */
 const dayRail = (h: Html.H<typeof WorkMessage.Type>, model: WorkModel, days: ReadonlyArray<ReturnType<typeof changelogDays>[number]>) => {
   const counts = days.map(dayCount)
   const most = Math.max(1, ...counts)
+  const current = model.dayInView === 0 ? model.jumpedDay : model.dayInView
   return h.nav
     .class(styles.dayRail)
     .attr('aria-label', 'Days')
     .attr('data-work-day-rail', '')
+    .onMount(WatchDays({}).pipe(Mount.map(day => WorkMessage.ScrolledToDay({ day: Number(day) }))))
     .children(
       h.ol.class(styles.dayRailList).children(
         ...days.map((each, index) => {
@@ -2588,19 +2616,18 @@ const dayRail = (h: Html.H<typeof WorkMessage.Type>, model: WorkModel, days: Rea
           const month = new Date(each.day).getMonth()
           const firstOfMonth = index === 0 || new Date(days[index - 1]?.day ?? 0).getMonth() !== month
           return h.li.key(String(each.day)).children(
-            firstOfMonth
-              ? h.span
-                  .class(styles.dayRailMonth)
-                  .attr('aria-hidden', 'true')
-                  .children(new Date(each.day).toLocaleDateString('en', { month: 'short' }))
-              : null,
+            firstOfMonth &&
+              h.span
+                .class(styles.dayRailMonth)
+                .attr('aria-hidden', 'true')
+                .children(new Date(each.day).toLocaleDateString('en', { month: 'short' })),
             h.button
               .attr('type', 'button')
               .class(styles.dayMark)
               .attr('data-work-day-mark', String(each.day))
               .attr('aria-label', label)
               .attr('data-tip', label)
-              .attr('aria-current', model.jumpedDay === each.day ? 'true' : undefined)
+              .attr('aria-current', current === each.day ? 'true' : undefined)
               .on('click', WorkMessage.JumpedToDay({ day: each.day }))
               .children(
                 h.span
@@ -2625,29 +2652,29 @@ const changelogView = WorkDef.fragment((h, model: WorkModel) => {
       text: 'A landed revision names what changed in a Changelog: line.',
     })
   const linesOnly = model.revs !== 'yes'
+  const current = model.dayInView === 0 ? model.jumpedDay : model.dayInView
   return h.div
     .attr('data-work-changelog', '')
     .attr('data-work-changelog-revs', String(!linesOnly))
     .class(styles.changelog)
     .children(
-      weeks.length < 2
-        ? null
-        : h.div
-            .class(styles.dayJump)
-            .attr('data-work-day-jump', '')
-            .children(
-              SelectField(h, {
-                key: 'day-jump',
-                props: {
-                  id: domId(model, 'work-day-jump'),
-                  label: 'Jump to day',
-                  value: model.jumpedDay === 0 ? '' : String(model.jumpedDay),
-                  placeholder: 'Jump to day',
-                  options: weeks.map(each => ({ value: String(each.day), label: `${dayTitle(each.day)} · ${String(dayCount(each))}` })),
-                },
-                onEmit: ({ value }) => WorkMessage.JumpedToDay({ day: Number(value) }),
-              }),
-            ),
+      !(weeks.length < 2) &&
+        h.div
+          .class(styles.dayJump)
+          .attr('data-work-day-jump', '')
+          .children(
+            SelectField(h, {
+              key: 'day-jump',
+              props: {
+                id: domId(model, 'work-day-jump'),
+                label: 'Jump to day',
+                value: current === 0 ? '' : String(current),
+                placeholder: 'Jump to day',
+                options: weeks.map(each => ({ value: String(each.day), label: `${dayTitle(each.day)} · ${String(dayCount(each))}` })),
+              },
+              onEmit: ({ value }) => WorkMessage.JumpedToDay({ day: Number(value) }),
+            }),
+          ),
       ...weeks.map(week =>
         h.section
           .key(String(week.day))
@@ -2660,7 +2687,7 @@ const changelogView = WorkDef.fragment((h, model: WorkModel) => {
               .children(dayTitle(week.day), h.span.class(styles.dayCount).children(` · ${String(dayCount(week))}`)),
             ...week.projects.map(group =>
               h.div.key(group.root).children(
-                !linesOnly || week.projects.length > 1 ? h.h3.class(styles.projectHead).children(nameOf(group.root)) : null,
+                (!linesOnly || week.projects.length > 1) && h.h3.class(styles.projectHead).children(nameOf(group.root)),
                 linesOnly
                   ? h.ol
                       .attr('data-work-entry-lines', group.root)
@@ -3572,8 +3599,8 @@ const bodyView = WorkDef.fragment((h, model: WorkModel) => {
         h.div
           .class(styles.changelogBody)
           .children(
-            h.div.class(styles.scroller).children(changelogView(h, model)),
-            changelogDays(model.board.changelog, model.project).length < 2 ? null : dayRail(h, model, changelogDays(model.board.changelog, model.project)),
+            h.div.class(styles.scroller).attr('data-work-changelog-scroller', '').children(changelogView(h, model)),
+            !(changelogDays(model.board.changelog, model.project).length < 2) && dayRail(h, model, changelogDays(model.board.changelog, model.project)),
           ),
       )
   if (model.board.rows.length === 0)
@@ -3738,6 +3765,7 @@ export const WorkNoDeps = WorkDef.make({
       words: '',
       openLine: '',
       jumpedDay: 0,
+      dayInView: 0,
       historyKey: '',
       historyState: 'loading',
       history: [],
@@ -3860,8 +3888,9 @@ export const WorkNoDeps = WorkDef.make({
     },
     JumpedToDay: ($, { day }) =>
       Number.isFinite(day) && day > 0
-        ? $.evolve({ jumpedDay: day }).run(HtmlCommand.scrollIntoView(dayRef(day), () => WorkMessage.Focused(), { block: 'start' }))
+        ? $.evolve({ jumpedDay: day, dayInView: day }).run(HtmlCommand.scrollIntoView(dayRef(day), () => WorkMessage.Focused(), { block: 'start' }))
         : $,
+    ScrolledToDay: ($, { day }) => (Number.isFinite(day) && day > 0 && day !== $.model.dayInView ? $.evolve({ dayInView: day }) : $),
     ToggledLine: ($, { key }) => $.evolve({ openLine: $.model.openLine === key ? '' : key }),
     OpenedItem: ($, { key }) =>
       $.evolve({ view: 'list', item: key, caret: key, openLine: '' }).run(workUrl.save({ ...workUrlValues($.model), view: 'list', item: key })),

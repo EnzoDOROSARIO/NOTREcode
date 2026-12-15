@@ -1,4 +1,5 @@
-import { type AnyOperation, WireError } from '@notrecode/kernel'
+import { WireError } from '@notrecode/kernel/errors'
+import { type AnyOperation } from '@notrecode/kernel/operation'
 import { ClientInfo } from '@notrecode/transport/client'
 import { Effect, Option, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'

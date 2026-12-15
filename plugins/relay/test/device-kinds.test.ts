@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { runKind, runsList, runsPlugin, runsStart } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { connect, type TransportClient } from '@notrecode/transport/client'
@@ -40,8 +41,8 @@ const gatedKindPlugin = definePlugin({
 })
 
 /** `@default` is the runtime's real client set; `agent.run` is what `@ui` adds, and what starting a turn needs. */
-const expandExposure = (entries: ReadonlyArray<string>) =>
-  entries.flatMap(entry =>
+const expandExposure = (options: { readonly expose: ReadonlyArray<string> }) =>
+  options.expose.flatMap(entry =>
     entry === '@default'
       ? ['runs.start', 'runs.get', 'runs.list', 'devices.self', 'threads.list']
       : entry === '@ui'
@@ -53,6 +54,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'relay.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -74,9 +76,11 @@ const installation = Effect.gen(function* () {
     Effect.forkScoped,
   )
   yield* Deferred.await(connected)
+
   const pair = (grants: ReadonlyArray<string>) =>
     Effect.gen(function* () {
       const pairing = yield* kernel.invoke(devicesPair, { expose: grants })
+
       const link = PairingLinks.parse(pairing.link)
       if (Option.isNone(link)) throw new Error(`unparseable pairing link ${pairing.link}`)
       return link.value

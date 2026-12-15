@@ -1,18 +1,28 @@
-import { contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, ResolutionError } from '@notrecode/kernel'
+import { LiveConfig, PendingRestart, RuntimeConfig, TrustError, TrustInfo, TrustStore } from '@notrecode/runtime-contracts/services'
+import { contribute } from '@notrecode/kernel/contribution'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { ResolutionError } from '@notrecode/kernel/errors'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contractManifest, ContractManifestSchema } from '@notrecode/language-host/manifest'
-import { Effect, FileSystem, Path, Ref, Schema } from 'effect'
+import { Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import { Digest } from 'effect/crypto'
-import { ApprovalMode, ConfiguredParticipant, PluginLoad, PluginSourceConfig, RuntimeConfig } from './config.ts'
+import { ApprovalMode, ConfiguredParticipant, PluginLoad, PluginSourceConfig } from './config.ts'
 import { configResolve } from './config-resolve.ts'
-import { LiveConfig, PendingRestart } from './live-config.ts'
-import { TrustError, TrustInfo, trustGrant, trustRevoke, TrustStore, trustStatus } from './trust.ts'
+import { trustGrant, trustRevoke, trustStatus } from './trust.ts'
 import { OwnerTokens } from './owner-token.ts'
 import { OwnerTokenFailure, serverOwnerToken } from './owner-token-operation.ts'
 import { pluginSwitch } from './plugin-switch.ts'
 import { pluginsDisable, pluginsEnable, pluginsList } from './plugin-switch-contracts.ts'
 import { NotificationAudienceUnsupported, notificationsAudience } from '@notrecode/runtime-contracts/notifications'
-import { serveRestart, type ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
+import { serveRestart, type ServeRestarted, ServeRestartFailed, serveRestartFailure } from '@notrecode/runtime-contracts/serve-restart'
+import { RestartFailures } from './restart-failure.ts'
+import { entries as catalogRows } from './runtime-exposures.ts'
 import { httpStreams, httpStreamsBase } from '@notrecode/runtime-contracts/http-streams'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 
 export const Profile = Schema.Literals(['local', 'server', 'worker'])
 export type Profile = typeof Profile.Type
@@ -39,6 +49,7 @@ export type RuntimeInfo = typeof RuntimeInfo.Type
 export const runtimeInfo = defineOperation({
   id: 'runtime.info',
   kind: 'query',
+  exposure: ['default', 'guest'],
   description:
     'Describes the running installation: profile, home, project, the participant local calls run as, database file, plugin sources, enabled built-ins, approval mode, project trust, boot time, server address and settings waiting for a restart.',
   input: Schema.Struct({}),
@@ -72,6 +83,7 @@ export const PlanExplanationSchema = Schema.Struct({
 export const operationsExplain = defineOperation({
   id: 'operations.explain',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Explains the plan an operation resolves to for the caller in the current generation: the winning implementation, what it shadowed, every guard, decorator and observer in order and why it sits there, and contributions skipped for this caller. Pass `input` to resolve match keys the way that input would.',
   input: Schema.Struct({ operation: Schema.String, input: Schema.optionalKey(Schema.Unknown) }),
@@ -96,6 +108,7 @@ const OperationRow = Schema.Struct({
 export const operationsList = defineOperation({
   id: 'operations.list',
   kind: 'query',
+  exposure: ['default'],
   description:
     'The live operation registry of the current generation: each operation with the contribution that implements it for the caller, how many contributions its plan has, whether it compiles to its implementation directly, and why it cannot resolve. Filter by id prefix or kind. operations.explain shows one plan in detail.',
   input: Schema.Struct({
@@ -108,6 +121,7 @@ export const operationsList = defineOperation({
 export const operationsContracts = defineOperation({
   id: 'operations.contracts',
   kind: 'query',
+  exposure: ['default', 'guest'],
   description:
     'The language-neutral contract of operations in the current generation: JSON Schema (draft 2020-12) for each input, output and error, with a fingerprint that changes exactly when a caller or a plugin in another language must re-check compatibility. Pass `ids` to describe only those operations; omit it for all.',
   input: Schema.Struct({ ids: Schema.optionalKey(Schema.Array(Schema.String)) }),
@@ -120,6 +134,26 @@ const noServerHere = new ServeRestartFailed({
   message: 'this process runs no `notre serve`, so it has no server to restart',
   hint: 'Run `notre serve --restart`: it asks the `notre serve` this home runs; start one with `notre serve` if none is running.',
 })
+
+/** The operations the runtime's own plugin defines in every process. */
+export const runtimeOperations = [
+  runtimeInfo,
+  operationsExplain,
+  operationsList,
+  operationsContracts,
+  trustStatus,
+  trustGrant,
+  trustRevoke,
+  configResolve,
+  serverOwnerToken,
+  serveRestart,
+  serveRestartFailure,
+  pluginsList,
+  pluginsEnable,
+  pluginsDisable,
+  notificationsAudience,
+  httpStreams,
+] as const
 
 /**
  * The runtime's own plugin; always loaded, like the plugin host's. `restart` is the `notre serve` process's own successor
@@ -134,29 +168,14 @@ export const runtimePlugin = (
   definePlugin({
     id: 'runtime',
     version: '0.1.0',
-    operations: [
-      runtimeInfo,
-      operationsExplain,
-      operationsList,
-      operationsContracts,
-      trustStatus,
-      trustGrant,
-      trustRevoke,
-      configResolve,
-      serverOwnerToken,
-      serveRestart,
-      pluginsList,
-      pluginsEnable,
-      pluginsDisable,
-      notificationsAudience,
-      httpStreams,
-    ],
+    operations: [...runtimeOperations],
     setup: Effect.gen(function* () {
       const trust = yield* TrustStore
       const live = yield* LiveConfig
       const runtimeConfig = yield* RuntimeConfig
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
+
       const projectOf = (requested: string | undefined): Effect.Effect<string, TrustError> =>
         requested !== undefined
           ? Effect.succeed(requested)
@@ -169,9 +188,26 @@ export const runtimePlugin = (
               )
             : Effect.succeed(project)
       return [
+        // The harness catalog's runtime rows: this plugin impls them, so its own setup marks them (composition wave 6c).
+        whenLoaded(exposeTools({ name: 'runtime-catalog', defaults: true, entries: catalogRows })),
         ...(yield* pluginSwitch),
         httpStreamsBase,
         contribute(runtimeInfo).impl({ name: 'runtime', run: () => Ref.get(info) }),
+        contributeUi({
+          plugin: 'runtime',
+          entries: [
+            {
+              _tag: 'ComposerCommand',
+              plugin: 'runtime',
+              id: 'runtime.status',
+              slash: 'status',
+              title: 'Status',
+              description: 'The profile, home, project, plugins and server this installation runs with',
+              section: 'commands',
+              run: { _tag: 'Operation', operation: 'runtime.info', input: {} },
+            },
+          ],
+        }),
         // What no roster plugin's `around` decided: refused with the plugins that decide audiences, never guessed.
         contribute(notificationsAudience).impl({
           name: 'undecided',
@@ -209,6 +245,7 @@ export const runtimePlugin = (
                     (request.kind === undefined || operation.kind === request.kind),
                 )
                 .sort((left, right) => left.id.localeCompare(right.id))
+
               const row = (
                 operation: (typeof operations)[number],
                 explained: { implementedBy: string | null; contributions: number; direct: boolean; unresolved: string | null },
@@ -260,6 +297,15 @@ export const runtimePlugin = (
         }),
         contribute(trustRevoke).impl({ name: 'store', run: input => Effect.flatMap(projectOf(input.project), next => trust.revoke({ project: next })) }),
         contribute(serveRestart).impl({ name: 'runtime', run: () => restart }),
+        contribute(serveRestartFailure).impl({
+          name: 'runtime',
+          run: () =>
+            RestartFailures.read(runtimeConfig.home).pipe(
+              Effect.map(Option.getOrNull),
+              Effect.provideService(FileSystem.FileSystem, fs),
+              Effect.provideService(Path.Path, path),
+            ),
+        }),
         contribute(serverOwnerToken).impl({
           name: 'runtime',
           run: () =>

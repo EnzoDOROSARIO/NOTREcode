@@ -1,0 +1,54 @@
+$ notre config set agent-loop.defaultModel scripted/default
+agent-loop.defaultModel = scripted/default  [installation: <scratch>/home/config.json]
+A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+[exit 0]
+
+$ notre threads new evidence --json
+{
+  "id": "<id>",
+  "title": "evidence",
+  "project": "<scratch>/project",
+  "archivedAt": null,
+  "forkedFrom": null,
+  "importedFrom": null,
+  "createdBy": {
+    "id": "web-dev",
+    "kind": "human",
+    "installation": null
+  },
+  "createdAt": 1795906848660,
+  "updatedAt": 1795906848660
+}
+[exit 0]
+
+$ notre threads side ask 25a56b21-0a14-4b56-bf4c-b2056ff0c45a hello --wait --json
+{
+  "sideChat": {
+    "threadId": "<id>",
+    "parentThreadId": "<id>",
+    "title": "Side chat · evidence",
+    "created": true,
+    "parentSeq": 0
+  },
+  "messageId": "<id>",
+  "runId": "<id>",
+  "state": "completed"
+}
+[exit 0]
+
+$ notre runs list --json
+[
+  {
+    "runId": "<id>",
+    "kind": "agent.turn",
+    "threadId": "<id>",
+    "state": "completed",
+    "reason": null,
+    "pendingApproval": null,
+    "pendingWait": null,
+    "createdAt": 1795906855474,
+    "updatedAt": 1795906855521
+  }
+]
+[exit 0]
+

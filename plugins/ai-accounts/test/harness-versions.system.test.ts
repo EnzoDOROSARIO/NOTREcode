@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts/version-targets'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, FileSystem, Path } from 'effect'
 import type { AiAccountsOptions } from '../src/options.ts'
 import { harnessVersions, type VersionRow } from '../src/version-contract.ts'
@@ -19,6 +20,7 @@ const fixtureRoot = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-versions-' })
+
   const directory = (name: string) => path.join(root, name.replaceAll('/', '-'))
   const mkdir = (at: string) => fs.makeDirectory(at, { recursive: true })
   const file = (at: string, body: string, mode = 0o755) => fs.writeFileString(at, body).pipe(Effect.andThen(fs.chmod(at, mode)))
@@ -285,6 +287,45 @@ describe('harness versions', () => {
         assert.include(row(rows, 'codex'), { version: '0.100.0', tested: 'older', testedAgainst: '0.174.0' })
         assert.include(row(rows, 'opencode'), { version: '2.4.2', tested: 'within' })
         assert.notProperty(row(rows, 'copilot') ?? {}, 'tested', 'a runtime that recorded nothing compares nothing')
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('recordedOnly reads only the CLIs whose runtime recorded versions, and never spawns the rest', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { directory, file, mkdir, path, root } = yield* fixtureRoot
+        const first = directory('first')
+        yield* mkdir(first)
+        const spawned = path.join(root, 'spawned')
+        const record = (name: string) => `printf '${name} ' >> '${spawned}'`
+        yield* file(path.join(first, 'claude'), script({ pre: record('claude'), body: "printf '2.9.0 (Claude Code)\\n'" }))
+        yield* file(path.join(first, 'codex'), script({ pre: record('codex'), body: "printf 'codex-cli 0.100.0\\n'" }))
+        // `notre doctor` compares nothing on a CLI no runtime recorded: its cold `--version` (seconds for some) is pure cost.
+        yield* file(path.join(first, 'copilot'), script({ pre: record('copilot'), body: "printf '1.0.0\\n'" }))
+        const { kernel } = yield* accountsKernel({
+          accounts: { cli: {} },
+          plugins: [
+            definePlugin({
+              id: 'fixture-runtime',
+              version: '1',
+              setup: Effect.succeed([
+                contribute(harnessVersionTargets).finalize({
+                  name: 'recorded',
+                  map: targets =>
+                    Effect.succeed([...targets, { agent: 'claude-code', protocol: 'claude-code', binary: 'claude', args: [], tested: ['2.1.332'] }]),
+                }),
+              ]),
+            }),
+          ],
+        })
+        const rows = yield* kernel.invoke(harnessVersions, { recordedOnly: true }).pipe(withEnv({ HOME: first, PATH: first, TMPDIR: first }))
+        assert.deepStrictEqual(
+          rows.map(each => [each.provider, each.tested]),
+          [['claude', 'newer']],
+        )
+        const fs = yield* FileSystem.FileSystem
+        assert.strictEqual(yield* fs.readFileString(spawned), 'claude ')
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   )

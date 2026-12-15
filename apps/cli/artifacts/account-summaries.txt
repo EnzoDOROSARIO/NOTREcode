@@ -1,9 +1,9 @@
-$ mao accounts status claude-default
+$ notre accounts status claude-default
 claude-default	unauthenticated — Claude Code is not signed in for this profile; run accounts.login.
-$ mao accounts quota claude-default
+$ notre accounts quota claude-default
 claude-default	unknown — Claude Code reports no plan usage for this login (an API key or a plan without windows).
-$ mao accounts detect
+$ notre accounts detect
 claude	<scratch>/.claude — Adopted as claude-default; check the sign-in with accounts.status.
-$ mao accounts adopt
+$ notre accounts adopt
 no new logins adopted
 skipped <scratch>/.claude — Adopted as claude-default; check the sign-in with accounts.status.

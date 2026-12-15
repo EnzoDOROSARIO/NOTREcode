@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { runsPlugin } from '@notrecode/runs'
 import { runsGet, runsList, runsRecover, runsRetry } from '@notrecode/runs/contracts'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
@@ -40,6 +40,7 @@ const lifetime = Effect.fn('fleet durable lifetime')(function* (input: {
     { discard: true },
   )
   yield* coordinator.awaitWorkers(input.workers)
+
   return { kernel, coordinator }
 })
 
@@ -60,6 +61,7 @@ const crashAfterFirstShard = (input: { readonly db: string; readonly root: strin
         }),
       )
       yield* Fiber.interrupt(running)
+
       return { runId: detail?.runId ?? '', activities: detail?.activities ?? [] }
     }),
   )

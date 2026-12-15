@@ -1,0 +1,66 @@
+import { Effect } from 'effect'
+import { WorkspaceIoFailure } from './contracts.ts'
+import { FileChanges } from './file-changes.ts'
+import type { Git } from './git.ts'
+import { fileListLimit } from './ignored-files.ts'
+import { truncatedListing, type VcsBackend } from './vcs-backend.ts'
+
+/** The paths git reports as untracked, which a patch and a display list both include. */
+const untrackedFiles = (git: Git, cwd: string) =>
+  Effect.map(git.text(['ls-files', '--others', '--exclude-standard'], { cwd }), output =>
+    output
+      .split('\n')
+      .map(line => line.trim())
+      .filter(line => line.length > 0),
+  )
+
+/**
+ * The git implementation of the workspace VCS seam: a plain git worktree, where a snapshot is a commit, a change id is a
+ * commit id, and untracked files are part of the thread's work so every read adds them back.
+ */
+export const gitVcsBackend = (git: Git): VcsBackend => ({
+  vcs: 'git',
+  status: repo => git.status(repo.cwd),
+  diff: repo => git.diff({ cwd: repo.cwd, base: repo.base }),
+  snapshot: ({ cwd, message }) =>
+    Effect.map(git.snapshot({ cwd, message }), committed => ({
+      changeId: committed?.commitId ?? '',
+      description: message,
+    })).pipe(
+      Effect.flatMap(value => (value.changeId === '' ? Effect.map(git.head(cwd), head => ({ changeId: head, description: message })) : Effect.succeed(value))),
+    ),
+  log: (repo, _options) => git.revisions({ cwd: repo.cwd, base: repo.base }),
+  revision: ({ cwd }) => Effect.map(git.head(cwd), head => ({ changeId: head, commitId: head })),
+  changedFiles: repo =>
+    Effect.gen(function* () {
+      const tracked = FileChanges.fromGitNameStatus(yield* git.text(['diff', '--name-status', '-M', repo.base], { cwd: repo.cwd }))
+      const untracked = (yield* untrackedFiles(git, repo.cwd)).map(path => ({ path, status: FileChanges.statusOf('A') }))
+
+      return [...tracked, ...untracked].map(file => ({ ...file, additions: null, deletions: null }))
+    }),
+  exactChangedFiles: ({ cwd }, from) =>
+    Effect.gen(function* () {
+      const tracked = FileChanges.exactFromGitNameStatus(yield* git.text(['diff', '--name-status', '-M', from], { cwd }))
+      const untracked = (yield* untrackedFiles(git, cwd)).map(path => ({ path, previousPath: null, status: FileChanges.statusOf('A') }))
+
+      return [...tracked, ...untracked]
+    }),
+  trackedFiles: ({ project }) =>
+    Effect.gen(function* () {
+      const listed = (yield* git.text(['ls-files'], { cwd: project, maxOutputBytes: fileListLimit }))
+        .split('\n')
+        .map(line => line.trim())
+        .filter(line => line.length > 0)
+
+      if (listed[0]?.startsWith(truncatedListing))
+        return yield* Effect.fail(
+          new WorkspaceIoFailure({
+            path: project,
+            message: '`git ls-files` prints more tracked paths than the plugin reads, so it cannot tell a tracked file from an untracked one',
+            hint: `The recipe's copy rules cannot be checked in ${project} while the listing is cut short. Remove \`copy\` from the workspace recipe (or narrow it) and call workspaces.create again, or run \`git ls-files\` there to see the whole list.`,
+          }),
+        )
+
+      return { root: project, tracked: new Set(listed) }
+    }),
+})

@@ -1,14 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Page } from '@playwright/test'
 import { Deferred, Effect, FileSystem, Option, Path, Schema } from 'effect'
-import { platform } from './dev-session.ts'
-import { mintOwnerLink, servedBundle, setupLeft, startServe } from './served-app.ts'
+import { mintOwnerLink, platform, servedBundle, setupLeft, startServe } from '@notrecode/web-testing'
 
 /**
  * The served page's boot on a kept session, on a real `notre serve` from the built bundle. The page used to prove the kept
  * session on a throwaway WebSocket (Welcome, then the 74 kB `ui.contributions`) before it opened the shell's own: one
  * extra connection and its round trips before the composer, 1 s of the 2.7 s a throttled phone waited
- * (`bench/tti/README.md`). The shell now mounts on its own connection and the same check runs on it, so a reload opens
+ * (`verification/bench/tti/README.md`). The shell now mounts on its own connection and the same check runs on it, so a reload opens
  * one socket; a session the server no longer accepts still ends on the sign-in screen that says so.
  */
 

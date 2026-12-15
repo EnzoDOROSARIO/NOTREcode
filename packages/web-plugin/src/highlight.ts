@@ -182,6 +182,7 @@ const lines = Effect.fn('code highlight')(function* (input: { readonly code: str
   if (language === undefined || input.code.length > highlightLimits.bytes) return null
   if (input.code.split('\n', highlightLimits.lines + 2).length > highlightLimits.lines + 1) return null
   const tokens = yield* Effect.tryPromise(() => tokensOf(input.code, language)).pipe(Effect.orElseSucceed(() => []))
+
   return tokens.length === 0 ? null : tokens
 })
 

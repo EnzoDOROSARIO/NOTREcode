@@ -1,14 +1,15 @@
 /**
- * The palette's tabs past Everything (DSH's Threads / Messages / Files / Backlog): the `PaletteScope`s plugins contribute
- * to `ui.contributions`, each one query the page calls for a typed text and, before anything is typed, the rows it lists
- * at rest (Recent threads). The page knows no scope by name, so a plugin that is off takes its tab with it.
+ * The scopes past Everything (DSH's Threads / Messages / Files / Backlog): the `PaletteScope`s plugins contribute to
+ * `ui.contributions`, each one query the page calls for a typed text and, before anything is typed, the rows it lists at
+ * rest (Recent threads). The page knows no scope by name, so a plugin that is off takes its scope with it. The scope chip
+ * (`palette-component.ts`) lists them; a typed `<prefix>:` picks one without opening it.
  */
-import { PaletteScope, uiContributions } from '@notrecode/runtime-contracts/ui'
+import { PaletteFallback, PaletteScope, uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Clock, Effect, Schema } from 'effect'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { MentionTemplating } from './mention-templates.ts'
-import { SourceReads } from './source-reads.ts'
+import { MentionTemplating } from '@notrecode/threads/web/mention-templates'
+import { SourceReads } from '@notrecode/threads/web/source-reads'
 
 /** One row a scope listed, drawn from its templates: what a pick opens (`target`), its lines and its state's word. */
 export const ScopeRow = Schema.Struct({
@@ -17,20 +18,43 @@ export const ScopeRow = Schema.Struct({
   detail: Schema.String,
   /** The first `state` template that filled (`working`, `failed`…), or `''`. */
   state: Schema.String,
+  /** Its object sits in the kind's archived state (`PaletteScope.archived` filled): `false` when the scope declares none. */
+  archived: Schema.optionalKey(Schema.Boolean),
 })
 export type ScopeRow = typeof ScopeRow.Type
 
-/** What one read answered: the scopes on offer, each one's rows by scope id, and what could not be read. */
+/**
+ * What one read answered: the scopes on offer, each one's rows by scope id, what could not be read as a whole (the
+ * contributions list), and which scope failed with which message (council 2026-12-14: a person can retry one scope).
+ */
 export const ScopesRead = Schema.Struct({
   scopes: Schema.Array(PaletteScope),
   rows: Schema.Record(Schema.String, Schema.Array(ScopeRow)),
+  /**
+   * The rows the palette lists when nothing matched (`PaletteFallback`), from the same contributions read: ranked by
+   * their `rank`, and one that is a path waits for a query that looks like one.
+   */
+  fallbacks: Schema.optionalKey(Schema.Array(PaletteFallback)),
   error: Schema.String,
+  failures: Schema.Record(Schema.String, Schema.String),
 })
 export type ScopesRead = typeof ScopesRead.Type
 
-/** Rows read at rest per scope, and for a query: enough for a tab of its own; Everything shows the first few. */
+/** Rows read at rest per scope, and for a query: enough for a scope of its own; Everything shows the first few. */
 const restLimit = 6
 const searchLimit = 20
+
+/**
+ * A row's muted line: its source first (the first of the scope's `source` templates that fills: a thread's project, else
+ * the machine), then every `detail` template that fills (council 2026-12-14: a thread row reads `notrecode · 1m`). The
+ * state is the mark beside the plate, whose word a reader hears there, so the line never says it a second time, and an
+ * age never stands alone (`now` said nothing about where the row is).
+ */
+export const detailLine = (
+  detail: ReadonlyArray<string> | undefined,
+  over: { readonly row: Schema.Json; readonly now: number; readonly target?: string },
+  source?: ReadonlyArray<string> | undefined,
+): string => [...MentionTemplating.filled(source, over).slice(0, 1), ...MentionTemplating.filled(detail, over)].filter(part => part !== '').join(' · ')
 
 const { fieldOf, textOf, listAt } = MentionTemplating
 
@@ -38,8 +62,15 @@ const asJson = Schema.decodeUnknownEffect(Schema.Json)
 
 const isRecord = (value: Schema.Json): value is { readonly [key: string]: Schema.Json } => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/** The call failed: `null` when the plugin behind it is off (no rows, no note), else a note naming the scope. */
-const settled = <A>(title: string, notes: Array<string>, effect: Effect.Effect<A, unknown>): Effect.Effect<A | null> =>
+/** The call failed: `null` when the plugin behind it is off (no rows, no note), else the failure recorded under `title`. */
+const settled = <A>(title: string, record: Record<string, string>, effect: Effect.Effect<A, unknown>): Effect.Effect<A | null> =>
+  effect.pipe(
+    Effect.catchIf(SourceReads.pluginOff, () => Effect.succeed(null)),
+    Effect.catch(error => Effect.sync(() => ((record[title] = describeError(error)), null))),
+  )
+
+/** The contributions list itself could not be read: one note for the whole palette, as there is no scope to name. */
+const settledNote = <A>(title: string, notes: Array<string>, effect: Effect.Effect<A, unknown>): Effect.Effect<A | null> =>
   effect.pipe(
     Effect.catchIf(SourceReads.pluginOff, () => Effect.succeed(null)),
     Effect.catch(error => Effect.sync(() => (notes.push(`${title}: ${describeError(error)}`), null))),
@@ -50,7 +81,7 @@ const readScope = Effect.fn('palette scope read')(function* (input: {
   readonly scope: PaletteScope
   readonly query: string
   readonly threadId: string
-  readonly notes: Array<string>
+  readonly failures: Record<string, string>
 }) {
   const client = yield* KernelClient
   const scope = input.scope
@@ -59,7 +90,7 @@ const readScope = Effect.fn('palette scope read')(function* (input: {
   const placeholders = { query: input.query, threadId: input.threadId, limit: input.query === '' ? restLimit : searchLimit }
   const answer = yield* settled(
     scope.title,
-    input.notes,
+    input.failures,
     client.invokeById(read.operation, SourceReads.inputOf(read.input, placeholders)).pipe(Effect.flatMap(asJson)),
   )
   const listed = answer === null ? [] : listAt(answer, read.list)
@@ -71,23 +102,27 @@ const readScope = Effect.fn('palette scope read')(function* (input: {
       ? null
       : yield* settled(
           scope.title,
-          input.notes,
+          input.failures,
           client.invokeById(facts.operation, SourceReads.inputOf(facts.input, { ...placeholders, targets })).pipe(Effect.flatMap(asJson)),
         )
   const factRows = facts === undefined || factsAnswer === null ? [] : listAt(factsAnswer, facts.list)
   const factsOf = (target: string) => factRows.find(row => facts !== undefined && textOf(fieldOf(row, facts.match)) === target)
   const now = yield* Clock.currentTimeMillis
+
   return listed.flatMap((row): ReadonlyArray<ScopeRow> => {
     const target = targetOf(row)
     if (target === '') return []
     const known = factsOf(target)
     const over = { row: known !== undefined && isRecord(row) ? { ...row, facts: known } : row, now, target }
+    const state = MentionTemplating.filled(scope.state, over)[0] ?? ''
+    const archived = read.archived === undefined ? undefined : MentionTemplating.filled([read.archived], over).some(text => text.trim() !== '')
     return [
       {
         target,
         label: MentionTemplating.filled(read.label, over)[0] ?? target,
-        detail: MentionTemplating.filled(read.detail, over).join(' · '),
-        state: MentionTemplating.filled(scope.state, over)[0] ?? '',
+        detail: detailLine(read.detail, over, read.source),
+        state,
+        ...(archived === undefined ? {} : { archived }),
       },
     ]
   })
@@ -108,19 +143,23 @@ let known: ReadonlyArray<PaletteScope> = []
  */
 const read = Effect.fn('palette scopes read')(function* (input: { readonly query: string; readonly threadId: string }) {
   const client = yield* KernelClient
+  const failures: Record<string, string> = {}
   const notes: Array<string> = []
-  const contributions = yield* settled('Tabs', notes, client.invoke(uiContributions, {}))
+  const contributions = yield* settledNote('The palette', notes, client.invoke(uiContributions, {}))
   const offered = (contributions ?? []).flatMap(entry => (entry._tag === 'PaletteScope' ? [entry] : [])).toSorted((left, right) => left.rank - right.rank)
+  // The no-match rows come from the same answer: a plugin that is off takes its fallback with it.
+  const fallbacks = (contributions ?? []).flatMap(entry => (entry._tag === 'PaletteFallback' ? [entry] : [])).toSorted((left, right) => left.rank - right.rank)
   if (contributions !== null) known = offered
   const scopes = forThread(offered, input.threadId)
   const rows = yield* Effect.forEach(
     scopes,
-    scope => readScope({ scope, query: input.query, threadId: input.threadId, notes }).pipe(Effect.map(found => [scope.id, found] as const)),
+    scope => readScope({ scope, query: input.query, threadId: input.threadId, failures }).pipe(Effect.map(found => [scope.id, found] as const)),
     {
       concurrency: 'unbounded',
     },
   )
-  return { scopes, rows: Object.fromEntries(rows), error: notes.join(' · ') } satisfies ScopesRead
+
+  return { scopes, rows: Object.fromEntries(rows), fallbacks, error: notes.join(' · '), failures } satisfies ScopesRead
 })
 
 /** The scope a typed `<prefix>:` names, and the query after it; `>` asks for the commands alone. */
@@ -130,9 +169,6 @@ const prefixed = (query: string, scopes: ReadonlyArray<PaletteScope>): { readonl
   const scope = match === null ? undefined : scopes.find(candidate => candidate.prefix === match[1])
   return scope === undefined ? null : { scope: scope.id, rest: match?.[2] ?? '' }
 }
-
-/** The query that lists the prefixes, as VS Code's and DSH's `?`. */
-const help = '?'
 
 /** Every prefix on offer: each scope's letter that has one, in rank order, then the palette's own `>` for the commands. */
 const prefixes = (scopes: ReadonlyArray<PaletteScope>): ReadonlyArray<{ readonly prefix: string; readonly title: string }> => [
@@ -145,6 +181,5 @@ export class PaletteScopes {
   static readonly prefixed = prefixed
   /** The tabs the last read offered, for a thread or none: what an open draws before its own read answers. */
   static readonly known = (threadId: string): ReadonlyArray<PaletteScope> => forThread(known, threadId)
-  static readonly help = help
   static readonly prefixes = prefixes
 }

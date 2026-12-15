@@ -3,10 +3,10 @@ import type { Page } from '@playwright/test'
 import { Link, type Scheme } from '../sandbox/model.ts'
 
 /**
- * A scene capture (`plans/sandbox.md` §5B): one PNG per declared scene, at the viewport and scheme its declaration names,
- * named after the scene's stable id — `scene-<id>-<viewport>-<scheme>.png` — so a feature reference, a docs page and the
+ * A scene capture (`plans/sandbox.md` §5B): one WebP per declared scene, at the viewport and scheme its declaration names,
+ * named after the scene's stable id — `scene-<id>-<viewport>-<scheme>.webp` — so a feature reference, a docs page and the
  * picture on disk all say the same thing. The writer is the app's own (`screenshot-write.ts`): a capture under the pixel
- * threshold leaves the committed PNG alone, so a refresh run is not a diff.
+ * threshold leaves the committed picture alone, so a refresh run is not a diff.
  *
  * A capture is evidence, not a build output: only `NOTRECODE_SCREENSHOTS=1` writes, and a normal run proves the picture
  * frames the real island (the scene is ready when its own state is drawn) without touching a file.
@@ -37,7 +37,7 @@ export const sceneClock = 1_796_490_000_000
 
 /** Where a scene's capture lives: `apps/web/artifacts`, next to the app's other pictures. */
 export const captureFile = (options: { readonly root: string; readonly scene: string; readonly viewport: '1280' | '390'; readonly scheme: Scheme }) =>
-  Effect.map(Path.Path, path => path.join(options.root, 'artifacts', `scene-${options.scene}-${options.viewport}-${options.scheme}.png`))
+  Effect.map(Path.Path, path => path.join(options.root, 'artifacts', `scene-${options.scene}-${options.viewport}-${options.scheme}.webp`))
 
 /**
  * The link a capture loads for one scene: the same deep link a person copies, at the capture's viewport and scheme. The
@@ -72,7 +72,7 @@ export const matrixCells = (scene: string): ReadonlyArray<MatrixCell> =>
 /** Where one cell's picture lives: the matrix's own directory, named from the scene id, the viewport and the scheme. */
 export const matrixFile = (options: { readonly root: string; readonly cell: MatrixCell }) =>
   Effect.map(Path.Path, path =>
-    path.join(options.root, 'artifacts', matrixDirectory, `scene-${options.cell.scene}-${options.cell.viewport}-${options.cell.scheme}.png`),
+    path.join(options.root, 'artifacts', matrixDirectory, `scene-${options.cell.scene}-${options.cell.viewport}-${options.cell.scheme}.webp`),
   )
 
 /** A refused scene never sets the mounted mark. Report its card instead of waiting for the outer test cap. */

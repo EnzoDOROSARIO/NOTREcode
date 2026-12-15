@@ -1,7 +1,10 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Host } from '@notrecode/host'
-import { CallerSession, callerRootedAtOwner, contribute, definePlugin, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CallerSession, callerRootedAtOwner } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { Effect, Option, Schema } from 'effect'
 import { defaultOrigins, operations, pageCallOp, pageToolsOp, webmcpPage, webmcpPairings, webmcpTab, WebMcpOptions } from './contracts.ts'
@@ -110,6 +113,7 @@ export const makeWebMcpPlugin = (options: WebMcpOptions = {}) =>
     setup: Effect.gen(function* () {
       const settings = yield* Schema.decodeUnknownEffect(WebMcpOptions)(options)
       const host = yield* Host
+
       const channel = makePageChannel()
       const serverHost = resolveSetting({ key: 'server.host', schema: Schema.String }).pipe(Effect.map(Option.getOrUndefined))
       /** The origins this installation serves, read per call: `server.host`/`server.port` apply on reconnect, not at boot. */
@@ -117,6 +121,7 @@ export const makeWebMcpPlugin = (options: WebMcpOptions = {}) =>
         const hostSetting = yield* resolveSetting({ key: 'server.host', schema: Schema.String })
         const portSetting = yield* resolveSetting({ key: 'server.port', schema: Schema.Int })
         const publicUrlSetting = yield* resolveSetting({ key: 'federation.publicUrl', schema: Schema.NullOr(Schema.String) })
+
         const serverHost = Option.getOrUndefined(hostSetting)
         return servedOriginPatterns({
           host: serverHost,
@@ -141,6 +146,7 @@ export const makeWebMcpPlugin = (options: WebMcpOptions = {}) =>
                 originAllowed({ origin: input.origin, patterns: defaultOrigins }) &&
                 isLoopbackBind(yield* serverHost) &&
                 (yield* ownerCalls)
+
               return {
                 allowed,
                 reason: allowed

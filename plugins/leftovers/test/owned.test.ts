@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Clock, Effect, FileSystem, type PlatformError, Path, Schema, Stream } from 'effect'
 import { leftoversList, leftoversOwn, leftoversRemove, OwnedRecord } from '../src/contracts.ts'
@@ -24,6 +24,7 @@ const fixture = () =>
     yield* fs.makeDirectory(home, { recursive: true })
     const script = path.join(dir, 'sleeper.mjs')
     yield* fs.writeFileString(script, sleeper)
+
     return { dir, home, script, fs, path }
   })
 
@@ -37,6 +38,7 @@ const commandOf = (pid: number) =>
         return yield* Stream.mkString(Stream.decodeText(handle.stdout))
       }),
     )
+
     return text.trim()
   })
 
@@ -60,6 +62,7 @@ const child = (script: string) =>
     const handle = yield* spawner.spawn(
       ChildProcess.make(globalThis.process.execPath, [script], { detached: true, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' }),
     )
+
     return Number(handle.pid)
   })
 
@@ -80,6 +83,7 @@ const ownSleeper = (input: { readonly home: string; readonly pid: number; readon
       pid: input.pid,
       command: input.command,
     })
+
     return kernel
   })
 

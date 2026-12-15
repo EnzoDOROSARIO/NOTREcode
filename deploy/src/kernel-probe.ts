@@ -1,5 +1,10 @@
-import { contribute, defineOperation, definePlugin, makeKernel, OperationDenied, PlanDrift, Verdict } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { OperationDenied, PlanDrift } from '@notrecode/kernel/errors'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, Fiber, Schema, Stream } from 'effect'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * A self-contained runtime probe: the kernel features a hosted runtime could break (guards, observe taps, streams,
@@ -58,6 +63,7 @@ export const runKernelProbe = Effect.gen(function* () {
       Effect.gen(function* () {
         const output = yield* kernel.invoke(echo, 'hi')
         const tapped = yield* Deferred.await(observed)
+
         return { ok: output === 'v1:hi' && tapped === 'v1:hi', detail: `${output} / observed ${tapped}` }
       }),
     ),
@@ -72,9 +78,10 @@ export const runKernelProbe = Effect.gen(function* () {
     yield* check(
       'timer (Effect.sleep 20ms)',
       Effect.gen(function* () {
-        const started = Date.now()
+        const started = WallClock.currentTimeMillis()
         yield* Effect.sleep('20 millis')
-        const elapsed = Date.now() - started
+
+        const elapsed = WallClock.currentTimeMillis() - started
         return { ok: elapsed >= 15, detail: `Date.now advanced ${elapsed}ms` }
       }),
     ),
@@ -101,6 +108,7 @@ export const runKernelProbe = Effect.gen(function* () {
         const current = yield* kernel.invoke(echo, 'x')
         yield* pin.release
         const drift = yield* Effect.flip(kernel.invoke(echo, 'x', { pin }))
+
         return {
           ok: seen.join(',') === 'v1,v2' && pinned === 'v1:x' && current === 'v2:x' && drift instanceof PlanDrift,
           detail: `${seen.join(',')} pinned=${pinned} current=${current} released=${drift._tag}`,
@@ -115,5 +123,6 @@ export const runKernelProbe = Effect.gen(function* () {
       })),
     ),
   )
+
   return results
 }).pipe(Effect.scoped)

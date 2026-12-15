@@ -103,7 +103,7 @@ without a server and nothing measurable with one.
    pre-boot guard gives a generated command. A plugin one of whose own commands switches it on (`notre budgets set`
    enables budgets) keeps answering in its own words, so `budgets` still boots.
 
-Scratch homes on cachyos-x8664-alex (Node v24.21.0, load 2–9), `--no-binaries --no-web` bundles: base = `351ac219`,
+Scratch homes on a 12-thread Linux CI host (Node v24.21.0, load 2–9), `--no-binaries --no-web` bundles: base = `351ac219`,
 fix = this change. Cells are `plugins booted · generations built · wall ms` from `NOTRECODE_BOOT_TRACE=1`.
 
 | Row                                                                     |          Base |          Fix |
@@ -137,7 +137,7 @@ the scratch home still has no `data` directory.
 
 ## Method
 
-Built on the Mac (`node apps/cli/build.ts --no-binaries --no-web`, about 3 s), copied to cachyos-x8664-alex (Ryzen 5
+Built on the Mac (`node apps/cli/build.ts --no-binaries --no-web`, about 3 s), copied to a 12-thread Linux CI host (Ryzen 5
 2600, 12 threads, Linux 6.18, Node v24.21.0) and run there: before = `446b37ba` (`config set` with its declared set),
 after = this change. Each side had its own scratch `NOTRECODE_HOME`, `HOME` and project directory under `~/fleet/tmp-ci`;
 the "server" columns ran a scratch `notre serve --port 0` on that home. The host also ran fleet CI and other helpers' runs

@@ -1,6 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, definePlugin, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import {
   backendSecretsLookup,
   registerSecretBackend,
@@ -64,6 +66,7 @@ const session = (options: {
     const lookup = backendSecretsLookup({ kernel: Effect.succeed(Option.some(kernel)) })
     const layer = layerEnvSecrets({ lookup }).pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(options.env ?? {}))))
     const secrets = yield* Effect.service(Secrets).pipe(Effect.provide(layer))
+
     return { home, kernel, secrets } satisfies Session
   }).pipe(Effect.provide(NodeServices.layer))
 

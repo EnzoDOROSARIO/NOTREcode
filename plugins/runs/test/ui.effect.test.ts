@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { explainError } from '@notrecode/web-plugin/errors'
@@ -21,6 +21,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'runs-ui.db') })
   }),
 ).pipe(Layer.provideMerge(NodeServices.layer))

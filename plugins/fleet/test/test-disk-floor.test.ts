@@ -5,7 +5,7 @@ import { Effect, FileSystem, Path } from 'effect'
 /**
  * Every test builds its fleet coordinator through `@notrecode/fleet/testing`, which applies a 1 MiB free-disk floor. A test
  * worker reports the free disk of its temporary home, and a host whose `/tmp` is a tmpfs under the 8 GiB production
- * default (cachyos: 7.8 GB) refuses every such worker with PlacementFailed: on 2026-12-09 that turned 30 cases red on main.
+ * default (build-box: 7.8 GB) refuses every such worker with PlacementFailed: on 2026-12-09 that turned 30 cases red on main.
  *
  * The two files that prove the floor itself build the coordinator directly and set the floor they test.
  */

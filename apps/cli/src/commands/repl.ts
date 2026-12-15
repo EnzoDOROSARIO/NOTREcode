@@ -1,24 +1,30 @@
-import { type Kernel } from '@notrecode/kernel'
+import { pendingCalls, type ReplCalls } from '@notrecode/agent-loop/cli/turn'
+import { type ReplOptions, replLoop, superviseTriggers } from '@notrecode/cli-repl/loop'
+import { type Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { titleProcess } from '@notrecode/host'
 import type { Runtime, Secrets } from '@notrecode/runtime'
-import { Config, Deferred, Effect, Exit, Option, Path } from 'effect'
+import { Config, Deferred, Effect, Exit, Option, Path, Stream } from 'effect'
 import { commandTable } from '../command-table.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import type { GeneratedCall } from '../exposed/call.ts'
 import { longLived } from '../long-lived.ts'
 import { Output } from '../output.ts'
 import { projectPath } from '../project.ts'
-import { type ReplOptions, replLoop, superviseTriggers } from '../repl-loop.ts'
+import { replShellCommands } from '../repl-shell.ts'
 import type { CliRequirements } from '../runtime.ts'
 import type { SharedRuntimeShape } from '../shared-runtime.ts'
 import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
-import { pendingCalls, type ReplCalls } from '../turn.ts'
 
-/** The REPL's input helpers live with the loop, so the thin REPL and this one parse the same way. */
-export { ReplInput, type ReplOptions } from '../repl-loop.ts'
+/** This process's kernel as the loop's calls: a failure reads as the CLI prints it, so the loop shows its hint. */
+const replCallsOf = (kernel: KernelShape): ReplCalls => ({
+  invoke: (operation, input) => kernel.invoke(operation, input).pipe(Effect.mapError(cliErrors.renderError)),
+  stream: (operation, input) => kernel.stream(operation, input).pipe(Stream.mapError(cliErrors.renderError)),
+  invokeEncoded: (operationId, input) => kernel.invokeEncoded(operationId, input).pipe(Effect.mapError(cliErrors.renderError)),
+  streamEncoded: (operationId, input) => kernel.streamEncoded(operationId, input).pipe(Stream.mapError(cliErrors.renderError)),
+})
 
 /**
- * `notre repl` in this process: this installation's kernel, runtime and project, with the loop from `repl-loop.ts`. The thin
+ * `notre repl` in this process: this installation's kernel, runtime and project, with the loop of `@notrecode/cli-repl`. The thin
  * wiring (a connection to the shared server) is `shared-server/thin-repl.ts`; `cli.ts` picks between them.
  *
  * The loop starts *before* the boot and runs on `pendingCalls`: a prompt drawn first is a terminal that answers at once,
@@ -36,8 +42,7 @@ export const runRepl = (options: ReplOptions) =>
         home: repl.home,
         project: repl.project,
         options,
-        slashFallback: repl.slashFallback,
-        runGenerated: repl.runGenerated,
+        shell: { ...replShellCommands, slashFallback: repl.slashFallback, runGenerated: repl.runGenerated },
         onPromptShown: repl.start,
       }).pipe(Effect.ensuring(repl.leave))
       yield* Effect.raceFirst(loop, repl.failed)
@@ -130,7 +135,7 @@ export const inProcessRepl = Effect.gen(function* () {
               const { TriggersRuntime } = yield* Effect.promise(() => import('@notrecode/runtime'))
               if (TriggersRuntime.supervise(bootedRuntime.config)) yield* Effect.forkScoped(superviseTriggers(kernel))
               const services = { kernel, runtime: bootedRuntime, project: bootedProject }
-              yield* Deferred.succeed(booted, kernel)
+              yield* Deferred.succeed(booted, replCallsOf(kernel))
               yield* Deferred.succeed(shared, { services, context })
               // The runtime outlives the prompt and lives exactly as long as the loop that reads it.
               yield* Deferred.await(leaving)
@@ -147,6 +152,7 @@ export const inProcessRepl = Effect.gen(function* () {
   }).pipe(Effect.provideContext(environment))
   /** Starts the boot once, whoever asks first: the first prompt, or a call that comes before it (`-c`, `--resume <id>`). */
   const start = yield* Effect.cached(Effect.asVoid(Effect.forkIn(bootRecordingFailure, scope)))
+
   return {
     home,
     project,

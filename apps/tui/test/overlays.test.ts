@@ -14,10 +14,10 @@ const sgrMouse = (code: number, x: number, y: number, final: 'M' | 'm' = 'M'): R
     .map(char => ({ input: Option.some(char), key: { name: char.toLowerCase(), ctrl: false, meta: false, shift: char === 'M' } })),
 ]
 
-describe('overlays, inbox and mouse', () => {
+describe('overlays, the inbox screen and mouse', () => {
   it.layer(NodeServices.layer)(it => {
     it.effect(
-      'inbox badge and list, reject from the card, the model picker, mouse wheel and clicks, ctrl+c',
+      'the inbox screen, reject from the card, the model picker, mouse wheel and clicks, ctrl+c',
       () =>
         Effect.gen(function* () {
           const home = yield* scratchHome({
@@ -40,15 +40,22 @@ describe('overlays, inbox and mouse', () => {
           yield* frames.until(seen => seen.model.connection === 'ready')
           assert.include(term.output[0] ?? '', '\u001b[?1006h', 'SGR mouse reporting is on by default')
 
-          // A parked approval lands in the inbox as "needs you": the badge counts it, ctrl+t lists it.
+          // A parked approval lands in the inbox as "needs you": the Inbox screen the plugin declares lists it.
           yield* term.type('Touch a.txt')
           yield* term.press('return')
-          const parked = yield* frames.until(seen => seen.model.pending !== null && (seen.model.inbox?.needsYou ?? 0) > 0)
-          assert.match(parked.text, /✉ \d+ !\d+/u)
-          yield* term.press('ctrl+t')
-          const inbox = yield* frames.until(seen => seen.model.overlay._tag === 'Inbox' && seen.model.inboxItems.length > 0)
-          assert.include(inbox.text, '─ inbox')
+          yield* frames.until(seen => seen.model.pending !== null)
+          // The approval card holds focus and a typed key there answers it: Tab reaches the composer for the slash command.
+          yield* term.press('tab')
+          yield* frames.until(seen => seen.model.focus === 'composer')
+          yield* term.type('/inbox')
+          yield* term.press('return')
+          const inbox = yield* frames.until(
+            seen => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'inbox' && seen.model.overlay.rows.length > 0,
+          )
+          assert.include(inbox.text, 'needs you')
           yield* term.press('escape')
+          yield* frames.until(seen => seen.model.overlay._tag === 'None')
+          yield* term.press('shift+tab')
 
           // Reject from the inline card (it holds focus while the approval waits).
           yield* frames.until(seen => seen.model.overlay._tag === 'None' && seen.model.focus === 'card')

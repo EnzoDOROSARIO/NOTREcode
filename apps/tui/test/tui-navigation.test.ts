@@ -12,6 +12,11 @@ import { makeInputDecoder } from '../src/input/keys.ts'
 import { Canvas } from '../src/render/screen.ts'
 import { Text } from '../src/render/text.ts'
 import { charInput, keyInput } from './harness.ts'
+import { ScreenRegistry } from '../src/app/screens/index.ts'
+import pluginsSpec from '@notrecode/plugin-manager/tui/plugins'
+
+/** The Plugins screen is plugin-manager's: registered as its first `/plugins` would load it. */
+ScreenRegistry.remember(pluginsSpec)
 
 /**
  * Moving around one thread without losing the place: the reading position is an anchor that appends and a resize leave
@@ -323,45 +328,12 @@ describe('tui navigation', () => {
   it('keeps the keys of what the user is doing when the contextual chips do not fit', () => {
     const busy = base({
       width: 80,
-      budget: {
-        id: 'daily',
-        scope: 'installation',
-        metric: 'costMicros',
-        window: 'day',
-        subject: null,
-        spent: 42,
-        limit: 100,
-        remaining: 58,
-        percent: 42,
-        state: 'ok',
-        windowStart: 0,
-        windowEnd: null,
-        forecast: null,
-        until: null,
-        windows: null,
-        overrides: 0,
-        held: [],
-      },
-      context: { through: 30, percent: 88, mode: 'plan', hitPercent: 12 },
-      goal: {
-        id: 'g1',
-        threadId: 't1',
-        objective: 'Ship the release notes.',
-        phase: 'active',
-        revision: 3,
-        rounds: 3,
-        maxRounds: 12,
-        idleRounds: 0,
-        blockReports: 0,
-        reason: { code: 'stalled', message: '3 rounds in a row produced no new messages, evidence or diff' },
-        evidence: null,
-        triggerId: 'goal-g1',
-        budgetId: null,
-        owner: 'local',
-        createdBy: 'local',
-        createdAt: 0,
-        updatedAt: 0,
-      },
+      statusItems: [
+        { id: 'budgets.thread', text: 'budget 42%', tone: null },
+        { id: 'agent-loop.context', text: 'ctx 88% · cache 12%', tone: null },
+        { id: 'goals.goal', text: 'goal 3/12 active', tone: null },
+      ],
+      context: { through: 30, mode: 'plan' },
       pending: { runId: 'r1', key: 'k', reason: 'fs.edit changes the workspace and the approval mode is ask.', request: null },
       focus: 'card',
     })

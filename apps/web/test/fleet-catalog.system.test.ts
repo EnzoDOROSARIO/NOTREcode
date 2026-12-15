@@ -1,13 +1,16 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel, type KernelShape, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { modelsList } from '@notrecode/models/contracts'
 import { connect } from '@notrecode/transport/client'
 import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
 import { webAppPlugin } from '@notrecode/web-app'
 import { Effect, Exit } from 'effect'
-import { FleetCatalog } from '../src/web/shell/thread/fleet-link.ts'
+import { FleetCatalog } from '@notrecode/web-app/fleet-link'
 import { KernelClient } from '../src/web/kernel-client.ts'
 
 /**
@@ -36,14 +39,14 @@ describe("an open fleet thread's model picker", () => {
         const b = yield* served(yield* makeKernel([bModels]), 'b-token', [modelsList.id])
         const a = yield* makeKernel([
           webAppPlugin({
-            servers: [{ name: 'cachyos', url: b.url, token: 'secret:SERVER_CACHYOS' }],
-            resolveSecret: ref => (ref === 'secret:SERVER_CACHYOS' ? Effect.succeed('b-token') : Effect.fail({ message: `no secret ${ref}` })),
+            servers: [{ name: 'build-box', url: b.url, token: 'secret:SERVER_BuildBox' }],
+            resolveSecret: ref => (ref === 'secret:SERVER_BuildBox' ? Effect.succeed('b-token') : Effect.fail({ message: `no secret ${ref}` })),
           }),
         ])
         const aServer = yield* served(a, 'page-token', ['web.serverInvoke', modelsList.id])
         const page = yield* connect(aServer.wsUrl, { token: 'page-token' })
 
-        const models = yield* FleetCatalog.models('cachyos').pipe(Effect.provideService(KernelClient, page))
+        const models = yield* FleetCatalog.models('build-box').pipe(Effect.provideService(KernelClient, page))
         assert.deepStrictEqual(
           models.map(model => model.id),
           [onB.id],

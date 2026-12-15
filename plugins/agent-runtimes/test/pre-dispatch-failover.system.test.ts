@@ -4,12 +4,14 @@ import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
 import { fleetEnroll, fleetExec, FleetFailure, runWorker } from '@notrecode/fleet'
-import { contribute, definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import type { Runtime, RuntimeServices } from '@notrecode/runtime'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Path, Ref, Stream, type Scope } from 'effect'
-import { agentExternalAccount, agentExternalAccountFailed, ExternalAccountUnavailable } from '../src/index.ts'
+import { agentExternalAccount, agentExternalAccountFailed, ExternalAccountUnavailable } from '@notrecode/agent-runtime-contracts/accounts'
 import { messagesOf, scratch, session, textOf, type RuntimeMode } from './harness.ts'
 import { hostedTestFleetPlugin } from '@notrecode/fleet/testing'
 
@@ -56,6 +58,7 @@ const accountsOnHosts = (input: {
                 hint: 'Connect the worker holding one (`notre worker join <url> --token <token>`), or add an account on this machine (accounts.add).',
               })
             yield* Ref.update(input.leases, leased => [...leased, holder.account])
+
             return holder.host === 'local'
               ? { account: holder.account, environment: { CLAUDE_CONFIG_DIR: profileAt('here', holder.account) } }
               : { account: holder.account, environment: { CLAUDE_CONFIG_DIR: profileAt(holder.host, holder.account) }, host: holder.host }
@@ -161,6 +164,7 @@ const joinWorker = (home: string) =>
       ).pipe(Effect.provide(platformLayer)),
     )
     yield* Deferred.await(joined).pipe(Effect.timeout('10 seconds'))
+
     return { workerHome: path.join(home, 'worker'), fiber }
   })
 
@@ -175,6 +179,7 @@ const turn = (text: string) =>
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
     const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
     const detail = yield* kernel.invoke(runsGet, { runId: started.runId })
+
     return { threadId: thread.id, started, detail, messages: yield* messagesOf(thread.id) }
   })
 

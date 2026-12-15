@@ -10,6 +10,7 @@ if (!file) {
   process.exit(2)
 }
 const sleep = Number(process.env.TINY_FORMAT_SLEEP_MS ?? '0')
+// oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- a fake slow formatter process; the caller's timeout is what is tested
 if (sleep > 0) await new Promise(resolve => setTimeout(resolve, sleep))
 if (process.env.TINY_FORMAT_FAIL === '1') {
   process.stderr.write('tiny formatter refused this file\n')

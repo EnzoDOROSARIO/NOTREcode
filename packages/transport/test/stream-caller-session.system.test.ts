@@ -1,6 +1,12 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { CallerSession, contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, makeKernel, OperationDenied } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { CallerSession, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, Exit, Layer, Option, PubSub, Queue, Ref, Schema, Stream } from 'effect'
 import { connect, type TransportClient } from '../src/client.ts'
 import { type Authenticated, type Exposure, layerStaticTokens, serve, Unauthenticated } from '../src/index.ts'
@@ -52,6 +58,7 @@ const report =
       const anonymous = { seq, via: 'none' as const, participant: invocation.participant.id, grant: [], owner: false }
       if (session === undefined) return anonymous
       const checked = yield* Effect.option(session.check(operationId))
+
       if (Option.isNone(checked)) return { ...anonymous, via: 'refused' as const }
       const { participant, grant, owner } = checked.value
       return { seq, via: 'session' as const, participant: participant.id, grant: [...(grant ?? [])].sort(), owner }
@@ -84,6 +91,7 @@ const makeInstallation = Effect.fn('test installation')(function* (options: {
             Effect.gen(function* () {
               // Subscribe before slicing the journal: a publish reaches the backlog and the subscription in one step.
               const live = yield* PubSub.subscribe(privateBus)
+
               const after = input.cursor ?? 0
               const backlog = privateItems.filter(seq => seq > after)
               const last = backlog.at(-1) ?? after
@@ -102,6 +110,7 @@ const makeInstallation = Effect.fn('test installation')(function* (options: {
               const live = yield* PubSub.subscribe(sharedBus)
               yield* Ref.update(sharedRuns, runs => runs + 1)
               yield* Deferred.succeed(sharedStarted, undefined)
+
               return Stream.fromSubscription(live).pipe(Stream.mapEffect(report(sessionShared.id)))
             }),
           ),
@@ -114,6 +123,7 @@ const makeInstallation = Effect.fn('test installation')(function* (options: {
     Effect.provideService(Kernel, kernel),
     Effect.provide(layerStaticTokens(options.tokens)),
   )
+
   const publishPrivate = (seq: number) =>
     Effect.sync(() => {
       privateItems.push(seq)

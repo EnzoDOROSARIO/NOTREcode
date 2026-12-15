@@ -49,7 +49,7 @@ project file cannot repoint a home's database.
 
 `@notrecode/storage/testing` holds the scenarios every driver must observe the same: migrations apply once and are recorded, values
 round-trip, a failed transaction rolls back, `INSERT … RETURNING` reports the row, foreign keys are enforced. A third-party
-driver runs them on a fresh database of its own; `packages/storage/test/substitution.test.ts` runs them on the SQLite
+driver runs them on a fresh database of its own; `plugins/storage-sqlite/test/substitution.test.ts` runs them on the SQLite
 driver and on the in-memory fixture (`test/memory.ts`), and boots the kernel on each, selected by `storage.driver`.
 [`@notrecode/storage-libsql`](../../plugins/storage-libsql/README.md) is a second driver written against this port alone
 (libSQL, not shipped): it runs the same suite and boots the whole local runtime, selected by `storage.driver: libsql`.

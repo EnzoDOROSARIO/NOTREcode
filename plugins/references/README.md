@@ -12,7 +12,7 @@ Named outside directories or git repositories attached to a thread as read-only 
 | `references.attach` | mutation              | `notre references attach <name> [--thread <id>]`                | Attaches it to a thread (the caller's by default): from the next model call it is in that thread's instructions. |
 | `references.detach` | mutation              | `notre references detach <name> [--thread <id>]`                | Detaches it; the saved reference stays.                                                                          |
 
-Plus one `finalize` on `instructions.resolve`: when the call is scoped to a thread with attached references, a document `notrecode:references/<thread>` lists each one's absolute path and origin, marked read-only. Recorded output: [apps/cli/artifacts/references-*.txt](../../apps/cli/artifacts/).
+Plus one `finalize` on `instructions.resolve`: when the call is scoped to a thread with attached references, a document `notrecode:references/<thread>` lists each one's absolute path and origin, marked read-only. Recorded output: [plugins/references/artifacts/references-attach.txt](../../apps/cli/artifacts/).
 
 ## Configuration (`plugins.builtin.references.config`)
 

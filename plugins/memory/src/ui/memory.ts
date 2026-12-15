@@ -110,6 +110,7 @@ export class LoadNotes extends Command.Service<LoadNotes>()('memory-island/LoadN
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () => answer(client.invoke(memoryList, { limit: listLimit }), notes => MemoryMessage.Loaded({ notes }))
     }),
   )
@@ -124,6 +125,7 @@ export class LoadArchived extends Command.Service<LoadArchived>()('memory-island
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () => answer(client.invoke(memoryList, { status: 'archived', limit: listLimit }), notes => MemoryMessage.LoadedArchived({ notes }))
     }),
   )
@@ -138,6 +140,7 @@ export class LoadProposals extends Command.Service<LoadProposals>()('memory-isla
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () => answer(client.invoke(memoryProposals, {}), proposals => MemoryMessage.LoadedProposals({ proposals }))
     }),
   )
@@ -152,6 +155,7 @@ export class Search extends Command.Service<Search>()('memory-island/Search', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ query, archived }: { readonly query: string; readonly archived: boolean }) =>
         client.invoke(memorySearch, { query, limit: listLimit, includeArchived: archived }).pipe(
           Effect.match({
@@ -171,6 +175,7 @@ export class AddNote extends Command.Service<AddNote>()('memory-island/AddNote',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ scope, kind, text }: { readonly scope: NoteScope; readonly kind: NoteKind; readonly text: string }) =>
         answer(client.invoke(memoryNote, { scope, kind, text }), note => MemoryMessage.Saved({ note }))
     }),
@@ -185,6 +190,7 @@ export class Archive extends Command.Service<Archive>()('memory-island/Archive',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ ids }: { readonly ids: ReadonlyArray<string> }) =>
         answer(client.invoke(memoryArchive, { ids: [...ids] }), notes => MemoryMessage.Archived({ ids: notes.map(note => note.id) }))
     }),
@@ -199,6 +205,7 @@ export class Unarchive extends Command.Service<Unarchive>()('memory-island/Unarc
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ ids }: { readonly ids: ReadonlyArray<string> }) =>
         answer(client.invoke(memoryUnarchive, { ids: [...ids] }), notes => MemoryMessage.Unarchived({ ids: notes.map(note => note.id) }))
     }),
@@ -213,6 +220,7 @@ export class Clean extends Command.Service<Clean>()('memory-island/Clean', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () => answer(client.invoke(memoryClean, {}), result => MemoryMessage.Cleaned({ proposal: result.proposal, hint: result.hint }))
     }),
   )
@@ -226,6 +234,7 @@ export class Apply extends Command.Service<Apply>()('memory-island/Apply', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ proposal, items }: { readonly proposal: string; readonly items: ReadonlyArray<string> | null }) =>
         answer(client.invoke(memoryApply, items === null ? { proposal, all: true } : { proposal, items: [...items] }), result =>
           MemoryMessage.Applied({ applied: result.applied, stale: result.stale }),
@@ -242,6 +251,7 @@ export class Dismiss extends Command.Service<Dismiss>()('memory-island/Dismiss',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ proposal, item }: { readonly proposal: string; readonly item: string | null }) =>
         answer(client.invoke(memoryDismiss, item === null ? { proposal } : { proposal, items: [item] }), result =>
           MemoryMessage.Dismissed({ skipped: result.items.filter(each => each.state === 'skipped').length }),

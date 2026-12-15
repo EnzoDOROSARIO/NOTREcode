@@ -100,7 +100,7 @@ offset; the log-plus-cursor shape follows Kafka consumer groups and tokio's `bro
 12. a probe woken after a quiet spell delivers the next append, in order;
 13. a backlog arrives in order at `batchSize` records a read, and no read asks for more.
 
-`apps/cli/test/chat.test.ts`, `w2.test.ts` and `headless.test.ts` run under the runtime's `sqlite` default; three of
+`plugins/cli-chat/test/chat.test.ts`, `w2.test.ts` and `headless.test.ts` run under the runtime's `sqlite` default; three of
 them fail with the bus before the fast path (deltas and approvals arrive after the run-status lines).
 `apps/cli/test/events-cross-process.system.test.ts` runs `notre serve`, `notre threads send` and `notre threads tail` as
 separate OS processes on one home: each side's post reaches the other's watch live (times out with `in-process`).

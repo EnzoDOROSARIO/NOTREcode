@@ -1,8 +1,9 @@
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { Question, QuestionBoard, QuestionBoardCounts, QuestionRow, WorkLink } from './question-contracts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
- * The one list the Questions card and panel read (`docs/research/thread-questions-2026-12-08.md` §8.2): a pure
+ * The one list the Questions card and panel read (`plugins/agent-loop/README.md`): a pure
  * projection over questions and, when the workstream plugin is loaded, the work items the person asked for. Rows keep
  * their own lifecycle's words; only grouping, ordering and the card's short list are normalized here, so the same rows
  * give the same list whatever wrote them.
@@ -246,7 +247,7 @@ const textOf = (row: QuestionRow): string => (row.needsPerson || row.status === 
 
 /** A list of rows as the board reads: ordering, the card's short list and the counts, from the rows alone. */
 export const questionBoardOf = (rows: ReadonlyArray<QuestionRow>, options: { readonly now?: number; readonly viewer: string }): QuestionBoard => {
-  const now = options.now ?? Date.now()
+  const now = options.now ?? WallClock.currentTimeMillis()
   const viewer = options.viewer
   const aged = ordered(rows).map(row => ({
     ...row,

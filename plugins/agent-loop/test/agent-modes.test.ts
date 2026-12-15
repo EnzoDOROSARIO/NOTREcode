@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { goalsCreate } from '@notrecode/goals/contracts'
 import { runsApprove } from '@notrecode/runs'
@@ -13,7 +14,7 @@ import { fixtureTools, scratch, session, settled } from './harness.ts'
 const model = 'scripted/default'
 
 /**
- * Every case boots a runtime with its SQLite files through `session`, and the nine run concurrently. Alone on cachyos
+ * Every case boots a runtime with its SQLite files through `session`, and the nine run concurrently. Alone on build-box
  * (2026-12-09, load 12 on 12 cores) the slowest took 5.8 s; in a full run at load 20 five of them hit the 10 s default.
  * 15 s is the kernel-boot budget the sibling files (reasoning-effort, model-visibility) already give.
  */
@@ -27,6 +28,7 @@ const startThread = (text: string) =>
     const kernel = yield* Kernel
     const thread = yield* kernel.invoke(threadsCreate, { title: 'task' })
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+
     return thread.id
   })
 
@@ -194,9 +196,11 @@ describe.concurrent('agent modes, prompt prefix and context inspector', () => {
                 yield* dirs.write('a.txt', 'alpha\n')
                 const threadId = yield* startThread('remember my style, then read a.txt')
                 yield* kernel.invoke(agentRun, { threadId, wait: true }).pipe(human(threadId))
+
                 return threadId
               }),
             )
+
             return requests
           })
 

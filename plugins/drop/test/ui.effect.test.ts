@@ -2,7 +2,10 @@ import { HtmlFiles } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 import type { Drop, OpenedPayload, SealedEnvelope } from '../src/contracts.ts'
 import {
@@ -120,6 +123,7 @@ const inDrop = (id: string, locator: Parameters<typeof Locator.inside>[1]) => Lo
 const opened = (message: typeof DropMessage.Type = loaded('inbox', [])) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(DropsNoDeps, {})
+
     return s.resolve(LoadDrops, message).resolve(RegisterDropKey, DropMessage.KeyReady({ key: 'bWFjb2Rl' }))
   })
 
@@ -364,23 +368,23 @@ describe('Drops on Effect UI', () => {
           DropMessage.TargetsLoaded({
             targets: [
               { target: laptop, label: 'MacBook', online: true, secretCapable: true },
-              { target: peer, label: 'cachyos', online: false, secretCapable: false },
+              { target: peer, label: 'build-box', online: false, secretCapable: false },
             ],
           }),
         )
         .expect(Locator.attr('data-drop-send', 'release-notes.md'))
         .toHaveText(/Send release-notes\.md · 16 B/)
-        .expect(Locator.attr('data-drop-target', 'cachyos'))
-        .toHaveText(/cachyos.*offline/)
-        .click(Locator.attr('data-drop-target', 'cachyos'))
-        .expectExact(SendFile.make({ target: peer, label: 'cachyos', file: ready }))
-        .resolve(SendFile, DropMessage.SentFile({ drop: sent, label: 'cachyos' }))
+        .expect(Locator.attr('data-drop-target', 'build-box'))
+        .toHaveText(/build-box.*offline/)
+        .click(Locator.attr('data-drop-target', 'build-box'))
+        .expectExact(SendFile.make({ target: peer, label: 'build-box', file: ready }))
+        .resolve(SendFile, DropMessage.SentFile({ drop: sent, label: 'build-box' }))
         .expectExact(LoadDrops.make({ box: 'outbox' }))
         .resolve(LoadDrops, loaded('outbox', [sent, plan]))
         .expect(inDrop(sent.id, Locator.attr('data-drop-kind', 'file')))
         .toHaveText('release-notes.md')
         .expect(Locator.attr('id', 'drop-notice'))
-        .toHaveText('Sent release-notes.md to cachyos.')
+        .toHaveText('Sent release-notes.md to build-box.')
         .expect(Locator.attr('data-drop-send', 'release-notes.md'))
         .toBeAbsent()
         .expect(Locator.attr('data-drop-box', 'outbox'))

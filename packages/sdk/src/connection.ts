@@ -1,4 +1,7 @@
-import { InvalidInput, type GenerationInfo, type OperationDef, type Participant, type StreamKind, type UnaryKind } from '@notrecode/kernel'
+import { InvalidInput } from '@notrecode/kernel/errors'
+import { type Participant } from '@notrecode/kernel/invocation'
+import { type GenerationInfo } from '@notrecode/kernel/kernel-service'
+import { type OperationDef, type StreamKind, type UnaryKind } from '@notrecode/kernel/operation'
 import { connect as connectTransport, type ConnectOptions, encodedOperation } from '@notrecode/transport/client'
 import { Effect, Schema, type Scope, Stream } from 'effect'
 import type { Socket } from 'effect/socket'

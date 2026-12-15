@@ -3,13 +3,13 @@ Output excerpt, color and this machine's paths removed.
 
 The ledger's SEC4 row, one backend of the five: `pass`, live, at the tip that added the proof
 (`plugins/secret-vaults/test/pass-live.system.test.ts`). One throwaway key with no passphrase, one entry seeded through
-`pass insert`, resolved as `secret:MAOCODE_PASS_ALIAS` through the runtime chain; a name the store does not hold reports
+`pass insert`, resolved as `secret:NOTRECODE_PASS_ALIAS` through the runtime chain; a name the store does not hold reports
 not found, and no output, log or assertion diff contains the value. The other four vaults (`secret-cli`, `op`, `bw`,
 `doppler`) stay on the fake CLIs: this row proves one real backend, not five.
 
 Opt-in, so a machine with no password store loses only this lane:
 
-    $ MAOCODE_PASS_LIVE=1 pnpm exec vitest run plugins/secret-vaults/test/pass-live.system.test.ts
+    $ NOTRECODE_PASS_LIVE=1 pnpm exec vitest run plugins/secret-vaults/test/pass-live.system.test.ts
 
 It skips, with the reason, on a machine without `pass`/`gpg`, on Windows, and without the opt-in:
 
@@ -20,7 +20,7 @@ It skips, with the reason, on a machine without `pass`/`gpg`, on Windows, and wi
 system-wide, and no keyserver, user keyring or user password store was touched: the test builds its own `GNUPGHOME`
 (mode 0700) and `PASSWORD_STORE_DIR` under `makeTempDirectoryScoped`.
 
-    $ PATH=<password-store-1.7.4>/src:$PATH MAOCODE_PASS_LIVE=1 pnpm exec vitest run --reporter=verbose \
+    $ PATH=<password-store-1.7.4>/src:$PATH NOTRECODE_PASS_LIVE=1 pnpm exec vitest run --reporter=verbose \
         plugins/secret-vaults/test/pass-live.system.test.ts plugins/secret-vaults/test/plugin.test.ts
 
      RUN  v5.1.1
@@ -39,11 +39,11 @@ system-wide, and no keyserver, user keyring or user password store was touched: 
           Tests  9 passed (9)
 
     # the run's own cleanup, after it: no agent in its keyring, no store under /tmp
-    $ pgrep -af 'gpg-agent.*maocode-pass-live'      # nothing
-    $ ls -d /tmp/maocode-pass-live-*                # nothing
+    $ pgrep -af 'gpg-agent.*notrecode-pass-live'      # nothing
+    $ ls -d /tmp/notrecode-pass-live-*                # nothing
 
 Red, from the named temporary mutation described in the plugin-proof commit (pointing the alias at a second seeded
-entry, then reverting): `MAOCODE_PASS_ALIAS resolves the entry its name map points at: expected false to be true`, with
+entry, then reverting): `NOTRECODE_PASS_ALIAS resolves the entry its name map points at: expected false to be true`, with
 neither value in the diff — which is why every comparison in the file is a boolean.
 
 Limitations, and what each leaves open:

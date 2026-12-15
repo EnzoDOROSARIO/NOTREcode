@@ -1,0 +1,3 @@
+$ notre share-links list
+id                      mode  views  expires
+<share>  live  0

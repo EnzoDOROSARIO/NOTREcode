@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { SecretBackendFailure, secretBackends, secretsBackendNames, secretsSet } from '@notrecode/runtime-contracts/secret-backends'
 import { Effect, FileSystem, Redacted } from 'effect'
 import { fileBackend } from '../src/file.ts'

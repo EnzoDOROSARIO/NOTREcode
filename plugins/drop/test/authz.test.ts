@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { DropCryptoLayer, DropFailure, dropAccept, dropAudit, dropDecline, dropKeysRegister, dropOpen, dropRevoke, dropSend, seal } from '@notrecode/drop'
-import { CallerGrant, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { CallerGrant, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect } from 'effect'
 import { KeyAgreement } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
@@ -24,6 +25,7 @@ const typedFailure = <A>(effect: Effect.Effect<A, unknown>) =>
     if (result._tag === 'Success') return yield* Effect.die('expected the call to be refused')
     const failure = result.cause.reasons.find(reason => reason._tag === 'Fail')
     if (failure === undefined || failure._tag !== 'Fail') return yield* Effect.die('expected a typed refusal')
+
     // SAFETY: the kernel only fails this call with its declared DropFailure, which the reason assertions below read.
     return failure.error as DropFailure
   })
@@ -35,6 +37,7 @@ const deniedBy = <A>(effect: Effect.Effect<A, unknown>) =>
     if (result._tag === 'Success') return yield* Effect.die('expected the call to be denied')
     const failure = result.cause.reasons.find(reason => reason._tag === 'Fail')
     if (failure === undefined || failure._tag !== 'Fail') return yield* Effect.die('expected a typed denial')
+
     // SAFETY: an admit denial reaches the caller as the kernel's OperationDenied, whose tag and reason are checked next.
     const error = failure.error as { readonly _tag: string; readonly reason?: string }
     assert.strictEqual(error._tag, 'OperationDenied')
@@ -46,6 +49,7 @@ const sharedThread = (kernel: KernelShape, withParticipant: string, rights: Read
     yield* setupMembers(kernel)
     const thread = yield* createThread(kernel)
     yield* shareThread(kernel, root, thread.id, withParticipant, rights)
+
     return thread.id
   })
 

@@ -29,6 +29,7 @@ const layer = <ROut, E, R>(
             path,
             inherited: host.env,
           })
+
           return Context.make(FileSystem.FileSystem, fs).pipe(Context.add(ChildProcessSpawner.ChildProcessSpawner, spawner))
         }),
       ).pipe(Layer.provideMerge(platform))

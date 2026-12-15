@@ -29,11 +29,11 @@
           "file": "plugins/drafts/test/drafts.test.ts",
           "test": "removes a draft, after which it is not found"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/drafts-session.txt" },
+        { "kind": "cli", "recording": "plugins/drafts/artifacts/drafts-session.txt" },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/multiplayer-composer/desktop-02-once.png",
-          "phone": "apps/web/artifacts/multiplayer-composer/phone-03-once.png"
+          "desktop": "plugins/drafts/artifacts/desktop-02-once.png",
+          "phone": "plugins/drafts/artifacts/phone-03-once.png"
         }
       ]
     },
@@ -67,8 +67,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/multiplayer-composer/desktop-01-guard.png",
-          "phone": "apps/web/artifacts/multiplayer-composer/phone-02-guard.png"
+          "desktop": "plugins/drafts/artifacts/desktop-01-guard.png",
+          "phone": "plugins/drafts/artifacts/phone-02-guard.png"
         }
       ]
     },
@@ -107,8 +107,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/multiplayer-composer/desktop-01-guard.png",
-          "phone": "apps/web/artifacts/multiplayer-composer/phone-01-queue-for.png"
+          "desktop": "plugins/drafts/artifacts/desktop-01-guard.png",
+          "phone": "plugins/drafts/artifacts/phone-01-queue-for.png"
         }
       ]
     },

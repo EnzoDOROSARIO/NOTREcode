@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 import { HostWeight } from './host-roster.ts'
 
@@ -53,7 +53,7 @@ export const CommandResult = Schema.Struct({
 })
 export type CommandResult = typeof CommandResult.Type
 
-export const placementReasons = ['forced', 'no-eligible-workers', 'local-below-remote-floor', 'local-cheaper', 'remote-cheaper'] as const
+const placementReasons = ['forced', 'no-eligible-workers', 'local-below-remote-floor', 'local-cheaper', 'remote-cheaper'] as const
 export type PlacementReason = (typeof placementReasons)[number]
 
 export const ShardEstimate = Schema.Struct({
@@ -92,7 +92,7 @@ export const Placement = Schema.Struct({
 })
 export type Placement = typeof Placement.Type
 
-export const commandPlacementReasons = ['forced', 'no-eligible-workers', 'chosen-worker', 'auto-picked-worker', 'provisioned-worker'] as const
+const commandPlacementReasons = ['forced', 'no-eligible-workers', 'chosen-worker', 'auto-picked-worker', 'provisioned-worker'] as const
 
 export const CommandPlacement = Schema.Struct({
   chosen: Schema.Literals(['local', 'remote']),
@@ -118,8 +118,8 @@ export class FleetFailure extends Schema.TaggedError<FleetFailure>()('FleetFailu
   hint: Schema.String,
 }) {}
 
-export const FleetError = Schema.Union([PlacementFailed, NoSuchWorker, FleetFailure])
-export type FleetError = typeof FleetError.Type
+const FleetError = Schema.Union([PlacementFailed, NoSuchWorker, FleetFailure])
+type FleetError = typeof FleetError.Type
 
 /**
  * The most distinct repository keys a worker may advertise: one machine's checkouts, bounded so a summary stays a summary.
@@ -191,6 +191,7 @@ export const fleetWorkers = defineOperation({
 export const fleetEnroll = defineOperation({
   id: 'fleet.enroll',
   kind: 'mutation',
+  exposure: ['admin'],
   description: `Issues a short-lived enrollment token for this coordinator, plus the URL workers dial out to. The worker opens the connection, so no port forwarding, VPN or SSH is needed. ${enrollHint} Runs only when the user asked.`,
   input: Schema.Struct({
     ttlMs: Schema.optional(
@@ -241,6 +242,7 @@ export type FleetHost = typeof FleetHost.Type
 export const fleetHosts = defineOperation({
   id: 'fleet.hosts',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'Every machine this coordinator knows: the connected workers and every host that joined before or was named by fleet.hostSet, with its status (online, busy, paused, draining, offline), last seen time, cpus, slots, free disk and memory, the threads whose work it holds, its placement weight, pause and note.',
   input: Schema.Struct({}),
@@ -263,25 +265,32 @@ const FleetCandidate = Schema.Struct({
 export const fleetCandidates = defineOperation({
   id: 'fleet.candidates',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'Machines that could join this fleet, as plugins find them (the tailscale plugin adds the computers of this tailnet), with the machines the fleet already knows left out, plus one note per source that could not answer and how to fix it. Empty when no plugin contributes. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({
     candidates: Schema.Array(FleetCandidate),
     notes: Schema.Array(Schema.Struct({ source: Schema.String, message: Schema.String })),
+    /**
+     * This machine on the network a plugin found (the tailscale plugin: its name and 100.x address), when one is known:
+     * the address the coordinator can listen on so the candidates reach it. Absent without such a plugin.
+     */
+    self: Schema.optionalKey(Schema.Struct({ name: Schema.String, address: Schema.String })),
   }),
 })
 
 export const fleetHostSet = defineOperation({
   id: 'fleet.hostSet',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Changes one host of the fleet: the name people read (the id it joins as stays), its placement weight, a note people and agents read before using it, or a pause that keeps new work off it (work it holds finishes) for some minutes or until resumed. Naming a host that never joined adds it to the roster. Runs only when the user asked.',
   input: Schema.Struct({
     host: Schema.String.annotate({ description: 'The worker id, as fleet.hosts lists it.' }),
     name: Schema.optionalKey(
       Schema.String.check(Schema.isMaxLength(80)).annotate({
-        description: 'What people call the host, for example `Emi’s Windows box`. Empty shows its id again.',
+        description: 'What people call the host, for example `WSL Windows box`. Empty shows its id again.',
       }),
     ),
     weight: Schema.optionalKey(HostWeight),
@@ -303,6 +312,7 @@ export const fleetHostSet = defineOperation({
 export const fleetHostForget = defineOperation({
   id: 'fleet.hostForget',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Forgets one host that is not connected: its name, weight, pause and note leave the roster and the join tokens bound to its id are revoked, so the machine comes back only with a fresh `notre fleet enroll` token. Without `confirm: true` it changes nothing and answers what it would remove. A connected host is refused: drain it first. Runs only when the user asked.',
   input: Schema.Struct({
@@ -368,6 +378,7 @@ export type TestsRunOutput = typeof TestsRunOutput.Type
 export const testsRun = defineOperation({
   id: 'tests.run',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Runs each test file as its own process, locally or sharded across workers, whichever tests.plan estimates is faster. A lost worker's lease expires and its shard is rescheduled; leftovers run here. Runs only when the user asked.",
   input: TestsInput,
@@ -465,6 +476,7 @@ export const fleetAcquire = defineOperation({
 export const fleetRun = defineOperation({
   id: 'fleet.run',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Runs one shell command on a chosen or auto-picked worker: the workspace is snapshotted, only the bytes the worker lacks are sent, and the command runs inside the materialized snapshot. Falls back to this machine when no worker is eligible and placement is auto. Runs only when the user asked.',
   input: FleetRunInput,

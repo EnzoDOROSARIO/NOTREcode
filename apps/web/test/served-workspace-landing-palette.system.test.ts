@@ -2,8 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, expect, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { ChildProcess } from 'effect/process'
-import { platform } from './dev-session.ts'
-import { mintOwnerLink, servedBundle, startServe } from './served-app.ts'
+import { mintOwnerLink, platform, servedBundle, startServe } from '@notrecode/web-testing'
 
 /**
  * The owner's own page, on a real `notre serve`, taking a thread workspace from nothing to queued: finding 7 of
@@ -15,7 +14,7 @@ import { mintOwnerLink, servedBundle, startServe } from './served-app.ts'
  *
  * Red first: the palette row for `workspaces.snapshot` answered "this browser session may not run it" because the
  * operation was in no exposure group at all, so the owner's own session was refused the write its CLI performs. The fix
- * is one line of exposure (`packages/runtime/src/exposure.ts`): the snapshot joins the owner's workspace-write group
+ * is one audience on its contract (`exposure`): the snapshot joins the owner's workspace-write group
  * beside create, integrate and remove.
  *
  * What is asserted, in order: the Workspaces empty state names the palette rows a person can run (with the CLI as the
@@ -77,6 +76,7 @@ const invoke = (options: { readonly url: string; readonly token: string; readonl
       }),
     )
     const body = yield* Effect.tryPromise(() => response.text())
+
     return { status: response.status, body }
   })
 
@@ -269,7 +269,7 @@ describe('web: the owner completes the existing workspace-to-queue flow from the
               home,
               cwd: outside,
               // `NOTRECODE_PROJECT` is the project the runtime acts on, which is what enables the workspace capability at
-              // all (`capability-builtins`: `workspace` is on only when a project is). `PATH` is what the runtime spawns
+              // all (the dev profile turns `workspace` on only when a project is). `PATH` is what the runtime spawns
               // `jj` with, and the identity is what jj needs to describe a change.
               env: { ...jjIdentity, NOTRECODE_PROJECT: project, PATH: globalThis.process?.env.PATH ?? '' },
             }),

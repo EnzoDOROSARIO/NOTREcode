@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { AgentLoopSettings } from '@notrecode/agent-loop'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { builtin } from '@notrecode/runtime'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { pluginsConfigure, pluginsInfo, presetsApply, presetsInstallPreview, presetsList, presetsPreview } from '../src/contracts.ts'
@@ -16,7 +16,7 @@ const agentLoop = builtin({
   config: AgentLoopSettings,
   plugins: () => [],
 })
-const profile = { builtins: [...managerBuiltins, agentLoop] }
+const profile = { builtins: () => [...managerBuiltins, agentLoop] }
 
 /** One preset of a person's own, as the profile files hold it. */
 const preset = (options: { readonly id: string; readonly sentence: string; readonly plugins: Readonly<Record<string, boolean>> }) => ({

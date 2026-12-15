@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Shell } from '@notrecode/compute/shell'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { Config, Effect, FileSystem, Option, Path } from 'effect'
 import { ImageScripts } from '../src/image.ts'
@@ -81,7 +81,7 @@ describe('compute.microvm.image.build', () => {
             render === undefined ? '' : (renderOutput({ spec: render, output, input })?.lines ?? []).map(line => line.text).join('\n')
           const redact = (text: string) => text.replaceAll(dir, '/tmp/notrecode-image')
           yield* fs.writeFileString(
-            path.resolve(import.meta.dirname, '..', '..', '..', 'apps', 'cli', 'artifacts', 'compute-microvm-image.txt'),
+            path.resolve(import.meta.dirname, '..', 'artifacts', 'compute-microvm-image.txt'),
             redact(
               `$ notre compute microvm image build --recipe '{"sizeMb":64,…}'\n${print(first, { recipe })}\n\n$ notre compute microvm image build --recipe '{"sizeMb":64,…}'\n${print(again, { recipe })}\n`,
             ),

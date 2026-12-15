@@ -1,4 +1,5 @@
-import { CurrentInvocation, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { temporaryDatabase, temporaryDatabaseFile } from '@notrecode/kernel-test/database'
 import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
@@ -11,6 +12,7 @@ export const database = temporaryDatabase('threads.db')
 /** Two independent connections to one fresh file, as two processes sharing a database would have. */
 export const twoConnections = Effect.gen(function* () {
   const filename = yield* temporaryDatabaseFile('threads.db')
+
   return [yield* Layer.build(SqlitePlatform.node({ filename })), yield* Layer.build(SqlitePlatform.node({ filename }))] as const
 })
 
@@ -39,6 +41,7 @@ const open = <A>(stream: Stream.Stream<A, unknown>, as: Invocation) =>
       Stream.runForEach(event => Queue.offer(events, event)),
       Effect.forkScoped,
     )
+
     return { first: yield* Queue.take(events), next: Queue.take(events) }
   })
 

@@ -1,4 +1,4 @@
-import { Effect, Schema } from 'effect'
+import { Effect, Match, Schema } from 'effect'
 
 /**
  * The portal channel's wire format, carried one record per carrier record: `[u8 type][u32 stream][payload]`, big-endian.
@@ -127,35 +127,26 @@ const windowBytes = (bytes: number) => {
 }
 
 /** The payload bytes of one record; "builds" means encoding the JSON payloads through their Schemas. */
-const payloadOf = (record: PortalWireRecord): Uint8Array => {
-  switch (record._tag) {
-    case 'Open':
-      return encoder.encode(Schema.encodeSync(OpenJson)(record.request))
-    case 'Body':
-    case 'Data':
-    case 'WsBinary':
-      return record.bytes
-    case 'Head':
-      return encoder.encode(Schema.encodeSync(HeadJson)(record.head))
-    case 'HeadFull': {
-      const head = encoder.encode(Schema.encodeSync(HeadJson)(record.head))
+const payloadOf = (record: PortalWireRecord): Uint8Array =>
+  Match.valueTags(record, {
+    Open: open => encoder.encode(Schema.encodeSync(OpenJson)(open.request)),
+    Body: body => body.bytes,
+    Data: data => data.bytes,
+    WsBinary: binary => binary.bytes,
+    Head: head => encoder.encode(Schema.encodeSync(HeadJson)(head.head)),
+    HeadFull: full => {
+      const head = encoder.encode(Schema.encodeSync(HeadJson)(full.head))
       const header = new Uint8Array(2)
       new DataView(header.buffer).setUint16(0, head.length)
-      return concat(concat(header, head), record.bytes)
-    }
-    case 'End':
-    case 'BodyEnd':
-      return new Uint8Array(0)
-    case 'Reset':
-      return encoder.encode(Schema.encodeSync(ResetJson)({ reason: record.reason }))
-    case 'WsText':
-      return encoder.encode(record.text)
-    case 'WsClose':
-      return encoder.encode(Schema.encodeSync(WsCloseJson)(record.close))
-    case 'Window':
-      return windowBytes(record.bytes)
-  }
-}
+      return concat(concat(header, head), full.bytes)
+    },
+    End: () => new Uint8Array(0),
+    BodyEnd: () => new Uint8Array(0),
+    Reset: reset => encoder.encode(Schema.encodeSync(ResetJson)({ reason: reset.reason })),
+    WsText: text => encoder.encode(text.text),
+    WsClose: close => encoder.encode(Schema.encodeSync(WsCloseJson)(close.close)),
+    Window: credit => windowBytes(credit.bytes),
+  })
 
 const codeOf = {
   Open: recordKind.open,

@@ -1,4 +1,6 @@
-import { definePlugin, Kernel, KernelHandle, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { activity, runKind } from '@notrecode/runs/authoring'
 import { migrate } from '@notrecode/storage'
 import { Cause, Clock, Effect, Exit, Schema } from 'effect'
@@ -6,6 +8,7 @@ import { SqlClient } from 'effect/sql'
 import { watchtowerReport, watchtowerScan, watchtowerSources, WatchtowerStorageFailure } from './contracts.ts'
 import { WeeklyOptions } from './options.ts'
 import { makeStore, migrations } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const dayMillis = 24 * 60 * 60 * 1000
 
@@ -79,30 +82,29 @@ const describeCause = (cause: Cause.Cause<unknown>) => {
  * one fixed id, so a restart updates it instead of adding another. Registering happens once the generation is live (a
  * setup cannot call the kernel), and the setting's off state disables the trigger it created.
  */
-const registerSchedule = (input: { readonly enabled: boolean; readonly cadence: string }) =>
-  Effect.gen(function* () {
-    const handle = yield* KernelHandle
-    const kernel = yield* handle.ready
-    const call = (operation: string, payload: unknown) =>
-      kernel
-        .invokeEncoded(operation, payload)
-        .pipe(withInvocation({ participant: { id: `automation:${watchtowerScheduleId}`, kind: 'automation' }, scope: {}, correlationId: watchtowerScheduleId }))
-    // Read first: a mutation that fails (disabling or updating a trigger that was never created) is friction the
-    // self-improve plugin records, and a fresh installation would report one on every boot.
-    const existing = yield* Effect.result(call('triggers.get', { id: watchtowerScheduleId }))
-    if (!input.enabled) {
-      // A trigger this plugin never created is not ours to delete: disabling is the reversible stop.
-      if (existing._tag === 'Success') yield* Effect.ignore(call('triggers.disable', { id: watchtowerScheduleId }))
-      return
-    }
-    const spec = {
-      name: 'watchtower weekly scan',
-      source: { type: 'timer', config: { every: input.cadence } },
-      action: { _tag: 'StartRun', kind: 'watchtower.weekly', input: {} },
-    }
-    yield* call(existing._tag === 'Success' ? 'triggers.update' : 'triggers.create', { id: watchtowerScheduleId, ...spec })
-    yield* call('triggers.enable', { id: watchtowerScheduleId })
-  })
+const registerSchedule = Effect.fn('schedule register')(function* (input: { readonly enabled: boolean; readonly cadence: string }) {
+  const handle = yield* KernelHandle
+  const kernel = yield* handle.ready
+  const call = (operation: string, payload: Schema.Json) =>
+    kernel
+      .invokeEncoded(operation, payload)
+      .pipe(withInvocation({ participant: { id: `automation:${watchtowerScheduleId}`, kind: 'automation' }, scope: {}, correlationId: watchtowerScheduleId }))
+  // Read first: a mutation that fails (disabling or updating a trigger that was never created) is friction the
+  // self-improve plugin records, and a fresh installation would report one on every boot.
+  const existing = yield* Effect.result(call('triggers.get', { id: watchtowerScheduleId }))
+  if (!input.enabled) {
+    // A trigger this plugin never created is not ours to delete: disabling is the reversible stop.
+    if (existing._tag === 'Success') yield* Effect.ignore(call('triggers.disable', { id: watchtowerScheduleId }))
+    return
+  }
+  const spec = {
+    name: 'watchtower weekly scan',
+    source: { type: 'timer', config: { every: input.cadence } },
+    action: { _tag: 'StartRun', kind: 'watchtower.weekly', input: {} },
+  }
+  yield* call(existing._tag === 'Success' ? 'triggers.update' : 'triggers.create', { id: watchtowerScheduleId, ...spec })
+  yield* call('triggers.enable', { id: watchtowerScheduleId })
+})
 
 /**
  * Run kind `watchtower.weekly`: scan, then render (and optionally write) the report, each a journaled activity, so a
@@ -146,6 +148,7 @@ export const watchtowerWeeklyPlugin = (options: WeeklyOptions = {}, schedule: We
             Effect.gen(function* () {
               const sources = yield* kernel.invoke(watchtowerSources, {})
               const now = yield* Clock.currentTimeMillis
+
               // Per source, not the newest one: a manual scan of one source must not defer every stale one. A source with
               // no scan yet is due, and an empty list is nothing to scan, so it stays skipped unless `force` was set.
               return input.force === true || sources.some(entry => entry.lastScanAt === null || now - entry.lastScanAt >= intervalMillis)
@@ -170,6 +173,7 @@ export const watchtowerWeeklyPlugin = (options: WeeklyOptions = {}, schedule: We
             })),
             { output: ReportActivity },
           )
+
           return {
             result: { skipped: false, scanId: scanned.scanId, reportId: reported.reportId },
             facts: { sourcesScanned: scanned.sourcesScanned, newItems: scanned.newItems, reportPath: reported.written },
@@ -191,8 +195,9 @@ export const watchtowerWeeklyPlugin = (options: WeeklyOptions = {}, schedule: We
               'receipt-id',
               Effect.gen(function* () {
                 const startedAt = yield* Clock.currentTimeMillis
-                const id = `weekly-${startedAt.toString(36)}-${crypto.randomUUID().slice(0, 8)}`
+                const id = `weekly-${startedAt.toString(36)}-${WallClock.randomId().slice(0, 8)}`
                 yield* openReceipt(sql)({ id, startedAt })
+
                 return { id }
               }),
               { output: ReceiptActivity },

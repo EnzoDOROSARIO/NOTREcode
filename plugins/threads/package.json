@@ -6,7 +6,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./contracts/turn-triggers": "./src/turn-triggers.ts",
     "./portable": "./src/portable.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./cli/message-text": "./src/cli/message-text.ts",
@@ -19,12 +21,69 @@
     "./page-merge": "./src/page-merge.ts",
     "./projects": "./src/projects-contracts.ts",
     "./ui/breadcrumb": "./src/ui/breadcrumb.ts",
+    "./ui/holds": "./src/ui/holds.ts",
+    "./header-measures": "./src/ui/header-measures.ts",
     "./ui/thread-list": "./src/ui/thread-list.ts",
     "./thread-row": "./src/ui/thread-list-helpers.ts",
     "./ui/thread-list-landing": "./src/ui/thread-list-landing.ts",
+    "./timeline": "./src/ui/timeline.ts",
+    "./web/clone-draft": "./src/ui/clone-draft.ts",
+    "./web/message-copy": "./src/ui/message-copy.ts",
+    "./web/recent-threads": "./src/ui/recent-threads.ts",
+    "./web/start-memory": "./src/ui/start-memory.ts",
+    "./find-in-thread": "./src/ui/find-in-thread.ts",
     "./list-url": "./src/ui/list-url.ts",
     "./thread-list-helpers": "./src/ui/thread-list-helpers.ts",
-    "./project-picker": "./src/ui/project-picker.ts"
+    "./project-picker": "./src/ui/project-picker.ts",
+    "./web/attachments": "./src/ui/attachments.ts",
+    "./web/attachment-io": "./src/ui/attachment-io.ts",
+    "./web/image-actions": "./src/ui/image-actions.ts",
+    "./web/paste-restore": "./src/ui/paste-restore.ts",
+    "./web/queue-change-run": "./src/ui/queue-change-run.ts",
+    "./web/composer-component": "./src/ui/composer-component.ts",
+    "./web/composer-editor": "./src/ui/composer-editor.ts",
+    "./web/composer-facts": "./src/ui/composer-facts.ts",
+    "./web/composer-bar": "./src/ui/composer-bar.ts",
+    "./web/thread-view-part": "./src/ui/thread-view-part.ts",
+    "./web/thread-panel-part": "./src/ui/thread-panel-part.ts",
+    "./web/call-reveal": "./src/ui/call-reveal.ts",
+    "./web/presenter": "./src/ui/presenter.ts",
+    "./web/composer-field": "./src/ui/composer-field.ts",
+    "./web/composer-recall": "./src/ui/composer-recall.ts",
+    "./web/composer-tray-component": "./src/ui/composer-tray-component.ts",
+    "./web/draft-store": "./src/ui/draft-store.ts",
+    "./web/echoes": "./src/ui/echoes.ts",
+    "./web/image-draft": "./src/ui/image-draft.ts",
+    "./web/mention-chips": "./src/ui/mention-chips.ts",
+    "./web/mention-labels": "./src/ui/mention-labels.ts",
+    "./web/mention-templates": "./src/ui/mention-templates.ts",
+    "./web/queue-change": "./src/ui/queue-change.ts",
+    "./web/fuzzy": "./src/ui/fuzzy.ts",
+    "./web/markdown-lists": "./src/ui/markdown-lists.ts",
+    "./web/mention-card": "./src/ui/mention-card.ts",
+    "./web/mention-composer": "./src/ui/mention-composer.ts",
+    "./web/mention-references": "./src/ui/mention-references.ts",
+    "./web/mention-rows": "./src/ui/mention-rows.ts",
+    "./web/source-reads": "./src/ui/source-reads.ts",
+    "./web/timeline-component": "./src/ui/timeline-component.ts",
+    "./web/timeline-facts": "./src/ui/timeline-facts.ts",
+    "./web/scrub": "./src/ui/scrub.ts",
+    "./web/thread-replay": "./src/ui/thread-replay.ts",
+    "./web/scrubber": "./src/ui/scrubber.ts",
+    "./web/composer-more-component": "./src/ui/composer-more-component.ts",
+    "./web/image-gallery-component": "./src/ui/image-gallery-component.ts",
+    "./web/image-menu-component": "./src/ui/image-menu-component.ts",
+    "./web/image-zoom": "./src/ui/image-zoom.ts",
+    "./web/settings-fix": "./src/ui/settings-fix.ts",
+    "./web/settings-fix-component": "./src/ui/settings-fix-component.ts",
+    "./web/start-bar-component": "./src/ui/start-bar-component.ts",
+    "./web/steer-guard-component": "./src/ui/steer-guard-component.ts",
+    "./web/thread-regions": "./src/ui/thread-regions.ts",
+    "./web/thread-rights": "./src/ui/thread-rights.ts",
+    "./web/thread-start": "./src/ui/thread-start.ts",
+    "./web/turn-rail-component": "./src/ui/turn-rail-component.ts",
+    "./web/turn-scope": "./src/ui/turn-scope.ts",
+    "./cli/digest": "./src/cli/digest.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -32,13 +91,16 @@
     "@effect/ui-kit": "catalog:",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
+    "@notrecode/drafts": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/leftovers": "workspace:*",
+    "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/ui-control": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "xstate": "catalog:"
@@ -49,6 +111,9 @@
   },
   "notrecode": {
     "id": "threads",
+    "extends": [
+      "./projects"
+    ],
     "cli": [
       {
         "path": [
@@ -155,6 +220,39 @@
         ],
         "capabilities": [],
         "json": "Thread"
+      },
+      {
+        "path": [
+          "threads",
+          "digest"
+        ],
+        "summary": "A compact Markdown digest: participants, one line per turn, tool and file counts, final state, attention (no model call).",
+        "module": "./cli/digest",
+        "export": "digestThreadCommand",
+        "operations": [
+          "threads.get",
+          "messages.list",
+          "runs.list"
+        ],
+        "capabilities": [],
+        "json": "ThreadDigest {thread, participants[], turns[], tools[], files[], state{messages, lastSeq, lastAt, lastAuthor, run, unansweredCalls}, attention[], truncated}",
+        "complete": "thread"
+      }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "threads"
+        ],
+        "summary": "Threads and their messages.",
+        "alias": "t",
+        "everyday": true
+      }
+    ],
+    "cliGuide": [
+      {
+        "chapter": "threads",
+        "text": "A thread is a durable conversation: messages from people, agents and tools, in order (seq). A thread belongs to\na project (the directory you ran `notre` in, or NOTRECODE_PROJECT). Threads survive every process: the REPL, `notre -p`\nand the web UI read the same ones.\n\n  notre threads list [--limit n --cursor c]   newest first, one page at a time\n  notre threads new \"<title>\"                 create one\n  notre threads show [<id>]                   one thread and its newest messages ($NOTRE_THREAD_ID by default)\n  notre -c -p \"<prompt>\"                      continue the latest thread of this project\n  notre -p --resume <id> \"<prompt>\"           continue a specific thread\n  notre -r                                    pick one of this project's recent threads (arrow keys or a digit, Enter)\n  notre -r <id>                               continue a given thread; a unique id prefix is enough"
       }
     ],
     "tui": [

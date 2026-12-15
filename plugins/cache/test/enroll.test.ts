@@ -1,6 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@notrecode/kernel'
-import { toolsExposed, type ToolExposure } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { toolsExposed, type ToolExposure } from '@notrecode/runtime-contracts/exposure'
 import { kebab } from '@notrecode/runtime-contracts/kebab'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { Effect, Layer, Redacted, Schema } from 'effect'
@@ -87,6 +91,7 @@ const boot = (options?: { readonly store?: boolean; readonly held?: Readonly<Rec
     const services = yield* Layer.build(database)
     const fixture = secretStore(options?.held === undefined ? {} : { held: options.held })
     const kernel = yield* makeKernel([exposureBase, cachePlugin(), ...(options?.store === false ? [] : [fixture.plugin])]).pipe(Effect.provideContext(services))
+
     return { kernel, held: fixture.held, written: fixture.written }
   })
 

@@ -19,6 +19,7 @@ export const treeGuards: ReadonlyArray<string> = [
   'apps/cli/test/bootstrap-imports.test.ts',
   'apps/cli/test/cli-output-inventory.test.ts',
   'apps/cli/test/contract.test.ts',
+  // `apps/cli`'s command files are listed by `node --run commands:check`, a lint step the gate and the preview both run.
   'apps/cli/test/core-imports.test.ts',
   'apps/cli/test/exposed-flag-descriptions.test.ts',
   'apps/cli/test/operation-namespaces.test.ts',
@@ -44,22 +45,46 @@ export const treeGuards: ReadonlyArray<string> = [
   'packages/runtime/test/builtin-imports.test.ts',
   'packages/runtime/test/builtins.test.ts',
   'packages/runtime/test/exposure-groups.test.ts',
-  // Every committed profile's plugin switches decode against their built-in Schemas (2026-12-08: a stale key refused the boot).
-  'plugins/config/test/alex-profile.test.ts',
+  // The shipped default profile and every committed profile's plugin switches decode against their built-in Schemas
+  // (2026-12-08: a stale key refused the boot).
+  'plugins/config/test/committed-profiles.test.ts',
   // Every jj spawn in plugins/ and tooling/ carries --no-pager --color=never (owner, 2026-12-07).
   'plugins/project-checks/test/jj-spawn-flags.test.ts',
   // No Markdown file holds a git or jj conflict marker line (2026-12-09: plans/17 landed with one).
   'plugins/project-checks/test/markdown-conflict-markers.test.ts',
+  // docs/research stays deleted: council rounds live outside the public repository (2026-12-13, PR #22 recreated it).
+  'plugins/project-checks/test/no-docs-research.test.ts',
+  // A shipped source file or skill names no one person's account, machine or home path (2026-12-13).
+  'plugins/project-checks/test/no-owner-names.test.ts',
+  // The old product name stays only in the allowlisted historical files (2026-12-13, rename sweep).
+  'plugins/project-checks/test/no-old-product-name.test.ts',
   // Every test fleet coordinator takes the test free-disk floor: a tmpfs /tmp is under the production one (2026-12-09).
   'plugins/fleet/test/test-disk-floor.test.ts',
   'packages/transport/test/no-node-imports.test.ts',
   'plugins/ui-kit/test/coverage.test.ts',
   'tooling/agents-md/test/*.test.ts',
+  // The frozen barrels of notrecode/no-barrel still offend, each with its reason (2026-12-13, fan-in).
+  'tooling/antislop/test/no-barrel.test.ts',
+  // Every lint rule is error or off, and no warning cap is left but the kernel-root one (owner, 2026-12-13).
+  'tooling/antislop/test/rule-severity.test.ts',
   'tooling/capture-freshness/test/*.test.ts',
+  // The composition guards G1–G15 (plans/work composition, wave 0): each frozen list next to its test only shrinks.
+  'tooling/composition/test/apps-deps.test.ts',
+  'tooling/composition/test/apps-no-plugin.test.ts',
+  'tooling/composition/test/builtin-home.test.ts',
+  'tooling/composition/test/comment-blocks.test.ts',
+  'tooling/composition/test/evidence-home.test.ts',
+  'tooling/composition/test/exposure-ids.test.ts',
+  'tooling/composition/test/fan-in.test.ts',
+  'tooling/composition/test/no-cross-root.test.ts',
+  'tooling/composition/test/no-raw-ui.test.ts',
+  'tooling/composition/test/packages-no-plugin.test.ts',
+  'tooling/composition/test/plugin-contract-imports.test.ts',
+  'tooling/composition/test/system-boots.test.ts',
   'tooling/composition/test/boundary.test.ts',
   'tooling/composition/test/cli-core-gate.test.ts',
   'tooling/composition/test/god-plugins.test.ts',
-  'tooling/lint-ratchet/test/rule-paths.test.ts',
+  'tooling/antislop/test/rule-paths.test.ts',
   'tooling/obvious/test/hints.test.ts',
   'tooling/obvious/test/settings.test.ts',
   'tooling/plugin-boundaries/test/*.test.ts',
@@ -71,7 +96,7 @@ export const treeGuards: ReadonlyArray<string> = [
   'apps/cli/test/thin-import-graph.test.ts',
   'apps/web/test/boot-preload.test.ts',
   'apps/web/test/styles.test.ts',
-  'packages/docklayout/test/bundle-budget.test.ts',
+  'plugins/docklayout/test/bundle-budget.test.ts',
   'packages/sdk/test/browser-bundle-size.test.ts',
 ]
 

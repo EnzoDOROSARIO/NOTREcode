@@ -123,8 +123,12 @@ config.write
 context.compact
 decisions.recent
 delegation.activity
+delegation.callSubagents
 delegation.report
 delegation.running
+delegation.settled
+delegation.threadBackgroundJobs
+delegation.threadSubagents
 delegation.turnChildren
 devices.confirm
 devices.list
@@ -161,6 +165,7 @@ envelopes.revoke
 events.publish
 events.recent
 events.watch
+federation.installation.info
 fleet.drain
 fleet.enroll
 fleet.run
@@ -198,7 +203,6 @@ inbox.snooze
 inbox.unarchive
 inbox.watch
 installation.fetchUpdates
-installation.info
 installation.update
 installation.updates
 installation.version
@@ -280,6 +284,10 @@ plugins.anatomy
 plugins.applyRecommended
 plugins.asset
 plugins.catalog
+plugins.catalog.addSource
+plugins.catalog.checkSource
+plugins.catalog.removeSource
+plugins.catalog.sources
 plugins.configure
 plugins.conformance
 plugins.create
@@ -330,6 +338,7 @@ processes.scratchPark
 processes.scratchRestore
 processes.shutdown
 processes.start
+processes.statusLines
 processes.stop
 projects.clone
 projects.cloneProgress
@@ -352,6 +361,7 @@ reviews.open
 reviews.reject
 reviews.requestChanges
 reviews.submit
+reviews.waiting
 revocations.accept
 runs.approve
 runs.cancel
@@ -564,7 +574,7 @@ describe('the ids `notre ops` lists', () => {
 })
 
 /**
- * The twelve account contracts `plugins/mcp/src/harness-exposures.ts` marks as tools, so `notre --help --all` prints an
+ * The twelve account contracts `plugins/ai-accounts/src/exposures.ts` marks as tools, so `notre --help --all` prints an
  * `accounts` verb for each and the tool surface offers it too. A command the help promises must be in the registry that
  * scripts and agents read: `notre ops describe accounts.adopt` is how a caller learns the schema of the verb it just saw.
  */

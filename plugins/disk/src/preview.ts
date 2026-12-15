@@ -8,6 +8,7 @@
  */
 
 import type { DiskReceipt, DiskStore } from './contracts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface PreviewInput {
   readonly ids: ReadonlyArray<string>
@@ -18,7 +19,7 @@ export interface PreviewInput {
 
 export const previewPrune = (input: PreviewInput): DiskReceipt => {
   const storesById = new Map(input.stores.map(store => [store.id, store]))
-  const stale = input.scannedAt === null || Date.now() - input.scannedAt > input.staleAfterMs
+  const stale = input.scannedAt === null || WallClock.currentTimeMillis() - input.scannedAt > input.staleAfterMs
   const items = input.ids.flatMap(id => {
     const store = storesById.get(id)
     if (store === undefined) return []

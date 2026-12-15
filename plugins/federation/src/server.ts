@@ -1,4 +1,6 @@
-import { CurrentInvocation, type Invocation, type KernelShape, OperationDenied, WireError, InvalidInput } from '@notrecode/kernel'
+import { OperationDenied, WireError, InvalidInput } from '@notrecode/kernel/errors'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Clock, Effect, Option, Schema, Semaphore, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { makeNodeHttpServer, type ProtocolRange } from '@notrecode/transport'
@@ -157,6 +159,7 @@ export const makeFederationApp = (
         })
         .pipe(Effect.mapError(error => deny(`the host could not authorize the request: ${error._tag}`)))
       if (verdict._tag === 'Denied') return yield* deny(verdict.reason, 'federation/capability')
+
       return { payload, resource: verdict.resource, version, input: input.value }
     })
 
@@ -190,6 +193,7 @@ export const makeFederationApp = (
       const output = yield* options.kernel
         .invokeEncoded(payload.operation, payload.input)
         .pipe(Effect.provideService(CurrentInvocation, invocationOf(payload, resource)), Effect.provideService(FederatedRequest, peerContext(payload)))
+
       return HttpServerResponse.jsonUnsafe(yield* redact(Option.getOrElse(decodeJson(output), () => null)), {
         headers: { [FederationProtocol.header]: String(version) },
       })
@@ -201,6 +205,7 @@ export const makeFederationApp = (
       const remote = yield* remoteHost(resource)
       if (Option.isSome(remote)) return redirectResponse(remote.value)
       const lock = yield* Semaphore.make(1)
+
       let denied: OperationDenied | undefined
       const recheck = lock.withPermits(1)(
         Effect.gen(function* () {
@@ -255,6 +260,7 @@ export const makeFederationApp = (
     Effect.gen(function* () {
       const signed = yield* decodeSignedBundle(body).pipe(Effect.mapError(invalid))
       yield* options.kernel.invokeEncoded(hostingImport.id, encodeSignedBundle(signed))
+
       return HttpServerResponse.empty({ status: 204 })
     }).pipe(Effect.catch(error => Effect.succeed(errorResponse(error))))
 
@@ -262,6 +268,7 @@ export const makeFederationApp = (
     Effect.gen(function* () {
       const signed = yield* decodeSignedRevocation(body).pipe(Effect.mapError(invalid))
       yield* options.kernel.invokeEncoded(revocationsAccept.id, encodeSignedRevocation(signed))
+
       return HttpServerResponse.empty({ status: 204 })
     }).pipe(Effect.catch(error => Effect.succeed(errorResponse(error))))
 
@@ -305,6 +312,7 @@ export const bindFederationServer = Effect.fn('federation bind')(function* (opti
     host: options?.host ?? '127.0.0.1',
     gracefulShutdownTimeout: 0,
   })
+
   const url = HttpServer.formatAddress(server.address)
   const serve = (config: FederationServeOptions) => server.serve(makeFederationApp(config))
   return { url, serve }

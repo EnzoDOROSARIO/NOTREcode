@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Exit, type Scope } from 'effect'
 import { scratch, session, type SessionOptions } from '../../agent-loop/test/harness.ts'
@@ -30,6 +30,7 @@ const startThread = Effect.gen(function* () {
   const kernel = yield* Kernel
   const thread = yield* kernel.invoke(threadsCreate, { title: 'Toolkit' })
   yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'What can you use?' }] })
+
   return thread.id
 })
 

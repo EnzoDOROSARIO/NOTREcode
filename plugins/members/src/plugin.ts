@@ -1,9 +1,13 @@
 import { notificationsAudience } from '@notrecode/runtime-contracts/notifications'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { membersSettingsSection, threadApprovalsPanel } from './ui-metadata.ts'
-import { CallerGrant, contribute, CurrentInvocation, definePlugin, Kernel, type Participant, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CallerGrant, CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { EventBus } from '@notrecode/events-bus'
-import { Clock, Effect, Option, Ref, Schema, Scope, Semaphore } from 'effect'
+import { Clock, Effect, Match, Option, Ref, Schema, Scope, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type AccessState, type CachedSnapshot, makeAccess } from './access.ts'
 import type { MembersOptions } from './config.ts'
@@ -51,6 +55,7 @@ import { defaultOperationRights, Policy, type Snapshot, type ThreadFacts } from 
 import { makeShareUntil, ShareUntil } from './share-until.ts'
 import { makeStore } from './store.ts'
 import { requestsContributions, requestsExposures } from './requests.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface MembersPluginOptions extends MembersOptions {
   /** Operation id → the right it needs on its thread; replaces the default table (`defaultOperationRights`). */
@@ -65,22 +70,22 @@ const defaultInvitationTtl = 7 * 24 * 60 * 60 * 1000
 /** One per database, like the threads feeds: a reload keeps the cache, the learned thread facts and the change feed. */
 const states = new WeakMap<SqlClient.SqlClient, AccessState>()
 
-const stateFor = (sql: SqlClient.SqlClient) =>
-  Effect.gen(function* () {
-    const existing = states.get(sql)
-    if (existing) return existing
-    const created: AccessState = {
-      bus: yield* EventBus,
-      cache: yield* Ref.make<CachedSnapshot | undefined>(undefined),
-      threads: new Map(),
-      runs: new Map(),
-      drafts: new Map(),
-      spaces: new Map(),
-    }
-    const state = states.get(sql) ?? created
-    states.set(sql, state)
-    return state
-  })
+const stateFor = Effect.fn('state for')(function* (sql: SqlClient.SqlClient) {
+  const existing = states.get(sql)
+  if (existing) return existing
+  const created: AccessState = {
+    bus: yield* EventBus,
+    cache: yield* Ref.make<CachedSnapshot | undefined>(undefined),
+    threads: new Map(),
+    runs: new Map(),
+    drafts: new Map(),
+    spaces: new Map(),
+  }
+
+  const state = states.get(sql) ?? created
+  states.set(sql, state)
+  return state
+})
 
 const failure = (reason: MembersFailure['reason'], message: string, hint: string) => new MembersFailure({ reason, message, hint })
 
@@ -312,6 +317,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
           ),
           Effect.orElseSucceed((): ReadonlyArray<Candidate> => []),
         )
+
         const all = [...(options.knownParticipants ?? []), ...devices, ...peers]
         return all.filter((candidate, index) => all.findIndex(other => other.participant === candidate.participant) === index)
       }).pipe(access.lookup)
@@ -339,6 +345,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               `no thread ${options_.thread}`,
               'List threads with `notre threads list`; the id may belong to another installation.',
             )
+
           const setting = Policy.settingOf({ snapshot: options_.snapshot, thread: facts, defaultVisibility })
           const decide = { snapshot: options_.snapshot, subject: options_.subject, installationOwners, thread: facts, defaultVisibility }
           return {
@@ -359,14 +366,14 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
        * `approve` stays a name of its own, so sharing a thread never lets a peer approve its runs. `manage` is decided
        * here and never travels over the wire.
        */
-      const peerOperations: Readonly<Record<Right, ReadonlyArray<string>>> = {
+      const peerOperations = {
         read: ['messages.list', 'messages.watch'],
         comment: [],
         queue: ['messages.send'],
         steer: ['messages.send'],
         approve: ['peers.thread.approve'],
         manage: [],
-      }
+      } satisfies Readonly<Record<Right, ReadonlyArray<string>>>
       const peerOperationsOf = (granted: ReadonlyArray<Right>): ReadonlyArray<string> => [...new Set(granted.flatMap(right => peerOperations[right]))]
 
       /** How long the capability behind a share lasts: the plugin that shared it renews it before this runs out. */
@@ -385,6 +392,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             Effect.flatMap(Schema.decodeUnknownEffect(IssuedShares)),
             Effect.orElseSucceed((): typeof IssuedShares.Type => []),
           )
+
           return rows.filter(row => row.resource === resource && !row.revoked)
         })
 
@@ -412,6 +420,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   ),
                 ),
               )
+
           return live.length
         })
 
@@ -550,6 +559,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   addedBy: subject,
                   addedAt: at,
                 })
+
                 return org
               }),
             ),
@@ -561,6 +571,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             Effect.gen(function* () {
               const who = yield* caller
               const snapshot = yield* access.current
+
               return {
                 enforced: Policy.enforced(snapshot),
                 orgs: snapshot.orgs.filter(org => isMember(snapshot, org.id, who.subject.id)),
@@ -576,6 +587,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               const snapshot = yield* access.current
               const org = yield* orgOf(snapshot, input.org)
               yield* requireMember(snapshot, org.id, who.subject.id)
+
               return {
                 org,
                 members: snapshot.memberships.filter(row => row.org === org.id),
@@ -595,6 +607,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 const org = yield* orgOf(snapshot, input.org)
                 yield* requireOwner(snapshot, org.id, who.subject.id)
                 yield* store.removeOrg(org.id)
+
                 return { org: org.id, removed: true, enforced: snapshot.orgs.length > 1 }
               }),
             ),
@@ -617,6 +630,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 const claimed = snapshot.projects.find(entry => entry.project === input.project)
                 if (claimed !== undefined && claimed.org !== org.id) yield* requireAdmin(snapshot, claimed.org, who.subject.id)
                 yield* store.putProject({ org: org.id, project: input.project })
+
                 return { org: org.id, project: input.project }
               }),
             ),
@@ -636,6 +650,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 const snapshot = yield* fresh
                 const org = yield* orgOf(snapshot, input.org)
                 yield* requireAdmin(snapshot, org.id, who.subject.id)
+
                 return { org: org.id, project: input.project, removed: yield* store.removeProject({ org: org.id, project: input.project }) }
               }),
             ),
@@ -649,6 +664,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               const snapshot = yield* access.current
               const org = yield* orgOf(snapshot, input.org)
               yield* requireMember(snapshot, org.id, who.subject.id)
+
               return rolesOf(snapshot, org.id)
             }),
         }),
@@ -674,6 +690,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     'Define a custom role under another name and give it to the members instead.',
                   )
                 yield* store.putRole({ org: org.id, name: input.name, operations: input.operations })
+
                 return { name: input.name, builtin: false, operations: input.operations }
               }),
             ),
@@ -700,6 +717,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     `${holders.length} member(s) of ${org.id} hold role ${input.name}`,
                     `Give them another role first (notre members update ${org.id} <participant> --role member).`,
                   )
+
                 return { org: org.id, name: input.name, removed: yield* store.removeRole({ org: org.id, name: input.name }) }
               }),
             ),
@@ -714,6 +732,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               const snapshot = yield* access.current
               const org = yield* orgOf(snapshot, input.org)
               yield* requireMember(snapshot, org.id, who.subject.id)
+
               return snapshot.memberships.filter(
                 row => row.org === org.id && (input.project === undefined || row.project === null || row.project === input.project),
               )
@@ -763,6 +782,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   addedAt: yield* now,
                 }
                 yield* storeMembership(membership)
+
                 return membership
               }),
             ),
@@ -802,6 +822,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   yield* requireReportingLine({ snapshot, org: org.id, participant: input.participant, project, reportsTo: input.reportsTo })
                 const updated: Membership = { ...existing, role: input.role, reportsTo: input.reportsTo === undefined ? existing.reportsTo : input.reportsTo }
                 yield* storeMembership(updated)
+
                 return updated
               }),
             ),
@@ -833,6 +854,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     from: existing.role,
                     to: undefined,
                   })
+
                 return {
                   org: org.id,
                   participant: input.participant,
@@ -863,7 +885,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 const at = yield* now
                 const code = newCode()
                 const invitation = {
-                  id: crypto.randomUUID(),
+                  id: WallClock.randomId(),
                   org: org.id,
                   role: input.role,
                   project: input.project ?? null,
@@ -875,6 +897,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   revokedAt: null,
                 }
                 yield* store.putInvitation(invitation, yield* hashCode(code))
+
                 return { invitation, code }
               }),
             ),
@@ -905,6 +928,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 yield* requireAdmin(snapshot, invitation.org, who.subject.id)
                 const at = yield* now
                 yield* store.revokeInvitation({ id: invitation.id, at })
+
                 return (yield* store.invitation({ id: invitation.id })) ?? invitation
               }),
             ),
@@ -937,6 +961,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   addedAt: at,
                 }
                 yield* storeMembership(membership)
+
                 return membership
               }),
             ),
@@ -948,6 +973,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             Effect.gen(function* () {
               const who = yield* caller
               const snapshot = yield* access.current
+
               return {
                 participant: who.participant.id,
                 subject: who.subject.id,
@@ -968,6 +994,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               if (!installationOwners.has(who.subject.id) && !orgs.some(org => isAdmin(snapshot, org, who.subject.id)))
                 return yield* failure('forbidden', `${who.subject.id} is not an owner or admin`, 'Ask an owner or admin to list the candidates.')
               const candidates = yield* knownCandidates
+
               return candidates.map(candidate => ({
                 ...candidate,
                 member: snapshot.memberships.some(row => row.participant === candidate.participant && orgs.includes(row.org)),
@@ -1117,6 +1144,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   decides: facts !== undefined && decidesShares({ snapshot, subject: who.subject.id, facts }),
                 })),
               )
+
               const managed = new Set(decided.filter(entry => entry.decides).map(entry => entry.thread))
               return { requests: rows.filter(row => row.createdBy === who.subject.id || managed.has(row.thread)) }
             }),
@@ -1170,6 +1198,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 const allowed = yield* shares.requests.decide({ id: request.id, by: who.subject.id, at, until })
                 if (allowed === undefined)
                   return yield* failure('conflict', `request ${request.id} was decided meanwhile`, 'Read it again with `notre threads requests`.')
+
                 return allowed
               }),
             ),
@@ -1218,68 +1247,65 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                         )
                       return Effect.succeed(recipients)
                     }
-                    switch (request.audience._tag) {
-                      case 'Participant':
-                        return yield* answered([request.audience.participant])
-                      case 'Caller':
-                        return yield* answered([Policy.subjectOf(who.participant).id])
-                      case 'Owner':
-                        return yield* answered(MembershipAudience.owners({ snapshot, installationOwners }))
-                      case 'Thread': {
-                        const { thread: threadId, except } = request.audience
-                        const facts = yield* access
-                          .factsOf(threadId)
-                          .pipe(
-                            Effect.catchTag('MembersFailure', error =>
-                              Effect.fail(audienceUnsupported('Thread', `membership could not read thread ${threadId}: ${error.message}`, error.hint)),
-                            ),
+                    return yield* Match.valueTags(request.audience, {
+                      Participant: audience => answered([audience.participant]),
+                      Caller: () => answered([Policy.subjectOf(who.participant).id]),
+                      Owner: () => answered(MembershipAudience.owners({ snapshot, installationOwners })),
+                      Thread: ({ thread: threadId, except }) =>
+                        Effect.gen(function* () {
+                          const facts = yield* access
+                            .factsOf(threadId)
+                            .pipe(
+                              Effect.catchTag('MembersFailure', error =>
+                                Effect.fail(audienceUnsupported('Thread', `membership could not read thread ${threadId}: ${error.message}`, error.hint)),
+                              ),
+                            )
+                          if (facts === undefined)
+                            return yield* Effect.fail(
+                              audienceUnsupported(
+                                'Thread',
+                                `no thread ${threadId} here, so its readers cannot be resolved`,
+                                'List threads with `notre threads list`; a thread id from another installation reaches its own readers there.',
+                              ),
+                            )
+                          return yield* answered(
+                            MembershipAudience.thread({
+                              snapshot,
+                              installationOwners,
+                              defaultVisibility,
+                              thread: facts,
+                              except,
+                            }),
                           )
-                        if (facts === undefined)
-                          return yield* Effect.fail(
-                            audienceUnsupported(
-                              'Thread',
-                              `no thread ${threadId} here, so its readers cannot be resolved`,
-                              'List threads with `notre threads list`; a thread id from another installation reaches its own readers there.',
-                            ),
-                          )
-                        return yield* answered(
-                          MembershipAudience.thread({
-                            snapshot,
-                            installationOwners,
-                            defaultVisibility,
-                            thread: facts,
-                            except,
-                          }),
-                        )
-                      }
-                      case 'Deciders': {
-                        const { thread: threadId, starter } = request.audience
-                        const facts = yield* access
-                          .factsOf(threadId)
-                          .pipe(
-                            Effect.catchTag('MembersFailure', error =>
-                              Effect.fail(audienceUnsupported('Deciders', `membership could not read thread ${threadId}: ${error.message}`, error.hint)),
-                            ),
-                          )
-                        if (facts === undefined)
-                          return yield* Effect.fail(
-                            audienceUnsupported(
-                              'Deciders',
-                              `no thread ${threadId} here, so who may approve in it cannot be resolved`,
-                              'List threads with `notre threads list`; a thread id from another installation asks its own deciders there.',
-                            ),
-                          )
-                        return yield* answered(MembershipAudience.deciders({ snapshot, installationOwners, defaultVisibility, thread: facts, starter }))
-                      }
-                      case 'Team':
-                        return yield* Effect.fail(
+                        }),
+                      Deciders: ({ thread: threadId, starter }) =>
+                        Effect.gen(function* () {
+                          const facts = yield* access
+                            .factsOf(threadId)
+                            .pipe(
+                              Effect.catchTag('MembersFailure', error =>
+                                Effect.fail(audienceUnsupported('Deciders', `membership could not read thread ${threadId}: ${error.message}`, error.hint)),
+                              ),
+                            )
+                          if (facts === undefined)
+                            return yield* Effect.fail(
+                              audienceUnsupported(
+                                'Deciders',
+                                `no thread ${threadId} here, so who may approve in it cannot be resolved`,
+                                'List threads with `notre threads list`; a thread id from another installation asks its own deciders there.',
+                              ),
+                            )
+                          return yield* answered(MembershipAudience.deciders({ snapshot, installationOwners, defaultVisibility, thread: facts, starter }))
+                        }),
+                      Team: () =>
+                        Effect.fail(
                           audienceUnsupported(
                             'Team',
                             'membership does not decide a team audience: the team plugin owns the signed roster',
                             'Compose the team notification audience resolver into the routing plugin; an audience is never broadcast to a guess.',
                           ),
-                        )
-                    }
+                        ),
+                    })
                   }),
           }),
         ),

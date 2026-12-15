@@ -39,6 +39,7 @@ const open = Effect.fn('browser open')(function* (options: { readonly url: strin
       handle => handle.exitCode,
     ),
   ).pipe(Effect.option)
+
   return Option.isSome(code) && code.value === 0
 })
 

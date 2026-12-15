@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { jqAbsent } from './jq.ts'
 
 /**
  * `node tooling/ci-provider/explain.ts --explain` says what the lane picker can see: each lane's allowance, or
@@ -74,6 +75,7 @@ const run = (input: { readonly program: string; readonly args: ReadonlyArray<str
     const [code, stdout] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], {
       concurrency: 'unbounded',
     })
+
     return { code: Number(code), stdout }
   })
 
@@ -140,7 +142,7 @@ const picker = (input: { readonly env?: Record<string, string>; readonly api?: R
     }),
   ).pipe(Effect.provide(NodeServices.layer))
 
-describe('ci lane explain', () => {
+describe.skipIf(jqAbsent)('ci lane explain', () => {
   it.effect('names every lane, and the env var and page that would make an unreadable one readable', () =>
     Effect.gen(function* () {
       const result = yield* explain({ env: { CI_RUNNER: sengiLabel }, api: history([ranOnSengi]) })

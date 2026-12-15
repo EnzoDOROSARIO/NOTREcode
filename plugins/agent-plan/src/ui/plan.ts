@@ -39,6 +39,7 @@ export class LoadPlan extends Command.Service<LoadPlan>()('plan-step/LoadPlan', 
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
+
       const threadId = params['threadId'] ?? ''
       return () =>
         threadId === ''

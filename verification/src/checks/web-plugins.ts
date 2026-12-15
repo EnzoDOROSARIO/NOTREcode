@@ -173,6 +173,7 @@ export const webPluginsUnderLoad: Check = {
           hint: 'A timeout means the page waited on something that runs in the background: read the run in the evidence, then `pnpm exec vitest run --project system apps/web/test/plugins.system.test.ts` under `comma stress-ng --cpu $(nproc)` by hand.',
           evidence,
         })
+
       return Checks.passed(verdict.line, evidence)
     }),
 }

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
+import { DevSession, paletteRow, pressKey, seeAttached, SessionLayer, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Views that scrolled the wrong element (owner round 12, r12-img7 and r12-img9): on a short window a panel's list or a
@@ -9,17 +9,6 @@ import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Vi
  */
 const short: Viewport = { name: 'desktop', width: 1280, height: 560, colorScheme: 'light' }
 const phone: Viewport = { name: 'phone', width: 390, height: 640, colorScheme: 'light', touch: true }
-const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
-
-const runPalette = (page: Page, query: string, value: string) =>
-  Effect.gen(function* () {
-    yield* pressKey(page, `${modKey}+k`)
-    yield* seeVisible(page, '#palette-input', 20_000)
-    yield* fill(page, '#palette-input', query)
-    const row = `#palette-list [data-value="${value}"]`
-    yield* seeVisible(page, row, 20_000)
-    yield* Effect.promise(() => page.locator(row).first().click())
-  })
 
 /** The page itself never scrolls: every overflow belongs to a column inside it. */
 const pageScrolls = (page: Page) => Effect.promise(() => page.evaluate(() => (document.scrollingElement?.scrollHeight ?? 0) - globalThis.innerHeight > 1))
@@ -44,12 +33,13 @@ const scrollsAlone = (page: Page, selector: string, still: string) =>
   )
 
 describe('columns that scroll themselves', () => {
-  it.layer(platform, { excludeTestServices: true })(it => {
+  // One dev process and Chromium for the file: both tests open fresh pages on an empty home and change nothing the other reads.
+  it.layer(SessionLayer({ script: '[]' }), { excludeTestServices: true, timeout: '90 seconds' })(it => {
     it.effect(
       'the rail + lists every view in a list that scrolls between its search and its foot, on a short window and a phone',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          const { paths, open, pageErrors } = yield* DevSession
           for (const viewport of [short, phone]) {
             const page = yield* open(viewport)
             yield* seeAttached(page, '#connection[data-status="connected"]')
@@ -75,7 +65,7 @@ describe('columns that scroll themselves', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process and Chromium at two viewports.
+      // Justified: Chromium at two viewports.
       90_000,
     )
 
@@ -83,7 +73,7 @@ describe('columns that scroll themselves', () => {
       'panels keep the page still on a short window, and the Agent toolkit keeps its filters while its tool list scrolls',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          const { paths, open, pageErrors } = yield* DevSession
           const page = yield* open(short)
           yield* seeAttached(page, '#connection[data-status="connected"]')
           for (const [value, title] of [
@@ -93,7 +83,7 @@ describe('columns that scroll themselves', () => {
             ['action:rail.organize', 'Organize rail'],
             ['action:panel.open:agent-toolkit', 'Agent toolkit'],
           ] as const) {
-            yield* runPalette(page, title, value)
+            yield* paletteRow({ page, query: title, value })
             yield* seeVisible(page, '[data-wb-group] [data-wb-body] >> nth=0')
             assert.isFalse(yield* pageScrolls(page), `${title}: the page does not scroll`)
           }
@@ -126,7 +116,7 @@ describe('columns that scroll themselves', () => {
           yield* paths.shoot(page, 'messages-chrome/toolkit-desktop-01-filters-stay.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process and Chromium, five panels opened from the palette.
+      // Justified: five panels opened from the palette.
       90_000,
     )
   })

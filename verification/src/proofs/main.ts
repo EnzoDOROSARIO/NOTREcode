@@ -5,7 +5,7 @@ import { Config, Console, Effect, FileSystem, Option, Path, Runtime, Schema, Std
 import { builtinOperations } from '../../../apps/cli/src/exposed/builtin-operations.gen.ts'
 import { exposedPlan } from '../../../apps/cli/src/exposed/plan.ts'
 import { captureStyle, installCaptureClock, settledForCapture, steadyCapture } from '../../../apps/web/test/capture-steady.ts'
-import { writeScreenshotReported } from '../../../apps/web/test/screenshot-write.ts'
+import { writeScreenshotReported } from '@notrecode/web-testing'
 import { CaptureFreshness } from '../../../tooling/capture-freshness/freshness.ts'
 import { Features, generatedPath } from '../features/check.ts'
 import { decodeFile, GeneratedEvidence, type UiTarget } from '../features/schema.ts'
@@ -78,12 +78,14 @@ const parse = Effect.fn('proofs parse')(function* (args: ReadonlyArray<string>) 
   }
   if (groups.size > 0 && [...parts].some(part => part !== 'web'))
     return yield* new UsageError({ message: '--group retakes web captures only: drop --only cli and --only tui', hint: usage })
+
   if (groups.size > 0) return { parts: new Set<Part>(['web']), list, check, groups } satisfies Parsed
   return { parts: parts.size === 0 ? new Set<Part>(['cli', 'web', 'tui']) : parts, list, check, groups } satisfies Parsed
 })
 
 const repoRoot = Effect.gen(function* () {
   const path = yield* Path.Path
+
   return path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
 })
 
@@ -96,6 +98,7 @@ const loadCatalogs = Effect.fn('proofs catalogs')(function* (root: string) {
     const decoded = yield* Effect.result(decodeFile(yield* fs.readFileString(file)))
     if (decoded._tag === 'Success') catalogs.push({ plugin: decoded.success.plugin, features: decoded.success.features })
   }
+
   return catalogs
 })
 
@@ -116,6 +119,7 @@ const readIndex = Effect.fn('proofs read index')(function* (root: string) {
   const none: ReadonlyArray<UiTarget> = []
   if (Option.isNone(text)) return { text: '', targets: none }
   const decoded = yield* Effect.result(GeneratedEvidence.decodeIndex(text.value))
+
   return { text: text.value, targets: decoded._tag === 'Success' ? decoded.success.targets : [] }
 })
 
@@ -127,6 +131,7 @@ const writeIfChanged = Effect.fn('proofs write')(function* (options: { readonly 
   if (Option.isSome(before) && before.value === options.text) return false
   yield* fs.makeDirectory(path.dirname(options.file), { recursive: true })
   yield* fs.writeFileString(options.file, options.text)
+
   return true
 })
 
@@ -176,6 +181,7 @@ const discoverTargets = Effect.fn('proofs discover')(function* (state: ScratchSt
       error => new ProofsFailed({ message: `notre ui contributions --json did not print a list: ${error.message}`, hint: recorded.output.slice(0, 400) }),
     ),
   )
+
   const targets: Array<UiTarget> = []
   for (const row of rows) {
     const panel = Schema.decodeUnknownOption(PanelRow)(row)
@@ -253,7 +259,20 @@ const captureOne = (options: {
           await page.keyboard.press(`${modKey}+k`)
           await page.locator('#palette-input').waitFor({ state: 'visible', timeout: 20_000 })
           await page.locator('#palette-input').fill(options.target.title)
-          const row = page.locator(`#palette-list [data-value="${opened}"]`).first()
+          const keyed = page.locator(`#palette-list [data-value="${opened}"]`).first()
+          const listed = await keyed
+            .waitFor({ state: 'visible', timeout: 5_000 })
+            .then(() => true)
+            .catch(() => false)
+          // A plugin's own page command can claim a kind's row (`page.threads.holds` lists "Archive holds"), and then the
+          // shell's generic `panel.open` lists nothing for it: the row that names the panel is the one that opens it, so
+          // the title this capture already typed is the fallback (exact, so a longer label never stands in for it).
+          const row = listed
+            ? keyed
+            : page
+                .locator('#palette-list [role="option"]')
+                .filter({ hasText: new RegExp(`^${options.target.title.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}$`, 'u') })
+                .first()
           await row.waitFor({ state: 'visible', timeout: 20_000 })
           await row.click()
           await page.locator('#palette-input').waitFor({ state: 'detached', timeout: 10_000 })
@@ -326,6 +345,7 @@ const captureAll = Effect.fn('proofs capture')(function* (options: {
   // The plugins whose every picture was just retaken from the UI on disk: the stamp `captures:check` compares against.
   const retaken = [...new Set(options.plan.captures.map(capture => capture.target.plugin))].filter(plugin => !failedPlugins.has(plugin))
   yield* CaptureFreshness.stamp({ root: options.root, kind: 'panel', plugins: retaken })
+
   return failures
 }, Effect.scoped)
 
@@ -334,6 +354,7 @@ const scratchThread = Effect.fn('proofs thread')(function* (state: ScratchState)
   const created = yield* notre({ state, args: ['chat', 'new', 'proofs: a scripted turn for thread-scoped views', '--yes', '--json'] })
   const id = /"threadId": ?"([^"]+)"/u.exec(created.output)?.[1]
   if (id === undefined) return yield* new ProofsFailed({ message: 'notre chat new --json named no thread', hint: created.output.slice(0, 400) })
+
   return id
 })
 
@@ -354,11 +375,12 @@ const program = Effect.gen(function* () {
   const indexText = Effect.fn('proofs index')(function* (plan: Plan, targets: ReadonlyArray<UiTarget>) {
     const named = [
       ...plan.recordings.map(each => each.file),
-      ...plan.captures.flatMap(each => [each.desktop, each.phone]),
+      ...plan.captures.flatMap(each => [each.desktop, each.phone]).flatMap(file => [file, file.replace(/\.webp$/u, '.png')]),
       ...Object.values(plan.tui).flatMap(each => each.files),
     ]
     const present = new Set<string>()
     for (const file of named) if (yield* fs.exists(path.join(root, file)).pipe(Effect.orElseSucceed(() => false))) present.add(file)
+
     return `${JSON.stringify(ProofPlans.index({ catalogs, plan, targets, exists: file => present.has(file) }), null, 2)}\n`
   })
 

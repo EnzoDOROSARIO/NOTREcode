@@ -3,7 +3,11 @@ import { assert, describe, it } from '@effect/vitest'
 import { ConfigStoreFailure, configSet } from '@notrecode/config/contracts'
 import { layoutSet, LayoutStorageFailure } from '@notrecode/docklayout/contracts'
 import { emptyLayout, Layouts } from '@notrecode/docklayout/tree'
-import { contribute, definePlugin, Kernel, makeKernel, type OperationDef, type UnaryKind } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { connect } from '@notrecode/transport/client'
 import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
 import { Deferred, Effect, Exit, Fiber, Ref, Schedule, Scope, Stream } from 'effect'
@@ -52,6 +56,7 @@ const resentAfterDrop = <I, O, E>(options: {
     )
     yield* served(Number(new URL(first.url).port))
     yield* client.retryNow
+
     return { exit: yield* Fiber.join(saving), calls: yield* Ref.get(calls) }
   })
 

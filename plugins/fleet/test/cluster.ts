@@ -1,9 +1,10 @@
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
-import { makeKernel, type Plugin } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
-import { Effect, FileSystem, Layer, Path } from 'effect'
+import { Effect, FileSystem, Layer, Path, Schedule } from 'effect'
 import { Digest } from 'effect/crypto'
 import type { CostModel, TestFile } from '../src/contracts.ts'
 import { fleetEnroll, fleetPlugin } from '../src/index.ts'
@@ -45,6 +46,7 @@ const textEncoder = new TextEncoder()
 export const expectedOutput = Effect.fn('fleet fixture expected-output')(function* (test: FixtureTest) {
   const digest = yield* Digest.Digest
   const nameHash = yield* digest.digestHex(Digest.sha256, textEncoder.encode(test.name))
+
   return `${test.fails ? 'not ok' : 'ok'} ${test.name} ${nameHash.slice(0, 12)}`
 })
 
@@ -66,6 +68,7 @@ export const makeWorkspace = Effect.fn('fleet fixture workspace')(function* (tes
   )
   yield* fs.writeFileString(path.join(root, 'node_modules', 'ignored', 'index.js'), 'export {}')
   yield* Effect.forEach(tests, test => fs.writeFileString(path.join(root, testPath(test)), testSource(test)), { discard: true })
+
   const files: ReadonlyArray<TestFile> = tests.map(test => ({ path: testPath(test), historicalMs: test.historicalMs ?? test.ms }))
   return { root, files }
 })
@@ -77,7 +80,7 @@ export const live = <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.scoped(bod
 export const waitForEmptyRunDirectories = (directory: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    while ((yield* fs.readDirectory(directory)).length > 0) yield* Effect.sleep('25 millis')
+    yield* fs.readDirectory(directory).pipe(Effect.repeat({ schedule: Schedule.spaced('25 millis'), until: entries => entries.length === 0 }))
   }).pipe(Effect.timeout('10 seconds'))
 
 /**
@@ -124,5 +127,6 @@ export const startCluster = Effect.fn('fleet cluster start')(function* (input: {
     { discard: true },
   )
   yield* coordinator.awaitWorkers(input.workers + processCount)
+
   return { coordinator, kernel, processes, homes, enrollment, join }
 })

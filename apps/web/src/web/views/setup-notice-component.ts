@@ -1,7 +1,7 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Schema } from 'effect'
-import { css } from '../design/css.ts'
+import { css } from '@notrecode/design/css'
 
 /**
  * What a page reached from another machine says when the installation cannot run a thread yet: the one required setup
@@ -45,13 +45,13 @@ const styles = {
 const SetupNoticeDef = Html.component({
   name: 'SetupNotice',
   props: SetupNoticeProps,
-  model: Schema.Struct({}),
+  model: Schema.Null,
   message: UiSchema.TaggedEnum({}),
   events: UiSchema.TaggedEnum({}),
 })
 
 export const SetupNotice = SetupNoticeDef.make({
-  init: $ => $.set({}),
+  init: $ => $.set(null),
   update: {},
   view: h =>
     h.div

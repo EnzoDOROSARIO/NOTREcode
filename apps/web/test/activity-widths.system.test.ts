@@ -39,6 +39,7 @@ const opened = (url: string, viewport: { readonly width: number; readonly height
     yield* Effect.promise(() => page.goto(url))
     yield* Effect.promise(() => page.locator('#scene-frame[data-scene-mount="mounted"]').waitFor({ timeout: 0 }))
     yield* Effect.promise(() => page.locator('#scene-frame [data-activity]').first().waitFor({ state: 'visible' }))
+
     return { page, errors }
   })
 

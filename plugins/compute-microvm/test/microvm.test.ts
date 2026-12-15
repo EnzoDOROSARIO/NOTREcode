@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { computePlugin, computeProviders, computeProvision } from '@notrecode/compute'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { microvmComputePlugin, type MicrovmComputeOptions, type MicrovmHost, MicrovmScripts, microvmProbe } from '../src/index.ts'
@@ -362,10 +362,7 @@ describe('microvm unconfigured', () => {
       assert.deepStrictEqual([info?.provider, info?.configured], ['microvm', false])
       assert.include(info?.hint ?? '', 'sshPath must be an absolute path')
       const error = yield* Effect.flip(kernel.invoke(computeProvision, { provider: 'microvm' }))
-      assert.deepStrictEqual(
-        [error._tag, error._tag === 'ComputeNotConfigured' && error.hint.includes('fleet.compute.microvm')],
-        ['ComputeNotConfigured', true],
-      )
+      assert.deepStrictEqual([error._tag, error._tag === 'ComputeNotConfigured' && error.hint.includes('compute-microvm')], ['ComputeNotConfigured', true])
       const probeError = yield* Effect.flip(kernel.invoke(microvmProbe, {}))
       assert.include(probeError.hint, 'transport')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

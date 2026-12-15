@@ -1,25 +1,25 @@
-$ mao serve --port 0                                     # one scratch home; the session lives in its database
+$ notre serve --port 0                                     # one scratch home; the session lives in its database
 http://127.0.0.1:<port>
 
-$ mao web sessions                                       # nothing signed in yet
+$ notre web sessions                                       # nothing signed in yet
 no browser session.
 
-$ mao web login --days 1                                  # a link whose session ends one day after it is redeemed
+$ notre web login --days 1                                  # a link whose session ends one day after it is redeemed
 http://127.0.0.1:<port>/#login=<code>
 
 $ curl -X POST http://127.0.0.1:<port>/web/login -H "origin: http://127.0.0.1:<port>" -d '{"code":"<code>"}'
 {"token":"<session token>","sessionId":"<id>","participant":{"id":"local","kind":"human"},"expiresAt":1796124238842}
 
-$ mao web sessions
+$ notre web sessions
 id        who    from       last seen  expires
 <id>      local  127.0.0.1             2026-12-01T11:23:58.842Z
 
-$ mao web extend <id> --days 2                            # two days from now, not two days past the old expiry
+$ notre web extend <id> --days 2                            # two days from now, not two days past the old expiry
 <id>: expires 2026-12-02T11:24:00.622Z.
 
-$ mao web extend <id> --days 1                            # never backwards: a day is inside the two it already has
+$ notre web extend <id> --days 1                            # never backwards: a day is inside the two it already has
 <id>: expires 2026-12-02T11:24:00.622Z.
 
-$ mao web extend nope --days 7
+$ notre web extend nope --days 7
 error: no browser session nope
-hint: List them with `mao web sessions --all` and extend one of those ids; a session that ended cannot be brought back, so sign in again with `mao web login`.
+hint: List them with `notre web sessions --all` and extend one of those ids; a session that ended cannot be brought back, so sign in again with `notre web login`.

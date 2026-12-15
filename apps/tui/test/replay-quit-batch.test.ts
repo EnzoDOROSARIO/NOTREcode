@@ -4,11 +4,12 @@ import { Archive, Codec } from '@notrecode/replay'
 import { localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { tuiReplay } from '../src/replay/player.ts'
-import { startTuiRecording } from '../src/replay/recorder.ts'
-import { tuiReplayOperations as tuiOperations, tuiReplayProjectors as projectors } from '../src/replay/scene.ts'
+import { tuiReplay } from '@notrecode/replay-plugin/tui/player'
+import { startTuiRecording } from '@notrecode/replay-plugin/tui/recorder'
+import { tuiReplayOperations as tuiOperations, tuiReplayProjectors as projectors } from '@notrecode/replay-plugin/tui-scene'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome } from './harness.ts'
+import { loopFrame, tuiLoop } from '../src/loop-host.ts'
 
 /**
  * A message and ctrl+q in one batch: the loop applies both, the first forks a command and the second ends the session.
@@ -33,7 +34,7 @@ describe('a session that quits in the batch that asked for a command', () => {
         color: '256',
         input: Stream.fromQueue(term.rawInput),
         onMessage: recording.onMessage,
-        onFrame: (frame, model, bytes) => Effect.andThen(recording.onFrame(frame, model, bytes), frames.onFrame(frame, model)),
+        onFrame: (frame, model, bytes) => Effect.andThen(recording.onFrame(loopFrame(frame, bytes)), frames.onFrame(frame, model)),
       }).pipe(Effect.provideService(Terminal.Terminal, term.terminal), Effect.forkScoped)
 
       yield* frames.until(seen => seen.model.connection === 'ready' && seen.text.includes('no threads yet'))
@@ -52,7 +53,7 @@ describe('a session that quits in the batch that asked for a command', () => {
         'the command the Enter asked for made its call, even though ctrl+q ended the session in the same batch',
       )
 
-      const replay = yield* tuiReplay({ archive: outcome.bytes, operations: tuiOperations })
+      const replay = yield* tuiReplay({ loop: tuiLoop, archive: outcome.bytes, operations: tuiOperations })
       const run = yield* replay.run()
       assert.isTrue(
         run.transcript.some(name => name === 'CreateThread'),

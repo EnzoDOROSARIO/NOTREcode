@@ -1,11 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
-import { contribute, CurrentInvocation, definePlugin, Kernel, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { builtin, builtinPlugins, local } from '@notrecode/runtime'
+import { builtin, local } from '@notrecode/runtime'
 import { inboxList, inboxMarkAllRead, inboxMarkRead, inboxReadCommitted, inboxSnooze } from '@notrecode/inbox/contracts'
 import { notifyPublish, type PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { type Message, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
@@ -69,6 +72,7 @@ const noticeGate = (gate: { readonly entered: Deferred.Deferred<void>; readonly 
                   const receipt = yield* next(input)
                   yield* Deferred.succeed(gate.entered, undefined)
                   yield* Deferred.await(gate.release)
+
                   return receipt
                 }),
       }),
@@ -126,7 +130,7 @@ const session = <A, E>(
     const runtime = local({
       project: null,
       pluginLoad: 'off',
-      builtins: [...builtinPlugins.filter(entry => entry.id !== 'agent-mail'), ...extra],
+      builtins: distribution => [...distribution.filter(entry => entry.id !== 'agent-mail'), ...extra],
       plugins: [
         agentMailPlugin(options.mail),
         ...(options.budgets === undefined ? [] : [budgetsPlugin(options.budgets)]),

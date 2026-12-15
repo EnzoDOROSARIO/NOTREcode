@@ -115,17 +115,17 @@ const capture = (input: { readonly command: string; readonly args: ReadonlyArray
         [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
         { concurrency: 'unbounded' },
       )
+
       return { code: Number(code), stdout, stderr } satisfies Captured
     }),
   )
 
 /** A failure said out loud: `errorReported` is off, so the message and the way forward are this program's to print. */
-const fail = (failure: CheckFailed) =>
-  Effect.gen(function* () {
-    yield* Console.error(`check: ${failure.message}`)
-    yield* Console.error(failure.hint)
-    return yield* failure
-  })
+const fail = Effect.fn('check-changed fail')(function* (failure: CheckFailed) {
+  yield* Console.error(`check: ${failure.message}`)
+  yield* Console.error(failure.hint)
+  return yield* failure
+})
 
 const outsideWorkspace = (run: Captured) =>
   new CheckFailed({
@@ -142,13 +142,13 @@ const Manifest = Schema.Struct({ scripts: Schema.optionalKey(Schema.Record(Schem
  * checked out beside the repository shares no `node_modules`, so the second half is the common case and the first is a
  * workspace that installed its own.
  */
-const vitestOf = (input: { readonly root: string; readonly checkout: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const own = path.join(input.root, 'node_modules/.bin/vitest')
-    return (yield* fs.exists(own)) ? own : path.join(input.checkout, 'node_modules/.bin/vitest')
-  })
+const vitestOf = Effect.fn('vitest of')(function* (input: { readonly root: string; readonly checkout: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+
+  const own = path.join(input.root, 'node_modules/.bin/vitest')
+  return (yield* fs.exists(own)) ? own : path.join(input.checkout, 'node_modules/.bin/vitest')
+})
 
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem

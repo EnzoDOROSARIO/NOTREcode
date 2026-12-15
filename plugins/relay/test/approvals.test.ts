@@ -1,7 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { reviewsAccept, reviewsPlugin } from '@notrecode/reviews'
 import { awaitApproval, runKind, runsApprove, runsGet, runsPlugin, runsReject, runsStart } from '@notrecode/runs'
@@ -25,8 +25,8 @@ import { relayPlugin } from '../src/plugin.ts'
  */
 
 /** `@default` is the real client set the runtime expands; `@admin` may pair and list devices. */
-const expandExposure = (entries: ReadonlyArray<string>) =>
-  entries.flatMap(entry =>
+const expandExposure = (options: { readonly expose: ReadonlyArray<string> }) =>
+  options.expose.flatMap(entry =>
     entry === '@default'
       ? ['runs.start', 'runs.approve', 'runs.reject', 'runs.get', 'reviews.accept', 'devices.self']
       : entry === '@admin'
@@ -38,6 +38,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'relay.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -65,6 +66,7 @@ const approvalRun = (approved: Queue.Queue<string>, rejected: Queue.Queue<string
               return { approved: false }
             }
             yield* Queue.offer(approved, decision.by)
+
             return { approved: true }
           }),
       }),
@@ -94,10 +96,12 @@ const installation = Effect.gen(function* () {
     Effect.forkScoped,
   )
   yield* Deferred.await(connected)
+
   /** A pairing link granting `grants` to the device; `approve` is the owner-granted approval capability. */
   const pair = (grants: ReadonlyArray<string>, approve: boolean) =>
     Effect.gen(function* () {
       const pairing = yield* kernel.invoke(devicesPair, { expose: grants, approve })
+
       const link = PairingLinks.parse(pairing.link)
       if (Option.isNone(link)) throw new Error(`unparseable pairing link ${pairing.link}`)
       return link.value
@@ -115,6 +119,7 @@ const pairedDeviceGuard = 'paired-device'
 const startParked = (client: TransportClient, runId: string) =>
   Effect.gen(function* () {
     const started = yield* client.invoke(runsStart, { kind: approvalRunKind, input: {}, runId })
+
     assert.strictEqual(started.state, 'waitingApproval')
     return runId
   })

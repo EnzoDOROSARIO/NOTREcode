@@ -1,6 +1,8 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsCancel, runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
 import { Effect, Queue } from 'effect'
@@ -45,6 +47,7 @@ const deliveryCapture = Effect.gen(function* () {
     readonly notify: boolean
     readonly route: (typeof notificationsDeliver.input.Type)['route']
   }>()
+
   const plugin = definePlugin({
     id: 'capture-delivery',
     version: '1.0.0',

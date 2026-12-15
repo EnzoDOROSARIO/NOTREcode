@@ -29,6 +29,7 @@ const run = (options: { readonly command: ReadonlyArray<string>; readonly cwd: s
     const [stdout, stderr] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr))], {
       concurrency: 2,
     })
+
     return { code: Number(yield* child.exitCode), stdout, stderr }
   })
 
@@ -81,7 +82,7 @@ describe('notre plugins discover from the build', () => {
           const every = yield* bundleRun(['plugins', 'discover', '--json'])
           assert.strictEqual(every.code, 0, every.stderr)
           const listing = Schema.decodeUnknownSync(Schema.fromJsonString(DiscoverListing))(every.stdout)
-          assert.strictEqual(listing.catalog.state, 'off')
+          assert.deepStrictEqual(listing.sources, [])
           assert.include(
             listing.entries.map(row => row.id),
             'reviews',

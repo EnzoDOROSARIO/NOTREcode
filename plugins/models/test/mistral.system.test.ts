@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { memoryUsageStore, usagePlugin } from '@notrecode/observability'
 import { ConfigProvider, Effect, Layer } from 'effect'
 import { HttpClient, HttpClientResponse, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
@@ -69,11 +69,13 @@ const chatServer = Effect.gen(function* () {
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
         received.push({ authorization: request.headers['authorization'], body: yield* request.json })
+
         return HttpServerResponse.text(answer, { contentType: 'text/event-stream' })
       }),
     )
     return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
   }).pipe(Effect.provideContext(context))
+
   return { baseUrl, received }
 })
 

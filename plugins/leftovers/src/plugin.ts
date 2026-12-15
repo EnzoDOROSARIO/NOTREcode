@@ -1,5 +1,10 @@
 import { Host } from '@notrecode/host'
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel } from '@notrecode/kernel'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { ChildProcessSpawner } from 'effect/process'
 import { Config, Clock, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import {
@@ -30,9 +35,10 @@ import {
   type Outcome,
 } from './contracts.ts'
 import { Actions, refusedToAgent, staleMessage } from './actions.ts'
+import { leftoversExposureEntries } from './exposures.ts'
 import { ownedReap, ownedScan } from './owned.ts'
 import { makeOwners, type Owners } from './owners.ts'
-import { leftoversPanel, leftoversSettingsSection } from './ui-metadata.ts'
+import { leftoversPanel, leftoversSettingsSection, leftoversStatusItem } from './ui-metadata.ts'
 import { Reasons } from './reason.ts'
 
 export interface LeftoversOptions {
@@ -69,13 +75,14 @@ const resolveHome = Effect.fn('leftovers resolve home')(function* (configured: s
   const explicit = yield* Config.option(Config.String('NOTRECODE_HOME'))
   if (Option.isSome(explicit)) return explicit.value
   const userHome = yield* Config.option(Config.String('HOME'))
+
   return Option.isSome(userHome) ? `${userHome.value}/.notrecode` : undefined
 })
 
 /**
  * Leftover state as one preview and one removal: `leftovers.list` fans out over the configured kinds, and
  * `leftovers.remove` groups ids by kind and reaps each kind through the owner's own operations, so nothing here signals a
- * pid or deletes a folder unless the record proves what it owns. Each owner (processes, workspace-jj, runs, artifacts)
+ * pid or deletes a folder unless the record proves what it owns. Each owner (processes, workspace, runs, artifacts)
  * contributes an impl of the two halves matched on its kind key; a kind with no owner is reported `unavailable` and
  * hides no other kind.
  *
@@ -83,11 +90,9 @@ const resolveHome = Effect.fn('leftovers resolve home')(function* (configured: s
  * person that owns it (`leftovers.own`), and the `owned` kind lists those whose owner is gone. Removal of one of those
  * takes the proof the record carries: a command line that still matches, or a marker file inside the folder.
  *
- * This package depends on `@notrecode/kernel`, `@notrecode/host` and `effect` only: the exposure (`exposeTools`) lives in
- * the runtime built-in (`packages/runtime/src/leftovers-builtin.ts`), because `@notrecode/mcp` reaches `@notrecode/inbox` →
- * `@notrecode/runs`, which depends on this package. Its Settings section needs no such indirection: the entry is plain
- * data (`ui-metadata.ts`) and `contributeEach` selects `ui.contributions` by id, so a kernel without the layout plugin
- * keeps the entry here instead of closing the cycle through `@notrecode/docklayout`.
+ * Its exposure binds to `tools.exposed` through `whenLoaded`, so a kernel without the mcp plugin skips it. Its Settings
+ * section is plain data (`ui-metadata.ts`) and `contributeEach` selects `ui.contributions` by id, so a kernel without the
+ * layout plugin keeps the entry here instead of closing the cycle through `@notrecode/docklayout`.
  */
 export const leftoversPlugin = (options: LeftoversOptions = {}) =>
   definePlugin({
@@ -131,6 +136,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
             message: 'the ownership ledger needs a filesystem',
             hint: 'Provide NodeServices.layer (or another FileSystem and Path layer) to the kernel, then reload the leftovers plugin.',
           })
+
         return makeOwners({ fs: fs.value, path: path.value, home })
       })
 
@@ -185,6 +191,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
                 Effect.succeed({ state: 'unknown' as const, reason: 'the owner could not be resolved' }),
               ),
             )
+
           return { ...item, ownerGone: state.state === 'gone' }
         })
 
@@ -218,6 +225,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           if (item.path === null || item.path === undefined) return { state: 'unknown' as const, by: null, pid: null }
           const kernel = yield* Kernel
           const wire = yield* kernel.invokeEncoded('disk.liveness', { path: item.path }).pipe(Effect.option)
+
           if (Option.isNone(wire)) return { state: 'unknown' as const, by: null, pid: null }
           const decoded = decodeLiveness(wire.value)
           return Option.isSome(decoded) ? decoded.value : { state: 'unknown' as const, by: null, pid: null }
@@ -230,6 +238,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           if (paths.length === 0) return new Map<string, number | null>()
           const kernel = yield* Kernel
           const wire = yield* kernel.invokeEncoded('disk.sizes', { paths }).pipe(Effect.option)
+
           if (Option.isNone(wire)) return new Map<string, number | null>(paths.map(path => [path, null]))
           const decoded = decodeSizes(wire.value)
           if (Option.isNone(decoded)) return new Map<string, number | null>(paths.map(path => [path, null]))
@@ -240,6 +249,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
       const enriched = (item: Leftover, sizes: ReadonlyMap<string, number | null>) =>
         Effect.gen(function* () {
           const inUse = yield* livenessOf(item)
+
           // A blob's owner answers its own size; the Storage walk only adds the bytes of a folder nothing else measured.
           const walked = item.path === null || item.path === undefined ? null : (sizes.get(item.path) ?? null)
           const sizeBytes = item.sizeBytes ?? walked
@@ -286,6 +296,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
             kinds: buckets.map(({ kind, state, count, message }) => ({ kind, state, count, message })),
           }
           yield* Ref.set(lastScan, { at: now, key, answer })
+
           return { ...answer, asOf: now, cached: false }
         }).pipe(Effect.withSpan('leftovers list', { attributes: { kinds: (input.kinds ?? configured).length } }))
 
@@ -294,6 +305,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         Effect.gen(function* () {
           const criteria = criteriaOf(input)
           const { items, kinds } = yield* list(wire(criteria))
+
           return Actions.receiptOf({ action: input.action, ids: [...input.ids], items, kinds })
         }).pipe(Effect.withSpan('leftovers preview', { attributes: { action: input.action, count: input.ids.length } }))
 
@@ -308,6 +320,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
               Actions.detailsOf({ ids, ...criteria }, detailInput => kernel.invoke(leftoversDetail, { ids: [...detailInput.ids], ...wire(criteria) })),
             { concurrency: 4 },
           )
+
           return { details: details.flat() }
         }).pipe(Effect.withSpan('leftovers inspect', { attributes: { count: input.ids.length } }))
 
@@ -329,6 +342,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
             } satisfies Gated
           const criteria = criteriaOf(input)
           const receipt = yield* preview({ action, ids: [...input.ids], ...wire(criteria) })
+
           if (input.expectedToken !== undefined && input.expectedToken !== receipt.token)
             return { ready: new Map<string, string>(), refused: new Map(input.ids.map(id => [id, staleMessage])), skipped: [] } satisfies Gated
           const refused = new Map(receipt.items.filter(item => item.outcome === 'blocked').map(item => [item.id, item.note ?? 'It cannot be acted on now.']))
@@ -357,6 +371,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
               ),
             { concurrency: 2 },
           ).pipe(Effect.withSpan('leftovers land', { attributes: { count: ready.size } }))
+
           return Actions.resultsOf(input.ids, answered)
         })
 
@@ -382,6 +397,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
               ),
             { concurrency: 2 },
           ).pipe(Effect.withSpan('leftovers abandon', { attributes: { count: ready.size } }))
+
           return Actions.resultsOf(input.ids, answered)
         })
 
@@ -428,6 +444,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
               }),
             { concurrency: 2 },
           ).pipe(Effect.withSpan('leftovers rescue', { attributes: { count: ready.size } }))
+
           return { ...Actions.resultsOf(input.ids, answered), saved }
         })
 
@@ -502,6 +519,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
               }),
             { concurrency: 4, discard: true },
           ).pipe(Effect.withSpan('leftovers remove', { attributes: { count: input.ids.length } }))
+
           return {
             outcomes: input.ids.map((id): Outcome => answered.get(id) ?? { id, removed: false, message: 'Not a current leftover: run leftovers.list again.' }),
           }
@@ -525,6 +543,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
             return { state: 'unknown' as const, reason: 'this owner recorded no thread and no pid, so a dead process cannot be told apart from a live one' }
           if (Option.isNone(host)) return { state: 'unknown' as const, reason: 'this installation has no Host service, so no pid can be checked' }
           const alive = yield* host.value.isAlive(owner.pid)
+
           return alive
             ? { state: 'live' as const, reason: `the owner (pid ${owner.pid}) is still running` }
             : { state: 'gone' as const, reason: `the owner (pid ${owner.pid}) is no longer running` }
@@ -555,6 +574,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           run: (input: { readonly kind: string; readonly ids: ReadonlyArray<string> } & { readonly olderThanDays: number; readonly project: string | null }) =>
             Effect.flatMap(owners, ledger => ownedReap(ownedDeps(ledger))(input)),
         }),
+        whenLoaded(exposeTools({ name: 'leftovers', entries: leftoversExposureEntries })),
         // Its Settings section and its panel: data declared by id, because a plugin may not depend on the layout package.
         contributeEach({
           select: operation => operation.id === 'ui.contributions',
@@ -563,7 +583,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
             name: 'ui-leftovers',
             map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
               // A Settings section is in no slot: a slot-filtered read leaves it out.
-              Effect.succeed(input.slot === undefined ? [...entries, leftoversPanel, leftoversSettingsSection] : entries),
+              Effect.succeed(input.slot === undefined ? [...entries, leftoversPanel, leftoversSettingsSection, leftoversStatusItem] : entries),
           }),
         }),
       ]

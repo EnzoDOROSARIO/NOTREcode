@@ -47,27 +47,28 @@ const messageOf = (cause: Cause.Cause<unknown>) => {
 }
 
 /** Runs every case on every implementation; never fails, the report says which case diverged where. */
-export const runAdapterSuite = <S, R>(options: {
+export const runAdapterSuite = Effect.fn('adapter suite run')(function* <S, R>(options: {
   readonly suite: string
   readonly cases: ReadonlyArray<AdapterCase<S>>
   readonly implementations: ReadonlyArray<AdapterImplementation<S, R>>
-}): Effect.Effect<AdapterReport, never, R> =>
-  Effect.gen(function* () {
-    const cases = yield* Effect.forEach(options.cases, adapterCase =>
-      Effect.gen(function* () {
-        const outcomes = yield* Effect.forEach(options.implementations, implementation =>
-          Effect.map(Effect.exit(Effect.scoped(Effect.flatMap(implementation.make, subject => adapterCase.run(subject)))), (exit): CaseOutcome =>
-            Exit.isSuccess(exit)
-              ? { implementation: implementation.name, ok: true, observation: exit.value }
-              : { implementation: implementation.name, ok: false, error: messageOf(exit.cause).slice(0, 400) },
-          ),
-        )
-        const observed = new Set(outcomes.map(outcome => JSON.stringify(outcome.observation)))
-        return { case: adapterCase.name, outcomes, agree: outcomes.every(outcome => outcome.ok) && observed.size === 1 }
-      }),
-    )
-    return { suite: options.suite, implementations: options.implementations.map(implementation => implementation.name), cases }
-  })
+}): Effect.fn.Return<AdapterReport, never, R> {
+  const cases = yield* Effect.forEach(options.cases, adapterCase =>
+    Effect.gen(function* () {
+      const outcomes = yield* Effect.forEach(options.implementations, implementation =>
+        Effect.map(Effect.exit(Effect.scoped(Effect.flatMap(implementation.make, subject => adapterCase.run(subject)))), (exit): CaseOutcome =>
+          Exit.isSuccess(exit)
+            ? { implementation: implementation.name, ok: true, observation: exit.value }
+            : { implementation: implementation.name, ok: false, error: messageOf(exit.cause).slice(0, 400) },
+        ),
+      )
+
+      const observed = new Set(outcomes.map(outcome => JSON.stringify(outcome.observation)))
+      return { case: adapterCase.name, outcomes, agree: outcomes.every(outcome => outcome.ok) && observed.size === 1 }
+    }),
+  )
+
+  return { suite: options.suite, implementations: options.implementations.map(implementation => implementation.name), cases }
+})
 
 /** Lines naming each case that failed or diverged, per implementation: empty when the suite passed. */
 export const adapterFailures = (report: AdapterReport): ReadonlyArray<string> =>

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { OperationDenied, ResolutionError } from '@notrecode/kernel'
+import { OperationDenied, ResolutionError } from '@notrecode/kernel/errors'
 import { Effect } from 'effect'
 import { loadPaletteTools } from '../src/web/views/palette-tools.ts'
 

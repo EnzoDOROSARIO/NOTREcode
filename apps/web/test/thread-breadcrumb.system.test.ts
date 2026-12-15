@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { notreCli, openSession, platform, seeVisible, type Viewport } from './dev-session.ts'
+import { notreCli, openSession, platform, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The thread header's breadcrumb on a sub-thread, in the real app at 1280 and 390 px (owner 2026-12-12): the family list
@@ -35,6 +35,7 @@ describe('web: the thread breadcrumb', () => {
               const child = idOf(yield* run('threads.create', JSON.stringify({ title })))
               yield* run('messages.send', JSON.stringify({ thread: child, parts: [{ _tag: 'Text', text: title }] }))
               yield* run('threads.link', JSON.stringify({ threadId: child, parentId: parent, kind: 'delegation', seq: 1 }))
+
               return child
             }),
           )
@@ -44,31 +45,41 @@ describe('web: the thread breadcrumb', () => {
             yield* Effect.promise(() => page.goto(`${new URL(page.url()).origin}/?thread=${at}`))
             yield* seeVisible(page, '#thread-breadcrumb-trigger', 30_000)
             yield* Effect.promise(() => page.locator('#thread-breadcrumb-trigger').click())
-            yield* Effect.promise(() => page.locator('[data-breadcrumb-row]').first().waitFor({ state: 'visible', timeout: 10_000 }))
+            // A root lists its running sub-threads, none here: its first row is Show all, with how many it hides.
+            const first = '[data-breadcrumb-row], [data-breadcrumb-show-all]'
+            yield* Effect.promise(() => page.locator(first).first().waitFor({ state: 'visible', timeout: 10_000 }))
             // The list settles under its crumb (a reposition after the family's fresh read included); one that stays at the
             // top of the screen never does, and the wait fails.
             yield* Effect.promise(() =>
               page.waitForFunction(
-                () => {
+                (selector: string) => {
                   const trigger = document.querySelector('#thread-breadcrumb-trigger')?.getBoundingClientRect()
-                  const row = document.querySelector('[data-breadcrumb-row]')?.getBoundingClientRect()
+                  const row = document.querySelector(selector)?.getBoundingClientRect()
                   return trigger !== undefined && row !== undefined && row.top >= trigger.bottom - 1
                 },
-                undefined,
+                first,
                 { timeout: 5_000 },
               ),
             )
             const box = yield* Effect.promise(() =>
-              page.evaluate(() => {
+              page.evaluate(selector => {
                 const trigger = document.querySelector('#thread-breadcrumb-trigger')?.getBoundingClientRect()
-                const row = document.querySelector('[data-breadcrumb-row]')?.getBoundingClientRect()
+                const row = document.querySelector(selector)?.getBoundingClientRect()
                 return { triggerBottom: trigger?.bottom ?? -1, rowTop: row?.top ?? -1 }
-              }),
+              }, first),
             )
             assert.isAbove(box.rowTop, box.triggerBottom - 1, `the list opens under its crumb at ${viewport.name}: ${JSON.stringify(box)}`)
             assert.isBelow(box.rowTop - box.triggerBottom, 120, `the list hangs from its crumb at ${viewport.name}: ${JSON.stringify(box)}`)
             if (process.env.NOTRECODE_SCREENSHOTS === '1')
               yield* Effect.promise(() => page.screenshot({ path: path.join(shots, `${viewport.name}-${at === parent ? 'root' : 'child'}-family-open.png`) }))
+            if (at !== parent) continue
+            // Owner 2026-12-14: the list shows the running sub-threads; Show all lists every one, and the list stays open.
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-breadcrumb-show-all]').getAttribute('data-breadcrumb-show-all')), '3')
+            yield* Effect.promise(() => page.locator('[data-breadcrumb-show-all]').click())
+            yield* Effect.promise(() => page.locator('[data-breadcrumb-row]').nth(2).waitFor({ state: 'visible', timeout: 10_000 }))
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-breadcrumb-row]').count()), 3, 'every sub-thread is listed')
+            if (process.env.NOTRECODE_SCREENSHOTS === '1')
+              yield* Effect.promise(() => page.screenshot({ path: path.join(shots, `${viewport.name}-root-family-all.png`) }))
           }
         }),
       180_000,

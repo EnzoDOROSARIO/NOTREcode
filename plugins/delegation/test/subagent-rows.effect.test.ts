@@ -17,6 +17,7 @@ const link = Locator.attr('data-subagent-link', 'turn-1')
 const loaded = (input: { readonly runId: string | null; readonly waiting?: boolean; readonly covered?: boolean; readonly inline?: boolean }) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(SubagentRowsNoDeps, {})
+
     s.expectHas(LoadSubagentRows.make()).resolve(
       LoadSubagentRows,
       SubagentRowsMessage.Loaded({

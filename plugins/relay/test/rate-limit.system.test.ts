@@ -30,6 +30,7 @@ const dial = (url: string) =>
     )
     const reader = yield* Socket.readerString(socket)
     const writer = yield* socket.writer
+
     return { reader, writer }
   })
 
@@ -41,6 +42,7 @@ const readRecords = (reader: Effect.Effect<ReadonlyArray<string>, Socket.SocketE
   Effect.gen(function* () {
     const received: Array<string> = []
     while (received.length < count) received.push(...(yield* reader))
+
     return received
   })
 
@@ -48,6 +50,7 @@ const hostAddress = Effect.gen(function* () {
   const signature = yield* Signature.Signature
   const pair = yield* Effect.orDie(signature.generateKeyPair(Signature.ed25519))
   const publicKey = yield* Effect.orDie(Signature.toBytes(pair.publicKey))
+
   return { privateKey: pair.privateKey, publicKey, rendezvous: yield* rendezvousOf(publicKey) }
 })
 

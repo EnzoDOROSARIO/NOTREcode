@@ -1,6 +1,8 @@
-import { type AnyOperation, type Contribution, contribute, defineOperation, KernelHandle, type KernelHandleShape } from '@notrecode/kernel'
+import { type Contribution, contribute } from '@notrecode/kernel/contribution'
+import { KernelHandle, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation, defineOperation } from '@notrecode/kernel/operation'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
-import { Cause, type Duration, Effect, Exit, Option, Predicate, Queue, Redacted, Schema, Scope, Semaphore } from 'effect'
+import { Cause, type Duration, Effect, Exit, Option, Predicate, Queue, Record, Redacted, Schema, Scope, Semaphore } from 'effect'
 import { McpClient, McpClientError, McpProtocol, McpSchema } from 'effect/ai'
 import { FetchHttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -131,7 +133,7 @@ const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry;
     new McpToolFailed({ server: options.server, tool: tool.name, message, content: contentJson(content) })
   const unreachable = (message: string) => failed(`${message}; check the server with mcp.servers.list, or run mcp.servers.refresh`)
   /** Sends one call on the generation it borrowed: the descriptor comes from that generation, not from a stale snapshot. */
-  const send = (live: Live, target: McpSchema.Tool, input: Readonly<Record<string, Schema.Json>>) =>
+  const send = (live: Live, target: McpSchema.Tool, input: Record.ReadonlyRecord<string, Schema.Json>) =>
     Effect.scoped(
       options.sessions
         .borrow(live)
@@ -151,7 +153,7 @@ const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry;
           content: contentJson(result.content),
           structured: result.structuredContent === undefined ? null : Option.getOrNull(toJson(result.structuredContent)),
         })
-  const call = (input: Readonly<Record<string, Schema.Json>>) =>
+  const call = (input: Record.ReadonlyRecord<string, Schema.Json>) =>
     Effect.gen(function* () {
       const before = options.entry.live
       // A connection known to be down reconnects before anything is sent, so even a write is safe to send on the new one.
@@ -218,14 +220,14 @@ const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry;
 
 const isSecretRef = (value: string) => value.startsWith('secret:')
 
-const resolveValues = (values: Readonly<Record<string, string>> | undefined) =>
-  Effect.gen(function* () {
-    const secrets = yield* Secrets
-    const entries = yield* Effect.forEach(Object.entries(values ?? {}), ([key, value]) =>
-      isSecretRef(value) ? Effect.map(secrets.resolve(value), resolved => [key, resolved] as const) : Effect.succeed([key, Redacted.make(value)] as const),
-    )
-    return Object.fromEntries(entries)
-  })
+const resolveValues = Effect.fn('values resolve')(function* (values: Record.ReadonlyRecord<string, string> | undefined) {
+  const secrets = yield* Secrets
+  const entries = yield* Effect.forEach(Object.entries(values ?? {}), ([key, value]) =>
+    isSecretRef(value) ? Effect.map(secrets.resolve(value), resolved => [key, resolved] as const) : Effect.succeed([key, Redacted.make(value)] as const),
+  )
+
+  return Object.fromEntries(entries)
+})
 
 const targetOf = (config: ServerConfig) =>
   config.transport._tag === 'Stdio' ? [config.transport.command, ...(config.transport.args ?? [])].join(' ') : config.transport.url
@@ -305,7 +307,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
       Effect.forever,
     )
 
-  const connect = (config: ServerConfig, handle: KernelHandleShape, scope: Scope.Closeable, values: Readonly<Record<string, Redacted.Redacted<string>>>) =>
+  const connect = (config: ServerConfig, handle: KernelHandleShape, scope: Scope.Closeable, values: Record.ReadonlyRecord<string, Redacted.Redacted<string>>) =>
     Effect.gen(function* () {
       const transport = config.transport
       const identity = { name: 'notrecode', version: '0.0.0', timeout: options.connectTimeout }
@@ -359,10 +361,11 @@ export const makeConnectionPool = (options: PoolOptions) => {
       const http = yield* McpClient.http({
         url: transport.url,
         protocol: McpProtocol.v2025_11_25,
-        headers: Object.fromEntries(Object.entries(values).map(([key, value]) => [key, Redacted.value(value)])),
+        headers: Record.map(values, value => Redacted.value(value)),
       })
       const client = yield* McpClient.make(identity).pipe(Effect.provideService(McpClient.Transport, http))
       const listed = yield* client.listTools()
+
       return { client, tools: listed, alive: true, error: null, problem: null, scope, borrowers: 0, retired: false, closed: false } satisfies Live
     }).pipe(Effect.provide(FetchHttpClient.layer), Scope.provide(scope), Effect.withSpan('mcp server connect', { attributes: { server: config.name } }))
 
@@ -384,6 +387,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
       const exit = yield* Effect.exit(connect(config, handle, scope, resolved.value).pipe(Effect.timeout(options.connectTimeout)))
       if (Exit.isSuccess(exit)) return { opened: Option.some(exit.value), unauthorized: false }
       yield* Scope.close(scope, Exit.void)
+
       const cause = Cause.squash(exit.cause)
       const unauthorized = isUnauthorized(cause)
       const message = Predicate.isTagged(cause, 'TimeoutError') ? 'timed out' : messageOf(cause)
@@ -398,6 +402,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
     Effect.gen(function* () {
       const first = yield* attempt(config, handle)
       if (!first.unauthorized || options.reauthorize === undefined || !(yield* options.reauthorize({ server: config.name, handle }))) return first.opened
+
       return (yield* attempt(config, handle)).opened
     })
 
@@ -449,6 +454,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
           entry.live = opened.value
           entry.stale = false
           yield* retire(expired)
+
           return Option.some(opened.value)
         })
       }),
@@ -482,10 +488,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
     error: entry === undefined ? (failures.get(config.name) ?? 'not connected') : entry.live.error,
     problem: entry === undefined ? (problems.get(config.name) ?? ServerProblems.lost) : entry.live.alive ? null : (entry.live.problem ?? ServerProblems.lost),
     operations: bindings.map(binding => binding.operation.id),
-    serverInfo: Option.match(Option.fromNullishOr(entry?.live.client?.serverInfo), {
-      onNone: () => null,
-      onSome: info => ({ name: info.name, version: info.version }),
-    }),
+    serverInfo: Option.getOrNull(Option.map(Option.fromNullishOr(entry?.live.client?.serverInfo), info => ({ name: info.name, version: info.version }))),
     enabled: true,
   })
 
@@ -544,6 +547,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
       const held = entry
       held.refs++
       yield* Effect.addFinalizer(() => releaseEntry(held))
+
       const wanted = config.tools === undefined ? undefined : new Set(config.tools)
       const seen = new Set<string>()
       const bindings = held.live.tools

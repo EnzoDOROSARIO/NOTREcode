@@ -32,6 +32,7 @@ const ledgerOf = (file: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const text = yield* fs.readFileString(file).pipe(Effect.option)
+
     if (Option.isNone(text)) return []
     return Option.getOrElse(decodeLedger(text.value), () => [])
   })

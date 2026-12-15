@@ -1,4 +1,4 @@
-import { type Contribution, contribute } from '@notrecode/kernel'
+import { type Contribution, contribute } from '@notrecode/kernel/contribution'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Context, Effect, FileSystem, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
@@ -15,6 +15,8 @@ import {
   LandingWriteFailed,
 } from './contracts.ts'
 import { LandingQueueFiles } from './landing-fleet.ts'
+import { requireMergeable } from './mergeability.ts'
+import { preflightIntake } from './landing-preflight.ts'
 
 /**
  * The fleet landing queue, read from the files the shell consumer owns and written under the same lock it pops with.
@@ -61,6 +63,7 @@ const readFile = (deps: LandingDeps, file: string, what: 'queue' | 'ledger') =>
 const entriesNow = Effect.fn('fleet queue read')(function* (deps: LandingDeps) {
   const fleet = yield* fleetOf(deps)
   const [queue, ledger] = yield* Effect.all([readFile(deps, fleet.queue, 'queue'), readFile(deps, fleet.ledger, 'ledger')], { concurrency: 2 })
+
   return LandingQueueFiles.queueEntries({ queue, ledger })
 })
 
@@ -166,6 +169,8 @@ const enqueueViaQadd = Effect.fn('fleet queue enqueue')(function* (deps: Landing
         hint: 'Point `integration-queue.fleet.qadd` at the fleet’s `qadd.sh`, or queue the line with `bash /path/to/qadd.sh <id12> <bookmark>`.',
       }),
     )
+  yield* requireMergeable({ spawner: deps.spawner, repo: fleet.repo, id: input.id })
+  yield* preflightIntake({ fs: deps.fs, path: deps.path, spawner: deps.spawner, repo: fleet.repo, queue: fleet.queue, id: input.id, bookmark: input.bookmark })
   const ran = yield* captureProcess({
     command: 'bash',
     args: [script, input.id, input.bookmark],
@@ -198,6 +203,7 @@ const enqueueViaQadd = Effect.fn('fleet queue enqueue')(function* (deps: Landing
         hint: 'Check that the script edits `QADD_QUEUE`, which notrecode sets to `integration-queue.fleet.queue`.',
       }),
     )
+
   return entries
 })
 
@@ -209,6 +215,7 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
       Effect.gen(function* () {
         const fleet = yield* fleetOf(deps)
         const ledger = yield* readFile(deps, fleet.ledger, 'ledger')
+
         return LandingQueueFiles.historyRows({ ledger, limit: input.limit ?? 20 })
       }),
   }),

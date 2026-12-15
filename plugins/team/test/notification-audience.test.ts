@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, withInvocation } from '@notrecode/kernel'
+import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
 import { human } from '@notrecode/kernel-test/invocation'
 import { type NotificationRecipient, notificationsAudience, type RouteRequest } from '@notrecode/runtime-contracts/notifications'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -44,10 +44,12 @@ const run = (cwd: string, command: string, args: ReadonlyArray<string>) =>
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(ChildProcess.make(command, args, { cwd, stdin: 'ignore' }))
         const stdout = yield* Stream.decodeText(handle.stdout).pipe(Stream.mkString)
+
         return { stdout, exitCode: Number(yield* handle.exitCode) }
       }),
     )
     if (result.exitCode !== 0) return yield* Effect.die(new Error(`${command} ${args.join(' ')}: ${result.stdout}`))
+
     return result.stdout
   })
 

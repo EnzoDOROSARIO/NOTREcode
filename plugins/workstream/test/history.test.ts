@@ -1,6 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation, type Invocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { toolsExposed, type ToolExposure } from '@notrecode/runtime-contracts/exposure'
+import { renderOutput, type RenderSpec } from '@notrecode/runtime-contracts/render'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -17,7 +22,7 @@ import { WorkstreamHistory } from '../src/history.ts'
 import { workstreamPlugin } from '../src/plugin.ts'
 
 /**
- * Every change a workstream operation makes is kept as history (docs/research/workstream-history-2026-12-11.md): who
+ * Every change a workstream operation makes is kept as history (plugins/workstream/README.md): who
  * (person or agent), when, which item and which field, old → new. A preview, a refused call and a no-op leave none.
  */
 
@@ -38,6 +43,7 @@ const scratchRepository = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped()
   yield* fs.makeDirectory(path.join(root, 'plans', 'work'), { recursive: true })
   yield* fs.writeFileString(path.join(root, 'plans', 'work', 'asks.md'), asks)
+
   return { root, database: path.join(yield* fs.makeTempDirectoryScoped(), 'workstream.db') }
 })
 
@@ -58,6 +64,7 @@ const Stored = Schema.Array(
 const stored = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
   const rows = yield* sql`SELECT item, field, before, after, actor_kind AS "actorKind", actor_id AS "actorId", operation FROM workstream_history ORDER BY seq`
+
   return (yield* Schema.decodeUnknownEffect(Stored)(rows)).map(
     row => `${row.actorKind}:${row.actorId} ${row.operation} ${row.item}.${row.field} ${row.before} → ${row.after}`,
   )
@@ -113,6 +120,12 @@ describe('workstream history', () => {
         assert.strictEqual(byAgent.entries[0]?.thread, 't1')
         const later = yield* kernel.invoke(workstreamHistory, { root: scratch.root, since: (all.entries[0]?.at ?? 0) + 1 })
         assert.deepStrictEqual(later.entries, [], 'since drops what came before it')
+        // The page is short by default and says what it left out: one row, the count it counts down from, and the trunk
+        // commits the read walked.
+        const one = yield* kernel.invoke(workstreamHistory, { root: scratch.root, limit: 1 })
+        assert.deepStrictEqual([one.entries.length, one.total, one.more, one.commits], [1, 6, 5, 0])
+        assert.strictEqual(one.entries[0]?.title, 'Diffs: flat or folder tree', 'a row names the work item, not its handle')
+        assert.deepStrictEqual((yield* kernel.invoke(workstreamHistory, { root: scratch.root })).more, 0, 'six changes fit a page')
       }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
@@ -180,4 +193,79 @@ describe('workstream history', () => {
       'the words are not rebuilt from their plain text',
     )
   })
+})
+
+/**
+ * The default page `notre workstream history` prints: one line per change, newest first, grouped by the day it happened,
+ * a relative age, the kind of change in words, the item's words and who made it, and a footer naming what the page left
+ * out (`--all` reads the week). The spec is the one the plugin exposes, so this is the render every channel reads.
+ */
+const exposureBase = definePlugin({
+  id: 'workstream-history-exposure',
+  version: '1.0.0',
+  operations: [toolsExposed],
+  setup: Effect.succeed([contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) })]),
+})
+
+describe('the page `notre workstream history` prints', () => {
+  it.effect('groups by day, ages each change, names the work item and who made it, and says what it left out', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const database = path.join(yield* fs.makeTempDirectoryScoped(), 'workstream.db')
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([exposureBase, workstreamPlugin()])
+        const exposed = yield* kernel.invoke(toolsExposed, {})
+        const declared = exposed.find((entry): entry is ToolExposure => entry._tag === 'Tool' && entry.operation === workstreamHistory.id)?.render
+        assert.isDefined(declared, 'the history command declares a render')
+        // SAFETY: the exposure decoded its render from the RenderSpec schema; a Formatter render is the only other shape,
+        // and `workstream.history` declares a text one (`declared._tag` is asserted just below).
+        const render = declared as RenderSpec
+        assert.strictEqual(render._tag, 'Text')
+
+        const now = new Date(2026, 11, 12, 18, 0).getTime()
+        const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime()
+        const who = (name: string) => ({ kind: 'commit', id: 'dev@example.invalid', name, onBehalfOf: null })
+        const entry = (input: { at: number; item: string; title: string; field: string; actor: string }) => ({
+          id: 'op:1',
+          at: input.at,
+          project: '/repo',
+          item: input.item,
+          title: input.title,
+          field: input.field,
+          before: null,
+          after: null,
+          actor: who(input.actor),
+          source: 'commit' as const,
+          operation: null,
+          commit: null,
+          channel: null,
+          thread: null,
+        })
+        const output = {
+          entries: [
+            entry({ at: at(12, 17, 30), item: 'aaaa0001', title: 'A status chip opens the panel', field: 'status', actor: 'Ada' }),
+            entry({ at: at(12, 9, 15), item: 'bbbb0002', title: 'A minimap beside the scrollbar', field: 'text', actor: 'Grace' }),
+            entry({ at: at(11, 22), item: 'cccc0003', title: 'Fold the diff into the review pane', field: 'created', actor: 'Ada' }),
+          ],
+          total: 18,
+          more: 15,
+          commits: 15,
+        }
+        // The row's column widths are the spec's: age, kind, the item's words, then who.
+        const row = (age: string, kind: string, title: string, actor: string) => `${age.padEnd(9)}${kind.padEnd(10)}${title.padEnd(60)}${actor}`
+        assert.deepStrictEqual(
+          (renderOutput({ spec: render, now, output })?.lines ?? []).map(line => line.text),
+          [
+            'Today',
+            row('30m ago', 'state', 'A status chip opens the panel', 'Ada'),
+            row('8h ago', 'reworded', 'A minimap beside the scrollbar', 'Grace'),
+            'Yesterday',
+            row('20h ago', 'added', 'Fold the diff into the review pane', 'Ada'),
+            '15 more in the newest 15 trunk commits — --all (7 days · up to 200) · --since <ms> · --json keeps every field',
+          ],
+        )
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: database })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
 })

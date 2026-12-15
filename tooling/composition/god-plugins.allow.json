@@ -43,7 +43,7 @@
       "reason": "Serving notrecode's operations to an MCP client and consuming upstream MCP servers are opposite directions that share only the wire Schema. The client's two transports are already chosen by config, so the transport file is the cut line."
     },
     {
-      "plugin": "plugins/workspace-jj",
+      "plugin": "plugins/workspace",
       "verdict": "split",
       "concerns": ["vcs backend", "forge api", "pull request workflow"],
       "reason": "A repository managed by git alone still wants workspace records and pull requests; the jj adapter is one backend of three concerns. The two backends already exist side by side, which is the definition of a seam waiting for an interface."
@@ -449,6 +449,54 @@
       "verdict": "keep",
       "concerns": ["a DAG plan whose tasks claim files", "layered fan-out and one land", "retry and per-task budget caps"],
       "reason": "One orchestration face: the plan is what the layers drive, a layer is that plan cut by dependency, and the join/land call operations the plan already names; retry and the budget cap read the same run records, so a second implementation replaces the plan or the drive behind the operations rather than a part of this package."
+    },
+    {
+      "plugin": "plugins/docklayout",
+      "verdict": "keep",
+      "concerns": ["layout document and store", "panel registry and ordering", "layout views and actions"],
+      "reason": "One layout document: the model and store hold it, the panel registry registers the kinds and items it draws, and the views and page actions render and change it. The parts share one persisted layout and one update path, so a second implementation would replace the whole plugin rather than one concern."
+    },
+    {
+      "plugin": "plugins/secret-stores",
+      "verdict": "keep",
+      "concerns": ["secret stores and backends", "secrets settings view"],
+      "reason": "The secret store registry and its file, keychain and wincred backends share one secret-service lifecycle; the settings view edits that same registry. A new backend is a contribution behind the existing store interface, not a second concern in this package."
+    },
+    {
+      "plugin": "plugins/web-app",
+      "verdict": "keep",
+      "concerns": ["served server records and links", "web build assets and route"],
+      "reason": "The served server records, pairing and links are one store with its routes; the web build assets and route read the same server installation. The plugin left the timed-out shell as one feature area, and its parts still share one route and one set of contracts."
+    },
+    {
+      "plugin": "plugins/presence",
+      "verdict": "keep",
+      "concerns": ["presence store and reads", "watching UI and follow mode"],
+      "reason": "The presence store records who is watching a thread; the watching chip and follow mode only draw and follow those records. One presence lifecycle with one store, past the line threshold on its views."
+    },
+    {
+      "plugin": "plugins/server-clients",
+      "verdict": "keep",
+      "concerns": ["session store and history", "clients panel and status items"],
+      "reason": "The server sessions, history and disconnect/revoke operations are one tracking store; the Clients panel, status chip and rename/revoke dialogs draw and act on those rows. One lifecycle behind one set of contracts."
+    },
+    {
+      "plugin": "plugins/replay",
+      "verdict": "keep",
+      "concerns": ["replay recording and formats", "web and tui players"],
+      "reason": "Recording and the replay formats are one library surface; the web and TUI players read the same recording. The plugin is the surface wrappers over one replay contract, with no second recorder or format."
+    },
+    {
+      "plugin": "plugins/cli-repl",
+      "verdict": "keep",
+      "concerns": ["interactive REPL loop and commands"],
+      "reason": "One interactive conversation loop: the line editor, mentions, thread picker and REPL commands are the input and commands of that one loop, so there is no seam to cut."
+    },
+    {
+      "plugin": "plugins/activity",
+      "verdict": "keep",
+      "concerns": ["activity store and scan", "activity views"],
+      "reason": "The activity store records scanned activity; the CLI, TUI and web views render the same records. Past the line threshold on its views, with one store and one scan path."
     }
   ]
 }

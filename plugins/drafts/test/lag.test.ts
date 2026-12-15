@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { EventBus, EventBuses } from '@notrecode/events-bus'
-import { CurrentInvocation, makeKernel } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, Latch, Layer, Stream } from 'effect'
 import { draftsWatch } from '../src/contracts.ts'
 import { draftsTopicName, makeDraftsPlugin } from '../src/index.ts'
@@ -16,6 +17,7 @@ const tinyBus = Layer.effect(
   EventBus,
   Effect.map(EventBuses.inProcess({ capacity: 1 }), bus => ({
     backend: bus.backend,
+    head: bus.head,
     publish: bus.publish,
     subscribe: (topic, options) =>
       Effect.map(bus.subscribe(topic, options), deliveries => (topic.name === draftsTopicName ? Stream.unwrap(Effect.as(hold.await, deliveries)) : deliveries)),

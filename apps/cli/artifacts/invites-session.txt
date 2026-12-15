@@ -1,25 +1,25 @@
-$ mao invites … (one session: name the public URL, create a thread, invite Bea as a member, list the invitation, revoke it, read its audit trail)
-$ mao config set web-app.publicUrl https://mates.tail1234.ts.net:7340
+$ notre invites … (one session: name the public URL, create a thread, invite Bea as a member, list the invitation, revoke it, read its audit trail)
+$ notre config set web-app.publicUrl https://mates.tail1234.ts.net:7340
 web-app.publicUrl = https://mates.tail1234.ts.net:7340  [installation: <home>/config.json]
-A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 
-$ mao threads new Pairing
+$ notre threads new Pairing
 <thread>
 Pairing
 
-$ mao invites create <thread> --role member --target person --name Bea
+$ notre invites create <thread> --role member --target person --name Bea
 invite <invite> · member · person (up to 1 use(s))
 https://mates.tail1234.ts.net:7340/?thread=<thread>#login=<code>
 
-$ mao invites list <thread>
+$ notre invites list <thread>
 id                    role    status   joined  uses
 <invite>  member  pending  0       0/1
-1 invitation(s) · revoke one with `mao invites revoke <id> --yes`
+1 invitation(s) · revoke one with `notre invites revoke <id> --yes`
 
-$ mao invites revoke <invite> --yes
+$ notre invites revoke <invite> --yes
 revoked <invite> · revoked
 
-$ mao invites audit <thread>
+$ notre invites audit <thread>
 at                        kind     invite                who    reason
 <time>  revoked  <invite>  local  —
 <time>  created  <invite>  local  —

@@ -1,4 +1,4 @@
-import { Cause, Deferred, Effect, Exit, Option, Queue, Ref, Schema, Semaphore, type Scope, Stream } from 'effect'
+import { Cause, Deferred, Effect, Exit, Match, Option, Queue, Ref, Schema, Semaphore, type Scope, Stream } from 'effect'
 import {
   type PortalHead,
   type PortalOpenRequest,
@@ -187,199 +187,201 @@ interface HostStream {
  * answer back. A small answer travels as one `HeadFull` record; a larger one as `Head`, `Data`* and `End`, with the
  * viewer's credit bounding how far ahead the owner may write.
  */
-export const serveMux = <E, R = never>(options: ServeMuxOptions<E, R>): Effect.Effect<void, E | PortalWireInvalid, R | Scope.Scope> =>
-  Effect.gen(function* () {
-    const maxPayload = options.maxPayload ?? defaultMaxPayload
-    const maxDataBytes = maxPayload - 5
-    const writer = yield* Semaphore.make(1)
-    const streams = yield* Ref.make(new Map<number, HostStream>())
-    const reasonOf = options.refusalReason ?? formatRefusal
+export const serveMux = Effect.fn('mux serve')(function* <E, R = never>(
+  options: ServeMuxOptions<E, R>,
+): Effect.fn.Return<void, E | PortalWireInvalid, R | Scope.Scope> {
+  const maxPayload = options.maxPayload ?? defaultMaxPayload
+  const maxDataBytes = maxPayload - 5
+  const writer = yield* Semaphore.make(1)
+  const streams = yield* Ref.make(new Map<number, HostStream>())
+  const reasonOf = options.refusalReason ?? formatRefusal
 
-    const write = (record: PortalWireRecord): Effect.Effect<void, E | PortalWireInvalid> =>
-      encodeWire(record, { maxPayload }).pipe(Effect.flatMap(bytes => writer.withPermit(options.duplex.send(bytes))))
+  const write = (record: PortalWireRecord): Effect.Effect<void, E | PortalWireInvalid> =>
+    encodeWire(record, { maxPayload }).pipe(Effect.flatMap(bytes => writer.withPermit(options.duplex.send(bytes))))
 
-    const writeData = (streamId: number, credit: Semaphore.Semaphore, bytes: Uint8Array) =>
-      Effect.forEach(split(bytes, maxDataBytes), piece => Effect.andThen(credit.take(piece.length), write({ _tag: 'Data', stream: streamId, bytes: piece })), {
-        discard: true,
+  const writeData = (streamId: number, credit: Semaphore.Semaphore, bytes: Uint8Array) =>
+    Effect.forEach(split(bytes, maxDataBytes), piece => Effect.andThen(credit.take(piece.length), write({ _tag: 'Data', stream: streamId, bytes: piece })), {
+      discard: true,
+    })
+
+  const runHttp = (streamId: number, credit: Semaphore.Semaphore, answer: PortalHttpAnswer<E>): Effect.Effect<void, E | PortalWireInvalid> =>
+    Effect.gen(function* () {
+      const head: PortalHead = { status: answer.status, headers: answer.headers }
+      let buffered: Array<Uint8Array> = []
+      let bufferedBytes = 0
+      let streaming = false
+      const flush = Effect.gen(function* () {
+        yield* write({ _tag: 'Head', stream: streamId, head })
+        streaming = true
+        const pending = concat(buffered)
+        buffered = []
+        bufferedBytes = 0
+        yield* writeData(streamId, credit, pending)
       })
-
-    const runHttp = (streamId: number, credit: Semaphore.Semaphore, answer: PortalHttpAnswer<E>): Effect.Effect<void, E | PortalWireInvalid> =>
-      Effect.gen(function* () {
-        const head: PortalHead = { status: answer.status, headers: answer.headers }
-        let buffered: Array<Uint8Array> = []
-        let bufferedBytes = 0
-        let streaming = false
-        const flush = Effect.gen(function* () {
-          yield* write({ _tag: 'Head', stream: streamId, head })
-          streaming = true
-          const pending = concat(buffered)
-          buffered = []
-          bufferedBytes = 0
-          yield* writeData(streamId, credit, pending)
-        })
-        yield* Stream.runForEach(answer.body, bytes =>
-          Effect.suspend(() => {
-            if (streaming) return writeData(streamId, credit, bytes)
-            if (bufferedBytes + bytes.length <= maxDataBytes) {
-              buffered.push(bytes)
-              bufferedBytes += bytes.length
-              return Effect.void
-            }
-            return flush.pipe(Effect.andThen(writeData(streamId, credit, bytes)))
-          }),
-        )
-        if (streaming) {
-          yield* write({ _tag: 'End', stream: streamId })
-          return
-        }
-        const full = concat(buffered)
-        // A response that fits one record is one record; a body too large only for the framed head falls back.
-        const coalesced = yield* Effect.matchEffect(write({ _tag: 'HeadFull', stream: streamId, head, bytes: full }), {
-          onFailure: error => (error instanceof PortalWireInvalid && error.reason === 'too-large' ? Effect.succeed(false) : Effect.fail(error)),
-          onSuccess: () => Effect.succeed(true),
-        })
-        if (coalesced) return
-        yield* flush
-        yield* writeData(streamId, credit, full)
-        yield* write({ _tag: 'End', stream: streamId })
-      })
-
-    const runWs = (streamId: number, state: HostStream, answer: PortalWsAnswer<E>): Effect.Effect<void, E | PortalWireInvalid> =>
-      Effect.gen(function* () {
-        yield* write({ _tag: 'Head', stream: streamId, head: { status: 101, headers: answer.headers } })
-        const outbound = Effect.gen(function* () {
-          for (;;) {
-            const frames = yield* answer.receive
-            for (const frame of frames) {
-              yield* write(
-                frame._tag === 'Close'
-                  ? { _tag: 'WsClose', stream: streamId, close: { code: frame.code, reason: frame.reason } }
-                  : frame._tag === 'Text'
-                    ? { _tag: 'WsText', stream: streamId, text: frame.text }
-                    : { _tag: 'WsBinary', stream: streamId, bytes: frame.bytes },
-              )
-              if (frame._tag === 'Close') return
-            }
+      yield* Stream.runForEach(answer.body, bytes =>
+        Effect.suspend(() => {
+          if (streaming) return writeData(streamId, credit, bytes)
+          if (bufferedBytes + bytes.length <= maxDataBytes) {
+            buffered.push(bytes)
+            bufferedBytes += bytes.length
+            return Effect.void
           }
-        })
-        // The viewer's frames end on its `WsClose` or when the channel ends; either way this direction is done.
-        const inbound = Stream.runForEach(Stream.fromQueue(state.frames), frame => answer.send(frame))
-        const finished = yield* Effect.raceFirst(Effect.result(outbound), Effect.result(inbound))
-        if (finished._tag === 'Failure')
-          yield* write({ _tag: 'WsClose', stream: streamId, close: { code: 1011, reason: short(formatMessage(finished.failure)) } })
+          return flush.pipe(Effect.andThen(writeData(streamId, credit, bytes)))
+        }),
+      )
+      if (streaming) {
+        yield* write({ _tag: 'End', stream: streamId })
+        return
+      }
+      const full = concat(buffered)
+      // A response that fits one record is one record; a body too large only for the framed head falls back.
+      const coalesced = yield* Effect.matchEffect(write({ _tag: 'HeadFull', stream: streamId, head, bytes: full }), {
+        onFailure: error => (error instanceof PortalWireInvalid && error.reason === 'too-large' ? Effect.succeed(false) : Effect.fail(error)),
+        onSuccess: () => Effect.succeed(true),
       })
+      if (coalesced) return
+      yield* flush
+      yield* writeData(streamId, credit, full)
+      yield* write({ _tag: 'End', stream: streamId })
+    })
 
-    const runStream = (streamId: number, request: PortalOpenRequest, state: HostStream): Effect.Effect<void, E | PortalWireInvalid, R> =>
-      Effect.gen(function* () {
-        const answer = yield* Effect.result(options.open({ ...request, body: Stream.fromQueue(state.body) }))
-        if (answer._tag === 'Failure') {
-          // A refused request still ends its body, so a stream the owner never reads does not keep a queue open.
-          yield* Queue.end(state.body)
-          return yield* write({ _tag: 'Reset', stream: streamId, reason: reasonOf(answer.failure) })
+  const runWs = (streamId: number, state: HostStream, answer: PortalWsAnswer<E>): Effect.Effect<void, E | PortalWireInvalid> =>
+    Effect.gen(function* () {
+      yield* write({ _tag: 'Head', stream: streamId, head: { status: 101, headers: answer.headers } })
+      const outbound = Effect.gen(function* () {
+        for (;;) {
+          const frames = yield* answer.receive
+          for (const frame of frames) {
+            yield* write(
+              frame._tag === 'Close'
+                ? { _tag: 'WsClose', stream: streamId, close: { code: frame.code, reason: frame.reason } }
+                : frame._tag === 'Text'
+                  ? { _tag: 'WsText', stream: streamId, text: frame.text }
+                  : { _tag: 'WsBinary', stream: streamId, bytes: frame.bytes },
+            )
+            if (frame._tag === 'Close') return
+          }
         }
-        if (answer.success._tag === 'Ws') return yield* runWs(streamId, state, answer.success)
-        return yield* runHttp(streamId, state.credit, answer.success)
       })
+      // The viewer's frames end on its `WsClose` or when the channel ends; either way this direction is done.
+      const inbound = Stream.runForEach(Stream.fromQueue(state.frames), frame => answer.send(frame))
+      const finished = yield* Effect.raceFirst(Effect.result(outbound), Effect.result(inbound))
+      if (finished._tag === 'Failure')
+        yield* write({ _tag: 'WsClose', stream: streamId, close: { code: 1011, reason: short(formatMessage(finished.failure)) } })
+    })
 
-    const cleanup = (streamId: number) =>
-      Effect.gen(function* () {
-        const state = (yield* Ref.get(streams)).get(streamId)
-        if (state !== undefined) {
-          yield* Queue.end(state.body)
-          yield* Queue.end(state.frames)
-        }
-        yield* Ref.update(streams, map => {
-          const next = new Map(map)
-          next.delete(streamId)
-          return next
-        })
+  const runStream = (streamId: number, request: PortalOpenRequest, state: HostStream): Effect.Effect<void, E | PortalWireInvalid, R> =>
+    Effect.gen(function* () {
+      const answer = yield* Effect.result(options.open({ ...request, body: Stream.fromQueue(state.body) }))
+      if (answer._tag === 'Failure') {
+        // A refused request still ends its body, so a stream the owner never reads does not keep a queue open.
+        yield* Queue.end(state.body)
+        return yield* write({ _tag: 'Reset', stream: streamId, reason: reasonOf(answer.failure) })
+      }
+      if (answer.success._tag === 'Ws') return yield* runWs(streamId, state, answer.success)
+      return yield* runHttp(streamId, state.credit, answer.success)
+    })
+
+  const cleanup = (streamId: number) =>
+    Effect.gen(function* () {
+      const state = (yield* Ref.get(streams)).get(streamId)
+      if (state !== undefined) {
+        yield* Queue.end(state.body)
+        yield* Queue.end(state.frames)
+      }
+      yield* Ref.update(streams, map => {
+        const next = new Map(map)
+        next.delete(streamId)
+        return next
       })
+    })
 
-    // A stream that failed after its head was sent has no better answer than a reset; the viewer turns it into an error.
-    const guarded = (streamId: number, effect: Effect.Effect<void, E | PortalWireInvalid, R>): Effect.Effect<void, E | PortalWireInvalid, R> =>
-      Effect.catchCause(effect, cause => {
-        // A defect is a bug, not a refusal; an interruption is the channel shutting down and has no viewer to answer.
-        if (Cause.hasDies(cause)) return Effect.failCause(cause)
-        const failure = Cause.findErrorOption(cause)
-        if (Option.isNone(failure)) return Effect.void
-        const reason = failure.value instanceof PortalWireInvalid ? short(failure.value.message) : reasonOf(failure.value)
-        // Best effort: when the channel itself is gone, the reset has nowhere to go.
-        return write({ _tag: 'Reset', stream: streamId, reason }).pipe(
-          Effect.catchCause(logUnlessNormalEnd(`the portal reset for stream ${streamId} never reached the other side`)),
-        )
-      }).pipe(Effect.ensuring(cleanup(streamId)))
+  // A stream that failed after its head was sent has no better answer than a reset; the viewer turns it into an error.
+  const guarded = (streamId: number, effect: Effect.Effect<void, E | PortalWireInvalid, R>): Effect.Effect<void, E | PortalWireInvalid, R> =>
+    Effect.catchCause(effect, cause => {
+      // A defect is a bug, not a refusal; an interruption is the channel shutting down and has no viewer to answer.
+      if (Cause.hasDies(cause)) return Effect.failCause(cause)
+      const failure = Cause.findErrorOption(cause)
+      if (Option.isNone(failure)) return Effect.void
+      const reason = failure.value instanceof PortalWireInvalid ? short(failure.value.message) : reasonOf(failure.value)
+      // Best effort: when the channel itself is gone, the reset has nowhere to go.
+      return write({ _tag: 'Reset', stream: streamId, reason }).pipe(
+        Effect.catchCause(logUnlessNormalEnd(`the portal reset for stream ${streamId} never reached the other side`)),
+      )
+    }).pipe(Effect.ensuring(cleanup(streamId)))
 
-    /** Resets every stream this side still holds: a viewer waiting on one reads the reason, not a silent channel. */
-    const endAll = (reason: string) =>
-      Effect.gen(function* () {
-        const held = yield* Ref.getAndSet(streams, new Map())
-        yield* Effect.forEach(
-          [...held.keys()],
-          streamId =>
-            write({ _tag: 'Reset', stream: streamId, reason: short(reason) }).pipe(
-              Effect.catchCause(logUnlessNormalEnd(`the portal reset for stream ${streamId} never reached the other side`)),
-            ),
-          { discard: true },
-        )
-      })
+  /** Resets every stream this side still holds: a viewer waiting on one reads the reason, not a silent channel. */
+  const endAll = (reason: string) =>
+    Effect.gen(function* () {
+      const held = yield* Ref.getAndSet(streams, new Map())
+      yield* Effect.forEach(
+        [...held.keys()],
+        streamId =>
+          write({ _tag: 'Reset', stream: streamId, reason: short(reason) }).pipe(
+            Effect.catchCause(logUnlessNormalEnd(`the portal reset for stream ${streamId} never reached the other side`)),
+          ),
+        { discard: true },
+      )
+    })
 
-    const receive = Effect.gen(function* () {
-      for (;;) {
-        const record = yield* decodeWire(yield* options.duplex.receive, { maxPayload })
-        switch (record._tag) {
-          case 'Open': {
+  const receive = Effect.gen(function* () {
+    for (;;) {
+      const record = yield* decodeWire(yield* options.duplex.receive, { maxPayload })
+      yield* Match.value(record).pipe(
+        Match.tag('Open', open =>
+          Effect.gen(function* () {
             const state: HostStream = {
               body: yield* Queue.unbounded<Uint8Array, Cause.Done>(),
               frames: yield* Queue.unbounded<PortalWsFrame, Cause.Done>(),
               credit: yield* Semaphore.make(0),
             }
-            yield* Ref.update(streams, map => new Map(map).set(record.stream, state))
-            yield* guarded(record.stream, runStream(record.stream, record.request, state)).pipe(Effect.forkScoped)
-            break
-          }
-          case 'Body':
-          case 'BodyEnd': {
-            const state = (yield* Ref.get(streams)).get(record.stream)
-            if (state === undefined) break
-            if (record._tag === 'Body') yield* Queue.offer(state.body, record.bytes)
+            yield* Ref.update(streams, map => new Map(map).set(open.stream, state))
+            yield* guarded(open.stream, runStream(open.stream, open.request, state)).pipe(Effect.forkScoped)
+          }),
+        ),
+        Match.tag('Body', 'BodyEnd', body =>
+          Effect.gen(function* () {
+            const state = (yield* Ref.get(streams)).get(body.stream)
+            if (state === undefined) return
+            if (body._tag === 'Body') yield* Queue.offer(state.body, body.bytes)
             else yield* Queue.end(state.body)
-            break
-          }
-          case 'Window': {
-            const state = (yield* Ref.get(streams)).get(record.stream)
-            if (state !== undefined) yield* state.credit.release(record.bytes)
-            break
-          }
-          case 'WsText':
-          case 'WsBinary':
-          case 'WsClose': {
-            const state = (yield* Ref.get(streams)).get(record.stream)
-            if (state === undefined) break
-            if (record._tag === 'WsClose') {
-              yield* Queue.offer(state.frames, { _tag: 'Close', ...record.close })
+          }),
+        ),
+        Match.tag('Window', grant =>
+          Effect.gen(function* () {
+            const state = (yield* Ref.get(streams)).get(grant.stream)
+            if (state !== undefined) yield* state.credit.release(grant.bytes)
+          }),
+        ),
+        Match.tag('WsText', 'WsBinary', 'WsClose', frame =>
+          Effect.gen(function* () {
+            const state = (yield* Ref.get(streams)).get(frame.stream)
+            if (state === undefined) return
+            if (frame._tag === 'WsClose') {
+              yield* Queue.offer(state.frames, { _tag: 'Close', ...frame.close })
               yield* Queue.end(state.frames)
-            } else if (record._tag === 'WsText') yield* Queue.offer(state.frames, { _tag: 'Text', text: record.text })
-            else yield* Queue.offer(state.frames, { _tag: 'Binary', bytes: record.bytes })
-            break
-          }
-          case 'Reset': {
-            const state = (yield* Ref.get(streams)).get(record.stream)
-            if (state === undefined) break
+            } else if (frame._tag === 'WsText') yield* Queue.offer(state.frames, { _tag: 'Text', text: frame.text })
+            else yield* Queue.offer(state.frames, { _tag: 'Binary', bytes: frame.bytes })
+          }),
+        ),
+        Match.tag('Reset', reset =>
+          Effect.gen(function* () {
+            const state = (yield* Ref.get(streams)).get(reset.stream)
+            if (state === undefined) return
             yield* Queue.end(state.body)
             yield* Queue.end(state.frames)
-            yield* cleanup(record.stream)
-            break
-          }
-          default:
-            return yield* Effect.fail(unexpectedRecord(record, 'owner'))
-        }
-      }
-    })
-
-    if (options.end === undefined) return yield* receive
-    // Whichever ends the channel first wins; an `end` that lands while streams are open answers each of them first.
-    yield* Effect.raceFirst(receive, Effect.flatMap(options.end, endAll))
+            yield* cleanup(reset.stream)
+          }),
+        ),
+        Match.orElse(other => Effect.fail(unexpectedRecord(other, 'owner'))),
+      )
+    }
   })
+
+  if (options.end === undefined) return yield* receive
+  // Whichever ends the channel first wins; an `end` that lands while streams are open answers each of them first.
+  yield* Effect.raceFirst(receive, Effect.flatMap(options.end, endAll))
+})
 
 /** A response head, then the body as a stream the viewer consumes under its own credit. */
 export interface PortalConversation<E = never> {
@@ -425,210 +427,211 @@ export interface ClientMuxOptions<E = never> {
  * back to them. Credit is returned after the consumer takes the bytes, so an unread response stops the owner instead of
  * buffering on the viewer.
  */
-export const clientMux = <E>(options: ClientMuxOptions<E>): Effect.Effect<PortalClient<E>, never, Scope.Scope> =>
-  Effect.gen(function* () {
-    const maxPayload = options.maxPayload ?? defaultMaxPayload
-    const maxDataBytes = maxPayload - 5
-    const scope = yield* Effect.scope
-    const writer = yield* Semaphore.make(1)
-    const permits = yield* Semaphore.make(maxStreams)
-    const streams = yield* Ref.make(new Map<number, ClientStream>())
-    const ending = yield* Ref.make<Option.Option<PortalChannelClosed>>(Option.none())
-    const nextId = yield* Ref.make(1)
+export const clientMux = Effect.fn('client mux')(function* <E>(options: ClientMuxOptions<E>): Effect.fn.Return<PortalClient<E>, never, Scope.Scope> {
+  const maxPayload = options.maxPayload ?? defaultMaxPayload
+  const maxDataBytes = maxPayload - 5
+  const scope = yield* Effect.scope
+  const writer = yield* Semaphore.make(1)
+  const permits = yield* Semaphore.make(maxStreams)
+  const streams = yield* Ref.make(new Map<number, ClientStream>())
+  const ending = yield* Ref.make<Option.Option<PortalChannelClosed>>(Option.none())
+  const nextId = yield* Ref.make(1)
 
-    const write = (record: PortalWireRecord): Effect.Effect<void, E | PortalWireInvalid> =>
-      encodeWire(record, { maxPayload }).pipe(Effect.flatMap(bytes => writer.withPermit(options.duplex.send(bytes))))
+  const write = (record: PortalWireRecord): Effect.Effect<void, E | PortalWireInvalid> =>
+    encodeWire(record, { maxPayload }).pipe(Effect.flatMap(bytes => writer.withPermit(options.duplex.send(bytes))))
 
-    const forget = (streamId: number) =>
-      Ref.update(streams, map => {
-        const next = new Map(map)
-        next.delete(streamId)
-        return next
-      })
+  const forget = (streamId: number) =>
+    Ref.update(streams, map => {
+      const next = new Map(map)
+      next.delete(streamId)
+      return next
+    })
 
-    const dispatch = (record: PortalWireRecord): Effect.Effect<void, E | PortalWireInvalid> =>
-      Effect.gen(function* () {
-        const stream = (yield* Ref.get(streams)).get(record.stream)
-        // A record for a stream this side already released is a race of the reset path, not a protocol error.
-        if (stream === undefined) return
-        switch (record._tag) {
-          case 'Head':
-            yield* Deferred.succeed(stream.head, record.head)
-            break
-          case 'HeadFull':
-            yield* Deferred.succeed(stream.head, record.head)
-            yield* Queue.offer(stream.body, record.bytes)
+  const dispatch = (record: PortalWireRecord): Effect.Effect<void, E | PortalWireInvalid> =>
+    Effect.gen(function* () {
+      const stream = (yield* Ref.get(streams)).get(record.stream)
+      // A record for a stream this side already released is a race of the reset path, not a protocol error.
+      if (stream === undefined) return
+      yield* Match.value(record).pipe(
+        Match.tag('Head', head => Deferred.succeed(stream.head, head.head)),
+        Match.tag('HeadFull', full =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(stream.head, full.head)
+            yield* Queue.offer(stream.body, full.bytes)
             yield* Queue.end(stream.body)
-            yield* forget(record.stream)
-            break
-          case 'Data':
-            yield* Queue.offer(stream.body, record.bytes)
-            break
-          case 'End':
+            yield* forget(full.stream)
+          }),
+        ),
+        Match.tag('Data', data => Queue.offer(stream.body, data.bytes)),
+        Match.tag('End', end =>
+          Effect.gen(function* () {
             yield* Queue.end(stream.body)
-            yield* forget(record.stream)
-            break
-          case 'Reset': {
-            const refusal = refused(record.reason)
+            yield* forget(end.stream)
+          }),
+        ),
+        Match.tag('Reset', reset =>
+          Effect.gen(function* () {
+            const refusal = refused(reset.reason)
             yield* Deferred.done(stream.head, Exit.fail(refusal))
             yield* Queue.fail(stream.body, refusal)
             yield* Queue.fail(stream.frames, refusal)
-            yield* forget(record.stream)
-            break
-          }
-          case 'WsText':
-            yield* Queue.offer(stream.frames, { _tag: 'Text', text: record.text })
-            break
-          case 'WsBinary':
-            yield* Queue.offer(stream.frames, { _tag: 'Binary', bytes: record.bytes })
-            break
-          case 'WsClose':
-            yield* Queue.offer(stream.frames, { _tag: 'Close', ...record.close })
+            yield* forget(reset.stream)
+          }),
+        ),
+        Match.tag('WsText', text => Queue.offer(stream.frames, { _tag: 'Text', text: text.text })),
+        Match.tag('WsBinary', binary => Queue.offer(stream.frames, { _tag: 'Binary', bytes: binary.bytes })),
+        Match.tag('WsClose', close =>
+          Effect.gen(function* () {
+            yield* Queue.offer(stream.frames, { _tag: 'Close', ...close.close })
             yield* Queue.end(stream.frames)
-            yield* forget(record.stream)
-            break
-          default:
-            return yield* Effect.fail(unexpectedRecord(record, 'viewer'))
+            yield* forget(close.stream)
+          }),
+        ),
+        Match.orElse(other => Effect.fail(unexpectedRecord(other, 'viewer'))),
+      )
+    })
+
+  const reader = Effect.gen(function* () {
+    for (;;) {
+      const record = yield* decodeWire(yield* options.duplex.receive, { maxPayload })
+      yield* dispatch(record)
+    }
+  }).pipe(
+    // A portal channel ending is how a portal closes: fail every stream that waited on it. A defect is not a close.
+    Effect.catchCause(cause => {
+      const failure = Cause.findErrorOption(cause)
+      if (Option.isNone(failure)) return Effect.failCause(cause)
+      return Effect.gen(function* () {
+        const closure = closed(formatMessage(failure.value))
+        yield* Ref.set(ending, Option.some(closure))
+        const pending = yield* Ref.getAndSet(streams, new Map())
+        for (const stream of pending.values()) {
+          yield* Deferred.done(stream.head, Exit.fail(closure))
+          yield* Queue.fail(stream.body, closure)
+          yield* Queue.fail(stream.frames, closure)
         }
       })
+    }),
+  )
+  yield* Effect.forkIn(reader, scope)
 
-    const reader = Effect.gen(function* () {
-      for (;;) {
-        const record = yield* decodeWire(yield* options.duplex.receive, { maxPayload })
-        yield* dispatch(record)
+  const begin = (
+    open: PortalOpenRequest,
+  ): Effect.Effect<{ readonly streamId: number; readonly stream: ClientStream; readonly release: Effect.Effect<void> }, PortalMuxError<E>> =>
+    Effect.gen(function* () {
+      yield* permits.take(1)
+      const streamId = yield* Ref.getAndUpdate(nextId, id => id + 1)
+      const stream: ClientStream = {
+        head: yield* Deferred.make<PortalHead, PortalStreamRefused | PortalChannelClosed>(),
+        body: yield* Queue.unbounded<Uint8Array, PortalStreamRefused | PortalChannelClosed | Cause.Done>(),
+        frames: yield* Queue.unbounded<PortalWsFrame, PortalStreamRefused | PortalChannelClosed | Cause.Done>(),
+        consumed: yield* Ref.make(0),
       }
+      yield* Ref.update(streams, map => new Map(map).set(streamId, stream))
+      const release = permits.release(1).pipe(Effect.andThen(forget(streamId)))
+      const closure = yield* Ref.get(ending)
+      if (Option.isSome(closure)) {
+        yield* release
+        return yield* Effect.fail(closure.value)
+      }
+      const started = yield* Effect.result(
+        write({ _tag: 'Open', stream: streamId, request: open }).pipe(
+          // The owner may write a full window before the viewer consumed anything.
+          Effect.andThen(write({ _tag: 'Window', stream: streamId, bytes: streamWindowBytes })),
+        ),
+      )
+      if (started._tag === 'Failure') {
+        yield* release
+        return yield* Effect.fail(started.failure)
+      }
+
+      return { streamId, stream, release }
+    })
+
+  const failStream = (streamId: number, stream: ClientStream, reason: string) =>
+    Effect.gen(function* () {
+      const refusal = refused(reason)
+      yield* Deferred.done(stream.head, Exit.fail(refusal))
+      yield* Queue.fail(stream.body, refusal)
+      yield* Queue.fail(stream.frames, refusal)
+      yield* write({ _tag: 'Reset', stream: streamId, reason: short(reason) }).pipe(
+        Effect.catchCause(logUnlessNormalEnd(`the portal reset for stream ${streamId} never reached the other side`)),
+      )
+    })
+
+  const upload = (streamId: number, stream: ClientStream, body: Stream.Stream<Uint8Array, unknown> | undefined) =>
+    Effect.gen(function* () {
+      if (body !== undefined) {
+        yield* Stream.runForEach(body, bytes =>
+          Effect.forEach(split(bytes, maxDataBytes), piece => write({ _tag: 'Body', stream: streamId, bytes: piece }), { discard: true }),
+        )
+      }
+      yield* write({ _tag: 'BodyEnd', stream: streamId })
     }).pipe(
-      // A portal channel ending is how a portal closes: fail every stream that waited on it. A defect is not a close.
       Effect.catchCause(cause => {
+        if (Cause.hasDies(cause)) return Effect.failCause(cause)
         const failure = Cause.findErrorOption(cause)
-        if (Option.isNone(failure)) return Effect.failCause(cause)
-        return Effect.gen(function* () {
-          const closure = closed(formatMessage(failure.value))
-          yield* Ref.set(ending, Option.some(closure))
-          const pending = yield* Ref.getAndSet(streams, new Map())
-          for (const stream of pending.values()) {
-            yield* Deferred.done(stream.head, Exit.fail(closure))
-            yield* Queue.fail(stream.body, closure)
-            yield* Queue.fail(stream.frames, closure)
-          }
-        })
+        if (Option.isNone(failure)) return Effect.void
+        return failStream(streamId, stream, formatMessage(failure.value))
       }),
     )
-    yield* Effect.forkIn(reader, scope)
 
-    const begin = (
-      open: PortalOpenRequest,
-    ): Effect.Effect<{ readonly streamId: number; readonly stream: ClientStream; readonly release: Effect.Effect<void> }, PortalMuxError<E>> =>
+  /** The returned stream owns the stream's permit: it returns when the body ends, fails, or the caller drops it. */
+  const conversation = (streamId: number, stream: ClientStream, release: Effect.Effect<void>) => {
+    const credit = (bytes: Uint8Array) =>
       Effect.gen(function* () {
-        yield* permits.take(1)
-        const streamId = yield* Ref.getAndUpdate(nextId, id => id + 1)
-        const stream: ClientStream = {
-          head: yield* Deferred.make<PortalHead, PortalStreamRefused | PortalChannelClosed>(),
-          body: yield* Queue.unbounded<Uint8Array, PortalStreamRefused | PortalChannelClosed | Cause.Done>(),
-          frames: yield* Queue.unbounded<PortalWsFrame, PortalStreamRefused | PortalChannelClosed | Cause.Done>(),
-          consumed: yield* Ref.make(0),
-        }
-        yield* Ref.update(streams, map => new Map(map).set(streamId, stream))
-        const release = permits.release(1).pipe(Effect.andThen(forget(streamId)))
-        const closure = yield* Ref.get(ending)
-        if (Option.isSome(closure)) {
-          yield* release
-          return yield* Effect.fail(closure.value)
-        }
-        const started = yield* Effect.result(
-          write({ _tag: 'Open', stream: streamId, request: open }).pipe(
-            // The owner may write a full window before the viewer consumed anything.
-            Effect.andThen(write({ _tag: 'Window', stream: streamId, bytes: streamWindowBytes })),
+        const total = (yield* Ref.getAndUpdate(stream.consumed, consumed => consumed + bytes.length)) + bytes.length
+        if (total < windowStepBytes) return bytes
+        yield* write({ _tag: 'Window', stream: streamId, bytes: total })
+        yield* Ref.set(stream.consumed, 0)
+
+        return bytes
+      })
+    return Stream.fromQueue(stream.body).pipe(Stream.mapEffect(credit), Stream.ensuring(release))
+  }
+
+  const request = (request: PortalHttpRequest) =>
+    Effect.gen(function* () {
+      const { streamId, stream, release } = yield* begin({
+        method: request.method,
+        path: request.path,
+        headers: request.headers ?? {},
+        upgrade: false,
+        protocols: [],
+      })
+      // The body goes out while the answer may already come back: a form POST is answered after its body, not before.
+      yield* Effect.forkIn(upload(streamId, stream, request.body), scope)
+      const head = yield* Deferred.await(stream.head).pipe(Effect.catch(error => release.pipe(Effect.andThen(Effect.fail(error)))))
+
+      return { head, body: conversation(streamId, stream, release) } satisfies PortalConversation<E>
+    })
+
+  const upgrade = (request: PortalUpgradeRequest) =>
+    Effect.gen(function* () {
+      const { streamId, stream, release } = yield* begin({
+        method: 'GET',
+        path: request.path,
+        headers: request.headers ?? {},
+        upgrade: true,
+        protocols: request.protocols ?? [],
+      })
+      const head = yield* Deferred.await(stream.head).pipe(Effect.catch(error => release.pipe(Effect.andThen(Effect.fail(error)))))
+
+      if (head.status !== 101) return { _tag: 'Refused', head, body: conversation(streamId, stream, release) } satisfies PortalUpgrade<E>
+      return {
+        _tag: 'Upgraded',
+        head,
+        frames: Stream.fromQueue(stream.frames).pipe(Stream.ensuring(release)),
+        send: (frame: PortalWsFrame) =>
+          write(
+            frame._tag === 'Close'
+              ? { _tag: 'WsClose', stream: streamId, close: { code: frame.code, reason: frame.reason } }
+              : frame._tag === 'Text'
+                ? { _tag: 'WsText', stream: streamId, text: frame.text }
+                : { _tag: 'WsBinary', stream: streamId, bytes: frame.bytes },
           ),
-        )
-        if (started._tag === 'Failure') {
-          yield* release
-          return yield* Effect.fail(started.failure)
-        }
-        return { streamId, stream, release }
-      })
+      } satisfies PortalUpgrade<E>
+    })
 
-    const failStream = (streamId: number, stream: ClientStream, reason: string) =>
-      Effect.gen(function* () {
-        const refusal = refused(reason)
-        yield* Deferred.done(stream.head, Exit.fail(refusal))
-        yield* Queue.fail(stream.body, refusal)
-        yield* Queue.fail(stream.frames, refusal)
-        yield* write({ _tag: 'Reset', stream: streamId, reason: short(reason) }).pipe(
-          Effect.catchCause(logUnlessNormalEnd(`the portal reset for stream ${streamId} never reached the other side`)),
-        )
-      })
-
-    const upload = (streamId: number, stream: ClientStream, body: Stream.Stream<Uint8Array, unknown> | undefined) =>
-      Effect.gen(function* () {
-        if (body !== undefined) {
-          yield* Stream.runForEach(body, bytes =>
-            Effect.forEach(split(bytes, maxDataBytes), piece => write({ _tag: 'Body', stream: streamId, bytes: piece }), { discard: true }),
-          )
-        }
-        yield* write({ _tag: 'BodyEnd', stream: streamId })
-      }).pipe(
-        Effect.catchCause(cause => {
-          if (Cause.hasDies(cause)) return Effect.failCause(cause)
-          const failure = Cause.findErrorOption(cause)
-          if (Option.isNone(failure)) return Effect.void
-          return failStream(streamId, stream, formatMessage(failure.value))
-        }),
-      )
-
-    /** The returned stream owns the stream's permit: it returns when the body ends, fails, or the caller drops it. */
-    const conversation = (streamId: number, stream: ClientStream, release: Effect.Effect<void>) => {
-      const credit = (bytes: Uint8Array) =>
-        Effect.gen(function* () {
-          const total = (yield* Ref.getAndUpdate(stream.consumed, consumed => consumed + bytes.length)) + bytes.length
-          if (total < windowStepBytes) return bytes
-          yield* write({ _tag: 'Window', stream: streamId, bytes: total })
-          yield* Ref.set(stream.consumed, 0)
-          return bytes
-        })
-      return Stream.fromQueue(stream.body).pipe(Stream.mapEffect(credit), Stream.ensuring(release))
-    }
-
-    const request = (request: PortalHttpRequest) =>
-      Effect.gen(function* () {
-        const { streamId, stream, release } = yield* begin({
-          method: request.method,
-          path: request.path,
-          headers: request.headers ?? {},
-          upgrade: false,
-          protocols: [],
-        })
-        // The body goes out while the answer may already come back: a form POST is answered after its body, not before.
-        yield* Effect.forkIn(upload(streamId, stream, request.body), scope)
-        const head = yield* Deferred.await(stream.head).pipe(Effect.catch(error => release.pipe(Effect.andThen(Effect.fail(error)))))
-        return { head, body: conversation(streamId, stream, release) } satisfies PortalConversation<E>
-      })
-
-    const upgrade = (request: PortalUpgradeRequest) =>
-      Effect.gen(function* () {
-        const { streamId, stream, release } = yield* begin({
-          method: 'GET',
-          path: request.path,
-          headers: request.headers ?? {},
-          upgrade: true,
-          protocols: request.protocols ?? [],
-        })
-        const head = yield* Deferred.await(stream.head).pipe(Effect.catch(error => release.pipe(Effect.andThen(Effect.fail(error)))))
-        if (head.status !== 101) return { _tag: 'Refused', head, body: conversation(streamId, stream, release) } satisfies PortalUpgrade<E>
-        return {
-          _tag: 'Upgraded',
-          head,
-          frames: Stream.fromQueue(stream.frames).pipe(Stream.ensuring(release)),
-          send: (frame: PortalWsFrame) =>
-            write(
-              frame._tag === 'Close'
-                ? { _tag: 'WsClose', stream: streamId, close: { code: frame.code, reason: frame.reason } }
-                : frame._tag === 'Text'
-                  ? { _tag: 'WsText', stream: streamId, text: frame.text }
-                  : { _tag: 'WsBinary', stream: streamId, bytes: frame.bytes },
-            ),
-        } satisfies PortalUpgrade<E>
-      })
-
-    return { request, upgrade } satisfies PortalClient<E>
-  })
+  return { request, upgrade } satisfies PortalClient<E>
+})

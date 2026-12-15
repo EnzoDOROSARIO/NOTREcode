@@ -253,6 +253,7 @@ export const makeTeamStore = (options: { readonly sql: SqlClient.SqlClient }) =>
           yield* sql`SELECT team, owner, own, project, name, repo_key, repos, join_policy, version, signature, issued_at, created_at FROM teams WHERE team = ${team}`.pipe(
             Effect.mapError(failure('be read')),
           )
+
         const row = rows[0]
         if (row === undefined) return Option.none<TeamRow>()
         return Option.some(toRow(yield* Schema.decodeUnknownEffect(TeamRowSchema)(row).pipe(Effect.mapError(decodeFailure('a team row')))))
@@ -314,6 +315,7 @@ export const makeTeamStore = (options: { readonly sql: SqlClient.SqlClient }) =>
         const row = rows[0]
         if (row === undefined) return Option.none<TeamInviteRow>()
         const decoded = yield* Schema.decodeUnknownEffect(InviteRowSchema)(row).pipe(Effect.mapError(decodeFailure('an invite row')))
+
         return Option.some<TeamInviteRow>({
           codeHash: decoded.code_hash,
           team: decoded.team,

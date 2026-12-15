@@ -145,14 +145,14 @@ type DocumentFields = { -readonly [Key in keyof PackDocument]: PackDocument[Key]
 type PackOrigin = NonNullable<PackDocument['origin']>
 type OriginFields = { -readonly [Key in keyof PackOrigin]: PackOrigin[Key] }
 
-const isClaudePlugin = (root: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    if (yield* fs.exists(path.join(root, '.claude-plugin', 'plugin.json'))) return true
-    for (const each of ['commands', 'agents', 'skills', path.join('hooks', 'hooks.json'), '.mcp.json']) if (yield* fs.exists(path.join(root, each))) return true
-    return false
-  })
+const isClaudePlugin = Effect.fn('is claude plugin')(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  if (yield* fs.exists(path.join(root, '.claude-plugin', 'plugin.json'))) return true
+  for (const each of ['commands', 'agents', 'skills', path.join('hooks', 'hooks.json'), '.mcp.json']) if (yield* fs.exists(path.join(root, each))) return true
+
+  return false
+})
 
 /**
  * Reads the plugin at `root`. `filesRoot` is where the plugin folder will live once installed: `${CLAUDE_PLUGIN_ROOT}`
@@ -231,6 +231,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
         if (!(yield* fs.exists(location))) return []
         if ((yield* fs.stat(location)).type === 'File') return location.endsWith('.md') ? [{ file: location, name: path.basename(location, '.md') }] : []
         const entries = (yield* fs.readDirectory(location, { recursive: true })).map(each => each.split(path.sep).join('/')).sort()
+
         return entries
           .filter(entry => entry.endsWith('.md'))
           .map(entry => ({ file: path.join(location, entry), name: entry.slice(0, -3).split('/').join(':') }))
@@ -298,6 +299,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
         if (yield* fs.exists(path.join(location, 'SKILL.md'))) return [location]
         const children = (yield* fs.readDirectory(location)).sort().map(each => path.join(location, each))
         const present = yield* Effect.forEach(children, child => Effect.map(fs.exists(path.join(child, 'SKILL.md')), found => (found ? [child] : [])))
+
         return present.flat()
       }),
     )).flat()
@@ -306,6 +308,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
         const parsed = Frontmatter.parse(yield* fs.readFileString(path.join(folder, 'SKILL.md')))
         const listed = yield* Store.listFiles(folder)
         const contents = yield* Effect.forEach(listed, file => Effect.map(fs.readFile(path.join(folder, file)), bytes => ({ file, bytes })), { concurrency: 8 })
+
         return { folder, parsed, contents }
       }),
     )
@@ -452,6 +455,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
 
     const readmeFile = path.join(root, 'README.md')
     const readme = (yield* fs.exists(readmeFile)) ? (yield* fs.readFileString(readmeFile)).slice(0, 64 * 1024) : undefined
+
     const externalCount = Object.values(externalHooks).reduce((count, groups) => count + groups.length, 0)
     if (externalCount > 0)
       warnings.push(

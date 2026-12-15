@@ -1,9 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
-import { platform } from './dev-session.ts'
-import { mintOwnerLink, servedBundle, startServe } from './served-app.ts'
-import { writeScreenshotReported } from './screenshot-write.ts'
+import { mintOwnerLink, platform, servedBundle, startServe, writeScreenshotReported } from '@notrecode/web-testing'
 
 /**
  * The "Running elsewhere" panel on the real served route (VISION 7.18): a built CLI bundle serving a scratch home, the
@@ -78,12 +76,7 @@ const InvokeElsewhere = Schema.fromJsonString(
 
 /** The `runs.elsewhere` invocations the page sent, decoded: what the panel asked and with which input. */
 const elsewhereCalls = (frames: ReadonlyArray<string>): ReadonlyArray<{ readonly probe: boolean | undefined }> =>
-  frames.flatMap(frame =>
-    Option.match(Schema.decodeUnknownOption(InvokeElsewhere)(frame), {
-      onNone: () => [],
-      onSome: invoke => [{ probe: invoke.input?.probe }],
-    }),
-  )
+  frames.flatMap(frame => Option.toArray(Option.map(Schema.decodeUnknownOption(InvokeElsewhere)(frame), invoke => ({ probe: invoke.input?.probe }))))
 
 const screenshots = globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1'
 

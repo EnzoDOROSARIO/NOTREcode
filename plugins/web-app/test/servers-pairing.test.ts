@@ -1,6 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { secretsSet } from '@notrecode/runtime-contracts/secret-backends'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { makeNodeHttpServer } from '@notrecode/transport'
@@ -28,10 +32,12 @@ const serving = Effect.gen(function* () {
         ? HttpServerResponse.jsonUnsafe({ token, participant: { id: 'owner', kind: 'human' }, expiresAt: 1 })
         : HttpServerResponse.jsonUnsafe({ error: 'this code is unknown or spent', hint: 'Run `notre web login` again.' }, { status: 401 })
     }
+
     return HttpServerResponse.text('not found', { status: 404 })
   })
   const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
   yield* server.serve(app)
+
   return { url: HttpServer.formatAddress(server.address), seen }
 })
 

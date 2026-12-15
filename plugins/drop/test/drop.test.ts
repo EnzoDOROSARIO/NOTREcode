@@ -2,7 +2,11 @@ import { assert, describe, it } from '@effect/vitest'
 import { artifactsList } from '@notrecode/artifacts/contracts'
 import { DropCryptoLayer, DropFailure, dropAccept, dropKeysRegister, dropList, dropOpen, dropSend, dropTargets, openEnvelope, seal } from '@notrecode/drop'
 import { inboxList } from '@notrecode/inbox/contracts'
-import { contribute, defineOperation, definePlugin, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Redacted, Schema } from 'effect'
 import { KeyAgreement } from 'effect/crypto'
 import { Base64, Base64Url } from 'effect/encoding'
@@ -31,6 +35,7 @@ const refusalOf = <A>(effect: Effect.Effect<A, unknown>) =>
     if (result._tag === 'Success') return yield* Effect.die('expected the drop to be refused')
     const failure = result.cause.reasons.find(reason => reason._tag === 'Fail')
     if (failure === undefined || failure._tag !== 'Fail') return yield* Effect.die('expected a typed refusal')
+
     // SAFETY: every drop operation this test calls declares DropFailure as its error, and the reason is asserted after.
     return failure.error as DropFailure
   })
@@ -41,6 +46,7 @@ const threadFor = (kernel: KernelShape) =>
     yield* setupMembers(kernel)
     const thread = yield* createThread(kernel)
     yield* shareThread(kernel, root, thread.id, 'bob', ['read'])
+
     return thread.id
   })
 

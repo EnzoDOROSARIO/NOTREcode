@@ -207,6 +207,7 @@ describe('toolchain requirements', () => {
           const handle = yield* spawner.spawn(ChildProcess.make('sh', [script], { cwd: pinned }))
           const out = boundedOutput({ maxBytes: 4096 })
           const [exitCode, stdout] = yield* Effect.all([handle.exitCode, out.capture(handle.stdout)], { concurrency: 'unbounded' })
+
           return { exitCode: Number(exitCode), stdout }
         }),
       )

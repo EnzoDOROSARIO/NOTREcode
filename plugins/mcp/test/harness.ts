@@ -1,5 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import type { AnyOperation, KernelShape, Participant } from '@notrecode/kernel'
+import type { Participant } from '@notrecode/kernel/invocation'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import type { AnyOperation } from '@notrecode/kernel/operation'
 import { layerEnvSecrets } from '@notrecode/runtime-contracts/secrets'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { ConfigProvider, Effect, Layer, Option, Stream } from 'effect'

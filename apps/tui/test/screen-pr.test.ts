@@ -1,34 +1,41 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { definePlugin, type Plugin } from '@notrecode/kernel'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { localConnection } from '@notrecode/sdk'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
-import { workspaceJjPlugin } from '@notrecode/workspace-jj'
+import { workspacePlugin } from '@notrecode/workspace'
 import { Effect, Fiber, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
 import { HttpClient, HttpClientResponse } from 'effect/http'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
-import { frameMatching } from './screen-frames.ts'
+import { frameMatching, settledFrame } from './screen-frames.ts'
 
 /**
  * The Pull requests screen (`/pr`): a thread workspace's pull requests from `thread.pullRequest.list`, Enter on one to
  * read its URL, and `o` to open a new one — armed on the first press, run on the second. Nothing is mocked: the real
- * workspace-jj plugin reads a real jj workspace, and the only stub is the forge's HTTP transport, which answers the
- * documented GitHub payloads in-process and records every request (the same seam `plugins/workspace-jj` tests through).
+ * workspace plugin reads a real jj workspace, and the only stub is the forge's HTTP transport, which answers the
+ * documented GitHub payloads in-process and records every request (the same seam `plugins/workspace` tests through).
  *
  * The screen publishes, so it is also where the rules for a write a person decides are checked: one press asks and
  * invokes nothing, the second publishes exactly once, and a workspace with no token reference names the setting that
  * turns publishing on instead of leaving an empty frame.
  */
 
-/** Thread ids and the workspace folder they name are minted per run: the snapshots keep the frame's shape. */
+/**
+ * Thread ids and the workspace folder they name are minted per run: the snapshots keep the frame's shape. The context
+ * column names that folder too (`Where · <machine> · notrecode-pr-…`): `maskFrameText` masks the machine and the run's
+ * folder id, this masks what is left of the frame's own numbers.
+ */
 const clean = (text: string) =>
   text
     .replace(/●/gu, ' ')
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu, '<id>')
     .replace(/thread-[0-9a-f-]+/gu, 'thread-<id>')
+    // The context share is another plugin's live number, read asynchronously: the frame's shape is what this records.
+    .replace(/ctx \d+% · cache \d+%/gu, 'ctx <n>% · cache <n>%')
+    .replace(/ctx \d+%/gu, 'ctx <n>%')
 
 const snapshot = (name: string, seen: Seen) =>
   Effect.promise(() => expect(clean(seen.text)).toMatchFileSnapshot(`./__screens__/flow-${name}-${seen.model.width}x${seen.model.height}.txt`))
@@ -66,6 +73,7 @@ const initRepo = Effect.gen(function* () {
   yield* jj(root, ['bookmark', 'create', 'main', '-r', '@'])
   yield* jj(root, ['git', 'remote', 'add', 'origin', 'git@github.com:example/project.git'])
   yield* jj(root, ['new'])
+
   return { root, jj }
 })
 
@@ -130,8 +138,8 @@ const stubForge = () => {
 const config = { plugins: { builtin: { inbox: { enabled: false } } } }
 
 /**
- * A plugin whose setup gets services the runtime does not own, the way `@notrecode/capability-builtins` wires the tools
- * entry: the layer builds in the plugin's generation scope, so what it acquires closes with the generation.
+ * A plugin whose setup gets services the runtime does not own, the way the `tools` entry wires
+ * tools-core: the layer builds in the plugin's generation scope, so what it acquires closes with the generation.
  */
 const withServices = <Rest, A>(plugin: Plugin<Rest | A>, services: Layer.Layer<A, never, never>): Plugin<Rest> =>
   definePlugin({
@@ -157,12 +165,13 @@ const startedThread = (term: Effect.Success<ReturnType<typeof makeTestTerminal>>
     yield* frameMatching(frames, seen => settled(seen) && seen.text.includes('no threads yet'), 'the ready runtime')
     yield* term.type('the parser drops the last line')
     yield* term.press('return')
-    const created = yield* frameMatching(
+    const created = yield* settledFrame(
       frames,
       // `run` is also null before the turn starts: the scripted answer drawn is what says the turn finished.
       seen => seen.model.selected !== null && settled(seen) && seen.model.run === null && seen.text.includes('noted'),
       'the thread and its settled turn',
     )
+
     return created.model.selected ?? ''
   })
 
@@ -173,7 +182,7 @@ const opened = (term: Effect.Success<ReturnType<typeof makeTestTerminal>>, frame
     // The list needs the exposed operations, which arrive after the first frame: type, then press once it shows.
     yield* frameMatching(frames, seen => seen.text.includes('/pr') && seen.model.focus === 'composer', 'the slash row')
     yield* term.press('return')
-    return yield* frameMatching(frames, inScreen, what)
+    return yield* settledFrame(frames, inScreen, what)
   })
 
 describe('the pull requests screen', () => {
@@ -193,7 +202,7 @@ describe('the pull requests screen', () => {
           env: { NOTRECODE_SECRET_GITHUB: 'fixture-token-never-printed' },
           // The real workspace plugin, with the forge's transport stubbed instead of reaching GitHub, and the tools its
           // `workspace.root` contribution scopes: what an installation that configured `workspace.pullRequests.secret` runs.
-          plugins: [toolsOn(root), workspaceJjPlugin({ environment: jjIdentity, pullRequests: { secret: 'secret:GITHUB', http: forge.client } })],
+          plugins: [toolsOn(root), workspacePlugin({ environment: jjIdentity, pullRequests: { secret: 'secret:GITHUB', http: forge.client } })],
         })
         yield* Effect.addFinalizer(() => connection.close)
 
@@ -224,13 +233,13 @@ describe('the pull requests screen', () => {
 
         // One press arms the action and publishes nothing; the second press publishes exactly once.
         yield* term.type('o')
-        const armed = yield* frameMatching(frames, seen => seen.text.includes('any other key cancels'), 'the open confirmation')
+        const armed = yield* settledFrame(frames, seen => seen.text.includes('any other key cancels'), 'the open confirmation')
         assert.include(armed.text, 'press o again', 'the second press is what runs it')
         assert.strictEqual(forge.posts(), 0, 'the first press published nothing')
         yield* snapshot('pr-armed', armed)
 
         yield* term.type('o')
-        const openedPull = yield* frameMatching(frames, seen => shows(seen, 'thread.pullRequest.open'), 'the open result')
+        const openedPull = yield* settledFrame(frames, seen => shows(seen, 'thread.pullRequest.open'), 'the open result')
         assert.include(openedPull.text, '#8 open · the parser drops the last')
         assert.include(openedPull.text, 'https://github.com/example/project/pull/8')
         assert.strictEqual(forge.posts(), 1, 'the second press published one pull request')
@@ -242,14 +251,14 @@ describe('the pull requests screen', () => {
 
         // Back on the screen, the reload lists what the forge now holds.
         yield* term.press('escape')
-        const listed = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('#8 open'), 'the row the open added')
+        const listed = yield* settledFrame(frames, seen => inScreen(seen) && seen.text.includes('#8 open'), 'the row the open added')
         assert.include(listed.text, '#8 open · the parser drops the last')
         assert.include(listed.text, 'topic → main · github')
         yield* snapshot('pr-row', listed)
 
         // Enter on the row reads the branch through `thread.pullRequest.list` again and shows the URL to open.
         yield* term.press('return')
-        const url = yield* frameMatching(frames, seen => shows(seen, 'thread.pullRequest.list'), 'the URL of the row')
+        const url = yield* settledFrame(frames, seen => shows(seen, 'thread.pullRequest.list'), 'the URL of the row')
         assert.include(url.text, 'https://github.com/example/project/pull/8')
         yield* snapshot('pr-url', url)
 
@@ -257,7 +266,7 @@ describe('the pull requests screen', () => {
         yield* term.press('escape')
         yield* frameMatching(frames, inScreen, 'the screen after the result')
         yield* term.resize(120, 40)
-        const wide = yield* frameMatching(frames, seen => inScreen(seen) && seen.model.width === 120, 'the wide frame')
+        const wide = yield* settledFrame(frames, seen => inScreen(seen) && seen.model.width === 120, 'the wide frame')
         yield* snapshot('pr-wide', wide)
 
         yield* term.press('escape', 'ctrl+q')
@@ -278,7 +287,7 @@ describe('the pull requests screen', () => {
           project: null,
           capabilities: ['models', 'agent-loop'],
           scripted: [{ text: ['noted'] }],
-          plugins: [toolsOn(root), workspaceJjPlugin({ environment: jjIdentity })],
+          plugins: [toolsOn(root), workspacePlugin({ environment: jjIdentity })],
         })
         yield* Effect.addFinalizer(() => connection.close)
 
@@ -290,7 +299,13 @@ describe('the pull requests screen', () => {
 
         const refused = yield* opened(term, frames, 'the pull request refusal')
         assert.include(refused.text, 'workspace.pullRequests.secret', 'the screen names the setting that turns publishing on')
-        assert.include(refused.text, 'notre config set workspace.pullRequests.secret', 'and the command that sets it')
+        // The hint wraps over its footer, so the frame draws the setting whole (never cut mid-command) and the whole
+        // command is what the refusal carries, which the frame wraps between words.
+        assert.include(
+          refused.model.overlay._tag === 'Screen' ? refused.model.overlay.error : '',
+          'notre config set workspace.pullRequests.secret',
+          'and the command that sets it',
+        )
         yield* snapshot('pr-refused', refused)
 
         yield* term.press('escape', 'ctrl+q')

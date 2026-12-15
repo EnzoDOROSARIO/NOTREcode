@@ -1,12 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { pluginsForget, pluginsHistory, pluginsRevert } from '@notrecode/plugin-host'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { CommandSpec } from 'effect/cli'
-import { Effect, Option, Schema, type Scope } from 'effect'
+import { Effect, FileSystem, Option, Path, Schema, type Scope } from 'effect'
 import { cliTree } from '../src/cli.ts'
-import { commandGroups, commandTable, replCommands, visibleCommands } from '../src/command-table.ts'
+import { commandGroups, commandTable, visibleCommands } from '../src/command-table.ts'
 import { replacedOperations } from '../src/replaced-operations.ts'
 import { contractsPlugin } from '../src/contracts.ts'
 import { runCliIn, runMainIn, scratch } from './harness.ts'
@@ -24,6 +24,7 @@ const registeredIds = Effect.scoped(
       setup: Effect.succeed([]),
     })
     const kernel = yield* makeKernel([yield* contractsPlugin, pluginHost])
+
     return new Set((yield* kernel.operations).map(operation => operation.id))
   }),
 )
@@ -56,7 +57,7 @@ describe('command table', () => {
   it.effect('every command in the table maps to registered operations or a documented local action', () =>
     Effect.gen(function* () {
       const registered = yield* registeredIds
-      for (const entry of [...commandTable, ...replCommands.map(command => ({ path: `/${command.name}`, target: command.target }))]) {
+      for (const entry of commandTable) {
         if (entry.target.kind === 'local') assert.isAbove(entry.target.action.length, 0, `${entry.path} documents its local action`)
         if (entry.target.kind === 'operations') {
           assert.isAbove(entry.target.operations.length, 0, entry.path)
@@ -166,6 +167,26 @@ describe.concurrent('json contract and exit codes', () => {
   )
 
   live(
+    'a mistyped command is refused from the tables alone, without booting the runtime',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const unknown = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['thraeds', '--json'] })
+        assert.strictEqual(unknown.exitCode, 2)
+        const envelope = decodeEnvelope(unknown.stderr)
+        assert.strictEqual(envelope.error.code, 'unknown_command')
+        assert.include(envelope.error.hint, 'threads')
+        // A boot builds the command manifest into the installation home; a refusal made of the tables alone writes nothing.
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const cached = yield* fs.readDirectory(path.join(dirs.home, 'cache', 'cli-commands')).pipe(Effect.orElseSucceed(() => []))
+        assert.deepStrictEqual(cached, [], 'a typo boots no runtime, so it caches no command manifest')
+      }),
+    // One `main` run, and no boot at all once the refusal comes from the tables: a boot was the whole 2 s of this wait.
+    10_000,
+  )
+
+  live(
     'a failing ops run prints one envelope and exits 1 (operation), 2 (invalid input) or 4 (unknown target)',
     () =>
       Effect.gen(function* () {
@@ -183,7 +204,7 @@ describe.concurrent('json contract and exit codes', () => {
         assert.strictEqual(human.exitCode, 4)
         assert.match(human.stderr, /^error: ThreadNotFound \(thread nope\)$/m)
       }),
-    // Four `main` runs; measured alone on cachyos 2026-12-09 at load 18 (12 cores): 7.1 s, and the 15 s budget timed out in
+    // Four `main` runs; measured alone on build-box 2026-12-09 at load 18 (12 cores): 7.1 s, and the 15 s budget timed out in
     // a full run at load 25.
     30_000,
   )
@@ -212,7 +233,7 @@ describe.concurrent('json contract and exit codes', () => {
         )(status.stdout)
         assert.strictEqual(info.home, dirs.home)
       }),
-    // Four in-process CLI boots: measured alone on cachyos 2026-12-09 at load 18 (12 cores), 8.0 s, and the 15 s budget
+    // Four in-process CLI boots: measured alone on build-box 2026-12-09 at load 18 (12 cores), 8.0 s, and the 15 s budget
     // timed out in a full run at load 25.
     30_000,
   )
@@ -358,7 +379,7 @@ describe.concurrent('guide and context', () => {
         const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['status'], env: { NOTRE_THREAD_ID: thread.id } })
         assert.include(status.stdout, `NOTRE_THREAD_ID ${thread.id}`)
       }),
-    // Three CLI runs; measured alone on cachyos 2026-12-09 at load 18 (12 cores): 4.2 s, and 15 s timed out in a full run.
+    // Three CLI runs; measured alone on build-box 2026-12-09 at load 18 (12 cores): 4.2 s, and 15 s timed out in a full run.
     30_000,
   )
 
@@ -388,7 +409,7 @@ describe.concurrent('guide and context', () => {
         })
         assert.strictEqual(decodeThread(named.stdout).id, second.id)
       }),
-    // Four CLI runs; measured alone on cachyos 2026-12-09 at load 18 (12 cores): 4.3 s, and 15 s timed out in a full run.
+    // Four CLI runs; measured alone on build-box 2026-12-09 at load 18 (12 cores): 4.3 s, and 15 s timed out in a full run.
     30_000,
   )
 

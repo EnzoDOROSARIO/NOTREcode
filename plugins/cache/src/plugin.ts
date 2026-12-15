@@ -1,4 +1,6 @@
-import { contribute, definePlugin, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { migrate } from '@notrecode/storage'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -11,7 +13,7 @@ import { boundOf, makeStore, migrations } from './store.ts'
 
 /**
  * The cache plugin: `cache.get`/`put`/`delete`/`stats` over this installation's SQLite table, one row per key. The server
- * profile mounts the R2 Worker's wire API in front of these operations (`packages/runtime/src/cache-mount.ts`), so a
+ * profile mounts the R2 Worker's wire API in front of these operations (`http-mount.ts`), so a
  * machine with no R2 credentials still shares results with the fleet, and the trust rules stay `tooling/cache`'s: a
  * writer signs, a reader verifies against `trusted-keys.json`, and this plugin never decides a verdict.
  *
@@ -44,6 +46,7 @@ export const cachePlugin = (options: CacheOptionsType = {}) =>
       yield* migrate({ plugin: 'cache', migrations })
       const store = makeStore({ sql, maxEntries: boundOf(settings.maxEntries) })
       const enroller = yield* makeEnroller({ sql })
+
       const limit = settings.maxEntryCharacters ?? contractMaxCharacters
       return [
         contribute(cacheGet).impl({

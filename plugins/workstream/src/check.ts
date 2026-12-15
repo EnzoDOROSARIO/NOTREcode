@@ -12,6 +12,7 @@ type CheckRule =
   | 'dangling-workstream'
   | 'dangling-phase'
   | 'phase-in-another-workstream'
+  | 'bad-link'
   | 'unknown-id'
   | 'missing-changelog'
   | 'landed-not-on-trunk'
@@ -31,6 +32,53 @@ const compare = (left: CheckIssue, right: CheckIssue) => {
   if (left.line !== right.line) return left.line - right.line
   if (left.rule !== right.rule) return left.rule < right.rule ? -1 : 1
   return left.message < right.message ? -1 : left.message > right.message ? 1 : 0
+}
+
+/**
+ * A link is worth keeping only when it names the tracker's immutable id: a number and a title move, an id does not
+ * (owner, 2026-12-12). A plan is an issue whose body carries the task list, and one issue belongs to one plan; a phase's
+ * number names a milestone, so a phase and a plan may share a number without colliding.
+ */
+const linkIssues = (files: ReadonlyArray<WorkFile>): ReadonlyArray<CheckIssue> => {
+  const issues: Array<CheckIssue> = []
+  const linkedBy = new Map<string, Array<{ readonly path: string }>>()
+  const shared = (tracker: string, name: string, path: string) => {
+    const key = `${tracker} ${name}`
+    linkedBy.set(key, [...(linkedBy.get(key) ?? []), { path }])
+  }
+  const noId = (tracker: string, name: string, path: string) =>
+    issues.push({
+      rule: 'bad-link',
+      severity: 'error',
+      path,
+      line: 1,
+      message: `the ${tracker} link ${name} has no id: add the tracker's immutable id, so the link follows the work through a rename or a move`,
+    })
+  for (const file of files) {
+    const links = file.links
+    if (links === null) continue
+    if (links.github !== undefined) {
+      const name = `${links.github.repo}#${String(links.github.number)}`
+      if (links.github.id === null) noId('github', name, file.path)
+      if (file.kind === 'plan') shared('github', name, file.path)
+    }
+    if (links.linear !== undefined) {
+      const name = `${links.linear.team}/${links.linear.issue}`
+      if (links.linear.id === null) noId('linear', name, file.path)
+      if (file.kind === 'plan') shared('linear', name, file.path)
+    }
+  }
+  for (const [key, places] of linkedBy)
+    if (places.length > 1)
+      for (const place of places)
+        issues.push({
+          rule: 'bad-link',
+          severity: 'error',
+          path: place.path,
+          line: 1,
+          message: `${key} is linked by ${String(places.length)} plans: one issue belongs to one plan, so unlink the others`,
+        })
+  return issues
 }
 
 const run = (input: {
@@ -88,6 +136,7 @@ const run = (input: {
         })
     }
   }
+  issues.push(...linkIssues(files))
   if (input.proven !== undefined)
     for (const file of files)
       for (const ask of file.asks) {

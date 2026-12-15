@@ -1,0 +1,232 @@
+import type { TransportClient } from '@notrecode/transport/client'
+import { Effect, Schema, Stream } from 'effect'
+
+/**
+ * What the thread panel reads of the agent loop, as the page provides it (`apps/web/src/web/shell/agent-reads.ts`): the
+ * operations it calls, the events it draws and the rows it names. The plugin that serves them (`@notrecode/agent-loop`)
+ * depends on the threads plugin, so a panel inside `plugins/threads` cannot import its contracts (`agent-loop → threads`
+ * would be a workspace cycle); the page is an app and may, and it hands these narrowed views through this module, the
+ * `page-registry` shape.
+ *
+ * The views are the panel's own vocabulary, decoded by the plugin's real contracts: a field a view names is one the
+ * plugin answers, and the page's provider is where a renamed or widened contract fails to compile.
+ */
+
+/** The model route a thread runs on, as Settings stores it: a model, who pays (or automatic) and a reasoning effort. */
+export const ThreadModelRoute = Schema.Struct({
+  model: Schema.String,
+  account: Schema.NullOr(Schema.String),
+  effort: Schema.NullOr(Schema.Literals(['low', 'medium', 'high'])),
+})
+export type ThreadModelRoute = typeof ThreadModelRoute.Type
+
+/** `next-step`: the message waits for the turn's next safe point; `now`: the model call in flight is cut. */
+const SteerMode = Schema.Literals(['next-step', 'now'])
+type SteerMode = typeof SteerMode.Type
+
+/** One agent's progress in a turn, as the panel draws it: what a delta, a call or a stop changed. */
+const EventBase = { runId: Schema.String, threadId: Schema.String, step: Schema.Number }
+
+/** Who stopped a turn: a person, an agent, its deadline, its parent run or a service. */
+const Stopped = Schema.Struct({
+  id: Schema.String,
+  as: Schema.Literals(['person', 'agent', 'timeout', 'parent', 'service']),
+  via: Schema.optionalKey(Schema.String),
+})
+
+export const AgentEvent = Schema.Union([
+  Schema.TaggedStruct('StepStarted', EventBase),
+  Schema.TaggedStruct('TextDelta', { ...EventBase, delta: Schema.String }),
+  Schema.TaggedStruct('ReasoningDelta', { ...EventBase, delta: Schema.String }),
+  Schema.TaggedStruct('ToolCalled', { ...EventBase, callId: Schema.String, operationId: Schema.String, input: Schema.Json }),
+  Schema.TaggedStruct('ToolFinished', { ...EventBase, callId: Schema.String, isError: Schema.Boolean }),
+  Schema.TaggedStruct('ApprovalNeeded', { ...EventBase, callId: Schema.String, reason: Schema.String }),
+  Schema.TaggedStruct('Compacted', { ...EventBase, pruned: Schema.Number, summarizedThrough: Schema.NullOr(Schema.Number) }),
+  Schema.TaggedStruct('StepFinished', { ...EventBase, finishReason: Schema.String, messageSeq: Schema.NullOr(Schema.Number) }),
+  Schema.TaggedStruct('TurnFinished', { ...EventBase, stopReason: Schema.Literals(['stop', 'max-steps', 'interrupted', 'rejected']) }),
+  Schema.TaggedStruct('SteerDelivery', {
+    ...EventBase,
+    messageId: Schema.String,
+    messageSeq: Schema.Number,
+    mode: SteerMode,
+    state: Schema.Literals(['queued', 'delivered', 'applied']),
+  }),
+  Schema.TaggedStruct('Interrupted', {
+    ...EventBase,
+    state: Schema.Literals(['cancelled', 'paused']),
+    by: Stopped,
+    reason: Schema.NullOr(Schema.String),
+  }),
+])
+export type AgentEvent = typeof AgentEvent.Type
+
+/** A call's own correlation id (a WebMCP press), so its traces name the press like the rest of its work. */
+interface CallOptions {
+  readonly correlationId?: string
+}
+
+/** The operation the panel's recorded progress is filed under (`agent.events`), as a replay archive names it. */
+export const agentEventsOperation = 'agent.events'
+
+/** One progress delivery, with the bus cursor it came from. */
+interface AgentProgress {
+  readonly cursor: number
+  readonly event: AgentEvent
+}
+
+/** A configured agent, as the panel names it: its id, its identity and, on a request that asked, its CLI's models. */
+export interface AgentRow {
+  readonly id: string
+  readonly name?: string | undefined
+  readonly model: string | null
+  readonly isDefault: boolean
+  /** True for an agent a CLI runs (`agent-runtimes`). */
+  readonly external?: boolean | undefined
+  readonly harness?: string | null | undefined
+  /** The models a CLI recorded, when the read asked for them (`includeModels`). */
+  readonly modelChoices?: ReadonlyArray<{ readonly id: string }> | undefined
+}
+
+/** The agent a thread's next turn runs unless the caller names one: who it is, nothing it runs with. */
+interface AgentIdentity {
+  readonly id: string
+  readonly name?: string | undefined
+}
+
+/** An AI account, as a route's chip names it: the account and what it is called. */
+export interface AccountRow {
+  readonly account: { readonly id: string; readonly displayName: string }
+}
+
+/** One part a queued message carries besides its text, as the composer gives it back (`attachment-io.ts`). */
+export interface QueuedAttachment {
+  readonly _tag: string
+  readonly uri: string
+  readonly name?: string | undefined
+  readonly mediaType: string
+  readonly size?: number | undefined
+  readonly imageRef?: string | undefined
+}
+
+/** One queued message: its words, what it carries and where it is. */
+export interface QueuedRow {
+  readonly id: string
+  readonly state: string
+  readonly text: string
+  readonly attachments: ReadonlyArray<QueuedAttachment>
+}
+
+/** What starting a turn answered: the run the thread's turn runs as. */
+interface StartedRun {
+  readonly runId: string
+}
+
+/** What steering a turn answered: where the message is (posted at its next step, or queued for the next turn). */
+interface SteerAnswer {
+  readonly runId: string
+  readonly delivered: string
+  readonly messageId?: string | undefined
+  readonly mode?: SteerMode
+}
+
+/** The queued message a change took out, for an edit to put back: its words and its files. */
+interface RemovedQueued {
+  readonly removed: QueuedRow | null
+}
+
+/** One queued message's own operations (`agent.queue.*`). */
+interface AgentQueueReads {
+  list(client: TransportClient, input: { readonly threadId: string }): Effect.Effect<ReadonlyArray<QueuedRow>, unknown>
+  add(
+    client: TransportClient,
+    input: {
+      readonly threadId: string
+      readonly text: string
+      readonly attachments?: ReadonlyArray<QueuedAttachment>
+      readonly clientId?: string
+    },
+    options?: CallOptions,
+  ): Effect.Effect<unknown, unknown>
+  move(client: TransportClient, input: { readonly threadId: string; readonly id: string; readonly index: number }): Effect.Effect<unknown, unknown>
+  remove(client: TransportClient, input: { readonly threadId: string; readonly id: string }): Effect.Effect<RemovedQueued, unknown>
+  send(client: TransportClient, input: { readonly threadId: string; readonly id: string }): Effect.Effect<unknown, unknown>
+}
+
+/**
+ * The agent operations the thread panel calls. Each one maps to the plugin's own operation with the same input: the
+ * page's provider hands the real contract over, so the transport's drift check still sees it.
+ */
+export interface AgentReads {
+  /** Starts a turn on a thread's pending messages (`agent.run`), answering its run id. */
+  run(
+    client: TransportClient,
+    input: {
+      readonly threadId: string
+      readonly agent?: string
+      readonly model?: string
+      readonly route?: ThreadModelRoute | null
+      readonly reasoningEffort?: 'low' | 'medium' | 'high'
+    },
+    options?: CallOptions,
+  ): Effect.Effect<StartedRun, unknown>
+  /** Posts a message to the running turn's thread (`agent.steer`). */
+  steer(
+    client: TransportClient,
+    input: { readonly runId: string; readonly text: string; readonly mode?: SteerMode },
+    options?: CallOptions,
+  ): Effect.Effect<SteerAnswer, unknown>
+  /** Stops a turn (`agent.interrupt`); `force` takes a hung one from its drive. Answers the run's state after the stop. */
+  interrupt(
+    client: TransportClient,
+    input: { readonly runId: string; readonly force?: boolean },
+  ): Effect.Effect<{ readonly runId: string; readonly state: string }, unknown>
+  /** A thread's live turn progress (`agent.events`), without the lag notices the panel draws nothing for. */
+  events(client: TransportClient, input: { readonly threadId?: string; readonly runId?: string }): Stream.Stream<AgentProgress, unknown>
+  /** The configured agents (`agents.list`). */
+  agents(client: TransportClient, input: { readonly includeModels?: boolean }): Effect.Effect<ReadonlyArray<AgentRow>, unknown>
+  /** The agent a thread's next turn runs unless the caller names one (`agents.ofThread`). */
+  ofThread(client: TransportClient, input: { readonly thread: string }): Effect.Effect<AgentIdentity, unknown>
+  /** The installation's AI accounts (`accounts.list`). */
+  accounts(client: TransportClient): Effect.Effect<ReadonlyArray<AccountRow>, unknown>
+  readonly queue: AgentQueueReads
+}
+
+/** No page named the agent loop's views (a view drawn outside a page): the call says so instead of hanging. */
+class AgentReadsUnavailable extends Schema.TaggedError<AgentReadsUnavailable>()('AgentReadsUnavailable', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const unavailable = () =>
+  Effect.fail(
+    new AgentReadsUnavailable({ message: 'the agent loop is not connected', hint: 'open the thread from the page: its shell names the agent loop at boot' }),
+  )
+
+const never = () => Effect.succeed([])
+
+const empty: AgentReads = {
+  run: unavailable,
+  steer: unavailable,
+  interrupt: unavailable,
+  events: () => Stream.empty,
+  agents: never,
+  ofThread: unavailable,
+  accounts: never,
+  queue: {
+    list: never,
+    add: unavailable,
+    move: unavailable,
+    remove: () => Effect.succeed({ removed: null }),
+    send: unavailable,
+  },
+}
+
+let view: AgentReads = empty
+
+/** The agent loop as a panel reads it, named by the shell at boot (`apps/web/src/web/shell/agent-reads.ts`). */
+export const agentReads = {
+  of: (): AgentReads => view,
+  provide: (next: AgentReads): void => {
+    view = next
+  },
+}

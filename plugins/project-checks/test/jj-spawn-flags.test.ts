@@ -8,11 +8,11 @@ import { Effect, FileSystem, Path } from 'effect'
  * JJ pages and colors when it believes stdout is a terminal, and most of these call sites parse what it prints (a
  * template, a summary, `file list`). A pager or an escape sequence would corrupt that, and the failure is silent: the
  * parse simply answers wrong. The flag lives once per runner (a helper that builds every argv), which is why this guard
- * checks the file that spawns rather than each call site: `makeJj` in `plugins/workspace-jj/src/jj.ts` and
+ * checks the file that spawns rather than each call site: `makeJj` in `plugins/workspace/src/jj.ts` and
  * `tooling/land/jj.ts` put it in front of every command they run.
  *
  * `--ignore-working-copy` is not checked here: whether a read needs the working copy is per call site and its proof is
- * `plugins/workspace-jj/test/jj-reads.system.test.ts` and `plugins/checkpoints/test/jj-adapter.system.test.ts`.
+ * `plugins/workspace/test/jj-reads.system.test.ts` and `plugins/checkpoints/test/jj-adapter.system.test.ts`.
  *
  * A spawn built from a variable (`const executable = config.executable ?? tool`) escapes the patterns below; add a
  * pattern when a new shape appears rather than widening this into a text search for "jj".
@@ -41,6 +41,7 @@ const workspaceFiles = Effect.gen(function* () {
   const files = (yield* fs.glob('{plugins/*/src,tooling}/**/*', { root, exclude: ['**/node_modules', '**/dist', '**/__snapshots__'] })).filter(
     file => (sourceFile.test(file) || scriptFile.test(file)) && !testPath.test(file),
   )
+
   assert.isAbove(files.length, 40, 'the scan reached the plugin sources and the tooling')
   return { root, files }
 })

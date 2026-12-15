@@ -17,6 +17,7 @@ const served = (name: string) =>
     const source = yield* fs.readFileString(path.join(import.meta.dirname, 'fixtures', 'replay', name))
     // A fixture must be a whole v1 archive: manifest, contiguous records, footer -- the strict reader is the check.
     const lines = yield* Codec.decodeArchive(source)
+
     return { source, lines }
   })
 

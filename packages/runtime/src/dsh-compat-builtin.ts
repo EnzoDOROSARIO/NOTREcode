@@ -1,8 +1,8 @@
-import { definePlugin } from '@notrecode/kernel'
+import { PluginControl } from '@notrecode/runtime-contracts/services'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { PluginControl } from './plugin-control.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 const DshCompatConfig = Schema.Struct({
   /** Where `@dshfiles/<name>` packages live, for `dsh.profile`. Default `~/dev/dshfiles/plugins/@dshfiles`. */

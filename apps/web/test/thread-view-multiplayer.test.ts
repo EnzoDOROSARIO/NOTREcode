@@ -2,8 +2,8 @@ import type { Command } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
 import type { Message as ThreadMessage } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
-import { ComposerBar } from '../src/web/shell/thread/composer-bar.ts'
-import { openThread, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '../src/web/shell/thread/thread-view-part.ts'
+import { ComposerBar } from '@notrecode/threads/web/composer-bar'
+import { openThread, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 
 /**
  * Multiplayer M9 on the thread view's Model: the shared composer sends one message per draft revision (`drafts.claim`),

@@ -16,5 +16,6 @@ export const diskConfig = Effect.fn('cli disk config')(function* (options: { rea
   }).pipe(Effect.provide(Digest.layerWebCrypto))
   const report = paths.project === null ? null : yield* trust.status(paths.project)
   const config = yield* loadConfig({ project: options.project, installation, includeProject: report === null || report.status === 'trusted' })
+
   return { home: paths.home, config }
 })

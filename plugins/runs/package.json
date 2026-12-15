@@ -6,17 +6,21 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./elsewhere-server": "./src/elsewhere-server.ts",
     "./authoring": "./src/authoring.ts",
     "./contracts": "./src/contracts.ts",
     "./run-control": "./src/run-control.ts",
     "./scope": "./src/run-scope.ts",
-    "./cli/threads": "./src/cli/threads.ts",
     "./cli/runs": "./src/cli/runs.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/elsewhere": "./src/ui/elsewhere.ts",
     "./ui/runs": "./src/ui/runs.ts",
+    "./web/run-control-component": "./src/ui/run-control-component.ts",
+    "./web/run-control-part": "./src/ui/run-control-part.ts",
     "./tui/runs": "./src/tui/runs.ts",
-    "./tui/elsewhere": "./src/tui/elsewhere.ts"
+    "./tui/elsewhere": "./src/tui/elsewhere.ts",
+    "./exposures": "./src/exposures.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -30,35 +34,16 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
-    "@notrecode/threads": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "xstate": "catalog:"
   },
-  "devDependencies": {
-    "@notrecode/events-bus": "workspace:*",
-    "@notrecode/kernel-test": "workspace:*"
-  },
   "notrecode": {
     "id": "runs",
+    "extends": [
+      "./web/run-control-part"
+    ],
     "cli": [
-      {
-        "path": [
-          "threads",
-          "digest"
-        ],
-        "summary": "A compact Markdown digest: participants, one line per turn, tool and file counts, final state, attention (no model call).",
-        "module": "./cli/threads",
-        "export": "digestThreadCommand",
-        "operations": [
-          "threads.get",
-          "messages.list",
-          "runs.list"
-        ],
-        "capabilities": [],
-        "json": "ThreadDigest {thread, participants[], turns[], tools[], files[], state{messages, lastSeq, lastAt, lastAuthor, run, unansweredCalls}, attention[], truncated}",
-        "complete": "thread"
-      },
       {
         "path": [
           "runs",
@@ -127,6 +112,21 @@
         "json": "{recorded, run, decision}",
         "complete": "run",
         "repl": false
+      }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "runs"
+        ],
+        "summary": "Durable runs: list, show, timeline, watch, follow, stop, approve, reject, cancel, pause, resume, retry. For runs inspect, enable tracing: notre plugins enable tracing.",
+        "alias": "r"
+      }
+    ],
+    "cliGuide": [
+      {
+        "chapter": "runs",
+        "text": "A run is durable work with a journal: an agent turn is a run of kind agent.turn. Runs park when a tool call needs\napproval (waitingApproval) and resume when someone answers, from any process. Closing a terminal never loses a run.\n\n  notre runs list [--state s --kind k --thread t --limit n] | show <id> | watch [<id>] [--after <cursor>]\n  notre runs approve <id> | reject <id> [--reason] | cancel <id> [--force] | pause <id> | resume <id> [--re-pin] | retry <id> [--re-pin]\n  notre runs kinds                            the run kinds plugins registered"
       }
     ],
     "tui": [

@@ -1,11 +1,16 @@
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
+import { entries as catalogRows } from './exposures.ts'
 import { backlogMentions } from './mentions.ts'
-import { contribute, definePlugin, KernelHandle, withInvocation, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { KernelHandle } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { reviewsAccept, reviewsMode, reviewsOpen, reviewsReject, reviewsRequestChanges } from '@notrecode/reviews/contracts'
 import { messagesSend } from '@notrecode/threads/contracts'
-import { workspacesIntegrate } from '@notrecode/workspace-jj/contracts'
+import { workspacesIntegrate } from '@notrecode/workspace/contracts'
 import { migrate } from '@notrecode/storage'
 import { Effect, type Layer, PubSub, Schedule, Schema, Stream } from 'effect'
 import { FetchHttpClient, type HttpClient } from 'effect/http'
@@ -37,7 +42,7 @@ import {
   operations,
 } from './contracts.ts'
 import { makeBacklog } from './service.ts'
-import { BacklogSettings } from './settings.ts'
+import { BacklogSettings, defaultColumns } from './settings.ts'
 import { backlogDispatchOrder, executorDispatchContributions } from './executor-dispatch.ts'
 import { makeStore, migrations } from './store.ts'
 import { syncSource } from './sync.ts'
@@ -162,6 +167,7 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
         Effect.gen(function* () {
           const local = yield* backlog.reconcileRuns
           const synced = withSources ? yield* sync(undefined) : []
+
           return { runs: local.runs, expired: local.expired, sources: synced }
         }).pipe(Effect.withSpan('backlog reconcile'))
 
@@ -208,7 +214,10 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
 
       // `@backlog:<id>` in a person's message: the item reaches the thread's turns (`mentions.ts`).
       const mentions = yield* backlogMentions(id => backlog.get(id))
+
       return [
+        // The harness catalog's rows moved here (composition wave 6c): `defaults: true` keeps `mcp.defaultExposures: false` dropping them.
+        whenLoaded(exposeTools({ name: 'backlog-catalog', defaults: true, entries: catalogRows })),
         DecisionCallers.declare({
           plugin: 'backlog',
           callers: [
@@ -255,6 +264,7 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
             Stream.unwrap(
               Effect.gen(function* () {
                 const subscription = yield* PubSub.subscribe(backlog.changes)
+
                 return Stream.concat(Stream.succeed({ _tag: 'Subscribed' as const }), Stream.fromSubscription(subscription))
               }),
             ),
@@ -356,7 +366,7 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
             boardPanel,
             boardLauncher,
             backlogMentionSource,
-            backlogPaletteScope,
+            backlogPaletteScope(settings.columns ?? defaultColumns),
             backlogItemRowKind,
             addCommand,
             addMessageMenuItem,

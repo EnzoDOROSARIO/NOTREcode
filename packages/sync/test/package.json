@@ -1,0 +1,14 @@
+{
+  "name": "@notrecode/sync-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/sql-sqlite-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/sync": "workspace:*",
+    "effect": "catalog:"
+  }
+}

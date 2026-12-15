@@ -1,5 +1,6 @@
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { type FileChange, PluginOperationFailed } from './plugin-switch-contracts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Reading and writing the plugin switches of a config file as JSON, with a snapshot to put it back: what the core
@@ -16,12 +17,15 @@ const isObject = Schema.is(JsonObject)
 
 /** A JSON file as an object; missing means none. */
 const readJsonObject = Effect.fn('config file read')(function* (file: string) {
+  // The span names its file, so a trace tells the onboarding state read from the installation's settings.
+  yield* Effect.annotateCurrentSpan('file', file)
   const fs = yield* FileSystem.FileSystem
   if (!(yield* fs.exists(file))) return Option.none<JsonObject>()
   const value = yield* Schema.decodeUnknownEffect(JsonText)(yield* fs.readFileString(file)).pipe(
     Effect.mapError(error => failed(`${file} is not valid JSON: ${error.message}`, 'Fix the JSON syntax, or move the file away to start from defaults.')),
   )
   if (!isObject(value)) return yield* failed(`${file} does not hold a JSON object`, 'Fix the file so it holds one JSON object.')
+
   return Option.some(value)
 })
 
@@ -29,7 +33,7 @@ const writeText = Effect.fn('config file write')(function* (file: string, text: 
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   yield* fs.makeDirectory(path.dirname(file), { recursive: true })
-  const temporary = `${file}.${Date.now().toString(36)}.tmp`
+  const temporary = `${file}.${WallClock.currentTimeMillis().toString(36)}.tmp`
   yield* fs.writeFileString(temporary, text)
   yield* fs.rename(temporary, file)
 })
@@ -37,18 +41,17 @@ const writeText = Effect.fn('config file write')(function* (file: string, text: 
 const writeJson = (file: string, value: Schema.Json) => writeText(file, `${JSON.stringify(value, null, 2)}\n`)
 
 /** A file's text, or none when it is missing: what a rollback writes back. */
-const snapshot = (file: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    return (yield* fs.exists(file)) ? Option.some(yield* fs.readFileString(file)) : Option.none<string>()
-  })
+const snapshot = Effect.fn('runtime snapshot')(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem
 
-const restore = (file: string, previous: Option.Option<string>) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    if (Option.isSome(previous)) return yield* fs.writeFileString(file, previous.value)
-    if (yield* fs.exists(file)) yield* fs.remove(file)
-  })
+  return (yield* fs.exists(file)) ? Option.some(yield* fs.readFileString(file)) : Option.none<string>()
+})
+
+const restore = Effect.fn('runtime restore')(function* (file: string, previous: Option.Option<string>) {
+  const fs = yield* FileSystem.FileSystem
+  if (Option.isSome(previous)) return yield* fs.writeFileString(file, previous.value)
+  if (yield* fs.exists(file)) yield* fs.remove(file)
+})
 
 const objectAt = (value: Schema.Json | undefined): JsonObject => (isObject(value) ? value : {})
 

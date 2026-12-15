@@ -1,0 +1,33 @@
+{
+  "name": "@notrecode/ai-accounts-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/sql-sqlite-node": "catalog:",
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@notrecode/agent-runtime-contracts": "workspace:*",
+    "@notrecode/ai-accounts": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/drop": "workspace:*",
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/inbox": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/relay": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/secret-stores": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/transport": "workspace:*",
+    "@notrecode/triggers": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*"
+  }
+}

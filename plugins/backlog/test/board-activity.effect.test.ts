@@ -65,6 +65,7 @@ const detail: ItemDetail = {
 /** The sheet, opened on the item the board holds: the board's own click, then the detail the operation answers with. */
 const sheet = Effect.gen(function* () {
   const scene = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
+
   return scene
     .resolve(LoadBoard, BacklogMessage.Loaded({ columns: [todo, done], items: [shown] }))
     .click(Locator.attr('id', 'backlog-card-k3f9'))

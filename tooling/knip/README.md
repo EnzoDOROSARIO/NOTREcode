@@ -8,11 +8,11 @@ than its cap in [caps.json](caps.json).
    package). A key with no cap has cap 0, so a new workspace or a new kind starts clean. Over a cap, the gate prints every
    finding of that key as `file:line message` and the fix. After removing findings, `node tooling/knip/main.ts --write`
    lowers the caps to the current counts; it never raises one.
-2. **The judge is the lint ratchet's.** [findings.ts](findings.ts) turns knip's JSON report into oxlint-shaped
-   diagnostics and [gate.ts](gate.ts) hands them to `LintRatchet.judge`, `lowered` and `findingsOf`
-   ([tooling/lint-ratchet/ratchet.ts](../lint-ratchet/ratchet.ts)), so both ratchets behave the same.
+2. **The judge is [caps.ts](caps.ts).** [findings.ts](findings.ts) turns knip's JSON report into oxlint-shaped
+   diagnostics and [gate.ts](gate.ts) hands them to `KnipCaps.judge` and `lowered`, then names each finding over a cap
+   with `OxlintReport.findingsOf` ([tooling/oxlint-report/report.ts](../oxlint-report/report.ts)).
 3. **Entry points are declared, not ignored.** [knip.jsonc](../../knip.jsonc) lists, per workspace glob, the files something
-   launches by path: `bench/*.ts`, plugin `ui/*.js` modules registered as `{ _tag: 'Module', path }`, processes tests spawn
+   launches by path: `verification/bench/*.ts`, plugin `ui/*.js` modules registered as `{ _tag: 'Module', path }`, processes tests spawn
    (`test/fixtures/*`), opt-in `smoke.ts` checks, `apps/cli/build.ts`, the Alchemy deploy configs and the docs site. The only
    ignores are lint-rule fixtures (data fed to oxlint), the per-operation types `pnpm run sdk:gen` emits, and the
    declarations of the globbed entries under 6.

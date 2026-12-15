@@ -17,5 +17,4 @@ tool      agent.children (agent_children)
 tool      wake.me (wake_me)
 tool      agents.send (agents_send)
 tool      agents.read (agents_read)
-tool      vision.look (vision_look)
 

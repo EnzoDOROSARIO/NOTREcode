@@ -55,6 +55,7 @@ const run = (options: {
         [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
         { concurrency: 'unbounded' },
       )
+
       return { code: Number(code), stdout, stderr }
     }),
   ).pipe(Effect.timeoutOption(Duration.millis(options.ceilingMillis)))

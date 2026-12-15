@@ -1,7 +1,8 @@
 import { type ConformanceReport, type IsolationTarget, runConformance } from '@notrecode/conformance'
-import { type AnyOperation, definePlugin, Kernel, type KernelShape, type Plugin } from '@notrecode/kernel'
-import type { Exposure } from '@notrecode/mcp'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation } from '@notrecode/kernel/operation'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
+import { type Exposure, toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { type BuiltinPlugin, local, type RuntimeServices } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Schema } from 'effect'
 import { PluginOperationFailed } from './contracts.ts'
@@ -36,7 +37,7 @@ export const builtinConformance = (options: {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-conformance-' })
-      const scratch = local({ project: null, builtins: options.catalog, pluginLoad: 'off', eventsBackend: 'in-process' }).pipe(
+      const scratch = local({ project: null, builtins: () => options.catalog, pluginLoad: 'off', eventsBackend: 'in-process' }).pipe(
         Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } }))),
       )
       return yield* Effect.gen(function* () {
@@ -82,5 +83,6 @@ export const servedConformance = (options: {
     const base = { exposures: yield* exposuresOf(options.kernel), skip: ['isolated-setup', 'hot-reload'] as const }
     const report: ConformanceReport =
       options.isolation === undefined ? yield* runConformance(served, base) : yield* runConformance(served, { ...base, isolation: options.isolation })
+
     return [report]
   }).pipe(Effect.withSpan('plugins conformance', { attributes: { plugin: options.id, kind: 'served' } }))

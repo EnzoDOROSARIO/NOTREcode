@@ -310,7 +310,10 @@ describe('the second wave of retired commands prints what the hand-written ones 
         yield* dirs.write('broken.json', '{"format":"nope"}\n')
         yield* check('threads-import-invalid', ['threads', 'import', dirs.file('broken.json')])
 
-        // Federation is off in a fresh home, so this is the refusal, printed where it always was.
+        // Federation is not set up in a fresh home, so this is the refusal, printed where it always was. Its plugin is off by
+        // default since d01f656f, and the refusal is the plugin's own: turn the plugin on, leave federation unconfigured.
+        const enabled = yield* notre(dirs, ['plugins', 'enable', 'federation'])
+        assert.isTrue(enabled.success, enabled.output)
         yield* check('threads-remote-list', ['threads', 'remote', 'list'])
         assert.deepStrictEqual(parity.mismatches, [])
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

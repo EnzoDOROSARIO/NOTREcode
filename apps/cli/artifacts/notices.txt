@@ -1,3 +1,3 @@
-$ mao threads list  # in a project with an untrusted .maocode/
-project triggers in <project>/.maocode are not loaded: the project is not trusted. Run `mao trust` to load them; this shows once.
-no threads yet; create one with `mao threads new "<title>"`, and `mao threads list --all` shows the archived ones.
+$ notre threads list  # in a project with an untrusted .notrecode/
+project triggers in <project>/.notrecode are not loaded: the project is not trusted. Run `notre trust` to load them; this shows once.
+no threads yet; create one with `notre threads new "<title>"`, and `notre threads list --all` shows the archived ones.

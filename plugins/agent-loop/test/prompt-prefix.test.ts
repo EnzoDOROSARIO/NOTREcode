@@ -77,6 +77,7 @@ describe('the Windows host block', () => {
   const hostOn = (platform: string, shell: string) =>
     Effect.gen(function* () {
       const host = yield* Host
+
       return { ...host, platform, env: Effect.succeed({ NOTRECODE_SHELL: shell }) }
     })
 

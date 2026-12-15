@@ -1,9 +1,9 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /**
  * Agent tools for public X posts and local animation references, ported from `@dshfiles/tweet-context` 0.1.0 (MIT,
- * ~/dev/dshfiles). Images (photos, sampled video frames, animation key frames) are stored with `artifacts.put` and
+ * <dshfiles>). Images (photos, sampled video frames, animation key frames) are stored with `artifacts.put` and
  * listed in `images`, so the artifacts plugin attaches them to the next model request for vision models.
  */
 

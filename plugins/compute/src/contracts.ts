@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
 
 const Positive = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
@@ -40,7 +40,7 @@ export const OnDemandPolicy = Schema.Struct({
 })
 export type OnDemandPolicy = typeof OnDemandPolicy.Type
 
-export const machineStates = ['requested', 'booting', 'enrolling', 'ready', 'draining', 'released', 'failed'] as const
+const machineStates = ['requested', 'booting', 'enrolling', 'ready', 'draining', 'released', 'failed'] as const
 export const MachineState = Schema.Literals(machineStates)
 export type MachineState = typeof MachineState.Type
 
@@ -123,8 +123,8 @@ export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()('Comput
   hint: Schema.String,
 }) {}
 
-export const ComputeError = Schema.Union([ComputeProviderUnknown, ComputeNotConfigured, MachineNotFound, ComputeFailure])
-export type ComputeError = typeof ComputeError.Type
+const ComputeError = Schema.Union([ComputeProviderUnknown, ComputeNotConfigured, MachineNotFound, ComputeFailure])
+type ComputeError = typeof ComputeError.Type
 
 export const computeProviders = defineOperation({
   id: 'compute.providers',
@@ -138,6 +138,7 @@ export const computeProviders = defineOperation({
 export const computeProvision = defineOperation({
   id: 'compute.provision',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Provisions a machine with a provider, starts a fleet worker on it with a one-time enrollment token and waits until it joined. Durable: a crash mid-provision resumes or cleans up. The machine is released after its idle TTL. Spends money or machine time: runs only when the user asked.',
   input: Schema.Struct({
@@ -177,6 +178,7 @@ export const computeGet = defineOperation({
 export const computeRelease = defineOperation({
   id: 'compute.release',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Drains the machine (its worker finishes what it holds), destroys it and records its cost. A machine still provisioning is cancelled and cleaned up. Destructive: needs confirm true; runs only when the user asked.',
   input: Schema.Struct({
@@ -272,6 +274,7 @@ export const computeAdapterForkBatch = defineOperation({
 export const computeFork = defineOperation({
   id: 'compute.fork',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Forks a ready machine into count copies (its prepared state: installed tools, caches, checkouts), each a new machine with its own fleet worker, enrolled like compute.provision and released like any machine. Only providers with the fork capability (compute.providers). Spends money or machine time: runs only when the user asked.',
   input: Schema.Struct({
@@ -313,6 +316,3 @@ export const operations = [
  * `operations` (the plugin's own registration list) is not the CLI's list.
  */
 export const clientOperations = [computeProviders, computeProvision, computeList, computeGet, computeRelease, computeFork] as const
-
-/** The ids of the operations a runtime serves to clients; the adapter seams stay in-process. */
-export const computeClientOperationIds: ReadonlyArray<string> = clientOperations.map(operation => operation.id)

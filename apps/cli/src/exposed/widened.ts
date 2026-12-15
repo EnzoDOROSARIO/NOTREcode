@@ -24,12 +24,14 @@ const Learned = Schema.fromJsonString(Schema.Struct({ operations: Schema.Array(S
 
 const learnedFile = Effect.gen(function* () {
   const path = yield* Path.Path
+
   return path.join((yield* locate).home, 'cache', 'cli-boot-widened.json')
 })
 
 const learned = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const text = yield* fs.readFileString(yield* learnedFile)
+
   return (yield* Schema.decodeUnknownEffect(Learned)(text)).operations
 }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
 
@@ -41,6 +43,7 @@ export const unlessWidened = (options: {
   Effect.gen(function* () {
     if (Option.isNone(options.only)) return options.only
     const widened = new Set([...knownWidened, ...(yield* learned)])
+
     return options.operations.some(operation => widened.has(operation)) ? Option.none() : options.only
   }).pipe(Effect.withSpan('cli boot widened'))
 

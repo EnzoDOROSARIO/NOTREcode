@@ -1,16 +1,19 @@
 import { assert, describe } from '@effect/vitest'
 import { agentEvents, agentInterrupt, agentRun, agentsGet, agentSteer, agentsList, isAgentProgress } from '@notrecode/agent-loop'
 import { agentQueueList } from '@notrecode/agent-loop/queue'
-import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { inboxList } from '@notrecode/inbox/contracts'
-import { usageReport, usageThread } from '@notrecode/observability'
+import { usageThread } from '@notrecode/observability/usage'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { JournalError, runsApprove, runsGet, runsList, runsStart, runsWatch } from '@notrecode/runs'
 import { approvalsPlugin } from '@notrecode/tools-core'
 import { interruptPartKind, messagesSend, messagesWatch, type Message, threadsModel } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Option, Schedule, Schema, Stream } from 'effect'
-import { ExternalTurnOutput } from '@notrecode/agent-runtime-contracts'
+import { ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
 import { ExternalThreadHistory } from '../src/history.ts'
-import { harnessProcesses } from '../src/index.ts'
+import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { agentOscKind } from '../src/notification.ts'
 import { findPart, live, messagesOf, scratch, session, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
 
@@ -488,6 +491,21 @@ describe.concurrent('external agent runtimes', () => {
   )
 
   live(
+    'a codex CLI that exits cleanly before its turn.completed line fails the turn instead of completing it with no answer',
+    () =>
+      withSession('codex', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('stop-early')
+          const started = yield* kernel.invoke(agentRun, { threadId, agent: 'codex', wait: true })
+          assert.strictEqual(started.state, 'failed', 'a turn whose turn.completed line never came is not a completed turn')
+          assert.include((yield* kernel.invoke(runsGet, { runId: started.runId })).reason ?? '', 'result')
+        }),
+      ),
+    spawns(1),
+  )
+
+  live(
     'resume: false always starts a fresh CLI session',
     () =>
       withSession('claude-fresh', () =>
@@ -576,6 +594,21 @@ describe.concurrent('external agent runtimes', () => {
         }),
       ),
     spawns(1) + 5_000,
+  )
+
+  live(
+    'a claude-code CLI that exits cleanly before its result line fails the turn instead of completing it with no answer',
+    () =>
+      withSession('claude', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('stop-early')
+          const started = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+          assert.strictEqual(started.state, 'failed', 'a turn whose result never came is not a completed turn')
+          assert.include((yield* kernel.invoke(runsGet, { runId: started.runId })).reason ?? '', 'result')
+        }),
+      ),
+    spawns(1),
   )
 
   live(

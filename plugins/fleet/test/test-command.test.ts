@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { type TestsRunOutput, testsRun } from '../src/contracts.ts'
@@ -53,6 +53,7 @@ const startOne = Effect.fn('test-command cluster')(function* () {
     ),
   )
   yield* coordinator.awaitWorkers(1)
+
   return { root, kernel }
 })
 

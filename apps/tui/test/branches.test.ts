@@ -18,7 +18,7 @@ const record = (name: string, seen: Seen) =>
 describe('branches', () => {
   it.layer(NodeServices.layer)(it => {
     it.effect(
-      'the palette’s "Branches of this thread" shows threads.tree for the open thread, with the fork under it',
+      'the `/tree` the threads plugin contributes shows threads.tree for the open thread, with the fork under it',
       () =>
         Effect.gen(function* () {
           const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
@@ -43,9 +43,11 @@ describe('branches', () => {
           const thread = answered.model.selected ?? ''
           const fork = yield* connection.invoke(threadsFork, { threadId: thread, atSeq: 1 })
 
-          yield* term.press('ctrl+p')
-          yield* term.type('Branches')
-          yield* frames.until(seen => seen.model.overlay._tag === 'Palette' && seen.model.tools !== null && seen.text.includes('Branches of this thread'))
+          // The contributed slash commands are read when the slash list opens (the boot does not pay for the catalog), so
+          // the list is opened first and the row waited for, then its own name typed.
+          yield* term.type('/')
+          yield* frames.until(seen => seen.model.composerCommands.some(command => command.slash === 'tree'))
+          yield* term.type('tree')
           yield* term.press('return')
           const shown = yield* frames.until(seen => seen.model.overlay._tag === 'OpResult' && seen.text.includes('(fork@1)'))
           assert.include(shown.text, `└ ${fork.id.slice(0, 20)}`)
@@ -54,8 +56,9 @@ describe('branches', () => {
           yield* term.press('escape', 'ctrl+q')
           yield* Fiber.join(tui)
         }).pipe(Effect.scoped),
-      // A cold local runtime boot (SQLite, every built-in) and one scripted turn.
-      10_000,
+      // A cold local runtime boot (SQLite, every built-in) and one scripted turn: measured 10.0 s on a loaded m1 (the gate's
+      // own run timed out at the limit), and each frame wait in `harness.ts` already budgets 20 s, so this one outlasts them.
+      30_000,
     )
   })
 })

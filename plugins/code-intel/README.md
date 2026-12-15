@@ -36,7 +36,7 @@ point. Servers are started lazily, kept per workspace root and plugin scope, and
 
 ```ts
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { codeIntelPlugin } from '@notrecode/code-intel'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Effect, Layer } from 'effect'

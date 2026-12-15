@@ -115,16 +115,19 @@ Guards and observers accumulate across scopes; a lower scope opts out only where
 
 Per-field merge strategy declared on the Schema (Effect `Combiner`/`Reducer`): `unique` (conflict = error, default), `override`, `union`, `ordered` (before/default/after buckets, never import order), `deep`. Every resolved value keeps provenance (scope + file).
 
-Compositions are data: stored, versioned, diffed and rolled back like code. Format (`DECIDED` 2026-11-24): TS modules for plugins; `maocode.composition` v1 (JSON/YAML) for user/agent-authored compositions, applied by the kernel's `arrangeContributions` seam ([plugins/compositions](../plugins/compositions/README.md)).
+Compositions are data: stored, versioned, diffed and rolled back like code. Format (`DECIDED` 2026-11-24): TS modules for plugins; `notrecode.composition` v1 (JSON/YAML) for user/agent-authored compositions, applied by the kernel's `arrangeContributions` seam ([plugins/compositions](../plugins/compositions/README.md)).
 
 ### Streams and subscriptions
 
-1. `aroundSubscribe` wraps the lifecycle (auth, reconnect, sharing).
-2. `mapStream` transforms per element with backpressure.
-3. `tapStream` observes.
-4. Subscription decorators supply `{ snapshot, delta }` mappers, or one pure projection applied to both.
-5. Identical subscriptions are multicast (`RcMap` keyed by `(opId, planHash, inputKey)`).
-6. `RpcMiddleware` stays transport-level only; it cannot see stream elements.
+Streams (`stream` and `subscription`) use the same six unified phases as unary operations (`packages/kernel/src/contribution.ts`), with `impl` and `around` operating on `Stream.Stream`:
+
+1. `admit` guards before the stream starts (refusing guards emit `Denied` or `Asked` to observers).
+2. `prepare` transforms the input before `around` and `impl`.
+3. `around` (`wrap(next) → next`) wraps the stream lifecycle (auth, reconnect, retry, sharing).
+4. `impl` (`run(input, previous)`) produces the stream; replacement can delegate to `previous`.
+5. `finalize` (`map(output, input) → output`) transforms per element with backpressure.
+6. `observe` (`tap(event) → void`) sees `Started`, one `Element` per element, then `Completed { elements }` or `Failed`.
+7. Subscriptions declare `onGenerationChange: 'keep' | 'restart'`; snapshot/delta framing and resume tokens live in `packages/transport`, and `RpcMiddleware` stays transport-level only (it cannot see stream elements).
 
 ### Fast path
 
@@ -210,5 +213,5 @@ The kernel only knows typed contributions. An `external-hooks` plugin reads Clau
 3. Strict vs lenient resolution: strict for `impl` conflicts (proposed), lenient for dangling constraints.
 4. Per-element stream mappers and backpressure limits.
 5. Type safety of decorators that add context downstream (`RpcMiddleware`-style `provides`) across dynamically loaded plugins.
-6. ~~Declarative composition format.~~ Decided: `maocode.composition` v1 (see Configuration merge).
+6. ~~Declarative composition format.~~ Decided: `notrecode.composition` v1 (see Configuration merge).
 7. Whether the closed band enum turns into a new priority war; keep it closed and visible in `explain`.

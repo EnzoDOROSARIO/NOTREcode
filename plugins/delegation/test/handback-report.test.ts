@@ -1,10 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
-import { contribute, definePlugin, Kernel, type KernelShape, type Plugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedStep, type ScriptedTurn } from '@notrecode/models'
 import { type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
-import { builtin, builtinPlugins, local, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Effect, FileSystem, Layer, Ref, Schema, type Scope, Stream } from 'effect'
@@ -127,7 +129,7 @@ const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel 
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [...builtinPlugins.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
+    builtins: distribution => [...distribution.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
     plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin(options.delegation), ...options.fixtures],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
@@ -152,6 +154,7 @@ const awaitReport = (kernel: KernelShape, threadId: string) =>
       Stream.runHead,
       Effect.timeoutOption('15 seconds'),
     )
+
     return (yield* kernel.invoke(messagesList, { thread: threadId, limit: 500 })).messages
   })
 

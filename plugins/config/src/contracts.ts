@@ -1,6 +1,7 @@
+import { ConfigStoreFailure, PendingRestart } from '@notrecode/runtime-contracts/services'
 import { PluginSurface } from '@notrecode/runtime-contracts/plugin-surface'
-import { defineOperation } from '@notrecode/kernel'
-import { ConfigStoreFailure, PendingRestart, SettingApply } from '@notrecode/runtime/schemas'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { SettingApply } from '@notrecode/runtime/schemas'
 import { Schema } from 'effect'
 
 export { ConfigStoreFailure }
@@ -160,6 +161,7 @@ const WriteErrors = Schema.Union([ConfigKeyUnknown, ConfigScopeRefused, ConfigVa
 export const configSchema = defineOperation({
   id: 'config.schema',
   kind: 'query',
+  exposure: ['default'],
   description:
     'The settings registry: every plugin with its settings (key, description, JSON Schema, default, scopes, live, reconnect or restart, secret). Filter by plugin or key.',
   input: Schema.Struct({ plugin: Schema.optionalKey(Schema.String), key: Schema.optionalKey(Schema.String) }),
@@ -170,6 +172,7 @@ export const configSchema = defineOperation({
 export const configGet = defineOperation({
   id: 'config.get',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Effective values with where each came from (default, installation, project, thread or env) and every layer that sets it. Without key: every setting, or one plugin with `plugin`; `keys` reads several settings at once, one answer per key in that order.',
   input: Schema.Struct({
@@ -217,6 +220,7 @@ const WriteInput = {
 export const configSet = defineOperation({
   id: 'config.set',
   kind: 'mutation',
+  exposure: ['admin'],
   // One whole value at one key: a write a dropped connection cut is sent again once it is back (the status bar, panel names).
   idempotent: true,
   description:
@@ -229,6 +233,7 @@ export const configSet = defineOperation({
 export const configUnset = defineOperation({
   id: 'config.unset',
   kind: 'mutation',
+  exposure: ['admin'],
   description: 'Remove one setting from a scope so it inherits again (reset to default). Run only when the user asked.',
   input: Schema.Struct({ key: Schema.String, ...WriteInput }),
   output: SetResult,
@@ -280,6 +285,7 @@ export type HistoryRow = typeof HistoryRow.Type
 export const configHistory = defineOperation({
   id: 'config.history',
   kind: 'query',
+  exposure: ['default'],
   description:
     'The settings changes this installation remembers, newest first: each with its key, layer (installation, profile, project or thread), the value before and after, who made it and how (set, unset, revert, undo, import, write), and the change that reverted it. Filter by key, layer or profile.',
   input: Schema.Struct({
@@ -298,6 +304,7 @@ export type RevertResult = typeof RevertResult.Type
 export const configRevert = defineOperation({
   id: 'config.revert',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Put back the value one remembered change replaced (its id from config.history), as a new change in the same file; the history keeps both. A value changed again since is left alone and named. Run only when the user asked.',
   input: Schema.Struct({ id: Schema.String.annotate({ description: 'The change to revert, as config.history lists it.' }) }),
@@ -315,6 +322,7 @@ export type UndoResult = typeof UndoResult.Type
 export const configUndo = defineOperation({
   id: 'config.undo',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Puts back the value the last config.set or config.unset replaced, in the file that write changed (the last one in `scope` when given). A value changed by hand since is left alone and named. Run only when the user asked.',
   input: Schema.Struct({
@@ -340,6 +348,7 @@ export const DiffGroup = Schema.Struct({ plugin: Schema.String, settings: Schema
 export const configDiff = defineOperation({
   id: 'config.diff',
   kind: 'query',
+  exposure: ['default'],
   description: 'Everything that differs from the defaults (every setting a file or the environment sets), grouped by plugin, with its source.',
   input: Schema.Struct({ plugins: Schema.optionalKey(Schema.Array(Schema.String)), ...Where }),
   output: Schema.Struct({
@@ -354,6 +363,7 @@ export const SearchHit = Schema.Struct({ setting: EffectiveSetting, score: Schem
 export const configSearch = defineOperation({
   id: 'config.search',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Find settings by key, plugin or description: every word must match (case and accents ignored). `@modified` in the query, or `modified: true`, keeps only non-defaults.',
   input: Schema.Struct({
@@ -474,6 +484,7 @@ export type ExportResult = typeof ExportResult.Type
 export const configExport = defineOperation({
   id: 'config.export',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'A versioned, shareable document of what differs from the defaults: all of it, some plugins or some keys. Secrets are never exported, only their secret:ALIAS references. Also a short share string for small profiles.',
   input: Schema.Struct({
@@ -548,6 +559,7 @@ export type ImportResult = typeof ImportResult.Type
 export const configImport = defineOperation({
   id: 'config.import',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Preview, then apply, a config export (document or share string). Without apply it changes nothing and returns the diff. `apply: true` needs `confirm: true` and runs only when the user asked. `merge` keeps local settings the document does not name; `replace` unsets them within the selected plugins.',
   input: Schema.Struct({
@@ -604,6 +616,7 @@ export type ConfigChange = typeof ConfigChange.Type
 export const configChanges = defineOperation({
   id: 'config.changes',
   kind: 'subscription',
+  exposure: ['ui'],
   description: 'Every setting this process writes (set, unset, import, write), as it is written: what a live view or a live-applying plugin follows.',
   input: Schema.Struct({}),
   output: ConfigChange,

@@ -1,0 +1,88 @@
+$ notre orgs / members / threads share … (one session: enable, organization, members, custom role, invitation, private thread with a grant, sole-owner refusal)
+$ notre plugins enable members
+enabled members
+  <tmp>/home/config.json: plugins.builtin.members.enabled = true
+  generation 3: +members
+
+$ notre members me
+you are local (acting for local)
+membership is off: no organization exists
+you own this installation
+
+$ notre orgs create acme --name Acme
+organization acme created; you are its owner (the default organization)
+
+$ notre members add acme alice --role member --name Alice
+alice is member in acme
+
+$ notre orgs roles set acme reader --operations messages.list --operations threads.get
+role reader: messages.list, threads.get
+
+$ notre members add acme bob --role reader
+bob is reader in acme
+
+$ notre members list acme
+participant  role    project  source  name
+local        owner   -        local   -
+alice        member  -        token   Alice
+bob          reader  -        token   -
+
+$ notre orgs roles list acme
+role    built-in  operations
+owner   yes       *
+admin   yes       *
+member  yes       threads.get, threads.export, threads.fork, threads.tree, threads.diff, threads.access, messages.list, messages.watch, presence.get, agent.context, agent.events, agent.children, runs.get, runs.list, runs.watch, runs.timeline, runs.children, messages.send, threads.create, agent.run, agent.steer, agent.interrupt, agent.mode, agent.delegate, threads.handoff, runs.start, runs.cancel, runs.pause, runs.resume, runs.retry, runs.signal, runs.approve, runs.reject, agent.plan.approve, threads.rename, threads.archive, threads.unarchive, threads.link
+viewer  yes       threads.get, threads.export, threads.fork, threads.tree, threads.diff, threads.access, messages.list, messages.watch, presence.get, agent.context, agent.events, agent.children, runs.get, runs.list, runs.watch, runs.timeline, runs.children
+reader            messages.list, threads.get
+
+$ notre members invite acme --role viewer
+invitation to acme as viewer, valid until <time>:
+mi_<code>
+The code is shown once. The invitee runs: notre members accept <code>
+
+$ notre threads new 'Release plan' --json
+{
+  "id": "<id>",
+  "title": "Release plan",
+  "project": "<tmp>/project",
+  "archivedAt": null,
+  "forkedFrom": null,
+  "importedFrom": null,
+  "createdBy": {
+    "id": "local",
+    "kind": "human",
+    "installation": null
+  },
+  "createdAt": 1795600659106,
+  "updatedAt": 1795600659106
+}
+
+$ notre threads unshare <id>
+<id>: private in acme
+your rights: read, queue, steer, approve, manage
+
+$ notre threads share <id> --with bob --rights read
+<id>: private in acme
+your rights: read, queue, steer, approve, manage
+  bob: read (by local)
+
+$ notre threads access <id>
+<id>: private in acme
+your rights: read, queue, steer, approve, manage
+  bob: read (by local)
+
+$ notre members remove acme local --yes
+error: local is the sole owner of acme
+hint: Make someone else an owner first (notre members update acme <participant> --role owner), or remove the organization (notre orgs remove acme --yes).
+
+$ notre orgs get acme
+acme (Acme)
+  local	owner	local
+  alice	member	token
+  bob	reader	token
+projects: 
+roles: 5
+
+$ notre orgs list
+org   name  default  created
+acme  Acme  yes      <time>

@@ -1,47 +1,49 @@
-$ mao plugins discover (one session: every plugin, a query, a built-in turned off, an index plugin, no match)
-$ mao plugins discover   # head only; reviews turned off here, linear-sync from the public catalog
+$ notre plugins discover (one session: every plugin, a query, a built-in turned off, an index plugin, no match)
+$ notre plugins discover   # head only; reviews turned off here, linear-sync from the public catalog
 ● activity              on   What happened recently, as one timeline: runs, gua…
 ○ advisor               off  Ask a second model for a review or an opinion on t…
 ● agent-plan            on   An agent's step-by-step plan per thread, pinned in…
 ● agent-presets         on   Named agent roles as data: a preset gives a thread…
 ● agent-toolkit         on   See everything the agent of a thread can use: the…
-○ agent-browser         off  A browser per thread: one Chromium process this in…
+○ agent-loop            off  The native agent loop: a durable turn that builds…
   …
-55 of 104 on, 1 in the public catalog; `mao plugins discover <id>` for its features and next command
+60 of 131 on, 1 in the catalogs; `notre plugins discover <id>` for its features and next command
 
-$ mao plugins discover linear two-way
+$ notre plugins discover linear two-way
 + linear-sync  get  Your Linear issues, mirrored into the backlog both ways.
-1 in the public catalog; `mao plugins discover <id>` for its features and next command
+1 in the catalogs; `notre plugins discover <id>` for its features and next command
 
-$ mao plugins discover reviews
+$ notre plugins discover reviews
 ○ reviews · off
 Review gates: a run ends in review with its diff, files, commands and tests, and waits for a person or a reviewer agent to accept, request changes or reject. Also approval envelopes.
 source    built in
-features (6)
+features (7)
   review-gates        A finished run waits for review instead of completing: Wi…
   changes             Accept, request changes or reject, with the diff in view:…
   line-comments       Comment on a diff line and send it with your next message…
   thread-diff         Review a thread's whole change set in one diff: reviews.t…
+  changed-images      See a changed image in the review instead of a binary pla…
   agent-reviewer      A reviewer agent goes first, and its quotes are checked:…
   approval-envelopes  Approve a bounded scope once, not every call: An approval…
 use cases
   Review agent changes like a pull request: comment on diff lines, request changes, and the text goes back to the agent as its next turn.
   Let a reviewer agent go first: `reviews.mode: agent-then-human` has a second agent review before you see it.
   Pre-approve a bounded action: an envelope approves one operation with fixed inputs for a while, so an agent can run it unattended.
-screens   10 (the web Discover page shows them)
-next      mao plugins enable reviews
+screens   12 (the web Discover page shows them)
+next      notre plugins enable reviews
 this installation has it off
 
-$ mao plugins discover linear-sync
+$ notre plugins discover linear-sync
 + Linear sync (linear-sync) 1.2.0 · get
 Your Linear issues, mirrored into the backlog both ways.
-source    npm:maocode-linear-sync@1.2.0
+source    npm:notrecode-linear-sync@1.2.0
+catalog   127.0.0.1
 signature unsigned
 features (1)
   mirror  Mirror issues: Two-way sync of titles, states and comments.
-next      mao plugins add npm:maocode-linear-sync@1.2.0
-the public catalog lists it and this installation does not have it
+next      notre plugins add npm:notrecode-linear-sync@1.2.0 --expected-integrity sha256-2222222222222222222222222222222222222222222222222222222222222222
+the catalog 127.0.0.1 lists it and this installation does not have it
 
-$ mao plugins discover codegen
+$ notre plugins discover codegen
 no plugin matches "codegen"
-every plugin: mao plugins discover; a plugin by its source: mao plugins add <source>
+every plugin: notre plugins discover; a plugin by its source: notre plugins add <source>

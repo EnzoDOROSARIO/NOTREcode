@@ -46,6 +46,7 @@ const writePlugin = (
             notrecode: value,
           }
     yield* fs.writeFileString(path.join(folder, 'package.json'), JSON.stringify(manifest))
+
     return folder
   })
 
@@ -173,6 +174,57 @@ describe('the plugin surface tables', () => {
       const second = yield* Effect.exit(renderPluginSurfaces({ root: duplicate, distribution: ships('@fixture/one', '@fixture/two') }))
       assert.isTrue(Exit.isFailure(second))
       assert.include(Exit.isFailure(second) ? Cause.pretty(second.cause) : '', 'More than one plugin declares the "daemon" entry')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('collect declared command groups and guide chapters, and refuse a group or a chapter two plugins claim', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const scratch = yield* fs.makeTempDirectoryScoped()
+      const one = yield* fs.makeTempDirectoryScoped({ dir: scratch })
+      yield* writePlugin(one, 'hello', {
+        id: 'hello',
+        cliGroups: [{ path: ['hello'], summary: 'Greetings.', alias: 'h', everyday: true }],
+        cliGuide: [{ chapter: 'hello', text: 'How greetings work.' }],
+      })
+      const generated = yield* renderPluginSurfaces({ root: one, distribution: ships('@fixture/hello') })
+      const help = generated[surfaceFiles.indexOf('apps/cli/src/contributed-help.gen.ts')]
+      assert.include(help, '{"path":["hello"],"summary":"Greetings.","alias":"h","everyday":true,"plugin":"hello"}')
+      assert.include(help, '{"chapter":"hello","text":"How greetings work.","plugin":"hello"}')
+
+      const groups = yield* fs.makeTempDirectoryScoped({ dir: scratch })
+      yield* writePlugin(groups, 'one', { id: 'one', cliGroups: [{ path: ['hello'], summary: 'One.' }] })
+      yield* writePlugin(groups, 'two', { id: 'two', cliGroups: [{ path: ['hello'], summary: 'Two.' }] })
+      const twice = yield* Effect.exit(renderPluginSurfaces({ root: groups, distribution: ships('@fixture/one', '@fixture/two') }))
+      assert.include(Exit.isFailure(twice) ? Cause.pretty(twice.cause) : '', 'More than one plugin declares the notre hello group')
+
+      const chapters = yield* fs.makeTempDirectoryScoped({ dir: scratch })
+      yield* writePlugin(chapters, 'one', { id: 'one', cliGuide: [{ chapter: 'hello', text: 'One.' }] })
+      yield* writePlugin(chapters, 'two', { id: 'two', cliGuide: [{ chapter: 'hello', text: 'Two.' }] })
+      const again = yield* Effect.exit(renderPluginSurfaces({ root: chapters, distribution: ships('@fixture/one', '@fixture/two') }))
+      assert.include(Exit.isFailure(again) ? Cause.pretty(again.cause) : '', 'More than one plugin declares the notre guide hello chapter')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('collect a declared mount for the server with a lazy loader, and refuse a prefix two plugins claim', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const scratch = yield* fs.makeTempDirectoryScoped()
+      const single = yield* fs.makeTempDirectoryScoped({ dir: scratch })
+      yield* writePlugin(single, 'hello', { id: 'hello', mounts: [{ prefix: '/hello/', module: './cli/hello' }] })
+      const generated = yield* renderPluginSurfaces({ root: single, distribution: ships('@fixture/hello') })
+      const mounts = generated[surfaceFiles.indexOf('packages/runtime/src/http-mounts.gen.ts')]
+      assert.include(
+        mounts,
+        `{ plugin: "hello", prefix: "/hello/", load: () => import('@fixture/hello/cli/hello') },`,
+        'the server loads the module only when it binds',
+      )
+      const duplicate = yield* fs.makeTempDirectoryScoped({ dir: scratch })
+      yield* writePlugin(duplicate, 'one', { id: 'one', mounts: [{ prefix: '/hello/', module: './cli/hello' }] })
+      yield* writePlugin(duplicate, 'two', { id: 'two', mounts: [{ prefix: '/hello/', module: './cli/hello' }] })
+      const exit = yield* Effect.exit(renderPluginSurfaces({ root: duplicate, distribution: ships('@fixture/one', '@fixture/two') }))
+      assert.isTrue(Exit.isFailure(exit))
+      assert.include(Exit.isFailure(exit) ? Cause.pretty(exit.cause) : '', '@fixture/one and @fixture/two both mount /hello/')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

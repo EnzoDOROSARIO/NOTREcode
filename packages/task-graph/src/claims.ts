@@ -49,6 +49,13 @@ const reservedSegments = new Set(['.git', '.jj', '.notrecode'])
 const overlapHint = (nouns: ClaimNouns) =>
   `Give every path one owning ${nouns.one}: a file two executors write is a conflict the landing has to resolve by hand.`
 
+type RefusalByTag = { readonly [Tag in ClaimRefusal['_tag']]: Extract<ClaimRefusal, { readonly _tag: Tag }> }
+
+/** One wording per refusal tag: a new tag without its wording does not compile. */
+type RefusalWordings = { readonly [Tag in keyof RefusalByTag]: (refusal: RefusalByTag[Tag]) => ClaimDescription }
+
+const wordingOf = <Tag extends keyof RefusalByTag>(wordings: RefusalWordings, tag: Tag, refusal: RefusalByTag[Tag]): ClaimDescription => wordings[tag](refusal)
+
 /** The DAG-independent claim rules both an orders batch and a swarm apply. */
 export class PathClaims {
   /**
@@ -75,18 +82,20 @@ export class PathClaims {
 
   /** The one wording of a claim refusal both callers read: its message names both sides, its hint the edit that fixes it. */
   static readonly describe = (refusal: ClaimRefusal, nouns: ClaimNouns): ClaimDescription => {
-    switch (refusal._tag) {
-      case 'DuplicateKey':
+    const wordings: RefusalWordings = {
+      DuplicateKey: refusal => {
         return {
           message: `two ${nouns.many} share the key ${refusal.key}`,
           hint: `Give every ${nouns.one} its own \`key\`: it is how a refusal, a retry and a landed result name the ${nouns.one} they are about.`,
         }
-      case 'EmptyOwn':
+      },
+      EmptyOwn: refusal => {
         return {
           message: `${nouns.one} ${refusal.key} owns no file`,
           hint: `Name the exact files this ${nouns.one} may write in \`own\`: one that owns nothing has nothing to do and nothing to check before landing.`,
         }
-      case 'Path': {
+      },
+      Path: refusal => {
         const named = `${nouns.one} ${refusal.key} names ${JSON.stringify(refusal.path)}`
         switch (refusal.rule) {
           case 'whitespace':
@@ -137,8 +146,8 @@ export class PathClaims {
               hint: 'Leave `.git`, `.jj` and `.notrecode` alone: a claim writes the project, never the harness’s or the repository’s own state.',
             }
         }
-      }
-      case 'SameFile':
+      },
+      SameFile: refusal => {
         return {
           message:
             refusal.first.key === refusal.second.key
@@ -146,7 +155,8 @@ export class PathClaims {
               : `${nouns.many} ${refusal.first.key} and ${refusal.second.key} both own ${refusal.first.path}`,
           hint: overlapHint(nouns),
         }
-      case 'Nested':
+      },
+      Nested: refusal => {
         return {
           message:
             refusal.outer.key === refusal.inner.key
@@ -158,12 +168,15 @@ export class PathClaims {
               : `Give the inner file to the ${nouns.one} that owns its directory, or move it out: one ${nouns.one} may not own a file and the files inside it.`
           }`,
         }
-      case 'CaseFold':
+      },
+      CaseFold: refusal => {
         return {
           message: `${nouns.many} ${refusal.first.key} and ${refusal.second.key} own ${refusal.first.path} and ${refusal.second.path}, which differ only by case`,
           hint: 'Spell each path the way the repository does: a case-insensitive filesystem would hand one claim the other’s file.',
         }
+      },
     }
+    return wordingOf(wordings, refusal._tag, refusal)
   }
 
   /** Unique keys and at least one owned file each, before any path is read. */

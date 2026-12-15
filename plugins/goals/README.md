@@ -11,11 +11,11 @@ Ported from DSH's goal domain and tools (`@deepseek-ai/dsh-tool-goal` through th
 (MIT): the phases, the 3-round blocked rule, evidence-based completion, bounded extension (1–32 rounds, 256 total) and
 the stall pause; reimplemented against notrecode contracts.
 
-| Web, the Ongoing Goal row paused after a stall (desktop)        | Phone, complete                                                 |
-| --------------------------------------------------------------- | --------------------------------------------------------------- |
-| ![](../../apps/web/artifacts/goal-banner/desktop-01-paused.png) | ![](../../apps/web/artifacts/goal-banner/phone-04-complete.png) |
+| Web, the Ongoing Goal row paused after a stall (desktop) | Phone, complete                                          |
+| -------------------------------------------------------- | -------------------------------------------------------- |
+| ![](../../plugins/goals/artifacts/desktop-01-paused.png) | ![](../../plugins/goals/artifacts/phone-04-complete.png) |
 
-Recorded CLI session: [`apps/cli/artifacts/goals-session.txt`](../../apps/cli/artifacts/goals-session.txt). TUI status
+Recorded CLI session: [`plugins/goals/artifacts/goals-session.txt`](../../plugins/goals/artifacts/goals-session.txt). TUI status
 line: [`apps/tui/test/__screens__/thread-goal-100x30.txt`](../../apps/tui/test/__screens__/thread-goal-100x30.txt).
 
 ## Operations
@@ -151,7 +151,7 @@ default because it spends model tokens on every stall.
     be read from, and the default `off`, both stall on time and the second asks nobody; a deferred stall at the round
     limit blocks on `round-limit` instead of running another round.
 
-Also `apps/cli/test/goals.test.ts` (recorded session), `apps/web/test/goals.system.test.ts` (desktop and phone
+Also `apps/cli/test/goals.test.ts` (recorded session), `plugins/goals/test/goals.system.test.ts` (desktop and phone
 screenshots `apps/web/artifacts/{desktop,phone}-goal-*.png`) and the TUI screen `thread-goal`.
 
 ## Open

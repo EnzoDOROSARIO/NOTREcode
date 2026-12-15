@@ -1,13 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
+import { bothViewports, fill, openPanel, openSession, platform, seeAttached, seeText, shootInto } from '@notrecode/web-testing'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { writeScreenshotReported } from './screenshot-write.ts'
-import { fill, openSession, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 /**
  * The rebuilt Policies panel on the real dev app, at 1280 and 390 px (panel audit 2026-12-05, row 6;
- * `docs/research/policies-workspaces-2026-12-05.md`), seeded with saved rules from the CLI on this session's home.
+ * `plugins/policies/README.md`), seeded with saved rules from the CLI on this session's home.
  *
  * What the browser proves: each rule reads as a condition in words with its action; the tester has no id or JSON text
  * field — the operation is picked from the installation's list, its input asked by the palette's form (the thread from
@@ -15,13 +14,6 @@ import { fill, openSession, platform, pressKey, seeAttached, seeText, type Viewp
  *
  * Evidence: `plugins/policies/artifacts/`, refreshed with `NOTRECODE_SCREENSHOTS=1`.
  */
-
-const viewports: ReadonlyArray<Viewport> = [
-  { name: 'desktop', width: 1280, height: 800 },
-  { name: 'phone', width: 390, height: 844, touch: true },
-]
-
-const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 const cli = `${import.meta.dirname}/../../cli/src/main.ts`
 
@@ -46,6 +38,7 @@ const notre = (options: { readonly home: string; readonly cwd: string; readonly 
       }),
     )
     if (Number(code) !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${Number(code)}: ${stderr}`))
+
     return stdout
   })
 
@@ -67,25 +60,6 @@ const seed = (options: { readonly home: string; readonly project: string }) =>
     })
   })
 
-const openPanel = (page: Page, options: { readonly query: string; readonly kind: string; readonly panel: string }) =>
-  Effect.gen(function* () {
-    yield* pressKey(page, `${modKey}+k`)
-    yield* seeAttached(page, '#palette-input')
-    yield* fill(page, '#palette-input', options.query)
-    const row = page.locator(`#palette-list [role="option"][data-value="action:panel.open:${options.kind}"]`)
-    yield* Effect.promise(() => row.waitFor({ timeout: 15_000 }))
-    yield* Effect.promise(() => row.click())
-    yield* seeAttached(page, options.panel)
-  })
-
-const shoot = (options: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly directory: string }) => (page: Page, name: string) =>
-  Effect.gen(function* () {
-    if (globalThis.process?.env.NOTRECODE_SCREENSHOTS !== '1') return
-    yield* options.fs.makeDirectory(options.directory, { recursive: true })
-    const bytes = yield* Effect.promise(() => page.screenshot({ fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' }))
-    yield* writeScreenshotReported({ file: options.path.join(options.directory, name), bytes })
-  })
-
 const count = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).count())
 
 describe('web: the Policies panel', () => {
@@ -101,12 +75,13 @@ describe('web: the Policies panel', () => {
           yield* fs.makeDirectory(project, { recursive: true })
           yield* seed({ home, project })
           const root = path.resolve(import.meta.dirname, '..', '..', '..')
-          const policiesShot = shoot({ fs, path, directory: path.join(root, 'plugins', 'policies', 'artifacts') })
+          const policiesShot = shootInto({ directory: path.join(root, 'plugins', 'policies', 'artifacts') })
 
-          for (const viewport of viewports) {
+          for (const viewport of bothViewports) {
             const page = yield* open(viewport)
 
-            yield* openPanel(page, { query: 'Open Policies', kind: 'policies', panel: '#policies-panel' })
+            yield* openPanel({ page, kind: 'policies' })
+            yield* seeAttached(page, '#policies-panel')
             yield* seeText(page, '[data-policy-facts="no force push"]', 'input matches')
             assert.strictEqual(yield* count(page, '[data-policies-check-tool], [data-policies-check-input]'), 0, 'no id or JSON text field')
             yield* policiesShot(page, `policies-${viewport.name}-01-rules.png`)

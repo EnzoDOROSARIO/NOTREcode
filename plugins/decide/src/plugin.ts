@@ -1,12 +1,16 @@
-import { contribute, contributeEach, definePlugin, Kernel, Verdict, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { decisionsSettingsSection } from './ui-metadata.ts'
 import { modelsInvoke, modelsRecommend } from '@notrecode/models'
-import { Context, Effect, Layer, Schema, Stream } from 'effect'
+import { Context, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { FetchHttpClient, type HttpClient } from 'effect/http'
 import { type DecisionGate, type DecideRules, JevConfig } from './config.ts'
 import { decisionCallers } from '@notrecode/runtime-contracts/decision-advice'
+import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { DecideNotConfigured, DecideRefused, DecideUndecided, decideAsk, type DecideOutcome, operations } from './contracts.ts'
 import { decideExposures } from './exposures.ts'
 import { makeJevClassifier, type JevClassifier, type ResolveSecret } from './jev.ts'
@@ -25,7 +29,7 @@ export interface DecideOptions {
   readonly jev?: JevConfig | undefined
   /** A deterministic rule layer before Jev and the judge turn; off unless `enabled`. */
   readonly rules?: DecideRules | undefined
-  /** Resolves the Jev key's `secret:ALIAS` server-side; the runtime passes its Secrets service. */
+  /** Resolves the Jev key's `secret:ALIAS` server-side. Default: the runtime's `Secrets` service when one is provided. */
   readonly resolveSecret?: ResolveSecret | undefined
   /** HTTP for the Jev endpoint. Default: the platform `fetch`. */
   readonly http?: Layer.Layer<HttpClient.HttpClient> | undefined
@@ -37,7 +41,7 @@ const defaultMaxOutputTokens = 1_000
 const noSecretStore: ResolveSecret = ref =>
   Effect.fail({
     message: `${ref} cannot be resolved: this installation wired no secret store for the decide plugin`,
-    hint: 'Export NOTRECODE_SECRET_DSH_JEV_MEMORY in the server environment, or turn `decide.jev.enabled` off.',
+    hint: 'Export NOTRECODE_SECRET_JEV_API_KEY in the server environment, or turn `decide.jev.enabled` off.',
   })
 
 /**
@@ -127,6 +131,7 @@ const gateContributions = (gates: ReadonlyArray<DecisionGate>) => {
               evidence: `${operation.id} input:\n${JSON.stringify(input).slice(0, gateEvidenceChars)}`,
             }
             const outcome = yield* kernel.invoke(decideAsk, gate.model === undefined ? question : { ...question, model: gate.model })
+
             return outcome.verdict === 'pass' ? Verdict.allow : Verdict.deny(`the ${operation.id} gate's judge said no: ${outcome.reason}`)
           }).pipe(
             Effect.catch(error =>
@@ -157,6 +162,7 @@ const decideEntriesOf = (options: DecideOptions) => {
           message: 'no model can answer a judge question on this installation',
           hint: `Set one up with \`notre models list\` and \`plugins.builtin.decide.config.model\`, or set a model on the call. ${recommendation.reason}`,
         })
+
       return recommendation.recommended
     })
 
@@ -203,6 +209,7 @@ const decideEntriesOf = (options: DecideOptions) => {
           message: `the judge ${model} answered ${read.verdict}, which is neither pass nor fail`,
           hint: 'Retry; a verdict nobody can act on is not a pass.',
         })
+
       const reason =
         read.reason === '' ? (read.verdict === 'pass' ? 'the evidence meets every criterion' : 'the evidence does not meet the criteria') : read.reason
       return {
@@ -260,7 +267,10 @@ export const decidePlugin = (options: DecideOptions = {}) =>
       if (options.jev?.enabled !== true) return entries
       const config = yield* Schema.decodeUnknownEffect(JevConfig)(options.jev)
       const context = yield* Layer.build(options.http ?? FetchHttpClient.layer)
-      const classifier = yield* makeJevClassifier({ config, resolveSecret: options.resolveSecret ?? noSecretStore })
+      const secrets = yield* Effect.serviceOption(Secrets)
+      const resolveSecret = options.resolveSecret ?? Option.match(secrets, { onNone: () => noSecretStore, onSome: service => service.resolve })
+      const classifier = yield* makeJevClassifier({ config, resolveSecret })
+
       return [...entries, jevContribution(classifier, context)]
     }),
   })

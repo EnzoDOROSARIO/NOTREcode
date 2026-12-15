@@ -79,6 +79,7 @@ const part = (id: string, value: string) => Locator.inside(row(id), Locator.attr
 const loaded = (rows: ReadonlyArray<TurnChild>, ended = false) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(TurnSubagentsNoDeps, {})
+
     s.expectHas(LoadTurnSubagents.make()).resolve(
       LoadTurnSubagents,
       TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows, now: 66_000, ended }),
@@ -204,6 +205,21 @@ describe('the subagents under a turn', () => {
     }),
   )
 
+  // Owner 2026-12-13: folded, "1 subagent · 1 running" said nothing of what runs or for how long.
+  it.effect('folded, the header names the first running subagents with their model and time, then +N', () =>
+    Effect.gen(function* () {
+      const running = (id: string, model: string): TurnChild => ({ ...cli, id, callId: id, name: id, model, startedAt: 6_000 })
+      const s = yield* loaded([running('a', 'claude-code/claude-opus-5-5'), running('b', 'haiku'), running('c', 'sonnet'), running('d', 'haiku')])
+      const head = Locator.attr('data-part', 'summary')
+      s.expect(Locator.attr('data-part', 'preview')).toBeAbsent()
+      s.click(head)
+      s.expect(Locator.attr('data-preview', 'a')).toHaveText('claude-opus-5-51m 00s')
+      s.expect(Locator.attr('data-preview', 'c')).toExist()
+      s.expect(Locator.attr('data-preview', 'd')).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'preview-more')).toHaveText('+1')
+    }),
+  )
+
   it.effect('the header folds the list to itself and opens it again', () =>
     Effect.gen(function* () {
       const s = yield* loaded([delegated, crashed])
@@ -321,6 +337,19 @@ describe('the subagents under a turn', () => {
       s.click(go('run-a')).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'child-a' } }))
       s.expect(row('run-a')).toHaveAttribute('aria-expanded', 'false')
       s.click(go('toolu_1')).emitted(IslandEvents.RunCommand({ command: 'timeline.tool.reveal', input: { callId: 'toolu_1' } }))
+    }),
+  )
+
+  // Owner 2026-12-14: a row's ↗ opens the subagent's own thread as any other thread; a target beside it shows its call.
+  it.effect("a CLI subagent with a thread of its own opens it from its row's ↗, and its call from the target", () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([{ ...cli, turnRunId: 'turn-1', threadId: 'sub-1' }])
+      s.expect(Locator.attr('data-turn-subagent-go', 'toolu_1')).toHaveAttribute('data-tip', 'Open in a tab')
+      s.click(Locator.attr('data-turn-subagent-go', 'toolu_1')).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'sub-1' } }))
+      s.expect(Locator.attr('data-turn-subagent-call', 'toolu_1')).toHaveAttribute('data-tip', 'Show the call that started it')
+      s.click(Locator.attr('data-turn-subagent-call', 'toolu_1')).emitted(
+        IslandEvents.RunCommand({ command: 'timeline.tool.reveal', input: { callId: 'toolu_1' } }),
+      )
     }),
   )
 

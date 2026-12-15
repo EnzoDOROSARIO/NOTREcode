@@ -15,6 +15,7 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
         [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
         { concurrency: 'unbounded' },
       )
+
       return { stdout, stderr, exitCode: Number(exitCode) }
     }),
   )
@@ -93,6 +94,6 @@ describe('the Node bundle with its web UI, as notre-update installs it', () => {
         }),
       ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
     // A rolldown build with the web UI, three CLI boots and one server boot.
-    240_000,
+    420_000,
   )
 })

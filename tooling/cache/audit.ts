@@ -64,6 +64,7 @@ const windowStart = Effect.fn('cache audit window')(function* (since: string | u
       message: `--since ${since} is neither a duration nor an instant`,
       hint: 'Write `24h`, `7d` or `30m`, or an ISO instant such as 2026-11-29T00:00:00Z.',
     })
+
   return instant
 })
 
@@ -112,5 +113,6 @@ export const audit = Effect.fn('cache audit')(function* (input: {
       refused,
     })
   }
+
   return { checked, skipped, rows } satisfies AuditOutcome
 })

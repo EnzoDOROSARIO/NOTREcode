@@ -1,6 +1,6 @@
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Cause, Deferred, Effect, Exit, FileSystem, Option, Path, Queue, Ref, Schedule, Schema, Scope, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { Socket } from 'effect/socket'
@@ -46,6 +46,7 @@ const recordText = (file: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const text = yield* fs.readFileString(file).pipe(Effect.option)
+
     return text
   })
 
@@ -108,6 +109,7 @@ const spawnWorker = (input: { readonly url: string; readonly id: string; readonl
       )
     yield* Effect.forkScoped(collect(handle.stdout))
     yield* Effect.forkScoped(collect(handle.stderr))
+
     return {
       pid: handle.pid,
       /** Everything the process has printed so far, both streams, in order. */
@@ -149,6 +151,7 @@ const greetingCoordinator = (input: { readonly heartbeatMs: number; readonly end
         )
         .pipe(Effect.ignore),
     )
+
     const address = server.address
     const port = address._tag === 'InetAddressV4' || address._tag === 'InetAddressV6' ? address.port : 0
     return { url: `ws://127.0.0.1:${port}`, hellos }

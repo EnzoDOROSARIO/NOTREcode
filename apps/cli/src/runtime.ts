@@ -1,6 +1,9 @@
-import { Kernel, Notices, type Plugin } from '@notrecode/kernel'
+import { Host } from '@notrecode/host'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Notices } from '@notrecode/kernel/notices'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
-import { Runtime, Secrets, builtinPlugins, type BuiltinPlugin, local, withLocalParticipant, type RuntimeServices, type ServerHandoff } from '@notrecode/runtime'
+import { Runtime, Secrets, type BuiltinPlugin, local, serverEntries, withLocalParticipant, type RuntimeServices, type ServerHandoff } from '@notrecode/runtime'
 import { Config, Context, Effect, FileSystem, Option, type Path, Ref, Stdio, type Stream, type Terminal } from 'effect'
 import type { ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { cliErrors } from './errors.ts'
@@ -12,10 +15,13 @@ import { narrowWatch, watchedKernel } from './exposed/watched-kernel.ts'
 import { settleNarrowed, unlessWidened } from './exposed/widened.ts'
 import { noticeSink } from './notices.ts'
 import { Output } from './output.ts'
-import { serverCapabilities } from '@notrecode/capability-builtins'
-import type { Capability, PlatformServices, ProfileLayer } from './profile.ts'
+import { capabilities, type Capability, entriesOf } from './capabilities.ts'
+import type { PlatformServices, ProfileLayer } from './profile.ts'
 import { projectPath } from './project.ts'
-import { loadScriptedTurns } from './scripted.ts'
+import { installationHome, served } from './served.ts'
+import { loadScriptedModel } from '@notrecode/runtime/scripted'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { HostLifetime } from '@notrecode/runtime-contracts/services'
 
 /**
  * What a command handler may use. The kernel, the runtime shape and secrets come from the profile layer; the platform
@@ -36,12 +42,12 @@ export const ProfileBuiltins = Context.Reference<ReadonlyArray<string> | undefin
 })
 
 /** Runs `use` on the shared runtime when there is one; `undefined` means the caller boots its own profile. */
-const onSharedRuntime = <A, E>(use: (services: CliServices) => Effect.Effect<A, E, CliEnvironment>) =>
-  Effect.gen(function* () {
-    const shared = yield* SharedRuntime
-    if (shared === undefined) return undefined
-    return { value: yield* use(shared.services).pipe(Effect.provideContext(shared.context), Effect.mapError(cliErrors.renderError)) }
-  })
+const onSharedRuntime = Effect.fn('on shared runtime')(function* <A, E>(use: (services: CliServices) => Effect.Effect<A, E, CliEnvironment>) {
+  const shared = yield* SharedRuntime
+
+  if (shared === undefined) return undefined
+  return { value: yield* use(shared.services).pipe(Effect.provideContext(shared.context), Effect.mapError(cliErrors.renderError)) }
+})
 
 export interface CoreRuntimeOptions {
   readonly pluginLoad?: 'watch' | 'once' | 'off'
@@ -87,50 +93,40 @@ const oneShotPluginLoad = <R>(project: string, options: { readonly withPluginHos
         ),
       { concurrency: 'unbounded' },
     )
+
     return holdsPlugins.some(Boolean) || (yield* options.withPluginHost) ? ('once' as const) : ('off' as const)
   }).pipe(Effect.mapError(cliErrors.renderError))
 
-/**
- * Who owns the fibers a boot starts, which the runtime's profile reads when it composes its built-ins
- * (`packages/runtime/src/profiles.ts` declares `HostLifetime`; the key string is the identity, so a boot names it without
- * importing the whole runtime). A one-shot `notre` command lives for one call: a pump forked into it would die with the
- * process and leave its target claimed, so such a boot records durably and starts none.
- */
-const HostLifetime = Context.Reference<{ readonly submitOnly?: boolean }>('notrecode/runtime/HostLifetime', {
-  defaultValue: () => ({}),
-})
-
 /** Runs `use` inside `layer`, under the configured participant, and renders an expected failure as `CliFailure`. */
-const boot = <A, E>(
+const boot = Effect.fn('cli boot')(function* <A, E>(
   layer: ProfileLayer,
   project: string,
   use: (services: CliServices) => Effect.Effect<A, E, CliEnvironment>,
   lifetime: { readonly submitOnly?: boolean } = {},
-): Effect.Effect<A, import('./errors.ts').CliFailure | E, CliRequirements> =>
-  Effect.gen(function* () {
-    const program = Effect.gen(function* () {
-      const kernel = yield* Kernel
-      const runtime = yield* Runtime
-      // Never race boot recovery: it would see this command's new runs as stranded and resume one mid-flight.
-      yield* Effect.ignore(runtime.recovery)
-      // Provenance (thread author, message author, approval mode) is the installation's configured participant, and the
-      // surface is this terminal: a stop this command sends records that it came from the CLI, not from a page.
-      return yield* use({ kernel, runtime, project }).pipe(
-        withLocalParticipant({ participant: runtime.config.participant, project, correlationId: crypto.randomUUID(), channel: 'cli' }),
-      )
-    })
-    // The notice channel this process prints through (`notices.ts`). Provided before the layer, so every plugin setup
-    // of the generation raises into the CLI's own voice instead of writing a log record on a person's terminal.
-    const notices = yield* noticeSink
-    return yield* program.pipe(
-      Effect.provide(layer),
-      // Provided before the layer, like the notices: the profile composes its built-ins with this, so a one-shot boot
-      // never forks a pump into a process that is about to exit.
-      Effect.provideService(HostLifetime, lifetime),
-      Effect.provideService(Notices, notices),
-      Effect.catch(error => Effect.fail(cliErrors.renderError(error))),
+): Effect.fn.Return<A, import('./errors.ts').CliFailure | E, CliRequirements> {
+  const program = Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const runtime = yield* Runtime
+    // Never race boot recovery: it would see this command's new runs as stranded and resume one mid-flight.
+    yield* Effect.ignore(runtime.recovery)
+    // Provenance (thread author, message author, approval mode) is the installation's configured participant, and the
+    // surface is this terminal: a stop this command sends records that it came from the CLI, not from a page.
+    return yield* use({ kernel, runtime, project }).pipe(
+      withLocalParticipant({ participant: runtime.config.participant, project, correlationId: WallClock.randomId(), channel: 'cli' }),
     )
   })
+  // The notice channel this process prints through (`notices.ts`). Provided before the layer, so every plugin setup
+  // of the generation raises into the CLI's own voice instead of writing a log record on a person's terminal.
+  const notices = yield* noticeSink
+  return yield* program.pipe(
+    Effect.provide(layer),
+    // Provided before the layer, like the notices: the profile composes its built-ins with this, so a one-shot boot
+    // never forks a pump into a process that is about to exit.
+    Effect.provideService(HostLifetime, lifetime),
+    Effect.provideService(Notices, notices),
+    Effect.catch(error => Effect.fail(cliErrors.renderError(error))),
+  )
+})
 
 /** The boot one hand-written command narrows to, with the words and operations a widen is recorded under. */
 interface CommandBoot {
@@ -151,6 +147,7 @@ const commandOnlyBuiltins: Effect.Effect<Option.Option<CommandBoot>, never, Stdi
   const target = commandEntry(command.join(' '))?.target
   const operations = target?.kind === 'operations' ? target.operations : []
   const only = yield* unlessWidened({ operations, only: yield* commandBuiltins({ command, bundled: globalThis.NOTRE_BUILD_ID !== undefined }) })
+
   return Option.map(only, only => ({ only, command: command.join(' '), operations }))
 })
 
@@ -190,36 +187,47 @@ const bootNarrowed = <A, E>(options: {
  * command adds. Commands that need no capability use it, so they never import a model provider, the tools or the agent
  * loop. Chosen as a layer type rather than inferred: `local` returns a structural layer whose exact output is long.
  */
-export const withCoreRuntime = <A, E>(
+export const withCoreRuntime = Effect.fn('with core runtime')(function* <A, E>(
   use: (services: CliServices) => Effect.Effect<A, E, CliEnvironment>,
   options: CoreRuntimeOptions = {},
-): Effect.Effect<A, import('./errors.ts').CliFailure | E, CliRequirements> =>
-  Effect.gen(function* () {
-    const shared = yield* onSharedRuntime(use)
-    if (shared !== undefined) return shared.value
-    const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
-    const only = yield* ProfileBuiltins
-    const pluginLoad = options.pluginLoad ?? (yield* oneShotPluginLoad(project, { withPluginHost: Effect.succeed(false) }))
-    const keep = options.secrets === true ? keptForSecrets : []
-    const coreOptions = {
-      project,
-      builtins: [...builtinPlugins, pluginManagerBuiltin, ...capabilityPlaceholders].filter(
+): Effect.fn.Return<A, import('./errors.ts').CliFailure | E, CliRequirements> {
+  const shared = yield* onSharedRuntime(use)
+  if (shared !== undefined) return shared.value
+  const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
+  const only = yield* ProfileBuiltins
+  const pluginLoad = options.pluginLoad ?? (yield* oneShotPluginLoad(project, { withPluginHost: Effect.succeed(false) }))
+  const keep = options.secrets === true ? keptForSecrets : []
+  // A one-shot command behind a live server must not recover the server's runs: it would adopt them in a process that
+  // is about to exit. A home no server holds keeps recovering, as before.
+  const liveServerHoldsHome = Effect.gen(function* () {
+    const home = yield* Effect.option(installationHome)
+    if (Option.isNone(home)) return false
+    const holder = yield* served.holder(home.value)
+    if (Option.isNone(holder)) return false
+    const host = yield* Host
+    return yield* host.isAlive(holder.value)
+  }).pipe(Effect.orElseSucceed(() => false))
+  const coreOptions = {
+    project,
+    recoverRuns: !(yield* liveServerHoldsHome),
+    builtins: (distribution: ReadonlyArray<BuiltinPlugin>) =>
+      [...distribution.filter(entry => !capabilityEntryIds.has(entry.id)), pluginManagerBuiltin, ...capabilityPlaceholders].filter(
         entry => only === undefined || only.includes(entry.id) || keep.includes(entry.id),
       ),
-      pluginLoad,
-      ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
-    }
-    // A narrowed boot recovers no run: recovery is a write, and a narrowed boot is a query's.
-    const layerOf = (narrowed: ReadonlyArray<string> | undefined): Effect.Effect<ProfileLayer> =>
-      Effect.succeed(narrowed === undefined ? local(coreOptions) : local({ ...coreOptions, onlyBuiltins: narrowed, recoverRuns: false }))
-    // Only a one-shot boot that loads no plugin file may narrow: a plugin file can extend any operation.
-    const widened = Option.map(pluginLoad === 'off' ? yield* commandOnlyBuiltins : Option.none(), narrowed => ({
-      ...narrowed,
-      only: [...new Set([...narrowed.only, ...keep])],
-    }))
-    if (Option.isNone(widened)) return yield* boot(yield* layerOf(undefined), project, use)
-    return yield* bootNarrowed({ boot: widened.value, narrowed: layerOf(widened.value.only), full: layerOf(undefined), project, use })
-  })
+    pluginLoad,
+    ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
+  }
+  // A narrowed boot recovers no run: recovery is a write, and a narrowed boot is a query's.
+  const layerOf = (narrowed: ReadonlyArray<string> | undefined): Effect.Effect<ProfileLayer> =>
+    Effect.succeed(narrowed === undefined ? local(coreOptions) : local({ ...coreOptions, onlyBuiltins: narrowed, recoverRuns: false }))
+  // Only a one-shot boot that loads no plugin file may narrow: a plugin file can extend any operation.
+  const widened = Option.map(pluginLoad === 'off' ? yield* commandOnlyBuiltins : Option.none(), narrowed => ({
+    ...narrowed,
+    only: [...new Set([...narrowed.only, ...keep])],
+  }))
+  if (Option.isNone(widened)) return yield* boot(yield* layerOf(undefined), project, use)
+  return yield* bootNarrowed({ boot: widened.value, narrowed: layerOf(widened.value.only), full: layerOf(undefined), project, use })
+})
 
 export interface CliRuntimeOptions {
   /** Capabilities to turn on by default; omitted means every one of them. */
@@ -263,11 +271,18 @@ export interface CliRuntimeOptions {
   }
 }
 
+/** The capabilities every server profile turns on: `notre serve`, the CLI's full profile and the dev web app share one list. */
+const serverCapabilities: ReadonlyArray<Capability> = capabilities.filter(capability => capability === 'config' || serverEntries.includes(capability))
+
+/** The entries only the full profile loads: what a capability switches, and the opt-in runtimes and code mode. */
+const capabilityEntryIds = new Set([...capabilities.flatMap(entriesOf), 'agent-runtimes', 'codemode'])
+
 /**
- * The capability entries under their ids, loading nothing: a core command never needs them, but a config file that
- * configures one (`notre config set models.attemptsPerModel 2`) must not make it fail as an unknown built-in.
+ * The capability entries under their ids, loading nothing: a core command never needs them, even when the config turns
+ * one on, but a config file that configures one (`notre config set models.attemptsPerModel 2`) must not make it fail as
+ * an unknown built-in.
  */
-const capabilityPlaceholders: ReadonlyArray<BuiltinPlugin> = [...serverCapabilities, 'sessions', 'ai-accounts', 'agent-runtimes'].map(id => ({
+const capabilityPlaceholders: ReadonlyArray<BuiltinPlugin> = [...capabilityEntryIds].map(id => ({
   id,
   description: `${id} (loaded by the full CLI profile)`,
   enabledByDefault: false,
@@ -278,59 +293,69 @@ const capabilityPlaceholders: ReadonlyArray<BuiltinPlugin> = [...serverCapabilit
  * The full profile: the runtime, the CLI's capability built-ins, and the scripted provider when `NOTRECODE_SCRIPTED_MODEL`
  * is set. Every command module calls this dynamically, so a command that lists no capability never evaluates one.
  */
-export const withCliRuntime = <A, E>(
+export const withCliRuntime = Effect.fn('with cli runtime')(function* <A, E>(
   use: (services: CliServices) => Effect.Effect<A, E, CliEnvironment>,
   options: CliRuntimeOptions = {},
-): Effect.Effect<A, import('./errors.ts').CliFailure | E, CliRequirements> =>
-  Effect.gen(function* () {
-    // The runtime a manifest rewrite left open booted without autoWorkspace: its threads.create provisions no workspace.
-    const shared = options.autoWorkspace === true ? undefined : yield* onSharedRuntime(use)
-    if (shared !== undefined) return shared.value
-    const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
-    // Imported here, not at the module top: a core-only command never evaluates the capability plugins.
-    const { cliRuntimeLayer } = yield* Effect.promise(() => import('./profile.ts'))
-    // A generated query passes its own boot set; a hand-written one derives it from its command-table row (read once).
-    const requested = yield* Effect.cached(options.onlyBuiltins === undefined ? commandOnlyBuiltins : Effect.succeed(Option.none()))
-    // A narrowed boot starts and wakes no run, so the plugin host a run pins is no reason to boot every built-in.
-    const withPluginHost =
-      options.capabilities !== undefined || options.onlyBuiltins !== undefined ? Effect.succeed(false) : Effect.map(requested, Option.isNone)
-    const pluginLoad = options.pluginLoad ?? (yield* oneShotPluginLoad(project, { withPluginHost }))
-    // Plugin files may extend any capability's operations (agent.run, models.invoke, ...): a command that loads them boots
-    // every capability, so a plugin is never rejected because this command did not need its target.
-    // The command's own list still applies on top: `sessions` and `ai-accounts` are opt-in even then.
-    const capabilityList =
-      pluginLoad === 'off' ? options.capabilities : options.capabilities === undefined ? undefined : [...serverCapabilities, ...options.capabilities]
-    const enabled = new Set<Capability>(capabilityList ?? serverCapabilities)
-    // Only a command that can call a model loads the script; the file itself is read from NOTRECODE_SCRIPTED_MODEL.
-    const scripted = enabled.has('models') ? yield* loadScriptedTurns : undefined
-    const only = yield* ProfileBuiltins
-    const pinned: Pick<CliRuntimeOptions, 'builtins'> = only === undefined ? {} : { builtins: only }
-    // A read that limits capabilities must not recover a run pinned to a full generation: recovery is a write.
-    const scopedRead = options.readOnly === true && options.capabilities !== undefined
-    const baseOptions = {
-      project,
-      recoverRuns: options.recoverRuns ?? !scopedRead,
-      scriptedTurns: scripted?.turns,
-      scriptedModel: scripted?.model,
-      ...pinned,
-      ...(capabilityList === undefined ? {} : { capabilities: capabilityList }),
-      pluginLoad,
-      ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
-      ...(options.mode === undefined ? {} : { mode: options.mode }),
-      autoWorkspace: options.autoWorkspace ?? false,
-      ...(options.server === undefined ? {} : { server: options.server }),
-      hot: options.hot === true,
-    }
-    const layerOf = (narrowed: ReadonlyArray<string> | undefined): Effect.Effect<ProfileLayer, never, CliRequirements> =>
-      cliRuntimeLayer(
-        narrowed !== undefined
-          ? { ...baseOptions, onlyBuiltins: narrowed, recoverRuns: false }
-          : options.onlyBuiltins === undefined
-            ? baseOptions
-            : { ...baseOptions, onlyBuiltins: options.onlyBuiltins, recoverRuns: false },
-      )
-    const derived = pluginLoad === 'off' ? yield* requested : Option.none()
-    const lifetime = { submitOnly: options.submitOnly ?? false }
-    if (Option.isNone(derived)) return yield* boot(yield* layerOf(undefined), project, use, lifetime)
-    return yield* bootNarrowed({ boot: derived.value, narrowed: layerOf(derived.value.only), full: layerOf(undefined), project, use })
-  })
+): Effect.fn.Return<A, import('./errors.ts').CliFailure | E, CliRequirements> {
+  // The runtime a manifest rewrite left open booted without autoWorkspace: its threads.create provisions no workspace.
+  const shared = options.autoWorkspace === true ? undefined : yield* onSharedRuntime(use)
+  if (shared !== undefined) return shared.value
+  const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
+  // Imported here, not at the module top: a core-only command never evaluates the capability plugins.
+  const { cliRuntimeLayer } = yield* Effect.promise(() => import('./profile.ts'))
+  // A generated query passes its own boot set; a hand-written one derives it from its command-table row (read once).
+  const requested = yield* Effect.cached(options.onlyBuiltins === undefined ? commandOnlyBuiltins : Effect.succeed(Option.none()))
+  // A narrowed boot starts and wakes no run, so the plugin host a run pins is no reason to boot every built-in.
+  const withPluginHost = options.capabilities !== undefined || options.onlyBuiltins !== undefined ? Effect.succeed(false) : Effect.map(requested, Option.isNone)
+  const pluginLoad = options.pluginLoad ?? (yield* oneShotPluginLoad(project, { withPluginHost }))
+  // Plugin files may extend any capability's operations (agent.run, models.invoke, ...): a command that loads them boots
+  // every capability, so a plugin is never rejected because this command did not need its target.
+  // The command's own list still applies on top: `sessions` and `ai-accounts` are opt-in even then.
+  const capabilityList =
+    pluginLoad === 'off' ? options.capabilities : options.capabilities === undefined ? undefined : [...serverCapabilities, ...options.capabilities]
+  const enabled = new Set<Capability>(capabilityList ?? serverCapabilities)
+  // Only a command that can call a model loads the script; the file itself is read from NOTRECODE_SCRIPTED_MODEL.
+  const scripted = enabled.has('models') ? yield* loadScriptedModel.pipe(Effect.mapError(error => cliErrors.failure(error.message, error.hint))) : undefined
+  const only = yield* ProfileBuiltins
+  const pinned: Pick<CliRuntimeOptions, 'builtins'> = only === undefined ? {} : { builtins: only }
+  // A read that limits capabilities must not recover a run pinned to a full generation: recovery is a write.
+  const scopedRead = options.readOnly === true && options.capabilities !== undefined
+  // Only a surface that stays open runs boot recovery on a home a live server holds (`notre serve`, `notre mcp serve`,
+  // `notre repl`, `notre tui`). A one-shot command would adopt the server's runs and exit mid-turn, spending a redrive
+  // each time it is killed (2026-12-15 11:47: three turns failed at the redrive cap this way).
+  const staysOpen = options.mode === 'server' || options.pluginLoad === 'config'
+  const liveServerHoldsHome = Effect.gen(function* () {
+    const home = yield* Effect.option(installationHome)
+    if (Option.isNone(home)) return false
+    const holder = yield* served.holder(home.value)
+    if (Option.isNone(holder)) return false
+    const host = yield* Host
+    return yield* host.isAlive(holder.value)
+  }).pipe(Effect.orElseSucceed(() => false))
+  const recoversRuns = options.recoverRuns ?? (scopedRead ? false : staysOpen ? true : !(yield* liveServerHoldsHome))
+  const baseOptions = {
+    project,
+    recoverRuns: recoversRuns,
+    scripted,
+    ...pinned,
+    ...(capabilityList === undefined ? {} : { capabilities: capabilityList }),
+    pluginLoad,
+    ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
+    ...(options.mode === undefined ? {} : { mode: options.mode }),
+    autoWorkspace: options.autoWorkspace ?? false,
+    ...(options.server === undefined ? {} : { server: options.server }),
+    hot: options.hot === true,
+  }
+  const layerOf = (narrowed: ReadonlyArray<string> | undefined): Effect.Effect<ProfileLayer, never, CliRequirements> =>
+    cliRuntimeLayer(
+      narrowed !== undefined
+        ? { ...baseOptions, onlyBuiltins: narrowed, recoverRuns: false }
+        : options.onlyBuiltins === undefined
+          ? baseOptions
+          : { ...baseOptions, onlyBuiltins: options.onlyBuiltins, recoverRuns: false },
+    )
+  const derived = pluginLoad === 'off' ? yield* requested : Option.none()
+  const lifetime = { submitOnly: options.submitOnly ?? false }
+  if (Option.isNone(derived)) return yield* boot(yield* layerOf(undefined), project, use, lifetime)
+  return yield* bootNarrowed({ boot: derived.value, narrowed: layerOf(derived.value.only), full: layerOf(undefined), project, use })
+})

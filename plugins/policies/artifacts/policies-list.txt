@@ -1,0 +1,2 @@
+$ notre policies list
+on	no force push	shell.run	push.*--force	saved	rewrites shared history

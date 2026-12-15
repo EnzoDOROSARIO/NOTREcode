@@ -1,7 +1,7 @@
 import { Caller, CliSettings, cliKernel, defineCliCommand, failure, Output, render } from '@notrecode/cli-plugin'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { titleProcess } from '@notrecode/host'
-import type { KernelShape } from '@notrecode/kernel'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import { Config, Deferred, Effect, Layer, Option, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
@@ -16,14 +16,13 @@ const repeated = (description: string) => Schema.optionalKey(Schema.Array(Schema
  * stdout stays the protocol. The ids compared come from every loaded unary operation, never the served selection: a
  * pattern whose ids `--exclude` removes is a deliberate choice, not a typo.
  */
-const warnUnmatchedExposes = (kernel: KernelShape, patterns: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    const loaded = (yield* kernel.invoke(toolsIds, { scope: 'all' })).operations
-    for (const pattern of new Set(patterns))
-      if (!loaded.some(id => ToolCatalog.matchesToolPattern(pattern, id)))
-        yield* out.status(`warning: --expose ${pattern} matches no loaded tool; use notre ops list to check the id.`)
-  })
+const warnUnmatchedExposes = Effect.fn('warn unmatched exposes')(function* (kernel: KernelShape, patterns: ReadonlyArray<string>) {
+  const out = yield* Output
+  const loaded = (yield* kernel.invoke(toolsIds, { scope: 'all' })).operations
+  for (const pattern of new Set(patterns))
+    if (!loaded.some(id => ToolCatalog.matchesToolPattern(pattern, id)))
+      yield* out.status(`warning: --expose ${pattern} matches no loaded tool; use notre ops list to check the id.`)
+})
 
 /**
  * `notre mcp serve`: the harness as an MCP server on stdin/stdout. Every capability boots (exposed tools may come from any
@@ -78,26 +77,26 @@ const addFlags = Schema.Struct({
   replace: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Replace a server with the same name.' })),
 })
 
-const transportOf = (options: { readonly command: ReadonlyArray<string>; readonly flags: typeof addFlags.Type }) =>
-  Effect.gen(function* () {
-    const [command, ...args] = options.command
-    const url = options.flags.url
-    const headers = options.flags.header ?? []
-    const env = options.flags.env ?? []
-    if ((command === undefined) === (url === undefined))
-      return yield* failure(
-        command === undefined ? 'name a command or a URL for the server' : 'pass either a command or --url, not both',
-        'Run `notre mcp add <name> -- <command> [args…]` for a stdio server, or `notre mcp add <name> --url https://…/mcp` for HTTP.',
-        'missing_required',
-      )
-    if (url !== undefined) return { _tag: 'Http' as const, url, ...(headers.length === 0 ? {} : { headers: yield* pairs(headers, 'header') }) }
-    return {
-      _tag: 'Stdio' as const,
-      command: command ?? '',
-      ...(args.length === 0 ? {} : { args }),
-      ...(env.length === 0 ? {} : { env: yield* pairs(env, 'env') }),
-    }
-  })
+const transportOf = Effect.fn('transport of')(function* (options: { readonly command: ReadonlyArray<string>; readonly flags: typeof addFlags.Type }) {
+  const [command, ...args] = options.command
+  const url = options.flags.url
+  const headers = options.flags.header ?? []
+  const env = options.flags.env ?? []
+  if ((command === undefined) === (url === undefined))
+    return yield* failure(
+      command === undefined ? 'name a command or a URL for the server' : 'pass either a command or --url, not both',
+      'Run `notre mcp add <name> -- <command> [args…]` for a stdio server, or `notre mcp add <name> --url https://…/mcp` for HTTP.',
+      'missing_required',
+    )
+  if (url !== undefined) return { _tag: 'Http' as const, url, ...(headers.length === 0 ? {} : { headers: yield* pairs(headers, 'header') }) }
+
+  return {
+    _tag: 'Stdio' as const,
+    command: command ?? '',
+    ...(args.length === 0 ? {} : { args }),
+    ...(env.length === 0 ? {} : { env: yield* pairs(env, 'env') }),
+  }
+})
 
 /**
  * One server as a person reads it: its name and whether it works on the first line, then the fields that run long — a
@@ -159,6 +158,7 @@ export const login = defineCliCommand({
             if (url.pathname !== '/callback') return HttpServerResponse.empty({ status: 404 })
             const answer = { code: url.searchParams.get('code') ?? '', state: url.searchParams.get('state') ?? '', error: url.searchParams.get('error') }
             yield* Deferred.succeed(answered, answer)
+
             return HttpServerResponse.html(
               answer.error === null ? `Signed in to ${args.name}. You can close this tab.` : `The sign-in to ${args.name} was refused. You can close this tab.`,
             )

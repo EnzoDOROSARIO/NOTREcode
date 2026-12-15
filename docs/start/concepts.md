@@ -74,7 +74,7 @@ notre workspaces list
 ## Profile
 
 One person's saved settings and plugin switches, with a name. `minimal` is the defaults every installation runs; `full`
-turns on every first-party plugin that makes sense for one person; your own (`alex`) is what you saved. It layers
+turns on every first-party plugin that makes sense for one person; your own (`mine`) is what you saved. It layers
 `defaults → installation → profile → project → thread`. `extends` builds one profile on another, and `use` composes several (`"full"`, `"web"`, or `"strict[plugins]"` for only that profile's plugin switches).
 
 <!-- doc-run -->

@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Queue, Schedule, Stream } from 'effect'
+import { Effect, FileSystem, Path, Queue, Record, Schedule, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { HostSignal } from '../src/contracts.ts'
 import { nodeHost } from '../src/node.ts'
@@ -23,6 +23,7 @@ const signalChild = (signal: HostSignal) =>
       Effect.forkScoped,
     )
     assert.strictEqual(yield* Queue.take(lines), 'ready')
+
     return { handle, lines }
   })
 
@@ -80,7 +81,7 @@ describe('nodeHost across processes', () => {
               args: ['-e', 'console.log(`out ${process.pid}`); console.error(`err ${process.env.NOTRECODE_PROBE}`)'],
               cwd: directory,
               env: {
-                ...Object.fromEntries(Object.entries(yield* nodeHost.env).flatMap(([name, value]) => (value === undefined ? [] : [[name, value]]))),
+                ...Record.filter(yield* nodeHost.env, (value): value is string => value !== undefined),
                 NOTRECODE_PROBE: 'seen',
               },
               log,

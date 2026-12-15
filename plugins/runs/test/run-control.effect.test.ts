@@ -1,0 +1,809 @@
+// @vitest-environment happy-dom
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { describe, it } from '@effect/vitest'
+import { beforeAll, onTestFinished } from 'vitest'
+import { assert } from '@effect/vitest'
+import type { RunState } from '../src/contracts.ts'
+import type { ApprovalView } from '@notrecode/runtime-contracts/ui'
+import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
+import { Effect, Stream } from 'effect'
+import { RunControlMessage as PartMessage, RunControlPart } from '../src/ui/run-control-part.ts'
+import { RunControl, RunControlEvents, RunControlMessage } from '../src/ui/run-control-component.ts'
+import { type RunControlFacts, runControlChannels } from '@notrecode/web-plugin/run-control'
+import { compactAge } from '@notrecode/web-plugin/compact-age'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { registerCoreToolViews } from './core-tool-views.ts'
+
+beforeAll(registerCoreToolViews)
+
+/**
+ * The run control's card as an Effect UI component (`plans/30-effect-ui.md`, 3b.4): the approval the thread
+ * panel publishes on the tab's channel, drawn, and the answer chosen reported back. Each case uses a panel of its own.
+ */
+
+const parked: RunControlFacts = {
+  scope: '',
+  state: 'waitingApproval',
+  reason: '',
+  pendingApproval: { key: 'approval-1', reason: 'fs.write is not in the allow list' },
+  pendingWait: null,
+  decided: null,
+  call: {
+    tool: 'Fs write',
+    summary: 'path notes.txt · content plan',
+    target: 'notes.txt',
+    operation: 'fs.write',
+    input: { path: 'notes.txt', content: 'plan' },
+  },
+  answering: false,
+  error: '',
+  mayDecide: true,
+  runId: '',
+  threadId: '',
+  asksQuestion: false,
+  question: null,
+}
+
+/** Opens the card on `facts`, with the tools' `views` the page knows (none by default). */
+const opened = (panel: string, facts: RunControlFacts, views: ReadonlyArray<ApprovalView> = []) =>
+  Effect.gen(function* () {
+    pageApprovalViews.provide({ views: () => views, subscribe: () => () => undefined })
+    onTestFinished(() => pageApprovalViews.provide({ views: () => [], subscribe: () => () => undefined }))
+    runControlChannels.of(panel).publish(facts)
+    return yield* HtmlScene.make(RunControl, { panel })
+  })
+
+describe('the run control card draws the run the thread panel publishes', () => {
+  // Owner round 38: the action and its file first, what will change, why it asks, then Reject · Allow for this thread ·
+  // Allow once (Claude Code's and Codex's choices); ⌘/Ctrl+Enter in the card allows once.
+  it.effect('a parked call leads with the action and its file, previews the change, and each answer reports itself', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-parked', parked)
+      s.expect(Locator.attr('id', 'approval')).toHaveAttribute('role', 'group')
+      s.expect(Locator.attr('id', 'approval-title')).toHaveText('Write notes.txt')
+      s.expect(Locator.attr('id', 'approval-target')).toHaveText('notes.txt')
+      s.expect(Locator.attr('id', 'approval-preview')).toHaveText('+plan')
+      s.expect(Locator.attr('id', 'approval-risk')).toBeAbsent()
+      s.expect(Locator.attr('id', 'approval-reason')).toHaveText('fs.write is not in the allow list')
+      s.expect(Locator.attr('id', 'approve')).toHaveText('Allow once')
+      s.click(Locator.attr('id', 'approve')).emitted(RunControlEvents.Approve())
+      s.click(Locator.attr('id', 'approve-thread')).emitted(RunControlEvents.ApproveForThread())
+      s.click(Locator.attr('id', 'reject')).emitted(RunControlEvents.Reject())
+      s.keydown(Locator.attr('id', 'approval'), 'Enter', { meta: true }).emitted(RunControlEvents.Approve())
+    }),
+  )
+
+  // Owner round 52 (Claude Code, Codex): a rate limit no longer ends the turn with a Retry button; the run waits, the card
+  // counts down, Retry now ends the wait and Stop cancels it. Parked after its attempts, it says so and keeps both.
+  it.effect('a run waiting out a rate limit counts down with Retry now and Stop; parked, it says how many attempts failed', () =>
+    Effect.gen(function* () {
+      const reason = {
+        label: 'Rate limited',
+        detail: 'opencode-go rate-limited the request',
+        hint: null,
+        attempt: 2,
+        attempts: 8,
+        retryNow: 'agent.retry-now:r1',
+      }
+      // A deadline far ahead, so the line reads hours whatever the clock says; the countdown's words are RunWaits' own test.
+      const until = Date.UTC(2100, 0, 1)
+      const s = yield* opened('rc-wait', {
+        ...parked,
+        state: 'waiting',
+        pendingApproval: null,
+        call: null,
+        pendingWait: { key: 'w', kind: 'event', until, event: 'agent.retry-now:r1', reason },
+      })
+      s.expect(Locator.attr('id', 'run-wait-line')).toHaveText(/^Rate limited · retrying in \d+ h \d\d min · attempt 2 of 8$/u)
+      s.expect(Locator.attr('id', 'run-wait')).toHaveText(/Retry nowStopopencode-go rate-limited the request$/u)
+      s.click(Locator.attr('id', 'run-retry-now')).emitted(RunControlEvents.RetryNow())
+      s.click(Locator.attr('id', 'run-stop')).emitted(RunControlEvents.Stop())
+      const parkedAfter = yield* opened('rc-parked-wait', {
+        ...parked,
+        state: 'waiting',
+        pendingApproval: null,
+        call: null,
+        pendingWait: {
+          key: 'w',
+          kind: 'event',
+          until: null,
+          event: 'agent.retry-now:r1',
+          reason: { ...reason, attempt: 8, hint: 'Retry later or configure a fallback chain.' },
+        },
+      })
+      parkedAfter.expect(Locator.attr('id', 'run-wait-line')).toHaveText('Rate limited · paused after 8 attempts')
+      parkedAfter.expect(Locator.attr('id', 'run-retry-now')).toExist()
+      parkedAfter.expect(Locator.attr('id', 'retry')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a command outside the project says what it risks; the sentence the run parked with keeps only its why', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-risk', {
+        ...parked,
+        pendingApproval: {
+          key: 'approval-1',
+          reason: 'The agent wants to run shell.run — shell.run runs: rm -rf build (approval mode ask)',
+          request: { tool: 'shell.run', agent: 'builder', cwd: '/var/folders/_p/mx79/T/notrecode-composer-mhNLut/outside', digest: 'd-1' },
+        },
+        call: { tool: 'Shell run', summary: 'command rm -rf build', operation: 'shell.run', input: { command: 'rm -rf build' } },
+      })
+      s.expect(Locator.attr('id', 'approval-title')).toHaveText('Run rm -rf build')
+      s.expect(Locator.attr('id', 'approval-risk')).toHaveText('Deletes files')
+      s.expect(Locator.attr('id', 'approval-where')).toHaveText('builder · …/notrecode-composer-mhNLut/outside')
+      s.expect(Locator.attr('id', 'approval-where')).toHaveAttribute('data-tip', 'builder · /var/folders/_p/mx79/T/notrecode-composer-mhNLut/outside')
+      s.expect(Locator.attr('id', 'approval-reason')).toHaveText('shell.run runs: rm -rf build (approval mode ask)')
+    }),
+  )
+
+  // QA 2026-12-11 codex-b row A: a Codex shell ask read only "codex wants to run shell" on a page that joined after it.
+  it.effect('a CLI command ask shows its command inside the card, with or without the call row', () =>
+    Effect.gen(function* () {
+      const pendingApproval = {
+        key: 'cli:item_1_2:abc',
+        reason: "codex wants to run shell — $ /bin/bash -lc 'echo HI-T' · in /work/app",
+        request: { tool: 'shell', agent: 'codex', cwd: '/work/app', digest: 'd-1' },
+      }
+      const late = yield* opened('rc-cli-late', { ...parked, pendingApproval, call: null })
+      late.expect(Locator.attr('id', 'approval-title')).toHaveText('Run')
+      late.expect(Locator.attr('id', 'approval-preview')).toHaveText("$/bin/bash -lc 'echo HI-T'")
+      late.expect(Locator.attr('id', 'approval-reason')).toBeAbsent()
+      const live = yield* opened('rc-cli-live', {
+        ...parked,
+        pendingApproval,
+        call: { tool: 'Run', summary: "command /bin/bash -lc 'echo HI-T'", operation: 'shell', input: { command: "/bin/bash -lc 'echo HI-T'" } },
+      })
+      live.expect(Locator.attr('id', 'approval-preview')).toHaveText("$/bin/bash -lc 'echo HI-T'")
+      live.expect(Locator.attr('id', 'approval-reason')).toBeAbsent()
+    }),
+  )
+
+  it.effect('an answer on its way keeps both buttons waiting, and a failed run leaves its reason under another tab’s ids', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-other', { ...parked, scope: 'rc-other', answering: true })
+      s.expect(Locator.attr('id', 'approve--rc-other')).toHaveAttribute('aria-busy', 'true')
+      s.expect(Locator.attr('id', 'approve')).toBeAbsent()
+      s.subscription(
+        'facts',
+        RunControlMessage.Received({ facts: { ...parked, scope: 'rc-other', state: 'failed', reason: 'The model refused.', pendingApproval: null } }),
+      )
+      s.expect(Locator.attr('id', 'approval--rc-other')).toBeAbsent()
+      s.expect(Locator.attr('id', 'run-reason--rc-other')).toHaveText('The model refused.')
+    }),
+  )
+
+  it.effect('a failed run offers Retry next to its reason, and Retry reports itself (dogfood 2026-12-04 #5)', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-failed', { ...parked, state: 'failed', reason: 'ModelError: the output did not match', pendingApproval: null })
+      s.expect(Locator.attr('id', 'run-reason')).toHaveText('the output did not match')
+      s.expect(Locator.attr('id', 'retry')).toHaveText('Retry')
+      s.click(Locator.attr('id', 'retry')).emitted(RunControlEvents.Retry())
+    }),
+  )
+
+  it.effect('a failed run says why in words, the way out under it, and keeps the raw error and the command for Details', () =>
+    Effect.gen(function* () {
+      // Owner 2026-12-11: the failure was a red wall with the error's tag and a whole `env -u … claude -p …` line in it.
+      const command = 'env -u ANTHROPIC_API_KEY claude -p --input-format stream-json --verbose'
+      const reason = `ExternalAgentFailure: no claude account can take a strict claude-code turn: claude-a (quota unknown: claude did not answer within 5s; run it by hand: ${command}) — Add a claude account (accounts.add), then retry.`
+      const s = yield* opened('rc-cli', { ...parked, state: 'failed', reason, pendingApproval: null })
+      s.expect(Locator.attr('id', 'run-reason')).toHaveText(
+        'no claude account can take a strict claude-code turn: claude-a (quota unknown: claude did not answer within 5s)',
+      )
+      s.expect(Locator.attr('id', 'run-hint')).toHaveText('Add a claude account (accounts.add), then retry.')
+      s.expect(Locator.attr('id', 'run-by-hand')).toHaveText(command)
+      s.expect(Locator.attr('id', 'run-raw')).toHaveText(reason)
+      s.expect(Locator.attr('id', 'retry')).toHaveText('Retry')
+    }),
+  )
+
+  it.effect('a run that did not fail offers no Retry', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-done', { ...parked, state: 'completed', pendingApproval: null })
+      s.expect(Locator.attr('id', 'retry')).toBeAbsent()
+    }),
+  )
+})
+
+describe('Retry runs the failed turn again through runs.retry', () => {
+  const failedRun = { ...RunControlPart.init('run-1'), state: 'failed', reason: 'ModelError: boom' }
+
+  it('Retry on a failed run asks once and waits; a run that did not fail asks nothing', () => {
+    const asked = RunControlPart.update(failedRun, PartMessage.Retry())
+    assert.strictEqual(asked.commands.length, 1)
+    assert.isTrue(asked.model.answering)
+    assert.strictEqual(RunControlPart.update(asked.model, PartMessage.Retry()).commands.length, 0)
+    assert.strictEqual(RunControlPart.update({ ...failedRun, state: 'running' }, PartMessage.Retry()).commands.length, 0)
+  })
+})
+
+describe('a lost approval race names the answer that won (M3 D6)', () => {
+  it('Answered carries the winner, and a new approval clears the line', () => {
+    const model = { ...RunControlPart.init('run-1'), state: 'waitingApproval', answering: true }
+    const lost = RunControlPart.update(model, PartMessage.Answered({ state: 'completed', decided: { kind: 'approve', name: 'Alice', race: true } }))
+    assert.deepInclude(lost.model, { decided: { kind: 'approve', name: 'Alice', race: true }, pendingApproval: null, answering: false })
+    const next = RunControlPart.update(
+      lost.model,
+      PartMessage.ReceivedRunEvent({
+        event: {
+          cursor: 2,
+          runId: 'run-1',
+          at: 2,
+          event: { _tag: 'Lifecycle', state: 'waitingApproval', reason: null, pendingApproval: { key: 'approval-2', reason: 'again' } },
+        },
+      }),
+    )
+    assert.strictEqual(next.model.decided, null, 'the line lives until another approval waits')
+  })
+
+  it.effect('the card shows Already approved by Alice as a status line, with no answer buttons', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-lost', {
+        ...parked,
+        state: 'completed',
+        pendingApproval: null,
+        decided: { kind: 'approve', name: 'Alice', race: true },
+      })
+      s.expect(Locator.attr('id', 'run-decided')).toHaveAttribute('role', 'status')
+      s.expect(Locator.attr('id', 'run-decided')).toHaveText('Already approved by Alice')
+      s.expect(Locator.attr('id', 'approve')).toBeAbsent()
+      s.expect(Locator.attr('id', 'reject')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a rejected winner reads Already rejected by its name', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-lost-reject', { ...parked, state: 'failed', pendingApproval: null, decided: { kind: 'reject', name: 'Bea', race: true } })
+      s.expect(Locator.attr('id', 'run-decided')).toHaveText('Already rejected by Bea')
+    }),
+  )
+})
+
+describe('everyone watching reads who answered an approval (multiplayer M5)', () => {
+  const answeredEvent = (state: RunState) =>
+    PartMessage.ReceivedRunEvent({
+      event: {
+        cursor: 3,
+        runId: 'run-1',
+        at: 3,
+        event: { _tag: 'Lifecycle', state, reason: null, pendingApproval: null, answered: { kind: 'approve', by: 'guest:inv_1:1' } },
+      },
+    })
+
+  it('the lifecycle an answer causes names who answered, asks for the name, and outlives the turn ending', () => {
+    const parkedRun = { ...RunControlPart.init('run-1'), state: 'waitingApproval', pendingApproval: { key: 'approval-1', reason: 'fs.write' } }
+    const answered = RunControlPart.update(parkedRun, answeredEvent('running'))
+    assert.deepStrictEqual(answered.model.decided, { kind: 'approve', name: 'guest:inv_1:1', race: false })
+    assert.strictEqual(answered.commands.length, 1, 'one participants.resolve names the person behind the id')
+    const named = RunControlPart.update(answered.model, PartMessage.NamedDecider({ by: 'guest:inv_1:1', name: 'Bea' }))
+    assert.deepStrictEqual(named.model.decided, { kind: 'approve', name: 'Bea', race: false })
+    const ended = RunControlPart.update(
+      named.model,
+      PartMessage.ReceivedRunEvent({
+        event: { cursor: 4, runId: 'run-1', at: 4, event: { _tag: 'Lifecycle', state: 'completed', reason: null, pendingApproval: null } },
+      }),
+    )
+    assert.deepStrictEqual(ended.model.decided, { kind: 'approve', name: 'Bea', race: false }, 'the receipt stays after the turn ends')
+  })
+
+  it('the person who answered keeps the receipt when their own answer lands after it', () => {
+    const answering = { ...RunControlPart.init('run-1'), state: 'waitingApproval', answering: true, pendingApproval: { key: 'approval-1', reason: 'fs.write' } }
+    const receipt = RunControlPart.update(answering, answeredEvent('running')).model
+    const own = RunControlPart.update(receipt, PartMessage.Answered({ state: 'running', decided: null }))
+    assert.deepStrictEqual(own.model.decided, { kind: 'approve', name: 'guest:inv_1:1', race: false })
+  })
+
+  it.effect('the card reads Approved by Bea for everyone who did not race', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-receipt', { ...parked, state: 'completed', pendingApproval: null, decided: { kind: 'approve', name: 'Bea', race: false } })
+      s.expect(Locator.attr('id', 'run-decided')).toHaveAttribute('role', 'status')
+      s.expect(Locator.attr('id', 'run-decided')).toHaveText('Approved by Bea')
+    }),
+  )
+})
+
+describe('an approval binds to the request the card showed (multiplayer M6)', () => {
+  const request = { tool: 'shell.run', agent: 'builder', cwd: '/work/app', digest: 'd-1' }
+  const waiting = { ...RunControlPart.init('run-1'), state: 'waitingApproval', pendingApproval: { key: 'approval-1', reason: 'shell.run', request } }
+
+  it('Approve carries the digest of the request on the card; Reject binds nothing', () => {
+    const approve = RunControlPart.update(waiting, PartMessage.Approve())
+    assert.deepStrictEqual(
+      approve.commands.map(command => (command._tag === 'Interrupt' ? command.name : command.args)),
+      [{ runId: 'run-1', approval: 'approval-1', approve: true, request: 'd-1', remember: false }],
+    )
+    const forThread = RunControlPart.update(waiting, PartMessage.ApproveForThread())
+    assert.deepStrictEqual(
+      forThread.commands.map(command => (command._tag === 'Interrupt' ? command.name : command.args)),
+      [{ runId: 'run-1', approval: 'approval-1', approve: true, request: 'd-1', remember: true }],
+      'Allow for this thread approves the same request and remembers it (D49)',
+    )
+    const reject = RunControlPart.update(waiting, PartMessage.Reject())
+    assert.deepStrictEqual(
+      reject.commands.map(command => (command._tag === 'Interrupt' ? command.name : command.args)),
+      [{ runId: 'run-1', approval: 'approval-1', approve: false, request: null, remember: false }],
+    )
+  })
+
+  it('a refused approval of a changed request says so and keeps the card answerable', () => {
+    const asked = RunControlPart.update(waiting, PartMessage.Approve()).model
+    const refused = RunControlPart.update(asked, PartMessage.Failed({ message: 'Changed, review again', tag: 'ApprovalChanged' }))
+    assert.deepInclude(refused.model, { answering: false, error: 'Changed, review again', errorTag: 'ApprovalChanged' })
+  })
+
+  it.effect('the card names the agent and the working directory above the answers', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-where', { ...parked, pendingApproval: { key: 'approval-1', reason: 'shell.run', request } })
+      s.expect(Locator.attr('id', 'approval-where')).toHaveText('builder · /work/app')
+    }),
+  )
+
+  // The call's main target (its command, its file), from the tool's declared view, where a decider looks first; a
+  // person who cannot approve reads none of it, like the arguments (D22, D24).
+  it.effect('the card names the call’s main target for a decider, and never for anyone else', () =>
+    Effect.gen(function* () {
+      const withTarget = {
+        ...parked,
+        call: { tool: 'Shell', summary: '{"command":"make deploy"}', target: 'make deploy' },
+        pendingApproval: { key: 'approval-1', reason: 'shell.run', request },
+      }
+      const decider = yield* opened('rc-target', withTarget)
+      decider.expect(Locator.attr('id', 'approval-target')).toHaveText('make deploy')
+      const viewer = yield* opened('rc-target-viewer', { ...withTarget, mayDecide: false })
+      viewer.expect(Locator.attr('id', 'approval-target')).toBeAbsent()
+      viewer.expect(Locator.attr('id', 'approval-where')).toHaveText('builder · /work/app')
+    }),
+  )
+})
+
+/**
+ * A run waiting on a question the agent asked is not a call to approve: the plugin that parks it declares the answers
+ * (`ApprovalView`), and the card draws those in place of Reject · Allow for this thread · Allow once.
+ */
+describe('a wait whose tool declares its answers draws them instead of the approval buttons', () => {
+  const asked: RunControlFacts = {
+    ...parked,
+    pendingApproval: {
+      key: 'approval:cli-question:1',
+      reason: 'codex asks: Which style should the docs use?',
+      request: { tool: 'question', agent: 'codex', cwd: '/work', digest: 'd-q' },
+      live: true,
+    },
+    call: null,
+    runId: 'run-1',
+    threadId: 'thread-1',
+  }
+
+  /** Answer opens the thread's questions, Skip lets the run go on: the codex plugin's view of its question tool. */
+  const askedView: ApprovalView = {
+    _tag: 'ApprovalView',
+    plugin: 'codex',
+    id: 'codex.approval.asked',
+    tool: 'question',
+    decide: false,
+    question: true,
+    actions: [
+      {
+        label: 'Answer',
+        command: 'page.panel.open',
+        input: { kind: 'questions.questions', params: { thread: '$threadId' } },
+        primary: true,
+        formLabel: 'See all questions',
+      },
+      { label: 'Skip', command: 'runs.approve', input: { runId: '$runId' }, quiet: true, hint: 'The agent continues without an answer' },
+    ],
+  }
+  const answerPressed = RunControlEvents.Declared({ command: 'page.panel.open', input: { kind: 'questions.questions', params: { thread: 'thread-1' } } })
+  const skipPressed = RunControlEvents.Declared({ command: 'runs.approve', input: { runId: 'run-1' } })
+
+  it.effect('the question is the title, Answer then Skip replace the three answers, and each press reports what it runs', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-question', asked, [askedView])
+      s.expect(Locator.attr('id', 'approval-title')).toHaveText('Which style should the docs use?')
+      s.expect(Locator.attr('id', 'approval-reason')).toBeAbsent()
+      s.expect(Locator.attr('id', 'approve')).toBeAbsent()
+      s.expect(Locator.attr('id', 'approve-thread')).toBeAbsent()
+      s.expect(Locator.attr('id', 'reject')).toBeAbsent()
+      s.expect(Locator.attr('id', 'approval-actions')).toHaveText('AnswerSkip')
+      // Skip says what happens next.
+      s.expect(Locator.attr('id', 'approval-declared-1')).toHaveAttribute('data-tip', 'The agent continues without an answer')
+      s.click(Locator.attr('id', 'approval-declared-0')).emitted(answerPressed)
+      s.click(Locator.attr('id', 'approval-declared-1')).emitted(skipPressed)
+      // ⌘/Ctrl+Enter presses the primary answer, never an approval nobody offered.
+      s.keydown(Locator.attr('id', 'approval'), 'Enter', { meta: true }).emitted(answerPressed)
+    }),
+  )
+
+  const question = {
+    id: 'q-1',
+    text: 'Which style should the docs use?',
+    asker: 'codex',
+    options: [
+      { label: 'Concise', description: 'short pages' },
+      { label: 'Detailed', description: '' },
+    ],
+    multiSelect: false,
+    allowCustom: false,
+  }
+
+  it.effect('a question wait names who asked with their mark, shows its choices, and one choice answers it in place', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-question-form', { ...asked, asksQuestion: true, question }, [askedView])
+      // Council round 7 (codex-ask16): the sidebar group and the tab dot say it waits; the card says who asked, once.
+      s.expect(Locator.attr('id', 'approval-asking')).toHaveText('codex asked you')
+      s.expect(Locator.inside(Locator.attr('id', 'approval-asking'), Locator.attr('data-part', 'asker-mark'))).toExist()
+      s.expect(Locator.attr('id', 'approval')).toHaveAttribute('data-waiting-on', 'answer')
+      s.expect(Locator.attr('id', 'approval-where')).toBeAbsent()
+      // Council rounds 8 to 11 (codex-ask17 to ask21): Skip then See all questions follow the last choice as in the inbox;
+      // Skip's consequence is a muted line of its own under the row on every screen, not a tooltip only a pointer finds.
+      s.expect(Locator.attr('id', 'approval-choices')).toHaveText('Conciseshort pagesDetailedSkipSee all questions')
+      s.expect(Locator.inside(Locator.attr('id', 'approval-choices'), Locator.attr('id', 'approval-skip-hint-1'))).toBeAbsent()
+      s.expect(Locator.attr('id', 'approval-typed')).toBeAbsent()
+      // One press answers: the choices say it themselves, with no helper line above them.
+      s.expect(Locator.attr('id', 'approval-how')).toBeAbsent()
+      s.expect(Locator.attr('id', 'approval-actions')).toBeAbsent()
+      s.expect(Locator.attr('id', 'approval-declared-0')).toHaveAttribute('class', new RegExp(`^${buttonClasses.ghost} `, 'u'))
+      s.expect(Locator.attr('id', 'approval-declared-1')).toHaveAttribute('class', new RegExp(`^${buttonClasses.ghost} `, 'u'))
+      s.expect(Locator.attr('data-tip', 'The agent continues without an answer')).toBeAbsent()
+      s.expect(Locator.attr('id', 'approval-declared-1')).toHaveAttribute('aria-describedby', 'approval-skip-hint-1')
+      s.expect(Locator.attr('id', 'approval-skip-hint-1')).toHaveText('The agent continues without an answer')
+      s.expect(Locator.attr('id', 'approval-send')).toBeAbsent()
+      // Council round 7 (codex-ask16): every choice is the inbox's strong secondary, its hint in the muted ink.
+      s.expect(Locator.attr('id', 'approval-choice-0')).toHaveAttribute('data-answers', 'true')
+      s.expect(Locator.attr('id', 'approval-choice-0')).toHaveAttribute('class', buttonClasses.choice)
+      s.click(Locator.attr('id', 'approval-declared-0')).emitted(answerPressed)
+      // One click answers: the choice stays pressed, the others stop answering, and the card says what it sent.
+      s.click(Locator.attr('id', 'approval-choice-0')).emitted(RunControlEvents.AnsweredQuestion({ selected: ['Concise'], custom: '' }))
+      s.expect(Locator.attr('id', 'approval-choice-0')).toHaveAttribute('aria-pressed', 'true')
+      s.expect(Locator.attr('id', 'approval-choice-1')).toHaveAttribute('aria-pressed', 'false')
+      s.expect(Locator.attr('id', 'approval-choice-1')).toHaveAttribute('disabled', '')
+      // Council round 4: once answered, the header says so in place of "Needs your answer", and Skip has nothing left to skip.
+      s.expect(Locator.attr('id', 'approval-asking')).toHaveText('Answered · Concise')
+      s.expect(Locator.attr('id', 'approval-declared-1')).toBeAbsent()
+      s.expect(Locator.attr('id', 'approval-declared-0')).toHaveText('See all questions')
+    }),
+  )
+
+  it.effect("a question that takes several choices answers them with Send; its own words are the composer's, never a field in the card", () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-question-send', { ...asked, asksQuestion: true, question: { ...question, multiSelect: true, allowCustom: true } }, [
+        askedView,
+      ])
+      // Send keeps its seat under the toggles and wakes once a choice is picked.
+      s.expect(Locator.attr('id', 'approval-send')).toBeDisabled()
+      // Council round 9 (codex-ask18): one text input while a question waits, the composer; the card has no field.
+      s.expect(Locator.attr('id', 'approval-typed')).toBeAbsent()
+      s.expect(Locator.attr('id', 'approval-choice-1')).toHaveAttribute('class', buttonClasses.choice)
+      s.click(Locator.attr('id', 'approval-choice-1'))
+      s.expect(Locator.attr('id', 'approval-choice-1')).toHaveAttribute('aria-pressed', 'true')
+      s.expect(Locator.attr('id', 'approval-send')).toBeDisabled(false)
+      s.expect(Locator.attr('id', 'approval-send')).toHaveAttribute('class', buttonClasses.secondarySm)
+      s.expect(Locator.attr('id', 'approval-how')).toHaveText('Pick any, then Send')
+      s.expect(Locator.attr('id', 'approval-declared-0')).toHaveText('See all questions')
+      s.click(Locator.attr('id', 'approval-send')).emitted(RunControlEvents.AnsweredQuestion({ selected: ['Detailed'], custom: '' }))
+    }),
+  )
+
+  // Council round 9 (codex-ask18): a send under the composer's Answering chip answers with the card's picks and its words.
+  it.effect("the composer's answer answers the question with the card's picks", () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-question-composer', { ...asked, asksQuestion: true, question: { ...question, multiSelect: true, allowCustom: true } }, [
+        askedView,
+      ])
+      s.click(Locator.attr('id', 'approval-choice-1'))
+      s.subscription('answer', RunControlMessage.ComposerAnswered({ custom: 'with examples', sent: 1, typing: false })).emitted(
+        RunControlEvents.AnsweredQuestion({ selected: ['Detailed'], custom: 'with examples' }),
+      )
+      s.expect(Locator.attr('id', 'approval-asking')).toHaveText('Answered · Detailed, with examples')
+    }),
+  )
+
+  // Council rounds 11 and 12 (codex-ask20/22): one text input decides; while the composer's field holds words only the
+  // one-press choices step back (the composer says why), Skip and See all questions keep their full weight.
+  it.effect("only the choices step back while the composer's field holds an answer", () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-question-typing', { ...asked, asksQuestion: true, question: { ...question, allowCustom: true } }, [askedView])
+      s.expect(Locator.attr('data-behind', 'true')).toBeAbsent()
+      s.subscription('answer', RunControlMessage.ComposerAnswered({ custom: '', sent: 0, typing: true }))
+      s.expect(Locator.attr('id', 'approval-choice-0')).toHaveAttribute('data-behind', 'true')
+      s.expect(Locator.attr('id', 'approval-choice-1')).toHaveAttribute('data-behind', 'true')
+      s.expect(Locator.attr('id', 'approval-choices')).toHaveAttribute('data-behind', false)
+      s.expect(Locator.attr('id', 'approval-declared-0')).toHaveAttribute('data-behind', false)
+      s.expect(Locator.attr('id', 'approval-declared-1')).toHaveAttribute('data-behind', false)
+      s.expect(Locator.attr('id', 'approval-typed-note')).toBeAbsent()
+      s.subscription('answer', RunControlMessage.ComposerAnswered({ custom: '', sent: 0, typing: false }))
+      s.expect(Locator.attr('data-behind', 'true')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a question wait whose question is not read yet still names who asked and keeps its declared answers', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-question-unread', { ...asked, asksQuestion: true, question: null }, [askedView])
+      s.expect(Locator.attr('id', 'approval-asking')).toHaveText('codex asked you')
+      s.expect(Locator.attr('id', 'approval-choices')).toBeAbsent()
+      s.expect(Locator.attr('id', 'approval-actions')).toHaveText('AnswerSkip')
+    }),
+  )
+
+  it('the card answers the question it read once, through questions.answer, and forgets it when the wait ends', () => {
+    const waiting = { ...RunControlPart.init('run-1'), state: 'waitingApproval', pendingApproval: asked.pendingApproval }
+    assert.strictEqual(RunControlPart.update(waiting, PartMessage.AnswerQuestion({ selected: ['Concise'], custom: '', threadId: 't1' })).commands.length, 0)
+    const read = RunControlPart.update(waiting, PartMessage.ReadQuestion({ approval: 'approval:cli-question:1', question })).model
+    assert.deepStrictEqual(read.question, question)
+    const sent = RunControlPart.update(read, PartMessage.AnswerQuestion({ selected: ['Concise'], custom: '', threadId: 't1' }))
+    assert.strictEqual(sent.commands.length, 1)
+    assert.isTrue(sent.model.answering)
+    assert.strictEqual(RunControlPart.update(sent.model, PartMessage.AnswerQuestion({ selected: ['Concise'], custom: '', threadId: 't1' })).commands.length, 0)
+    assert.isNull(
+      RunControlPart.update({ ...read, pendingApproval: null }, PartMessage.ReadQuestion({ approval: 'approval:cli-question:1', question })).model.question,
+    )
+  })
+
+  it('a read that lands after its wait moved on is dropped, so the next wait never shows the last question', () => {
+    const next = {
+      ...RunControlPart.init('run-1'),
+      state: 'waitingApproval',
+      pendingApproval: { key: 'approval:cli-question:2', reason: 'codex asks: Which style should the docs use?' },
+    }
+    assert.isNull(RunControlPart.update(next, PartMessage.ReadQuestion({ approval: 'approval:cli-question:1', question })).model.question)
+    assert.deepStrictEqual(RunControlPart.update(next, PartMessage.ReadQuestion({ approval: 'approval:cli-question:2', question })).model.question, question)
+  })
+
+  const questionView: ApprovalView = {
+    _tag: 'ApprovalView',
+    plugin: 'codex',
+    id: 'codex.approval.question',
+    tool: 'question',
+    decide: false,
+    question: true,
+    actions: [{ label: 'Skip', command: 'runs.approve', input: { runId: '$runId' } }],
+  }
+
+  // Council round 4 (codex-ask12): after a one-click answer the header, the composer, the tab and the context column kept
+  // asking until the run's driver heard the answer.
+  it('a question this page answered stops waiting on the person at once, while the run still rests on it', () => {
+    pageApprovalViews.provide({ views: () => [questionView], subscribe: () => () => undefined })
+    onTestFinished(() => pageApprovalViews.provide({ views: () => [], subscribe: () => () => undefined }))
+    const waiting = { ...RunControlPart.init('run-1'), state: 'waitingApproval', pendingApproval: asked.pendingApproval, question }
+    assert.isTrue(RunControlPart.waitsOnAnswer(waiting))
+    const sent = RunControlPart.update(waiting, PartMessage.AnswerQuestion({ selected: ['Concise'], custom: '', threadId: 't1' }))
+    assert.isTrue(RunControlPart.waitsOnAnswer(sent.model), 'still waiting while the answer is on its way')
+    const answered = RunControlPart.update(sent.model, PartMessage.AnsweredQuestion({ approval: 'approval:cli-question:1', answer: 'Concise' })).model
+    assert.isFalse(RunControlPart.waitsOnAnswer(answered))
+    assert.isFalse(answered.answering)
+    // The next question wait on the same run asks again.
+    assert.isTrue(
+      RunControlPart.waitsOnAnswer({
+        ...answered,
+        pendingApproval: {
+          key: 'approval:cli-question:2',
+          reason: 'codex asks: Ship it?',
+          request: { tool: 'question', agent: 'codex', cwd: null, digest: 'd-2' },
+        },
+      }),
+    )
+  })
+
+  // Codex-ask12: the receipt a question wait left read "Approved by question".
+  it('a question wait the question settled reads Answered; one a person approved reads Skipped by them', () => {
+    pageApprovalViews.provide({ views: () => [questionView], subscribe: () => () => undefined })
+    onTestFinished(() => pageApprovalViews.provide({ views: () => [], subscribe: () => () => undefined }))
+    const waiting = {
+      ...RunControlPart.init('run-1'),
+      state: 'waitingApproval',
+      pendingApproval: asked.pendingApproval,
+      questionReadFor: 'approval:cli-question:1',
+      question,
+    }
+    const moved = (by: string) =>
+      RunControlPart.update(
+        waiting,
+        PartMessage.ReceivedRunEvent({
+          event: {
+            cursor: 3,
+            runId: 'run-1',
+            at: 3,
+            event: { _tag: 'Lifecycle', state: 'running', reason: null, pendingApproval: null, answered: { kind: 'approve', by } },
+          },
+        }),
+      )
+    const answered = moved('question')
+    assert.deepStrictEqual(answered.model.decided, { kind: 'answer', name: '', race: false, question: question.text, asker: question.asker, answer: '', at: 3 })
+    assert.strictEqual(answered.commands.length, 0, 'no person to name')
+    const skipped = moved('bea')
+    assert.deepStrictEqual(skipped.model.decided, { kind: 'skip', name: 'bea', race: false, question: question.text, asker: question.asker, answer: '', at: 3 })
+    assert.strictEqual(skipped.commands[0]?.name, 'NameDecider')
+  })
+
+  // Council round 5 (codex-ask13): the lone "Answered" lost what was asked and what was said.
+  it('a question this page answered keeps its record: You, the answer and when', () => {
+    pageApprovalViews.provide({ views: () => [questionView], subscribe: () => () => undefined })
+    onTestFinished(() => pageApprovalViews.provide({ views: () => [], subscribe: () => () => undefined }))
+    const waiting = { ...RunControlPart.init('run-1'), state: 'waitingApproval', pendingApproval: asked.pendingApproval, question }
+    const sent = RunControlPart.update(waiting, PartMessage.AnswerQuestion({ selected: ['Concise'], custom: '', threadId: 't1' })).model
+    const answered = RunControlPart.update(sent, PartMessage.AnsweredQuestion({ approval: 'approval:cli-question:1', answer: 'Concise' })).model
+    const moved = RunControlPart.update(
+      answered,
+      PartMessage.ReceivedRunEvent({
+        event: {
+          cursor: 3,
+          runId: 'run-1',
+          at: 1_000,
+          event: { _tag: 'Lifecycle', state: 'running', reason: null, pendingApproval: null, answered: { kind: 'approve', by: 'question' } },
+        },
+      }),
+    )
+    assert.deepStrictEqual(moved.model.decided, {
+      kind: 'answer',
+      name: 'You',
+      race: false,
+      question: question.text,
+      asker: question.asker,
+      answer: 'Concise',
+      at: 1_000,
+    })
+    // The run can hear the answer before `questions.answer` returns here: the record is still this page's.
+    const early = RunControlPart.update(
+      sent,
+      PartMessage.ReceivedRunEvent({
+        event: {
+          cursor: 3,
+          runId: 'run-1',
+          at: 1_000,
+          event: { _tag: 'Lifecycle', state: 'running', reason: null, pendingApproval: null, answered: { kind: 'approve', by: 'question' } },
+        },
+      }),
+    )
+    assert.deepStrictEqual(early.model.decided, {
+      kind: 'answer',
+      name: 'You',
+      race: false,
+      question: question.text,
+      asker: question.asker,
+      answer: 'Concise',
+      at: 1_000,
+    })
+  })
+
+  it.effect('the record of an answered question names who asked it, muted, then You answered · Concise · now', () =>
+    Effect.gen(function* () {
+      const decided = {
+        kind: 'answer',
+        name: 'You',
+        race: false,
+        question: 'Which style should the docs use?',
+        asker: 'codex',
+        answer: 'Concise',
+        at: Number.MAX_SAFE_INTEGER,
+      } as const
+      const s = yield* opened('rc-question-receipt', { ...parked, pendingApproval: null, call: null, decided })
+      s.expect(Locator.attr('id', 'run-decided')).toHaveAttribute('data-decided', 'answer')
+      s.expect(Locator.attr('data-part', 'asked')).toHaveText('codex asked: Which style should the docs use?')
+      s.expect(Locator.attr('data-part', 'who')).toHaveText('You answered')
+      s.expect(Locator.attr('data-part', 'answer')).toHaveText('Concise')
+      s.expect(Locator.attr('data-part', 'age')).toHaveText('now')
+      // Council round 10 (codex-ask20): the result glyph on the "You answered · now" line, the answer whole below it.
+      s.expect(Locator.attr('data-part', 'decision')).toHaveText('You answered·now')
+      s.expect(Locator.inside(Locator.attr('id', 'run-decided'), Locator.attr('data-part', 'glyph'))).toExist()
+      s.expect(Locator.attr('id', 'run-decided')).toHaveText('codex asked: Which style should the docs use?You answered·nowConcise')
+    }),
+  )
+
+  it.effect('a question answered elsewhere reads Answered with its question and no answer', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-question-elsewhere', {
+        ...parked,
+        pendingApproval: null,
+        call: null,
+        decided: { kind: 'answer', name: '', race: false, question: 'Which style?', answer: '', at: Number.MAX_SAFE_INTEGER },
+      })
+      s.expect(Locator.attr('data-part', 'who')).toHaveText('Answered')
+      s.expect(Locator.attr('data-part', 'asked')).toHaveText('Which style?')
+      s.expect(Locator.attr('data-part', 'answer')).toBeAbsent()
+    }),
+  )
+
+  it('the record ages the way the sidebar does: now, then 4m', () => {
+    assert.strictEqual(compactAge(1_000, 1_000), 'now')
+    assert.strictEqual(compactAge(0, 4 * 60_000), '4m')
+  })
+
+  it('a new question wait reads the question of its own run and wait', () => {
+    pageApprovalViews.provide({ views: () => [questionView], subscribe: () => () => undefined })
+    onTestFinished(() => pageApprovalViews.provide({ views: () => [], subscribe: () => () => undefined }))
+    const parkedOn = RunControlPart.update(
+      { ...RunControlPart.init('run-1'), state: 'running' },
+      PartMessage.ReceivedRunEvent({
+        event: {
+          cursor: 2,
+          runId: 'run-1',
+          at: 2,
+          event: { _tag: 'Lifecycle', state: 'waitingApproval', reason: null, pendingApproval: asked.pendingApproval },
+        },
+      }),
+    )
+    const [read] = parkedOn.commands
+    assert.strictEqual(read?.name, 'ReadWaitingQuestion')
+    assert.deepInclude(read?._tag === 'Interrupt' ? undefined : read?.args, { runId: 'run-1', approval: 'approval:cli-question:1' })
+  })
+
+  it('a question wait that arrives before the approval views load reads its question once the views load (codex-ask10 #1)', () => {
+    onTestFinished(() => pageApprovalViews.provide({ views: () => [], subscribe: () => () => undefined }))
+    pageApprovalViews.provide({ views: () => [], subscribe: () => () => undefined })
+    const parkedOn = RunControlPart.update(
+      { ...RunControlPart.init('run-1'), state: 'running' },
+      PartMessage.ReceivedRunEvent({
+        event: {
+          cursor: 2,
+          runId: 'run-1',
+          at: 2,
+          event: { _tag: 'Lifecycle', state: 'waitingApproval', reason: null, pendingApproval: asked.pendingApproval },
+        },
+      }),
+    )
+    assert.strictEqual(parkedOn.commands.length, 0)
+    pageApprovalViews.provide({ views: () => [questionView], subscribe: () => () => undefined })
+    const loaded = RunControlPart.update(parkedOn.model, PartMessage.ApprovalViewsChanged())
+    const [read] = loaded.commands
+    assert.strictEqual(read?.name, 'ReadWaitingQuestion')
+    assert.deepInclude(read?._tag === 'Interrupt' ? undefined : read?.args, { runId: 'run-1', approval: 'approval:cli-question:1' })
+    // The views changing again while the read is on its way asks nothing more.
+    assert.strictEqual(RunControlPart.update(loaded.model, PartMessage.ApprovalViewsChanged()).commands.length, 0)
+    assert.deepStrictEqual(
+      RunControlPart.update(loaded.model, PartMessage.ReadQuestion({ approval: 'approval:cli-question:1', question })).model.question,
+      question,
+    )
+  })
+
+  it.effect('the run control hears the approval views change while a run is watched', () =>
+    Effect.gen(function* () {
+      const listeners = new Set<() => void>()
+      onTestFinished(() => pageApprovalViews.provide({ views: () => [], subscribe: () => () => undefined }))
+      pageApprovalViews.provide({
+        views: () => [],
+        subscribe: listener => {
+          listeners.add(listener)
+          return () => listeners.delete(listener)
+        },
+      })
+      const waiting = { ...RunControlPart.init('run-1'), state: 'waitingApproval', pendingApproval: asked.pendingApproval }
+      assert.strictEqual(RunControlPart.subscriptions(waiting, message => message)[1]?.name, 'approval-views')
+      // The first element says the views may already be there; a plugin's views loading after it says so again.
+      const heard = yield* RunControlPart.approvalViewChanges.pipe(
+        Stream.tap(() =>
+          Effect.sync(() => {
+            for (const listener of listeners) listener()
+          }),
+        ),
+        Stream.take(2),
+        Stream.runCollect,
+      )
+      assert.deepStrictEqual(
+        heard.map(message => message._tag),
+        ['ApprovalViewsChanged', 'ApprovalViewsChanged'],
+      )
+    }),
+  )
+
+  it.effect('a tool nobody declares keeps the approval buttons', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-undeclared', asked)
+      s.expect(Locator.attr('id', 'approve')).toHaveText('Allow once')
+      s.expect(Locator.attr('id', 'approval-declared-0')).toBeAbsent()
+    }),
+  )
+
+  it('an operation answer is sent once and waits; a page answer opens without waiting; neither runs without a wait', () => {
+    const waiting = { ...RunControlPart.init('run-1'), state: 'waitingApproval', pendingApproval: asked.pendingApproval }
+    const skip = RunControlPart.update(waiting, PartMessage.RanDeclared({ command: 'runs.approve', input: { runId: 'run-1' } }))
+    assert.strictEqual(skip.commands.length, 1)
+    assert.isTrue(skip.model.answering)
+    assert.strictEqual(RunControlPart.update(skip.model, PartMessage.RanDeclared({ command: 'runs.approve', input: { runId: 'run-1' } })).commands.length, 0)
+    const answer = RunControlPart.update(waiting, PartMessage.RanDeclared({ command: 'page.panel.open', input: { kind: 'questions.questions' } }))
+    assert.strictEqual(answer.commands.length, 1)
+    assert.isFalse(answer.model.answering)
+    const idle = { ...waiting, pendingApproval: null }
+    assert.strictEqual(RunControlPart.update(idle, PartMessage.RanDeclared({ command: 'runs.approve', input: {} })).commands.length, 0)
+  })
+})

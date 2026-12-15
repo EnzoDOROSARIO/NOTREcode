@@ -2,8 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { servedBundle, setupLeft } from './served-app.ts'
-import { platform } from './dev-session.ts'
+import { platform, servedBundle, setupLeft } from '@notrecode/web-testing'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * NF6: a reader on a locked-down network still sees a diagram. Process 1 is the built CLI bundle (`--no-binaries`), run
@@ -62,6 +62,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
       Stream.runHead,
     )
     if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
+
     return { child, url: line.value }
   })
 
@@ -76,6 +77,7 @@ const call = (options: { readonly url: string; readonly token: string; readonly 
           body: JSON.stringify(options.body),
         }),
       )
+
       return { status: response.status, body: yield* Effect.tryPromise(() => response.text()) }
     }),
     answered => ({ ...answered, ok: answered.status === 200 }),
@@ -85,6 +87,7 @@ const callOk = (options: { readonly url: string; readonly token: string; readonl
   Effect.gen(function* () {
     const answered = yield* call(options)
     if (!answered.ok) return yield* Effect.die(new Error(`${options.operation} answered ${answered.status}: ${answered.body}`))
+
     return answered.body
   })
 
@@ -124,7 +127,7 @@ describe('web: the served diagram chunk under a locked-down CSP', () => {
           const scriptFile = path.join(scratch, 'turns.json')
           for (const directory of [serveHome, outside]) yield* fs.makeDirectory(directory, { recursive: true })
           yield* fs.writeFileString(scriptFile, turns)
-          const ownerToken = `owner-${crypto.randomUUID()}`
+          const ownerToken = `owner-${WallClock.randomId()}`
           yield* fs.writeFileString(
             path.join(serveHome, 'config.json'),
             `${JSON.stringify(

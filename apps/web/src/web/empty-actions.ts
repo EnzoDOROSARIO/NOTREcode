@@ -7,7 +7,13 @@ import { Schema } from 'effect'
  */
 
 /** The request the shell's subscription turns into a layout command: an empty thread id is the new-thread page. */
-export const ThreadPanelRequest = Schema.Struct({ threadId: Schema.String, title: Schema.String, newTab: Schema.Boolean, panel: Schema.String })
+export const ThreadPanelRequest = Schema.Struct({
+  threadId: Schema.String,
+  title: Schema.String,
+  newTab: Schema.Boolean,
+  panel: Schema.String,
+  preview: Schema.optionalKey(Schema.Boolean),
+})
 
 /**
  * What the empty new-thread page draws for setup: the card, one line naming the command only the host can run, or
@@ -20,12 +26,6 @@ export interface OnboardingGate {
 
 /** What an empty view's one action does to the shell model. */
 export class EmptyActions {
-  /** "Install a plugin": the plugin manager's Install form opens, which is what loads a plugin version in the first place. */
-  static readonly openPluginInstall = <Page extends { readonly pluginManager: { readonly installOpen: boolean; readonly disable: string } }>(model: Page) => ({
-    ...model,
-    pluginManager: { ...model.pluginManager, installOpen: true, disable: '' },
-  })
-
   /**
    * What the empty page draws for setup. The first-run checklist belongs to the machine that runs the installation:
    * its steps (`Trust this project`, `Connect a model`) are that machine's own shell work, so a page served on

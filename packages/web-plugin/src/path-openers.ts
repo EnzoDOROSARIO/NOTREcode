@@ -1,5 +1,5 @@
 import type { PathOpener } from '@notrecode/runtime-contracts/ui'
-import type { Schema } from 'effect'
+import { Option, Record, type Schema } from 'effect'
 
 /**
  * What opens a workspace file an answer links to (`PathOpener`): of the openers whose extensions claim the path, the one
@@ -11,7 +11,7 @@ import type { Schema } from 'effect'
 export interface PathOpening {
   readonly title: string
   readonly command: string
-  readonly input: Readonly<Record<string, Schema.Json>>
+  readonly input: Record.ReadonlyRecord<string, Schema.Json>
 }
 
 /** The facts a link gives: its path, its line when it names one (`src/a.ts:42`), and the thread the answer is in. */
@@ -35,12 +35,12 @@ const factOf = (facts: PathFacts, name: string): string | number | undefined => 
 }
 
 /** A value with its templates filled: a whole `{line}` stays a number; one naming a fact the link lacks is left out. */
-const filled = (value: Schema.Json, facts: PathFacts): ReadonlyArray<Schema.Json> => {
-  if (typeof value !== 'string') return [value]
+const filled = (value: Schema.Json, facts: PathFacts): Option.Option<Schema.Json> => {
+  if (typeof value !== 'string') return Option.some(value)
   const whole = /^\{([A-Za-z]+)\}$/u.exec(value)?.[1]
   if (whole !== undefined) {
     const fact = factOf(facts, whole)
-    return fact === undefined ? [] : [fact]
+    return fact === undefined ? Option.none() : Option.some(fact)
   }
   let missing = false
   const text = value.replace(/\{([A-Za-z]+)\}/gu, (_, name: string) => {
@@ -48,7 +48,7 @@ const filled = (value: Schema.Json, facts: PathFacts): ReadonlyArray<Schema.Json
     if (fact === undefined) missing = true
     return String(fact ?? '')
   })
-  return missing ? [] : [text]
+  return missing ? Option.none() : Option.some(text)
 }
 
 const extensionOf = (path: string): string => {
@@ -64,7 +64,7 @@ export const pathOpening = (options: { readonly openers: ReadonlyArray<PathOpene
     .filter(opener => opener.extensions === undefined || opener.extensions.some(each => each.toLowerCase() === extension))
     .toSorted((left, right) => (right.priority ?? 0) - (left.priority ?? 0) || `${left.plugin}:${left.id}`.localeCompare(`${right.plugin}:${right.id}`))[0]
   if (winner === undefined) return undefined
-  const input = Object.fromEntries(Object.entries(winner.input).flatMap(([key, value]) => filled(value, options.facts).map(each => [key, each])))
+  const input = Record.getSomes(Record.map(winner.input, value => filled(value, options.facts)))
   return { title: winner.title, command: winner.command, input }
 }
 

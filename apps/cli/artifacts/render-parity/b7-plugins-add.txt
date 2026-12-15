@@ -1,6 +1,6 @@
 $ notre plugins add <root>/greeter --grant trusted
-installed greeter 1.0.0 (sha256-6614f00f8696…)
-  <root>/home/plugins.lock.json: greeter: sha256-6614f00f8696234f8573af19be73836346248f9be1be6fdef57c18909509a21e
+installed greeter 1.0.0 (sha256-35b71ba0a63f…)
+  <root>/home/plugins.lock.json: greeter: sha256-35b71ba0a63f39d9917ce05820e4cfb43e5ee1f883e040aebf9e8826169f8a4b
   <root>/home/plugins/greeter/greeter.plugin.ts: written
   <root>/home/config.json: plugins.installed.greeter.enabled = true
   generation 3: +greeter

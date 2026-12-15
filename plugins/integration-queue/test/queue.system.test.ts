@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { inboxList } from '@notrecode/inbox/contracts'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { checksGet } from '@notrecode/project-checks/contracts'
 import { messagesList } from '@notrecode/threads/contracts'
 import { Effect, Fiber, Logger, Tracer } from 'effect'
@@ -224,6 +224,7 @@ describe('integration queue (real jj)', () => {
             const prepared = yield* preparedThread(kernel, { root, title: 'durable', file: 'd.txt', content: 'd\n', message: 'adds d.txt' })
             yield* kernel.invoke(integrationsEnqueue, { thread: prepared.id }).pipe(withInvocation(asThread(prepared.id)))
             const queued = yield* kernel.invoke(integrationsList, { thread: prepared.id })
+
             assert.deepStrictEqual(
               queued.map(entry => entry.status),
               ['queued'],

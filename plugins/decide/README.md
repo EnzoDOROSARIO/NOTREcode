@@ -58,8 +58,8 @@ exactly as it would without the classifier — on a missing key, a timeout, a re
 cannot read, or a spent budget. `decidedBy` says which of the two answered (`decide/jev` or `decide/judge-turn`).
 
 1. `decide.jev.enabled` — `false` by default.
-2. `decide.jev.credential` — a `secret:ALIAS` reference, `secret:DSH_JEV_MEMORY` by default, so the key dshfiles
-   already keeps answers here too (or `notre secrets set DSH_JEV_MEMORY`). Resolved server-side, once per call.
+2. `decide.jev.credential` — a `secret:ALIAS` reference, `secret:JEV_API_KEY` by default (or `notre secrets set JEV_API_KEY`);
+   point it at `secret:DSH_JEV_MEMORY` to reuse the key dshfiles already keeps. Resolved server-side, once per call.
 3. `decide.jev.endpoint` — `https://api.typesafe.ai/v1/systemone`; `decide.jev.model` — `jev-latest`.
 4. `decide.jev.timeoutMillis` — the whole call, 4 000 by default. The request is aborted at that bound, so a socket
    that never answers cannot hold the caller.

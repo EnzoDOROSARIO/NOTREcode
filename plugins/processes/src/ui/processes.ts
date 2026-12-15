@@ -17,7 +17,7 @@ import { ProcessNames } from '../names.ts'
  * The Processes panel (`plans/work/ui-parity.md` §4.3), rebuilt after VS Code's terminals and tasks (a terminal is named
  * Terminal, its owner beside it), Docker Desktop's containers (a state dot, the port as a link) and PM2 (the restart
  * count): running processes first, each named for a person and by the thread that started it, the finished ones folded
- * into one closed group whose rows say why they ended (docs/research/panels-r29b-2026-12-05.md). Every process
+ * into one closed group whose rows say why they ended (plugins/processes/README.md). Every process
  * `processes.list` records, with Start
  * (`processes.start`), Stop (`processes.stop`) and Restart (`processes.restart`), and the output `processes.logs`
  * returns in a pane that refreshes while it is open. An Effect UI island (`effect-ui/island.ts`): it reads through the
@@ -72,6 +72,7 @@ export class LoadProcesses extends Command.Service<LoadProcesses>()('processes-i
     Effect.gen(function* () {
       const client = yield* KernelClient
       const focus = (yield* IslandParams).process ?? ''
+
       const titles = client.invokeById('threads.list', { limit: 200, includeArchived: true }).pipe(
         Effect.flatMap(value => Schema.decodeUnknownEffect(ThreadTitles)(value)),
         Effect.map(page => page.threads.map(thread => ({ id: thread.id, title: thread.title }))),
@@ -99,6 +100,7 @@ export class LoadLogs extends Command.Service<LoadLogs>()('processes-island/Load
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name }: { readonly name: string }) =>
         client.invoke(processesLogs, { name, tail: logTail }).pipe(
           Effect.match({
@@ -118,6 +120,7 @@ export class Start extends Command.Service<Start>()('processes-island/Start', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name, command }: { readonly name: string; readonly command: string }) =>
         client.invoke(processesStart, { name, command }).pipe(
           Effect.match({
@@ -137,6 +140,7 @@ export class Stop extends Command.Service<Stop>()('processes-island/Stop', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name }: { readonly name: string }) =>
         client.invoke(processesStop, { name }).pipe(
           Effect.match({
@@ -156,6 +160,7 @@ export class Restart extends Command.Service<Restart>()('processes-island/Restar
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name }: { readonly name: string }) =>
         client.invoke(processesRestart, { name }).pipe(
           Effect.match({

@@ -1,0 +1,390 @@
+{
+  "runs": 15,
+  "pin": "",
+  "at": 1795910607880,
+  "variants": [
+    {
+      "label": "control",
+      "bundle": "<workspace>/.tmp/f1f5/control/notre.mjs"
+    },
+    {
+      "label": "after",
+      "bundle": "<workspace>/.tmp/f1f5/after/notre.mjs"
+    }
+  ],
+  "rows": [
+    {
+      "variant": "control",
+      "workload": "--help",
+      "runs": 15,
+      "exitCodes": [0],
+      "wallMedianMs": 160.9,
+      "totalMedianMs": 126.7,
+      "phases": [
+        {
+          "phase": "pre-runtime",
+          "medianMs": 64.4,
+          "rows": 1
+        },
+        {
+          "phase": "cli boot",
+          "medianMs": 5.2,
+          "rows": 1
+        },
+        {
+          "phase": "command dispatch",
+          "medianMs": 53.2,
+          "rows": 1
+        }
+      ]
+    },
+    {
+      "variant": "control",
+      "workload": "status",
+      "runs": 15,
+      "exitCodes": [0],
+      "wallMedianMs": 562.6,
+      "totalMedianMs": 531.7,
+      "phases": [
+        {
+          "phase": "pre-runtime",
+          "medianMs": 89.8,
+          "rows": 1
+        },
+        {
+          "phase": "cli boot",
+          "medianMs": 9.9,
+          "rows": 1
+        },
+        {
+          "phase": "config decode",
+          "medianMs": 1.6,
+          "rows": 1
+        },
+        {
+          "phase": "plugin resolution",
+          "medianMs": 143.8,
+          "rows": 1
+        },
+        {
+          "phase": "DB open/migrate",
+          "medianMs": 9.6,
+          "rows": 1
+        },
+        {
+          "phase": "plugin setup",
+          "medianMs": 0.8,
+          "rows": 53
+        },
+        {
+          "phase": "registry build",
+          "medianMs": 20.5,
+          "rows": 1
+        },
+        {
+          "phase": "command dispatch",
+          "medianMs": 420.9,
+          "rows": 1
+        }
+      ]
+    },
+    {
+      "variant": "control",
+      "workload": "threads list",
+      "runs": 15,
+      "exitCodes": [0],
+      "wallMedianMs": 320.6,
+      "totalMedianMs": 280.2,
+      "phases": [
+        {
+          "phase": "pre-runtime",
+          "medianMs": 77.9,
+          "rows": 1
+        },
+        {
+          "phase": "cli boot",
+          "medianMs": 6.5,
+          "rows": 1
+        },
+        {
+          "phase": "config decode",
+          "medianMs": 0.6,
+          "rows": 1
+        },
+        {
+          "phase": "plugin resolution",
+          "medianMs": 17.2,
+          "rows": 1
+        },
+        {
+          "phase": "DB open/migrate",
+          "medianMs": 5.2,
+          "rows": 1
+        },
+        {
+          "phase": "plugin setup",
+          "medianMs": 1.4,
+          "rows": 5
+        },
+        {
+          "phase": "registry build",
+          "medianMs": 1.6,
+          "rows": 1
+        },
+        {
+          "phase": "command dispatch",
+          "medianMs": 189,
+          "rows": 1
+        }
+      ]
+    },
+    {
+      "variant": "control",
+      "workload": "config get",
+      "runs": 15,
+      "exitCodes": [0],
+      "wallMedianMs": 462.3,
+      "totalMedianMs": 426.3,
+      "phases": [
+        {
+          "phase": "pre-runtime",
+          "medianMs": 63.2,
+          "rows": 1
+        },
+        {
+          "phase": "cli boot",
+          "medianMs": 6.8,
+          "rows": 1
+        },
+        {
+          "phase": "config decode",
+          "medianMs": 0.6,
+          "rows": 1
+        },
+        {
+          "phase": "plugin resolution",
+          "medianMs": 119.6,
+          "rows": 1
+        },
+        {
+          "phase": "DB open/migrate",
+          "medianMs": 6.4,
+          "rows": 1
+        },
+        {
+          "phase": "plugin setup",
+          "medianMs": 0.4,
+          "rows": 54
+        },
+        {
+          "phase": "registry build",
+          "medianMs": 10.1,
+          "rows": 1
+        },
+        {
+          "phase": "command dispatch",
+          "medianMs": 345.3,
+          "rows": 1
+        }
+      ]
+    },
+    {
+      "variant": "after",
+      "workload": "--help",
+      "runs": 15,
+      "exitCodes": [0],
+      "wallMedianMs": 140.1,
+      "totalMedianMs": 106.8,
+      "phases": [
+        {
+          "phase": "pre-runtime",
+          "medianMs": 60.9,
+          "rows": 1
+        },
+        {
+          "phase": "cli boot",
+          "medianMs": 5.8,
+          "rows": 1
+        },
+        {
+          "phase": "command dispatch",
+          "medianMs": 39.8,
+          "rows": 1
+        }
+      ]
+    },
+    {
+      "variant": "after",
+      "workload": "status",
+      "runs": 15,
+      "exitCodes": [0],
+      "wallMedianMs": 679.4,
+      "totalMedianMs": 639.1,
+      "phases": [
+        {
+          "phase": "pre-runtime",
+          "medianMs": 103.5,
+          "rows": 1
+        },
+        {
+          "phase": "cli boot",
+          "medianMs": 10.8,
+          "rows": 1
+        },
+        {
+          "phase": "config decode",
+          "medianMs": 1.8,
+          "rows": 1
+        },
+        {
+          "phase": "plugin resolution",
+          "medianMs": 174.8,
+          "rows": 1
+        },
+        {
+          "phase": "DB open/migrate",
+          "medianMs": 7.2,
+          "rows": 1
+        },
+        {
+          "phase": "plugin setup",
+          "medianMs": 1,
+          "rows": 53
+        },
+        {
+          "phase": "registry build",
+          "medianMs": 18.6,
+          "rows": 1
+        },
+        {
+          "phase": "command dispatch",
+          "medianMs": 532.9,
+          "rows": 1
+        }
+      ]
+    },
+    {
+      "variant": "after",
+      "workload": "threads list",
+      "runs": 15,
+      "exitCodes": [0],
+      "wallMedianMs": 387.1,
+      "totalMedianMs": 321.8,
+      "phases": [
+        {
+          "phase": "pre-runtime",
+          "medianMs": 91,
+          "rows": 1
+        },
+        {
+          "phase": "cli boot",
+          "medianMs": 8.8,
+          "rows": 1
+        },
+        {
+          "phase": "config decode",
+          "medianMs": 0.6,
+          "rows": 1
+        },
+        {
+          "phase": "plugin resolution",
+          "medianMs": 18.6,
+          "rows": 1
+        },
+        {
+          "phase": "DB open/migrate",
+          "medianMs": 5.9,
+          "rows": 1
+        },
+        {
+          "phase": "plugin setup",
+          "medianMs": 1.3,
+          "rows": 5
+        },
+        {
+          "phase": "registry build",
+          "medianMs": 1.7,
+          "rows": 1
+        },
+        {
+          "phase": "command dispatch",
+          "medianMs": 214.7,
+          "rows": 1
+        }
+      ]
+    },
+    {
+      "variant": "after",
+      "workload": "config get",
+      "runs": 15,
+      "exitCodes": [0],
+      "wallMedianMs": 353.1,
+      "totalMedianMs": 322.7,
+      "phases": [
+        {
+          "phase": "pre-runtime",
+          "medianMs": 69.2,
+          "rows": 1
+        },
+        {
+          "phase": "cli boot",
+          "medianMs": 7,
+          "rows": 1
+        },
+        {
+          "phase": "config decode",
+          "medianMs": 0.6,
+          "rows": 1
+        },
+        {
+          "phase": "plugin resolution",
+          "medianMs": 15.8,
+          "rows": 1
+        },
+        {
+          "phase": "DB open/migrate",
+          "medianMs": 7,
+          "rows": 1
+        },
+        {
+          "phase": "plugin setup",
+          "medianMs": 1,
+          "rows": 4
+        },
+        {
+          "phase": "registry build",
+          "medianMs": 1.1,
+          "rows": 1
+        },
+        {
+          "phase": "command dispatch",
+          "medianMs": 228.7,
+          "rows": 1
+        }
+      ]
+    }
+  ],
+  "paired": [
+    {
+      "workload": "--help",
+      "pairs": 15,
+      "medianDeltaMs": 2.2
+    },
+    {
+      "workload": "status",
+      "pairs": 15,
+      "medianDeltaMs": 241.9
+    },
+    {
+      "workload": "threads list",
+      "pairs": 15,
+      "medianDeltaMs": 44.3
+    },
+    {
+      "workload": "config get",
+      "pairs": 15,
+      "medianDeltaMs": -107.1
+    }
+  ],
+  "samples": [{}, {}, {}, {}]
+}

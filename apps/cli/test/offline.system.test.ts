@@ -42,6 +42,7 @@ const notre = (options: { readonly prefix: ReadonlyArray<string>; readonly args:
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode: Number(exitCode) } satisfies Spawned
       }),
     )
@@ -51,6 +52,7 @@ const notre = (options: { readonly prefix: ReadonlyArray<string>; readonly args:
 const answer = (options: Parameters<typeof notre>[0], label: string) =>
   Effect.gen(function* () {
     const ran = yield* Effect.timeoutOption(notre(options), commandBudget)
+
     assert.isTrue(Option.isSome(ran), `notre ${label} did not answer within ${commandBudget} with no network`)
     return Option.getOrThrow(ran)
   })
@@ -66,6 +68,7 @@ const workspace = Effect.gen(function* () {
   yield* fs.makeDirectory(project, { recursive: true })
   const script = path.join(dir, 'turn.json')
   yield* fs.writeFileString(script, JSON.stringify([{ text: ['Local work answers with no network.'] }]))
+
   const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: project, NOTRECODE_SCRIPTED_MODEL: script }
   return { home, project, env }
 })
@@ -85,6 +88,7 @@ const wrapper = Effect.gen(function* () {
     Effect.timeoutOption('5 seconds'),
     Effect.orElseSucceed(() => Option.none()),
   )
+
   if (Option.isNone(ran) || Number(ran.value) !== 0)
     return { _tag: 'absent' as const, reason: `${prefix.value.join(' ')} cannot create a user and network namespace here` }
   return { _tag: 'present' as const, prefix: prefix.value }

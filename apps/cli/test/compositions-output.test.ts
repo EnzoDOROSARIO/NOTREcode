@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import type { Exposure } from '@notrecode/mcp/contracts'
+import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 import { Effect, type Scope } from 'effect'
 import { renderOutput, TableLayout } from '@notrecode/runtime-contracts/render'
-import { harnessExposures } from '../../../plugins/mcp/src/harness-exposures.ts'
+import { entries as mcpRows } from '@notrecode/mcp/exposures'
 import { presentation } from '../../../packages/cli-plugin/src/presentation.ts'
 import { runCliIn, scratch } from './harness.ts'
 
@@ -107,9 +107,7 @@ describe('compositions, events and watchtower draw a screen, not their JSON', ()
   it('events recent lays the retained events out under a header, and drops the payload a reader replays', () => {
     // The retained ring is per process, so one `notre` cannot publish an event another reads: the row is the spec's, fed the
     // shape `events.publish` answers (contracts.ts `HarnessEvent`), laid out at the width a capture is taken at.
-    const spec = harnessExposures.find(
-      (entry): entry is Extract<Exposure, { _tag: 'Tool' }> => entry._tag === 'Tool' && entry.operation === 'events.recent',
-    )?.render
+    const spec = mcpRows.find((entry): entry is Extract<Exposure, { _tag: 'Tool' }> => entry._tag === 'Tool' && entry.operation === 'events.recent')?.render
     assert.isDefined(spec)
     const rendered = renderOutput({
       spec,

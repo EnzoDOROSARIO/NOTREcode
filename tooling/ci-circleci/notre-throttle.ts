@@ -1,10 +1,15 @@
 import { Host } from '@notrecode/host'
-import { CallerGrant, CallerOwner, contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CallerGrant, CallerOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Option, Path, Redacted, Schema, Stream } from 'effect'
 import { triggersGet } from '../../plugins/triggers/src/contracts.ts'
 import { Durations } from '../../plugins/triggers/src/duration.ts'
-import { exposeTools } from '../../plugins/mcp/src/contracts.ts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Secrets } from '../../packages/runtime-contracts/src/secrets.ts'
 import { DEFAULT_DEFINITION_ID, DEFAULT_PROJECT_SLUG, ThrottleState } from './throttle.ts'
 
@@ -151,6 +156,7 @@ const stateJson = Schema.fromJsonString(ThrottleState)
 const resolveConfig = Effect.fn('ci throttle config')(function* (options: CiThrottleOptions) {
   const path = yield* Path.Path
   const decoded = yield* Schema.decodeUnknownEffect(Installation)(options)
+
   return {
     repo: decoded.repo ?? path.resolve(import.meta.dirname, '..', '..'),
     stateFile: decoded.stateFile ?? path.join((yield* (yield* Host).env)['HOME'] ?? '.', '.cache/notrecode/ci-throttle.json'),
@@ -212,6 +218,7 @@ const runScoped = (
         [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
         { concurrency: 'unbounded' },
       )
+
       return { code: Number(code), stdout, stderr }
     }),
   )
@@ -298,6 +305,7 @@ const admit = Effect.fn('ci throttle admit')(function* (input: { readonly confir
     return heldTimer(`the capability ${triggerId} is not a timer, so it cannot schedule the throttle`)
   const expected = Durations.parse(input.config.timerEvery)
   if (expected === undefined) return yield* refused(`the configured timerEvery "${input.config.timerEvery}" is not a duration.`)
+
   if (Durations.parse(every) !== expected)
     return heldTimer(`the timer ${triggerId} fires every ${every}, not ${input.config.timerEvery}, so it is not the approved cadence`)
   const action = trigger.action
@@ -308,13 +316,13 @@ const admit = Effect.fn('ci throttle admit')(function* (input: { readonly confir
 })
 
 /** The state the core wrote, or null when the tick held before one existed. */
-const readState = (services: Services, config: Resolved) =>
-  Effect.gen(function* () {
-    const exists = yield* services.fs.exists(config.stateFile).pipe(Effect.orElseSucceed(() => false))
-    if (!exists) return null
-    const text = yield* services.fs.readFileString(config.stateFile).pipe(Effect.orElseSucceed(() => ''))
-    return Option.getOrNull(Schema.decodeUnknownOption(stateJson)(text))
-  })
+const readState = Effect.fn('state read')(function* (services: Services, config: Resolved) {
+  const exists = yield* services.fs.exists(config.stateFile).pipe(Effect.orElseSucceed(() => false))
+  if (!exists) return null
+  const text = yield* services.fs.readFileString(config.stateFile).pipe(Effect.orElseSucceed(() => ''))
+
+  return Option.getOrNull(Schema.decodeUnknownOption(stateJson)(text))
+})
 
 const pendingOf = (state: typeof ThrottleState.Type | null) =>
   state === null || state.inFlight === undefined || state.inFlight === null ? null : state.inFlight
@@ -427,6 +435,7 @@ export const ciThrottlePlugin = (options: CiThrottleOptions = {}) =>
         spawner: yield* ChildProcessSpawner.ChildProcessSpawner,
         resolveSecret: ref => (Option.isNone(secrets) ? Effect.succeed(Option.none()) : secrets.value.resolve(ref).pipe(Effect.option)),
       }
+
       return [
         contribute(ciThrottleTick).impl({
           name: 'core',

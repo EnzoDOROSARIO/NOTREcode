@@ -1,11 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, CurrentInvocation, definePlugin, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Fiber, Queue, Stream } from 'effect'
 import { fsList, fsMentions, fsReadText, fsWatch, fsWrite, workspaceRoot } from '../src/contracts.ts'
 import { agentIn, alice, workspace } from './harness.ts'
 
 /**
- * The web file viewer's reads and its save (`plans/work/dsh-gap-2026-12-04.md` row 4, dshfiles' `editor`): `fs.list`
+ * The web file viewer's reads and its save (`plugins/tools-core/README.md`, dshfiles' `editor`): `fs.list`
  * draws one folder of the tree, `fs.readText` opens a file whole, and `fs.write` saves it back. The page carries no
  * thread of its own, so each names the thread whose workspace it shows; an agent's call keeps its own thread.
  */

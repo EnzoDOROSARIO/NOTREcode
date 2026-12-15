@@ -97,6 +97,12 @@ const flagValueCandidates = (
 
 const flagNames = (flag: CommandSpec.Flag) => [`--${flag.name}`, ...flag.aliases.map(alias => (alias.length === 1 ? `-${alias}` : `--${alias}`))]
 
+/**
+ * Flags the bare-prompt mode (`notre -p`) reads before any command parses, so the tree declares none of them: the headless
+ * settings are read from argv itself (`settings.ts`), which is why `--output-format` completes nothing from the spec.
+ */
+const promptFlagValues = new Map([['--output-format', ['text', 'json', 'stream-json']]])
+
 const findFlag = (spec: CommandSpec.Spec, token: string): CommandSpec.Flag | undefined =>
   spec.flags.find(flag => !flag.hidden && flagNames(flag).includes(token.split('=')[0] ?? token))
 
@@ -121,14 +127,21 @@ const candidates = (options: {
     let path: Array<string> = [root.name]
     let positional = 0
     let pendingFlag: CommandSpec.Flag | undefined
+    let pendingPrompt: ReadonlyArray<string> | undefined
     for (const word of before) {
       const spec = Option.getOrUndefined(specAt(path))
       if (spec === undefined) break
-      if (pendingFlag !== undefined) {
+      if (pendingFlag !== undefined || pendingPrompt !== undefined) {
         pendingFlag = undefined
+        pendingPrompt = undefined
         continue
       }
       if (word.startsWith('-')) {
+        const prompt = promptFlagValues.get(word.split('=')[0] ?? word)
+        if (prompt !== undefined && !word.includes('=')) {
+          pendingPrompt = prompt
+          continue
+        }
         const flag = findFlag(spec, word)
         if (flag !== undefined && flag.type._tag !== 'Boolean' && !word.includes('=')) pendingFlag = flag
         continue
@@ -145,6 +158,7 @@ const candidates = (options: {
     const matching = (values: ReadonlyArray<string>) => values.filter(value => value.startsWith(current))
     const here = path.slice(1).join(' ')
     const command = options.generated.commands.find(each => each.path.join(' ') === here)
+    if (pendingPrompt !== undefined) return matching(pendingPrompt)
     if (pendingFlag !== undefined) return matching(yield* flagValueCandidates(pendingFlag, { idLists: command?.idLists ?? {}, idRows: command?.idRows ?? {} }))
     if (current.startsWith('-')) return matching(spec.flags.filter(flag => !flag.hidden).flatMap(flagNames))
     if (positional === 0 && spec.subcommands.length > 0) {
@@ -157,24 +171,24 @@ const candidates = (options: {
       const extra = entry?.complete === undefined || path.length === 1 ? [] : yield* argumentCandidates(entry.complete)
       return matching([...words, ...extra])
     }
+
     const entry = commandEntry(path.slice(1).join(' '))
     if (entry?.complete === undefined || positional > 0) return []
     return matching(yield* argumentCandidates(entry.complete))
   }).pipe(Effect.mapError(cliErrors.renderError))
 
-const printCandidates = (options: {
+const printCandidates = Effect.fn('print candidates')(function* (options: {
   readonly command: Command.Command.Any
   readonly words: ReadonlyArray<string>
   readonly generated: Generated
   /** The letters that work under a command path (`cli.aliases`), offered beside the real names. */
   readonly letters?: ((path: ReadonlyArray<string>) => ReadonlyArray<string>) | undefined
-}) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    // A completion must never print an error into the user's prompt line: no candidates instead.
-    const found = yield* candidates(options).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
-    for (const candidate of found) yield* out.line(candidate)
-  })
+}) {
+  const out = yield* Output
+  // A completion must never print an error into the user's prompt line: no candidates instead.
+  const found = yield* candidates(options).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+  for (const candidate of found) yield* out.line(candidate)
+})
 
 /** The candidates `notre __complete` prints (the scripts that call it are in `completion-scripts.ts`). */
 export const completions = { printCandidates }

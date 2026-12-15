@@ -54,6 +54,7 @@ export const readMistralBilling = Effect.fn('mistral billing read')(function* (i
     if (response.status !== 200) return unavailable(`billing returned HTTP ${response.status}`)
     const body = yield* boundedText(response.stream, 64 * 1024)
     const document = yield* Schema.decodeUnknownEffect(Budgets)(body)
+
     const api = Option.getOrNull(decodeBucket(document.api_budget))
     const vibe = Option.getOrNull(decodeBucket(document.vibe_budget))
     if (api === null && vibe === null) return unavailable('billing returned no recognizable buckets')

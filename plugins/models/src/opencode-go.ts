@@ -1,11 +1,12 @@
 import { openAiCompatibleProvider } from './openai-compatible.ts'
 import { type CatalogEntry, dollarsPerMillion } from './provider.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The routing header OpenCode Go requires on every request: without it the gateway answers `MissingSessionID`.
  * One per process is enough; the gateway only uses it to route one conversation's requests together.
  */
-const sessionId = crypto.randomUUID()
+const sessionId = WallClock.randomId()
 
 /**
  * `opencode-go/<model>` through the subscription's OpenAI-compatible gateway. Needs an API-key account, never a CLI token.

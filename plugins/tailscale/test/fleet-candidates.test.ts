@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { fleetCandidates, fleetHostSet } from '@notrecode/fleet/contracts'
 import { fleetPlugin } from '@notrecode/fleet'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { makeTailscalePlugin } from '@notrecode/tailscale'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
@@ -41,6 +41,7 @@ describe('tailscale › fleet.candidates', () => {
         const kernel = yield* fleetKernel(fake.binary)
         const first = yield* kernel.invoke(fleetCandidates, {})
         assert.deepStrictEqual(first.notes, [])
+        assert.deepStrictEqual(first.self, { name: 'box-a', address: '100.64.0.1' }, 'this machine is the address the coordinator can listen on')
         assert.deepStrictEqual(
           first.candidates.map(candidate => [candidate.name, candidate.address, candidate.os, candidate.source]),
           [

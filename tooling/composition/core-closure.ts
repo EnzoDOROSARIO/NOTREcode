@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Effect, FileSystem, Path, Predicate, Record, Schema } from 'effect'
 import { parseSync, Visitor } from 'oxc-parser'
 import { CompositionImports } from './imports.ts'
 
@@ -29,7 +29,7 @@ interface WorkspacePackage {
   readonly name: string
   readonly directory: string
   readonly plugin: boolean
-  readonly exports: Readonly<Record<string, string>>
+  readonly exports: Record.ReadonlyRecord<string, string>
 }
 
 const Manifest = Schema.fromJsonString(
@@ -68,10 +68,11 @@ const workspacePackages = Effect.fn('composition workspace packages')(function* 
       const file = path.join(root, group, directory, 'package.json')
       if (!(yield* fs.exists(file))) continue
       const manifest = yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Manifest)))
-      const exports = Object.fromEntries(Object.entries(manifest.exports ?? {}).flatMap(([key, value]) => (typeof value === 'string' ? [[key, value]] : [])))
+      const exports = Record.filter(manifest.exports ?? {}, Predicate.isString)
       packages.set(manifest.name, { name: manifest.name, directory: `${group}/${directory}`, plugin: group === 'plugins', exports })
     }
   }
+
   return packages
 })
 
@@ -89,6 +90,7 @@ export const makeCoreClosure = Effect.fn('composition core-closure make')(functi
       const cached = parsed.get(file)
       if (cached !== undefined) return cached
       const text = yield* fs.readFileString(path.join(root, file)).pipe(Effect.orElseSucceed(() => ''))
+
       const imports = valueImportsIn(file, text)
       parsed.set(file, imports)
       return imports
@@ -126,6 +128,7 @@ export const makeCoreClosure = Effect.fn('composition core-closure make')(functi
           else if (!imported.dynamic) violations.push({ from: file, specifier: imported.specifier, packageName: target.entry.name })
         }
       }
+
       return { violations, files: seen.size }
     })
 

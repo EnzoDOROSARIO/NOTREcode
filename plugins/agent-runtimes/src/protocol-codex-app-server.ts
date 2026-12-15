@@ -1,13 +1,10 @@
-import {
-  codexProtocolId,
-  codexStateStoreHint,
-  ExternalAgentFailure,
-  type ExternalEvent,
-  type ExternalImage,
-  type ExternalProtocol,
-} from '@notrecode/agent-runtime-contracts'
+import { codexStateStoreHint } from '@notrecode/agent-runtime-contracts/codex-state-store'
+import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
+import { codexProtocolId } from '@notrecode/agent-runtime-contracts/ids'
+import type { ExternalImage, ExternalProtocol } from '@notrecode/agent-runtime-contracts/protocol'
+import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Cause, Deferred, Effect, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
+import { Cause, Deferred, Effect, Option, Queue, Record, Ref, Schema, type Scope, Stream } from 'effect'
 import type { CliAnswer, CliQuestion, PermissionRequest, ProcessRequest, StartedCli } from './process.ts'
 import { answerServerRequest } from './codex-server-requests.ts'
 import { codexConfigArgs } from './codex-config.ts'
@@ -303,7 +300,7 @@ const decodeFileChanges = Schema.decodeUnknownOption(FileChanges)
  * A patch's arguments as a row and a card read them: the files it touches (`path`) and one diff of them all (`diff`,
  * each file's own after its path), beside Codex's own `changes`.
  */
-const fileChangeInput = (changes: Schema.Json): Record<string, Schema.Json> =>
+const fileChangeInput = (changes: Schema.Json): Record.ReadonlyRecord<string, Schema.Json> =>
   Option.match(decodeFileChanges(changes), {
     onNone: () => ({ changes }),
     onSome: files => ({
@@ -414,7 +411,7 @@ export interface CodexAppServerOptions {
   /** The thread's workspace: the server runs there, as `codex exec` does. */
   readonly cwd: string
   /** Selects the account's CLI profile: a string sets a variable, null removes an inherited one. */
-  readonly environment?: Readonly<Record<string, string | null>>
+  readonly environment?: Record.ReadonlyRecord<string, string | null>
   /** The model the runtime asks for; the CLI's own default when null. */
   readonly model?: string | null
   /** The thread id the last turn stored: the server resumes it. Null starts a thread. */
@@ -463,7 +460,7 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
         .spawn(
           ChildProcess.make(options.binary, [...(options.extraArgs ?? []), 'app-server'], {
             cwd: options.cwd,
-            env: Object.fromEntries(Object.entries(options.environment ?? {}).map(([name, value]) => [name, value ?? undefined])),
+            env: Record.map(options.environment ?? {}, value => value ?? undefined),
             stdin: 'pipe',
             stdout: 'pipe',
             stderr: 'pipe',
@@ -490,6 +487,7 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
         Effect.gen(function* () {
           const code = yield* Ref.get(exitCode)
           const lines = yield* Ref.get(stderr)
+
           const stateStore = codexStateStoreHint({
             binary: options.binary,
             home: options.environment?.CODEX_HOME ?? '${CODEX_HOME:-$HOME/.codex}',
@@ -507,7 +505,7 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
       const writes = yield* Queue.unbounded<string>()
       const encoder = new TextEncoder()
 
-      const write = (message: unknown) => Queue.offer(writes, `${JSON.stringify(message)}\n`)
+      const write = (message: Schema.Json) => Queue.offer(writes, `${JSON.stringify(message)}\n`)
 
       // One run for the session's whole input: running a sink per line would close the server's stdin after the first,
       // and a server whose input closed stops before it answers the next request.
@@ -613,6 +611,7 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
                 message: `codex app-server refused ${method}: ${value.error.message}`,
                 hint: 'Call agent.run again once the server accepts the request; `codex login status` says whether this profile can.',
               })
+
             return value.result ?? null
           }),
         )
@@ -670,9 +669,10 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
             const pictures = images.map(image => ({ type: 'localImage', path: image.path }))
             const reply = yield* ask(id, 'turn/start', { threadId, input: [{ type: 'text', text: prompt }, ...pictures] })
             const ended = yield* Deferred.make<void>()
-            const turnId = Option.match(decodeTurnStarted(reply), { onNone: () => null, onSome: started => started.turn.id })
+            const turnId = Option.getOrNull(Option.map(decodeTurnStarted(reply), started => started.turn.id))
             if (turnId !== null) yield* Ref.set(running, { turnId, ended })
             const end = yield* Ref.make<'completed' | 'reported' | null>(null)
+
             const answered = Stream.fromQueue(messages).pipe(
               Stream.filter(message => message.method === 'item/started' || message.method === 'item/completed' || !onOtherThread(message, threadId)),
               Stream.tap(message =>
@@ -723,68 +723,68 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
  * the stored thread), answers the turn's `turn/start`, and stops with the turn. A server killed by a cancel ends the turn
  * as a signal, which the run settles as cancelled instead of failed.
  */
-export const runCodexAppServerTurn = <E>(
+export const runCodexAppServerTurn = Effect.fn('codex app server turn run')(function* <E>(
   spawner: ChildProcessSpawner.ChildProcessSpawner['Service'],
   request: ProcessRequest<E>,
-): Effect.Effect<
+): Effect.fn.Return<
   { readonly exitCode: number | null; readonly signal: string | null; readonly stderr: string; readonly unhandledLines: number; readonly events: number },
   E | ExternalAgentFailure
-> =>
-  Effect.gen(function* () {
-    const killed = yield* Ref.make(false)
-    const events = yield* Ref.make(0)
-    const unhandled = yield* Ref.make(0)
-    /** The calls whose row the thread has, by id: an ask about a command or a patch is posted after its row, never before. */
-    const rows = new Map<string, Deferred.Deferred<void>>()
-    const rowOf = (callId: string) => {
-      const known = rows.get(callId)
-      if (known !== undefined) return known
-      const made = Deferred.makeUnsafe<void>()
-      rows.set(callId, made)
-      return made
-    }
-    const ask = request.askPermission
-    const askAfterRow =
-      ask === undefined
-        ? undefined
-        : (asked: PermissionRequest) =>
-            asked.tool === 'shell' || asked.tool === 'file_change'
-              ? Effect.andThen(Deferred.await(rowOf(asked.callId)).pipe(Effect.timeout(rowGrace), Effect.ignore), ask(asked))
-              : ask(asked)
-    const turn = Effect.scoped(
-      Effect.gen(function* () {
-        const server = yield* codexAppServerThread({
-          spawner,
-          binary: request.binary,
-          extraArgs: [...request.extraArgs, ...codexConfigArgs({ gateway: request.mcpGateway, effort: request.effort, instructions: request.instructions })],
-          cwd: request.cwd,
-          environment: request.environment,
-          model: request.model,
-          threadId: request.sessionId,
-          fullAccess: request.fullAccess,
-          permissions: askAfterRow === undefined ? undefined : { ask: askAfterRow, edits: request.editsAllowed === true },
-          question: request.askQuestion,
-          register: started => request.register({ kill: Effect.andThen(Ref.set(killed, true), started.kill), pid: started.pid }),
-          unregister: request.unregister,
-        })
-        yield* Stream.runForEach(server.turn(request.prompt, request.images ?? []), event =>
-          Effect.andThen(
-            Ref.update(events, count => count + 1),
-            Effect.andThen(request.onEvents([event]), event._tag === 'ToolCall' ? Deferred.succeed(rowOf(event.callId), undefined) : Effect.void),
-          ),
-        ).pipe(Effect.ensuring(Effect.flatMap(server.unhandledLines, count => Ref.set(unhandled, count))))
-      }),
-    )
-    // A turn the stop interrupted ends normally on the server's side; it is still a stopped turn, never an answered one.
-    const stopped = yield* turn.pipe(
-      Effect.andThen(Ref.get(killed)),
-      Effect.catchTag('ExternalAgentFailure', error => Effect.flatMap(Ref.get(killed), wasKilled => (wasKilled ? Effect.succeed(true) : Effect.fail(error)))),
-    )
-    return {
-      exitCode: stopped ? null : 0,
-      signal: stopped ? 'SIGTERM' : null,
-      stderr: '',
-      unhandledLines: yield* Ref.get(unhandled),
-      events: yield* Ref.get(events),
-    }
-  })
+> {
+  const killed = yield* Ref.make(false)
+  const events = yield* Ref.make(0)
+  const unhandled = yield* Ref.make(0)
+  /** The calls whose row the thread has, by id: an ask about a command or a patch is posted after its row, never before. */
+  const rows = new Map<string, Deferred.Deferred<void>>()
+  const rowOf = (callId: string) => {
+    const known = rows.get(callId)
+    if (known !== undefined) return known
+    const made = Deferred.makeUnsafe<void>()
+    rows.set(callId, made)
+    return made
+  }
+  const ask = request.askPermission
+  const askAfterRow =
+    ask === undefined
+      ? undefined
+      : (asked: PermissionRequest) =>
+          asked.tool === 'shell' || asked.tool === 'file_change'
+            ? Effect.andThen(Deferred.await(rowOf(asked.callId)).pipe(Effect.timeout(rowGrace), Effect.ignore), ask(asked))
+            : ask(asked)
+  const turn = Effect.scoped(
+    Effect.gen(function* () {
+      const server = yield* codexAppServerThread({
+        spawner,
+        binary: request.binary,
+        extraArgs: [...request.extraArgs, ...codexConfigArgs({ gateway: request.mcpGateway, effort: request.effort, instructions: request.instructions })],
+        cwd: request.cwd,
+        environment: request.environment,
+        model: request.model,
+        threadId: request.sessionId,
+        fullAccess: request.fullAccess,
+        permissions: askAfterRow === undefined ? undefined : { ask: askAfterRow, edits: request.editsAllowed === true },
+        question: request.askQuestion,
+        register: started => request.register({ kill: Effect.andThen(Ref.set(killed, true), started.kill), pid: started.pid }),
+        unregister: request.unregister,
+      })
+      yield* Stream.runForEach(server.turn(request.prompt, request.images ?? []), event =>
+        Effect.andThen(
+          Ref.update(events, count => count + 1),
+          Effect.andThen(request.onEvents([event]), event._tag === 'ToolCall' ? Deferred.succeed(rowOf(event.callId), undefined) : Effect.void),
+        ),
+      ).pipe(Effect.ensuring(Effect.flatMap(server.unhandledLines, count => Ref.set(unhandled, count))))
+    }),
+  )
+  // A turn the stop interrupted ends normally on the server's side; it is still a stopped turn, never an answered one.
+  const stopped = yield* turn.pipe(
+    Effect.andThen(Ref.get(killed)),
+    Effect.catchTag('ExternalAgentFailure', error => Effect.flatMap(Ref.get(killed), wasKilled => (wasKilled ? Effect.succeed(true) : Effect.fail(error)))),
+  )
+
+  return {
+    exitCode: stopped ? null : 0,
+    signal: stopped ? 'SIGTERM' : null,
+    stderr: '',
+    unhandledLines: yield* Ref.get(unhandled),
+    events: yield* Ref.get(events),
+  }
+})

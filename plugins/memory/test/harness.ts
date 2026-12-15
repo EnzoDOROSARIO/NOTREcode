@@ -1,4 +1,5 @@
-import { type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { human } from '@notrecode/kernel-test/invocation'
 import { type AnyNoteScope, memoryNote } from '../src/contracts.ts'

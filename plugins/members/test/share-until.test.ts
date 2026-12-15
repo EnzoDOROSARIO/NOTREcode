@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type InvokeError, withInvocation } from '@notrecode/kernel'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { messagesWatch } from '@notrecode/threads/contracts'
 import { Effect, Exit } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -26,6 +27,7 @@ const acme = Effect.gen(function* () {
   yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'alice', role: 'member' }).pipe(withInvocation(root))
   yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'carol', role: 'member' }).pipe(withInvocation(root))
   yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'dave', role: 'viewer' }).pipe(withInvocation(root))
+
   return kernel
 })
 

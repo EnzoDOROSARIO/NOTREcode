@@ -1,0 +1,3 @@
+$ notre watchtower scan --offline --source fixture
+scan <scan>
+fixture	no git head	0 new commit(s)	+0/-0 features	4 signals

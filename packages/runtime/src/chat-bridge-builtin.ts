@@ -1,11 +1,11 @@
+import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { ChatBridgeConfig, unconfiguredHint } from '@notrecode/chat-bridge/config'
 import type { ChatAdapter } from '@notrecode/chat-bridge/contracts'
 import { Host } from '@notrecode/host'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Option, Ref, Stream } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { PluginControl } from './plugin-control.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 import { Secrets } from './secrets.ts'
 
 /**
@@ -22,10 +22,11 @@ const relayOf = Effect.fn('chat-bridge relay resolve')(function* (config: ChatBr
     return {
       _tag: 'Unconfigured',
       problem: 'chat-bridge.transport is relay but no relay address is set',
-      hint: 'Deploy the chat-bridge Worker (packages/chat-bridge-worker/README.md), then `notre config set chat-bridge.relayUrl https://<worker>.workers.dev` and restart `notre serve`.',
+      hint: 'Deploy the chat-bridge Worker (apps/chat-bridge-worker/README.md), then `notre config set chat-bridge.relayUrl https://<worker>.workers.dev` and restart `notre serve`.',
     } as const
   const reference = config.relayToken ?? 'secret:CHAT_BRIDGE_RELAY_TOKEN'
   const token = yield* (yield* Secrets).resolve(reference).pipe(Effect.option)
+
   if (token._tag === 'None')
     return {
       _tag: 'Unconfigured',
@@ -81,6 +82,8 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
         access: { net: true, secrets: ['DISCORD_BOT_TOKEN', 'CHAT_BRIDGE_RELAY_TOKEN'] },
       },
     },
+    // A served installation keeps its chat connection (the Discord Gateway) while it serves.
+    serves: [{ operation: 'chatBridge.serve', hint: 'the chat bridge stopped listening; run notre chat-bridge status, then restart notre serve' }],
     load: async config => {
       // The fetch client loads with the bridge: a static import put it in the boot closure of every command.
       const [bridge, discord, fetchClient] = await Promise.all([

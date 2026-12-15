@@ -1,0 +1,64 @@
+import { Schema } from 'effect'
+import { HandbackAdvice } from './handback-advice.ts'
+
+const DelegationConfig = Schema.Struct({
+  /** How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2. */
+  maxDepth: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 }))).annotate({
+    description: "How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2.",
+  }),
+  /** Children one thread may have unreported at once. Default 8. */
+  maxChildren: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 }))).annotate({
+    description: 'Children one thread may have unreported at once. Default 8.',
+  }),
+  /** Tasks one agent.delegate call may start. Default 8; spend is limited by the budgets plugin. */
+  maxTasksPerCall: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 64 }))).annotate({
+    description: 'Tasks one agent.delegate call may start, each its own subagent. Default 8; spend is limited by the budgets plugin.',
+  }),
+  /** How the children of one `agent.delegate` call are spaced. On by default; a batch of one never waits. */
+  stagger: Schema.optionalKey(
+    Schema.Struct({
+      /** Space the children on the previous child's first model response. Default true. */
+      enabled: Schema.optionalKey(Schema.Boolean).annotate({
+        description:
+          'Start each child of a batch once the previous one got its first model response, so its cached prefix is read warm. Default true; false starts them all at once.',
+      }),
+      /** The longest a sibling waits for that response, in milliseconds. Default 3000. */
+      maxWaitMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 600_000 }))).annotate({
+        description: "The longest a sibling waits for the previous child's first model response before it starts anyway. Default 3000; 0 is off.",
+      }),
+    }),
+  ).annotate({ description: 'How the children of one agent.delegate call are spaced: each starts once the previous one answered. On by default.' }),
+  /**
+   * What delegation does with a child answer a fixed rule reads as a hand-back: `decide` puts an unclear answer to the
+   * `decide.ask` seam and resumes the child once. Off by default: one judge call per completed child the rule cannot
+   * name, plus the resumed turn.
+   */
+  handbackAdvice: Schema.optionalKey(Schema.Literals(HandbackAdvice.modes)).annotate({
+    description:
+      'What delegation does with a child answer a fixed rule reads as a hand-back: `decide` puts an unclear answer to the `decide.ask` seam and resumes the child once, or `off`. Off by default (`off`), because it spends tokens on one judge call per completed child the rule cannot name, plus the resumed turn.',
+  }),
+  /** Whether every settled child reaches its coordinator as a `child-settled` context entry. Off by default. */
+  injectSettled: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Describe every child that settled to its coordinator as a `child-settled` entry on `agent.context.inject`, so its next step reads that the child finished. Off by default: it adds prompt tokens at the moment the coordinator wakes, and `delegation.report` already carries the same results.',
+  }),
+})
+type DelegationConfig = typeof DelegationConfig.Type
+
+/** Coordinator and subagents (`agent.delegate`). On by default: nothing runs until an agent delegates. */
+export const delegationBuiltin = {
+  id: 'delegation',
+  description: 'Coordinator and subagents: agent.delegate starts child threads and turns; a run trigger wakes the coordinator with their results.',
+  enabledByDefault: true,
+  config: DelegationConfig,
+  manifest: {
+    tags: ['agents'] as const,
+    area: 'models' as const,
+    requires: { plugins: ['threads', 'runs', 'triggers'] },
+    capabilities: { operations: ['agent.delegate', 'agent.children', 'delegation.report'] },
+  },
+  load: async (config: DelegationConfig) => {
+    const { delegationPlugin } = await import('./plugin.ts')
+    return [delegationPlugin(config)]
+  },
+}

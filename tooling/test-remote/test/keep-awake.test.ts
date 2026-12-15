@@ -26,6 +26,14 @@ describe('the machine a shard runs on', () => {
     assert.include(plan.note, 'no sleep inhibitor')
   })
 
+  it('runs the shard directly when systemd-inhibit refuses the lock, and says so in one line', () => {
+    const plan = keepAwakeFor({ platform: 'linux', tools: { systemdInhibit: '/usr/bin/systemd-inhibit', refused: true }, shard })
+    assert.equal(plan.kind, 'none')
+    assert.deepEqual(plan.argv, shard)
+    assert.include(plan.note, 'refused')
+    assert.notInclude(plan.note, '\n')
+  })
+
   it('holds for exactly the shard: no timer and no watched pid, so it ends with the shard or its cancel', () => {
     for (const plan of [
       keepAwakeFor({ platform: 'linux', tools: { systemdInhibit: 'systemd-inhibit' }, shard }),

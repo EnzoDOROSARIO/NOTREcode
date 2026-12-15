@@ -1,8 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, invoke, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { invoke, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { Deferred, Effect, Schema } from 'effect'
-import { activity, awaitApproval, runKind, runsApprove, runsGet, runsStart } from '../src/index.ts'
+import { activity, awaitApproval, runKind } from '../src/authoring.ts'
+import { runsApprove, runsGet, runsStart } from '../src/index.ts'
 import { fileLines, fixtureAppend, platform, restart, scratch } from './fixtures.ts'
 
 const AppendResult = Schema.Struct({ idempotencyKey: Schema.String, outcome: Schema.Literals(['appended', 'reconciled']) })
@@ -31,13 +34,16 @@ const parallelPlugin = definePlugin({
                   yield* Deferred.succeed(mine, undefined)
                   yield* Deferred.await(other)
                   yield* invoke(fixtureAppend, { path: input.path, line: `${name}:${approved.by}`, idempotencyKey: `${name}` })
+
                   return { idempotencyKey: name, outcome: 'appended' as const }
                 }),
                 { output: AppendResult },
               )
+
               return name
             })
           const steps = yield* Effect.all([step('alpha', alphaIn, betaIn), step('beta', betaIn, alphaIn)], { concurrency: 2 })
+
           return { steps }
         }),
     }),
@@ -86,6 +92,7 @@ describe('parallel activities in one run body', () => {
           Effect.gen(function* () {
             const approved = yield* approve(session, 'par-1', secondKey, `reviewer-${stepOf(secondKey)}`)
             const detail = yield* session.kernel.invoke(runsGet, { runId: 'par-1' })
+
             return { approved, detail }
           }),
       })

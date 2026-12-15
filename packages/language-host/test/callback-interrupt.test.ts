@@ -1,5 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, Fiber, FileSystem, Path, Schema } from 'effect'
 import { makeLanguageHost } from '../src/index.ts'
 import { demo, noGrant, platform } from './harness.ts'
@@ -50,6 +53,7 @@ return {
 }
 `,
   )
+
   return { id: 'probe', version: '1.0.0', kind: 'lua' as const, root, entry: ['probe.lua'], grant: { ...noGrant, operations: ['probe.*'] } }
 })
 

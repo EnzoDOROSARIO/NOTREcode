@@ -2,14 +2,12 @@ import { UiSchema } from '@effect/ui'
 import { BadgeCounts } from './badge-cache.ts'
 import { KnownKinds } from './kind-cache.ts'
 import { PendingDialog } from '@notrecode/ui-control/dialog'
-import { AgentInfo, ThreadModelRoute } from '@notrecode/agent-loop/contracts'
+import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { LayoutMessage, LayoutModel } from '@notrecode/docklayout/ui/model'
-import { ModelInfo } from '@notrecode/models/contracts'
 import { Schema } from 'effect'
 import { ThreadPanelRequest } from '../empty-actions.ts'
-import { PaletteCommand } from '../ui-control/palette-command.ts'
+import { PaletteCommand } from '@notrecode/web-plugin/palette-command'
 import { PaletteAction, PaletteState } from '../views/palette.ts'
-import { PickerAccount, PickerState } from '../views/picker.ts'
 import { RowObject } from '../views/row-object.ts'
 import {
   ConfigMessage,
@@ -17,9 +15,6 @@ import {
   IslandHostMessage,
   OnboardingMessage,
   OnboardingModel,
-  PluginManagerMessage,
-  PluginManagerModel,
-  PluginsMessage,
   PageLook,
   SettingsDialogMessage,
   SettingsDialogModel,
@@ -29,7 +24,7 @@ import {
 import { ContextColumnState } from './context-column-state.ts'
 import { SettingsSectionsMessage, SettingsSectionsModel } from './settings-sections-part.ts'
 import { ThemeMessage, ThemeModel } from './theme-part.ts'
-import { ThreadPanelMessage, ThreadPanelModel } from './thread/thread-panel-part.ts'
+import { ThreadPanelMessage, ThreadPanelModel } from '@notrecode/threads/web/thread-panel-part'
 import { ThreadAct } from './thread-tab-act.ts'
 
 /**
@@ -74,6 +69,18 @@ const SettingsIndexSchema = Schema.Struct({
   ),
   modified: Schema.Array(Schema.String),
 })
+
+/** The agent and model a thread runs with, as the picker chose them. */
+export const AgentChoice = Schema.Struct({
+  id: Schema.String,
+  model: Schema.String,
+  effort: Schema.optionalKey(Schema.String),
+  route: Schema.optionalKey(Schema.NullOr(ThreadModelRoute)),
+  accountName: Schema.optionalKey(Schema.String),
+  /** The agent profile picked in the composer's agent select, apart from the model; `''` is the default profile. */
+  role: Schema.optionalKey(Schema.String),
+})
+export type AgentChoice = typeof AgentChoice.Type
 
 export const ShellModel = Schema.Struct({
   status: Schema.String,
@@ -132,18 +139,9 @@ export const ShellModel = Schema.Struct({
   /** Every plugin's settings and which differ from the defaults, read while Settings shows: what its search reads. */
   settingsIndex: SettingsIndexSchema,
   /** The agent and model each thread runs with, chosen in the picker; absent means the installation default. */
-  agentChoices: Schema.Record(
-    Schema.String,
-    Schema.Struct({
-      id: Schema.String,
-      model: Schema.String,
-      effort: Schema.optionalKey(Schema.String),
-      route: Schema.optionalKey(Schema.NullOr(ThreadModelRoute)),
-      accountName: Schema.optionalKey(Schema.String),
-      /** The agent profile picked in the composer's agent select, apart from the model; `''` is the default profile. */
-      role: Schema.optionalKey(Schema.String),
-    }),
-  ),
+  agentChoices: Schema.Record(Schema.String, AgentChoice),
+  /** What a new-thread page starts on (`new-thread-model.ts`): the model this browser picked last, in any thread; `null`: none. */
+  newThreadModel: Schema.NullOr(AgentChoice),
   palette: PaletteState,
   /** The id of the control the palette was opened from: Cancel and Escape give it the focus back while it is mounted. */
   paletteFocus: Schema.String,
@@ -156,10 +154,11 @@ export const ShellModel = Schema.Struct({
   palettePreview: Schema.String,
   /** The command a palette row or a key named before the actions' chunk arrived; the update runs it once the chunk is here. */
   pageRun: Schema.NullOr(PaletteCommand),
-  picker: PickerState,
   installationRoute: Schema.NullOr(ThreadModelRoute),
   /** The `thread.composer.popover` item open above the focused composer card (`page.composer.popover`); `''`: none. */
   composerPopover: Schema.String,
+  /** The composer card whose model seat has its picker open (`composerSeat.open`); `''`: none. */
+  seatPopover: Schema.String,
   /** The thread the panels should show, asked for by the update; a subscription hands it to the layout once. */
   threadPanelRequest: Schema.NullOr(ThreadPanelRequest),
   /** The thread each thread tab showed when the live panels were last matched to the layout, by panel id. */
@@ -234,9 +233,7 @@ export const ShellModel = Schema.Struct({
   threads: Schema.Record(Schema.String, ThreadPanelModel),
   threadList: EmptyModel,
   config: EmptyModel,
-  pluginManager: PluginManagerModel,
   settings: SettingsDialogModel,
-  plugins: EmptyModel,
   onboarding: OnboardingModel,
   shortcuts: ShortcutsModel,
   theme: ThemeModel,
@@ -322,6 +319,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ToggledContextColumn: { open: Schema.Boolean },
   /** `page.context.fold`: one card of the context column folds to its one line, or opens. */
   FoldedContextCard: { card: Schema.String, folded: Schema.Boolean },
+  /** `page.context.width`: the context column's edge was dragged (`null`: back to its default width). */
+  ResizedContextColumn: { width: Schema.NullOr(Schema.Number) },
   /** An entry of that menu: the page command it stands for, run as a palette row runs one. */
   RanStatusMenu: { command: PaletteCommand },
   ReceivedPanelNames: { names: Schema.Record(Schema.String, Schema.String) },
@@ -333,23 +332,26 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ToggledSettingsSize: {},
   /** Close the tab showing the thread a subscription names (the archived one). */
   ClosedThreadTabs: { threads: Schema.Array(Schema.String) },
-  ToggledPicker: {},
-  ClosedPicker: {},
+  /** The composer card whose model seat (a plugin's `thread.composer.end` item) has its picker open; `''`: none. */
+  ChangedSeatPopover: { anchor: Schema.String },
   /** `page.composer.popover`: the composer popover item to hang above the focused card; `''` closes it. */
   OpenedComposerPopover: { item: Schema.String },
-  PickerTyped: { value: Schema.String },
-  PickerMoved: { key: Schema.String },
-  /** A pick: `effort` null keeps the thread's, `account` null takes the row's best account. */
-  PickerRan: { key: Schema.String, effort: Schema.NullOr(Schema.String), account: Schema.NullOr(Schema.String) },
+  /**
+   * `page.picker.applied`: the models picker kept a pick (it wrote the thread's route first, a new thread takes it with
+   * its first message); the thread's composer runs with it.
+   */
+  PickerApplied: {
+    agent: Schema.String,
+    model: Schema.String,
+    account: Schema.String,
+    accountName: Schema.String,
+    effort: Schema.String,
+  },
   PickerSaved: {},
   InstallationRouteSaved: {},
   ReceivedInstallationRoute: { route: Schema.NullOr(ThreadModelRoute) },
-  /** The effort row: `''` follows the provider's default, else `low`, `medium` or `high`. */
-  PickerEffort: { effort: Schema.String },
   /** `page.picker.agent`: the agent profile the focused thread runs from its next turn; its model route stays as picked. */
   PickerAgent: { agent: Schema.String },
-  PickerCatalog: { agents: Schema.Array(AgentInfo), models: Schema.Array(ModelInfo), accounts: Schema.Array(PickerAccount) },
-  PickerFailed: { message: Schema.String },
   /** `from` is the control that opened it (`''` when a command did): where Cancel puts the focus back. */
   OpenedPalette: { from: Schema.String },
   /** `page.palette.forobject`: the palette on one row's actions alone. */
@@ -410,9 +412,7 @@ export const ShellMessage = UiSchema.TaggedEnum({
   /** A thread left the list (archived, here or anywhere): its tabs close, since they would only offer dead actions. */
   ThreadLeftList: { threadId: Schema.String },
   GotConfigMessage: { message: ConfigMessage },
-  GotPluginManagerMessage: { message: PluginManagerMessage },
   GotSettingsMessage: { message: SettingsDialogMessage },
-  GotPluginsMessage: { message: PluginsMessage },
   GotOnboardingMessage: { message: OnboardingMessage },
   GotShortcutsMessage: { message: ShortcutsMessage },
   GotThemeMessage: { message: ThemeMessage },

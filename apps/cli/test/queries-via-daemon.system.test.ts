@@ -34,6 +34,7 @@ const notre = (options: { readonly home: string; readonly project: string; reado
         [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
         { concurrency: 'unbounded' },
       )
+
       return { stdout, stderr, exitCode: Number(exitCode) }
     }),
   )

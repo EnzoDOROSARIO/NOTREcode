@@ -1,7 +1,7 @@
 import type { EventBus } from '@notrecode/events-bus'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { type Plugin } from '@notrecode/kernel'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { envSecrets, type Secrets } from '@notrecode/models'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Tracer } from 'effect'
@@ -83,6 +83,7 @@ export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-ai-accounts-' })
+
   return {
     database: path.join(root, 'accounts.db'),
     profilesRoot: path.join(root, 'profiles'),
@@ -120,5 +121,6 @@ export const accountsKernel = (options: KernelOptions = {}) =>
     const resolved = options.profile === undefined ? build : build.pipe(Effect.provideService(RuntimeProfile, { accounts: options.profile }))
     const setup = resolved.pipe(Effect.provideService(HttpClient.HttpClient, options.httpClient ?? offlineClient))
     const kernel = yield* setup.pipe(Effect.provideContext(services))
+
     return { kernel, ...where }
   })

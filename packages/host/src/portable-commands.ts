@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Option, Path, Redacted } from 'effect'
+import { Effect, FileSystem, Option, Path, Record, Redacted, Result } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type Environment, WindowsEnvironment } from './windows-environment.ts'
 
@@ -80,6 +80,7 @@ const findWindowsExecutable = (deps: { readonly fs: FileSystem.FileSystem; reado
         if (yield* isFile(deps.fs, script)) return Option.some(script)
       }
     }
+
     return Option.none<string>()
   })
 
@@ -167,6 +168,7 @@ const resolveWindowsShell = (deps: { readonly fs: FileSystem.FileSystem; readonl
     const systemRoot = environmentValue(env, 'SystemRoot') ?? 'C:\\Windows'
     const windowsPowerShell = deps.path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
     if (yield* exists(windowsPowerShell)) return remember({ kind: 'powershell', path: windowsPowerShell })
+
     return remember({ kind: 'cmd', path: environmentValue(env, 'ComSpec') ?? deps.path.join(systemRoot, 'System32', 'cmd.exe') })
   })
 
@@ -235,7 +237,7 @@ const mergedEnvironment = (inherited: Environment, own: ChildProcess.CommandOpti
 }
 
 const plainEnvironment = (env: ChildEnvironment): Environment =>
-  Object.fromEntries(Object.entries(env).flatMap(([name, value]) => (value === undefined ? [] : [[name, unwrap(value)] as const])))
+  Record.filterMap(env, value => (value === undefined ? Result.failVoid : Result.succeed(unwrap(value))))
 
 /**
  * The program an npm or pnpm `.cmd` shim starts, read from the shim: npm's cmd-shim ends with
@@ -264,6 +266,7 @@ const nodeShimOf = Effect.fnUntraced(function* (
   const beside = deps.path.join(directory, 'node.exe')
   const besideExists = yield* isFile(deps.fs, beside)
   const node = besideExists ? beside : Option.getOrUndefined(yield* input.find({ command: 'node', env: input.env }))
+
   if (node === undefined) return undefined
   return { command: node, args: [script], nodePath }
 })
@@ -343,6 +346,7 @@ const portableStandard = (deps: {
     // An npm or pnpm shim only starts Node on a script: run that directly, so no argument passes through cmd.exe (which
     // cannot carry a newline, the multi-line prompt a CLI is handed) and a stop reaches the CLI itself.
     const shim = yield* nodeShimOf(deps, { file: found.value, env: lookupEnv, find })
+
     if (shim !== undefined) {
       let options = base
       if (shim.nodePath !== undefined && environmentValue(lookupEnv, 'NODE_PATH') === undefined)

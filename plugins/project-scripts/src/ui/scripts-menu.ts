@@ -33,11 +33,13 @@ export class Load extends Command.Service<Load>()('project-scripts-menu/Load', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.gen(function* () {
           const listed = yield* client.invoke(projectScriptsList, {})
           // The list of processes is a convenience: without it the menu still runs scripts, it only cannot mark them.
           const processes = listed.scripts.length === 0 ? [] : yield* client.invoke(processesList, {}).pipe(Effect.orElseSucceed(() => []))
+
           const names = new Set(listed.scripts.map(script => script.process))
           return Message.Loaded({
             scripts: listed.scripts.map(script => Struct.pick(script, ['id', 'name', 'process', 'previewUrl'])),
@@ -54,6 +56,7 @@ export class Run extends Command.Service<Run>()('project-scripts-menu/Run', { ar
     Effect.gen(function* () {
       const client = yield* KernelClient
       const threadId = (yield* IslandParams).threadId ?? ''
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(projectScriptsRun, threadId === '' ? { id } : { id, thread: threadId }).pipe(
           Effect.match({
@@ -70,6 +73,7 @@ export class Stop extends Command.Service<Stop>()('project-scripts-menu/Stop', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client
           .invoke(projectScriptsStop, { id })

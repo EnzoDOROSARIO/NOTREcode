@@ -1,13 +1,13 @@
-$ mao --help
-mao: NOTREcode, one harness for people and agents
+$ notre --help
+notre: NOTREcode, one harness for people and agents
 
 USAGE
-  mao <command> [flags]
-  mao                  the REPL (or the TUI) on a terminal
-  mao repl             the REPL; -c and --resume continue a thread
-  mao chat "<prompt>"  one turn on a new thread, streamed here
-  mao -p "<prompt>"    one headless turn: prints the answer and exits
-  mao t l              shorthand: (parentheses) mark a one-letter alias
+  notre <command> [flags]
+  notre                  the REPL (or the TUI) on a terminal
+  notre repl             the REPL; -c and --resume continue a thread
+  notre chat "<prompt>"  one turn on a new thread, streamed here
+  notre -p "<prompt>"    one headless turn: prints the answer and exits
+  notre t l              shorthand: (parentheses) mark a one-letter alias
 
 EVERYDAY
   accounts     Provider accounts used through their official CLIs: list, add,…
@@ -24,14 +24,14 @@ EVERYDAY
   tui          The full-screen terminal UI: threads, the timeline, approvals,…
 
 TRY
-  mao setup                      trust, a model, a first thread
-  mao repl                       the REPL, on a terminal: a session you keep
-  mao chat "what is this repo?"  one turn on a new thread, streamed here
-  mao -p "summarise the diff"    one headless turn: the answer, then exit
-  mao serve                      the web UI at its address, with a login link
-  mao ops describe threads.list  one operation, input to output
+  notre setup                      trust, a model, a first thread
+  notre repl                       the REPL, on a terminal: a session you keep
+  notre chat "what is this repo?"  one turn on a new thread, streamed here
+  notre -p "summarise the diff"    one headless turn: the answer, then exit
+  notre serve                      the web UI at its address, with a login link
+  notre ops describe threads.list  one operation, input to output
 
-GROUPS  (mao help <group> explains one)
+GROUPS  (notre help <group> explains one)
   accept acp activity agent agents (a) annotations approvals artifacts assist
   backup budgets catch-up checkpoints clients code comments completions
   compositions compute context decide decisions delegation deny devices disk
@@ -45,6 +45,6 @@ GROUPS  (mao help <group> explains one)
   toolchain toolkit tools triggers trust tunnel turns ui upgrade usage vcs
   vision wake watchtower web webmcp worker workflows workspaces (w) workstream
 
-  mao <path> --help has its flags, an example and its --json shape.
-  mao help <group> lists one group; mao --help --all lists every path.
-  mao ops list --json is the registry agents and scripts read.
+  notre <path> --help has its flags, an example and its --json shape.
+  notre help <group> lists one group; notre --help --all lists every path.
+  notre ops list --json is the registry agents and scripts read.

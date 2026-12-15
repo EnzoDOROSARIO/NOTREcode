@@ -1,5 +1,0 @@
-$ mao peers discover <A url>
-worker	mao://<A key>/worker/a-worker	workers.remote.describe,workers.remote.run	until <time>
-agent	mao://<A key>/agent/default	agents.remote.describe,agents.remote.run,agents.remote.events	until <time>
-thread	mao://<A key>/thread/<thread>	messages.send,messages.list,messages.watch	until <time>
-did:key:<A key> offers 3 resource(s)

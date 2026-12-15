@@ -82,6 +82,7 @@ const loaded = (over: Partial<CheckRun> = {}) => ChecksCardMessage.Loaded({ rece
 const opened = (message: typeof ChecksCardMessage.Type = loaded()) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(ChecksCardNoDeps, {})
+
     return s.resolve(LoadCard, message)
   })
 

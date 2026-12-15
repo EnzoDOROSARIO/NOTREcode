@@ -43,6 +43,12 @@ export interface JoinWorkerInput {
   readonly keepRunDirectories?: boolean | undefined
   /** Keep this machine awake while a shard, a command or a turn runs here. Default true. */
   readonly keepAwake?: boolean | undefined
+  /**
+   * A worker a harness starts for one run, with a home it deletes afterwards (`tooling/test-remote/bootstrap.ts`): a drain
+   * is how that run stops, never an operator taking the machine out of a fleet, so the line it prints says the run ended
+   * instead of naming the enrollment token that would bring the machine back.
+   */
+  readonly oneShot?: boolean | undefined
 }
 
 /**
@@ -59,17 +65,17 @@ export interface JoinWorkerInput {
  * and no default: a worker that keeps no such file binds nothing and refuses every `NOTRECODE_FLEET_CLAUDE_PROFILE` run
  * (`worker-claude-profile.ts`), so a joined host never spends the coordinator's subscription.
  */
-export const homeFor = (workerId: string) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const workers = (root: string) => path.join(root, 'workers', workerId)
-    const explicit = yield* Config.option(Config.String('NOTRECODE_HOME'))
-    if (Option.isSome(explicit)) return workers(path.resolve(explicit.value))
-    const userHome = yield* Config.option(Config.String('HOME'))
-    if (Option.isSome(userHome)) return workers(path.join(path.resolve(userHome.value), '.notrecode'))
-    const temporaryRoot = yield* Config.String('TMPDIR').pipe(Config.withDefault('/tmp'))
-    return path.join(temporaryRoot, `notrecode-worker-${workerId}`)
-  })
+export const homeFor = Effect.fn('home for')(function* (workerId: string) {
+  const path = yield* Path.Path
+  const workers = (root: string) => path.join(root, 'workers', workerId)
+  const explicit = yield* Config.option(Config.String('NOTRECODE_HOME'))
+  if (Option.isSome(explicit)) return workers(path.resolve(explicit.value))
+  const userHome = yield* Config.option(Config.String('HOME'))
+  if (Option.isSome(userHome)) return workers(path.join(path.resolve(userHome.value), '.notrecode'))
+  const temporaryRoot = yield* Config.String('TMPDIR').pipe(Config.withDefault('/tmp'))
+
+  return path.join(temporaryRoot, `notrecode-worker-${workerId}`)
+})
 
 /** The pid a joined daemon records in the home it serves, which is what `notre worker cache clear` reads. */
 export const workerPidFile = (path: Path.Path, home: string) => path.join(home, 'worker.pid')
@@ -90,7 +96,16 @@ const reportLine = (report: CleanupReport) =>
       )
 
 /**
- * The worker daemon behind `notre worker join`: dial out, enroll, serve until the connection ends, then come back with the
+ * The line a worker prints when a drain ended its session. A one-shot worker's drain is the end of the run that started it
+ * (its home goes with that run), so the retirement advice would be about a token nobody needs; every other worker stays
+ * down until a person enrolls it again.
+ */
+export const drainedLine = (input: { readonly workerId: string; readonly url: string; readonly oneShot: boolean }): string =>
+  input.oneShot
+    ? `fleet worker ${input.workerId}: drained at ${input.url}, ending this one-shot worker; the next run enrolls its own.`
+    : `fleet worker ${input.workerId}: drained at ${input.url}, so it stays down; to use this machine again, ask for a fresh enrollment token (notre fleet enroll --worker-id ${input.workerId}), then run notre worker join ${input.url} --token <token> --id ${input.workerId}`
+
+/** The worker daemon behind `notre worker join`: dial out, enroll, serve until the connection ends, then come back with the
  * rejoin token the `Welcome` handed out — a worker whose coordinator restarted, whose lease expired or whose generation
  * was swapped must not need a person to issue another enrollment token. The first attempt is the exception: a wrong URL
  * or a stale token is one fast error, not a loop.
@@ -105,127 +120,126 @@ const reportLine = (report: CleanupReport) =>
  * dropped only when the coordinator says the credential is spent (a completed drain, or a token it no longer knows), and
  * kept when the connection is merely gone.
  */
-const serve = (input: JoinWorkerInput, options: JoinWorkerOptions, home: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const report = options.onStatus ?? ((line: string) => Console.error(line))
-    /**
-     * What this daemon presents on its first attempt: the token a person handed it, or the credential this home kept for
-     * this exact coordinator and worker id. A home that holds neither fails here, before a socket is opened, with the
-     * command that mints a token — an empty join that the coordinator would deny anyway is a worse error.
-     */
-    const enrollment = yield* WorkerJoinCredential.resolve({
-      homeDirectory: home,
-      url: input.url,
-      workerId: input.workerId,
-      token: input.token,
-    })
-    /** The rejoin token the last `Welcome` handed out; a coordinator from before reconnection hands out none. */
-    const rejoinToken = yield* Ref.make(Option.none<string>())
-    /**
-     * The record write as `runWorker`'s hooks can run it: a hook carries no requirements and no error channel, so the
-     * platform services are provided here and a refusal that cannot be reported travels as a defect (see `onWelcome`).
-     */
-    const remember = (token: string) =>
-      WorkerJoinCredential.remember({ homeDirectory: home, url: input.url, workerId: input.workerId, token }).pipe(
-        Effect.provideService(FileSystem.FileSystem, fs),
-        Effect.provideService(Path.Path, path),
-        Effect.orDie,
-      )
-    const attempt = (presented: string, rejoining: boolean) =>
-      Effect.gen(function* () {
-        return yield* Effect.scoped(
-          runWorker({
-            url: input.url,
-            token: presented,
-            workerId: input.workerId,
-            homeDirectory: home,
-            slots: input.slots,
-            tools: input.tools,
-            labels: input.labels,
-            execPath: input.execPath,
-            cache: { maxBytes: input.cacheMaxBytes, maxRuns: input.cacheMaxRuns },
-            keepRunDirectories: input.keepRunDirectories ?? false,
-            keepAwake: input.keepAwake ?? true,
-            onWelcome: welcome =>
-              Effect.gen(function* () {
-                if (welcome.rejoinToken === undefined) return
-                /*
-                 * Kept before the ready line: a replacement this machine cannot write down is not a durable join, so the
-                 * session ends here with the step that fixes the permission instead of looking rejoinable until a reboot.
-                 * `runWorker`'s hooks are error-free (`Effect.Effect<void>`), so the refusal travels as a defect carrying
-                 * the same message and hint: the join never reaches `onJoined`, so nothing reports it as rejoinable.
-                 */
-                yield* remember(welcome.rejoinToken)
-                yield* Ref.set(rejoinToken, Option.some(welcome.rejoinToken))
-                if (options.onWelcome !== undefined) yield* options.onWelcome(welcome)
-              }),
-            onJoined: Effect.gen(function* () {
-              if (rejoining) yield* report(`fleet worker ${input.workerId}: rejoined ${input.url}`)
-              if (options.onJoined !== undefined) yield* options.onJoined
-            }),
-            ...(options.onMessage === undefined ? {} : { onMessage: options.onMessage }),
-            onReconcile: options.onReconcile ?? reportLine,
-          }),
-        )
-      })
-    const lost = `fleet worker ${input.workerId}: lost the coordinator at ${input.url}; reconnecting`
-    const drained = `fleet worker ${input.workerId}: drained at ${input.url}, so it stays down; to use this machine again, ask for a fresh enrollment token (notre fleet enroll --worker-id ${input.workerId}), then run notre worker join ${input.url} --token <token> --id ${input.workerId}`
-    /** Completes when a session ended drained: the rejoin loop races on it, so one drained session ends the daemon. */
-    const stopped = yield* Deferred.make<void>()
-    const forget = WorkerJoinCredential.forget({ homeDirectory: home, url: input.url, workerId: input.workerId })
-    /**
-     * Whether a denial revokes the credential this machine keeps. The coordinator no longer knows the token (expired,
-     * never issued, or revoked by a drain) or it belongs to another worker: keeping it would make the next boot present a
-     * credential that buys nothing. A denial because this worker id is still answering is not about the credential — the
-     * session it replaced has not gone yet — so that one keeps the record.
-     */
-    const revokes = (denied: EnrollmentDenied) => denied.reason.includes('is already connected') === false
-    const first = yield* attempt(enrollment.token, false).pipe(
-      Effect.catchTag('EnrollmentDenied', denied =>
-        enrollment.source === 'record' && revokes(denied) ? Effect.andThen(forget, Effect.fail(denied)) : Effect.fail(denied),
-      ),
-    )
-    if (first === 'drained') {
-      // A completed drain is the operator taking this machine out of the fleet: the credential it ends with buys nothing.
-      yield* forget
-      return yield* report(drained)
-    }
-    // A coordinator that handed out no rejoin token cannot take this worker back: it ends with its session, as before.
-    if (Option.isNone(yield* Ref.get(rejoinToken))) return
-    /*
-     * A session that ended is a connection that ended: the worker serves again on a new one, one step of the schedule
-     * later. An attempt that found nothing listening costs one step and no line; a refused enrollment stops here,
-     * because retrying a token this coordinator never issued would loop forever with nothing to show for it.
-     */
-    yield* report(lost)
-    yield* Effect.repeat(
-      Effect.gen(function* () {
-        const ended = yield* attempt(
-          Option.getOrElse(yield* Ref.get(rejoinToken), () => enrollment.token),
-          true,
-        ).pipe(
-          Effect.match({
-            onSuccess: (end: WorkerSessionEnd) => ({ _tag: 'Ended' as const, end }),
-            onFailure: (error: WorkerError | EnrollmentDenied | CoordinatorUnreachable) => ({ _tag: 'Failed' as const, error }),
-          }),
-        )
-        if (ended._tag === 'Failed') {
-          // Nothing listening is this machine's connection, not its credential: the record stays and the loop retries.
-          if (ended.error._tag === 'CoordinatorUnreachable') return
-          if (ended.error._tag === 'EnrollmentDenied' && revokes(ended.error)) yield* forget
-          return yield* ended.error
-        }
-        if (ended.end !== 'drained') return yield* report(lost)
-        yield* forget
-        yield* report(drained)
-        yield* Deferred.succeed(stopped, undefined)
-        return yield* Effect.never
-      }),
-      options.reconnect ?? defaultReconnect,
-    ).pipe(Effect.raceFirst(Deferred.await(stopped)))
+const serve = Effect.fn('fleet serve')(function* (input: JoinWorkerInput, options: JoinWorkerOptions, home: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const report = options.onStatus ?? ((line: string) => Console.error(line))
+  /**
+   * What this daemon presents on its first attempt: the token a person handed it, or the credential this home kept for
+   * this exact coordinator and worker id. A home that holds neither fails here, before a socket is opened, with the
+   * command that mints a token — an empty join that the coordinator would deny anyway is a worse error.
+   */
+  const enrollment = yield* WorkerJoinCredential.resolve({
+    homeDirectory: home,
+    url: input.url,
+    workerId: input.workerId,
+    token: input.token,
   })
+  /** The rejoin token the last `Welcome` handed out; a coordinator from before reconnection hands out none. */
+  const rejoinToken = yield* Ref.make(Option.none<string>())
+  /**
+   * The record write as `runWorker`'s hooks can run it: a hook carries no requirements and no error channel, so the
+   * platform services are provided here and a refusal that cannot be reported travels as a defect (see `onWelcome`).
+   */
+  const remember = (token: string) =>
+    WorkerJoinCredential.remember({ homeDirectory: home, url: input.url, workerId: input.workerId, token }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+      Effect.orDie,
+    )
+  const attempt = (presented: string, rejoining: boolean) =>
+    Effect.gen(function* () {
+      return yield* Effect.scoped(
+        runWorker({
+          url: input.url,
+          token: presented,
+          workerId: input.workerId,
+          homeDirectory: home,
+          slots: input.slots,
+          tools: input.tools,
+          labels: input.labels,
+          execPath: input.execPath,
+          cache: { maxBytes: input.cacheMaxBytes, maxRuns: input.cacheMaxRuns },
+          keepRunDirectories: input.keepRunDirectories ?? false,
+          keepAwake: input.keepAwake ?? true,
+          onWelcome: welcome =>
+            Effect.gen(function* () {
+              if (welcome.rejoinToken === undefined) return
+              /*
+               * Kept before the ready line: a replacement this machine cannot write down is not a durable join, so the
+               * session ends here with the step that fixes the permission instead of looking rejoinable until a reboot.
+               * `runWorker`'s hooks are error-free (`Effect.Effect<void>`), so the refusal travels as a defect carrying
+               * the same message and hint: the join never reaches `onJoined`, so nothing reports it as rejoinable.
+               */
+              yield* remember(welcome.rejoinToken)
+              yield* Ref.set(rejoinToken, Option.some(welcome.rejoinToken))
+              if (options.onWelcome !== undefined) yield* options.onWelcome(welcome)
+            }),
+          onJoined: Effect.gen(function* () {
+            if (rejoining) yield* report(`fleet worker ${input.workerId}: rejoined ${input.url}`)
+            if (options.onJoined !== undefined) yield* options.onJoined
+          }),
+          ...(options.onMessage === undefined ? {} : { onMessage: options.onMessage }),
+          onReconcile: options.onReconcile ?? reportLine,
+        }),
+      )
+    })
+  const lost = `fleet worker ${input.workerId}: lost the coordinator at ${input.url}; reconnecting`
+  const drained = drainedLine({ workerId: input.workerId, url: input.url, oneShot: input.oneShot === true })
+  /** Completes when a session ended drained: the rejoin loop races on it, so one drained session ends the daemon. */
+  const stopped = yield* Deferred.make<void>()
+  const forget = WorkerJoinCredential.forget({ homeDirectory: home, url: input.url, workerId: input.workerId })
+  /**
+   * Whether a denial revokes the credential this machine keeps. The coordinator no longer knows the token (expired,
+   * never issued, or revoked by a drain) or it belongs to another worker: keeping it would make the next boot present a
+   * credential that buys nothing. A denial because this worker id is still answering is not about the credential — the
+   * session it replaced has not gone yet — so that one keeps the record.
+   */
+  const revokes = (denied: EnrollmentDenied) => denied.reason.includes('is already connected') === false
+  const first = yield* attempt(enrollment.token, false).pipe(
+    Effect.catchTag('EnrollmentDenied', denied =>
+      enrollment.source === 'record' && revokes(denied) ? Effect.andThen(forget, Effect.fail(denied)) : Effect.fail(denied),
+    ),
+  )
+  if (first === 'drained') {
+    // A completed drain is the operator taking this machine out of the fleet: the credential it ends with buys nothing.
+    yield* forget
+    return yield* report(drained)
+  }
+  // A coordinator that handed out no rejoin token cannot take this worker back: it ends with its session, as before.
+  if (Option.isNone(yield* Ref.get(rejoinToken))) return
+  /*
+   * A session that ended is a connection that ended: the worker serves again on a new one, one step of the schedule
+   * later. An attempt that found nothing listening costs one step and no line; a refused enrollment stops here,
+   * because retrying a token this coordinator never issued would loop forever with nothing to show for it.
+   */
+  yield* report(lost)
+  yield* Effect.repeat(
+    Effect.gen(function* () {
+      const ended = yield* attempt(
+        Option.getOrElse(yield* Ref.get(rejoinToken), () => enrollment.token),
+        true,
+      ).pipe(
+        Effect.match({
+          onSuccess: (end: WorkerSessionEnd) => ({ _tag: 'Ended' as const, end }),
+          onFailure: (error: WorkerError | EnrollmentDenied | CoordinatorUnreachable) => ({ _tag: 'Failed' as const, error }),
+        }),
+      )
+      if (ended._tag === 'Failed') {
+        // Nothing listening is this machine's connection, not its credential: the record stays and the loop retries.
+        if (ended.error._tag === 'CoordinatorUnreachable') return
+        if (ended.error._tag === 'EnrollmentDenied' && revokes(ended.error)) yield* forget
+        return yield* ended.error
+      }
+      if (ended.end !== 'drained') return yield* report(lost)
+      yield* forget
+      yield* report(drained)
+      yield* Deferred.succeed(stopped, undefined)
+      return yield* Effect.never
+    }),
+    options.reconnect ?? defaultReconnect,
+  ).pipe(Effect.raceFirst(Deferred.await(stopped)))
+})
 
 /**
  * Run the daemon and record the pid serving `home` while it runs, so `notre worker cache clear` refuses a home a live
@@ -237,29 +251,28 @@ const serve = (input: JoinWorkerInput, options: JoinWorkerOptions, home: string)
  * Everything after the lease writes or serves out of the canonical home, so an alias the person typed and the real path
  * a clear resolves cannot end up on two leases.
  */
-export const joinWorker = (input: JoinWorkerInput, options: JoinWorkerOptions = {}) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const named = input.home ?? (yield* homeFor(input.workerId))
-    yield* fs.makeDirectory(named, { recursive: true })
-    const home = yield* WorkerHomeLease.canonicalHome(named)
-    const lease = yield* WorkerHomeLease.acquire({ home, role: 'join', subject: input.workerId })
-    const pidFile = workerPidFile(path, home)
-    return yield* Effect.gen(function* () {
-      // A worker from before the home lease wrote only this file: a live or unreadable one still holds the home.
-      yield* WorkerHomeLease.refusePidMarker({ pidFile, home, subject: input.workerId, action: 'join' })
-      yield* fs.writeFileString(pidFile, `${(yield* Host).pid}\n`)
-      return yield* serve(input, options, home)
-    }).pipe(
-      Effect.ensuring(
-        Effect.gen(function* () {
-          yield* fs.remove(pidFile, { force: true }).pipe(Effect.ignore)
-          yield* lease.release
-        }),
-      ),
-    )
-  })
+export const joinWorker = Effect.fn('join worker')(function* (input: JoinWorkerInput, options: JoinWorkerOptions = {}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const named = input.home ?? (yield* homeFor(input.workerId))
+  yield* fs.makeDirectory(named, { recursive: true })
+  const home = yield* WorkerHomeLease.canonicalHome(named)
+  const lease = yield* WorkerHomeLease.acquire({ home, role: 'join', subject: input.workerId })
+  const pidFile = workerPidFile(path, home)
+  return yield* Effect.gen(function* () {
+    // A worker from before the home lease wrote only this file: a live or unreadable one still holds the home.
+    yield* WorkerHomeLease.refusePidMarker({ pidFile, home, subject: input.workerId, action: 'join' })
+    yield* fs.writeFileString(pidFile, `${(yield* Host).pid}\n`)
+    return yield* serve(input, options, home)
+  }).pipe(
+    Effect.ensuring(
+      Effect.gen(function* () {
+        yield* fs.remove(pidFile, { force: true }).pipe(Effect.ignore)
+        yield* lease.release
+      }),
+    ),
+  )
+})
 
 /**
  * The default pace of a rejoin: half a second doubling, no longer than one attempt per 30 s, jittered so a fleet whose
@@ -307,6 +320,7 @@ export const joinInputOf = (config: {
   readonly cacheMaxRuns: Option.Option<number>
   readonly keepRunDirectories: boolean
   readonly noKeepAwake: boolean
+  readonly oneShot?: boolean | undefined
   readonly tools: Option.Option<string>
   readonly labels: Option.Option<string>
 }): JoinWorkerInput => ({
@@ -319,6 +333,7 @@ export const joinInputOf = (config: {
   cacheMaxRuns: Option.getOrUndefined(config.cacheMaxRuns),
   keepRunDirectories: config.keepRunDirectories,
   keepAwake: !config.noKeepAwake,
+  oneShot: config.oneShot === true,
   tools: Option.getOrUndefined(Option.map(config.tools, splitList)),
   labels: Option.getOrUndefined(Option.map(config.labels, splitList)),
 })
@@ -346,6 +361,10 @@ const join = Command.make(
     noKeepAwake: Flag.Boolean('no-keep-awake').pipe(
       Flag.withDefault(false),
       Flag.withDescription('Let this machine sleep while it works. Default: it stays awake while a shard, a command or a turn runs here.'),
+    ),
+    oneShot: Flag.Boolean('one-shot').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription('A worker a harness starts for one run: a drain ends it saying the run ended, not how to enroll this machine again.'),
     ),
     token: Flag.String('token').pipe(
       Flag.withDescription(

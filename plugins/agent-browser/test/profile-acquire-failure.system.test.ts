@@ -34,6 +34,7 @@ const alive = (pid: number) =>
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const handle = yield* spawner.spawn(ChildProcess.make('ps', ['-p', String(pid)]))
     const [code, out] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
+
     return Number(code) === 0 && out.includes(String(pid))
   })
 
@@ -48,6 +49,7 @@ const sidecarStandIn = (directory: string) =>
     const executable = path.join(directory, 'sidecar')
     yield* fs.writeFileString(executable, '#!/bin/sh\n# stands in for the Playwright sidecar: exits on the line a closing session sends.\nIFS= read -r line\n')
     yield* fs.chmod(executable, 0o755)
+
     return executable
   })
 
@@ -71,6 +73,7 @@ const holdingSpawner = (hold: Hold) =>
             if (!first) return handle
             yield* Deferred.succeed(hold.started, Number(handle.pid))
             yield* Deferred.await(hold.gate)
+
             return handle
           }),
         ),

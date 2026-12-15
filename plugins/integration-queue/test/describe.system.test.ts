@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { threadsCreate } from '@notrecode/threads/contracts'
-import { workspacesCreate, workspacesSnapshot } from '@notrecode/workspace-jj/contracts'
+import { workspacesCreate, workspacesSnapshot } from '@notrecode/workspace/contracts'
 import { Effect, Fiber, FileSystem, Path } from 'effect'
 import { integrationsEnqueue } from '../src/contracts.ts'
 import { asThread, boot, collect, database, initRepo, jj, platform } from './harness.ts'
@@ -17,6 +18,7 @@ const undescribedThread = (kernel: KernelShape, input: { readonly root: string; 
     const thread = yield* kernel.invoke(threadsCreate, { title: input.title })
     const workspace = yield* kernel.invoke(workspacesCreate, { thread: thread.id, project: input.root }).pipe(withInvocation(asThread(thread.id)))
     yield* fs.writeFileString(path.join(workspace.path, input.file), input.content)
+
     return { id: thread.id, workspace: workspace.path }
   })
 
@@ -42,6 +44,7 @@ const describedThread = (
         }),
       { discard: true, concurrency: 1 },
     )
+
     return { id: thread.id, workspace: workspace.path }
   })
 

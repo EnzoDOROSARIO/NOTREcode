@@ -1,9 +1,9 @@
-import { definePlugin } from '@notrecode/kernel'
+import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { MembersOptions } from '@notrecode/members/config'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { RuntimeConfig } from './config.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /**
  * Organizations, members, roles, invitations and per-thread sharing (`orgs.*`, `members.*`, `threads.share`,
@@ -23,6 +23,8 @@ export const membersBuiltin = (): BuiltinPlugin =>
       area: 'general',
       name: 'Members',
       requires: { plugins: ['threads'] },
+      // Its guards read a page's scope from `spaces.scopeOf` when spaces is on.
+      after: ['spaces'],
       capabilities: { operations: ['orgs.*', 'members.*', 'threads.access', 'threads.share', 'threads.unshare'] },
     },
     load: async config => {

@@ -1,6 +1,10 @@
-import { contribute, contributeEach, CurrentInvocation, defineOperation, definePlugin, invoke, Verdict } from '@notrecode/kernel'
+import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { invoke } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { notificationsTerminal } from '@notrecode/inbox/contracts'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { reviewsChanges } from '@notrecode/reviews/contracts'
 import { Effect, Ref, Schema } from 'effect'
 
@@ -47,6 +51,7 @@ export const demoToolsPlugin = definePlugin({
             ...(thread === undefined ? {} : { thread }),
             notifications: [{ title: input.title, body: input.body }],
           }).pipe(Effect.orDie)
+
           return { recorded: recorded.items.length }
         }),
     }),

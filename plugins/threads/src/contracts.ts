@@ -1,4 +1,6 @@
-import { defineOperation, type ParticipantKind, idempotencyKeyField } from '@notrecode/kernel'
+import { idempotencyKeyField } from '@notrecode/kernel/idempotency-key'
+import { type ParticipantKind } from '@notrecode/kernel/invocation'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 import { ModelChange, ModelRef } from './model-changes.ts'
@@ -156,6 +158,7 @@ const ThreadId = Schema.Struct({
 export const threadsCreate = defineOperation({
   id: 'threads.create',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Create a thread, recorded as created by the calling participant. An absolute project path is checked on the machine that records the thread; a relative one is stored as a label. Runs only when the user asked.',
   input: Schema.Struct({
@@ -196,6 +199,7 @@ export const threadsCreate = defineOperation({
 export const threadsGet = defineOperation({
   id: 'threads.get',
   kind: 'query',
+  exposure: ['default', 'guest'],
   description: 'Read one thread by id, archived or not.',
   input: ThreadId,
   output: Thread,
@@ -205,6 +209,7 @@ export const threadsGet = defineOperation({
 export const threadsList = defineOperation({
   id: 'threads.list',
   kind: 'query',
+  exposure: ['default', 'guest'],
   description:
     'One page of threads, most recently updated first (ties broken by id). Archived threads are left out unless `includeArchived` is true. `cursor` is the `next` of the previous page; `next` is null on the last page. `empty` names the threads on the page nothing was ever sent in.',
   input: Schema.Struct({
@@ -241,6 +246,7 @@ export type ThreadSearchHit = typeof ThreadSearchHit.Type
 export const threadsSearch = defineOperation({
   id: 'threads.search',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'Full-text search over thread titles and message text, best match first; a query that is a thread id, its unique prefix or a link carrying `thread=<id>` lists that thread first, archived or not. Each hit carries a snippet, the number of matched entries and the thread. Archived threads are left out unless `includeArchived` is true.',
   input: Schema.Struct({
@@ -264,6 +270,7 @@ export type ThreadsEvent = typeof ThreadsEvent.Type
 export const threadsWatch = defineOperation({
   id: 'threads.watch',
   kind: 'subscription',
+  exposure: ['default', 'guest'],
   description: 'Live thread list: one snapshot (as `threads.list`), then an `Upserted` or `Removed` per change. Apply in order.',
   input: Schema.Struct({
     project: Schema.optionalKey(Schema.String),
@@ -303,6 +310,7 @@ export const threadsExport = defineOperation({
 export const threadsImport = defineOperation({
   id: 'threads.import',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Import an exported thread as a new thread with new ids, keeping every message, its provenance and the source ids as `importedFrom`. Requires `asNew: true`; runs only when the user asked.',
   input: Schema.Struct({ document: ThreadExport, asNew: Schema.Literal(true) }),
@@ -321,6 +329,7 @@ const RequestId = Schema.String.check(Schema.isPattern(/^[0-9a-fA-F]{8}-[0-9a-fA
 export const threadsFork = defineOperation({
   id: 'threads.fork',
   kind: 'mutation',
+  exposure: ['ui'],
   description:
     'Fork a thread: a new thread holding the messages up to `atSeq` (all of them when omitted), recording `forkedFrom { threadId, seq }`. `requestId` names the request, so a retry of the same cut is answered with the child it already made. Runs only when the user asked.',
   input: Schema.Struct({ threadId: Schema.String, atSeq: Schema.optionalKey(Seq), requestId: Schema.optionalKey(RequestId) }),
@@ -376,6 +385,7 @@ export type ThreadTree = typeof ThreadTree.Type
 export const threadsTree = defineOperation({
   id: 'threads.tree',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'The lineage tree a thread belongs to: forks, imports, delegated subagent threads and handoffs as one tree from its root, in pre-order with depth, parent edge (kind and fork seq) and message counts. Archived threads are included and marked.',
   input: Schema.Struct({
@@ -405,6 +415,7 @@ export type ThreadModel = typeof ThreadModel.Type
 export const threadsModel = defineOperation({
   id: 'threads.model',
   kind: 'query',
+  exposure: ['default'],
   description:
     "The model a thread runs on (model, provider, reasoning effort) and its history: every change with old → new, why (initial, selected, effort, failover, restored), who chose it and when. Works for every thread kind: a delegated subagent, a side chat, a best-of attempt, a handoff, and a shared thread on another installation (by its resource id). For a child thread, also the parent's model and whether the child inherited or overrode it. Read-only.",
   input: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it, or a shared thread’s resource id.' }) }),
@@ -441,6 +452,7 @@ export type ThreadDiff = typeof ThreadDiff.Type
 export const threadsDiff = defineOperation({
   id: 'threads.diff',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'Compare two branches: the messages each thread has after their common prefix (the fork point). `otherThreadId` defaults to the thread’s parent in `threads.tree`. `limit` caps the messages returned per side (default 50).',
   input: Schema.Struct({
@@ -455,6 +467,7 @@ export const threadsDiff = defineOperation({
 export const threadsRename = defineOperation({
   id: 'threads.rename',
   kind: 'mutation',
+  exposure: ['default'],
   description: 'Rename a thread. Runs only when the user asked; renaming again restores the old title.',
   input: Schema.Struct({ thread: Schema.String, title: Title }),
   output: Thread,
@@ -464,6 +477,7 @@ export const threadsRename = defineOperation({
 export const threadsSetProject = defineOperation({
   id: 'threads.setProject',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Give a thread that has no folder yet (a plain chat) the folder its tools and workspace work in, without starting over: an absolute path on the machine that records the thread, checked as `threads.create` checks it. A thread that already works in a folder never moves. Runs only when the user asked.',
   input: Schema.Struct({
@@ -477,6 +491,7 @@ export const threadsSetProject = defineOperation({
 export const threadsArchive = defineOperation({
   id: 'threads.archive',
   kind: 'mutation',
+  exposure: ['default'],
   description: 'Archive a thread: hidden from lists, read-only, nothing deleted. Runs only when the user asked; `threads.unarchive` reverses it.',
   input: ThreadId,
   output: Thread,
@@ -486,6 +501,7 @@ export const threadsArchive = defineOperation({
 export const threadsUnarchive = defineOperation({
   id: 'threads.unarchive',
   kind: 'mutation',
+  exposure: ['default'],
   description: 'Restore an archived thread. Runs only when the user asked.',
   input: ThreadId,
   output: Thread,
@@ -523,6 +539,7 @@ type PurgeSkip = typeof PurgeSkip.Type
 export const threadsPurge = defineOperation({
   id: 'threads.purge',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Deletes archived threads for good, with their messages, search entries and lineage links. A thread unarchived since the preview is skipped. Runs, workspaces, artifacts and memory notes that name it stay. Cannot be undone: requires `confirm: true` and runs only when the user asked.',
   input: Schema.Struct({
@@ -562,6 +579,7 @@ export type HousekeepingThread = typeof HousekeepingThread.Type
 export const threadsArchiveHolds = defineOperation({
   id: 'threads.archiveHolds',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'Why a thread must not be archived automatically yet: each plugin holding unfinished work on it (an open goal, a failed last turn, a pending question, unlanded revisions) with the way to release it. Read-only.',
   input: Schema.Struct({ thread: Schema.String.annotate({ description: 'The thread to check.' }) }),
@@ -609,6 +627,7 @@ export const maxAttachmentsPerMessage = 100
 export const messagesSend = defineOperation({
   id: 'messages.send',
   kind: 'mutation',
+  exposure: ['default', 'guest'],
   description:
     'Post a message to a thread as the calling participant, with optional `attachments` (paths, URLs, base64 or text) stored as artifacts. For plain text pass parts: [{ "_tag": "Text", "text": "…" }]. Runs only when the participant asked to post.',
   input: Schema.Struct({
@@ -631,6 +650,7 @@ export const messagesSend = defineOperation({
 export const messagesList = defineOperation({
   id: 'messages.list',
   kind: 'query',
+  exposure: ['default', 'guest'],
   description:
     'One page of a thread. `order: "desc"` (default "asc") reads newest first; `cursor` is the last `seq` of the previous page. `next` is the cursor of the following page, null on the last one. `correlationId` keeps only the messages posted under that id.',
   input: Schema.Struct({
@@ -664,6 +684,7 @@ export type MessagesEvent = typeof MessagesEvent.Type
 export const messagesWatch = defineOperation({
   id: 'messages.watch',
   kind: 'subscription',
+  exposure: ['default', 'guest'],
   description:
     'Live view of a thread: a snapshot of messages after `cursor`, then one delta per new message. Reconnect with the last `cursor` received to resume without gaps or duplicates. `tail` opens on the newest page only, which is what a view that draws the end of a long thread needs; the snapshot then carries `earlier` to page backwards with `messages.list`.',
   input: Schema.Struct({
@@ -749,6 +770,7 @@ export type ThreadReplay = typeof ThreadReplay.Type
 export const threadsReplay = defineOperation({
   id: 'threads.replay',
   kind: 'query',
+  exposure: ['default'],
   description:
     "What happened in a thread, oldest first, as replay markers: turns, tool calls (start, end, failed), file edits, model switches and approvals, each with who did it and the last message seq the transcript holds at it. Read as the caller, through the same redactions as `messages.list`. `through` is the last seq read, the replay's frozen end. Read-only.",
   input: Schema.Struct({

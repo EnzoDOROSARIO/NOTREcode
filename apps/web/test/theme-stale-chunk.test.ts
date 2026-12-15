@@ -5,7 +5,7 @@ import { themeCatalog } from '@notrecode/themes'
 import { Effect, Exit } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
-import { paintTheme } from '../src/web/theme-painter.ts'
+import { paintTheme } from '@notrecode/web-plugin/theme-painter'
 
 /**
  * A build replaced under an open page: the decorations table or a decoration's chunk answers 404 (owner round 35: Koi Pond
@@ -23,6 +23,7 @@ const kernel = Effect.fn('stale chunk kernel')(function* () {
     scene: 'themes',
     fixtures: [{ operation: uiContributions.id, reply: { ok: true, output: JSON.parse(JSON.stringify(themeCatalog)) } }],
   })
+
   return KernelClient.of(scene.client)
 })
 
@@ -45,7 +46,7 @@ describe('A theme whose decoration chunk is gone after a rebuild', () => {
 
   it.effect('paints its colours and draws no decoration when the decoration module answers 404', () =>
     Effect.gen(function* () {
-      const exit = yield* paintWith(() => Promise.resolve({ themeDecorations: { '@notrecode/themes/theme/koi-pond': stale } }))
+      const exit = yield* paintWith(() => Promise.resolve({ '@notrecode/themes/theme/koi-pond': stale }))
       assert.deepStrictEqual(exit, Exit.succeed(false))
       assert.strictEqual(document.documentElement.dataset['theme'], 'koi-pond')
       assert.isNull(document.getElementById('notre-theme-decoration'))

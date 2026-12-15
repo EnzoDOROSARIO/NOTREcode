@@ -1,14 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { jj } from '@notrecode/kernel-test/child'
-import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { Clock, Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { writeScreenshotReported } from './screenshot-write.ts'
-import { fill, openSession, platform, pressKey, seeAttached, seeText, type Viewport, waitStep } from './dev-session.ts'
+import { fill, openSession, platform, pressKey, seeAttached, seeText, type Viewport, waitStep, writeScreenshotReported } from '@notrecode/web-testing'
 
 /**
  * The Workstreams panel and the thread's Workstream card on the real dev app, at 1280 and 390 px
- * (docs/research/workstream-panel-2026-12-08.md), over a scratch jj repository whose trunk landed two items and an ask with
+ * (plugins/workstream/README.md), over a scratch jj repository whose trunk landed two items and an ask with
  * `Work-Done` and `Changelog:` trailers, with one built commit off trunk, a decision waiting for the person, two threads
  * working on it, and the repository's own 182-line open-work ledger (`**NOT STARTED** what — where` lines) so the list
  * is as long and as worded as the owner's.
@@ -51,6 +50,7 @@ const notre = (options: { readonly home: string; readonly cwd: string; readonly 
       }),
     )
     if (Number(code) !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${Number(code)}: ${stderr}`))
+
     return stdout
   })
 
@@ -120,6 +120,35 @@ const seedRepository = (project: string, root: string) =>
     yield* fs.writeFileString(path.join(project, 'wrap.txt'), 'wrap\n')
     yield* run(['describe', '-m', 'feat(files): wrap long lines\n\nWork-Done: tm000002'])
     yield* run(['new', 'main'])
+  })
+
+/** A jj repository whose `main` is trunk: six landed days of `Changelog:` lines, so the changelog scrolls under its rail. */
+const seedDays = (project: string, root: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const now = yield* Clock.currentTimeMillis
+    const work = path.join(project, 'plans', 'work')
+    yield* fs.makeDirectory(work, { recursive: true })
+    for (const name of ['notrecode-roadmap.md', 'open-work-2026-12-07.md']) yield* fs.copyFile(path.join(root, 'plans', 'work', name), path.join(work, name))
+    const run = (args: ReadonlyArray<string>, env?: Record<string, string>) => jj({ args: [...args], cwd: project, ...(env === undefined ? {} : { env }) })
+    yield* run(['git', 'init'])
+    yield* fs.writeFileString(path.join(work, 'files.md'), `${front(['work: workstream', 'id: ws000001'])}# Files panel\n`)
+    yield* run(['commit', '-m', 'docs(plans): seed the work files'])
+    for (let day = 0; day < 6; day += 1) {
+      yield* fs.writeFileString(path.join(project, `day-${String(day)}.txt`), `day ${String(day)}\n`)
+      const lines = Array.from({ length: 6 }, (_, line) => `Changelog: Area ${String(day)} change ${String(line + 1)}`).join('\n')
+      // The board reads a commit's committer time, so each day lands its own day: today at day 5, five days back at day 0.
+      yield* run(['commit', '-m', `feat(area${String(day)}): day ${String(day)}\n\n${lines}`], {
+        JJ_TIMESTAMP: new Date(now - (5 - day) * 86_400_000).toISOString(),
+      })
+    }
+    yield* run(['bookmark', 'create', 'main', '-r', '@-'])
+    // trunk() is `main@origin`: a bare remote holds the landed days, as a real repository's origin does.
+    const remote = path.join(project, '..', 'origin.git')
+    yield* git(['init', '--bare', '-q', remote])
+    yield* run(['git', 'remote', 'add', 'origin', remote])
+    yield* run(['git', 'push', '-b', 'main'])
   })
 
 const openWork = (page: Page) =>
@@ -219,6 +248,102 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
             yield* workShot(page, `work-${viewport.name}-compact-changelog.png`)
             yield* Effect.promise(() => page.close())
           }
+          assert.deepStrictEqual(pageErrors, [])
+        }),
+      120_000,
+    )
+
+    it.effect(
+      'the changelog day rail jumps to a day and marks the day in view, with Jump to day on a phone',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const root = path.resolve(import.meta.dirname, '..', '..', '..')
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-changelog-days-' })
+          const project = path.join(scratch, 'days')
+          yield* fs.makeDirectory(project, { recursive: true })
+          yield* seedDays(project, root)
+          const { open, pageErrors } = yield* openSession('[]', { devArgs: ['--project', project] })
+          const workShot = shoot({ fs, path, directory: path.join(root, 'plugins', 'workstream', 'artifacts') })
+          const active = (page: Page, day: string | null) =>
+            Effect.promise(() =>
+              page.waitForFunction(
+                expected => expected !== null && document.querySelector(`[data-work-day-mark="${expected}"]`)?.getAttribute('aria-current') === 'true',
+                day,
+                { timeout: 5_000 },
+              ),
+            )
+
+          const page = yield* open({ name: 'desktop', width: 1280, height: 800 })
+          yield* openWork(page)
+          yield* pick(page, '[data-work-view="changelog"]')
+          const rail = page.locator('[data-work-day-rail]')
+          yield* waitStep({ page, step: 'the changelog day rail', locator: rail })
+          const marks = rail.locator('[data-work-day-mark]')
+          assert.strictEqual(yield* Effect.promise(() => marks.count()), 6, 'one mark per landed day')
+          // A press jumps to that day, and the mark follows.
+          yield* Effect.promise(() => marks.nth(2).click())
+          const third = yield* Effect.promise(() => marks.nth(2).getAttribute('data-work-day-mark'))
+          yield* active(page, third)
+          // Scrolled to the end, the last day is the one in view.
+          yield* Effect.promise(() =>
+            page.locator('[data-work-changelog-scroller]').evaluate(scroller => {
+              scroller.scrollTop = scroller.scrollHeight
+            }),
+          )
+          const oldest = yield* Effect.promise(() => marks.last().getAttribute('data-work-day-mark'))
+          yield* active(page, oldest)
+          yield* workShot(page, 'work-desktop-12-day-rail.png')
+          yield* Effect.promise(() => page.close())
+
+          const phone = yield* open({ name: 'phone', width: 390, height: 844, touch: true })
+          yield* openWork(phone)
+          yield* pick(phone, '[data-work-view="changelog"]')
+          const jump = phone.locator('[data-work-day-jump]')
+          yield* waitStep({ page: phone, step: 'Jump to day on a phone', locator: jump })
+          assert.isFalse(yield* Effect.promise(() => phone.locator('[data-work-day-rail]').isVisible()), 'the rail hides on a phone')
+          yield* Effect.promise(() => jump.locator('[data-select-field]').click())
+          yield* Effect.promise(() => phone.locator(`[data-select-option^="work-day-jump"][data-value="${oldest ?? ''}"]`).click())
+          // The oldest day is the last section: the scroller stops at its end with that section in view, and the hidden
+          // rail still follows the select.
+          yield* Effect.promise(() =>
+            phone.waitForFunction(
+              expected => {
+                const scroller = document.querySelector('[data-work-changelog-scroller]')
+                const section = document.querySelector(`[data-work-day="${expected ?? ''}"]`)
+                if (scroller === null || section === null) return false
+                const box = scroller.getBoundingClientRect()
+                const rect = section.getBoundingClientRect()
+                return rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1
+              },
+              oldest,
+              { timeout: 5_000 },
+            ),
+          )
+          const shown = yield* Effect.promise(() =>
+            phone.evaluate(day => {
+              const scroller = document.querySelector('[data-work-changelog-scroller]')
+              const section = document.querySelector(`[data-work-day="${day ?? ''}"]`)
+              const mark = document.querySelector(`[data-work-day-mark="${day ?? ''}"]`)
+              const box = scroller?.getBoundingClientRect()
+              const rect = section?.getBoundingClientRect()
+              return {
+                scrollerTop: box?.top ?? Number.NaN,
+                scrollerBottom: box?.bottom ?? Number.NaN,
+                top: rect?.top ?? Number.NaN,
+                bottom: rect?.bottom ?? Number.NaN,
+                current: mark?.getAttribute('aria-current') ?? null,
+              }
+            }, oldest),
+          )
+          assert.ok(
+            shown.top >= shown.scrollerTop - 1 && shown.bottom <= shown.scrollerBottom + 1,
+            `the chosen day's section sits in view (${String(shown.top)}..${String(shown.bottom)} in ${String(shown.scrollerTop)}..${String(shown.scrollerBottom)})`,
+          )
+          assert.strictEqual(shown.current, 'true', 'the hidden rail follows Jump to day on a phone')
+          yield* workShot(phone, 'work-phone-12-day-jump.png')
+          yield* Effect.promise(() => phone.close())
           assert.deepStrictEqual(pageErrors, [])
         }),
       120_000,

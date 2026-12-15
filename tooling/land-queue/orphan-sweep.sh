@@ -15,10 +15,30 @@
 #
 # Paths come from the caller: this file names no machine, no home and no clone. A missing --root is a refusal, never an
 # empty answer that reads as "clean".
+#
+# Exit codes: 0 the selection answered (nothing printed = nothing matched), 2 a refusal that names the flag, 3 a stage of
+# the pipeline is missing or failed. A caller reads 0 with no output as "clean", so a stage that dies must never leave
+# that shape behind: every stage's status is checked and a broken one is named on stderr (`orphan-sweep.test.ts` logged 26
+# flakes of exit 0 with empty stdout, where the only sign was the failing stage's own message).
 set -uo pipefail
 
-# The process table every rule below reads: full command lines (-ww), one row per process.
-orphan_ps() { ps -A -ww -o pid=,ppid=,etime=,command= 2>/dev/null; }
+# orphan_require <tool>...: the stages this rule pipes through, checked before the rule runs. A tool missing from PATH is a
+# refusal that names it: without this the stage dies, the pipe prints nothing, and the gate sweeps nothing while its log
+# reads clean.
+orphan_require() {
+  local missing="" tool
+  for tool in "$@"; do command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"; done
+  [ -z "$missing" ] && return 0
+  echo "orphan-sweep: required tool(s) not on PATH:$missing (an empty selection would read as clean)" >&2
+  return 3
+}
+
+# The process table every rule below reads: full command lines (-ww), one row per process. `ps` is a stage like any other:
+# a `ps` that fails used to print nothing, which is a selection of no process rather than no orphan.
+orphan_ps() {
+  orphan_require ps || return $?
+  ps -A -ww -o pid=,ppid=,etime=,command=
+}
 
 # orphan_lines <budget-seconds> <root>...: the selection, over a `ps -A -ww -o pid=,ppid=,etime=,command=` dump on stdin.
 # `age_seconds` reads every shape `etime` prints (`MM:SS`, `HH:MM:SS`, `DD-HH:MM:SS`); the budget is inclusive, so a
@@ -32,14 +52,17 @@ orphan_ps() { ps -A -ww -o pid=,ppid=,etime=,command= 2>/dev/null; }
 orphan_lines() {
   local budget=$1
   shift
-  local roots lsof
+  local roots lsof rows sorted
+  orphan_require awk sort || return $?
   roots=$(printf '%s\n' "$@")
   ORPHAN_SWEEP_ROOTS=$roots
   export ORPHAN_SWEEP_ROOTS
   # The cwd reader by absolute path: a gate's step runs with a PATH it set, and `lsof` lives in sbin on macOS.
   lsof=$(command -v lsof 2>/dev/null || true)
   [ -z "$lsof" ] && [ -x /usr/sbin/lsof ] && lsof=/usr/sbin/lsof
-  awk -v budget="$budget" -v cwd_file="${ORPHAN_SWEEP_CWD_FILE:-}" -v lsof="${lsof:-}" '
+  # The selection, then the order: each stage's status is read, and a failed one exits 3 with its name, because a caller
+  # reads "0 and no line" as "no orphan" and sweeps nothing.
+  if ! rows=$(awk -v budget="$budget" -v cwd_file="${ORPHAN_SWEEP_CWD_FILE:-}" -v lsof="${lsof:-}" '
     function age_seconds(etime,   days, parts, count) {
       days = 0
       if (index(etime, "-") > 0) { split(etime, parts, "-"); days = parts[1] + 0; etime = parts[2] }
@@ -94,13 +117,27 @@ orphan_lines() {
         if (under(cwd[row_pid[i]])) printf "%s\t%d\t%s\n", row_pid[i], row_age[i], row_command[i]
       }
     }
-  ' "${ORPHAN_SWEEP_CWD_FILE:-/dev/null}" - | sort -n -k1,1
-  return 0
+  ' "${ORPHAN_SWEEP_CWD_FILE:-/dev/null}" -); then
+    echo "orphan-sweep: the awk selection failed (stage: awk); its own message above says why" >&2
+    return 3
+  fi
+  [ -z "$rows" ] && return 0
+  if ! sorted=$(printf '%s\n' "$rows" | sort -n -k1,1); then
+    echo "orphan-sweep: ordering the selection failed (stage: sort)" >&2
+    return 3
+  fi
+  printf '%s\n' "$sorted"
 }
 
 # orphan_pids <budget-seconds> <root>...: what the gate ends; a detached leader's pid is its group id, so a whole group
-# goes with it and nothing else does.
-orphan_pids() { orphan_lines "$@" | cut -f1; }
+# goes with it and nothing else does. The selection's own failure is passed on, never turned into an empty list.
+orphan_pids() {
+  local rows
+  orphan_require cut || return $?
+  rows=$(orphan_lines "$@") || return $?
+  [ -z "$rows" ] && return 0
+  printf '%s\n' "$rows" | cut -f1
+}
 
 orphan_usage() {
   echo "orphan-sweep: usage: orphan-sweep.sh --root PATH [--root PATH]... [--budget-seconds N] [--ps-file FILE] [--pids]" >&2

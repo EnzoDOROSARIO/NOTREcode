@@ -1,13 +1,12 @@
+import { inAppChannel, type RouteReason } from '@notrecode/runtime-contracts/notifications'
 import type { Migration } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
-  inAppChannel,
   NotificationSelectors,
   type NotificationSubjectRef,
   PreferenceDecision,
   type QuietHours,
-  type RouteReason,
   RoutingStorageFailure,
   WallClock,
   Weekday,
@@ -70,6 +69,9 @@ const QuietRow = Schema.Struct({
   device: Schema.String,
   updated_at: Schema.Number,
 })
+
+const decodeRuleRows = Schema.decodeUnknownEffect(Schema.Array(RuleRow))
+const decodeQuietRows = Schema.decodeUnknownEffect(Schema.Array(QuietRow))
 
 const failure = (message: string) =>
   new RoutingStorageFailure({
@@ -229,7 +231,8 @@ export const makePreferencesStore = (options: { readonly sql: SqlClient.SqlClien
       const [participant, installation] = key(principal)
       const rows = yield* sql`SELECT kind, subject_kind, subject_id, channel, decision, device, updated_at
         FROM notification_routing_rules WHERE participant = ${participant} AND installation = ${installation}`
-      const decoded = yield* Schema.decodeUnknownEffect(Schema.Array(RuleRow))(rows).pipe(Effect.mapError(storageFailure))
+      const decoded = yield* decodeRuleRows(rows).pipe(Effect.mapError(storageFailure))
+
       return decoded.map((row): RuleRecord => ({
         kind: row.kind,
         subject: row.subject_id === '' ? null : { kind: row.subject_kind, id: row.subject_id },
@@ -245,7 +248,7 @@ export const makePreferencesStore = (options: { readonly sql: SqlClient.SqlClien
       const [participant, installation] = key(principal)
       const rows = yield* sql`SELECT zone, days, start, end, breakthrough, device, updated_at
         FROM notification_routing_quiet_hours WHERE participant = ${participant} AND installation = ${installation}`
-      const decoded = yield* Schema.decodeUnknownEffect(Schema.Array(QuietRow))(rows).pipe(Effect.mapError(storageFailure))
+      const decoded = yield* decodeQuietRows(rows).pipe(Effect.mapError(storageFailure))
       return yield* Effect.forEach(decoded, row =>
         Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Weekday)))(row.days).pipe(
           Effect.mapError(storageFailure),

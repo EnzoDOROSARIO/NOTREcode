@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Locator, Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { invokeOperation, jj } from '@notrecode/kernel-test/child'
-import { fill, openSession, openThreads, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, openSession, openThreads, platform, pressKey, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 
 /**
  * `n` and `N` on the real app, in the Review island: the keys move the active hunk, and the active hunk's header is
@@ -24,7 +24,7 @@ const viewports: ReadonlyArray<Viewport> = [
 /** One scripted turn: the agent loop answers, and nothing in it touches the workspace's files. */
 const script = JSON.stringify([{ text: ['Nothing to run here.'] }])
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
-/** The layout's phone breakpoint (`phoneQuery` in packages/docklayout): one panel at a time behind the switcher. */
+/** The layout's phone breakpoint (`phoneQuery` in plugins/docklayout): one panel at a time behind the switcher. */
 const isPhoneViewport = (viewport: Viewport) => viewport.width < 768
 
 /** The base's file: 100 lines, so an edit near each end cannot merge into one hunk. */
@@ -59,6 +59,7 @@ const makeProject = Effect.gen(function* () {
   yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
   yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@'], cwd: project })
   yield* jj({ args: ['new'], cwd: project })
+
   return project
 })
 
@@ -70,6 +71,7 @@ const door = (page: Page) =>
   Effect.gen(function* () {
     const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
     const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
+
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
@@ -87,6 +89,7 @@ const fixture = (options: { readonly page: Page; readonly project: string; reado
     yield* call('messages.send', { thread, parts: [{ _tag: 'Text', text: options.title }] })
     const workspace = (yield* decode(CreatedWorkspace, yield* call('workspaces.create', { thread, project: options.project }))).path
     yield* fs.writeFileString(path.join(workspace, 'app.ts'), editedFile)
+
     return { thread, workspace }
   })
 

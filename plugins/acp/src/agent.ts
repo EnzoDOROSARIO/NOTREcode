@@ -1,7 +1,7 @@
 import { agentInterrupt } from '@notrecode/agent-loop/contracts'
-import { type KernelShape } from '@notrecode/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type Message, messagesList, type MessagePart, threadsCreate, threadsGet, threadsList } from '@notrecode/threads/contracts'
-import { Console, Effect, type Path, Schema } from 'effect'
+import { Console, Effect, Match, type Path, Schema } from 'effect'
 import { AcpRpcError, rpcErrorOf, type AcpNotificationHandler, type AcpPeer, type AcpRequestHandler } from './json-rpc.ts'
 import { acpProgress, runAcpPrompt } from './prompt-turn.ts'
 import {
@@ -71,52 +71,52 @@ const initializeResponse = {
 /** One `session/update` per stored message part, so `session/load` replays the history an editor shows. */
 const updatesOf = (message: Message): ReadonlyArray<SessionUpdate> =>
   message.parts.flatMap(part => {
-    switch (part._tag) {
-      case 'Text': {
-        const chunk: SessionUpdate = {
-          sessionUpdate: message.author.kind === 'agent' ? 'agent_message_chunk' : 'user_message_chunk',
-          content: { type: 'text', text: part.text },
-        }
-        return [chunk]
-      }
-      case 'ToolCall': {
-        const call: SessionUpdate = {
-          sessionUpdate: 'tool_call',
-          toolCallId: part.callId,
-          title: acpProgress.titleOf(part.tool, part.input),
-          kind: acpProgress.kindOf(part.tool),
-          status: 'completed',
-          rawInput: part.input,
-        }
-        return [call]
-      }
-      case 'ToolResult': {
-        const result: SessionUpdate = {
-          sessionUpdate: 'tool_call_update',
-          toolCallId: part.callId,
-          status: part.isError ? 'failed' : 'completed',
-        }
-        return [result]
-      }
-      default:
-        return []
-    }
+    return Match.value(part).pipe(
+      Match.tags({
+        Text: part => {
+          const chunk: SessionUpdate = {
+            sessionUpdate: message.author.kind === 'agent' ? 'agent_message_chunk' : 'user_message_chunk',
+            content: { type: 'text', text: part.text },
+          }
+          return [chunk]
+        },
+        ToolCall: part => {
+          const call: SessionUpdate = {
+            sessionUpdate: 'tool_call',
+            toolCallId: part.callId,
+            title: acpProgress.titleOf(part.tool, part.input),
+            kind: acpProgress.kindOf(part.tool),
+            status: 'completed',
+            rawInput: part.input,
+          }
+          return [call]
+        },
+        ToolResult: part => {
+          const result: SessionUpdate = {
+            sessionUpdate: 'tool_call_update',
+            toolCallId: part.callId,
+            status: part.isError ? 'failed' : 'completed',
+          }
+          return [result]
+        },
+      }),
+      Match.orElse(() => []),
+    )
   })
 
 /** Replays one page of a thread, then the next one the cursor names, so history arrives oldest first. */
-const replayPage = (
+const replayPage = Effect.fn('page replay')(function* (
   kernel: KernelShape,
   sessionId: string,
   cursor: number | undefined,
   emit: (update: SessionUpdate) => Effect.Effect<void>,
-): Effect.Effect<void, AcpRpcError> =>
-  Effect.gen(function* () {
-    const first: typeof messagesList.input.Type = { thread: sessionId, order: 'asc', limit: 500 }
-    const page = yield* kernel.invoke(messagesList, cursor === undefined ? first : { ...first, cursor }).pipe(Effect.mapError(rpcErrorOf))
-    yield* Effect.forEach(page.messages, message => Effect.forEach(updatesOf(message), emit), { discard: true })
-    if (page.next === null) return
-    return yield* replayPage(kernel, sessionId, page.next, emit)
-  })
+): Effect.fn.Return<void, AcpRpcError> {
+  const first: typeof messagesList.input.Type = { thread: sessionId, order: 'asc', limit: 500 }
+  const page = yield* kernel.invoke(messagesList, cursor === undefined ? first : { ...first, cursor }).pipe(Effect.mapError(rpcErrorOf))
+  yield* Effect.forEach(page.messages, message => Effect.forEach(updatesOf(message), emit), { discard: true })
+  if (page.next === null) return
+  return yield* replayPage(kernel, sessionId, page.next, emit)
+})
 
 /** Replays every message of a thread, oldest first. */
 const replay = (kernel: KernelShape, sessionId: string, emit: (update: SessionUpdate) => Effect.Effect<void>) => replayPage(kernel, sessionId, undefined, emit)
@@ -138,12 +138,12 @@ const partOf = (block: ContentBlock): MessagePart => {
 }
 
 /** The message parts an ACP prompt becomes; image and audio blocks are refused with a recovery path. */
-const partsOf = (blocks: ReadonlyArray<ContentBlock>) =>
-  Effect.gen(function* () {
-    if (blocks.some(block => block.type === 'image' || block.type === 'audio')) return yield* unsupportedContent
-    if (blocks.length === 0) return yield* new AcpRpcError({ code: -32602, message: 'a prompt needs at least one text or resource block' })
-    return blocks.map(partOf)
-  })
+const partsOf = Effect.fn('parts of')(function* (blocks: ReadonlyArray<ContentBlock>) {
+  if (blocks.some(block => block.type === 'image' || block.type === 'audio')) return yield* unsupportedContent
+  if (blocks.length === 0) return yield* new AcpRpcError({ code: -32602, message: 'a prompt needs at least one text or resource block' })
+
+  return blocks.map(partOf)
+})
 
 /**
  * Builds the ACP method handlers for one connection. Sessions are notrecode threads, prompts are `messages.send` +
@@ -166,6 +166,7 @@ export const makeAgentHandlers = (options: AcpAgentOptions): AcpAgentHandlers =>
       const request = yield* Schema.decodeUnknownEffect(InitializeRequest)(params).pipe(Effect.mapError(invalidParams))
       if (request.protocolVersion !== protocolVersion)
         yield* Effect.logInfo(`acp: the client asked for protocol ${request.protocolVersion}; serving ${protocolVersion}`)
+
       return initializeResponse
     })
 
@@ -180,6 +181,7 @@ export const makeAgentHandlers = (options: AcpAgentOptions): AcpAgentHandlers =>
           message: `notrecode serves ${project}; start \`notre acp\` from ${project} or set NOTRECODE_PROJECT (the editor asked for ${cwd})`,
         })
       const thread = yield* options.kernel.invoke(threadsCreate, { title: 'ACP session', project }).pipe(Effect.mapError(rpcErrorOf))
+
       return { sessionId: thread.id }
     })
 
@@ -191,6 +193,7 @@ export const makeAgentHandlers = (options: AcpAgentOptions): AcpAgentHandlers =>
         .invoke(threadsGet, { thread: request.sessionId })
         .pipe(Effect.mapError(error => (error._tag === 'ThreadNotFound' ? notFoundSession(request.sessionId) : rpcErrorOf(error))))
       yield* replay(options.kernel, request.sessionId, update => emit(request.sessionId, update))
+
       return {}
     })
 
@@ -200,6 +203,7 @@ export const makeAgentHandlers = (options: AcpAgentOptions): AcpAgentHandlers =>
       const cursor = request.cursor ?? undefined
       const first: typeof threadsList.input.Type = { project }
       const page = yield* options.kernel.invoke(threadsList, cursor === undefined ? first : { ...first, cursor }).pipe(Effect.mapError(rpcErrorOf))
+
       const sessions = page.threads.map(thread => ({
         sessionId: thread.id,
         cwd: thread.project ?? project,
@@ -224,6 +228,7 @@ export const makeAgentHandlers = (options: AcpAgentOptions): AcpAgentHandlers =>
         model: options.model,
         active,
       })
+
       return { stopReason }
     })
 

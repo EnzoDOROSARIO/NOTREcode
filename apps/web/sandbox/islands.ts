@@ -143,8 +143,15 @@ const drawn = {
             yield* pressUntilShown(element, { press: '[data-meter="tokens"]', shows: '[data-meter-rows="tokens"]' })
           return
         }
-        const module = yield* loading(() => import('../src/web/views/islands/health-component.ts'))
-        yield* mountIsland({ component: module.Health, events: module.HealthEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+        const health = yield* loading(() => import('@notrecode/observability/ui/health'))
+        yield* mountIsland({
+          component: health.default.component,
+          events: health.default.events,
+          props: {},
+          element,
+          layer: kernelLayer(client),
+          onEvent: () => {},
+        })
         // The doctor's report is what Run doctor opens: the scene presses it, as a person would.
         if (scene === 'health-populated-doctor') yield* pressWhenDrawn(element, '[data-action="doctor"]')
       }),
@@ -285,6 +292,20 @@ const drawn = {
         yield* mountIsland({ component: module.Activity, events: module.ActivityEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
+  threads: {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@notrecode/threads/ui/holds'))
+        yield* mountIsland({
+          component: module.Holds,
+          events: module.HoldsEvents,
+          props: {},
+          element,
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread })),
+          onEvent: () => {},
+        })
+      }),
+  },
   checkpoints: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
@@ -301,6 +322,21 @@ const drawn = {
         // What changed since the oldest row, opened with that row's own Diff.
         if (scene === 'checkpoints-populated')
           yield* pressUntilShown(element, { press: '[data-checkpoint="ck_0001"] [data-checkpoint-action="diff"]', shows: '[data-checkpoint-patch]' })
+      }),
+  },
+  'task-collab': {
+    draw: ({ element, client, scene }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@notrecode/task-collab/ui/tasks'))
+        yield* mountIsland({ component: module.Tasks, events: module.TasksEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+        if (scene === 'task-collab-populated') yield* pressUntilShown(element, { press: '[data-task="k3f9"] button', shows: '[data-task-detail]' })
+      }),
+  },
+  compositions: {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@notrecode/compositions/ui/operations'))
+        yield* mountIsland({ component: module.Operations, events: module.OperationsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
   skills: {
@@ -408,10 +444,34 @@ const drawn = {
         })
       }),
   },
-  // The plugin manager's Update NOTREcode panel: its plugins and packs islands have no scene yet.
+  // The plugin manager's Update NOTREcode panel and its Discover panel (`plugin-manager-discover-*` scenes).
   'plugin-manager': {
-    draw: ({ element, client }: SceneDraw) =>
+    draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
+        if (scene.startsWith('plugin-manager-plugins')) {
+          const manager = yield* loading(() => import('@notrecode/plugin-manager/ui/manager'))
+          yield* mountIsland({
+            component: manager.default.component,
+            events: manager.default.events,
+            props: {},
+            element,
+            layer: kernelLayer(client),
+            onEvent: () => {},
+          })
+          return
+        }
+        if (scene.startsWith('plugin-manager-discover')) {
+          const discover = yield* loading(() => import('@notrecode/plugin-manager/ui/discover'))
+          yield* mountIsland({
+            component: discover.default.component,
+            events: discover.default.events,
+            props: {},
+            element,
+            layer: kernelLayer(client),
+            onEvent: () => {},
+          })
+          return
+        }
         const module = yield* loading(() => import('@notrecode/plugin-manager/ui/update'))
         yield* mountIsland({
           component: module.UpdateNotrecode,
@@ -594,6 +654,17 @@ const drawn = {
   artifacts: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
+        if (scene.startsWith('artifacts-card-')) {
+          const card = yield* loading(() => import('@notrecode/artifacts/ui/render-card'))
+          return yield* mountIsland({
+            component: card.ArtifactRenderCard,
+            events: card.RenderCardEvents,
+            props: {},
+            element,
+            layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread, callId: 'call-card' })),
+            onEvent: () => {},
+          })
+        }
         const module = yield* loading(() => import('@notrecode/artifacts/ui/media'))
         yield* mountIsland({
           component: module.Media,
@@ -679,7 +750,9 @@ const drawn = {
   'ui-kit': {
     draw: ({ element, client, scene, state }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@notrecode/ui-kit/ui/kit'))
+        // The examples are a lazy chunk of their own: fetch it with the panel, before the scene presses anything, so
+        // the cold load never eats the wait for the opened example.
+        const [module] = yield* Effect.all([loading(() => import('@notrecode/ui-kit/ui/kit')), loading(() => import('@notrecode/web-plugin/kit-entries'))])
         const box = panelBox(element, state === 'phone' ? '100dvh' : '800px')
         // The kit's examples may read what any island reads (`KitRequirements`): the page's connection and its params, none here.
         yield* mountIsland({

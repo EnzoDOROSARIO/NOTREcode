@@ -1,4 +1,6 @@
-import { contribute, Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect } from 'effect'
 import { type AccountKind, accountsAdd, accountsAdopt, accountsStatus } from './contracts.ts'
 
@@ -55,6 +57,7 @@ const addTurnsRuntimesOn = (agents: Agents) =>
                 Effect.map(status => status.state === 'authenticated'),
                 Effect.orElseSucceed(() => false),
               )
+
         return { ...output, runtimesEnabled, next: signedIn ? 'notre models list' : `notre accounts login ${output.id}` }
       }),
   })

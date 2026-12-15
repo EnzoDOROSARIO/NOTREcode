@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import type { TransportClient } from '@notrecode/transport/client'
 import { Effect, Schema, Stream } from 'effect'
 import { PaletteTools } from '../src/web/views/palette-tools-body.ts'

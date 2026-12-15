@@ -1,6 +1,6 @@
 ---
 readme: plugins/external-hooks/README.md
-recordings: apps/cli/artifacts/hooks-list-pending.txt, apps/cli/artifacts/hooks-approve.txt, apps/cli/artifacts/hooks-blocked.txt
+recordings: plugins/external-hooks/artifacts/hooks-list-pending.txt, plugins/external-hooks/artifacts/hooks-approve.txt, plugins/external-hooks/artifacts/hooks-blocked.txt
 ---
 
 Run Claude Code and Codex `hooks.json` handlers unmodified as typed contributions, each one approved by a person before it runs. Off by default.

@@ -29,7 +29,7 @@
           "file": "plugins/watchtower/test/scan.system.test.ts",
           "test": "clones, fetches and reads two repositories, lists new commits and features, and never writes to a local checkout"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/watchtower-scan.txt" }
+        { "kind": "cli", "recording": "plugins/watchtower/artifacts/watchtower-scan.txt" }
       ]
     },
     {

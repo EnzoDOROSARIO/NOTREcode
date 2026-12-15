@@ -11,7 +11,7 @@ helper landed them under another name. A reader (owner, lead, helper) then plans
    built", and every "Resume here: nothing built" line.
 2. The row's backticked names, split into:
    1. **operation ids** (`themes.export`, `profiles.diff`): present when `packages/sdk/src/generated/operations.ts`
-      (or `mao ops list --json` on a bundle) lists them;
+      (or `notre ops list --json` on a bundle) lists them;
    2. **new files the row says it creates** (the "Fails first" test path, a file named after "new"): present when the
       file exists on `main@origin`;
    3. **change ids** (`zzmwyluu`): present when `jj log -r '<id> & ::main@origin'` finds them.

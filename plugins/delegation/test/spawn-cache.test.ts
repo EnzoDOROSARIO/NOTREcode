@@ -1,15 +1,19 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentContext, agentLoopPlugin, type AgentLoopSettings, agentRun } from '@notrecode/agent-loop'
-import { contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@notrecode/models'
 import { type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
-import { builtin, builtinPlugins, local } from '@notrecode/runtime'
+import { builtin, local } from '@notrecode/runtime'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { triggersPlugin } from '@notrecode/triggers'
 import { human } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Ref, Schema, Schedule, type Scope } from 'effect'
-import { agentDelegate } from '../src/index.ts'
+import { agentDelegate } from '../src/contracts.ts'
 import { delegationPlugin, type DelegationOptions } from '../src/plugin.ts'
 import { comparePrefixes, describePrefixDiff } from './shared-prefix.ts'
 
@@ -55,6 +59,7 @@ const echoFixture = definePlugin({
       run: () =>
         Effect.gen(function* () {
           const invocation = yield* CurrentInvocation
+
           return { text: `thread ${invocation.scope.thread ?? 'none'}` }
         }),
     }),
@@ -97,7 +102,7 @@ const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel 
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [...builtinPlugins.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
+    builtins: distribution => [...distribution.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
     plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin(options.delegation), ...(options.plugins ?? [])],
   })
   const base = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
@@ -116,6 +121,7 @@ const startedThread = (title: string, text = 'Count the apples.') =>
     const kernel = yield* Kernel
     const thread = yield* kernel.invoke(threadsCreate, { title })
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+
     return thread.id
   }).pipe(Effect.provideService(CurrentInvocation, alice))
 

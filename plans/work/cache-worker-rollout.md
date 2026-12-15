@@ -36,16 +36,16 @@ land's own (`tooling/land/gates.ts`), so a worker's pass is the exact pass a lan
 The coordinator is the R2 Worker (the default) or `notre serve`, possibly on more than one host (`NOTRECODE_CACHE_URLS`
 lists them in preference order; a worker reads from any that answers and writes to all). One team, two bearer tokens:
 
-- reads: `MAOCODE_CACHE_READ_TOKEN`, writes: `MAOCODE_CACHE_WRITE_TOKEN` on the R2 Worker; on `mao serve`,
-  `cache.readToken` / `cache.writeToken` as `secret:` aliases (`mao secrets set CACHE_READ_TOKEN`, `mao config set
+- reads: `NOTRECODE_CACHE_READ_TOKEN`, writes: `NOTRECODE_CACHE_WRITE_TOKEN` on the R2 Worker; on `notre serve`,
+  `cache.readToken` / `cache.writeToken` as `secret:` aliases (`notre secrets set CACHE_READ_TOKEN`, `notre config set
   cache.readToken 'secret:CACHE_READ_TOKEN'`). An installation with no write token refuses every PUT.
-- Client side both are sent the same way: `MAOCODE_CACHE_TOKEN`. Worker A gets the write token (it earns passes), worker
+- Client side both are sent the same way: `NOTRECODE_CACHE_TOKEN`. Worker A gets the write token (it earns passes), worker
   B gets the read token only.
 
 ```bash
 # One time, on the machine that owns the coordinator (or in the Worker's dashboard):
-wrangler secret put MAOCODE_CACHE_READ_TOKEN    # paste a long random value; never in argv, never in a file in the repo
-wrangler secret put MAOCODE_CACHE_WRITE_TOKEN
+wrangler secret put NOTRECODE_CACHE_READ_TOKEN    # paste a long random value; never in argv, never in a file in the repo
+wrangler secret put NOTRECODE_CACHE_WRITE_TOKEN
 wrangler deploy --config wrangler.cache.jsonc
 ```
 
@@ -70,37 +70,37 @@ commit (§7), never a silent replacement.
 
 ## 4. Provision the two workers
 
-Two separate unix accounts on the two Linux hosts — never one account, never one `HOME`, never one `MAOCODE_CACHE_DIR`.
-"Worker home" in a receipt means the *cache home*: `$HOME`, or `MAOCODE_CACHE_DIR` when set.
+Two separate unix accounts on the two Linux hosts — never one account, never one `HOME`, never one `NOTRECODE_CACHE_DIR`.
+"Worker home" in a receipt means the *cache home*: `$HOME`, or `NOTRECODE_CACHE_DIR` when set.
 
 ```bash
 # On worker A, as its own account (repeat on worker B with worker-b / vibe-linux-b):
 sudo adduser --disabled-password --gecos '' worker-a
 sudo -iu worker-a
 fnm install                                   # the pin comes from .node-version, not from a shell default
-git clone --no-checkout <repo-url> ~/reviewed/maocode && cd ~/reviewed/maocode
+git clone --no-checkout <repo-url> ~/reviewed/notrecode && cd ~/reviewed/notrecode
 git -c advice.detachedHead=false checkout <full 40-hex sha>   # the commit that holds both enrolled keys
 pnpm install --frozen-lockfile                # exact versions: a drifted lockfile fails instead of resolving
 
 # Its own signing key, 0600, outside the store so a cold-run wipe keeps it:
-MAOCODE_CACHE_SIGNER_FILE="$HOME/.cache/maocode/signer.json" node tooling/cache/main.ts keygen --name vibe-linux-a --write
-stat -c '%a %U %n' ~/.cache/maocode/signer.json              # 600 worker-a — the seed is the secret
+NOTRECODE_CACHE_SIGNER_FILE="$HOME/.cache/notrecode/signer.json" node tooling/cache/main.ts keygen --name vibe-linux-a --write
+stat -c '%a %U %n' ~/.cache/notrecode/signer.json              # 600 worker-a — the seed is the secret
 ```
 
 The environment the worker's own launcher exports (a 0600 file, `systemd` `EnvironmentFile=` or sourced by the launcher
 script below — the fleet never builds it):
 
 ```bash
-install -d -m 700 ~/.config/maocode && install -m 600 /dev/null ~/.config/maocode/cache.env
-cat > ~/.config/maocode/cache.env <<'EOF'
-MAOCODE_CACHE_URL=https://cache.example.net
-MAOCODE_CACHE_TEAM=maocode
-MAOCODE_CACHE_TOKEN=<this worker's token: the write token on A, the read token on B>
-MAOCODE_CACHE_SIGNER_FILE=/home/worker-a/.cache/maocode/signer.json
+install -d -m 700 ~/.config/notrecode && install -m 600 /dev/null ~/.config/notrecode/cache.env
+cat > ~/.config/notrecode/cache.env <<'EOF'
+NOTRECODE_CACHE_URL=https://cache.example.net
+NOTRECODE_CACHE_TEAM=notrecode
+NOTRECODE_CACHE_TOKEN=<this worker's token: the write token on A, the read token on B>
+NOTRECODE_CACHE_SIGNER_FILE=/home/worker-a/.cache/notrecode/signer.json
 EOF
 ```
 
-`~/.config/maocode/cache.env` is the one place a token lives on a worker. Nothing in a receipt, a plan, a task payload or
+`~/.config/notrecode/cache.env` is the one place a token lives on a worker. Nothing in a receipt, a plan, a task payload or
 an argv prints it.
 
 ## 5. The pinned-base recipe: earn and consume
@@ -114,12 +114,12 @@ install -m 700 /dev/null ~/run-gate.sh
 cat > ~/run-gate.sh <<'EOF'
 #!/bin/sh
 set -eu
-cd "$HOME/reviewed/maocode"
-set -a; . "$HOME/.config/maocode/cache.env"; set +a
+cd "$HOME/reviewed/notrecode"
+set -a; . "$HOME/.config/notrecode/cache.env"; set +a
 exec node --input-type=module - "$@" <<'TS'
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Host, layerNode } from '@maocode/host'
+import { Host, layerNode } from '@notrecode/host'
 import { Console, Effect, Layer, Option } from 'effect'
 
 const repo = process.cwd()
@@ -130,7 +130,7 @@ const { openCache } = await import(`${repo}/tooling/land/cache.ts`)
 const program = Effect.gen(function* () {
   const host = yield* Host
   const cache = yield* openCache({ cwd: repo })
-  if (Option.isNone(cache)) return yield* Console.error('no result cache: enrol this worker key and set MAOCODE_CACHE_URL')
+  if (Option.isNone(cache)) return yield* Console.error('no result cache: enrol this worker key and set NOTRECODE_CACHE_URL')
   let failed = false
   for (const name of names.split(',')) {
     const gate = Gates.gateList({ regen: false, budgetRange: { base: sha, tip: sha } }).find(candidate => candidate.name === name)
@@ -152,7 +152,7 @@ chmod 700 ~/run-gate.sh
 ~/run-gate.sh <full 40-hex sha> typecheck,fmt
 
 # Worker B: with an empty local store, consume them. A hit prints `{"name":"fmt","ok":true,"detail":"cached <key> from vibe-linux-a"}`.
-rm -rf "$HOME/.cache/maocode/task-cache"
+rm -rf "$HOME/.cache/notrecode/task-cache"
 ~/run-gate.sh <full 40-hex sha> typecheck,fmt
 ```
 
@@ -183,13 +183,13 @@ One JSON document per worker, saved next to this plan:
 
 | Field | Where it comes from |
 | --- | --- |
-| `worker.home` | `printf %s "${MAOCODE_CACHE_DIR:-$HOME}" \| sha256sum` → `sha256:<first 32 hex>`; the path itself is never recorded |
+| `worker.home` | `printf %s "${NOTRECODE_CACHE_DIR:-$HOME}" \| sha256sum` → `sha256:<first 32 hex>`; the path itself is never recorded |
 | `worker.signer` | the name and `publicKey` `keygen --write` printed (the public half only) |
-| `worker.localEntries` | `find "$HOME/.cache/maocode/task-cache" -name '*.json' \| wc -l` before the run |
+| `worker.localEntries` | `find "$HOME/.cache/notrecode/task-cache" -name '*.json' \| wc -l` before the run |
 | `base.sha` | the 40-hex commit both workers checked out |
 | `base.toolchain` | `node --version`, `node -p "process.platform + '-' + process.arch"`, and the cache's own lockfile digest (`cache.ts`'s `toolchain`) |
 | `remote` | the coordinators this worker's client knew (its `NOTRECODE_CACHE_URLS` list, in order) and the team, plus the credential class this worker held (`read-write`, `read`, `none`) |
-| `wire` | the coordinator's request log for that worker's window (R2 `wrangler tail`, or the `mao serve` request log): GET/HEAD answered, hits, misses, refused reads, PUTs. S5's launcher counts these itself; until then they are the one block an operator copies |
+| `wire` | the coordinator's request log for that worker's window (R2 `wrangler tail`, or the `notre serve` request log): GET/HEAD answered, hits, misses, refused reads, PUTs. S5's launcher counts these itself; until then they are the one block an operator copies |
 | `gates` | one row per gate the recipe printed: `task`, its `key`, `ok`, the signer named after `from` in `detail` as `hit`, and the process's own `exit` |
 | `unit` | the CLI's `vitest` line verbatim (`files`, `hits`, `ran`, `failed`, `stored`, `notes`) plus the process exit code |
 
@@ -219,13 +219,13 @@ unreadable or not a receipt. What it refuses:
 - **Rotate** is revoke plus enrol in the same reviewed commit, with the new `keygen --write` on the worker first. A worker
   must not run between the two states: its new key is not yet trusted, so it earns passes nobody accepts.
 - **A lost worker** is revoked the same way; its local store is disposable, and its signed entries simply stop counting.
-- **A leaked token** is rotated on the coordinator (`wrangler secret put` again, or `mao secrets set` + `mao serve`
+- **A leaked token** is rotated on the coordinator (`wrangler secret put` again, or `notre secrets set` + `notre serve`
   restart). Tokens only gate transport: a writer with a valid token still cannot plant a pass, because a pass counts only
   when an enrolled key signed it.
 
 ## 8. Cold-run recovery, credential faults, and what is not proven here
 
-**Cold run.** Delete the consumer's local store (`rm -rf "$HOME/.cache/maocode/task-cache"`) — never the signer file —
+**Cold run.** Delete the consumer's local store (`rm -rf "$HOME/.cache/notrecode/task-cache"`) — never the signer file —
 and rerun the recipe: every lookup misses, the coordinator still serves the passes A earned, and the run records what it
 had to run itself. If the coordinator is unreachable or the read credential is wrong, `openCache` still returns a context
 and every lookup falls back cold: gates rerun, nothing is claimed as a hit. That is the designed failure, and the checker
@@ -236,7 +236,7 @@ coordinator URL or token, so the live two-worker lane was **not** run. There is 
 checker refuses one home, which is the honest answer. What was run on this host, and is real:
 
 ```
-$ MAOCODE_CACHE_DIR=/tmp/wr/cache2 node tooling/cache/main.ts keygen --name vibe-linux-a --write
+$ NOTRECODE_CACHE_DIR=/tmp/wr/cache2 node tooling/cache/main.ts keygen --name vibe-linux-a --write
 {"name":"vibe-linux-a","publicKey":"M6LzjwwErC3FjWoBh0thwOwTyvP+CIPKOuwyW2N3Flg=","file":"/tmp/wr/cache2/signer.json"}
 $ stat -c '%a %n' signer.json
 600 /tmp/wr/cache2/signer.json
@@ -253,8 +253,8 @@ never quoted as a two-host proof.
 
 ## 8b. Live rollout and measurement (2026-12-04)
 
-Coordinator: the R2 Worker `maocode-cache` (`deploy/wrangler.cache.deploy.jsonc`, bucket `maocode-cache`, both tokens
-as Worker secrets piped through stdin; the owner's copy sits in a 0600 `~/.config/maocode/cache-coordinator.env` on
+Coordinator: the R2 Worker `notrecode-cache` (`deploy/wrangler.cache.deploy.jsonc`, bucket `notrecode-cache`, both tokens
+as Worker secrets piped through stdin; the owner's copy sits in a 0600 `~/.config/notrecode/cache-coordinator.env` on
 mac-1). Enrolled: `mac-1` (M4, this Mac) and `m1-perso` (M1 Pro), both darwin-arm64, Node 24.11.1, the same
 `node_modules/.pnpm/lock.yaml` digest. Same commit, clean git checkout on each, `regen: true` gate list.
 
@@ -263,12 +263,12 @@ mac-1). Enrolled: `mac-1` (M4, this Mac) and `m1-perso` (M1 Pro), both darwin-ar
 | static gates cold (typecheck:all 6.5 s, lint 16.2 s, fmt 0.9 s, regen 11.0 s, map 4.0 s, features 0.4 s, obvious 7.8 s) | m1-perso | 7/7 green, **54 s** wall, 7 signed passes written to R2 |
 | same gates warm, empty local store | mac-1 | 7/7 `cached … from m1-perso`, **3 s** wall |
 | `cache vitest --project unit --trust signed` cold | m1-perso | 1659 files, **990 s**, 1491 stored, 10 failed, 153 "imports a file git does not track or the graph lost it" |
-| same, warm, empty `MAOCODE_CACHE_DIR` (same host: the cross-host path is the static row above) | m1-perso | 1491 hits, 168 ran, **41 s** |
+| same, warm, empty `NOTRECODE_CACHE_DIR` (same host: the cross-host path is the static row above) | m1-perso | 1491 hits, 168 ran, **41 s** |
 
 Verdict: the lane works across two machines and a hit is ~0.3 s per gate. It does **not** save minutes on a normal
 landing: a land gates a freshly rebased tree no trusted writer has gated before (agents never write, §9.1), so the first
 attempt is always cold. It pays only on a re-land of the same tree (a later gate or a test flake failed): ~50 s of static
-gates on M1 Pro today through the existing env opt-in (`MAOCODE_CACHE_URL` set, `--no-cache` to skip). Wiring the land's
+gates on M1 Pro today through the existing env opt-in (`NOTRECODE_CACHE_URL` set, `--no-cache` to skip). Wiring the land's
 `tests` gate through the unit cache is not done: it would only speed those retries. cachyos was not enrolled: platform
 is in every key, so a linux pass never serves the darwin lander. Not recorded: the §6 receipt pair (no `wrangler tail`
 during the runs, so no `wire` block).
@@ -288,7 +288,7 @@ during the runs, so no `wire` block).
 
 ## 10. Rollback
 
-Point the workers at no coordinator (`unset MAOCODE_CACHE_URL`) — every gate reruns, nothing is shared, nothing is lost.
+Point the workers at no coordinator (`unset NOTRECODE_CACHE_URL`) — every gate reruns, nothing is shared, nothing is lost.
 Land a commit that removes both keys to revoke them. The stores hold only signed verdicts and log tails, so deleting one
 costs the next run its hits and nothing else.
 
@@ -300,4 +300,4 @@ costs the next run its hits and nothing else.
 - `plans/work/cache-worker-rollout.md` — this plan.
 - Read, never edited: `tooling/land/cache.ts` (`openCache`/`passFor`/`recordPass`), `tooling/land/gates.ts`
   (`gateList`/`runGate`), `tooling/cache/{main,cache,store,keys,inputs}.ts`, `packages/runtime/src/cache-mount.ts`,
-  `tooling/land/test/cache-remote.system.test.ts`, `packages/runtime/test/cache-route.system.test.ts`.
+  `tooling/land/test/cache-remote.system.test.ts`, `plugins/cache/test/cache-route.system.test.ts`.

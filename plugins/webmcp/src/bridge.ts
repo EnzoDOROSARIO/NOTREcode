@@ -1,5 +1,5 @@
-import type { InvokeError, WireError } from '@notrecode/kernel'
-import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import type { InvokeError, WireError } from '@notrecode/kernel/errors'
+import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Option, Ref, Schema } from 'effect'
 import { correlationPrefix, type PageAction, pageToolPrefix, type Writable } from './contracts.ts'
 
@@ -209,6 +209,7 @@ const pageTool = <Message>(options: {
           const messages = action.messages(input)
           if (typeof messages === 'string') return refusal(`${name}: ${oneLine(messages)}`)
           yield* options.page.dispatch(messages)
+
           return answer(Option.getOrElse(toJson(options.page.state()), () => null))
         }),
       ),
@@ -262,6 +263,7 @@ const makeRegistry = (modelContext: ModelContext) => {
         },
         { concurrency: 16, discard: true },
       )
+
       return [...registered.keys()]
     })
   const clear = Effect.sync(() => {
@@ -271,5 +273,5 @@ const makeRegistry = (modelContext: ModelContext) => {
   return { sync, clear }
 }
 
-/** The bridge's entry points, for the shell glue (`apps/web/src/web/page-agent.ts`) and its tests. */
+/** The bridge's entry points, for the page glue (`web/page-agent.ts`) and its tests. */
 export const WebMcpBridge = { findModelContext, describeFailure, operationTool, pageTool, stateTool, makeRegistry, answer, refusal }

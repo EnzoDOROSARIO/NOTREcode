@@ -79,7 +79,7 @@
         },
         "web": {
           "scenes": ["host-monitor-populated", "host-monitor-phone"],
-          "screenshots": ["apps/web/artifacts/host-desktop-02-end-confirm.png", "apps/web/artifacts/host-phone-01-panel.png"],
+          "screenshots": ["apps/web/artifacts/host-desktop-02-end-confirm.png", "plugins/host-monitor/artifacts/host-phone-01-panel.png"],
           "recordings": []
         }
       }
@@ -98,14 +98,14 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/host-desktop-01-panel.png",
-          "phone": "apps/web/artifacts/host-phone-01-panel.png"
+          "desktop": "plugins/host-monitor/artifacts/host-desktop-01-panel.png",
+          "phone": "plugins/host-monitor/artifacts/host-phone-01-panel.png"
         }
       ],
       "evidence": {
         "web": {
           "scenes": ["host-monitor-populated", "host-monitor-phone"],
-          "screenshots": ["apps/web/artifacts/host-desktop-01-panel.png", "apps/web/artifacts/host-phone-01-panel.png"],
+          "screenshots": ["plugins/host-monitor/artifacts/host-desktop-01-panel.png", "plugins/host-monitor/artifacts/host-phone-01-panel.png"],
           "recordings": []
         }
       }

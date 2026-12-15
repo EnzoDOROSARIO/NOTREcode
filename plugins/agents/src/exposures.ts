@@ -1,5 +1,5 @@
-import { whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { agentsEnable, agentsEvents, agentsRemove, agentsSave, agentsTemplates, agentsThreads } from './contracts.ts'
 
 /**

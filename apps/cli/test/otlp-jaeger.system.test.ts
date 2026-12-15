@@ -119,6 +119,7 @@ const startJaeger = (ports: JaegerPorts) =>
       )
     yield* Effect.forkScoped(drain(child.stdout))
     yield* Effect.forkScoped(drain(child.stderr))
+
     const output = () => Ref.get(collected).pipe(Effect.map(lines => lines.join('')))
     return { child, output }
   })

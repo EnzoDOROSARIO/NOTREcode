@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, Kernel, type KernelShape } from '@notrecode/kernel'
+import { CallerGrant } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { runsList } from '@notrecode/runs'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -10,6 +11,7 @@ import { session } from './harness.ts'
 const databaseFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped(), 'plans.db')
 })
 

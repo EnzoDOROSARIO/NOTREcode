@@ -20,34 +20,40 @@ export interface VerifyOptions {
  * relay it; the signature is the only thing that says who wrote it, so every read (local row or peer answer) goes through
  * here.
  */
-export const verifySignedEntry = (value: Schema.Json, options: VerifyOptions): Effect.Effect<Option.Option<SignedEntry>> =>
-  Effect.gen(function* () {
-    const decoded = decodeEntry(value)
-    if (Option.isNone(decoded)) return Option.none()
-    const signed = decoded.value
-    if (signed.entry.id.length === 0) return Option.none()
-    if (signed.entry.expiresAt <= options.now) return Option.none()
-    if (signed.entry.createdAt > options.now + skewMillis) return Option.none()
-    const verified = yield* options.identities.verify({
-      did: signed.entry.publisher,
-      payload: signed.entry,
-      signature: signed.signature,
-    })
-    return verified ? Option.some(signed) : Option.none()
+export const verifySignedEntry = Effect.fn('signed entry verify')(function* (
+  value: Schema.Json,
+  options: VerifyOptions,
+): Effect.fn.Return<Option.Option<SignedEntry>> {
+  const decoded = decodeEntry(value)
+  if (Option.isNone(decoded)) return Option.none()
+  const signed = decoded.value
+  if (signed.entry.id.length === 0) return Option.none()
+  if (signed.entry.expiresAt <= options.now) return Option.none()
+  if (signed.entry.createdAt > options.now + skewMillis) return Option.none()
+  const verified = yield* options.identities.verify({
+    did: signed.entry.publisher,
+    payload: signed.entry,
+    signature: signed.signature,
   })
 
+  return verified ? Option.some(signed) : Option.none()
+})
+
 /** A revocation counts only when the publisher signed it; its target entry must name the same publisher. */
-export const verifySignedRevocation = (value: Schema.Json, options: VerifyOptions): Effect.Effect<Option.Option<SignedDiscoveryRevocation>> =>
-  Effect.gen(function* () {
-    const decoded = decodeRevocation(value)
-    if (Option.isNone(decoded)) return Option.none()
-    const signed = decoded.value
-    if (signed.revocation.entry.length === 0) return Option.none()
-    if (signed.revocation.revokedAt > options.now + skewMillis) return Option.none()
-    const verified = yield* options.identities.verify({
-      did: signed.revocation.publisher,
-      payload: signed.revocation,
-      signature: signed.signature,
-    })
-    return verified ? Option.some(signed) : Option.none()
+export const verifySignedRevocation = Effect.fn('signed revocation verify')(function* (
+  value: Schema.Json,
+  options: VerifyOptions,
+): Effect.fn.Return<Option.Option<SignedDiscoveryRevocation>> {
+  const decoded = decodeRevocation(value)
+  if (Option.isNone(decoded)) return Option.none()
+  const signed = decoded.value
+  if (signed.revocation.entry.length === 0) return Option.none()
+  if (signed.revocation.revokedAt > options.now + skewMillis) return Option.none()
+  const verified = yield* options.identities.verify({
+    did: signed.revocation.publisher,
+    payload: signed.revocation,
+    signature: signed.signature,
   })
+
+  return verified ? Option.some(signed) : Option.none()
+})

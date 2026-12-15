@@ -1,6 +1,6 @@
 import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, Exit, Layer, Ref, type Scope } from 'effect'
 import { Dns, NetAddress } from 'effect/net'
 import { webFetch } from '../src/contracts.ts'

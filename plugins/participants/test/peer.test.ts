@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { KeyIdentities } from '@notrecode/federation'
 import { capabilitiesAccept, capabilitiesGrant, identitiesEnsure, Invitation, ResourceIds } from '@notrecode/federation/contracts'
 import { startInstallation, type Installation } from '@notrecode/federation/node'
-import { type Invocation, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import {
   makeParticipantsPlugin,
   participantsAnnounce,
@@ -33,6 +33,7 @@ const twoInstallations = Effect.gen(function* () {
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-participants-peer-' })
   const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [makeParticipantsPlugin()] })
   const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite'), plugins: [makeParticipantsPlugin()] })
+
   return { a, b }
 })
 
@@ -48,6 +49,7 @@ const sharedThread = (options: { readonly a: Installation; readonly grantee: str
     const invitation = yield* options.a.kernel
       .invoke(capabilitiesGrant, { resource, grantee: options.grantee, operations: options.operations, ttlMs: 60_000 })
       .pipe(withInvocation(aliceOnA))
+
     return { resource, invitation }
   })
 
@@ -139,13 +141,13 @@ describe('participant announcements across installations', () => {
           .invokeEncoded('peers.call', {
             resource,
             operation: participantsAnnounce.id,
-            input: { resource, participant: 'alex', name: 'Spoofed' },
+            input: { resource, participant: 'mine', name: 'Spoofed' },
           })
           .pipe(withInvocation(pepper))
         const stored = yield* a.kernel.invoke(participantsGet, { participant: pepper.participant.id }).pipe(withInvocation(aliceOnA))
         assert.strictEqual(stored.name, 'Spoofed')
-        const alex = yield* a.kernel.invoke(participantsGet, { participant: 'alex' }).pipe(withInvocation(aliceOnA))
-        assert.strictEqual(alex.source, 'default', 'the participant named in the announcement input stays untouched')
+        const mine = yield* a.kernel.invoke(participantsGet, { participant: 'mine' }).pipe(withInvocation(aliceOnA))
+        assert.strictEqual(mine.source, 'default', 'the participant named in the announcement input stays untouched')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     30_000,
   )

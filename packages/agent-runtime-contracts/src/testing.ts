@@ -1,6 +1,6 @@
 import { Option, Schema } from 'effect'
-import { type ExternalEvent, type ExternalProtocol, UnknownProtocol } from './contracts.ts'
-import { protocolRegistry } from './protocols.ts'
+import type { ExternalEvent } from './events.ts'
+import { type ExternalProtocol, protocolRegistry, UnknownProtocol } from './protocol.ts'
 
 /**
  * A protocol with no CLI behind it, for a test that proves the registry resolves a provider this repository does not

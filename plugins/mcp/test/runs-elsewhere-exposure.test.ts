@@ -1,6 +1,6 @@
 /**
  * VISION 7.18 channel parity for what runs elsewhere: `runs.elsewhere` is a default client read
- * (`packages/runtime/src/exposure.ts`), the Elsewhere panel and the TUI `/elsewhere` screen call it, and it had no
+ * (its contract declares the `default` audience), the Elsewhere panel and the TUI `/elsewhere` screen call it, and it had no
  * exposure entry, so an MCP caller could not reach it at all. One `Tool` row is the whole fix, and this test holds what
  * that row may not change: the tool is the operation's own read (same input schema, same description, no new `probe`
  * default), both MCP transports register from the one catalog and so choose the same operation, and a caller the
@@ -8,12 +8,16 @@
  * stays off the catalog.
  */
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, type KernelShape, makeKernel, Verdict } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 import { McpProtocol, McpSchema, McpTest } from 'effect/ai'
 import { runsElsewhere } from '../../runs/src/contracts.ts'
+import { entries as runsRows } from '../../runs/src/exposures.ts'
 import { jsonSchemaOf } from '../src/catalog.ts'
-import { toolsList } from '../src/contracts.ts'
+import { exposeTools, toolsList } from '@notrecode/runtime-contracts/exposure'
 import { mcpPlugin, mcpRegistrations } from '../src/index.ts'
 import { services } from './harness.ts'
 
@@ -57,6 +61,13 @@ const elsewhereFixture = (admit: 'owner' | 'deny') => {
         name: 'owner',
         // `harness.peers` is @admin inside the read; a caller it refuses gets an empty report, never a peer's names.
         guard: () => Effect.succeed(admit === 'deny' ? Verdict.deny('runs.elsewhere is this installation’s own read') : Verdict.allow),
+      }),
+      // The row itself, from where wave 6c put it: the runs plugin's exposures, imported rather than copied, so this
+      // test keeps holding the shipped row (same schema, same description, no new `probe` default).
+      exposeTools({
+        name: 'runs-elsewhere',
+        defaults: true,
+        entries: runsRows.filter(entry => entry._tag === 'Tool' && entry.operation === 'runs.elsewhere'),
       }),
     ]),
   })

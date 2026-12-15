@@ -3,13 +3,12 @@ import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
 import { LayoutMessage } from '@notrecode/docklayout'
-import { UiContribution } from '@notrecode/runtime-contracts/ui'
 import type { Body } from '@notrecode/docklayout/ui/body'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect, Schema } from 'effect'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
-import { ThreadRegions, threadCoreItems, threadRegionExtra } from '../src/web/shell/thread/thread-regions.ts'
+import { ThreadRegions, threadCoreItems, threadRegionExtra } from '@notrecode/threads/web/thread-regions'
 import { appeared } from './fixtures/appeared.ts'
 import { bootShell, shellRegistry, until } from './fixtures/shell-root.ts'
 
@@ -24,14 +23,15 @@ import { bootShell, shellRegistry, until } from './fixtures/shell-root.ts'
 /** The regions, in the panel's own words: each region's built-in items, in the order they are drawn. */
 const regions = {
   'thread.header': ['core:lead', 'core:lead-actions', 'core:title', 'core:actions', 'core:run-state', 'core:replay', 'core:launchers', 'core:trail'],
-  'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control', 'core:review', 'core:holds'],
+  'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control'],
   'thread.composer': ['core:notices', 'core:composer', 'core:reader'],
   'thread.composer.start': ['core:attach', 'core:plan', 'core:folder'],
-  'thread.composer.end': ['core:more', 'core:model', 'core:running', 'core:context', 'core:send'],
+  'thread.composer.end': ['core:more', 'core:context', 'core:send'],
   'thread.composer.attachments': ['core:files'],
-  'thread.composer.dock': ['core:live', 'core:reminders', 'core:queue', 'core:context'],
+  'thread.composer.dock': ['core:live', 'core:queue', 'core:context'],
   'thread.composer.working': [],
   'thread.composer.meter': [],
+  'thread.composer.binder': [],
   'thread.start': ['core:project', 'core:where'],
   'thread.rail': ['core:rail'],
   'thread.replay': ['core:scrubber'],
@@ -46,9 +46,10 @@ const names = Object.keys(regions) as ReadonlyArray<Region>
 
 /**
  * Replay mode's dock is drawn only while the thread replays, in the composer's place (`thread-view-replay.test.ts`); the
- * Working line's items only while a turn runs, on its line.
+ * Working line's items only while a turn runs, on its line. The composer binder is no region of the panel: the composer
+ * island draws its plugin items itself, once it knows the thread (`plugins/drafts/test/composer-binder.effect.test.ts`).
  */
-const drawnAlways = names.filter(name => name !== 'thread.replay' && name !== 'thread.composer.working')
+const drawnAlways = names.filter(name => name !== 'thread.replay' && name !== 'thread.composer.working' && name !== 'thread.composer.binder')
 
 /** The panel's regions no fixture touches: their items stay the panel's own, in every tab. */
 const untouched: ReadonlyArray<Region> = drawnAlways.filter(name => name !== 'thread.header')
@@ -126,12 +127,10 @@ describe('the thread panel’s regions as slots', () => {
       assert.isNotNull(inside(page.element, '', 'thread.body', 'core:onboarding', '#onboarding-island'))
       assert.isNotNull(inside(page.element, '', 'thread.body', 'core:timeline', '[data-timeline-island]'))
       assert.isNotNull(inside(page.element, '', 'thread.body', 'core:run-control', '[data-run-control-island]'))
-      assert.isNotNull(inside(page.element, '', 'thread.body', 'core:review', '[data-review-card-island]'))
       assert.isNotNull(inside(page.element, '', 'thread.composer', 'core:composer', '[data-composer-island]'))
       // The card's control row: two regions inside the card, DSH's start and end groups.
       assert.isNotNull(inside(page.element, '', 'thread.composer.start', 'core:attach', '[data-context-island="plus"]'))
       assert.isNotNull(inside(page.element, '', 'thread.composer.start', 'core:plan', '[data-context-island="plan"]'))
-      assert.isNotNull(inside(page.element, '', 'thread.composer.end', 'core:model', '#model-chip'))
       assert.isNotNull(inside(page.element, '', 'thread.composer.end', 'core:context', '[data-context-island="meter"]'))
       assert.isNotNull(inside(page.element, '', 'thread.composer.end', 'core:send', '#send'))
 
@@ -203,25 +202,25 @@ describe('the thread panel’s regions as slots', () => {
 })
 
 describe('the thread panel’s region items as data', () => {
-  it('lists each built-in item as a UiContribution with a Builtin source, in the panel’s own order', () => {
+  it('lists each core item as a sourceless slot item the panel draws by id, in the panel’s own order', () => {
     assert.deepStrictEqual(Object.values(ThreadRegions).toSorted(), names.toSorted(), 'the panel names every region it draws and no other')
-    const decoded = Schema.decodeUnknownSync(Schema.Array(UiContribution))(threadCoreItems)
-    const slots = decoded.flatMap(entry => {
-      if (entry._tag !== 'SlotItem') {
-        assert.fail('a core thread item is a SlotItem')
-        return []
-      }
+    const slots = threadCoreItems.map(entry => {
+      assert.strictEqual(entry._tag, 'SlotItem')
       assert.strictEqual(entry.plugin, 'core')
-      assert.deepStrictEqual(entry.source, { _tag: 'Builtin', id: `${entry.slot}/${entry.id}` })
-      return [{ slot: entry.slot, id: entry.id, rank: entry.rank }]
+      assert.notProperty(entry, 'source', 'the panel draws a core item itself: it loads nothing')
+      return { slot: entry.slot, id: entry.id, rank: entry.rank }
     })
     const summary = (items: ReadonlyArray<{ readonly slot: string; readonly id: string; readonly rank?: number | undefined }>) =>
       items.map(item => `${item.slot} ${item.id} ${String(item.rank)}`).sort()
     // The rank is the order the panel drew them in: lowest first, one core item per step.
-    // The dock leaves 200 to the goals plugin's row (`goals.row`), between the Working row and the reminders.
+    // The dock leaves 200 to the goals plugin's row (`goals.row`) and 300 to the triggers plugin's thread automations
+    // (`triggers.thread-reminders`), between the Working row and the queue.
     // The header leaves 400 to the budgets plugin's chip (`budgets.chip`), between the title and the actions.
     const ranks = new Map([
-      ['thread.composer.dock', [100, 300, 400, 500]],
+      // The end group leaves 200 to the models plugin's seat and 300 to the tool running now, between More and the
+      // context ring: the core items keep their places around them.
+      ['thread.composer.end', [100, 400, 500]],
+      ['thread.composer.dock', [100, 400, 500]],
       // Replay sits between the run state and the trail.
       ['thread.header', [100, 200, 300, 500, 600, 650, 660, 700]],
     ])

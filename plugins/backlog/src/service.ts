@@ -1,11 +1,12 @@
 import { agentRun } from '@notrecode/agent-loop/contracts'
-import { CurrentInvocation, Kernel } from '@notrecode/kernel'
-import { usageReport } from '@notrecode/observability/contracts'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { DecisionAdvice } from '@notrecode/runtime-contracts/decision-advice'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { type Review, reviewsAccept } from '@notrecode/reviews/contracts'
-import { workspacesCreate, workspacesGet, workspacesIntegrate } from '@notrecode/workspace-jj/contracts'
+import { workspacesCreate, workspacesGet, workspacesIntegrate } from '@notrecode/workspace/contracts'
 import { Clock, Effect, FileSystem, Option, Path, PubSub, Random, Semaphore } from 'effect'
 import { type BoardShape, BoardRules } from './board.ts'
 
@@ -42,6 +43,7 @@ import { Capture } from './capture.ts'
 import { ItemRefs } from './refs.ts'
 import { type BacklogSettings, defaultColumns, defaultPrompt } from './settings.ts'
 import type { Store } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const nonHumanKinds: ReadonlySet<string> = new Set(['agent', 'automation', 'bot', 'webhook', 'worker', 'service'])
 const isPerson = (principal: Principal) => !nonHumanKinds.has(principal.kind)
@@ -123,1200 +125,1242 @@ export interface BacklogOptions {
 }
 
 /** The backlog's behavior behind its operations; every write goes through `commit`, one at a time. */
-export const makeBacklog = (options: BacklogOptions) =>
-  Effect.gen(function* () {
-    const store = options.store
-    const settings = options.settings
-    const board: BoardShape = BoardRules.make(settings.columns ?? defaultColumns)
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const writes = yield* Semaphore.make(1)
-    // Watchers re-read on a change, so a slow one may drop the oldest notices: only the latest state matters.
-    const changes = yield* PubSub.sliding<BacklogChange>(1024)
-    const leaseMillis = (settings.leaseMinutes ?? 120) * minute
-    const serialized = <A, E, R>(effect: Effect.Effect<A, E, R>) => Semaphore.withPermit(writes)(effect)
-    const readinessAdvice = settings.readinessAdvice ?? 'off'
-    const triageMode = settings.triage ?? 'off'
-    /**
-     * Answers already paid for, keyed by item id and revision: the start that follows an inspection reuses its verdict
-     * instead of asking again, and an edit to the item asks once more.
-     */
-    const adviceAnswered = new Map<string, Option.Option<string>>()
+export const makeBacklog = Effect.fn('backlog make')(function* (options: BacklogOptions) {
+  const store = options.store
+  const settings = options.settings
+  const board: BoardShape = BoardRules.make(settings.columns ?? defaultColumns)
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const writes = yield* Semaphore.make(1)
+  // Watchers re-read on a change, so a slow one may drop the oldest notices: only the latest state matters.
+  const changes = yield* PubSub.sliding<BacklogChange>(1024)
+  const leaseMillis = (settings.leaseMinutes ?? 120) * minute
+  const serialized = <A, E, R>(effect: Effect.Effect<A, E, R>) => Semaphore.withPermit(writes)(effect)
+  const readinessAdvice = settings.readinessAdvice ?? 'off'
+  const triageMode = settings.triage ?? 'off'
+  /**
+   * Answers already paid for, keyed by item id and revision: the start that follows an inspection reuses its verdict
+   * instead of asking again, and an edit to the item asks once more.
+   */
+  const adviceAnswered = new Map<string, Option.Option<string>>()
 
-    const nextId = Effect.gen(function* () {
-      const taken = yield* store.ids()
-      const draws: Array<number> = []
-      // Draw enough randomness up front: minting itself stays pure.
-      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a handful of draws, order irrelevant
-      for (let index = 0; index < 40; index += 1) draws.push(yield* Random.nextIntBetween(0, 1_000_000))
-      let cursor = 0
-      return ItemRefs.mint({
-        taken,
-        pick: bound => {
-          const value = draws[cursor % draws.length] ?? 0
-          cursor += 1
-          return (value + Math.floor(cursor / draws.length)) % bound
-        },
+  const nextId = Effect.gen(function* () {
+    const taken = yield* store.ids()
+    const draws: Array<number> = []
+    // Draw enough randomness up front: minting itself stays pure.
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a handful of draws, order irrelevant
+    for (let index = 0; index < 40; index += 1) draws.push(yield* Random.nextIntBetween(0, 1_000_000))
+
+    let cursor = 0
+    return ItemRefs.mint({
+      taken,
+      pick: bound => {
+        const value = draws[cursor % draws.length] ?? 0
+        cursor += 1
+        return (value + Math.floor(cursor / draws.length)) % bound
+      },
+    })
+  })
+
+  const load = (raw: string) =>
+    Effect.gen(function* () {
+      const id = ItemRefs.parse(raw)
+      if (id === undefined) return yield* new ItemNotFound({ id: raw, hint: 'pass an item id such as k3f9 or b:k3f9; backlog.list shows them' })
+      const found = yield* store.find(id)
+      if (Option.isNone(found)) return yield* new ItemNotFound({ id, hint: 'the item does not exist (or was removed); backlog.list shows the current items' })
+
+      return found.value
+    })
+
+  /**
+   * A second opinion on an item the rules already call ready, through the `decide.ask` seam by id (the backlog depends
+   * on no judge plugin, and a kernel without one still starts items). It returns the judge's reason when it reads the
+   * item as underspecified; a missing implementation, an abstain, a refusal (budget, timeout) or an unreadable answer
+   * returns `None`, and the item starts exactly as before. The verdict never authorizes, waives or blocks anything.
+   */
+  const askReadiness = (item: Item) =>
+    Effect.gen(function* () {
+      if (readinessAdvice !== 'decide') return Option.none<string>()
+      const key = `${item.id}:${item.revision}`
+      const answered = adviceAnswered.get(key)
+      if (answered !== undefined) return answered
+      const kernel = yield* Kernel
+      const answer = yield* DecisionAdvice.ask(kernel, {
+        question: 'Is this backlog item specified enough to start?',
+        criteria:
+          'A pass needs a concrete outcome and a way to tell it is done: acceptance criteria, a reproduction, or a linked spec the attempt can read. A title with no described outcome is underspecified.',
+        evidence: `Title: ${item.title}\nBody: ${item.body === '' ? '(empty)' : item.body.slice(0, 2_000)}\nTags: ${item.tags.length === 0 ? '(none)' : item.tags.join(', ')}`,
+      }).pipe(
+        Effect.timeoutOption('30 seconds'),
+        Effect.catchCause(cause => Effect.logDebug(`backlog ${item.id}: the readiness advice abstained`, cause).pipe(Effect.as(Option.none<unknown>()))),
+      )
+      const unspecific = Option.isNone(answer)
+        ? Option.none<string>()
+        : Option.flatMap(DecisionAdvice.reasoned(answer.value), verdict => (verdict.verdict === 'pass' ? Option.none() : Option.some(verdict.reason)))
+      yield* Effect.sync(() => {
+        // A board seen for a day would otherwise keep every revision it ever showed.
+        if (adviceAnswered.size > 256) adviceAnswered.clear()
+        adviceAnswered.set(key, unspecific)
+      })
+
+      return unspecific
+    }).pipe(Effect.withSpan('backlog readiness advice', { attributes: { itemId: item.id } }))
+
+  /** The line an attempt reads when the judge found the item underspecified; absent when nothing is advised. */
+  const advised = (reason: string, instructions: string | undefined) => [`advisor: ${reason}`, instructions ?? ''].filter(text => text !== '').join('\n\n')
+
+  const record = (
+    item: string,
+    attribution: { readonly actor: Principal; readonly kind: ActivityKind; readonly text: string; readonly onBehalfOf?: Principal; readonly reason?: string },
+  ) =>
+    Effect.gen(function* () {
+      const at = yield* Clock.currentTimeMillis
+      const activity: Activity = {
+        id: WallClock.randomId(),
+        item,
+        at,
+        actor: attribution.actor,
+        kind: attribution.kind,
+        text: attribution.text,
+        onBehalfOf: attribution.onBehalfOf ?? null,
+        reason: attribution.reason ?? null,
+      }
+      yield* store.addActivity(activity)
+    })
+
+  type CommitActivity = {
+    readonly actor: Principal
+    readonly kind: ActivityKind
+    readonly text: string
+    readonly onBehalfOf?: Principal
+    readonly reason?: string
+  }
+
+  /** Writes the next state of an item: +1 revision, fresh `updatedAt`, activity, live change. */
+  const commit: (next: Item, activity: CommitActivity | null, options?: { readonly synced?: boolean }) => Effect.Effect<Item, BacklogFailure> = (
+    next,
+    activity,
+    options = {},
+  ) =>
+    Effect.gen(function* () {
+      const at = yield* Clock.currentTimeMillis
+      const updatedAt = Math.max(at, next.updatedAt)
+      // A sync stamps `syncedAt` with the write's own time, so `updatedAt > syncedAt` later means a local change.
+      const external = options.synced === true && next.external !== null ? { ...next.external, syncedAt: updatedAt } : next.external
+      const written: Item = { ...next, external, revision: next.revision + 1, updatedAt }
+      // A child closing may finish its parent: the roll-up runs after the write, through `move`, so a grandparent
+      // rolls up in turn.
+      const before = yield* store.find(next.id)
+      yield* store.put(written)
+      if (activity !== null) yield* record(written.id, activity)
+      yield* PubSub.publish(changes, { _tag: 'Changed', id: written.id, revision: written.revision, removed: false })
+      if (written.parent !== null && board.isClosed(written) && !(Option.isSome(before) && board.isClosed(before.value))) yield* rollup(written)
+
+      return written
+    })
+
+  const checkRevision = (item: Item, expected: number | undefined) =>
+    expected === undefined || expected === item.revision
+      ? Effect.void
+      : Effect.fail(
+          new RevisionConflict({
+            id: item.id,
+            expected,
+            actual: item.revision,
+            hint: 'someone changed the item since you read it: read it again (backlog.get), then retry',
+          }),
+        )
+
+  const checkColumn = (status: string) =>
+    board.categoryOf(status) === undefined
+      ? Effect.fail(new ItemInvalid({ message: `no column "${status}"`, hint: `use one of ${board.columns.map(column => column.id).join(', ')}` }))
+      : Effect.void
+
+  const checkParent = (id: string, parent: string | null | undefined) =>
+    Effect.gen(function* () {
+      if (parent === undefined || parent === null) return parent
+      const target = yield* load(parent)
+      if (target.id === id) return yield* new ItemInvalid({ message: 'an item cannot be its own parent', hint: 'pick another parent or pass null' })
+      let ancestor: Item | undefined = target
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- walking a parent chain is sequential
+      for (let depth = 0; ancestor !== undefined && depth < 10; depth += 1) {
+        if (ancestor.parent === id)
+          return yield* new ItemInvalid({ message: 'that parent is a descendant of this item', hint: 'pick a parent outside its subtree' })
+        ancestor = ancestor.parent === null ? undefined : Option.getOrUndefined(yield* store.find(ancestor.parent))
+      }
+
+      return target.id
+    })
+
+  /** `b:<id>` in a text becomes `related` item links (those that exist). */
+  const refLinks = (item: Item, text: string, at: number) =>
+    Effect.gen(function* () {
+      let next = item
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a few refs per text
+      for (const ref of ItemRefs.inText(text)) {
+        if (ref === item.id || Option.isNone(yield* store.find(ref))) continue
+        next = withLink(next, { type: 'item', target: ref, relation: 'related', at })
+      }
+
+      return next
+    })
+
+  const move = (item: Item, category: ColumnCategory, actor: Principal, text: string, patch: Partial<Item> = {}) => {
+    const status = board.columnFor(category)
+    return commit({ ...item, ...patch, status }, { actor, kind: 'moved', text: `${text} → ${status}` })
+  }
+
+  /**
+   * A parent notices its children finishing: once every child is closed and one is done, the parent moves according to
+   * `parentWhenChildrenDone` (`review` by default: a person decides, an agent never closes a parent on its own).
+   */
+  const rollup = (child: Item): Effect.Effect<void, BacklogFailure> =>
+    Effect.gen(function* () {
+      const mode = settings.parentWhenChildrenDone ?? 'review'
+      if (mode === 'off' || child.parent === null) return
+      const found = yield* store.find(child.parent)
+      if (Option.isNone(found)) return
+      const parent = found.value
+      if (board.isClosed(parent)) return
+      const siblings = (yield* store.all()).filter(item => item.parent === parent.id)
+      if (siblings.some(item => !board.isClosed(item))) return
+      if (!siblings.some(item => board.categoryOf(item.status) === 'done')) return
+      const list = siblings.map(item => `b:${item.id}`).join(', ')
+      if (mode === 'done') {
+        yield* move(parent, 'done', backlogService, `all children done (${list})`, { claim: null, attention: 'none', attentionNote: null })
+        return
+      }
+      if (board.categoryOf(parent.status) === 'review') return
+      yield* move(parent, 'review', backlogService, `all children done (${list})`, {
+        attention: 'review',
+        attentionNote: `all children are done (${list}): move b:${parent.id} to done, or reopen a child`,
       })
     })
 
-    const load = (raw: string) =>
-      Effect.gen(function* () {
-        const id = ItemRefs.parse(raw)
-        if (id === undefined) return yield* new ItemNotFound({ id: raw, hint: 'pass an item id such as k3f9 or b:k3f9; backlog.list shows them' })
-        const found = yield* store.find(id)
-        if (Option.isNone(found)) return yield* new ItemNotFound({ id, hint: 'the item does not exist (or was removed); backlog.list shows the current items' })
-        return found.value
-      })
+  // ── Operations ──
 
-    /**
-     * A second opinion on an item the rules already call ready, through the `decide.ask` seam by id (the backlog depends
-     * on no judge plugin, and a kernel without one still starts items). It returns the judge's reason when it reads the
-     * item as underspecified; a missing implementation, an abstain, a refusal (budget, timeout) or an unreadable answer
-     * returns `None`, and the item starts exactly as before. The verdict never authorizes, waives or blocks anything.
-     */
-    const askReadiness = (item: Item) =>
-      Effect.gen(function* () {
-        if (readinessAdvice !== 'decide') return Option.none<string>()
-        const key = `${item.id}:${item.revision}`
-        const answered = adviceAnswered.get(key)
-        if (answered !== undefined) return answered
-        const kernel = yield* Kernel
-        const answer = yield* DecisionAdvice.ask(kernel, {
-          question: 'Is this backlog item specified enough to start?',
-          criteria:
-            'A pass needs a concrete outcome and a way to tell it is done: acceptance criteria, a reproduction, or a linked spec the attempt can read. A title with no described outcome is underspecified.',
-          evidence: `Title: ${item.title}\nBody: ${item.body === '' ? '(empty)' : item.body.slice(0, 2_000)}\nTags: ${item.tags.length === 0 ? '(none)' : item.tags.join(', ')}`,
-        }).pipe(
-          Effect.timeoutOption('30 seconds'),
-          Effect.catchCause(cause => Effect.logDebug(`backlog ${item.id}: the readiness advice abstained`, cause).pipe(Effect.as(Option.none<unknown>()))),
-        )
-        const unspecific = Option.isNone(answer)
-          ? Option.none<string>()
-          : Option.flatMap(DecisionAdvice.reasoned(answer.value), verdict => (verdict.verdict === 'pass' ? Option.none() : Option.some(verdict.reason)))
-        yield* Effect.sync(() => {
-          // A board seen for a day would otherwise keep every revision it ever showed.
-          if (adviceAnswered.size > 256) adviceAnswered.clear()
-          adviceAnswered.set(key, unspecific)
-        })
-        return unspecific
-      }).pipe(Effect.withSpan('backlog readiness advice', { attributes: { itemId: item.id } }))
+  const list = (input: typeof backlogList.input.Type) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const all = yield* store.all()
 
-    /** The line an attempt reads when the judge found the item underspecified; absent when nothing is advised. */
-    const advised = (reason: string, instructions: string | undefined) => [`advisor: ${reason}`, instructions ?? ''].filter(text => text !== '').join('\n\n')
+      const at = board.index(all)
+      const search = input.search?.toLowerCase()
+      const items = all
+        .filter(item => input.status === undefined || input.status.includes(item.status))
+        .filter(item => input.tag === undefined || item.tags.includes(input.tag))
+        .filter(item => input.assignee === undefined || item.assignee?.id === input.assignee)
+        .filter(item => input.attention !== true || item.attention !== 'none')
+        .filter(item => input.ready !== true || board.isReady(item, at, now))
+        .filter(item => search === undefined || `${item.title}\n${item.body}`.toLowerCase().includes(search))
+        .toSorted(byPriority)
+        .slice(0, input.limit ?? 1000)
+      return { columns: board.columns, items }
+    })
 
-    const record = (
-      item: string,
-      attribution: { readonly actor: Principal; readonly kind: ActivityKind; readonly text: string; readonly onBehalfOf?: Principal; readonly reason?: string },
-    ) =>
-      Effect.gen(function* () {
-        const at = yield* Clock.currentTimeMillis
-        const activity: Activity = {
-          id: crypto.randomUUID(),
-          item,
-          at,
-          actor: attribution.actor,
-          kind: attribution.kind,
-          text: attribution.text,
-          onBehalfOf: attribution.onBehalfOf ?? null,
-          reason: attribution.reason ?? null,
-        }
-        yield* store.addActivity(activity)
-      })
+  /** Readiness with its reasons, for one item or every open one; ready items first, then highest priority. */
+  const ready = (input: typeof backlogReady.input.Type) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const all = yield* store.all()
+      const at = board.index(all)
+      const items = input.id === undefined ? all.filter(item => !board.isClosed(item)) : [yield* load(input.id)]
+      const entries = items.map(item => ({ item, reasons: board.readiness(item, at, now) }))
+      const ordered = entries
+        .toSorted((left, right) => Number(right.reasons.length === 0) - Number(left.reasons.length === 0) || byPriority(left.item, right.item))
+        .slice(0, input.limit ?? 1000)
+      // One item inspected on its own is what a person or an agent is about to start: the readiness advice asks there,
+      // and never for a whole board, which is a render rather than an inspection.
+      if (input.id !== undefined) {
+        const [entry] = ordered
+        if (entry !== undefined && entry.reasons.length === 0) yield* askReadiness(entry.item)
+      }
 
-    type CommitActivity = {
-      readonly actor: Principal
-      readonly kind: ActivityKind
-      readonly text: string
-      readonly onBehalfOf?: Principal
-      readonly reason?: string
-    }
+      return ordered.map(({ item, reasons }) => ({
+        id: item.id,
+        title: item.title,
+        status: item.status,
+        priority: item.priority,
+        ready: reasons.length === 0,
+        reasons,
+        dependsOn: [...(at.blockers.get(item.id) ?? [])].toSorted(),
+        children: at.children.get(item.id) ?? [],
+      }))
+    })
 
-    /** Writes the next state of an item: +1 revision, fresh `updatedAt`, activity, live change. */
-    const commit: (next: Item, activity: CommitActivity | null, options?: { readonly synced?: boolean }) => Effect.Effect<Item, BacklogFailure> = (
-      next,
-      activity,
-      options = {},
-    ) =>
-      Effect.gen(function* () {
-        const at = yield* Clock.currentTimeMillis
-        const updatedAt = Math.max(at, next.updatedAt)
-        // A sync stamps `syncedAt` with the write's own time, so `updatedAt > syncedAt` later means a local change.
-        const external = options.synced === true && next.external !== null ? { ...next.external, syncedAt: updatedAt } : next.external
-        const written: Item = { ...next, external, revision: next.revision + 1, updatedAt }
-        // A child closing may finish its parent: the roll-up runs after the write, through `move`, so a grandparent
-        // rolls up in turn.
-        const before = yield* store.find(next.id)
-        yield* store.put(written)
-        if (activity !== null) yield* record(written.id, activity)
-        yield* PubSub.publish(changes, { _tag: 'Changed', id: written.id, revision: written.revision, removed: false })
-        if (written.parent !== null && board.isClosed(written) && !(Option.isSome(before) && board.isClosed(before.value))) yield* rollup(written)
-        return written
-      })
+  const get = (raw: string) =>
+    Effect.gen(function* () {
+      const item = yield* load(raw)
+      const [comments, activity, receipts, all] = yield* Effect.all([store.comments(item.id), store.activity(item.id), store.receipts(item.id), store.all()])
 
-    const checkRevision = (item: Item, expected: number | undefined) =>
-      expected === undefined || expected === item.revision
-        ? Effect.void
-        : Effect.fail(
-            new RevisionConflict({
-              id: item.id,
-              expected,
-              actual: item.revision,
-              hint: 'someone changed the item since you read it: read it again (backlog.get), then retry',
-            }),
-          )
-
-    const checkColumn = (status: string) =>
-      board.categoryOf(status) === undefined
-        ? Effect.fail(new ItemInvalid({ message: `no column "${status}"`, hint: `use one of ${board.columns.map(column => column.id).join(', ')}` }))
-        : Effect.void
-
-    const checkParent = (id: string, parent: string | null | undefined) =>
-      Effect.gen(function* () {
-        if (parent === undefined || parent === null) return parent
-        const target = yield* load(parent)
-        if (target.id === id) return yield* new ItemInvalid({ message: 'an item cannot be its own parent', hint: 'pick another parent or pass null' })
-        let ancestor: Item | undefined = target
-        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- walking a parent chain is sequential
-        for (let depth = 0; ancestor !== undefined && depth < 10; depth += 1) {
-          if (ancestor.parent === id)
-            return yield* new ItemInvalid({ message: 'that parent is a descendant of this item', hint: 'pick a parent outside its subtree' })
-          ancestor = ancestor.parent === null ? undefined : Option.getOrUndefined(yield* store.find(ancestor.parent))
-        }
-        return target.id
-      })
-
-    /** `b:<id>` in a text becomes `related` item links (those that exist). */
-    const refLinks = (item: Item, text: string, at: number) =>
-      Effect.gen(function* () {
-        let next = item
-        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a few refs per text
-        for (const ref of ItemRefs.inText(text)) {
-          if (ref === item.id || Option.isNone(yield* store.find(ref))) continue
-          next = withLink(next, { type: 'item', target: ref, relation: 'related', at })
-        }
-        return next
-      })
-
-    const move = (item: Item, category: ColumnCategory, actor: Principal, text: string, patch: Partial<Item> = {}) => {
-      const status = board.columnFor(category)
-      return commit({ ...item, ...patch, status }, { actor, kind: 'moved', text: `${text} → ${status}` })
-    }
-
-    /**
-     * A parent notices its children finishing: once every child is closed and one is done, the parent moves according to
-     * `parentWhenChildrenDone` (`review` by default: a person decides, an agent never closes a parent on its own).
-     */
-    const rollup = (child: Item): Effect.Effect<void, BacklogFailure> =>
-      Effect.gen(function* () {
-        const mode = settings.parentWhenChildrenDone ?? 'review'
-        if (mode === 'off' || child.parent === null) return
-        const found = yield* store.find(child.parent)
-        if (Option.isNone(found)) return
-        const parent = found.value
-        if (board.isClosed(parent)) return
-        const siblings = (yield* store.all()).filter(item => item.parent === parent.id)
-        if (siblings.some(item => !board.isClosed(item))) return
-        if (!siblings.some(item => board.categoryOf(item.status) === 'done')) return
-        const list = siblings.map(item => `b:${item.id}`).join(', ')
-        if (mode === 'done') {
-          yield* move(parent, 'done', backlogService, `all children done (${list})`, { claim: null, attention: 'none', attentionNote: null })
-          return
-        }
-        if (board.categoryOf(parent.status) === 'review') return
-        yield* move(parent, 'review', backlogService, `all children done (${list})`, {
-          attention: 'review',
-          attentionNote: `all children are done (${list}): move b:${parent.id} to done, or reopen a child`,
-        })
-      })
-
-    // ── Operations ──
-
-    const list = (input: typeof backlogList.input.Type) =>
-      Effect.gen(function* () {
-        const now = yield* Clock.currentTimeMillis
-        const all = yield* store.all()
-        const at = board.index(all)
-        const search = input.search?.toLowerCase()
-        const items = all
-          .filter(item => input.status === undefined || input.status.includes(item.status))
-          .filter(item => input.tag === undefined || item.tags.includes(input.tag))
-          .filter(item => input.assignee === undefined || item.assignee?.id === input.assignee)
-          .filter(item => input.attention !== true || item.attention !== 'none')
-          .filter(item => input.ready !== true || board.isReady(item, at, now))
-          .filter(item => search === undefined || `${item.title}\n${item.body}`.toLowerCase().includes(search))
-          .toSorted(byPriority)
-          .slice(0, input.limit ?? 1000)
-        return { columns: board.columns, items }
-      })
-
-    /** Readiness with its reasons, for one item or every open one; ready items first, then highest priority. */
-    const ready = (input: typeof backlogReady.input.Type) =>
-      Effect.gen(function* () {
-        const now = yield* Clock.currentTimeMillis
-        const all = yield* store.all()
-        const at = board.index(all)
-        const items = input.id === undefined ? all.filter(item => !board.isClosed(item)) : [yield* load(input.id)]
-        const entries = items.map(item => ({ item, reasons: board.readiness(item, at, now) }))
-        const ordered = entries
-          .toSorted((left, right) => Number(right.reasons.length === 0) - Number(left.reasons.length === 0) || byPriority(left.item, right.item))
-          .slice(0, input.limit ?? 1000)
-        // One item inspected on its own is what a person or an agent is about to start: the readiness advice asks there,
-        // and never for a whole board, which is a render rather than an inspection.
-        if (input.id !== undefined) {
-          const [entry] = ordered
-          if (entry !== undefined && entry.reasons.length === 0) yield* askReadiness(entry.item)
-        }
-        return ordered.map(({ item, reasons }) => ({
-          id: item.id,
-          title: item.title,
-          status: item.status,
-          priority: item.priority,
-          ready: reasons.length === 0,
-          reasons,
-          dependsOn: [...(at.blockers.get(item.id) ?? [])].toSorted(),
-          children: at.children.get(item.id) ?? [],
-        }))
-      })
-
-    const get = (raw: string) =>
-      Effect.gen(function* () {
-        const item = yield* load(raw)
-        const [comments, activity, receipts, all] = yield* Effect.all([store.comments(item.id), store.activity(item.id), store.receipts(item.id), store.all()])
-        const spent = receipts.reduce(
-          (sum, receipt) => ({
-            calls: sum.calls + receipt.calls,
-            tokens: sum.tokens + receipt.inputTokens + receipt.outputTokens,
-            costMicros: sum.costMicros + receipt.costMicros,
-          }),
-          { calls: 0, tokens: 0, costMicros: 0 },
-        )
-        const children = all.filter(each => each.parent === item.id).map(each => each.id)
-        return { item, comments, activity, receipts, spent, children } satisfies ItemDetail
-      })
-
-    /** Creates one item under the caller (already inside `serialized`); `create` and `split` both land here. */
-    const createItem = (
-      input: {
-        readonly title: string
-        readonly body?: string
-        readonly status?: string
-        readonly priority?: Item['priority']
-        readonly tags?: ReadonlyArray<string>
-        readonly assignee?: Principal
-        readonly parent?: string
-        readonly budgetMicros?: number
-        readonly estimate?: number
-        readonly dueOn?: string
-      },
-      actor: Principal,
-      at: number,
-    ) =>
-      Effect.gen(function* () {
-        const status = input.status ?? board.columns[0]?.id ?? 'inbox'
-        yield* checkColumn(status)
-        const id = yield* nextId
-        const parent = yield* checkParent(id, input.parent)
-        const base: Item = {
-          id,
-          title: input.title,
-          body: input.body ?? '',
-          status,
-          priority: input.priority ?? 'none',
-          tags: input.tags === undefined ? [] : [...input.tags],
-          assignee: input.assignee ?? null,
-          parent: parent ?? null,
-          attention: 'none',
-          attentionNote: null,
-          links: [],
-          claim: null,
-          external: null,
-          budgetMicros: input.budgetMicros ?? null,
-          estimate: input.estimate ?? null,
-          dueOn: input.dueOn ?? null,
-          rank: 0,
-          revision: 0,
-          createdBy: actor,
-          createdAt: at,
-          updatedAt: at,
-        }
-        return yield* commit(yield* refLinks(base, base.body, at), { actor, kind: 'created', text: `created in ${status}` })
-      })
-
-    const create = (input: typeof backlogCreate.input.Type) =>
-      serialized(
-        Effect.gen(function* () {
-          const actor = yield* caller
-          const at = yield* Clock.currentTimeMillis
-          return yield* createItem(input, actor, at)
+      const spent = receipts.reduce(
+        (sum, receipt) => ({
+          calls: sum.calls + receipt.calls,
+          tokens: sum.tokens + receipt.inputTokens + receipt.outputTokens,
+          costMicros: sum.costMicros + receipt.costMicros,
         }),
+        { calls: 0, tokens: 0, costMicros: 0 },
       )
+      const children = all.filter(each => each.parent === item.id).map(each => each.id)
+      return { item, comments, activity, receipts, spent, children } satisfies ItemDetail
+    })
 
-    /** Decomposes an item into children (parent link set), optionally each waiting on the previous one. */
-    const split = (input: typeof backlogSplit.input.Type) =>
-      serialized(
-        Effect.gen(function* () {
-          const actor = yield* caller
-          const at = yield* Clock.currentTimeMillis
-          const parent = yield* load(input.id)
-          yield* checkRevision(parent, input.expectedRevision)
-          if (board.isClosed(parent))
-            return yield* new TransitionRefused({
-              id: parent.id,
-              message: `b:${parent.id} is ${parent.status}`,
-              hint: 'reopen it with backlog.move before splitting it into children',
-            })
-          const children: Array<Item> = []
-          // NOTE: sequential by construction: each child's link points at the child created before it.
-          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- children are minted one by one, ids depend on the previous
-          for (const child of input.children) {
-            const spec: ChildItemSpec = {
-              title: child.title,
-              status: board.columnFor('todo'),
-              priority: child.priority ?? parent.priority,
-              tags: child.tags ?? parent.tags,
-              parent: parent.id,
-            }
-            if (child.body !== undefined) spec.body = child.body
-            if (child.budgetMicros !== undefined) spec.budgetMicros = child.budgetMicros
-            const created = yield* createItem(spec, actor, at)
-            const previous = children[children.length - 1]
-            children.push(
-              input.sequential === true && previous !== undefined
-                ? yield* commit(withLink(created, { type: 'item', target: previous.id, relation: 'depends-on', at }), null)
-                : created,
-            )
-          }
-          const ids = children.map(child => `b:${child.id}`).join(', ')
-          const written = yield* commit(parent, { actor, kind: 'updated', text: `split into ${ids}` })
-          return {
-            parent: written,
-            children: yield* Effect.forEach(children, child => load(child.id)),
-          }
-        }),
-      )
+  /** Creates one item under the caller (already inside `serialized`); `create` and `split` both land here. */
+  const createItem = (
+    input: {
+      readonly title: string
+      readonly body?: string
+      readonly status?: string
+      readonly priority?: Item['priority']
+      readonly tags?: ReadonlyArray<string>
+      readonly assignee?: Principal
+      readonly parent?: string
+      readonly budgetMicros?: number
+      readonly estimate?: number
+      readonly dueOn?: string
+    },
+    actor: Principal,
+    at: number,
+  ) =>
+    Effect.gen(function* () {
+      const status = input.status ?? board.columns[0]?.id ?? 'inbox'
+      yield* checkColumn(status)
+      const id = yield* nextId
+      const parent = yield* checkParent(id, input.parent)
+      const base: Item = {
+        id,
+        title: input.title,
+        body: input.body ?? '',
+        status,
+        priority: input.priority ?? 'none',
+        tags: input.tags === undefined ? [] : [...input.tags],
+        assignee: input.assignee ?? null,
+        parent: parent ?? null,
+        attention: 'none',
+        attentionNote: null,
+        links: [],
+        claim: null,
+        external: null,
+        budgetMicros: input.budgetMicros ?? null,
+        estimate: input.estimate ?? null,
+        dueOn: input.dueOn ?? null,
+        rank: 0,
+        revision: 0,
+        createdBy: actor,
+        createdAt: at,
+        updatedAt: at,
+      }
+      return yield* commit(yield* refLinks(base, base.body, at), { actor, kind: 'created', text: `created in ${status}` })
+    })
 
-    const update = (input: typeof backlogUpdate.input.Type) =>
-      serialized(
-        Effect.gen(function* () {
-          const actor = yield* caller
-          const at = yield* Clock.currentTimeMillis
-          const item = yield* load(input.id)
-          yield* checkRevision(item, input.expectedRevision)
-          const parent = yield* checkParent(item.id, input.parent)
-          const added = (input.addLinks ?? []).map(link => ({ ...link, relation: link.relation ?? ('related' as const) }))
-          // An item link must name an existing item (a `b:` prefix is the same target) and never itself.
-          for (const link of added) {
-            if (link.type !== 'item') continue
-            const target = ItemRefs.parse(link.target)
-            if (target === item.id) return yield* new ItemInvalid({ message: 'an item cannot depend on itself', hint: 'pick another item, or remove the link' })
-            if (target === undefined || Option.isNone(yield* store.find(target)))
-              return yield* new ItemInvalid({
-                message: `no item ${link.target}`,
-                hint: 'link an existing item (backlog.list shows ids)',
-              })
-          }
-          let next: Item = {
-            ...item,
-            ...(input.title === undefined ? {} : { title: input.title }),
-            ...(input.body === undefined ? {} : { body: input.body }),
-            ...(input.priority === undefined ? {} : { priority: input.priority }),
-            ...(input.tags === undefined ? {} : { tags: input.tags }),
-            ...(input.assignee === undefined ? {} : { assignee: input.assignee }),
-            ...(parent === undefined ? {} : { parent }),
-            ...(input.attention === undefined ? {} : { attention: input.attention }),
-            ...(input.attentionNote === undefined ? {} : { attentionNote: input.attentionNote }),
-            ...(input.budgetMicros === undefined ? {} : { budgetMicros: input.budgetMicros }),
-          }
-          if (input.estimate !== undefined) next = { ...next, estimate: input.estimate }
-          if (input.dueOn !== undefined) next = { ...next, dueOn: input.dueOn }
-          for (const link of input.removeLinks ?? []) next = withoutLink(next, link.type, link.target)
-          for (const link of added) next = withLink(next, { type: link.type, target: ItemRefs.parse(link.target) ?? link.target, relation: link.relation, at })
-          if (input.body !== undefined) next = yield* refLinks(next, input.body, at)
-          // A dependency edge that closes a loop would leave every item on it waiting forever: refuse the write.
-          const touchesDependencies = added.some(link => link.type === 'item' && (link.relation === 'depends-on' || link.relation === 'blocks'))
-          if (touchesDependencies || parent !== undefined) {
-            const all = yield* store.all()
-            const loop = BoardRules.cycle(all.map(each => (each.id === next.id ? next : each)))
-            if (loop !== undefined)
-              return yield* new ItemInvalid({
-                message: `that would make a dependency cycle: ${loop.map(id => 'b:' + id).join(' → ')}`,
-                hint: 'remove one of those links (backlog.update removeLinks) or pick another parent',
-              })
-          }
-          const fields = Object.keys(input).filter(key => key !== 'id' && key !== 'expectedRevision')
-          return yield* commit(next, { actor, kind: 'updated', text: `updated ${fields.join(', ')}` })
-        }),
-      )
-
-    /** Whether the judge reads one kept capture as actionable work; any abstain, refusal or unreadable answer is a no. */
-    const judgedActionable = (item: Item) =>
-      Effect.gen(function* () {
-        const kernel = yield* Kernel
-        const answer = yield* DecisionAdvice.ask(kernel, {
-          question: 'Is this backlog capture actionable work (not a note, an idea or a question to discuss)?',
-          criteria: 'A pass is a concrete change someone could start: a fix, a feature, a chore with a describable outcome.',
-          evidence: `Title: ${item.title}\nBody: ${item.body === '' ? '(empty)' : item.body.slice(0, 2_000)}\nTags: ${item.tags.length === 0 ? '(none)' : item.tags.join(', ')}`,
-        }).pipe(
-          Effect.timeoutOption('30 seconds'),
-          Effect.catchCause(cause => Effect.logDebug(`backlog ${item.id}: the triage judge abstained`, cause).pipe(Effect.as(Option.none<unknown>()))),
-        )
-        return Option.isSome(answer) && Option.exists(DecisionAdvice.reasoned(answer.value), verdict => verdict.verdict === 'pass')
-      }).pipe(Effect.withSpan('backlog triage judge', { attributes: { itemId: item.id } }))
-
-    /**
-     * Linear's triage over the inbox (docs/research/linear-board.md L13–L14): a suspected duplicate is linked and
-     * flagged, never closed; a prioritised bug or task is accepted into the todo column; the judge, when the board opts
-     * in, accepts a kept capture it reads as work. Items outside the inbox are skipped.
-     */
-    const entry = (id: string, outcome: TriageEntry['outcome'], reason: string): TriageEntry => ({ id, outcome, reason })
-
-    /** A suggestion the person turned down stays down until the item changes: the dismissal is still its last activity. */
-    const dismissalText = 'triage: suggestion dismissed'
-    const dismissed = (item: Item) => Effect.map(store.activity(item.id), activity => activity.at(-1)?.text === dismissalText)
-
-    const triage = (input: typeof backlogTriage.input.Type) =>
+  const create = (input: typeof backlogCreate.input.Type) =>
+    serialized(
       Effect.gen(function* () {
         const actor = yield* caller
-        const all = yield* store.all()
-        const mode = input.mode ?? 'apply'
-        const inInbox = (item: Item) => board.columns.find(column => column.id === item.status)?.category === 'backlog'
-        const chosen = input.ids === undefined ? all.filter(inInbox) : yield* Effect.forEach(input.ids, raw => load(raw))
-        return yield* Effect.forEach(chosen, item =>
-          Effect.gen(function* () {
-            if (!inInbox(item)) return entry(item.id, 'skipped', `in ${item.status}, not the inbox`)
-            if (mode === 'dismiss') {
-              yield* serialized(Effect.flatMap(load(item.id), latest => commit(latest, { actor, kind: 'attention', text: dismissalText })))
-              return entry(item.id, 'skipped', 'suggestion dismissed')
-            }
-            if (mode === 'preview' && (yield* dismissed(item))) return entry(item.id, 'skipped', 'suggestion dismissed')
-            const key = Capture.titleKey(item.title)
-            const twin = all.find(
-              other =>
-                other.id !== item.id &&
-                !board.isClosed(other) &&
-                Capture.titleKey(other.title) === key &&
-                (!inInbox(other) || other.createdAt < item.createdAt),
-            )
-            if (twin !== undefined) {
-              const reason = `possible duplicate of b:${twin.id}`
-              if (mode === 'preview') return entry(item.id, 'duplicate', reason)
-              yield* serialized(
-                Effect.gen(function* () {
-                  const latest = yield* load(item.id)
-                  const at = yield* Clock.currentTimeMillis
-                  const linked = BoardRules.hasLink(latest, 'item', twin.id)
-                    ? latest
-                    : BoardRules.withLink(latest, { type: 'item', target: twin.id, relation: 'related', at })
-                  yield* commit({ ...linked, attention: 'needs-input', attentionNote: reason }, { actor, kind: 'attention', text: `triage: ${reason}` })
-                }),
-              )
-              return entry(item.id, 'duplicate', reason)
-            }
-            const work = !item.tags.some(tag => tag === 'note' || tag === 'idea' || tag === 'question')
-            const prioritised = work && item.priority !== 'none'
-            const judged = !prioritised && mode === 'apply' && triageMode === 'decide' && !item.tags.includes('note') && (yield* judgedActionable(item))
-            if (!prioritised && !judged) return entry(item.id, 'kept', work ? 'no priority yet' : 'a note, idea or question stays in the inbox')
-            const reason = prioritised ? `a ${item.priority} ${item.tags.includes('bug') ? 'bug' : 'task'}` : 'the judge read it as actionable work'
-            if (mode === 'preview') return entry(item.id, 'accepted', reason)
-            yield* moveTo({ id: item.id, status: board.columnFor('todo') })
-            return entry(item.id, 'accepted', reason)
-          }),
-        )
-      })
+        const at = yield* Clock.currentTimeMillis
+        return yield* createItem(input, actor, at)
+      }),
+    )
 
-    /** A brain dump as inbox items (dshfiles' grammar, `capture.ts`), triaged on the spot when the board says so. */
-    const capture = (input: typeof backlogCapture.input.Type) =>
+  /** Decomposes an item into children (parent link set), optionally each waiting on the previous one. */
+  const split = (input: typeof backlogSplit.input.Type) =>
+    serialized(
       Effect.gen(function* () {
-        const parsed = Capture.parse(input.text)
-        if (parsed.length === 0) return yield* new ItemInvalid({ message: 'nothing to capture', hint: 'write a title, or one list entry per item' })
-        const created = yield* serialized(
-          Effect.gen(function* () {
-            const actor = yield* caller
-            const at = yield* Clock.currentTimeMillis
-            return yield* Effect.forEach(parsed, entry => {
-              const spec: CaptureSpec = {
-                title: entry.title,
-                body: entry.body,
-                tags: entry.tags,
-              }
-              if (entry.priority !== undefined) spec.priority = entry.priority
-              if (input.status !== undefined) spec.status = input.status
-              return createItem(spec, actor, at)
-            })
-          }),
-        )
-        if (triageMode === 'off') return created
-        yield* triage({ ids: created.map(item => item.id) })
-        return yield* Effect.forEach(created, item => load(item.id))
-      })
-
-    /**
-     * The shared manual order: the board as it reads now (rank, then priority and recency for equal ranks), the moved
-     * items cut out and put back after the anchor, then every rank renumbered and only the changed items written. A
-     * reorder records no activity and keeps `updatedAt`: it changes where a card sits, not the work, so neither the
-     * "updated" ordering nor a tracker sync reads it as an edit.
-     */
-    const reorder = (input: typeof backlogReorder.input.Type) =>
-      serialized(
-        Effect.gen(function* () {
-          const moved = yield* Effect.forEach(input.ids, raw => Effect.map(load(raw), item => item.id))
-          const after = input.after === null ? null : (yield* load(input.after)).id
-          if (after !== null && moved.includes(after))
-            return yield* new ItemInvalid({ message: `b:${after} cannot be placed after itself`, hint: 'anchor the move on an item that is not being moved' })
-          const all = (yield* store.all()).toSorted((left, right) => left.rank - right.rank || BoardRules.byPriority(left, right))
-          const byId = new Map(all.map(item => [item.id, item]))
-          const rest = all.filter(item => !moved.includes(item.id))
-          const at = after === null ? 0 : rest.findIndex(item => item.id === after) + 1
-          const ordered = [...rest.slice(0, at), ...moved.flatMap(id => byId.get(id) ?? []), ...rest.slice(at)]
-          const changed = ordered.flatMap((item, index) => (item.rank === (index + 1) * 1024 ? [] : [{ ...item, rank: (index + 1) * 1024 }]))
-          return yield* Effect.forEach(changed, item =>
-            Effect.gen(function* () {
-              const written: Item = { ...item, revision: item.revision + 1 }
-              yield* store.put(written)
-              yield* PubSub.publish(changes, { _tag: 'Changed', id: written.id, revision: written.revision, removed: false })
-              return written
-            }),
+        const actor = yield* caller
+        const at = yield* Clock.currentTimeMillis
+        const parent = yield* load(input.id)
+        yield* checkRevision(parent, input.expectedRevision)
+        if (board.isClosed(parent))
+          return yield* new TransitionRefused({
+            id: parent.id,
+            message: `b:${parent.id} is ${parent.status}`,
+            hint: 'reopen it with backlog.move before splitting it into children',
+          })
+        const children: Array<Item> = []
+        // NOTE: sequential by construction: each child's link points at the child created before it.
+        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- children are minted one by one, ids depend on the previous
+        for (const child of input.children) {
+          const spec: ChildItemSpec = {
+            title: child.title,
+            status: board.columnFor('todo'),
+            priority: child.priority ?? parent.priority,
+            tags: child.tags ?? parent.tags,
+            parent: parent.id,
+          }
+          if (child.body !== undefined) spec.body = child.body
+          if (child.budgetMicros !== undefined) spec.budgetMicros = child.budgetMicros
+          const created = yield* createItem(spec, actor, at)
+          const previous = children[children.length - 1]
+          children.push(
+            input.sequential === true && previous !== undefined
+              ? yield* commit(withLink(created, { type: 'item', target: previous.id, relation: 'depends-on', at }), null)
+              : created,
           )
-        }),
+        }
+        const ids = children.map(child => `b:${child.id}`).join(', ')
+        const written = yield* commit(parent, { actor, kind: 'updated', text: `split into ${ids}` })
+
+        return {
+          parent: written,
+          children: yield* Effect.forEach(children, child => load(child.id)),
+        }
+      }),
+    )
+
+  const update = (input: typeof backlogUpdate.input.Type) =>
+    serialized(
+      Effect.gen(function* () {
+        const actor = yield* caller
+        const at = yield* Clock.currentTimeMillis
+        const item = yield* load(input.id)
+        yield* checkRevision(item, input.expectedRevision)
+        const parent = yield* checkParent(item.id, input.parent)
+        const added = (input.addLinks ?? []).map(link => ({ ...link, relation: link.relation ?? ('related' as const) }))
+        // An item link must name an existing item (a `b:` prefix is the same target) and never itself.
+        for (const link of added) {
+          if (link.type !== 'item') continue
+          const target = ItemRefs.parse(link.target)
+          if (target === item.id) return yield* new ItemInvalid({ message: 'an item cannot depend on itself', hint: 'pick another item, or remove the link' })
+          if (target === undefined || Option.isNone(yield* store.find(target)))
+            return yield* new ItemInvalid({
+              message: `no item ${link.target}`,
+              hint: 'link an existing item (backlog.list shows ids)',
+            })
+        }
+        let next: Item = {
+          ...item,
+          ...(input.title === undefined ? {} : { title: input.title }),
+          ...(input.body === undefined ? {} : { body: input.body }),
+          ...(input.priority === undefined ? {} : { priority: input.priority }),
+          ...(input.tags === undefined ? {} : { tags: input.tags }),
+          ...(input.assignee === undefined ? {} : { assignee: input.assignee }),
+          ...(parent === undefined ? {} : { parent }),
+          ...(input.attention === undefined ? {} : { attention: input.attention }),
+          ...(input.attentionNote === undefined ? {} : { attentionNote: input.attentionNote }),
+          ...(input.budgetMicros === undefined ? {} : { budgetMicros: input.budgetMicros }),
+        }
+        if (input.estimate !== undefined) next = { ...next, estimate: input.estimate }
+        if (input.dueOn !== undefined) next = { ...next, dueOn: input.dueOn }
+        for (const link of input.removeLinks ?? []) next = withoutLink(next, link.type, link.target)
+        for (const link of added) next = withLink(next, { type: link.type, target: ItemRefs.parse(link.target) ?? link.target, relation: link.relation, at })
+        if (input.body !== undefined) next = yield* refLinks(next, input.body, at)
+        // A dependency edge that closes a loop would leave every item on it waiting forever: refuse the write.
+        const touchesDependencies = added.some(link => link.type === 'item' && (link.relation === 'depends-on' || link.relation === 'blocks'))
+        if (touchesDependencies || parent !== undefined) {
+          const all = yield* store.all()
+          const loop = BoardRules.cycle(all.map(each => (each.id === next.id ? next : each)))
+          if (loop !== undefined)
+            return yield* new ItemInvalid({
+              message: `that would make a dependency cycle: ${loop.map(id => 'b:' + id).join(' → ')}`,
+              hint: 'remove one of those links (backlog.update removeLinks) or pick another parent',
+            })
+        }
+        const fields = Object.keys(input).filter(key => key !== 'id' && key !== 'expectedRevision')
+        return yield* commit(next, { actor, kind: 'updated', text: `updated ${fields.join(', ')}` })
+      }),
+    )
+
+  /** Whether the judge reads one kept capture as actionable work; any abstain, refusal or unreadable answer is a no. */
+  const judgedActionable = (item: Item) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const answer = yield* DecisionAdvice.ask(kernel, {
+        question: 'Is this backlog capture actionable work (not a note, an idea or a question to discuss)?',
+        criteria: 'A pass is a concrete change someone could start: a fix, a feature, a chore with a describable outcome.',
+        evidence: `Title: ${item.title}\nBody: ${item.body === '' ? '(empty)' : item.body.slice(0, 2_000)}\nTags: ${item.tags.length === 0 ? '(none)' : item.tags.join(', ')}`,
+      }).pipe(
+        Effect.timeoutOption('30 seconds'),
+        Effect.catchCause(cause => Effect.logDebug(`backlog ${item.id}: the triage judge abstained`, cause).pipe(Effect.as(Option.none<unknown>()))),
       )
 
-    const reviewAccepted = (item: Item) =>
-      Effect.map(store.activity(item.id), activity => activity.findLast(entry => entry.kind === 'review')?.text.startsWith('accepted') === true)
+      return Option.isSome(answer) && Option.exists(DecisionAdvice.reasoned(answer.value), verdict => verdict.verdict === 'pass')
+    }).pipe(Effect.withSpan('backlog triage judge', { attributes: { itemId: item.id } }))
 
-    /** The review of the item's latest attempt when it still waits for a decision. */
-    const pendingReview = (item: Item) =>
-      Effect.map(store.activity(item.id), activity => {
-        const last = activity.findLast(entry => entry.kind === 'review')
-        const review = item.links.findLast(link => link.type === 'review')
-        return last !== undefined && review !== undefined && last.text === `opened ${review.target}` ? review.target : undefined
-      })
+  /**
+   * Linear's triage over the inbox (plugins/backlog/README.md L13–L14): a suspected duplicate is linked and
+   * flagged, never closed; a prioritised bug or task is accepted into the todo column; the judge, when the board opts
+   * in, accepts a kept capture it reads as work. Items outside the inbox are skipped.
+   */
+  const entry = (id: string, outcome: TriageEntry['outcome'], reason: string): TriageEntry => ({ id, outcome, reason })
 
-    /** Reviews this plugin accepted for a `backlog.move`; their observed accept is already settled here. */
-    const settledByMove = new Set<string>()
+  /** A suggestion the person turned down stays down until the item changes: the dismissal is still its last activity. */
+  const dismissalText = 'triage: suggestion dismissed'
+  const dismissed = (item: Item) => Effect.map(store.activity(item.id), activity => activity.at(-1)?.text === dismissalText)
 
-    const moveTo = (input: { readonly id: string; readonly status: string; readonly expectedRevision?: number; readonly acceptReview?: boolean }) =>
+  const triage = (input: typeof backlogTriage.input.Type) =>
+    Effect.gen(function* () {
+      const actor = yield* caller
+      const all = yield* store.all()
+      const mode = input.mode ?? 'apply'
+      const inInbox = (item: Item) => board.columns.find(column => column.id === item.status)?.category === 'backlog'
+      const chosen = input.ids === undefined ? all.filter(inInbox) : yield* Effect.forEach(input.ids, raw => load(raw))
+      return yield* Effect.forEach(chosen, item =>
+        Effect.gen(function* () {
+          if (!inInbox(item)) return entry(item.id, 'skipped', `in ${item.status}, not the inbox`)
+          if (mode === 'dismiss') {
+            yield* serialized(Effect.flatMap(load(item.id), latest => commit(latest, { actor, kind: 'attention', text: dismissalText })))
+            return entry(item.id, 'skipped', 'suggestion dismissed')
+          }
+          if (mode === 'preview' && (yield* dismissed(item))) return entry(item.id, 'skipped', 'suggestion dismissed')
+          const key = Capture.titleKey(item.title)
+          const twin = all.find(
+            other =>
+              other.id !== item.id && !board.isClosed(other) && Capture.titleKey(other.title) === key && (!inInbox(other) || other.createdAt < item.createdAt),
+          )
+          if (twin !== undefined) {
+            const reason = `possible duplicate of b:${twin.id}`
+            if (mode === 'preview') return entry(item.id, 'duplicate', reason)
+            yield* serialized(
+              Effect.gen(function* () {
+                const latest = yield* load(item.id)
+                const at = yield* Clock.currentTimeMillis
+                const linked = BoardRules.hasLink(latest, 'item', twin.id)
+                  ? latest
+                  : BoardRules.withLink(latest, { type: 'item', target: twin.id, relation: 'related', at })
+                yield* commit({ ...linked, attention: 'needs-input', attentionNote: reason }, { actor, kind: 'attention', text: `triage: ${reason}` })
+              }),
+            )
+            return entry(item.id, 'duplicate', reason)
+          }
+          const work = !item.tags.some(tag => tag === 'note' || tag === 'idea' || tag === 'question')
+          const prioritised = work && item.priority !== 'none'
+          const judged = !prioritised && mode === 'apply' && triageMode === 'decide' && !item.tags.includes('note') && (yield* judgedActionable(item))
+          if (!prioritised && !judged) return entry(item.id, 'kept', work ? 'no priority yet' : 'a note, idea or question stays in the inbox')
+          const reason = prioritised ? `a ${item.priority} ${item.tags.includes('bug') ? 'bug' : 'task'}` : 'the judge read it as actionable work'
+          if (mode === 'preview') return entry(item.id, 'accepted', reason)
+          yield* moveTo({ id: item.id, status: board.columnFor('todo') })
+
+          return entry(item.id, 'accepted', reason)
+        }),
+      )
+    })
+
+  /** A brain dump as inbox items (dshfiles' grammar, `capture.ts`), triaged on the spot when the board says so. */
+  const capture = (input: typeof backlogCapture.input.Type) =>
+    Effect.gen(function* () {
+      const parsed = Capture.parse(input.text)
+      if (parsed.length === 0) return yield* new ItemInvalid({ message: 'nothing to capture', hint: 'write a title, or one list entry per item' })
+      const created = yield* serialized(
+        Effect.gen(function* () {
+          const actor = yield* caller
+          const at = yield* Clock.currentTimeMillis
+          return yield* Effect.forEach(parsed, entry => {
+            const spec: CaptureSpec = {
+              title: entry.title,
+              body: entry.body,
+              tags: entry.tags,
+            }
+            if (entry.priority !== undefined) spec.priority = entry.priority
+            if (input.status !== undefined) spec.status = input.status
+            return createItem(spec, actor, at)
+          })
+        }),
+      )
+      if (triageMode === 'off') return created
+      yield* triage({ ids: created.map(item => item.id) })
+      return yield* Effect.forEach(created, item => load(item.id))
+    })
+
+  /**
+   * The shared manual order: the board as it reads now (rank, then priority and recency for equal ranks), the moved
+   * items cut out and put back after the anchor, then every rank renumbered and only the changed items written. A
+   * reorder records no activity and keeps `updatedAt`: it changes where a card sits, not the work, so neither the
+   * "updated" ordering nor a tracker sync reads it as an edit.
+   */
+  const reorder = (input: typeof backlogReorder.input.Type) =>
+    serialized(
       Effect.gen(function* () {
+        const moved = yield* Effect.forEach(input.ids, raw => Effect.map(load(raw), item => item.id))
+        const after = input.after === null ? null : (yield* load(input.after)).id
+        if (after !== null && moved.includes(after))
+          return yield* new ItemInvalid({ message: `b:${after} cannot be placed after itself`, hint: 'anchor the move on an item that is not being moved' })
+        const all = (yield* store.all()).toSorted((left, right) => left.rank - right.rank || BoardRules.byPriority(left, right))
+        const byId = new Map(all.map(item => [item.id, item]))
+        const rest = all.filter(item => !moved.includes(item.id))
+        const at = after === null ? 0 : rest.findIndex(item => item.id === after) + 1
+        const ordered = [...rest.slice(0, at), ...moved.flatMap(id => byId.get(id) ?? []), ...rest.slice(at)]
+        const changed = ordered.flatMap((item, index) => (item.rank === (index + 1) * 1024 ? [] : [{ ...item, rank: (index + 1) * 1024 }]))
+        return yield* Effect.forEach(changed, item =>
+          Effect.gen(function* () {
+            const written: Item = { ...item, revision: item.revision + 1 }
+            yield* store.put(written)
+            yield* PubSub.publish(changes, { _tag: 'Changed', id: written.id, revision: written.revision, removed: false })
+
+            return written
+          }),
+        )
+      }),
+    )
+
+  const reviewAccepted = (item: Item) =>
+    Effect.map(store.activity(item.id), activity => activity.findLast(entry => entry.kind === 'review')?.text.startsWith('accepted') === true)
+
+  /** The review of the item's latest attempt when it still waits for a decision. */
+  const pendingReview = (item: Item) =>
+    Effect.map(store.activity(item.id), activity => {
+      const last = activity.findLast(entry => entry.kind === 'review')
+      const review = item.links.findLast(link => link.type === 'review')
+      return last !== undefined && review !== undefined && last.text === `opened ${review.target}` ? review.target : undefined
+    })
+
+  /** Reviews this plugin accepted for a `backlog.move`; their observed accept is already settled here. */
+  const settledByMove = new Set<string>()
+
+  const moveTo = (input: { readonly id: string; readonly status: string; readonly expectedRevision?: number; readonly acceptReview?: boolean }) =>
+    Effect.gen(function* () {
+      const item = yield* load(input.id)
+      yield* checkColumn(input.status)
+      const review = board.categoryOf(input.status) === 'done' ? yield* pendingReview(item) : undefined
+      if (review === undefined || !(yield* operationLoaded(reviewsAccept.id))) return yield* moveNow(input)
+      if (input.acceptReview !== true)
+        return yield* new TransitionRefused({
+          id: item.id,
+          message: `b:${item.id} has review ${review} waiting for a decision`,
+          hint: `decide the review first: accept it (reviews.accept ${review}, or backlog.move with acceptReview: true, which accepts it and lets the accept move the item), request changes or reject it`,
+        })
+      yield* checkRevision(item, input.expectedRevision)
+      // Accepting outside the write lock: the accept's own effects (integration) may take a while.
+      settledByMove.add(review)
+      const kernel = yield* Kernel
+      const accepted = yield* kernel.invoke(reviewsAccept, { reviewId: review }).pipe(
+        Effect.tapError(() => Effect.sync(() => settledByMove.delete(review))),
+        Effect.mapError(
+          error =>
+            new TransitionRefused({
+              id: item.id,
+              message: `accepting review ${review} failed: ${messageOf(error)}`,
+              hint: hintOf(error) ?? 'a person accepts the review (reviews.accept), then the item moves',
+            }),
+        ),
+      )
+      yield* onReviewDecided({
+        threadId: accepted.threadId,
+        runId: accepted.runId,
+        reviewId: accepted.id,
+        decision: 'accepted',
+        note: accepted.note,
+        integration: accepted.integration,
+      })
+      return yield* load(item.id)
+    })
+
+  const moveNow = (input: { readonly id: string; readonly status: string; readonly expectedRevision?: number }) =>
+    serialized(
+      Effect.gen(function* () {
+        const actor = yield* caller
         const item = yield* load(input.id)
+        yield* checkRevision(item, input.expectedRevision)
         yield* checkColumn(input.status)
-        const review = board.categoryOf(input.status) === 'done' ? yield* pendingReview(item) : undefined
-        if (review === undefined || !(yield* operationLoaded(reviewsAccept.id))) return yield* moveNow(input)
-        if (input.acceptReview !== true)
+        const category = board.categoryOf(input.status)
+        if (category === 'done' && !isPerson(actor) && !(yield* reviewAccepted(item)))
+          return yield* new TransitionRefused({
+            id: item.id,
+            message: `${actor.kind} ${actor.id} cannot mark b:${item.id} done without an accepted review`,
+            hint: 'move it to the review column (or start it with backlog.start, which ends in a review gate) and let a person accept it',
+          })
+        const closing = category === 'done' || category === 'dropped'
+        const next: Item = closing
+          ? { ...item, status: input.status, claim: null, attention: 'none', attentionNote: null }
+          : // Moving the item is the person's answer to a tracker disagreement: the next sync pushes its column.
+            { ...item, status: input.status, ...(item.attention === 'tracker' ? { attention: 'none' as const, attentionNote: null } : {}) }
+        return yield* commit(next, { actor, kind: 'moved', text: `${item.status} → ${input.status}` })
+      }),
+    )
+
+  /**
+   * The attributed branch of the done rule: `backlog.done` moves an item to a done column for the person accountable
+   * for it. The activity keeps the real actor (the plugin that verified the work), the person, and the reason; an
+   * agent still cannot mark work done, because the person behind the move is the one the rule checks.
+   */
+  const doneOnBehalf = (input: typeof backlogDone.input.Type) =>
+    serialized(
+      Effect.gen(function* () {
+        const actor = yield* caller
+        const item = yield* load(input.id)
+        yield* checkRevision(item, input.expectedRevision)
+        yield* checkColumn(input.status)
+        if (board.categoryOf(input.status) !== 'done')
+          return yield* new ItemInvalid({
+            message: `b:${item.id}: backlog.done only moves an item to a done column, and ${input.status} is not one`,
+            hint: `move it with backlog.move, or pass the board's done column (backlog.list lists them)`,
+          })
+        if (!isPerson(input.onBehalfOf))
+          return yield* new TransitionRefused({
+            id: item.id,
+            message: `${input.onBehalfOf.kind} ${input.onBehalfOf.id} cannot have b:${item.id} marked done on its behalf`,
+            hint: 'the done rule needs a person accountable for the item: have a person publish the task with doneWhen: verified, or move it to the review column and let a person accept it',
+          })
+        // The review gate still holds: an attributed done is not a second way around a pending review.
+        const review = yield* pendingReview(item)
+        if (review !== undefined && !(yield* reviewAccepted(item)))
           return yield* new TransitionRefused({
             id: item.id,
             message: `b:${item.id} has review ${review} waiting for a decision`,
-            hint: `decide the review first: accept it (reviews.accept ${review}, or backlog.move with acceptReview: true, which accepts it and lets the accept move the item), request changes or reject it`,
+            hint: `decide the review first: a person accepts it (reviews.accept ${review}), or moves the item to done by hand`,
           })
-        yield* checkRevision(item, input.expectedRevision)
-        // Accepting outside the write lock: the accept's own effects (integration) may take a while.
-        settledByMove.add(review)
-        const kernel = yield* Kernel
-        const accepted = yield* kernel.invoke(reviewsAccept, { reviewId: review }).pipe(
-          Effect.tapError(() => Effect.sync(() => settledByMove.delete(review))),
-          Effect.mapError(
-            error =>
-              new TransitionRefused({
-                id: item.id,
-                message: `accepting review ${review} failed: ${messageOf(error)}`,
-                hint: hintOf(error) ?? 'a person accepts the review (reviews.accept), then the item moves',
-              }),
-          ),
-        )
-        yield* onReviewDecided({
-          threadId: accepted.threadId,
-          runId: accepted.runId,
-          reviewId: accepted.id,
-          decision: 'accepted',
-          note: accepted.note,
-          integration: accepted.integration,
+        const next: Item = { ...item, status: input.status, claim: null, attention: 'none', attentionNote: null }
+        return yield* commit(next, {
+          actor,
+          kind: 'moved',
+          text: `${item.status} → ${input.status} on behalf of ${input.onBehalfOf.id}: ${input.reason}`,
+          onBehalfOf: input.onBehalfOf,
+          reason: input.reason,
         })
-        return yield* load(item.id)
-      })
+      }),
+    )
 
-    const moveNow = (input: { readonly id: string; readonly status: string; readonly expectedRevision?: number }) =>
-      serialized(
-        Effect.gen(function* () {
-          const actor = yield* caller
-          const item = yield* load(input.id)
-          yield* checkRevision(item, input.expectedRevision)
-          yield* checkColumn(input.status)
-          const category = board.categoryOf(input.status)
-          if (category === 'done' && !isPerson(actor) && !(yield* reviewAccepted(item)))
-            return yield* new TransitionRefused({
-              id: item.id,
-              message: `${actor.kind} ${actor.id} cannot mark b:${item.id} done without an accepted review`,
-              hint: 'move it to the review column (or start it with backlog.start, which ends in a review gate) and let a person accept it',
-            })
-          const closing = category === 'done' || category === 'dropped'
-          const next: Item = closing
-            ? { ...item, status: input.status, claim: null, attention: 'none', attentionNote: null }
-            : // Moving the item is the person's answer to a tracker disagreement: the next sync pushes its column.
-              { ...item, status: input.status, ...(item.attention === 'tracker' ? { attention: 'none' as const, attentionNote: null } : {}) }
-          return yield* commit(next, { actor, kind: 'moved', text: `${item.status} → ${input.status}` })
-        }),
-      )
+  const comment = (input: { readonly id: string; readonly body: string }) =>
+    serialized(
+      Effect.gen(function* () {
+        const actor = yield* caller
+        const at = yield* Clock.currentTimeMillis
+        const item = yield* load(input.id)
+        const created: Comment = { id: WallClock.randomId(), item: item.id, author: actor, body: input.body, at, externalId: null }
+        yield* store.addComment(created)
+        yield* commit(yield* refLinks(item, input.body, at), { actor, kind: 'commented', text: input.body.slice(0, 120) })
 
-    /**
-     * The attributed branch of the done rule: `backlog.done` moves an item to a done column for the person accountable
-     * for it. The activity keeps the real actor (the plugin that verified the work), the person, and the reason; an
-     * agent still cannot mark work done, because the person behind the move is the one the rule checks.
-     */
-    const doneOnBehalf = (input: typeof backlogDone.input.Type) =>
-      serialized(
-        Effect.gen(function* () {
-          const actor = yield* caller
-          const item = yield* load(input.id)
-          yield* checkRevision(item, input.expectedRevision)
-          yield* checkColumn(input.status)
-          if (board.categoryOf(input.status) !== 'done')
-            return yield* new ItemInvalid({
-              message: `b:${item.id}: backlog.done only moves an item to a done column, and ${input.status} is not one`,
-              hint: `move it with backlog.move, or pass the board's done column (backlog.list lists them)`,
-            })
-          if (!isPerson(input.onBehalfOf))
-            return yield* new TransitionRefused({
-              id: item.id,
-              message: `${input.onBehalfOf.kind} ${input.onBehalfOf.id} cannot have b:${item.id} marked done on its behalf`,
-              hint: 'the done rule needs a person accountable for the item: have a person publish the task with doneWhen: verified, or move it to the review column and let a person accept it',
-            })
-          // The review gate still holds: an attributed done is not a second way around a pending review.
-          const review = yield* pendingReview(item)
-          if (review !== undefined && !(yield* reviewAccepted(item)))
-            return yield* new TransitionRefused({
-              id: item.id,
-              message: `b:${item.id} has review ${review} waiting for a decision`,
-              hint: `decide the review first: a person accepts it (reviews.accept ${review}), or moves the item to done by hand`,
-            })
-          const next: Item = { ...item, status: input.status, claim: null, attention: 'none', attentionNote: null }
-          return yield* commit(next, {
-            actor,
-            kind: 'moved',
-            text: `${item.status} → ${input.status} on behalf of ${input.onBehalfOf.id}: ${input.reason}`,
-            onBehalfOf: input.onBehalfOf,
-            reason: input.reason,
-          })
-        }),
-      )
+        return created
+      }),
+    )
 
-    const comment = (input: { readonly id: string; readonly body: string }) =>
-      serialized(
-        Effect.gen(function* () {
-          const actor = yield* caller
-          const at = yield* Clock.currentTimeMillis
-          const item = yield* load(input.id)
-          const created: Comment = { id: crypto.randomUUID(), item: item.id, author: actor, body: input.body, at, externalId: null }
-          yield* store.addComment(created)
-          yield* commit(yield* refLinks(item, input.body, at), { actor, kind: 'commented', text: input.body.slice(0, 120) })
-          return created
-        }),
-      )
+  const remove = (input: { readonly id: string; readonly confirm: true }) =>
+    serialized(
+      Effect.gen(function* () {
+        const item = yield* load(input.id)
+        yield* store.remove(item.id)
+        yield* PubSub.publish(changes, { _tag: 'Changed', id: item.id, revision: item.revision + 1, removed: true })
 
-    const remove = (input: { readonly id: string; readonly confirm: true }) =>
-      serialized(
-        Effect.gen(function* () {
-          const item = yield* load(input.id)
-          yield* store.remove(item.id)
-          yield* PubSub.publish(changes, { _tag: 'Changed', id: item.id, revision: item.revision + 1, removed: true })
-          return { removed: item.id }
-        }),
-      )
+        return { removed: item.id }
+      }),
+    )
 
-    /** The attempt links an item already carries, as a start names them: what a refused repeat has to reconcile. */
-    const attemptsNamed = (item: Item) =>
-      item.links.filter(link => link.relation === 'attempt' && (link.type === 'thread' || link.type === 'run')).map(link => `${link.type} ${link.target}`)
+  /** The attempt links an item already carries, as a start names them: what a refused repeat has to reconcile. */
+  const attemptsNamed = (item: Item) =>
+    item.links.filter(link => link.relation === 'attempt' && (link.type === 'thread' || link.type === 'run')).map(link => `${link.type} ${link.target}`)
 
-    /**
-     * The claim a `backlog.start` takes. Unlike `backlog.claim`, which renews the holder's own lease, a start never takes
-     * an item that is already claimed: a live claim means one attempt owns it — an earlier start still in flight — so the
-     * repeat is refused before a thread, workspace or turn exists instead of running the item twice.
-     */
-    const claimForStart = (item: Item, holder: Principal, now: number) => {
+  /**
+   * The claim a `backlog.start` takes. Unlike `backlog.claim`, which renews the holder's own lease, a start never takes
+   * an item that is already claimed: a live claim means one attempt owns it — an earlier start still in flight — so the
+   * repeat is refused before a thread, workspace or turn exists instead of running the item twice.
+   */
+  const claimForStart = (item: Item, holder: Principal, now: number) => {
+    const current = item.claim
+    if (current === null || current.until <= now) return Effect.succeed({ ...item, claim: { holder, at: now, until: now + leaseMillis } } satisfies Item)
+    const attempts = attemptsNamed(item)
+    return Effect.fail(
+      new ClaimConflict({
+        id: item.id,
+        holder: current.holder,
+        until: current.until,
+        hint:
+          attempts.length === 0
+            ? `reconcile the start of b:${item.id} first: ${current.holder.id} holds it until the lease ends, and a start runs one attempt. Read it (backlog.get b:${item.id}), then release the claim (backlog.release b:${item.id}), wait for the lease, or pick other work (backlog.list ready: true)`
+            : `b:${item.id} already has an attempt in flight (${attempts.join(', ')}) held by ${current.holder.id}, and a second start would run the item twice. Reconcile it (backlog.reconcile, then backlog.get b:${item.id}), or release the claim (backlog.release b:${item.id}) once that attempt is really gone; if it is not yours, pick other work (backlog.list ready: true)`,
+      }),
+    )
+  }
+
+  const claimFor = (item: Item, holder: Principal, minutes: number | undefined, now: number) =>
+    Effect.gen(function* () {
       const current = item.claim
-      if (current === null || current.until <= now) return Effect.succeed({ ...item, claim: { holder, at: now, until: now + leaseMillis } } satisfies Item)
-      const attempts = attemptsNamed(item)
-      return Effect.fail(
-        new ClaimConflict({
+      if (current !== null && current.until > now && current.holder.id !== holder.id)
+        return yield* new ClaimConflict({
           id: item.id,
           holder: current.holder,
           until: current.until,
-          hint:
-            attempts.length === 0
-              ? `reconcile the start of b:${item.id} first: ${current.holder.id} holds it until the lease ends, and a start runs one attempt. Read it (backlog.get b:${item.id}), then release the claim (backlog.release b:${item.id}), wait for the lease, or pick other work (backlog.list ready: true)`
-              : `b:${item.id} already has an attempt in flight (${attempts.join(', ')}) held by ${current.holder.id}, and a second start would run the item twice. Reconcile it (backlog.reconcile, then backlog.get b:${item.id}), or release the claim (backlog.release b:${item.id}) once that attempt is really gone; if it is not yours, pick other work (backlog.list ready: true)`,
-        }),
-      )
-    }
+          hint: `b:${item.id} is claimed by ${current.holder.id}; do not retry, pick other work (backlog.list ready: true) or ask them to release it`,
+        })
 
-    const claimFor = (item: Item, holder: Principal, minutes: number | undefined, now: number) =>
+      return { ...item, claim: { holder, at: now, until: now + (minutes === undefined ? leaseMillis : minutes * minute) } } satisfies Item
+    })
+
+  const claim = (input: { readonly id: string; readonly holder?: Principal; readonly leaseMinutes?: number }) =>
+    serialized(
       Effect.gen(function* () {
-        const current = item.claim
-        if (current !== null && current.until > now && current.holder.id !== holder.id)
+        const actor = yield* caller
+        const now = yield* Clock.currentTimeMillis
+        const item = yield* load(input.id)
+        if (board.isClosed(item))
+          return yield* new TransitionRefused({
+            id: item.id,
+            message: `b:${item.id} is ${item.status}`,
+            hint: 'move it back to an open column before claiming it',
+          })
+        const holder = input.holder ?? actor
+        const next = yield* claimFor(item, holder, input.leaseMinutes, now)
+        return yield* commit(next, { actor, kind: 'claimed', text: `claimed by ${holder.id}` })
+      }),
+    )
+
+  const release = (input: { readonly id: string }) =>
+    serialized(
+      Effect.gen(function* () {
+        const actor = yield* caller
+        const now = yield* Clock.currentTimeMillis
+        const item = yield* load(input.id)
+        if (item.claim === null) return item
+        if (item.claim.holder.id !== actor.id && !isPerson(actor) && item.claim.until > now)
           return yield* new ClaimConflict({
             id: item.id,
-            holder: current.holder,
-            until: current.until,
-            hint: `b:${item.id} is claimed by ${current.holder.id}; do not retry, pick other work (backlog.list ready: true) or ask them to release it`,
+            holder: item.claim.holder,
+            until: item.claim.until,
+            hint: 'only the holder or a person can release a claim',
           })
-        return { ...item, claim: { holder, at: now, until: now + (minutes === undefined ? leaseMillis : minutes * minute) } } satisfies Item
-      })
+        return yield* commit({ ...item, claim: null }, { actor, kind: 'released', text: `released (held by ${item.claim.holder.id})` })
+      }),
+    )
 
-    const claim = (input: { readonly id: string; readonly holder?: Principal; readonly leaseMinutes?: number }) =>
-      serialized(
+  const promptFor = (item: Item, project: string | undefined, instructions: string | undefined) =>
+    Effect.gen(function* () {
+      const workflow =
+        project === undefined
+          ? Option.none<string>()
+          : yield* fs.readFileString(path.join(project, 'WORKFLOW.md')).pipe(
+              Effect.map(text => Option.some(workflowPrompt(text))),
+              Effect.orElseSucceed(() => Option.none<string>()),
+            )
+      const comments = yield* store.comments(item.id)
+
+      const text = renderTemplate(
+        Option.getOrElse(workflow, () => settings.promptTemplate ?? defaultPrompt),
+        {
+          ref: item.id,
+          title: item.title,
+          body: item.body,
+          tags: item.tags.join(', '),
+          comments: comments.length === 0 ? '' : `Comments:\n${comments.map(each => `- ${each.author.id}: ${each.body}`).join('\n')}\n`,
+        },
+      )
+      return instructions === undefined ? text : `${text}\n\n${instructions}`
+    })
+
+  const operationLoaded = (id: string) => Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(Effect.option(kernel.operation(id)), Option.isSome))
+
+  /**
+   * The attempt's JJ workspace path, or null. A workspace that workspace already provisioned for the new thread
+   * (its `autoWorkspace` wraps `threads.create`) is the attempt's: creating a second one would fail with
+   * WorkspaceExists, and ignoring it would leave the item without the workspace its tools run in.
+   */
+  const attemptWorkspace = (input: {
+    readonly thread: string
+    readonly project: { readonly path: string; readonly explicit: boolean } | undefined
+    readonly base: string | undefined
+    readonly wanted: boolean
+  }) =>
+    Effect.gen(function* () {
+      const none = (skipped: string | null) => ({ path: null, skipped })
+      if (!(yield* operationLoaded(workspacesCreate.id))) return none(null)
+      const kernel = yield* Kernel
+      const existing = yield* kernel.invoke(workspacesGet, { thread: input.thread }).pipe(
+        Effect.map(workspace => workspace.path),
+        Effect.catchTag('WorkspaceNotFound', () => Effect.succeed(null)),
+      )
+      if (existing !== null) return { path: existing, skipped: null }
+      const project = input.project
+      if (project === undefined || !input.wanted) return none(null)
+      const created = kernel.invoke(workspacesCreate, {
+        thread: input.thread,
+        project: project.path,
+        ...(input.base === undefined ? {} : { base: input.base }),
+      })
+      // A project named in the call must get its workspace. The caller's project scope is a default: a project that
+      // is not a JJ repository runs the attempt in place, and the item's activity says why.
+      if (project.explicit) return { path: (yield* created).path, skipped: null }
+      return yield* created.pipe(
+        Effect.map(workspace => ({ path: workspace.path, skipped: null })),
+        Effect.catch(error => Effect.succeed(none(`no JJ workspace in ${project.path} (${error._tag}): ${hintOf(error) ?? messageOf(error)}`))),
+      )
+    })
+
+  const start = (input: typeof backlogStart.input.Type) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const actor = yield* caller
+      if (!(yield* operationLoaded(agentRun.id)))
+        return yield* new BacklogFailure({
+          message: 'no agent loop is loaded',
+          hint: 'enable the agent-loop plugin (notre plugins enable agent-loop), then start the item again',
+        })
+      const agent = input.agent ?? (actor.kind === 'agent' ? actor.id : 'default')
+      const holder: Principal = actor.kind === 'agent' ? actor : { id: agent, kind: 'agent' }
+      // A binding and the legacy fields say different things about where the turn runs: refusing beats picking one.
+      if (input.execution !== undefined && (input.host !== undefined || input.model !== undefined))
+        return yield* new ItemInvalid({
+          message: `b:${input.id}: backlog.start takes either execution or host and model, not both`,
+          hint: 'Name the worker, account and model in execution (`{ workerId, account, model }`), or start without execution to use the legacy host and model fields.',
+        })
+      // A named executor's worker is the host its attempt holds a slot on: one name, so a start cannot book one host and
+      // run on another.
+      const host = input.execution?.workerId ?? input.host ?? 'local'
+      const model = input.execution === undefined ? input.model : input.execution.model
+      const cap = (settings.slots ?? {})[host]
+      // The readiness advice asks about an item the rules already call ready, before the claim (a claimed item is not
+      // ready anymore) and outside the write lock, since it spends model tokens. A refusal to start is decided below.
+      const advice = yield* Effect.gen(function* () {
+        if (readinessAdvice !== 'decide') return Option.none<string>()
+        const now = yield* Clock.currentTimeMillis
+        const item = yield* load(input.id)
+        if (board.readiness(item, board.index(yield* store.all()), now).length > 0) return Option.none<string>()
+        return yield* askReadiness(item)
+      }).pipe(
+        Effect.catchCause(cause => Effect.logDebug(`backlog ${input.id}: the readiness advice was skipped`, cause).pipe(Effect.as(Option.none<string>()))),
+      )
+      // Claim first, under the write lock: of two concurrent starts exactly one gets the item.
+      const claimed = yield* serialized(
         Effect.gen(function* () {
-          const actor = yield* caller
           const now = yield* Clock.currentTimeMillis
           const item = yield* load(input.id)
           if (board.isClosed(item))
-            return yield* new TransitionRefused({
-              id: item.id,
-              message: `b:${item.id} is ${item.status}`,
-              hint: 'move it back to an open column before claiming it',
-            })
-          const holder = input.holder ?? actor
-          const next = yield* claimFor(item, holder, input.leaseMinutes, now)
-          return yield* commit(next, { actor, kind: 'claimed', text: `claimed by ${holder.id}` })
-        }),
-      )
-
-    const release = (input: { readonly id: string }) =>
-      serialized(
-        Effect.gen(function* () {
-          const actor = yield* caller
-          const now = yield* Clock.currentTimeMillis
-          const item = yield* load(input.id)
-          if (item.claim === null) return item
-          if (item.claim.holder.id !== actor.id && !isPerson(actor) && item.claim.until > now)
-            return yield* new ClaimConflict({
-              id: item.id,
-              holder: item.claim.holder,
-              until: item.claim.until,
-              hint: 'only the holder or a person can release a claim',
-            })
-          return yield* commit({ ...item, claim: null }, { actor, kind: 'released', text: `released (held by ${item.claim.holder.id})` })
-        }),
-      )
-
-    const promptFor = (item: Item, project: string | undefined, instructions: string | undefined) =>
-      Effect.gen(function* () {
-        const workflow =
-          project === undefined
-            ? Option.none<string>()
-            : yield* fs.readFileString(path.join(project, 'WORKFLOW.md')).pipe(
-                Effect.map(text => Option.some(workflowPrompt(text))),
-                Effect.orElseSucceed(() => Option.none<string>()),
-              )
-        const comments = yield* store.comments(item.id)
-        const text = renderTemplate(
-          Option.getOrElse(workflow, () => settings.promptTemplate ?? defaultPrompt),
-          {
-            ref: item.id,
-            title: item.title,
-            body: item.body,
-            tags: item.tags.join(', '),
-            comments: comments.length === 0 ? '' : `Comments:\n${comments.map(each => `- ${each.author.id}: ${each.body}`).join('\n')}\n`,
-          },
-        )
-        return instructions === undefined ? text : `${text}\n\n${instructions}`
-      })
-
-    const operationLoaded = (id: string) => Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(Effect.option(kernel.operation(id)), Option.isSome))
-
-    /**
-     * The attempt's JJ workspace path, or null. A workspace that workspace-jj already provisioned for the new thread
-     * (its `autoWorkspace` wraps `threads.create`) is the attempt's: creating a second one would fail with
-     * WorkspaceExists, and ignoring it would leave the item without the workspace its tools run in.
-     */
-    const attemptWorkspace = (input: {
-      readonly thread: string
-      readonly project: { readonly path: string; readonly explicit: boolean } | undefined
-      readonly base: string | undefined
-      readonly wanted: boolean
-    }) =>
-      Effect.gen(function* () {
-        const none = (skipped: string | null) => ({ path: null, skipped })
-        if (!(yield* operationLoaded(workspacesCreate.id))) return none(null)
-        const kernel = yield* Kernel
-        const existing = yield* kernel.invoke(workspacesGet, { thread: input.thread }).pipe(
-          Effect.map(workspace => workspace.path),
-          Effect.catchTag('WorkspaceNotFound', () => Effect.succeed(null)),
-        )
-        if (existing !== null) return { path: existing, skipped: null }
-        const project = input.project
-        if (project === undefined || !input.wanted) return none(null)
-        const created = kernel.invoke(workspacesCreate, {
-          thread: input.thread,
-          project: project.path,
-          ...(input.base === undefined ? {} : { base: input.base }),
-        })
-        // A project named in the call must get its workspace. The caller's project scope is a default: a project that
-        // is not a JJ repository runs the attempt in place, and the item's activity says why.
-        if (project.explicit) return { path: (yield* created).path, skipped: null }
-        return yield* created.pipe(
-          Effect.map(workspace => ({ path: workspace.path, skipped: null })),
-          Effect.catch(error => Effect.succeed(none(`no JJ workspace in ${project.path} (${error._tag}): ${hintOf(error) ?? messageOf(error)}`))),
-        )
-      })
-
-    const start = (input: typeof backlogStart.input.Type) =>
-      Effect.gen(function* () {
-        const kernel = yield* Kernel
-        const actor = yield* caller
-        if (!(yield* operationLoaded(agentRun.id)))
-          return yield* new BacklogFailure({
-            message: 'no agent loop is loaded',
-            hint: 'enable the agent-loop plugin (notre plugins enable agent-loop), then start the item again',
-          })
-        const agent = input.agent ?? (actor.kind === 'agent' ? actor.id : 'default')
-        const holder: Principal = actor.kind === 'agent' ? actor : { id: agent, kind: 'agent' }
-        // A binding and the legacy fields say different things about where the turn runs: refusing beats picking one.
-        if (input.execution !== undefined && (input.host !== undefined || input.model !== undefined))
-          return yield* new ItemInvalid({
-            message: `b:${input.id}: backlog.start takes either execution or host and model, not both`,
-            hint: 'Name the worker, account and model in execution (`{ workerId, account, model }`), or start without execution to use the legacy host and model fields.',
-          })
-        // A named executor's worker is the host its attempt holds a slot on: one name, so a start cannot book one host and
-        // run on another.
-        const host = input.execution?.workerId ?? input.host ?? 'local'
-        const model = input.execution === undefined ? input.model : input.execution.model
-        const cap = (settings.slots ?? {})[host]
-        // The readiness advice asks about an item the rules already call ready, before the claim (a claimed item is not
-        // ready anymore) and outside the write lock, since it spends model tokens. A refusal to start is decided below.
-        const advice = yield* Effect.gen(function* () {
-          if (readinessAdvice !== 'decide') return Option.none<string>()
-          const now = yield* Clock.currentTimeMillis
-          const item = yield* load(input.id)
-          if (board.readiness(item, board.index(yield* store.all()), now).length > 0) return Option.none<string>()
-          return yield* askReadiness(item)
-        }).pipe(
-          Effect.catchCause(cause => Effect.logDebug(`backlog ${input.id}: the readiness advice was skipped`, cause).pipe(Effect.as(Option.none<string>()))),
-        )
-        // Claim first, under the write lock: of two concurrent starts exactly one gets the item.
-        const claimed = yield* serialized(
-          Effect.gen(function* () {
-            const now = yield* Clock.currentTimeMillis
-            const item = yield* load(input.id)
-            if (board.isClosed(item))
-              return yield* new TransitionRefused({ id: item.id, message: `b:${item.id} is ${item.status}`, hint: 'move it back to todo before starting it' })
-            if (input.ignoreReadiness !== true) {
-              const blocking = board
-                .readiness(item, board.index(yield* store.all()), now)
-                .filter(reason => reason._tag === 'BlockedBy' || reason._tag === 'OpenChildren')
-              if (blocking.length > 0) {
-                const ids = blocking
-                  .flatMap(reason =>
-                    reason._tag === 'BlockedBy' ? [`b:${reason.item}`] : reason._tag === 'OpenChildren' ? reason.items.map(id => `b:${id}`) : [],
-                  )
-                  .join(', ')
-                return yield* new TransitionRefused({
-                  id: item.id,
-                  message: `b:${item.id} is not ready`,
-                  hint: `finish ${ids} first (backlog.ready b:${item.id}), start a ready child, or pass ignoreReadiness: true`,
-                })
-              }
-            }
-            if (cap !== undefined) {
-              const running = runningOn(yield* store.all(), host, board, now)
-              if (running.length >= cap)
-                return yield* new TransitionRefused({
-                  id: item.id,
-                  message: `b:${item.id} waits: ${host} runs ${running.length} of ${cap} attempts (${running.map(each => `b:${each.id}`).join(', ')})`,
-                  hint: `start it when one reaches review (notre backlog list --status doing), on another host with --host <name> (or execution.workerId), or raise plugins.builtin.backlog.config.slots.${host}`,
-                })
-            }
-            // The slot is held from here on, not once the item is doing: a start that is still creating its thread and
-            // workspace already runs on that host, and commit reserves it in the same write that takes the claim.
-            return yield* commit(reserving(yield* claimForStart(item, holder, now), host, now), {
-              actor,
-              kind: 'claimed',
-              text: `claimed by ${holder.id} to start work`,
-            })
-          }),
-        )
-        const releaseOnFailure = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
-          Effect.tapError(effect, error =>
-            serialized(
-              Effect.gen(function* () {
-                const latest = yield* load(claimed.id)
-                const note = `start failed: ${messageOf(error)}`
-                // Only this start's claim is ours to give back: a claim its holder renewed, or one another agent took
-                // after the lease ended, belongs to that attempt now and stays.
-                const own = latest.claim !== null && latest.claim.at === claimed.claim?.at && latest.claim.holder.id === claimed.claim?.holder.id
-                if (!own)
-                  return yield* commit({ ...latest, attention: 'blocked', attentionNote: note }, { actor: backlogService, kind: 'attention', text: note })
-                yield* commit(
-                  { ...latest, claim: null, attention: 'blocked', attentionNote: note },
-                  { actor: backlogService, kind: 'released', text: 'released: the start failed' },
+            return yield* new TransitionRefused({ id: item.id, message: `b:${item.id} is ${item.status}`, hint: 'move it back to todo before starting it' })
+          if (input.ignoreReadiness !== true) {
+            const blocking = board
+              .readiness(item, board.index(yield* store.all()), now)
+              .filter(reason => reason._tag === 'BlockedBy' || reason._tag === 'OpenChildren')
+            if (blocking.length > 0) {
+              const ids = blocking
+                .flatMap(reason =>
+                  reason._tag === 'BlockedBy' ? [`b:${reason.item}`] : reason._tag === 'OpenChildren' ? reason.items.map(id => `b:${id}`) : [],
                 )
-              }),
-            ).pipe(Effect.ignore),
-          )
-        // The board and `notre backlog start` pass no project: the caller's project scope is the attempt's project.
-        const scoped = (yield* CurrentInvocation).scope.project
-        const project = input.project ?? scoped
-        const attemptProject =
-          input.project !== undefined ? { path: input.project, explicit: true } : scoped === undefined ? undefined : { path: scoped, explicit: false }
-        return yield* releaseOnFailure(
-          Effect.gen(function* () {
-            const thread = yield* kernel.invoke(threadsCreate, {
-              title: `b:${claimed.id} ${claimed.title}`.slice(0, 120),
-              ...(project === undefined ? {} : { project }),
-            })
-            const attempt = yield* attemptWorkspace({ thread: thread.id, project: attemptProject, base: input.base, wanted: input.workspace !== false })
-            const workspace = attempt.path
-            const prompt = yield* promptFor(
-              claimed,
-              workspace ?? project,
-              Option.match(advice, { onNone: () => input.instructions, onSome: reason => advised(reason, input.instructions) }),
-            )
-            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: prompt }] })
-            const at = yield* Clock.currentTimeMillis
-            const linked = yield* serialized(
-              Effect.gen(function* () {
-                let next = withLink(yield* load(claimed.id), { type: 'thread', target: thread.id, relation: 'attempt', at })
-                next = withLink(next, { type: 'host', target: host, relation: 'attempt', at })
-                if (workspace !== null) next = withLink(next, { type: 'workspace', target: workspace, relation: 'attempt', at })
-                const where = workspace !== null ? ` in ${workspace}` : attempt.skipped === null ? '' : `; ${attempt.skipped}`
-                return yield* commit(next, { actor, kind: 'linked', text: `thread ${thread.id}${where}` })
-              }),
-            )
-            if (linked.budgetMicros !== null && (yield* operationLoaded('budgets.set')))
-              yield* kernel
-                .invokeEncoded('budgets.set', {
-                  budget: {
-                    id: `backlog-${linked.id}-${thread.id}`.toLowerCase().slice(0, 64),
-                    scope: 'thread',
-                    subject: thread.id,
-                    metric: 'costMicros',
-                    window: 'total',
-                    limit: linked.budgetMicros,
-                  },
-                })
-                .pipe(Effect.catchCause(cause => Effect.logWarning('backlog: the item budget was not set; the run is not capped', { cause: String(cause) })))
-            const unbound: typeof agentRun.input.Type = {
-              threadId: thread.id,
-              ...(input.agent === undefined ? {} : { agent: input.agent }),
-              ...(model === undefined ? {} : { model }),
-              ...(input.wait === undefined ? {} : { wait: input.wait }),
+                .join(', ')
+              return yield* new TransitionRefused({
+                id: item.id,
+                message: `b:${item.id} is not ready`,
+                hint: `finish ${ids} first (backlog.ready b:${item.id}), start a ready child, or pass ignoreReadiness: true`,
+              })
             }
-            // The binding rides down to the external turn, which leases exactly that account on that worker.
-            const runInput: typeof agentRun.input.Type = input.execution === undefined ? unbound : { ...unbound, execution: input.execution }
-            const run = yield* kernel.invoke(agentRun, runInput)
-            const item = yield* serialized(
-              Effect.gen(function* () {
-                const latest = yield* load(claimed.id)
-                const withRun = withLink(latest, { type: 'run', target: run.runId, relation: 'attempt', at })
-                // A `wait: true` start may already be in review (the observer moved it); only a fresh start moves to doing.
-                if (board.categoryOf(latest.status) === 'review' || board.isClosed(latest))
-                  return yield* commit(withRun, { actor, kind: 'started', text: `run ${run.runId}` })
-                return yield* move(withRun, 'doing', actor, `started run ${run.runId}`, { assignee: holder, attention: 'none', attentionNote: null })
-              }),
-            )
-            return { item, threadId: thread.id, runId: run.runId, workspace, reviewMode: settings.reviewMode ?? 'human' }
-          }).pipe(Effect.mapError(asStartError)),
-        )
-      })
-
-    // ── Lifecycle reactions (observers) ──
-
-    /** Items with an attempt in this thread; usually one. */
-    const ofThread = (threadId: string) => Effect.map(store.byLink('thread', threadId), items => items.filter(item => hasLink(item, 'thread', threadId)))
-
-    const receipt = (item: Item, runId: string, threadId: string) =>
-      Effect.gen(function* () {
-        if (!(yield* operationLoaded(usageReport.id))) return
-        const kernel = yield* Kernel
-        const report = yield* kernel.invoke(usageReport, { groupBy: 'thread', thread: threadId })
-        const group = report.groups[0]
-        const at = yield* Clock.currentTimeMillis
-        yield* store.putReceipt({
-          item: item.id,
-          runId,
-          threadId,
-          calls: group?.calls ?? 0,
-          inputTokens: group?.inputTokens ?? 0,
-          outputTokens: group?.outputTokens ?? 0,
-          costMicros: group?.costMicros ?? 0,
-          at,
-        })
-      }).pipe(Effect.catchCause(cause => Effect.logWarning('backlog: the receipt was not recorded', { cause: String(cause) })))
-
-    const onReviewOpened = (input: { readonly threadId: string; readonly runId: string; readonly reviewId: string }) =>
-      Effect.gen(function* () {
-        const items = yield* ofThread(input.threadId)
-        yield* Effect.forEach(
-          items,
-          item =>
+          }
+          if (cap !== undefined) {
+            const running = runningOn(yield* store.all(), host, board, now)
+            if (running.length >= cap)
+              return yield* new TransitionRefused({
+                id: item.id,
+                message: `b:${item.id} waits: ${host} runs ${running.length} of ${cap} attempts (${running.map(each => `b:${each.id}`).join(', ')})`,
+                hint: `start it when one reaches review (notre backlog list --status doing), on another host with --host <name> (or execution.workerId), or raise plugins.builtin.backlog.config.slots.${host}`,
+              })
+          }
+          // The slot is held from here on, not once the item is doing: a start that is still creating its thread and
+          // workspace already runs on that host, and commit reserves it in the same write that takes the claim.
+          return yield* commit(reserving(yield* claimForStart(item, holder, now), host, now), {
+            actor,
+            kind: 'claimed',
+            text: `claimed by ${holder.id} to start work`,
+          })
+        }),
+      )
+      const releaseOnFailure = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
+        Effect.tapError(effect, error =>
+          serialized(
             Effect.gen(function* () {
-              yield* receipt(item, input.runId, input.threadId)
-              yield* serialized(
-                Effect.gen(function* () {
-                  const at = yield* Clock.currentTimeMillis
-                  const latest = withLink(yield* load(item.id), { type: 'review', target: input.reviewId, relation: 'attempt', at })
-                  // Dogfooding F21: a timer woke the thread of a done item and its review moved the item back to review.
-                  // Finished work stays finished; a person reopens it, with the review linked for them to decide.
-                  const category = board.categoryOf(latest.status)
-                  if (category === 'done' || category === 'dropped')
-                    return yield* commit(latest, {
-                      actor: backlogService,
-                      kind: 'review',
-                      text: `opened ${input.reviewId} after the item was ${latest.status}; it stays ${latest.status} (reopen it with backlog.move to rework it)`,
-                    })
-                  yield* record(item.id, { actor: backlogService, kind: 'review', text: `opened ${input.reviewId}` })
-                  yield* move(latest, 'review', backlogService, `review ${input.reviewId} opened`, {
-                    attention: 'review',
-                    attentionNote: `review ${input.reviewId} waits for a decision`,
-                  })
-                }),
+              const latest = yield* load(claimed.id)
+              const note = `start failed: ${messageOf(error)}`
+              // Only this start's claim is ours to give back: a claim its holder renewed, or one another agent took
+              // after the lease ended, belongs to that attempt now and stays.
+              const own = latest.claim !== null && latest.claim.at === claimed.claim?.at && latest.claim.holder.id === claimed.claim?.holder.id
+              if (!own) return yield* commit({ ...latest, attention: 'blocked', attentionNote: note }, { actor: backlogService, kind: 'attention', text: note })
+              yield* commit(
+                { ...latest, claim: null, attention: 'blocked', attentionNote: note },
+                { actor: backlogService, kind: 'released', text: 'released: the start failed' },
               )
             }),
-          { discard: true },
+          ).pipe(Effect.ignore),
         )
-      })
-
-    /**
-     * Whether the accepted attempt's work is on its base, for `doneWhen: integrated`. The integration `reviews.accept`
-     * already ran is reused; otherwise the thread workspace is integrated here, as the person who accepted.
-     */
-    const integrationOf = (threadId: string, given: Integration | null) =>
-      Effect.gen(function* () {
-        if (given !== null) return given
-        if (!(yield* operationLoaded(workspacesIntegrate.id)))
-          return { baseAdvanced: false, upToDate: false, conflicts: 0, note: 'workspace-jj is not loaded, so nothing was integrated' } satisfies Integration
-        const kernel = yield* Kernel
-        const result = yield* Effect.result(kernel.invoke(workspacesIntegrate, { thread: threadId }))
-        if (result._tag === 'Failure')
-          return {
-            baseAdvanced: false,
-            upToDate: false,
-            conflicts: 0,
-            note: `workspaces.integrate failed (${result.failure._tag}): ${messageOf(result.failure)}`,
-          } satisfies Integration
-        return {
-          baseAdvanced: result.success.baseAdvanced,
-          upToDate: result.success.upToDate,
-          conflicts: result.success.conflicts.length,
-          note: result.success.note,
-        } satisfies Integration
-      })
-
-    const onReviewDecided = (input: {
-      readonly threadId: string
-      readonly runId: string
-      readonly reviewId: string
-      readonly decision: 'accepted' | 'changes-requested' | 'rejected'
-      readonly note: string | null
-      /** What `reviews.accept` integrated; null when it did not try. */
-      readonly integration: Integration | null
-    }) =>
-      Effect.gen(function* () {
-        const actor = yield* caller
-        const items = yield* ofThread(input.threadId)
-        if (items.length === 0) return
-        const integration =
-          input.decision === 'accepted' && (settings.doneWhen ?? 'accepted') === 'integrated' ? yield* integrationOf(input.threadId, input.integration) : null
-        const integrated = integration === null || integration.baseAdvanced || integration.upToDate
-        yield* Effect.forEach(
-          items,
-          item =>
+      // The board and `notre backlog start` pass no project: the caller's project scope is the attempt's project.
+      const scoped = (yield* CurrentInvocation).scope.project
+      const project = input.project ?? scoped
+      const attemptProject =
+        input.project !== undefined ? { path: input.project, explicit: true } : scoped === undefined ? undefined : { path: scoped, explicit: false }
+      return yield* releaseOnFailure(
+        Effect.gen(function* () {
+          const thread = yield* kernel.invoke(threadsCreate, {
+            title: `b:${claimed.id} ${claimed.title}`.slice(0, 120),
+            ...(project === undefined ? {} : { project }),
+          })
+          const attempt = yield* attemptWorkspace({ thread: thread.id, project: attemptProject, base: input.base, wanted: input.workspace !== false })
+          const workspace = attempt.path
+          const prompt = yield* promptFor(
+            claimed,
+            workspace ?? project,
+            Option.match(advice, { onNone: () => input.instructions, onSome: reason => advised(reason, input.instructions) }),
+          )
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: prompt }] })
+          const at = yield* Clock.currentTimeMillis
+          const linked = yield* serialized(
             Effect.gen(function* () {
-              yield* receipt(item, input.runId, input.threadId)
-              yield* serialized(
-                Effect.gen(function* () {
-                  const latest = yield* load(item.id)
-                  yield* record(item.id, {
-                    actor,
-                    kind: 'review',
-                    text: `${input.decision} ${input.reviewId}${input.note === null ? '' : `: ${input.note}`}`,
-                  })
-                  if (input.decision === 'accepted' && integrated)
-                    return yield* move(
-                      latest,
-                      'done',
-                      actor,
-                      `review ${input.reviewId} accepted by ${actor.id}${integration === null ? '' : ' and integrated'}`,
-                      {
-                        claim: null,
-                        attention: 'none',
-                        attentionNote: null,
-                      },
-                    )
-                  if (input.decision === 'accepted') {
-                    const why =
-                      integration?.note ?? (integration !== null && integration.conflicts > 0 ? `${integration.conflicts} conflicts` : 'the base did not move')
-                    return yield* commit(
-                      {
-                        ...latest,
-                        attention: 'blocked',
-                        attentionNote: `accepted but not integrated: ${why}. Fix it, run workspaces.integrate for thread ${input.threadId}, then move b:${item.id} to done`,
-                      },
-                      { actor: backlogService, kind: 'attention', text: `review ${input.reviewId} accepted; waiting for integration` },
-                    )
-                  }
-                  if (input.decision === 'changes-requested')
-                    return yield* move(latest, 'doing', actor, `changes requested on ${input.reviewId}`, { attention: 'none', attentionNote: null })
-                  return yield* move(latest, 'todo', actor, `review ${input.reviewId} rejected`, {
-                    claim: null,
-                    attention: 'blocked',
-                    attentionNote: `review rejected${input.note === null ? '' : `: ${input.note}`}`,
-                  })
-                }),
-              )
+              let next = withLink(yield* load(claimed.id), { type: 'thread', target: thread.id, relation: 'attempt', at })
+              next = withLink(next, { type: 'host', target: host, relation: 'attempt', at })
+              if (workspace !== null) next = withLink(next, { type: 'workspace', target: workspace, relation: 'attempt', at })
+              const where = workspace !== null ? ` in ${workspace}` : attempt.skipped === null ? '' : `; ${attempt.skipped}`
+              return yield* commit(next, { actor, kind: 'linked', text: `thread ${thread.id}${where}` })
             }),
-          { discard: true },
-        )
-      })
+          )
+          if (linked.budgetMicros !== null && (yield* operationLoaded('budgets.set')))
+            yield* kernel
+              .invokeEncoded('budgets.set', {
+                budget: {
+                  id: `backlog-${linked.id}-${thread.id}`.toLowerCase().slice(0, 64),
+                  scope: 'thread',
+                  subject: thread.id,
+                  metric: 'costMicros',
+                  window: 'total',
+                  limit: linked.budgetMicros,
+                },
+              })
+              .pipe(Effect.catchCause(cause => Effect.logWarning('backlog: the item budget was not set; the run is not capped', { cause: String(cause) })))
+          const unbound: typeof agentRun.input.Type = {
+            threadId: thread.id,
+            ...(input.agent === undefined ? {} : { agent: input.agent }),
+            ...(model === undefined ? {} : { model }),
+            ...(input.wait === undefined ? {} : { wait: input.wait }),
+          }
+          // The binding rides down to the external turn, which leases exactly that account on that worker.
+          const runInput: typeof agentRun.input.Type = input.execution === undefined ? unbound : { ...unbound, execution: input.execution }
+          const run = yield* kernel.invoke(agentRun, runInput)
+          const item = yield* serialized(
+            Effect.gen(function* () {
+              const latest = yield* load(claimed.id)
+              const withRun = withLink(latest, { type: 'run', target: run.runId, relation: 'attempt', at })
+              // A `wait: true` start may already be in review (the observer moved it); only a fresh start moves to doing.
+              if (board.categoryOf(latest.status) === 'review' || board.isClosed(latest))
+                return yield* commit(withRun, { actor, kind: 'started', text: `run ${run.runId}` })
+              return yield* move(withRun, 'doing', actor, `started run ${run.runId}`, { assignee: holder, attention: 'none', attentionNote: null })
+            }),
+          )
 
-    /** The observed decision, unless `backlog.move` accepted that review and settled it itself. */
-    const onReviewObserved = (input: Parameters<typeof onReviewDecided>[0]) =>
-      Effect.suspend(() => (settledByMove.delete(input.reviewId) ? Effect.void : onReviewDecided(input)))
+          return { item, threadId: thread.id, runId: run.runId, workspace, reviewMode: settings.reviewMode ?? 'human' }
+        }).pipe(Effect.mapError(asStartError)),
+      )
+    })
 
-    /** `b:<id>` in a thread message: link the thread and (by default) move an open item to doing. */
-    const onMessage = (input: { readonly thread: string; readonly text: string }) =>
-      Effect.gen(function* () {
-        const refs = ItemRefs.inText(input.text)
-        if (refs.length === 0 || settings.refs?.link === false) return
-        const actor = yield* caller
-        yield* Effect.forEach(
-          refs,
-          ref =>
-            serialized(
-              Effect.gen(function* () {
-                const found = yield* store.find(ref)
-                if (Option.isNone(found)) return
-                const item = found.value
-                const at = yield* Clock.currentTimeMillis
-                const linked = withLink(item, { type: 'thread', target: input.thread, relation: 'discussed-in', at })
-                const category = board.categoryOf(item.status)
-                if (settings.refs?.moveToDoing !== false && (category === 'backlog' || category === 'todo'))
-                  return yield* move(linked, 'doing', actor, `referenced in thread ${input.thread}`)
-                if (linked !== item) yield* commit(linked, { actor, kind: 'linked', text: `referenced in thread ${input.thread}` })
-              }),
-            ),
-          { discard: true },
-        )
-      })
+  // ── Lifecycle reactions (observers) ──
 
-    // ── Reconcile: runs and claims ──
+  /** Items with an attempt in this thread; usually one. */
+  const ofThread = (threadId: string) => Effect.map(store.byLink('thread', threadId), items => items.filter(item => hasLink(item, 'thread', threadId)))
 
-    const reconcileRuns = Effect.gen(function* () {
+  const receipt = (item: Item, runId: string, threadId: string) =>
+    Effect.gen(function* () {
+      if (!(yield* operationLoaded(usageReport.id))) return
       const kernel = yield* Kernel
-      const now = yield* Clock.currentTimeMillis
-      const flags: Array<ReconcileFlag> = []
-      const expired: Array<string> = []
-      const runsLoaded = yield* operationLoaded(runsGet.id)
-      const all = yield* store.all()
+      const report = yield* kernel.invoke(usageReport, { groupBy: 'thread', thread: threadId })
+      const group = report.groups[0]
+      const at = yield* Clock.currentTimeMillis
+      yield* store.putReceipt({
+        item: item.id,
+        runId,
+        threadId,
+        calls: group?.calls ?? 0,
+        inputTokens: group?.inputTokens ?? 0,
+        outputTokens: group?.outputTokens ?? 0,
+        costMicros: group?.costMicros ?? 0,
+        at,
+      })
+    }).pipe(Effect.catchCause(cause => Effect.logWarning('backlog: the receipt was not recorded', { cause: String(cause) })))
+
+  const onReviewOpened = (input: { readonly threadId: string; readonly runId: string; readonly reviewId: string }) =>
+    Effect.gen(function* () {
+      const items = yield* ofThread(input.threadId)
       yield* Effect.forEach(
-        all,
+        items,
         item =>
           Effect.gen(function* () {
-            const attempt = item.links.findLast(link => link.type === 'run' && link.relation === 'attempt')
-            const thread = item.links.findLast(link => link.type === 'thread' && link.relation === 'attempt')
-            if (board.categoryOf(item.status) === 'doing' && attempt !== undefined && runsLoaded) {
-              const fetched = yield* Effect.result(kernel.invoke(runsGet, { runId: attempt.target }))
-              // Dogfooding F8: a one-shot `notre backlog start` forked its run and exited before `runs.start` recorded it;
-              // the item sat in doing with a run nobody would ever finish. An attempt whose run does not exist failed.
-              if (fetched._tag === 'Failure' && fetched.failure._tag === 'RunNotFound') {
-                const reason = `run ${attempt.target} was never recorded (the process that started it ended first)`
+            yield* receipt(item, input.runId, input.threadId)
+            yield* serialized(
+              Effect.gen(function* () {
+                const at = yield* Clock.currentTimeMillis
+                const latest = withLink(yield* load(item.id), { type: 'review', target: input.reviewId, relation: 'attempt', at })
+                // Dogfooding F21: a timer woke the thread of a done item and its review moved the item back to review.
+                // Finished work stays finished; a person reopens it, with the review linked for them to decide.
+                const category = board.categoryOf(latest.status)
+                if (category === 'done' || category === 'dropped')
+                  return yield* commit(latest, {
+                    actor: backlogService,
+                    kind: 'review',
+                    text: `opened ${input.reviewId} after the item was ${latest.status}; it stays ${latest.status} (reopen it with backlog.move to rework it)`,
+                  })
+                yield* record(item.id, { actor: backlogService, kind: 'review', text: `opened ${input.reviewId}` })
+                yield* move(latest, 'review', backlogService, `review ${input.reviewId} opened`, {
+                  attention: 'review',
+                  attentionNote: `review ${input.reviewId} waits for a decision`,
+                })
+              }),
+            )
+          }),
+        { discard: true },
+      )
+    })
+
+  /**
+   * Whether the accepted attempt's work is on its base, for `doneWhen: integrated`. The integration `reviews.accept`
+   * already ran is reused; otherwise the thread workspace is integrated here, as the person who accepted.
+   */
+  const integrationOf = (threadId: string, given: Integration | null) =>
+    Effect.gen(function* () {
+      if (given !== null) return given
+      if (!(yield* operationLoaded(workspacesIntegrate.id)))
+        return { baseAdvanced: false, upToDate: false, conflicts: 0, note: 'workspace is not loaded, so nothing was integrated' } satisfies Integration
+      const kernel = yield* Kernel
+      const result = yield* Effect.result(kernel.invoke(workspacesIntegrate, { thread: threadId }))
+
+      if (result._tag === 'Failure')
+        return {
+          baseAdvanced: false,
+          upToDate: false,
+          conflicts: 0,
+          note: `workspaces.integrate failed (${result.failure._tag}): ${messageOf(result.failure)}`,
+        } satisfies Integration
+      return {
+        baseAdvanced: result.success.baseAdvanced,
+        upToDate: result.success.upToDate,
+        conflicts: result.success.conflicts.length,
+        note: result.success.note,
+      } satisfies Integration
+    })
+
+  const onReviewDecided = (input: {
+    readonly threadId: string
+    readonly runId: string
+    readonly reviewId: string
+    readonly decision: 'accepted' | 'changes-requested' | 'rejected'
+    readonly note: string | null
+    /** What `reviews.accept` integrated; null when it did not try. */
+    readonly integration: Integration | null
+  }) =>
+    Effect.gen(function* () {
+      const actor = yield* caller
+      const items = yield* ofThread(input.threadId)
+      if (items.length === 0) return
+      const integration =
+        input.decision === 'accepted' && (settings.doneWhen ?? 'accepted') === 'integrated' ? yield* integrationOf(input.threadId, input.integration) : null
+      const integrated = integration === null || integration.baseAdvanced || integration.upToDate
+      yield* Effect.forEach(
+        items,
+        item =>
+          Effect.gen(function* () {
+            yield* receipt(item, input.runId, input.threadId)
+            yield* serialized(
+              Effect.gen(function* () {
+                const latest = yield* load(item.id)
+                yield* record(item.id, {
+                  actor,
+                  kind: 'review',
+                  text: `${input.decision} ${input.reviewId}${input.note === null ? '' : `: ${input.note}`}`,
+                })
+                if (input.decision === 'accepted' && integrated)
+                  return yield* move(
+                    latest,
+                    'done',
+                    actor,
+                    `review ${input.reviewId} accepted by ${actor.id}${integration === null ? '' : ' and integrated'}`,
+                    {
+                      claim: null,
+                      attention: 'none',
+                      attentionNote: null,
+                    },
+                  )
+                if (input.decision === 'accepted') {
+                  const why =
+                    integration?.note ?? (integration !== null && integration.conflicts > 0 ? `${integration.conflicts} conflicts` : 'the base did not move')
+                  return yield* commit(
+                    {
+                      ...latest,
+                      attention: 'blocked',
+                      attentionNote: `accepted but not integrated: ${why}. Fix it, run workspaces.integrate for thread ${input.threadId}, then move b:${item.id} to done`,
+                    },
+                    { actor: backlogService, kind: 'attention', text: `review ${input.reviewId} accepted; waiting for integration` },
+                  )
+                }
+                if (input.decision === 'changes-requested')
+                  return yield* move(latest, 'doing', actor, `changes requested on ${input.reviewId}`, { attention: 'none', attentionNote: null })
+                return yield* move(latest, 'todo', actor, `review ${input.reviewId} rejected`, {
+                  claim: null,
+                  attention: 'blocked',
+                  attentionNote: `review rejected${input.note === null ? '' : `: ${input.note}`}`,
+                })
+              }),
+            )
+          }),
+        { discard: true },
+      )
+    })
+
+  /** The observed decision, unless `backlog.move` accepted that review and settled it itself. */
+  const onReviewObserved = (input: Parameters<typeof onReviewDecided>[0]) =>
+    Effect.suspend(() => (settledByMove.delete(input.reviewId) ? Effect.void : onReviewDecided(input)))
+
+  /** `b:<id>` in a thread message: link the thread and (by default) move an open item to doing. */
+  const onMessage = (input: { readonly thread: string; readonly text: string }) =>
+    Effect.gen(function* () {
+      const refs = ItemRefs.inText(input.text)
+      if (refs.length === 0 || settings.refs?.link === false) return
+      const actor = yield* caller
+      yield* Effect.forEach(
+        refs,
+        ref =>
+          serialized(
+            Effect.gen(function* () {
+              const found = yield* store.find(ref)
+              if (Option.isNone(found)) return
+              const item = found.value
+              const at = yield* Clock.currentTimeMillis
+              const linked = withLink(item, { type: 'thread', target: input.thread, relation: 'discussed-in', at })
+              const category = board.categoryOf(item.status)
+              if (settings.refs?.moveToDoing !== false && (category === 'backlog' || category === 'todo'))
+                return yield* move(linked, 'doing', actor, `referenced in thread ${input.thread}`)
+              if (linked !== item) yield* commit(linked, { actor, kind: 'linked', text: `referenced in thread ${input.thread}` })
+            }),
+          ),
+        { discard: true },
+      )
+    })
+
+  // ── Reconcile: runs and claims ──
+
+  const reconcileRuns = Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const now = yield* Clock.currentTimeMillis
+    const flags: Array<ReconcileFlag> = []
+    const expired: Array<string> = []
+    const runsLoaded = yield* operationLoaded(runsGet.id)
+    const all = yield* store.all()
+    yield* Effect.forEach(
+      all,
+      item =>
+        Effect.gen(function* () {
+          const attempt = item.links.findLast(link => link.type === 'run' && link.relation === 'attempt')
+          const thread = item.links.findLast(link => link.type === 'thread' && link.relation === 'attempt')
+          if (board.categoryOf(item.status) === 'doing' && attempt !== undefined && runsLoaded) {
+            const fetched = yield* Effect.result(kernel.invoke(runsGet, { runId: attempt.target }))
+            // Dogfooding F8: a one-shot `notre backlog start` forked its run and exited before `runs.start` recorded it;
+            // the item sat in doing with a run nobody would ever finish. An attempt whose run does not exist failed.
+            if (fetched._tag === 'Failure' && fetched.failure._tag === 'RunNotFound') {
+              const reason = `run ${attempt.target} was never recorded (the process that started it ended first)`
+              yield* serialized(
+                Effect.flatMap(load(item.id), latest =>
+                  move(latest, 'todo', backlogService, reason, { claim: null, attention: 'blocked', attentionNote: `${reason}; retry with backlog.start` }),
+                ),
+              )
+              flags.push({ id: item.id, reason })
+              return
+            }
+            const run = fetched._tag === 'Success' ? Option.some(fetched.success) : Option.none()
+            if (Option.isSome(run)) {
+              const state = run.value.state
+              const reviewed = item.links.some(link => link.type === 'review' && link.target.startsWith(`${attempt.target}-r`))
+              if (state === 'completed' && !reviewed) {
+                if (thread !== undefined) yield* receipt(item, attempt.target, thread.target)
+                yield* serialized(
+                  Effect.flatMap(load(item.id), latest =>
+                    move(latest, 'review', backlogService, `run ${attempt.target} completed without a review gate`, {
+                      attention: 'review',
+                      attentionNote: 'the run completed without a review; a person moves it to done or back to todo',
+                    }),
+                  ),
+                )
+                flags.push({ id: item.id, reason: `run ${attempt.target} completed without a review` })
+                return
+              }
+              if (state === 'failed' || state === 'cancelled') {
+                if (thread !== undefined) yield* receipt(item, attempt.target, thread.target)
+                const reason = `run ${attempt.target} ${state}${run.value.reason === null ? '' : `: ${run.value.reason}`}`
                 yield* serialized(
                   Effect.flatMap(load(item.id), latest =>
                     move(latest, 'todo', backlogService, reason, { claim: null, attention: 'blocked', attentionNote: `${reason}; retry with backlog.start` }),
@@ -1325,88 +1369,61 @@ export const makeBacklog = (options: BacklogOptions) =>
                 flags.push({ id: item.id, reason })
                 return
               }
-              const run = fetched._tag === 'Success' ? Option.some(fetched.success) : Option.none()
-              if (Option.isSome(run)) {
-                const state = run.value.state
-                const reviewed = item.links.some(link => link.type === 'review' && link.target.startsWith(`${attempt.target}-r`))
-                if (state === 'completed' && !reviewed) {
-                  if (thread !== undefined) yield* receipt(item, attempt.target, thread.target)
-                  yield* serialized(
-                    Effect.flatMap(load(item.id), latest =>
-                      move(latest, 'review', backlogService, `run ${attempt.target} completed without a review gate`, {
-                        attention: 'review',
-                        attentionNote: 'the run completed without a review; a person moves it to done or back to todo',
-                      }),
-                    ),
-                  )
-                  flags.push({ id: item.id, reason: `run ${attempt.target} completed without a review` })
-                  return
-                }
-                if (state === 'failed' || state === 'cancelled') {
-                  if (thread !== undefined) yield* receipt(item, attempt.target, thread.target)
-                  const reason = `run ${attempt.target} ${state}${run.value.reason === null ? '' : `: ${run.value.reason}`}`
-                  yield* serialized(
-                    Effect.flatMap(load(item.id), latest =>
-                      move(latest, 'todo', backlogService, reason, { claim: null, attention: 'blocked', attentionNote: `${reason}; retry with backlog.start` }),
-                    ),
-                  )
-                  flags.push({ id: item.id, reason })
-                  return
-                }
-                // Still active: the lease follows the run.
-                if (item.claim !== null && item.claim.until <= now)
-                  yield* serialized(
-                    Effect.flatMap(load(item.id), latest =>
-                      commit({ ...latest, claim: latest.claim === null ? null : { ...latest.claim, until: now + leaseMillis } }, null),
-                    ),
-                  )
-                return
-              }
+              // Still active: the lease follows the run.
+              if (item.claim !== null && item.claim.until <= now)
+                yield* serialized(
+                  Effect.flatMap(load(item.id), latest =>
+                    commit({ ...latest, claim: latest.claim === null ? null : { ...latest.claim, until: now + leaseMillis } }, null),
+                  ),
+                )
+              return
             }
-            if (item.claim !== null && item.claim.until <= now) {
-              yield* serialized(
-                Effect.flatMap(load(item.id), latest =>
-                  commit({ ...latest, claim: null }, { actor: backlogService, kind: 'released', text: `lease of ${item.claim?.holder.id ?? '?'} expired` }),
-                ),
-              )
-              expired.push(item.id)
-            }
-          }).pipe(Effect.catchTag('ItemNotFound', error => Effect.logDebug(`backlog: b:${error.id} was removed during reconcile`))),
-        { discard: true },
-      )
-      return { runs: flags, expired }
-    })
+          }
+          if (item.claim !== null && item.claim.until <= now) {
+            yield* serialized(
+              Effect.flatMap(load(item.id), latest =>
+                commit({ ...latest, claim: null }, { actor: backlogService, kind: 'released', text: `lease of ${item.claim?.holder.id ?? '?'} expired` }),
+              ),
+            )
+            expired.push(item.id)
+          }
+        }).pipe(Effect.catchTag('ItemNotFound', error => Effect.logDebug(`backlog: b:${error.id} was removed during reconcile`))),
+      { discard: true },
+    )
 
-    return {
-      board,
-      store,
-      changes,
-      serialized,
-      commit,
-      record,
-      load,
-      nextId,
-      list,
-      get,
-      ready,
-      split,
-      create,
-      update,
-      reorder,
-      capture,
-      triage,
-      moveTo,
-      doneOnBehalf,
-      comment,
-      remove,
-      claim,
-      release,
-      start,
-      onReviewOpened,
-      onReviewDecided: onReviewObserved,
-      onMessage,
-      reconcileRuns,
-    }
+    return { runs: flags, expired }
   })
+
+  return {
+    board,
+    store,
+    changes,
+    serialized,
+    commit,
+    record,
+    load,
+    nextId,
+    list,
+    get,
+    ready,
+    split,
+    create,
+    update,
+    reorder,
+    capture,
+    triage,
+    moveTo,
+    doneOnBehalf,
+    comment,
+    remove,
+    claim,
+    release,
+    start,
+    onReviewOpened,
+    onReviewDecided: onReviewObserved,
+    onMessage,
+    reconcileRuns,
+  }
+})
 
 export type Backlog = Effect.Success<ReturnType<typeof makeBacklog>>

@@ -1,5 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, Fiber, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { improveRecord } from '../src/contracts.ts'
@@ -75,6 +80,7 @@ const heldWakeRecorder = (wakes: Array<Woke>, arrived: Deferred.Deferred<void>, 
               yield* Deferred.succeed(arrived, void 0)
               yield* Deferred.await(release)
             }
+
             return { summary: 'recorded' }
           }),
       }),

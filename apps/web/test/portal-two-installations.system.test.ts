@@ -1,6 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { makeMembersPlugin } from '@notrecode/members'
 import { orgsCreate, threadsShare } from '@notrecode/members/contracts'
@@ -9,7 +11,7 @@ import { relayPlugin } from '@notrecode/relay'
 import { makeRelayPortals, RelayPortals, type RelayPortalsShape } from '@notrecode/relay/config'
 import { devicesPair, relayPair, relayServe, relayStatus } from '@notrecode/relay/contracts'
 import { serveRelay } from '@notrecode/relay/node'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/kernel-test/database'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { makeNodeHttpServer } from '@notrecode/transport'
@@ -17,7 +19,7 @@ import { type Browser, type Page, chromium } from '@playwright/test'
 import { Context, Deferred, Effect, Exit, Fiber, FileSystem, Layer, Path, Queue, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
-import { writeScreenshotReported } from './screenshot-write.ts'
+import { writeScreenshotReported } from '@notrecode/web-testing'
 
 /**
  * A portal through two installations, in a real browser: the owner installation opens a portal on a dev server's port,
@@ -88,9 +90,11 @@ const devServerPort = Effect.gen(function* () {
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
       if (request.headers.upgrade?.toLowerCase() === 'websocket') return yield* hmrSocket(yield* request.upgrade)
+
       return HttpServerResponse.html(devServerPage)
     }),
   )
+
   return Number(new URL(HttpServer.formatAddress(server.address)).port)
 })
 
@@ -114,6 +118,7 @@ const install = (options: {
     const database = yield* Layer.build(SqlitePlatform.node({ filename: options.filename }))
     const context = options.registry === undefined ? database : Context.add(database, RelayPortals, options.registry)
     const kernel = yield* makeKernel(options.plugins).pipe(Effect.provide(context))
+
     return { kernel, context } satisfies Installation
   })
 
@@ -142,6 +147,7 @@ const ownerInstallation = (options: { readonly relay: { readonly wsUrl: string }
     yield* Deferred.await(connected)
     assert.strictEqual((yield* registry.current).length, 1, 'the portals plugin registered its relay server')
     yield* installation.kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(alice), Effect.provide(context))
+
     return installation
   })
 
@@ -166,6 +172,7 @@ const pairInstallation = (options: { readonly owner: Installation; readonly peer
     assert.isAbove(pairing.link.length, 0, 'devices.pair prints the link the other installation pairs with')
     yield* options.peer.kernel.invoke(relayPair, { link: pairing.link }).pipe(Effect.provide(options.peer.context))
     const status = yield* options.peer.kernel.invoke(relayStatus, {}).pipe(Effect.provide(options.peer.context))
+
     return status.installation
   })
 

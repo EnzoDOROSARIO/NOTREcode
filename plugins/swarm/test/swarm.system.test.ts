@@ -3,13 +3,14 @@ import { assert, describe, it } from '@effect/vitest'
 import { backlogPlugin } from '@notrecode/backlog'
 import { backlogCapture } from '@notrecode/backlog/contracts'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
-import { CurrentInvocation, type KernelShape } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { human } from '@notrecode/kernel-test/invocation'
 import { runsPlugin } from '@notrecode/runs'
 import { workstreamPlugin } from '@notrecode/workstream'
-import { vcsGraphPlugin } from '@notrecode/workspace-jj'
-import { makeJj } from '@notrecode/workspace-jj/jj'
+import { vcsGraphPlugin } from '@notrecode/workspace'
+import { makeJj } from '@notrecode/workspace/jj'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { type SwarmPacket, SwarmRefused, swarmPlugin, swarmPlan } from '../src/index.ts'
 
@@ -41,6 +42,7 @@ const repository = Effect.gen(function* () {
   yield* jj.text(['bookmark', 'create', 'main', '-r', '@'], { cwd: root })
   const base = (yield* jj.text(['log', '-r', '@', '--no-graph', '-T', 'commit_id'], { cwd: root })).trim()
   yield* jj.text(['new'], { cwd: root })
+
   return { root, base }
 })
 
@@ -76,6 +78,7 @@ const scenario = <A, E>(use: (kernel: KernelShape, scratch: { readonly root: str
 const refused = (kernel: KernelShape, input: SwarmPacket) =>
   Effect.gen(function* () {
     const failure = yield* Effect.flip(kernel.invoke(swarmPlan, input))
+
     if (!(failure instanceof SwarmRefused)) throw new Error(`expected a SwarmRefused, got ${failure._tag}`)
     return failure
   })

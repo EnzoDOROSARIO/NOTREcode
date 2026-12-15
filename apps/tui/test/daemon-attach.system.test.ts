@@ -82,6 +82,7 @@ const started = (home: string) =>
     const slot: ServerSlot = yield* eventually(readServer(home), 'the shared server wrote no server.json', '60 seconds')
     const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
     const info: ServerInfo = yield* servingAt({ url: slot.file.url, token }, 'the daemon this test started')
+
     assert.strictEqual(info.pid, handle.pid, 'the slot belongs to the daemon this test spawned, not to another one')
     assert.strictEqual(info.sessions, 0, 'no terminal has attached yet')
     return { handle, slot, token, info }

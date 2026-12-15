@@ -1,6 +1,7 @@
 import { agentContext } from '@notrecode/agent-loop/context'
 import { agentEvents, agentInterrupt, agentRun, agentsGet, agentsList, agentSteer, agentTools, contextCompact } from '@notrecode/agent-loop/contracts'
-import { eventsPublish, eventsRecent, eventsWatch, toolsList, toolsSearch } from '@notrecode/mcp/contracts'
+import { toolsList } from '@notrecode/runtime-contracts/exposure'
+import { eventsPublish, eventsRecent, eventsWatch, toolsSearch } from '@notrecode/mcp/contracts'
 import {
   runsApprove,
   runsCancel,

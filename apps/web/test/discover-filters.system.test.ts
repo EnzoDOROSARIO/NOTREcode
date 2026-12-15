@@ -1,8 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { openSession, platform, webmcpBrowser, type Viewport } from './dev-session.ts'
-import { pairedTools } from './paired-page.ts'
+import { openSession, pairedTools, platform, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
 
 /**
  * Discover's filter column, on the real app (owner r75, the Steam store's Narrow by …): a checkbox column on the RIGHT,
@@ -52,6 +51,7 @@ const openDiscover = (page: Page, tools: Effect.Success<ReturnType<typeof paired
         .first()
         .waitFor({ timeout: 30_000 }),
     )
+
     return { first: one[0] ?? '', second: id ?? '' }
   })
 

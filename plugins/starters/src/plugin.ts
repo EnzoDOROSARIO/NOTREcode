@@ -1,8 +1,12 @@
-import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { startersList } from './contracts.ts'
 import { deriveStarters } from './derive.ts'
 import { readFacts } from './facts.ts'
+import { starterSuggestions, startersSlot } from './ui-metadata.ts'
 
 /**
  * Three starter tasks for an empty thread (VISION §2.14). The project comes from the installation (`runtime.info`): a
@@ -23,6 +27,7 @@ const projectOf = Effect.gen(function* () {
   if (!(yield* registered('runtime.info'))) return null
   const kernel = yield* Kernel
   const info = decodeWhere(yield* kernel.invokeEncoded('runtime.info', {}))
+
   return Option.isNone(info) ? null : info.value.project
   // A runtime that refuses the read answers "no project": the empty page then draws nothing, which is what a projectless
   // installation looks like anyway. A project directory that is missing still fails, in readFacts.
@@ -41,6 +46,7 @@ export const startersPlugin = (dependencies: StartersDependencies = {}) =>
     setup: Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
+
       const project = dependencies.project ?? projectOf
       return [
         contribute(startersList).impl({
@@ -50,9 +56,11 @@ export const startersPlugin = (dependencies: StartersDependencies = {}) =>
               const root = yield* project
               if (root === null) return { project: null, tasks: [], unreadable: 0 }
               const facts = yield* readFacts({ fs, path, root })
+
               return { project: root, tasks: deriveStarters(facts), unreadable: facts.unreadable }
             }),
         }),
+        contributeUi({ plugin: 'starters', entries: [startersSlot, starterSuggestions] }),
       ]
     }),
   })

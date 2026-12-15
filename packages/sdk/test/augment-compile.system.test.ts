@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { generateFromClient } from '../src/generate.ts'
@@ -63,6 +65,7 @@ const project = (options: { readonly fs: FileSystem.FileSystem; readonly path: P
         include: ['consumer.ts', 'notrecode-operations.ts'],
       }),
     )
+
     return directory
   })
 
@@ -76,6 +79,7 @@ const compile = (directory: string) =>
         ChildProcess.make(path.join(root, 'node_modules/.bin/tsrs'), ['--noEmit', '-p', path.join(directory, 'tsconfig.json')]),
       )
       const [exitCode, output] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.all))], { concurrency: 'unbounded' })
+
       return { exitCode: Number(exitCode), output }
     }),
   )
@@ -95,9 +99,9 @@ describe('sdk:gen --augment', () => {
         const dirs = yield* scratch
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = path.join(import.meta.dirname, '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
-        yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
-        yield* fs.makeDirectory(root, { recursive: true })
+        const runtimeDirectory = path.join(import.meta.dirname, '.runtime')
+        yield* fs.makeDirectory(runtimeDirectory, { recursive: true })
+        const root = yield* fs.makeTempDirectoryScoped({ directory: runtimeDirectory })
 
         const client: NotrecodeClient = yield* scoped(() => connectLocal({ home: dirs.home, project: null, plugins: [notesPlugin] }))
         // No `--only`: the generator must skip what `@notrecode/sdk/registry` already declares, or the consumer's

@@ -1,6 +1,9 @@
-import { CallerGrant, callerRootedAtOwner, CurrentInvocation, Kernel } from '@notrecode/kernel'
+import { CallerGrant, callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { InstallationDirectories } from '@notrecode/runtime-contracts/installation-directories'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
-import type { Exposure } from '@notrecode/mcp/contracts'
+import { Host } from '@notrecode/host'
+import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 import { AccountSlug } from './account-slug.ts'
 import { AccountKind, localHost } from './contracts.ts'
 import { dshRowAlias } from './dsh-credentials.ts'
@@ -49,6 +52,7 @@ type Account = typeof Account.Type
 const AccountsListed = Schema.Array(Schema.Struct({ account: Account }))
 
 const SecretEntry = Schema.Struct({ alias: Schema.String, state: Schema.Literals(['set', 'missing']) })
+const decodeSecretsListed = Schema.decodeUnknownEffect(Schema.Struct({ secrets: Schema.Array(SecretEntry) }))
 
 /** A row as DSH writes it: the fields this run reads, and nothing else. */
 const StoredRow = Schema.Struct({
@@ -101,7 +105,7 @@ const dshKindOf = (dshKind: string): AccountKind => {
 }
 
 /**
- * The account id a DSH row gets: `<provider>-<label slug>` from the row's name (`claude-a`, `opencode-go-mathias`), so an
+ * The account id a DSH row gets: `<provider>-<label slug>` from the row's name (`claude-a`, `opencode-go-work`), so an
  * import names accounts for what they are instead of for the route they came from. Two rows that would share a slug get
  * the numeric suffix `AccountSlug.unique` picks; an id an existing account already holds stays a conflict, because an
  * import never overwrites an account.
@@ -207,7 +211,7 @@ const explicitFor = (options: {
     if (!mapped.startsWith('/'))
       return stayed(
         `the home mapped for this row is not an absolute path (${mapped})`,
-        `Pass the official CLI home's absolute path: --homes '{"${options.row.instanceId}":"/home/me/.local/share/opencode"}'.`,
+        `Pass the official CLI home's absolute path: --homes '{"${options.row.instanceId}":"<home>/.local/share/opencode"}'.`,
       )
     const kind = options.row.kind === 'opencode-go' ? 'opencode' : options.row.kind === 'github-copilot' ? 'copilot' : options.row.kind
     if (kind !== 'codex' && kind !== 'claude' && kind !== 'vibe' && kind !== 'opencode' && kind !== 'copilot')
@@ -311,7 +315,7 @@ const importAccounts = Effect.fn('dsh accounts import')(function* (options: Impo
   )
   // Never a value: `secrets.list` answers aliases, whether each resolves, and where it lives.
   const knownSecrets = yield* kernel.invokeEncoded('secrets.list', {}).pipe(
-    Effect.flatMap(output => Schema.decodeUnknownEffect(Schema.Struct({ secrets: Schema.Array(SecretEntry) }))(output)),
+    Effect.flatMap(output => decodeSecretsListed(output)),
     Effect.map(report => new Set(report.secrets.filter(entry => entry.state === 'set').map(entry => entry.alias))),
     Effect.orElseSucceed(() => new Set<string>()),
   )
@@ -413,6 +417,7 @@ const importAccounts = Effect.fn('dsh accounts import')(function* (options: Impo
     imported: created.size,
   }
   yield* Effect.annotateCurrentSpan({ rows: counts.rows, home: counts.home, secret: counts.secret, skipped: counts.skipped })
+
   const attachable = counts.home + counts.secret
   return {
     source: file,
@@ -429,7 +434,7 @@ const importAccounts = Effect.fn('dsh accounts import')(function* (options: Impo
 })
 
 /** One row: reserve its id and home, take the owner's mapping, then DSH's own rule, then check the home is there. */
-const place = (input: {
+const place = Effect.fn('ai-accounts place')(function* (input: {
   readonly fs: FileSystem.FileSystem
   readonly row: DshAccountRow
   readonly options: ImportAccountsOptions
@@ -439,74 +444,73 @@ const place = (input: {
   readonly usedIds: Map<string, string>
   readonly usedHomes: Map<string, string>
   readonly seen: Set<string>
-}): Effect.Effect<Planned> =>
-  Effect.gen(function* () {
-    const { row } = input
-    // A row this run already named keeps base; a second row with the same slug takes a numeric suffix. An id an existing
-    // account holds stays a conflict below: the import never overwrites an account.
-    const base = accountIdOf(row)
-    const account = input.usedIds.has(base) ? AccountSlug.unique(base, new Set([...input.takenIds.keys(), ...input.usedIds.keys()])) : base
-    const done = (placement: Placement) => Effect.succeed({ row, account, placement })
-    if (input.seen.has(row.instanceId))
-      return yield* done(conflicted('this DSH row is listed twice in the store', 'Remove the duplicate row in DSH, then re-run.'))
-    input.seen.add(row.instanceId)
-    input.usedIds.set(account, row.instanceId)
-    const chosen =
-      explicitFor({ row, account, homes: input.options.homes, secrets: input.options.secrets, knownSecrets: input.knownSecrets }) ??
-      placementFor(row, account, input.knownSecrets)
-    // A CLI home is the account: a row naming a home an account of its kind already holds is that account, whatever id
-    // DSH or detection minted for it, so it reads as already here instead of a conflict or a second id.
-    const attachedAs = chosen._tag === 'home' ? input.takenHomes.get(chosen.profileDir) : undefined
-    if (chosen._tag === 'home' && attachedAs !== undefined && attachedAs.kind === chosen.kind)
-      return {
-        row,
-        account: attachedAs.id,
-        placement: stayed(`already here as ${attachedAs.id}: its CLI home ${chosen.profileDir} is that account`, 'Nothing to do.'),
-      }
-    const held = input.takenIds.get(account)
-    if (held !== undefined)
-      return yield* done(
-        conflicted(
-          `an account named ${account} already exists here (a ${held.kind} account)`,
-          `Keep it, or \`notre accounts remove ${account} --confirm\` first: an import never overwrites an account.`,
-        ),
-      )
-    if (chosen._tag !== 'home') return yield* done(chosen)
-    if (attachedAs !== undefined)
-      return yield* done(
-        conflicted(
-          `the home ${chosen.profileDir} is already attached as ${attachedAs.id}, a ${attachedAs.kind} account`,
-          'Attach this row to an official CLI home of its own with --homes, or remove the account that holds this one.',
-        ),
-      )
-    const claimedBy = input.usedHomes.get(chosen.profileDir)
-    if (claimedBy !== undefined)
-      return yield* done(
-        conflicted(
-          `the home ${chosen.profileDir} is already attached by the DSH row ${claimedBy}`,
-          'Give one of the two rows its own home (both DSH rows name the same directory), then re-run.',
-        ),
-      )
-    input.usedHomes.set(chosen.profileDir, row.instanceId)
-    const there = yield* input.fs.stat(chosen.profileDir).pipe(
-      Effect.map(info => info.type === 'Directory'),
-      Effect.orElseSucceed(() => false),
-    )
-    if (there) return yield* done(chosen)
-    if (chosen.privateHome === true)
-      return yield* done(
-        stayed(
-          `the private Codex home (DSH's shadow home) ${chosen.profileDir} does not exist yet`,
-          `Sign that account in with \`CODEX_HOME=${chosen.profileDir} codex login\`, or attach the home you mean with --homes; notrecode never seeds a credential.`,
-        ),
-      )
+}): Effect.fn.Return<Planned> {
+  const { row } = input
+  // A row this run already named keeps base; a second row with the same slug takes a numeric suffix. An id an existing
+  // account holds stays a conflict below: the import never overwrites an account.
+  const base = accountIdOf(row)
+  const account = input.usedIds.has(base) ? AccountSlug.unique(base, new Set([...input.takenIds.keys(), ...input.usedIds.keys()])) : base
+  const done = (placement: Placement) => Effect.succeed({ row, account, placement })
+  if (input.seen.has(row.instanceId))
+    return yield* done(conflicted('this DSH row is listed twice in the store', 'Remove the duplicate row in DSH, then re-run.'))
+  input.seen.add(row.instanceId)
+  input.usedIds.set(account, row.instanceId)
+  const chosen =
+    explicitFor({ row, account, homes: input.options.homes, secrets: input.options.secrets, knownSecrets: input.knownSecrets }) ??
+    placementFor(row, account, input.knownSecrets)
+  // A CLI home is the account: a row naming a home an account of its kind already holds is that account, whatever id
+  // DSH or detection minted for it, so it reads as already here instead of a conflict or a second id.
+  const attachedAs = chosen._tag === 'home' ? input.takenHomes.get(chosen.profileDir) : undefined
+  if (chosen._tag === 'home' && attachedAs !== undefined && attachedAs.kind === chosen.kind)
+    return {
+      row,
+      account: attachedAs.id,
+      placement: stayed(`already here as ${attachedAs.id}: its CLI home ${chosen.profileDir} is that account`, 'Nothing to do.'),
+    }
+  const held = input.takenIds.get(account)
+  if (held !== undefined)
     return yield* done(
-      stayed(
-        `the home ${chosen.profileDir} this row names does not exist`,
-        `Sign the account in once in a profile of its own (${loginSteps(account, chosen.kind)}), or attach the home you mean with --homes.`,
+      conflicted(
+        `an account named ${account} already exists here (a ${held.kind} account)`,
+        `Keep it, or \`notre accounts remove ${account} --confirm\` first: an import never overwrites an account.`,
       ),
     )
-  })
+  if (chosen._tag !== 'home') return yield* done(chosen)
+  if (attachedAs !== undefined)
+    return yield* done(
+      conflicted(
+        `the home ${chosen.profileDir} is already attached as ${attachedAs.id}, a ${attachedAs.kind} account`,
+        'Attach this row to an official CLI home of its own with --homes, or remove the account that holds this one.',
+      ),
+    )
+  const claimedBy = input.usedHomes.get(chosen.profileDir)
+  if (claimedBy !== undefined)
+    return yield* done(
+      conflicted(
+        `the home ${chosen.profileDir} is already attached by the DSH row ${claimedBy}`,
+        'Give one of the two rows its own home (both DSH rows name the same directory), then re-run.',
+      ),
+    )
+  input.usedHomes.set(chosen.profileDir, row.instanceId)
+  const there = yield* input.fs.stat(chosen.profileDir).pipe(
+    Effect.map(info => info.type === 'Directory'),
+    Effect.orElseSucceed(() => false),
+  )
+  if (there) return yield* done(chosen)
+  if (chosen.privateHome === true)
+    return yield* done(
+      stayed(
+        `the private Codex home (DSH's shadow home) ${chosen.profileDir} does not exist yet`,
+        `Sign that account in with \`CODEX_HOME=${chosen.profileDir} codex login\`, or attach the home you mean with --homes; notrecode never seeds a credential.`,
+      ),
+    )
+  return yield* done(
+    stayed(
+      `the home ${chosen.profileDir} this row names does not exist`,
+      `Sign the account in once in a profile of its own (${loginSteps(account, chosen.kind)}), or attach the home you mean with --homes.`,
+    ),
+  )
+})
 
 /**
  * The store names accounts and homes on this machine, so only the person at its keyboard reads it: an agent, a remote
@@ -531,16 +535,17 @@ const refusedCaller = (participant: { readonly kind: string; readonly id: string
 /** One environment variable, as the process the runtime booted in sees it; absent is absent, never a failure. */
 const variable = (name: string) => Config.option(Config.String(name)).pipe(Effect.orElseSucceed((): Option.Option<string> => Option.none()))
 
-/** The DSH home a run reads: the flag, then `$DSH_HOME`, then DSH's own `~/.dsh`. */
+/** The DSH home a run reads: the flag, then the one resolver (`$DSH_HOME`, else DSH's documented default). */
 const dshHomeOf = Effect.fn('dsh accounts home')(function* (given: string | undefined) {
   const path = yield* Path.Path
-  const root = (value: Option.Option<string>) => Option.filter(value, each => each.trim() !== '')
   if (given !== undefined) return given
-  const configured = root(yield* variable('DSH_HOME'))
-  if (Option.isSome(configured)) return configured.value.trim()
-  const home = root(yield* variable('HOME'))
-  if (Option.isSome(home)) return path.join(home.value.trim(), '.dsh')
-  return yield* failed('the DSH home could not be worked out', 'Pass --from <dir> (or set DSH_HOME) to name the DSH home whose accounts you mean.')
+  const host = yield* Host
+  const env = yield* InstallationDirectories.environment
+  const dshHome = InstallationDirectories.harnessesOf({ env, platform: host.platform, path }).dsh
+  if (dshHome === undefined || !path.isAbsolute(dshHome))
+    return yield* failed('the DSH home could not be worked out', 'Pass --from <dir> (or set DSH_HOME) to name the DSH home whose accounts you mean.')
+
+  return dshHome
 })
 
 const nothingToImport = (file: string): ImportResult => ({

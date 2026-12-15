@@ -93,6 +93,7 @@ const readPush = (device: PushDeviceShape, client: Client) =>
     if (unsupported) return PushSettingsMessage.Ready({ status: { supported: false, permission: 'default', subscribed: false } })
     const permission = yield* device.permission
     const stored = yield* ownSubscriptions(client)
+
     return PushSettingsMessage.Ready({ status: { supported: true, permission, subscribed: stored.length > 0 } })
   }).pipe(
     Effect.catch(error =>
@@ -121,6 +122,7 @@ const turnPush = (device: PushDeviceShape, client: Client, on: boolean) =>
     const { publicKey } = yield* client.invoke(pushPublicKey, {})
     const subscription = yield* device.subscribe(publicKey)
     yield* client.invoke(pushSubscribe, subscription)
+
     return PushSettingsMessage.Done({ notice: 'Push notifications are on for this device.' })
   }).pipe(Effect.catch(error => Effect.succeed(PushSettingsMessage.Failed({ error: `${reasonOf('Push could not be turned on', error)}.` }))))
 
@@ -133,6 +135,7 @@ export class ReadPush extends Command.Service<ReadPush>()('web-push-settings/Rea
     Effect.gen(function* () {
       const client = yield* KernelClient
       const device = yield* PushDevice
+
       return () => readPush(device, client)
     }),
   )
@@ -146,6 +149,7 @@ export class TurnPush extends Command.Service<TurnPush>()('web-push-settings/Tur
     Effect.gen(function* () {
       const client = yield* KernelClient
       const device = yield* PushDevice
+
       return ({ on }: { readonly on: boolean }) => turnPush(device, client, on)
     }),
   )

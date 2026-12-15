@@ -17,6 +17,7 @@ import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { stackIcons, stackRow } from '@notrecode/web-plugin/stack-card'
 import { Clock, Effect, Layer, Schema, Stream } from 'effect'
 import { delegationTurnChildren, TurnChild } from '../contracts.ts'
+import { SubagentLabels } from './subagent-labels.ts'
 
 /**
  * DSH's per-turn subagent rows (`@dshfiles/chat` run fold, MIT), each one line as dshfiles' Live work dock draws it
@@ -62,6 +63,7 @@ export const TurnSubagentsMessage = UiSchema.TaggedEnum({
   RetryFailed: { id: Schema.String, message: Schema.String },
   /** A failed CLI subagent's Copy failure details: what it was asked, its last steps and its error, for the turn. */
   PressedCopy: { id: Schema.String },
+  PressedCall: { id: Schema.String },
   Copied: { ok: Schema.Boolean },
 })
 
@@ -74,6 +76,7 @@ export class LoadTurnSubagents extends Command.Service<LoadTurnSubagents>()('tur
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
+
       const threadId = params.threadId ?? ''
       const runId = params['runId'] ?? ''
       // The running turn's line (`timeline.turn.live`) says `turn: running`; its footer says nothing, the turn is over.
@@ -102,6 +105,7 @@ export class AskStopTurnSubagent extends Command.Service<AskStopTurnSubagent>()(
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ id, name }: { readonly id: string; readonly name: string }) =>
         askPerson<typeof TurnSubagentsMessage.Type>(dialogs, {
           plugin: 'delegation',
@@ -128,6 +132,7 @@ export class StopTurnSubagent extends Command.Service<StopTurnSubagent>()('turn-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invokeById('agent.interrupt', { runId: id, reason: "Stopped from its turn's subagent list." }).pipe(
           Effect.flatMap(value => decodeInterrupted(value)),
@@ -148,6 +153,7 @@ export class RetryTurnSubagent extends Command.Service<RetryTurnSubagent>()('tur
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(runsRetry, { runId: id }).pipe(
           Effect.match({
@@ -345,7 +351,7 @@ const styles = {
     display: 'grid',
     flex: 1,
     // The model takes what its name needs (right-aligned, so models still end on one x): the rest goes to the name.
-    gridTemplateColumns: '14px minmax(0, 1fr) fit-content(9rem) 3.5rem 14px',
+    gridTemplateColumns: '14px minmax(0, 1fr) fit-content(14rem) 3.5rem 14px',
     gridTemplateAreas: '"glyph title model time chevron"',
     alignItems: 'center',
     columnGap: 1.5,
@@ -413,11 +419,16 @@ const styles = {
     alignItems: 'center',
     gap: 0.75,
     minWidth: 0,
+    // Wider than its column (a long model and login), it is cut here, never spilled over the outcome beside it.
+    maxWidth: '100%',
+    overflow: 'hidden',
     color: 'fg-muted',
     fontSize: 'xs',
     '&:empty': { visibility: 'hidden' },
   }),
   modelName: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  preview: css.class({ display: 'flex', alignItems: 'center', gap: 2, minWidth: 0, marginLeft: 'auto', color: 'fg-muted', fontSize: 'xs' }),
+  previewItem: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0 }),
   // Its own ↗ beside the row (dshfiles' action column): the thread a delegation ran in, or the CLI's call in this thread.
   go: css.class({
     display: 'inline-flex',
@@ -715,9 +726,36 @@ const modelView = Def.fragment((h, row: TurnChild) =>
     ),
 )
 
+/** How many running subagents a folded header names before "+N". */
+const previewed = 3
+
+/** A folded header's running subagents: model mark, model and time each, the rest counted. */
+const runningPreview = Def.fragment((h, model: Model) => {
+  const running = turnOwn(model.rows).filter(row => row.state === 'running')
+  if (running.length === 0) return null
+  const rest = running.length - previewed
+  return h.span
+    .class(classes(styles.preview, truncate))
+    .attr('data-part', 'preview')
+    .children(
+      ...running.slice(0, previewed).map(row =>
+        h.span
+          .key(row.id)
+          .class(styles.previewItem)
+          .attr('data-preview', row.id)
+          .children(
+            row.model !== null && providerIcon(h, { agent: '', provider: '', model: row.model }),
+            row.model !== null && h.span.class(styles.modelName).children(SubagentLabels.shortModel(row.model)),
+            h.span.class(styles.time).children(SubagentLabels.elapsed(row, model.now)),
+          ),
+      ),
+      rest > 0 && h.span.attr('data-part', 'preview-more').children(`+${String(rest)}`),
+    )
+})
+
 /** An opened row's detail: its whole task, its steps, its closing message and its actions. */
 const bodyView = Def.fragment((h, model: Model, row: TurnChild, childCount: number) => {
-  const goLabel = row.threadId === null ? 'Show its call' : 'Open thread'
+  const goLabel = row.threadId === null ? 'Show its call' : 'Open in a tab'
   return h.div
     .attr('id', `turn-subagent-body-${row.id}`)
     .class(styles.body)
@@ -730,8 +768,8 @@ const bodyView = Def.fragment((h, model: Model, row: TurnChild, childCount: numb
       partLabel(h, 'Asked'),
       h.p.class(styles.task).attr('data-part', 'task').children(row.task),
       // A CLI subagent has no thread to open: its steps read here, followed live while it runs.
-      row.steps.length === 0 ? null : partLabel(h, `Steps · ${String(row.steps.length)}`),
-      row.steps.length === 0 ? null : stepsView(h, row),
+      row.steps.length !== 0 && partLabel(h, `Steps · ${String(row.steps.length)}`),
+      row.steps.length !== 0 && stepsView(h, row),
       // The whole closing message, nothing cut: the row above only had room for its first line. A one-line answer the
       // outcome line already reads whole is not said twice, and a running one whose work reads above (its steps, or its
       // own subagents' rows) needs no word that it runs.
@@ -741,30 +779,28 @@ const bodyView = Def.fragment((h, model: Model, row: TurnChild, childCount: numb
             partLabel(h, row.state === 'failed' ? 'Why it failed' : row.state === 'running' ? 'Latest' : 'Answer'),
             h.p.class(styles.text).attr('data-part', 'detail').children(closingOf(row)),
           ]),
-      row.source === 'cli' && row.state !== 'failed'
-        ? null
-        : h.div.class(styles.actions).children(
-            row.state === 'failed' ? retryView(h, model, row) : null,
-            // A delegation's thread opens beside its Stop and Retry; a CLI's call is the row's own ↗ alone.
-            row.source === 'cli'
-              ? null
-              : h.button
-                  .attr('type', 'button')
-                  .class(styles.open)
-                  .attr('data-part', 'open')
-                  .on('click', TurnSubagentsMessage.Pressed({ id: row.id }))
-                  .children(goLabel, h.span.class(classes(stackIcons.external, styles.openIcon)).attr('aria-hidden', 'true')),
-            // A notrecode child that still works can be stopped here; a CLI's own subagent belongs to its CLI.
-            row.state === 'running' && row.source === 'notrecode'
-              ? h.button
-                  .attr('type', 'button')
-                  .class(styles.open)
-                  .attr('data-part', 'stop')
-                  .disabled(model.stopping.includes(row.id))
-                  .on('click', TurnSubagentsMessage.PressedStop({ id: row.id }))
-                  .children('Stop subagent')
-              : null,
-          ),
+      !(row.source === 'cli' && row.state !== 'failed') &&
+        h.div.class(styles.actions).children(
+          row.state === 'failed' && retryView(h, model, row),
+          // A delegation's thread opens beside its Stop and Retry; a CLI's call is the row's own ↗ alone.
+          row.source !== 'cli' &&
+            h.button
+              .attr('type', 'button')
+              .class(styles.open)
+              .attr('data-part', 'open')
+              .on('click', TurnSubagentsMessage.Pressed({ id: row.id }))
+              .children(goLabel, h.span.class(classes(stackIcons.external, styles.openIcon)).attr('aria-hidden', 'true')),
+          // A notrecode child that still works can be stopped here; a CLI's own subagent belongs to its CLI.
+          row.state === 'running' &&
+            row.source === 'notrecode' &&
+            h.button
+              .attr('type', 'button')
+              .class(styles.open)
+              .attr('data-part', 'stop')
+              .disabled(model.stopping.includes(row.id))
+              .on('click', TurnSubagentsMessage.PressedStop({ id: row.id }))
+              .children('Stop subagent'),
+        ),
     )
 })
 
@@ -776,7 +812,7 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild): RowItem => {
   const duration = TurnSubagentRows.duration(row, model.now)
   const open = model.open.includes(row.id)
   const bodyId = `turn-subagent-body-${row.id}`
-  const goLabel = row.threadId === null ? 'Show its call' : 'Open thread'
+  const goLabel = row.threadId === null ? 'Show its call' : 'Open in a tab'
   const children = childrenOf(model.rows, row.id)
   const nested = children.length === 0 ? null : TextKit.plural({ count: children.length, one: 'subagent' })
   return h.li.key(row.id).children(
@@ -803,7 +839,7 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild): RowItem => {
               .attr('data-part', 'heading')
               .children(
                 h.span.class(classes(styles.name, truncate)).attr('data-part', 'name').children(row.name),
-                nested === null ? null : h.span.class(styles.nested).attr('data-part', 'nested').children(nested),
+                nested !== null && h.span.class(styles.nested).attr('data-part', 'nested').children(nested),
                 h.span.class(styles.outcome).attr('data-part', 'outcome').attr('data-state', row.state).children(outcome),
               ),
             modelView(h, row),
@@ -822,7 +858,19 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild): RowItem => {
           .attr('aria-label', `${goLabel}: ${row.name}`)
           .attr('data-tip', goLabel)
           .on('click', TurnSubagentsMessage.Pressed({ id: row.id }))
-          .children(h.span.class(classes(stackIcons.external, styles.openIcon)).attr('aria-hidden', 'true')),
+          .children(h.span.class(classes(row.threadId === null ? iconMasks.target : stackIcons.external, styles.openIcon)).attr('aria-hidden', 'true')),
+        // The call that started it, in this thread (the ↗ opens its own thread instead): a target, not a second arrow.
+        row.threadId !== null &&
+          row.callId !== null &&
+          h.button
+            .attr('type', 'button')
+            .class(styles.go)
+            .attr('data-part', 'call')
+            .attr('data-turn-subagent-call', row.id)
+            .attr('aria-label', `Show the call that started it: ${row.name}`)
+            .attr('data-tip', 'Show the call that started it')
+            .on('click', TurnSubagentsMessage.PressedCall({ id: row.id }))
+            .children(h.span.class(classes(iconMasks.target, styles.openIcon)).attr('aria-hidden', 'true')),
       ),
     // Its own subagents right under it, one level in (GitHub's sub-issues), then its own detail, both on one guide.
     !open
@@ -916,9 +964,16 @@ export const TurnSubagentsNoDeps = Def.make({
     Pressed: ($, { id }) => {
       const row = $.model.rows.find(each => each.id === id)
       if (row === undefined) return $
-      if (row.threadId !== null) return $.emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: row.threadId } }))
-      // The thread opens the call, and the closed fold that holds it, then scrolls to it.
+      // Its thread in a tab, or the one already open on it (owner 2026-12-14): as any other thread opens.
+      const panel = SubagentLabels.panelOf(row)
+      if (panel !== null) return $.emit(IslandEvents.OpenPanel(panel))
+      // A row with no thread of its own: the thread opens the call, and the closed fold that holds it, then scrolls to it.
       if (row.callId === null) return $
+      return $.emit(IslandEvents.RunCommand({ command: 'timeline.tool.reveal', input: { callId: row.callId } }))
+    },
+    PressedCall: ($, { id }) => {
+      const row = $.model.rows.find(each => each.id === id)
+      if (row === undefined || row.callId === null) return $
       return $.emit(IslandEvents.RunCommand({ command: 'timeline.tool.reveal', input: { callId: row.callId } }))
     },
   },
@@ -940,32 +995,33 @@ export const TurnSubagentsNoDeps = Def.make({
       .attr('data-turn-subagents', String(model.rows.length))
       .attr('data-turn-subagents-run', model.runId === '' ? undefined : model.runId)
       .children(
-        model.rows.length === 0
-          ? null
-          : h.button
-              .attr('type', 'button')
-              .class(styles.head)
-              .attr('data-part', 'summary')
-              .attr('aria-expanded', folded ? 'false' : 'true')
-              .attr('aria-controls', listId)
-              .attr('aria-label', TurnSubagentRows.summary(model.rows))
-              .on('click', TurnSubagentsMessage.Toggled())
-              .children(
-                h.span.class(iconMasks.chevronDown).attr('data-part', 'chevron').attr('aria-hidden', 'true'),
-                h.span
-                  .class(styles.total)
-                  .attr('data-part', 'count')
-                  .children(TextKit.plural({ count: turnOwn(model.rows).length, one: 'subagent' })),
-                h.span
-                  .class(classes(styles.counts, truncate))
-                  .children(...countsOf(model.rows).map(count => h.span.key(count.state).attr('data-state', count.state).children(count.text))),
-                // One row shows its own time: the header says it only for several.
-                turnOwn(model.rows).length < 2
-                  ? null
-                  : h.span.class(styles.elapsed).attr('data-part', 'elapsed').children(TurnSubagentRows.total(model.rows, model.now)),
-              ),
+        model.rows.length !== 0 &&
+          h.button
+            .attr('type', 'button')
+            .class(styles.head)
+            .attr('data-part', 'summary')
+            .attr('aria-expanded', folded ? 'false' : 'true')
+            .attr('aria-controls', listId)
+            .attr('aria-label', TurnSubagentRows.summary(model.rows))
+            .on('click', TurnSubagentsMessage.Toggled())
+            .children(
+              h.span.class(iconMasks.chevronDown).attr('data-part', 'chevron').attr('aria-hidden', 'true'),
+              h.span
+                .class(styles.total)
+                .attr('data-part', 'count')
+                .children(TextKit.plural({ count: turnOwn(model.rows).length, one: 'subagent' })),
+              h.span
+                .class(classes(styles.counts, truncate))
+                .children(...countsOf(model.rows).map(count => h.span.key(count.state).attr('data-state', count.state).children(count.text))),
+              // Folded, the running ones still read (owner 2026-12-13): the first few, each with its model and time, then +N.
+              folded && runningPreview(h, model),
+              // One row shows its own time: the header says it only for several.
+              !folded &&
+                !(turnOwn(model.rows).length < 2) &&
+                h.span.class(styles.elapsed).attr('data-part', 'elapsed').children(TurnSubagentRows.total(model.rows, model.now)),
+            ),
         folded ? h.ul.attr('id', listId).attr('hidden', '') : listView(h, model, listId),
-        model.error === '' ? null : h.p.class(inlineError).attr('role', 'alert').children(model.error),
+        model.error !== '' && h.p.class(inlineError).attr('role', 'alert').children(model.error),
       )
   },
 })

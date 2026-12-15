@@ -1,4 +1,4 @@
-import { type Deferred, Effect, FileSystem, Option, Path } from 'effect'
+import { Deferred, Effect, FileSystem, Option, Path } from 'effect'
 import { KeeperClient } from './keeper/client.ts'
 
 /**
@@ -71,6 +71,7 @@ const makeRoom = Effect.fn('claude session make room')(function* (input: { reado
       discard: true,
     },
   )
+
   return over
 })
 
@@ -94,19 +95,42 @@ const steerInput = (input: { readonly text: string; readonly uuid: string; reado
 
 /**
  * A warm-session turn this process follows now, by run: how to write to its CLI's stdin while it runs (a steer, plans
- * S9), and where each written message is. The turn waits for the result of every message added with `expect`.
+ * S9), and where each written message is. The turn waits for the result of every message a reservation `expect`s.
  */
 export interface WarmTurn {
   readonly threadId: string
   readonly write: (text: string) => Effect.Effect<void>
-  /** Adds a message the turn answers before it settles: a steer joins the running turn, or becomes the CLI's next one. */
-  readonly expect: (uuid: string) => Effect.Effect<{ readonly delivered: Deferred.Deferred<void>; readonly applied: Deferred.Deferred<void> }>
+  /**
+   * Joins the turn before the steer's message exists: the turn does not settle until the reservation `expect`s that
+   * message (it then answers it: a steer joins the running turn, or becomes the CLI's next one) or is `release`d. None
+   * once the turn settled: it reads no more lines, so the steer must start a turn of its own.
+   */
+  readonly reserve: Effect.Effect<
+    Option.Option<{
+      readonly expect: (uuid: string) => Effect.Effect<{ readonly delivered: Deferred.Deferred<void>; readonly applied: Deferred.Deferred<void> }>
+      readonly release: Effect.Effect<void>
+    }>
+  >
 }
 const turns = new Map<string, WarmTurn>()
 
 /**
+ * Wake turns reading a warm session now, by keeper: a live turn attaching to the same session folds them, so they settle
+ * quietly and the live turn, which already reads the session, posts what is left once.
+ */
+const foldSignals = new Map<string, Set<Deferred.Deferred<void>>>()
+/** The live turns reading each warm session now, by run: a wake run never attaches beside another one. */
+const liveTurns = new Map<string, Set<string>>()
+
+/**
+ * The last line a turn of this process read from each warm session, under the keeper that printed it (`token`): a
+ * keeper started again for the same session numbers its lines from 1, so another keeper's line says nothing.
+ */
+const lastReads = new Map<string, { readonly token: string; readonly seq: number }>()
+
+/**
  * The default cap on idle warm sessions for a machine with `totalBytes` of memory: one per 2 GB, at least 1 and at most
- * 16. A warm claude holds about 250 MB (245–270 MB RSS on cachyos, plans/work/claude-runtime.md §5); the earlier quarter
+ * 16. A warm claude holds about 250 MB (245–270 MB RSS on a Linux CI host, plans/work/claude-runtime.md §5); the earlier quarter
  * of memory at 250 MB each let a 24 GB Mac keep 16 of them, about 4 GB, and it swapped (qs-2026-12-11b).
  */
 const idleCapFor = (totalBytes: number) => Math.min(16, Math.max(1, Math.floor(totalBytes / 2 / 1024 ** 3)))
@@ -117,6 +141,53 @@ export const ClaudeSessions = {
   turnOf: (runId: string): WarmTurn | undefined => turns.get(runId),
   follow: (runId: string, turn: WarmTurn) => void turns.set(runId, turn),
   unfollow: (runId: string) => void turns.delete(runId),
+  /** A wake turn's stop signal: `folded` completes when a live turn takes the session over. */
+  wakeFold: (id: string) => {
+    const deferred = Deferred.makeUnsafe<void>()
+    const signals = foldSignals.get(id) ?? new Set<Deferred.Deferred<void>>()
+    signals.add(deferred)
+    foldSignals.set(id, signals)
+    return {
+      folded: Deferred.await(deferred),
+      end: () => {
+        signals.delete(deferred)
+        if (signals.size === 0) foldSignals.delete(id)
+      },
+    }
+  },
+  /** A live turn is attaching to the session: every wake turn reading it folds into it. */
+  foldWakes: (id: string) => {
+    for (const signal of foldSignals.get(id) ?? []) Deferred.doneUnsafe(signal, Effect.void)
+  },
+  /** A live turn of the session starts reading it, so a wake run must fold instead of attaching beside it. */
+  liveBegin: (id: string, runId: string) => {
+    const running = liveTurns.get(id) ?? new Set<string>()
+    running.add(runId)
+    liveTurns.set(id, running)
+  },
+  liveEnd: (id: string, runId: string) => {
+    const running = liveTurns.get(id)
+    if (running === undefined) return
+    running.delete(runId)
+    if (running.size === 0) liveTurns.delete(id)
+  },
+  /** Whether a live turn other than `exceptRunId` reads the session now (the watcher's own turn is not one). */
+  liveBusy: (id: string, exceptRunId?: string) => {
+    const running = liveTurns.get(id)
+    if (running === undefined) return false
+    return [...running].some(runId => runId !== exceptRunId)
+  },
+  /** Notes that a turn read line `seq` of the session. */
+  read: (input: { readonly keeperId: string; readonly token: string; readonly seq: number }) => {
+    const known = lastReads.get(input.keeperId)
+    if (known?.token === input.token && known.seq >= input.seq) return
+    lastReads.set(input.keeperId, { token: input.token, seq: input.seq })
+  },
+  /** The last line a turn read from the session's current keeper; undefined when none did in this process. */
+  lastRead: (input: { readonly keeperId: string; readonly token: string }) => {
+    const known = lastReads.get(input.keeperId)
+    return known?.token === input.token ? known.seq : undefined
+  },
   keeperIdOf,
   idleCapFor,
   makeRoom,

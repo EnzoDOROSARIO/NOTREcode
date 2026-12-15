@@ -1,7 +1,7 @@
 import { assert, describe } from '@effect/vitest'
 import { agentEvents, agentInterrupt, agentRun, agentsList, isAgentProgress } from '@notrecode/agent-loop'
-import { Kernel } from '@notrecode/kernel'
-import { usageReport } from '@notrecode/observability'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { runsWatch } from '@notrecode/runs'
 import { messagesSend, messagesWatch, type Message } from '@notrecode/threads/contracts'
 import { approvalsPlugin } from '@notrecode/tools-core'
@@ -103,6 +103,7 @@ describe.concurrent('opencode run --format json', () => {
             const kernel = yield* Kernel
             const threadId = yield* threadWith('read the readme')
             const run = yield* kernel.invoke(agentRun, { threadId, agent: 'opencode', wait: true })
+
             assert.strictEqual(run.state, 'completed')
             return { threadId, runId: run.runId, text: textOf(yield* messagesOf(threadId)) }
           }),
@@ -231,15 +232,15 @@ describe.concurrent('opencode run --format json', () => {
             const threadId = yield* threadWith('read the readme')
             const started = yield* kernel.invoke(agentRun, { threadId, agent: 'opencode', wait: true })
             assert.strictEqual(started.state, 'completed')
-            assert.include(textOf(yield* messagesOf(threadId)), `profile:${dirs.home}/opencode-go-alex/config`)
-            assert.deepInclude((yield* detailOf(started.runId)).output, { account: 'opencode-go-alex' })
+            assert.include(textOf(yield* messagesOf(threadId)), `profile:${dirs.home}/opencode-go-mine/config`)
+            assert.deepInclude((yield* detailOf(started.runId)).output, { account: 'opencode-go-mine' })
           }),
         {
           account: dirs => [
             accountIn({
               runtime: 'opencode',
-              account: 'opencode-go-alex',
-              profileDir: `${dirs.home}/opencode-go-alex`,
+              account: 'opencode-go-mine',
+              profileDir: `${dirs.home}/opencode-go-mine`,
               environment: dir => ({
                 XDG_CONFIG_HOME: `${dir}/config`,
                 XDG_DATA_HOME: `${dir}/data`,

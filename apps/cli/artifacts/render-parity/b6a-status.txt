@@ -11,8 +11,11 @@ Installation
   trust     trusted
 
 Model & approvals
-  model     none — nothing answers yet
+  model none — nothing answers yet
   approvals ask: a change waits for you
 
-· nothing runs here · elsewhere not checked (notre servers list, notre harness peers)
+· nothing runs here
+
+Elsewhere
+  not checked (notre servers list, notre harness peers)
 

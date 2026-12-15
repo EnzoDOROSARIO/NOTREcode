@@ -1,5 +1,5 @@
 import type { KeyIdentity } from '@notrecode/federation/identity'
-import { contribute, type Contribution } from '@notrecode/kernel'
+import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import {
   PairingCodes,
   type PairingAccepted,
@@ -143,6 +143,7 @@ export const relayPairingMethods = (deps: PairingMethodDeps): ReadonlyArray<Cont
         if (deps.url === undefined) return yield* notConfigured('url')
         if (deps.appUrl === undefined) return yield* notConfigured('appUrl')
         const pairing = yield* deps.mintLink({ expose, ttlSeconds: input.ttlSeconds, deviceTtlSeconds, approve, confirm: input.grant.confirm })
+
         return {
           id: pairing.id,
           method: 'link' as const,
@@ -169,6 +170,7 @@ export const relayPairingMethods = (deps: PairingMethodDeps): ReadonlyArray<Cont
           .pipe(Effect.provide(relayCryptoLayer)),
       )
       const direct = yield* deps.directReaches
+
       const fields: PairingDoor = {
         relay: deps.url,
         rendezvous: deps.rendezvous,
@@ -217,6 +219,7 @@ export const relayPairingMethods = (deps: PairingMethodDeps): ReadonlyArray<Cont
         const link = PairingLinks.parse(input.value)
         if (Option.isNone(link)) return yield* notALink
         const codes = yield* codeSink
+
         return accepted(
           yield* pairDevice({ link: link.value, name: input.name, onCode: codes === undefined ? undefined : codes.show }).pipe(
             Effect.provide(accepting),
@@ -228,6 +231,7 @@ export const relayPairingMethods = (deps: PairingMethodDeps): ReadonlyArray<Cont
       const door = PairingDoors.parse(input.value)
       if (Option.isNone(door)) return yield* notACode
       const codes = yield* codeSink
+
       return accepted(
         yield* pairByCode({
           door: door.value,
@@ -267,6 +271,7 @@ export const relayPairingMethods = (deps: PairingMethodDeps): ReadonlyArray<Cont
           'the door this request waits at expired before the approval',
           'Ask for a fresh pairing code (on the other machine, `notre get-help --method code` mints one), then join it again.',
         )
+
       return { request: toPairingRequest(approved.request), decision: 'allowed' as const, deviceId: approved.device.id }
     }).pipe(
       // The approval mints the device's token: the store's randomness lives in the relay's crypto layer, as it does for
@@ -290,6 +295,7 @@ export const relayPairingMethods = (deps: PairingMethodDeps): ReadonlyArray<Cont
           const pending = requests.find(request => request.status === 'pending')
           if (pending !== undefined) return { key: `requested:${pending.id}`, event: { _tag: 'Requested', request: toPairingRequest(pending) } as const }
           const live = yield* stored(deps.store.door(offer))
+
           return live === undefined ? { key: 'expired', event: { _tag: 'Expired' } as const } : { key: 'waiting', event: { _tag: 'Waiting' } as const }
         }),
         deps.check,
@@ -309,6 +315,7 @@ export const relayPairingMethods = (deps: PairingMethodDeps): ReadonlyArray<Cont
               event: { _tag: 'Paired', deviceId: device.id, sas: device.sas ?? '', path: pairingPath(deps.url ?? 'relay') } as const,
             }
           const live = yield* stored(deps.store.pairing(offer))
+
           return live === undefined ? { key: 'expired', event: { _tag: 'Expired' } as const } : { key: 'waiting', event: { _tag: 'Waiting' } as const }
         }),
         deps.check,

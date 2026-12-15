@@ -12,8 +12,8 @@ import { pageRegistry } from '../src/web/shell/page-registry.ts'
 import { IslandHostMessage } from '../src/web/shell/chrome-parts.ts'
 import { islandChild } from '../src/web/shell/children.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
-import { ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
-import { bootModel, shellRegistry, shellUpdate } from './fixtures/shell-root.ts'
+import { ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
+import { bootModel, shellUpdate } from './fixtures/shell-root.ts'
 
 /**
  * The registry every web view lands in (plans/work/ui-parity.md W0): one entry gives a palette row, a panel kind and a host
@@ -27,6 +27,7 @@ class ReadParams extends Command.Service<ReadParams>()('island-test/ReadParams',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+
       return () => Effect.succeed(FakeMessage.Loaded({ threadId: params['threadId'] ?? '' }))
     }),
   )
@@ -60,7 +61,6 @@ const everything = {
   busy: false,
   runFailed: false,
   pendingApproval: null,
-  pendingReview: null,
   composerOpen: false,
   canSend: false,
   canAttach: false,
@@ -106,7 +106,7 @@ describe('islands registry', () => {
   it('lists only views the core answers: a plugin’s view is its plugin’s own panel kind or Settings section', () => {
     assert.deepStrictEqual(
       islands.map(each => each.id),
-      ['health', 'discover'],
+      [],
     )
   })
 
@@ -129,7 +129,7 @@ describe('islands registry', () => {
 
   // r54 (VS Code's Open to the Side, JetBrains' Move to): a place picked from a card's chevron moves the panel there.
   it('opens a kind in the place `to` names, moving an open instance there', () => {
-    const remove = pageRegistry.registerKind({ id: 'graph-r54', title: 'VCS graph', plugin: 'workspace-jj', multiple: true, params: ['threadId'] })
+    const remove = pageRegistry.registerKind({ id: 'graph-r54', title: 'VCS graph', plugin: 'workspace', multiple: true, params: ['threadId'] })
     try {
       assert.deepStrictEqual(panelOpenAction.run({ m: ShellMessage, model: withThread('t1'), correlationId: '', input: { kind: 'graph-r54', to: 'left' } }), [
         ShellMessage.GotPanelsMessage({
@@ -139,13 +139,6 @@ describe('islands registry', () => {
     } finally {
       remove()
     }
-  })
-
-  it('registers a panel kind per panel island: one without params opens once, a settings one none', () => {
-    const registry = shellRegistry()
-    assert.strictEqual(registry.kind('discover')?.title, 'Discover')
-    assert.strictEqual(registry.kind('discover')?.multiple, false, 'a view without params opens once')
-    assert.isUndefined(registry.kind('health'), 'a Settings island is a tab, not a kind')
   })
 
   it('loads an island’s component on its first draw, not when the shell names it', () => {

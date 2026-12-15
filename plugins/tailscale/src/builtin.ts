@@ -1,10 +1,11 @@
-import { definePlugin, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect } from 'effect'
 import { TailscaleOptions } from './options.ts'
 
 /**
- * The `tailscale` built-in entry, as data (the runtime builds it with its own `builtin()`, `builtin-entries.gen.ts`).
+ * The `tailscale` built-in entry, as data (the runtime builds it with its own `builtin()`, `distribution-entries.ts`).
  * Off by default (writing plugins, rule 1): it spawns a CLI and reads the owner's tailnet, so it turns on when asked, not
  * at boot. Nothing else imports this package: drop and web-app expose generic seams it contributes to.
  */

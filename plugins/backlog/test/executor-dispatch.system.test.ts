@@ -1,7 +1,11 @@
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, CurrentInvocation, definePlugin, type Invocation, makeKernel, type KernelShape } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { type OrdersPreview, plansPreviewOrders } from '@notrecode/plans/contracts'
 import { runsPlugin } from '@notrecode/runs'
 import { runsGet } from '@notrecode/runs/contracts'
@@ -193,6 +197,7 @@ const fixturePlugin = (fixtures: Fixtures) =>
             if (fixtures.gate !== undefined) yield* Deferred.await(fixtures.gate)
             const refused = yield* Ref.get(fixtures.refusal)
             if (refused !== undefined) return yield* Effect.fail(new BacklogFailure({ message: refused, hint: 'Fix the account, then retry the dispatch.' }))
+
             const result: StartResult = {
               item: itemOf(request.id),
               threadId: `thread-${request.id}`,
@@ -244,6 +249,7 @@ const harness = (input: {
       setup: Effect.succeed(executorDispatchContributions({ lanes })),
     })
     const kernel = yield* makeKernel([runsPlugin(), fixturePlugin(fixtures), underTest]).pipe(Effect.provideContext(services))
+
     return { kernel, fixtures, lanes } satisfies Harness
   })
 

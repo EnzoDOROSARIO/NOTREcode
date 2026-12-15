@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # budget-full-stub.sh [<land-git.sh>]: a whole-project (FULL) gate gets the same recorded-seconds budget as a selection
-# (2026-12-08, docs/research/landing-speed-2026-12-08.md #5). The selector refused, so the gate runs its own file list,
+# (2026-12-08, tooling/land-queue/README.md). The selector refused, so the gate runs its own file list,
 # but it no longer runs all 2 067 files: the line's test files and the tree guards always run, the shortest of the rest
 # fill LAND_TEST_BUDGET (900 s by default), and the others are `deferred` to main-check, named in the verdict. Runs the
 # real `unit_tests` against a fake checkout, a fake selector and a fake cache. Pass a path to check an older lander:
@@ -46,8 +46,8 @@ exec "$REAL_NODE" "\$@"
 EOF
 cat >"$T/bin/pnpm" <<EOF
 #!/usr/bin/env bash
-# The unsharded full run: write down the files it was handed.
-case "\$1 \$2" in "exec vitest") printf '%s\n' "\$*" >"$T/vitest-args" ;; esac
+# The unsharded runs (the floor, then the rest): write down the files each was handed.
+case "\$1 \$2" in "exec vitest") printf '%s\n' "\$*" >>"$T/vitest-args" ;; esac
 exit 0
 EOF
 chmod +x "$T/bin/node" "$T/bin/pnpm"
@@ -65,22 +65,27 @@ run_gate() { # run_gate → GATERV, GATENOTE, VITESTARGS (files handed to the ru
   GATERV=$(sed -n 's/^RC=//p' "$T/rc" | tail -1); GATENOTE=$(cat "$T/note" 2>/dev/null); VITESTARGS=$(cat "$T/vitest-args" 2>/dev/null)
 }
 run_gate
-check "a full gate keeps the line's test file and the tree guards" 'grep -q "changed.test.ts" <<<"$VITESTARGS" && grep -q "tooling-guard.test.ts" <<<"$VITESTARGS"'
-check "a full gate stops at the recorded-seconds budget, shortest first" '[ "$(grep -o "[^ ]*\.test\.ts" <<<"$VITESTARGS" | grep -c "^f")" = 11 ]'
-check "the gate names the file it deferred over the budget" 'grep -qxF "f12.test.ts 80" "$G/deferred.full"'
+check "a bounded gate keeps the line's test file and the tree guards" 'grep -q "changed.test.ts" <<<"$VITESTARGS" && grep -q "tooling-guard.test.ts" <<<"$VITESTARGS"'
+check "it never runs the whole project: the shortest fill stops at LAND_FULL_BUDGET (180 s)" '[ "$(grep -o "[^ ]*\.test\.ts" <<<"$VITESTARGS" | grep -c "^f")" = 2 ]'
+check "the gate names the file it left to main-check over the full budget" 'grep -qxF "f12.test.ts 80" "$G/deferred.full" && grep -qxF "f03.test.ts 80" "$G/deferred.full"'
 check "the deferred list names the file over the per-file cap" 'grep -qxF "docs/test/catalog-projection.test.ts 296" "$G/deferred.full"'
-check "the note names what was deferred to main-check" 'echo "$GATENOTE" | grep -q "deferred 2 (376s recorded) to main-check over the 900s budget"'
+check "the note says how much is untested, not 'deferred'" 'echo "$GATENOTE" | grep -q "untested 11 (1096s recorded) to main-check over the 180s full budget"'
 check "the note names the file over the per-file cap" 'echo "$GATENOTE" | grep -q "slow over 90s, main-check only: docs/test/catalog-projection.test.ts"'
 check "the gate passes on the files it ran" '[ "$GATERV" = 0 ]'
 LAND_FILE_OVERHEAD=10 run_gate
-check "each file costs LAND_FILE_OVERHEAD on top of its recorded time" '[ "$(grep -o "[^ ]*\.test\.ts" <<<"$VITESTARGS" | grep -c "^f")" = 10 ]'
-check "the overhead defers the files it pushed over the budget" 'grep -qxF "f11.test.ts 80" "$G/deferred.full" && grep -qxF "f12.test.ts 80" "$G/deferred.full"'
-LAND_TEST_BUDGET=off run_gate
-check "LAND_TEST_BUDGET=off runs the whole project" '[ "$(grep -o "[^ ]*\.test\.ts" <<<"$VITESTARGS" | wc -l | tr -d " ")" = 15 ]'
-check "LAND_TEST_BUDGET=off defers nothing" '[ ! -s "$G/deferred.full" ]'
+check "each file costs LAND_FILE_OVERHEAD on top of its recorded time" '[ "$(grep -o "[^ ]*\.test\.ts" <<<"$VITESTARGS" | grep -c "^f")" = 2 ]'
+LAND_FULL_MAX=1 run_gate
+check "LAND_FULL_MAX caps the loose files, the guards still run" '[ "$(grep -o "[^ ]*\.test\.ts" <<<"$VITESTARGS" | grep -c "^f")" = 1 ] && grep -q "tooling-guard.test.ts" <<<"$VITESTARGS"'
+LAND_FULL_BUDGET=off run_gate
+check "LAND_FULL_BUDGET=off is the replay escape hatch: the whole project runs" '[ "$(grep -o "[^ ]*\.test\.ts" <<<"$VITESTARGS" | wc -l | tr -d " ")" = 15 ]'
+check "LAND_FULL_BUDGET=off defers nothing" '[ ! -s "$G/deferred.full" ]'
 LAND_TEST_BUDGET=1 run_gate
-check "a tiny budget still runs the line's test file and the guards" '[ "$(grep -o "[^ ]*\.test\.ts" <<<"$VITESTARGS" | sort -u | tr "\n" " ")" = "changed.test.ts tooling-guard.test.ts " ]'
-check "a tiny budget defers the twelve loose files and the slow one" 'echo "$GATENOTE" | grep -q "deferred 13 ("'
+check "the selection budget no longer sizes a refused-selection gate" '[ "$(grep -o "[^ ]*\.test\.ts" <<<"$VITESTARGS" | grep -c "^f")" = 2 ]'
+rm -f "$T/x/map/results.json"
+run_gate
+check "with no record at all the gate runs the line's file and the guards only" '[ "$(grep -o "[^ ]*\.test\.ts" <<<"$VITESTARGS" | sort -u | tr "\n" " ")" = "changed.test.ts tooling-guard.test.ts " ]'
+check "with no record the note says so instead of claiming 900 recorded seconds" 'echo "$GATENOTE" | grep -q "no recorded seconds on this host: only the line.s test files and the tree guards ran"'
+check "with no record everything else is untested for main-check" 'echo "$GATENOTE" | grep -q "untested 13 ("'
 [ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out"; cat "$T/out"; echo "--- note"; echo "$GATENOTE"; echo "--- args"; echo "$VITESTARGS"; echo "--- deferred"; cat "$G/deferred.full" 2>/dev/null; }
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

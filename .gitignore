@@ -19,12 +19,26 @@ docs/reference/config.md
 docs/reference/operations.md
 # The machines `pnpm run test:remote` fans out to belong to whoever runs it, not to the repository.
 .notrecode/test-workers.json
+.notrecode/test-remote-files
 # Burst precheck receipts prove one executor's commit and are read by the integrator, never landed.
 .notrecode/burst/
+# A preflight stamp proves one workspace's own run: the gate reads it there, and a committed one sits outside every
+# workspace package, which tsrs refuses in the whole-repository typecheck (l-comp-4f-panel, refused at 1119).
+.notrecode/preflight/
 # The payload bench builds its fixture once and caches it: 9 MB of a generated thread, never checked in.
-bench/payload/.cache/
+verification/bench/payload/.cache/
 # Alchemy writes its bundle, logs and version check next to the stack it deploys (state lives in the account).
 .alchemy/
+
+# Agent and install scratch never belongs to the repository: a pnpm log, an editor or merge backup, a crash file, a
+# macOS metadata file. One-off run output is recorded only when a doc or a test names it, and then under verification/.
+*.log
+!.notrecode/evals/fixtures/**/*.log
+*.tmp
+*.bak
+*.orig
+*.rej
+.DS_Store
 
 # Claude Code keeps a person's own permissions here; never shipped.
 .claude/settings.local.json

@@ -65,6 +65,7 @@ export class LoadMode extends Command.Service<LoadMode>()('approval-mode-island/
       const client = yield* KernelClient
       // The panel's params are fixed when its host builds this layer: the panel is refused here, not retried later.
       const params = yield* IslandParams
+
       return () =>
         islandParams(ThreadParams).pipe(
           Effect.provideService(IslandParams, params),
@@ -91,6 +92,7 @@ export class AskConfirm extends Command.Service<AskConfirm>()('approval-mode-isl
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({
         title,
         body,
@@ -123,6 +125,7 @@ export class SetMode extends Command.Service<SetMode>()('approval-mode-island/Se
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ level, id, mode }: { readonly level: 'thread' | 'project'; readonly id: string; readonly mode: Mode | null }) =>
         client.invoke(approvalsSetMode, { level, id, mode }).pipe(
           Effect.match({

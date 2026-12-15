@@ -4,7 +4,7 @@ import { Host } from '@notrecode/host'
 import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { agentRun } from '@notrecode/agent-loop'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsApprove, runsCancel, runsGet, runsRecover, runsWatch } from '@notrecode/runs'
 import { approvalsPlugin } from '@notrecode/tools-core'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
@@ -12,6 +12,7 @@ import { KeeperClient } from '../src/keeper/client.ts'
 import { KeeperTurns } from '../src/keeper/turns.ts'
 import { decodeKeeperRecord } from '../src/keeper/wire.ts'
 import { messagesOf, scratch, session, textOf } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The keeper across processes, with a fake CLI (`/bin/sh` writing a marker file and printing two lines). A server that
@@ -44,6 +45,7 @@ const fakeTurn = (options: { readonly attachTimeoutMs: number; readonly script?:
     })
     // A case that fails leaves no keeper behind (golden rule 13); one that passed already saw it exit.
     yield* Effect.addFinalizer(() => host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore))
+
     return { home, marker, record, recordPath: KeeperClient.recordOf({ path, home, runId: 'run-keeper-test' }) }
   })
 
@@ -161,7 +163,7 @@ const stoppedTurn = (stop: (input: { readonly runId: string; readonly drive: Fib
         const kernel = yield* Kernel
         const thread = yield* kernel.invoke(threadsCreate, { title: 'stop under a keeper' })
         yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'work until stopped' }] })
-        const runId = crypto.randomUUID()
+        const runId = WallClock.randomId()
         const drive = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', runId, wait: true }))
         const recordPath = KeeperClient.recordOf({ path, home: dirs.home, runId })
         // The keeper rewrites its record with the CLI's pid once it launched it.
@@ -420,6 +422,7 @@ describe('a turn that asks, under a keeper', () => {
               Stream.take(1),
               Stream.runDrain,
             )
+
             // The old server hands its turns over and stops: the keeper and its waiting CLI stay.
             KeeperTurns.handOver()
             return { threadId: thread.id, runId: started.runId }
@@ -442,6 +445,7 @@ describe('a turn that asks, under a keeper', () => {
               Stream.runHead,
               Effect.timeout('15 seconds'),
             )
+
             return { run: yield* kernel.invoke(runsGet, { runId: asked.runId }), messages: yield* messagesOf(asked.threadId) }
           }).pipe(Effect.scoped),
         )
@@ -481,6 +485,7 @@ describe('a turn that asks, under a keeper', () => {
               Stream.take(1),
               Stream.runDrain,
             )
+
             // The old server hands its turns over and stops: the grant is all the next server gets.
             KeeperTurns.handOver()
             return { threadId: thread.id }
@@ -498,6 +503,7 @@ describe('a turn that asks, under a keeper', () => {
               // A bound for a loaded shared host: an answer the new server already holds settles the turn at once.
               Effect.timeout('20 seconds'),
             )
+
             return { settled, run: yield* kernel.invoke(runsGet, { runId: started.runId }), messages: yield* messagesOf(allowed.threadId) }
           }).pipe(Effect.scoped),
         )
@@ -522,5 +528,6 @@ const keeperRecordOf = (home: string, runId: string) =>
         Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: record => Option.exists(record, each => each.childPid !== null) }),
         Effect.timeout('15 seconds'),
       )
+
     return Option.getOrThrow(read)
   })

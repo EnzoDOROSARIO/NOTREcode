@@ -27,7 +27,10 @@ const federationOn = (dirs: Scaffold) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ federation: { enabled: true, publicUrl: 'http://127.0.0.1:4999' } }))
+    yield* fs.writeFileString(
+      path.join(dirs.home, 'config.json'),
+      JSON.stringify({ plugins: { builtin: { federation: { enabled: true, config: { publicUrl: 'http://127.0.0.1:4999' } } } } }),
+    )
   })
 
 describe('the federation refusal guides instead of naming a JSON edit', () => {
@@ -42,7 +45,7 @@ describe('the federation refusal guides instead of naming a JSON edit', () => {
         ]) {
           const refused = yield* run(dirs, args)
           assert.isFalse(refused.success, `notre ${args.join(' ')} is refused while federation is off`)
-          assert.include(refused.text, 'notre config set federation.enabled true', refused.text)
+          assert.include(refused.text, 'notre plugins enable federation', refused.text)
           assert.include(refused.text, dirs.home, 'the real home is named, not ~/.notrecode')
           assert.notInclude(refused.text, '~/.notrecode/config.json', refused.text)
           assert.include(refused.text, 'notre federation id', 'the teammate gets their id from this command')

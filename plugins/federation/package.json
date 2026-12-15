@@ -6,10 +6,14 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./identity": "./src/identity.ts",
     "./node": "./src/node.ts",
+    "./hosted": "./src/hosted.ts",
     "./redaction": "./src/redaction.ts",
+    "./settings": "./src/settings.ts",
+    "./services": "./src/services.ts",
     "./tui/federation": "./src/tui/federation.ts",
     "./cli/federation": "./src/cli/federation.ts",
     "./cli/identity": "./src/cli/identity.ts",
@@ -22,8 +26,8 @@
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/threads": "workspace:*",
@@ -46,7 +50,11 @@
           "capabilities.list"
         ],
         "capabilities": [],
-        "json": "HeldCapability[]"
+        "json": "HeldCapability[]",
+        "whenOff": {
+          "message": "federation is not enabled in this installation",
+          "hint": "Turn it on with `notre plugins enable federation` (this installation's home: {home}), then `notre serve` so the other installation can reach you. That teammate gets their id from `notre federation id` on their machine; pass it as `--with`."
+        }
       },
       {
         "path": [
@@ -57,7 +65,7 @@
         "export": "identityCommand",
         "operations": [
           "runtime.info",
-          "installation.info"
+          "federation.installation.info"
         ],
         "capabilities": [],
         "json": "{participant: {id, kind}, federation: {enabled, did, url}, project, trust: TrustInfo|null}",
@@ -74,12 +82,16 @@
         "module": "./cli/federation",
         "export": "federationIdCommand",
         "operations": [
-          "installation.info"
+          "federation.installation.info"
         ],
         "capabilities": [
           "config"
         ],
-        "json": "InstallationInfo"
+        "json": "InstallationInfo",
+        "whenOff": {
+          "message": "federation is not enabled in this installation",
+          "hint": "Turn it on with `notre plugins enable federation` (this installation's home: {home}), then `notre serve` so the other installation can reach you. That teammate gets their id from `notre federation id` on their machine; pass it as `--with`."
+        }
       },
       {
         "path": [
@@ -89,14 +101,18 @@
         "module": "./cli/federation",
         "export": "federationShareCommand",
         "operations": [
-          "installation.info",
+          "federation.installation.info",
           "capabilities.grant"
         ],
         "capabilities": [
           "config"
         ],
         "json": "Invitation",
-        "complete": "thread"
+        "complete": "thread",
+        "whenOff": {
+          "message": "federation is not enabled in this installation",
+          "hint": "Turn it on with `notre plugins enable federation` (this installation's home: {home}), then `notre serve` so the other installation can reach you. That teammate gets their id from `notre federation id` on their machine; pass it as `--with`."
+        }
       },
       {
         "path": [
@@ -111,7 +127,32 @@
         "capabilities": [
           "config"
         ],
-        "json": "Invitation"
+        "json": "Invitation",
+        "whenOff": {
+          "message": "federation is not enabled in this installation",
+          "hint": "Turn it on with `notre plugins enable federation` (this installation's home: {home}), then `notre serve` so the other installation can reach you. That teammate gets their id from `notre federation id` on their machine; pass it as `--with`."
+        }
+      }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "threads",
+          "remote"
+        ],
+        "summary": "Threads another installation shared with a participant whose key lives here."
+      },
+      {
+        "path": [
+          "federation"
+        ],
+        "summary": "Share individual threads with another installation (`notre plugins enable federation`)."
+      }
+    ],
+    "cliGuide": [
+      {
+        "chapter": "federation",
+        "text": "federation.enabled lets installations share single threads with signed capabilities:\n`notre federation id`, `notre share <thread> --with <did>`, `notre accept '<invitation>'`, `notre threads remote list`."
       }
     ],
     "tui": [

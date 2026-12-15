@@ -1,4 +1,4 @@
-import type { KernelShape } from '@notrecode/kernel'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { modelsInvoke } from '@notrecode/models/contracts'
 import { Effect, Option, Ref, Schema, Stream } from 'effect'
 import type { Judge } from './scorers.ts'
@@ -63,6 +63,7 @@ export const makeJudge = (input: {
         if (parts._tag === 'Failure') return { score: 0, reason: `the judge ${input.model} failed: ${parts.failure.message}` }
         const finish = parts.success.find(part => part._tag === 'Finish')
         yield* Ref.update(spent, total => total + (finish?.costMicros ?? 0))
+
         const answer = parts.success.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join('')
         return Option.match(readVerdict(answer), {
           onNone: () => ({

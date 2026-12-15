@@ -3,7 +3,7 @@
 Status: `OPEN` — S1 repo side built. Resume here: switch the private wrapper and process probes between batches
 ([instructions](../../tooling/land-line/README.md)), then retire the four copies. S2 next.
 
-`/Users/astahmer/dev/maocode-threads/lead-tools` (plus `landq.sh` beside it) is the web-ux lead's private toolkit: ~30
+`lead-tools` (plus `landq.sh` beside it) is the web-ux lead's private toolkit: ~30
 scripts, the helper rules and a pile of reports. Most of it already has a versioned home; what is left is drift. Three
 copies of the same resolver (`tooling/land-line/` and lead-tools), two landing queues (`tooling/land-queue/landq.sh` 38 KB
 against the lead's 57 KB), a pre-queue precheck implemented twice, and doc habits (QA, recap, incidents, council answers)
@@ -33,7 +33,7 @@ names a machine or a personal path"), accounts from the installation's `ai-accou
 | `briefs/00-rules.md` | helper rules 1–32: workspaces, jj, remote batches, accounts, cleanup | `AGENTS.md`, `.agents/skills/plan-and-delegate` (+ `references/landing-checklist.md`), `verify-notrecode` | split: general rules → `AGENTS.md`/skills; accounts and this fleet's names → stay in `briefs/` |
 | `queue.md`, `recap-*.md` | lead's queue log; work recaps | `.agents/skills/work-recap`, `plugins/workstream` (`workstream.board`) | recaps → skill output following the `changelog` skill; the queue log stays personal |
 | `daily-driver-checklist-*.md`, `qs-*.md` | audits of main; quality-session reports | `.agents/skills/quality-session`, `verification/quality/` | `verification/quality/<date>-<surface>.md`, rows that need fixing → `plans/17-verification-debt.md` |
-| `answers-*.md`, `council/` | council and outside-read answers | `ask-council`, `blind-council`, `docs/research/` | the answers worth keeping → `docs/research/<topic>-<date>.md`; the rest stays personal |
+| `answers-*.md`, `council/` | council and outside-read answers | `ask-council`, `blind-council`, `research/` | the answers worth keeping → `research/<topic>-<date>.md`; the rest stays personal |
 | `incidents/` | postmortems of stuck runs | `plans/17-verification-debt.md`, no incidents home | `docs/incidents/<date>-<slug>.md`, one template; `AGENTS.md` says where a postmortem goes |
 | `executors.txt`, `executor-common.txt` | thread ids of executor threads; brief header | `plugins/delegation`, `plugins/workstream`, skill `plan-and-delegate/references/executor-brief.md` | skill/brief template; the id list stays personal |
 

@@ -15,7 +15,7 @@ import { lockfile, moduleFile, testFile, useTestSelectFixture } from './test-sel
  */
 
 /** The scratch repository this file shares: `write` one fixture file, `next` a jj change, `record` the runtime map. */
-const { fixture, selection } = useTestSelectFixture()
+const { fixture, selection, explained } = useTestSelectFixture()
 
 /** One whole `unit` run recorded from a cache this file emptied first, so a case reads the record it just made. */
 const freshRecord = Effect.gen(function* () {
@@ -51,7 +51,7 @@ const traces = {
 
 /**
  * With a trace, a path no record names is answered by the unit files that read, listed or probed it, and a path nobody
- * traced by the unit files of the workspace package that owns it, named in `fallbacks`: never by the whole project.
+ * traced by the files that name it in code or read its folder, named in `fallbacks`: never by its package or the whole project.
  */
 
 describe('read traces', () => {
@@ -81,12 +81,13 @@ describe('read traces', () => {
         yield* fs.writeFileString(path.join(fixture.root, 'node_modules/.vitest/reads.json'), JSON.stringify(traces))
         yield* fixture.next
         yield* fixture.write('data.txt', 'three\n')
-        expect(yield* selection()).toStrictEqual({
+        expect(yield* explained()).toStrictEqual({
           _tag: 'Selected',
           files: ['data.test.ts'],
           recorded: 1,
           unrecorded: [],
           added: ['path-readers', 'traced-readers'],
+          why: { 'data.test.ts': ['traced data.txt'] },
         })
       }).pipe(Effect.provide(NodeServices.layer)),
     120_000,
@@ -103,12 +104,13 @@ describe('read traces', () => {
         // although `b.test.ts` probed a path inside it.
         yield* fixture.write('lib/table.json', '{}\n')
         yield* fixture.write('conf/b.json', '{}\n')
-        expect(yield* selection()).toStrictEqual({
+        expect(yield* explained()).toStrictEqual({
           _tag: 'Selected',
           files: ['a.test.ts', 'b.test.ts', 'e.test.ts'],
           recorded: 3,
           unrecorded: [],
           added: ['path-readers', 'traced-readers'],
+          why: { 'a.test.ts': ['traced lib/table.json'], 'b.test.ts': ['traced conf/b.json'], 'e.test.ts': ['traced conf/b.json'] },
         })
         yield* fs.remove(path.join(fixture.root, 'lib/table.json'))
         yield* fs.remove(path.join(fixture.root, 'conf'), { recursive: true })
@@ -124,12 +126,13 @@ describe('read traces', () => {
         const path = yield* Path.Path
         yield* fixture.next
         yield* fixture.write('lib/two.ts', moduleFile('two', 2))
-        expect(yield* selection()).toStrictEqual({
+        expect(yield* explained()).toStrictEqual({
           _tag: 'Selected',
           files: ['a.test.ts', 'lib.test.ts'],
           recorded: 2,
           unrecorded: [],
           added: ['folder-loaders', 'traced-readers'],
+          why: { 'a.test.ts': ['traced lib/two.ts'], 'lib.test.ts': ['folder-loader lib/two.ts'] },
         })
         yield* fs.remove(path.join(fixture.root, 'lib/two.ts'))
       }).pipe(Effect.provide(NodeServices.layer)),
@@ -145,12 +148,17 @@ describe('read traces', () => {
         yield* fixture.next
         yield* fs.remove(path.join(fixture.root, 'data.txt'))
         yield* fs.remove(path.join(fixture.root, 'b.ts'))
-        expect(yield* selection()).toStrictEqual({
+        expect(yield* explained()).toStrictEqual({
           _tag: 'Selected',
           files: ['b.test.ts', 'data.test.ts', 'e.test.ts'],
           recorded: 3,
           unrecorded: [],
           added: ['path-readers', 'traced-readers'],
+          why: {
+            'b.test.ts': ['imports b.ts'],
+            'data.test.ts': ['traced data.txt'],
+            'e.test.ts': ['imports b.ts', 'traced b.ts', 'traced data.txt'],
+          },
         })
         yield* fixture.write('data.txt', 'three\n')
         yield* fixture.write('b.ts', moduleFile('b', 29))
@@ -159,18 +167,19 @@ describe('read traces', () => {
   )
 
   it.live(
-    'answers a data file nobody traced with the unit files of the package that owns it, and names it in fallbacks',
+    'answers a data file nobody traced, named or listed with no file, not its package, and names it in fallbacks',
     () =>
       Effect.gen(function* () {
         yield* fixture.next
         yield* fixture.write('pkg/fixture.txt', 'two\n')
-        expect(yield* selection()).toStrictEqual({
+        expect(yield* explained()).toStrictEqual({
           _tag: 'Selected',
-          files: ['pkg/p.test.ts'],
-          recorded: 1,
+          files: [],
+          recorded: 0,
           unrecorded: [],
           added: ['path-readers', 'package-fallback'],
           fallbacks: ['pkg/fixture.txt'],
+          why: {},
         })
       }).pipe(Effect.provide(NodeServices.layer)),
     60_000,
@@ -185,12 +194,13 @@ describe('read traces', () => {
           'pkg/package.json',
           `${JSON.stringify({ name: 'pkg', private: true, type: 'module', imports: { '#p': './p.ts' } }, undefined, 2)}\n`,
         )
-        expect(yield* selection()).toStrictEqual({
+        expect(yield* explained()).toStrictEqual({
           _tag: 'Selected',
           files: ['pkg/p.test.ts', 'uses-pkg.test.ts'],
           recorded: 2,
           unrecorded: [],
           added: ['package-consumers'],
+          why: { 'pkg/p.test.ts': ['package-consumer'], 'uses-pkg.test.ts': ['package-consumer'] },
         })
       }).pipe(Effect.provide(NodeServices.layer)),
     60_000,
@@ -202,7 +212,7 @@ describe('read traces', () => {
       Effect.gen(function* () {
         yield* fixture.next
         yield* fixture.write('pnpm-workspace.yaml', workspaceYaml('1.1.0'))
-        expect(yield* selection()).toStrictEqual({ _tag: 'Selected', files: [], recorded: 0, unrecorded: [] })
+        expect(yield* explained()).toStrictEqual({ _tag: 'Selected', files: [], recorded: 0, unrecorded: [], why: {} })
         yield* fixture.write('pnpm-workspace.yaml', workspaceYaml('1.0.0', ['pkg', 'other']))
         expect(yield* selection(), 'a moved package glob').toStrictEqual({ _tag: 'Full', reason: 'toolchain', paths: ['pnpm-workspace.yaml'] })
       }).pipe(Effect.provide(NodeServices.layer)),

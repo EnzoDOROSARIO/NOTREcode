@@ -1,21 +1,12 @@
-import {
-  type AnyOperation,
-  arrangeContributions,
-  type ArrangementSpec,
-  contribute,
-  contributeEach,
-  CurrentInvocation,
-  definePlugin,
-  type EachContribution,
-  Kernel,
-  type KernelShape,
-  type PlanExplanation,
-  type Contribution,
-  Verdict,
-} from '@notrecode/kernel'
+import { arrangeContributions, type ArrangementSpec } from '@notrecode/kernel/arrangement'
+import { contribute, contributeEach, type EachContribution, type Contribution, Verdict } from '@notrecode/kernel/contribution'
+import { type PlanExplanation } from '@notrecode/kernel/explain'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { serveUiFolder } from '@notrecode/docklayout/serve-ui'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
 import { Clock, Effect, FileSystem, Option, Path, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -42,7 +33,8 @@ import {
 import { type CompositionDocument, emptyComposition, parseComposition } from './format.ts'
 import { type CompositionLayer, CompositionRules, type CompositionSource, type ResolvedComposition } from './resolve.ts'
 import { makeProposalStore, makeVersionStore, migrations } from './store.ts'
-import { compositionsPanel } from './ui-metadata.ts'
+import { compositionsPanel, operationsPanel } from './ui-metadata.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface CompositionsPluginOptions<R = never> {
   /** The installation directory: `<home>/compositions/*.{json,yaml,yml}` are installation layers. */
@@ -108,12 +100,6 @@ const planLines = (path: string) => ({
     { each: 'after.steps', lines: ['  {phase|pad:9}{contribution}  ({placedBy|join:, })'] },
     { each: 'after.skipped', lines: ['  skipped  {contribution}: {why}'] },
   ],
-})
-
-/** The package folder, so `ui.module` serves this plugin's own `ui/` files. */
-const uiRoot = Effect.gen(function* () {
-  const path = yield* Path.Path
-  return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
 })
 
 const exposures = exposeTools({
@@ -268,6 +254,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
               if (Option.isNone(text))
                 return { _tag: 'Skipped' as const, source: { label: file, kind: 'file' as const, scope, loaded: false, why: 'unreadable' } }
               const parsed = yield* Effect.result(parseComposition({ text: text.value, file }))
+
               return parsed._tag === 'Failure'
                 ? {
                     _tag: 'Skipped' as const,
@@ -306,6 +293,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
             else if (yield* fs.exists(directory).pipe(Effect.orElseSucceed(() => false)))
               unloaded.push({ label: directory, kind: 'file', scope: 'project', loaded: false, why: 'the project is not trusted: notre trust grant loads it' })
           }
+
           return { resolved: CompositionRules.resolve(layers, unloaded), version: storeVersion }
         })
 
@@ -330,6 +318,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
             return []
           }
           const made = yield* Effect.result(block.make({ name: entry.use.name, phase: entry.use.phase, source: entry.source, params: entry.use.with }))
+
           if (made._tag === 'Failure') {
             warnings.push(made.failure.message)
             return []
@@ -378,6 +367,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
               return [operation.id, { operation, phases }] as const
             }),
           )
+
           return new Map(entries)
         })
 
@@ -448,6 +438,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
             const operation: AnyOperation = entry.operation
             const before = yield* kernel.explain(operation).pipe(Effect.mapError(explainFailed(operationId)))
             const after = yield* kernel.explain(operation, undefined, undefined, { arrangement: next }).pipe(Effect.mapError(explainFailed(operationId)))
+
             const preview: OperationPreview = { operation: operationId, before: summaryOf(before), after: summaryOf(after) }
             return [preview]
           }),
@@ -473,6 +464,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
           const nextResolved = (yield* loadLayers({ version: null, document: next }).pipe(Effect.mapError(storeFailure('reading the composition layers'))))
             .resolved
           const preview = yield* previewOf(kernel, registry, touched(registry, base, next), CompositionRules.arrangementOf(nextResolved))
+
           return { preview, diff: CompositionRules.diff(base, next) }
         })
 
@@ -496,6 +488,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
                   'Fix the reported rule and configure again; operations.explain shows the current plan.',
                 )
               }
+
               return { version, generation: swapped.success.id }
             }),
           )
@@ -561,9 +554,11 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
                   const operation = registry.get(preview.operation)?.operation
                   if (operation === undefined) return preview
                   const plan = yield* kernel.explain(operation).pipe(Effect.mapError(explainFailed(preview.operation)))
+
                   return { ...preview, after: summaryOf(plan) }
                 }),
               )
+
               return { version: committed.version, generation: committed.generation, document: next, operations: after, changes: checked.diff }
             }).pipe(Effect.withSpan('operations configure', { attributes: { changes: input.changes.length, dryRun: input.dryRun === true } })),
         }),
@@ -586,6 +581,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
           run: input =>
             Effect.gen(function* () {
               const list = yield* versions.list(input.limit ?? 50)
+
               return {
                 active: list[0]?.version ?? null,
                 versions: list.map(each => ({
@@ -609,6 +605,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
                 if (input.at === undefined) return { version: null, author: '', message: 'no stored composition yet', createdAt: 0, document: emptyComposition }
                 return yield* failure(`no composition version ${input.at}`, 'notre compositions history lists the stored versions.')
               }
+
               return found.value
             }).pipe(Effect.catchTag(['SqlError', 'SchemaError'], storeFailure('reading the composition'))),
         }),
@@ -633,6 +630,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
                   Option.map(yield* versions.latest, each => each.version),
                   () => 0,
                 )
+
               return { from: input.from, to, changes: CompositionRules.diff(yield* documentAt(input.from), yield* documentAt(to)) }
             }).pipe(Effect.catchTag(['SqlError', 'SchemaError'], storeFailure('reading the history'))),
         }),
@@ -648,6 +646,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
               if (target === undefined) return yield* failure(`no composition version ${input.to}`, 'notre compositions history lists the stored versions.')
               const checked = yield* check(kernel, current.document, target)
               const committed = yield* commit(kernel, { document: target, message: `rollback to v${input.to}` })
+
               return { version: committed.version, restored: input.to, generation: committed.generation, changes: checked.diff }
             }).pipe(Effect.catchTag(['SqlError', 'SchemaError'], storeFailure('rolling back'))),
         }),
@@ -663,7 +662,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
               const checked = yield* check(kernel, current.document, next)
               if (checked.diff.length === 0) return yield* failure('the proposal changes nothing', 'compositions.resolve shows the active composition.')
               const proposal: Proposal = {
-                id: crypto.randomUUID().slice(0, 8),
+                id: WallClock.randomId().slice(0, 8),
                 status: 'pending',
                 reason: input.reason,
                 author: yield* callerLabel,
@@ -675,6 +674,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
                 diff: checked.diff,
               }
               yield* proposals.put({ id: proposal.id, status: proposal.status, createdAt: proposal.createdAt, value: proposal })
+
               return proposal
             }).pipe(Effect.catchTag(['SqlError', 'SchemaError'], storeFailure('saving the proposal'))),
         }),
@@ -712,6 +712,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
                 appliedVersion: committed.version,
               }
               yield* proposals.put({ id: decided.id, status: decided.status, createdAt: decided.createdAt, value: decided })
+
               return { proposal: decided, version: committed.version, generation: committed.generation }
             }).pipe(Effect.catchTag(['SqlError', 'SchemaError'], storeFailure('approving the proposal'))),
         }),
@@ -733,6 +734,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
                 ...(input.reason === undefined ? {} : { decision: input.reason }),
               }
               yield* proposals.put({ id: decided.id, status: decided.status, createdAt: decided.createdAt, value: decided })
+
               return decided
             }).pipe(Effect.catchTag(['SqlError', 'SchemaError'], storeFailure('rejecting the proposal'))),
         }),
@@ -749,26 +751,8 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         contributeEach({ select: operation => operation.id === exposures.operationId, build: () => exposures.spec }),
 
-        // The operations browser as a sandboxed frame: it reads through the same operations, nothing else.
-        yield* serveUiFolder({ plugin: 'compositions', root: yield* uiRoot }),
         // `contributeUi` is `whenLoaded` already, so a kernel without the layout plugin still loads this one.
-        contributeUi({
-          plugin: 'compositions',
-          entries: [
-            {
-              _tag: 'PanelKind',
-              plugin: 'compositions',
-              id: 'compositions.operations',
-              title: 'Operations',
-              description: 'Every operation, what implements it and contributes to it.',
-              icon: 'plan',
-              multiple: false,
-              source: { _tag: 'Frame', path: 'ui/operations.html', url: { view: ['table', 'graph'] } },
-            },
-            // Proposals, their diff and a person's decision: an Effect UI island, loaded when the panel is opened.
-            compositionsPanel,
-          ],
-        }),
+        contributeUi({ plugin: 'compositions', entries: [operationsPanel, compositionsPanel] }),
       ]
     }),
   })

@@ -53,6 +53,7 @@ const cryptoLayer = KeyAgreement.layerWebCrypto.pipe(Layer.provideMerge(SecureRa
 const keyPair = Effect.gen(function* () {
   const agreement = yield* KeyAgreement.KeyAgreement
   const pair = yield* agreement.generateKeyPair(KeyAgreement.x25519)
+
   return {
     privateKey: Base64Url.encode(yield* KeyAgreement.toBytes(pair.privateKey)),
     publicKey: Base64Url.encode(yield* KeyAgreement.toBytes(pair.publicKey)),
@@ -84,6 +85,7 @@ const seeded = (options: { readonly connection: ReturnType<typeof localConnectio
       note: 'the deploy script',
     })
     yield* invoke('drop.send', { id: secretId, target, payload: { kind: 'secret', ref: 'secret:DROP_VALUE' }, note: 'the wifi password' })
+
     return me
   })
 
@@ -92,7 +94,15 @@ const boot = (options: { readonly drop: boolean; readonly columns: number; reado
   Effect.gen(function* () {
     // The secrets go to the scratch home's 0600 file, never the host keyring a desktop session exposes: the frames show the store.
     const home = yield* scratchHome({
-      plugins: { builtin: { inbox: { enabled: false }, drop: { enabled: options.drop }, 'secret-stores': { config: { writeTo: 'file' } } } },
+      // The drop plugin ships off, and it needs membership (a paired device is a member) which is off too.
+      plugins: {
+        builtin: {
+          inbox: { enabled: false },
+          members: { enabled: true },
+          drop: { enabled: options.drop },
+          'secret-stores': { config: { writeTo: 'file' } },
+        },
+      },
     })
     const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], scripted: [{ text: ['Ready.'] }] })
     yield* Effect.addFinalizer(() => connection.close)
@@ -103,6 +113,7 @@ const boot = (options: { readonly drop: boolean; readonly columns: number; reado
       Effect.forkScoped,
     )
     yield* frameMatching(frames, settled, 'the ready runtime')
+
     return { connection, term, frames, tui }
   })
 

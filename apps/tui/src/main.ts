@@ -16,7 +16,6 @@ import { processEditor } from './editor.ts'
 import { processInput } from './input/stdin.ts'
 import { lazyConnection, TuiConnectFailed } from './lazy-connection.ts'
 import { installationHomeOf, readFileSettings } from '@notrecode/runtime-contracts/cli-settings'
-import { renamedEnvironmentRefusal } from '@notrecode/runtime-contracts/home-environment'
 import { rememberFrames } from './remember-frames.ts'
 import { type HotCandidate } from './hot/swap.ts'
 import { hotSource } from './hot/vite-source.ts'
@@ -67,73 +66,65 @@ const connectionFor = (options: TuiArguments): Connection => {
   })
 }
 
-const run = (options: TuiArguments, env: Readonly<Record<string, string | undefined>>) =>
-  Effect.gen(function* () {
-    const ready = yield* Deferred.make<void>()
-    const timings: Record<string, number> = {}
-    const path = yield* Path.Path
-    const read =
-      options.mouse === undefined ? yield* Effect.option(readFileSettings({ home: installationHomeOf({ env, path, home: options.home }) })) : Option.none()
-    const setting = Option.getOrUndefined(read)?.settings.tui?.mouse
-    const mouse = mouseEnabled({ flag: options.mouse, setting, env })
-    // The first frame comes from the file the previous session left: one file read, then a paint. Nothing has loaded a
-    // screen, a transport or a kernel, so the terminal shows the app instead of holding a blank screen.
-    // `target` is the server this start connects to: a remote session keeps its rows in its own file, so they never
-    // show up as a local start's threads.
-    yield* FirstFrame.paint({
-      home: options.home,
-      env,
-      color: options.color,
-      mouse,
-      target: options.url,
-    })
-    timings['firstFrameMs'] = performance.now()
-    // The loop, its screens and the transport load after that frame: nothing they carry is needed to draw it.
-    const connection = connectionFor(options)
-    const { runTui } = yield* Effect.promise(() => import('./runtime.ts'))
-    const remember = yield* rememberFrames({ home: options.home, env, target: options.url })
-    const base = {
-      connection,
-      color: options.color,
-      mouse,
-      input: processInput,
-      editor: processEditor(env),
-      onFrame: (frame: Frame, model: Model) =>
-        Effect.gen(function* () {
-          timings['firstFrameMs'] ??= performance.now()
-          if (model.connection === 'connecting') return
-          timings['connectedMs'] ??= performance.now()
-          yield* Deferred.succeed(ready, undefined)
-          yield* remember(frame, model)
-        }),
-    }
-    const draw = (hot: Stream.Stream<HotCandidate> | undefined) => runTui(hot === undefined ? base : { ...base, hot })
-    // `--hot` serves this checkout's screen modules: the Vite server lives as long as the loop, so the loop owns the scope.
-    const tui =
-      options.hot === true
-        ? Effect.scoped(
-            Effect.gen(function* () {
-              const hot = yield* hotSource()
-              return yield* draw(hot)
-            }),
-          ).pipe(Effect.catchTag('HotSourceFailed', failure => Console.error(`${failure.message}\n${failure.hint}`)))
-        : draw(undefined)
-    if (!options.measure) return yield* tui.pipe(Effect.ensuring(connection.close))
-    // `--measure`: start, draw until connected, leave, and report how long each took (bench/startup.ts reads it).
-    yield* Effect.raceFirst(tui, Deferred.await(ready)).pipe(Effect.ensuring(connection.close))
-    yield* Console.error(JSON.stringify(timings))
+const run = Effect.fn('tui run')(function* (options: TuiArguments, env: Readonly<Record<string, string | undefined>>) {
+  const ready = yield* Deferred.make<void>()
+  const timings: Record<string, number> = {}
+  const path = yield* Path.Path
+  const read =
+    options.mouse === undefined ? yield* Effect.option(readFileSettings({ home: installationHomeOf({ env, path, home: options.home }) })) : Option.none()
+  const setting = Option.getOrUndefined(read)?.settings.tui?.mouse
+  const mouse = mouseEnabled({ flag: options.mouse, setting, env })
+  // The first frame comes from the file the previous session left: one file read, then a paint. Nothing has loaded a
+  // screen, a transport or a kernel, so the terminal shows the app instead of holding a blank screen.
+  // `target` is the server this start connects to: a remote session keeps its rows in its own file, so they never
+  // show up as a local start's threads.
+  yield* FirstFrame.paint({
+    home: options.home,
+    env,
+    color: options.color,
+    mouse,
+    target: options.url,
   })
+  timings['firstFrameMs'] = performance.now()
+  // The loop, its screens and the transport load after that frame: nothing they carry is needed to draw it.
+  const connection = connectionFor(options)
+  const { runTui } = yield* Effect.promise(() => import('./runtime.ts'))
+  const remember = yield* rememberFrames({ home: options.home, env, target: options.url })
+  const base = {
+    connection,
+    color: options.color,
+    mouse,
+    input: processInput,
+    editor: processEditor(env),
+    onFrame: (frame: Frame, model: Model) =>
+      Effect.gen(function* () {
+        timings['firstFrameMs'] ??= performance.now()
+        if (model.connection === 'connecting') return
+        timings['connectedMs'] ??= performance.now()
+        yield* Deferred.succeed(ready, undefined)
+        yield* remember(frame, model)
+      }),
+  }
+  const draw = (hot: Stream.Stream<HotCandidate> | undefined) => runTui(hot === undefined ? base : { ...base, hot })
+  // `--hot` serves this checkout's screen modules: the Vite server lives as long as the loop, so the loop owns the scope.
+  const tui =
+    options.hot === true
+      ? Effect.scoped(
+          Effect.gen(function* () {
+            const hot = yield* hotSource()
+            return yield* draw(hot)
+          }),
+        ).pipe(Effect.catchTag('HotSourceFailed', failure => Console.error(`${failure.message}\n${failure.hint}`)))
+      : draw(undefined)
+  if (!options.measure) return yield* tui.pipe(Effect.ensuring(connection.close))
+  // `--measure`: start, draw until connected, leave, and report how long each took (verification/bench/startup.ts reads it).
+  yield* Effect.raceFirst(tui, Deferred.await(ready)).pipe(Effect.ensuring(connection.close))
+  yield* Console.error(JSON.stringify(timings))
+})
 
 const program = Effect.gen(function* () {
   const host = yield* Host
   const env = yield* host.env
-  // Before the first frame reads a home or a remember-frames file: a renamed variable that still picks a home refuses
-  // here rather than drawing (and then writing) the default installation (2026-12-12, a fleet server on an empty home).
-  const refusal = renamedEnvironmentRefusal({ env })
-  if (refusal !== undefined) {
-    yield* Console.error(`error: ${refusal}`)
-    return yield* host.setExitCode(1)
-  }
   const parsed = parseArguments(yield* (yield* Stdio.Stdio).args, env)
   if (parsed._tag === 'Help') return yield* Console.log(usage)
   if (parsed._tag === 'Invalid') {

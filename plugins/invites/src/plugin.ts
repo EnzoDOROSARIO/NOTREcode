@@ -1,7 +1,11 @@
-import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { shareButton } from './ui-metadata.ts'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Clock, Context, Effect, Layer, Option, Schema } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
@@ -309,6 +313,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           )
           const decoded = decodeAccess(output)
           if (Option.isNone(decoded)) return yield* storage('threads.access returned an unexpected answer')
+
           return decoded.value
         })
 
@@ -346,6 +351,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         if (Option.isNone(output)) return undefined
         const decoded = decodeServer(output.value)
         if (Option.isNone(decoded)) return yield* storage('runtime.info returned an unexpected answer')
+
         return decoded.value.server === null ? undefined : decoded.value.server.url
       })
 
@@ -356,8 +362,9 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           Effect.map(Option.some),
           Effect.catch(error => (isUnknownOperation(error) ? Effect.succeed(Option.none()) : Effect.fail(storage(messageOf(error))))),
         )
+
         if (Option.isNone(output)) return undefined
-        return Option.match(decodeOrigin(output.value), { onNone: () => undefined, onSome: value => value.origin ?? undefined })
+        return Option.getOrUndefined(Option.map(decodeOrigin(output.value), value => value.origin ?? undefined))
       })
 
       /** The origin the link is built on: the input, the server's public origin, then a bound tailnet URL. */
@@ -429,6 +436,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             .pipe(Effect.catch(error => Effect.fail(mintFailure(error))))
           const decoded = decodeGuestLink(output)
           if (Option.isNone(decoded)) return yield* storage('web.guestLogin returned an unexpected answer')
+
           return decoded.value
         })
 
@@ -449,6 +457,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             ],
             { concurrency: 2 },
           )
+
           return problems.filter((problem): problem is string => problem !== undefined)
         })
 
@@ -470,6 +479,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           if (Option.isNone(output)) return []
           const decoded = decodeGuestSessions(output.value)
           if (Option.isNone(decoded)) return yield* storage('web.guestSessions returned an unexpected answer')
+
           return decoded.value.sessions
         })
 
@@ -484,12 +494,14 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           if (Option.isNone(output)) return new Map<string, string>()
           const decoded = decodeProfiles(output.value)
           if (Option.isNone(decoded)) return yield* storage('participants.resolve returned an unexpected answer')
+
           return new Map(decoded.value.profiles.map(profile => [profile.participant, profile.name] as const))
         })
 
       const viewOf = (row: StoredInvite, sessions: ReadonlyArray<GuestSession>, names: ReadonlyMap<string, string>) =>
         Effect.gen(function* () {
           const at = yield* now
+
           const joined = sessions
             .map(session => ({ participant: session.participant.id, name: names.get(session.participant.id) ?? null, at: session.createdAt }))
             .sort((left, right) => right.at - left.at)
@@ -588,6 +600,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           yield* store
             .create(row, { invite: id, thread, kind: 'created', participant: invocation.participant.id, reason: null, at }, settings.auditEvents)
             .pipe(Effect.catch(error => cleanupThenFail({ prefix, thread, cause: error })))
+
           return {
             invite: {
               id,
@@ -624,6 +637,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
               }),
             { concurrency: 4 },
           )
+
           return { thread: input.thread, invites }
         })
 
@@ -690,6 +704,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           const kept = yield* store.linkOf(row.id)
           // Kept on the origin it was made on; while the server has a public one (a tunnel started since), that one.
           const origin = reachableOrigin(yield* publicOrigin.pipe(Effect.orElseSucceed(() => undefined)))
+
           const url = kept === null ? undefined : urlOf(kept)
           if (url === undefined || origin === undefined) return { id: row.id, link: kept }
           return { id: row.id, link: new URL(`${url.pathname}${url.search}${url.hash}`, `${origin.replace(/\/+$/u, '')}/`).href }
@@ -735,6 +750,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
               ),
             { concurrency: 4 },
           )
+
           const events = [...recorded, ...joined.flat()].sort((left, right) => right.at - left.at).slice(0, settings.auditEvents)
           return { thread: input.thread, events }
         })
@@ -751,5 +767,3 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
       ]
     }),
   })
-
-export const invitesPlugin = makeInvitesPlugin()

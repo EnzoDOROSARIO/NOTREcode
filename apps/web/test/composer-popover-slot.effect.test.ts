@@ -8,7 +8,7 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect, Schema } from 'effect'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
-import { composerPopoverSlot } from '../src/web/shell/thread/thread-regions.ts'
+import { composerPopoverSlot } from '@notrecode/threads/web/thread-regions'
 import { appeared } from './fixtures/appeared.ts'
 import { bootShell, commandMessages, shellRegistry, until } from './fixtures/shell-root.ts'
 

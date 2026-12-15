@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { catchUpPlugin } from '@notrecode/catch-up'
 import { catchUpRecap } from '@notrecode/catch-up/contracts'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
-import { type Invocation, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { human } from '@notrecode/kernel-test/invocation'
 import { threadsPlugin } from '@notrecode/threads'
@@ -32,6 +32,7 @@ const setup = Effect.gen(function* () {
   const post = (parts: ReadonlyArray<MessagePart>, as: Invocation = agent) => kernel.invoke(messagesSend, { thread: thread.id, parts }).pipe(withInvocation(as))
   const first = yield* post([{ _tag: 'Text', text: 'Start' }], alice)
   yield* kernel.invoke(threadsSee, { thread: thread.id, seq: first.seq }).pipe(asAlice)
+
   const recap = kernel.invoke(catchUpRecap, { threadId: thread.id }).pipe(asAlice)
   return { kernel, thread, post, recap, place: first.seq }
 })

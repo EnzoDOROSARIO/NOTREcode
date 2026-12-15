@@ -1,6 +1,7 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs, type ScreenRowsContext } from '@notrecode/cli-plugin/tui'
 import { Schema } from 'effect'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The Activity screen (channel-parity rank 7, the TUI half): one timeline of what happened in this installation, the same
@@ -73,7 +74,7 @@ const reportLines = (kinds: ReadonlyArray<Kind>): ReadonlyArray<string> => {
  * One row per entry, in the order `activity.list` merged them (newest first), then one row per kind that could not be
  * read: an unreadable kind is reported, never hidden, exactly as the operation reports it.
  */
-const rows = (output: Schema.Json, _also?: Schema.Json, context: ScreenRowsContext = { now: Date.now() }): ReadonlyArray<ScreenRow> => {
+const rows = (output: Schema.Json, _also?: Schema.Json, context: ScreenRowsContext = { now: WallClock.currentTimeMillis() }): ReadonlyArray<ScreenRow> => {
   const timeline = ScreenSpecs.decode(Timeline, output)
   const entries: ReadonlyArray<ScreenRow> = timeline.entries.map(entry => ({
     key: entry.id,
@@ -102,7 +103,7 @@ const rows = (output: Schema.Json, _also?: Schema.Json, context: ScreenRowsConte
 /** An entry in full: its title, where and when, the command that digs in, then the detail a row has no room for. */
 const fullLines = (entry: Schema.Schema.Type<typeof Entry>): ReadonlyArray<string> => [
   `${marks[entry.level]} ${entry.title}`,
-  `  ${entry.kind} · ${TextKit.age({ now: Date.now(), at: entry.at, style: 'detail' })}${entry.thread === null ? '' : ' · a thread'}${entry.inspect === null ? '' : ` · → ${entry.inspect}`}`,
+  `  ${entry.kind} · ${TextKit.age({ now: WallClock.currentTimeMillis(), at: entry.at, style: 'detail' })}${entry.thread === null ? '' : ' · a thread'}${entry.inspect === null ? '' : ` · → ${entry.inspect}`}`,
   ...(entry.detail === null ? [] : [`  ${entry.detail}`]),
 ]
 

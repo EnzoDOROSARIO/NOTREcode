@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Context, Effect, Layer, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -44,6 +46,7 @@ const sharedHome = Effect.gen(function* () {
   yield* sql`INSERT INTO ai_accounts_sticky (thread_id, kind, account_id, pinned) VALUES ('t1', 'claude', 'claude-dsh', 1)`
   yield* sql`CREATE TABLE runs (run_id TEXT PRIMARY KEY, input TEXT)`
   yield* sql`INSERT INTO runs (run_id, input) VALUES ('r1', '{"account":"claude-dsh"}'), ('r2', '{"account":"codex-alone"}')`
+
   return { kernel, sql, home: kept.profileDir ?? '' }
 })
 

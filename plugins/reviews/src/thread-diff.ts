@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 import { DiffFile, ReviewsFailure } from './contracts.ts'
 
@@ -43,7 +43,7 @@ export const ThreadDiff = Schema.Struct({
   /** One entry per member repository of a multi-repo workspace; empty for a single-repo project. */
   repos: Schema.Array(ThreadDiffRepo),
   truncated: Schema.Boolean,
-  /** Why `source` is `none`: what to run to get a workspace, or that workspace-jj is not loaded. */
+  /** Why `source` is `none`: what to run to get a workspace, or that workspace is not loaded. */
   note: Schema.NullOr(Schema.String),
 })
 export type ThreadDiff = typeof ThreadDiff.Type
@@ -51,6 +51,7 @@ export type ThreadDiff = typeof ThreadDiff.Type
 export const reviewsThreadDiff = defineOperation({
   id: 'reviews.threadDiff',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "A thread's whole change set against the base its workspace branched from: every file with its hunks, added and removed lines, renames and binary markers, and the totals. Read-only. A patch over `maxBytes` (default 60000) is cut at a file boundary and `truncated` is true.",
   input: Schema.Struct({
@@ -68,6 +69,7 @@ export type ViewedMark = typeof ViewedMark.Type
 export const reviewsMarkViewed = defineOperation({
   id: 'reviews.markViewed',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     "Marks files of a thread's change set as viewed (or not, with `viewed: false`) for the version `reviews.threadDiff` showed: each file's `fingerprint`. A file the agent changes again reads as not viewed. Runs only when the user asked.",
   input: Schema.Struct({

@@ -1,6 +1,10 @@
-import { harnessProcesses } from '@notrecode/agent-runtime-contracts'
+import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { Host } from '@notrecode/host'
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, type OperationDef, type UnaryKind } from '@notrecode/kernel'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Config, Effect, FileSystem, Option, Schema } from 'effect'
@@ -118,6 +122,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
       const supervised = Effect.gen(function* () {
         const kernel = yield* Kernel
         const raw = yield* kernel.invokeEncoded('processes.list', {}).pipe(Effect.option)
+
         const records = Option.getOrElse(Option.flatMap(raw, decodeRecords), () => [])
         return records.flatMap(record =>
           record.pid === null || record.status !== 'running' ? [] : [{ pid: record.pid, name: record.name, thread: record.thread }],
@@ -191,6 +196,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
               ),
             { concurrency: 4 },
           )
+
           return { ...metrics, threads }
         })
 
@@ -208,6 +214,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
         const roster = Option.getOrElse(Option.flatMap(yield* kernel.invokeEncoded('fleet.hosts', {}).pipe(Effect.option), decodeRoster), () => ({
           hosts: [],
         }))
+
         const workers = roster.hosts
           .filter(host => !pairedNames.has(host.id.toLowerCase()))
           .map((host): HostTarget => ({
@@ -302,6 +309,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
                     : refuse(input.pid, 'failed', `kill could not run: ${error.message}`, 'Check that `kill` answers in a shell here.'),
                 ),
               )
+
               return { pid: input.pid, name: row.name, owner }
             }).pipe(Effect.withSpan('host kill', { attributes: { pid: input.pid } })),
         }),

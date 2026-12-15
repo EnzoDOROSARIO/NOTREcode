@@ -1,6 +1,6 @@
 ---
 readme: plugins/activity/README.md
-recordings: apps/cli/artifacts/activity.txt
+recordings: plugins/activity/artifacts/activity.txt
 ---
 
 What happened recently, as one timeline: runs, guard decisions, traces, background failures, trigger fires, plugin generations and server sessions, newest first. One call reads every kind once and reports the kinds that could not be read, so nothing is stored here and nothing runs until asked.

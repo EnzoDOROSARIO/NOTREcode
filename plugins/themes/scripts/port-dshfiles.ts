@@ -7,7 +7,7 @@
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Effect, FileSystem, Path, Schema, Stdio } from 'effect'
+import { Effect, FileSystem, Path, Record, Schema, Stdio } from 'effect'
 const target = new URL('../src/catalog.gen.ts', import.meta.url)
 
 const Roles = Schema.Struct({
@@ -99,7 +99,7 @@ const program = Effect.gen(function* () {
       info: toHex(p.info.fg),
     }
   }
-  const lower = (roles: typeof Roles.Type) => Object.fromEntries(Object.entries(roles).map(([role, hex]) => [role, hex.toLowerCase()]))
+  const lower = (roles: typeof Roles.Type) => Record.map(roles, hex => hex.toLowerCase())
   const presetThemes = presets
     .filter(preset => !ownPresets.has(preset.id))
     .map(preset => ({

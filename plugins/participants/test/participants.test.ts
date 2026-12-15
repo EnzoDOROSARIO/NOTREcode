@@ -1,7 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, contribute, defineOperation, definePlugin, type Invocation, makeKernel, withInvocation } from '@notrecode/kernel'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CallerGrant, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import {
   makeParticipantsPlugin,
   operations,
@@ -29,12 +33,13 @@ const as = (id: string, kind: 'human' | 'agent' = 'human'): Invocation => (kind 
 const alice = as('alice')
 const bob = as('bob')
 /** A caller from another installation: the kernel resolved its `installation` from the signed capability. */
-const peerCaller = human('alex', { installation: 'did:key:zPeer', correlationId: 'corr-peer' })
+const peerCaller = human('mine', { installation: 'did:key:zPeer', correlationId: 'corr-peer' })
 
 const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'participants.db') })
   }),
 ).pipe(Layer.provideMerge(NodeServices.layer))
@@ -43,6 +48,7 @@ const countRows = (table: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     const rows = yield* sql<{ readonly rows: number }>`SELECT COUNT(*) AS rows FROM ${sql.literal(table)}`
+
     return rows[0]?.rows ?? -1
   })
 
@@ -113,19 +119,19 @@ describe('participant profiles', () => {
       assert.isTrue(localAnnounce._tag === 'ParticipantsDenied')
 
       const announced = yield* kernel
-        .invoke(participantsAnnounce, { resource: 'thread:t1', name: 'Alex From Afar', color: 'green' })
+        .invoke(participantsAnnounce, { resource: 'thread:t1', name: 'Mine From Afar', color: 'green' })
         .pipe(withInvocation(peerCaller))
-      assert.deepInclude(announced, { participant: 'alex', stored: true })
-      assert.deepInclude(yield* kernel.invoke(participantsGet, { participant: 'alex' }).pipe(withInvocation(alice)), {
-        participant: 'alex',
+      assert.deepInclude(announced, { participant: 'mine', stored: true })
+      assert.deepInclude(yield* kernel.invoke(participantsGet, { participant: 'mine' }).pipe(withInvocation(alice)), {
+        participant: 'mine',
         installation: 'did:key:zPeer',
         kind: 'peer',
-        name: 'Alex From Afar',
+        name: 'Mine From Afar',
         source: 'peer',
         color: 'green',
       })
 
-      const refused = yield* Effect.flip(kernel.invoke(participantsSetFor, { participant: 'alex', name: 'Mallory' }).pipe(withInvocation(alice)))
+      const refused = yield* Effect.flip(kernel.invoke(participantsSetFor, { participant: 'mine', name: 'Mallory' }).pipe(withInvocation(alice)))
       assert.isTrue(refused._tag === 'ParticipantsDenied')
       const local = yield* kernel.invoke(participantsSetFor, { participant: 'local', name: 'Ada Lovelace' }).pipe(withInvocation(alice))
       assert.deepInclude(local, { participant: 'local', name: 'Ada Lovelace', source: 'custom', initials: 'AL' })

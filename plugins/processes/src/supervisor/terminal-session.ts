@@ -49,6 +49,7 @@ export const runTerminalSession = (session: TerminalSession) =>
       yield* session.onSpawned(pty)
       const exitCode = yield* Deferred.await(exited)
       yield* Fiber.await(pump).pipe(Effect.timeoutOption(Duration.millis(session.flushMs)))
+
       return exitCode
     }),
   )

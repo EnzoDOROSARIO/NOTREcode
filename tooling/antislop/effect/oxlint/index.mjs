@@ -88,9 +88,198 @@ const effectOptionsSchema = [
   },
 ];
 
+// use-named-combinators is ported from effect-traits (devinjameson/effect-traits), read at b85cebc on 2026-12-12.
+// Source: https://github.com/devinjameson/effect-traits/blob/main/oxlint/effect/use-named-combinators.ts and its .md doc.
+// License: upstream ships no LICENSE file (private, unpublished), so no source text is copied: the rule's documented
+// pattern list is reimplemented here against this plugin's own AST helpers.
+const isMemberCall = (node, object, property) =>
+  node?.type === "CallExpression" &&
+  node.callee?.type === "MemberExpression" &&
+  !node.callee.computed &&
+  node.callee.object?.type === "Identifier" &&
+  node.callee.object.name === object &&
+  node.callee.property?.type === "Identifier" &&
+  node.callee.property.name === property;
+
+const matchCasesOf = (node) => {
+  const last = node.arguments.at(-1);
+  return last?.type === "ObjectExpression" ? last : undefined;
+};
+
+const caseValueOf = (cases, name) => {
+  for (const property of cases.properties) {
+    if (property.type !== "Property" || property.computed) continue;
+    const key =
+      property.key.type === "Identifier"
+        ? property.key.name
+        : property.key.type === "Literal" && typeof property.key.value === "string"
+          ? property.key.value
+          : undefined;
+    if (key === name) return property.value;
+  }
+  return undefined;
+};
+
+const returnedBy = (node) => {
+  if (node?.type !== "ArrowFunctionExpression") return undefined;
+  if (node.body.type !== "BlockStatement") return node.body;
+  const only = node.body.body.length === 1 ? node.body.body[0] : undefined;
+  return only?.type === "ReturnStatement" ? (only.argument ?? undefined) : undefined;
+};
+
+const isEmptyArray = (node) => node?.type === "ArrayExpression" && node.elements.length === 0;
+
+const isSingletonArray = (node) =>
+  node?.type === "ArrayExpression" &&
+  node.elements.length === 1 &&
+  node.elements[0]?.type !== "SpreadElement";
+
+const nothingOf = (node) => {
+  if (node?.type === "Literal" && node.value === null && node.raw === "null") return "null";
+  if (node?.type === "Identifier" && node.name === "undefined") return "undefined";
+  return undefined;
+};
+
+const isEffectCallNamed = (node, name) => isMemberCall(node, "Effect", name);
+
+const isSucceed = (node) =>
+  isMemberCall(node, "Effect", "succeed") || isEffectCallNamed(returnedBy(node), "succeed");
+
+const isFromEntriesOfEntries = (node) => {
+  if (!isMemberCall(node, "Object", "fromEntries")) return false;
+  let inner = node.arguments[0];
+  while (inner?.type === "CallExpression") {
+    if (isMemberCall(inner, "Object", "entries")) return true;
+    inner = inner.callee.type === "MemberExpression" ? inner.callee.object : undefined;
+  }
+  return false;
+};
+
+// Ported from effect-traits `oxlint/effect/separate-yields-from-the-return.ts` at commit b85cebc
+// (https://github.com/devinjameson/effect-traits/blob/b85cebc/oxlint/effect/separate-yields-from-the-return.ts),
+// adapted to this plugin's plain-JS shape. Provenance: the upstream repo ships no LICENSE file, so its rules were
+// read and reimplemented here rather than copied verbatim; the rule text and examples are its `separate-yields-
+// from-the-return.md`, and its `../source.ts` helpers are inlined above.
+// Self-contained (its helpers live inside), so it can be inserted into the plugin whatever else main defines.
+const separateYieldsFromTheReturn = (() => {
+  const isFunctionNode = (node) =>
+    node.type === "FunctionExpression" ||
+    node.type === "ArrowFunctionExpression" ||
+    node.type === "FunctionDeclaration";
+
+  const containsDelegatedYield = (node) => {
+    let found = false;
+    const visit = (value) => {
+      if (found || value === null || typeof value !== "object") return;
+      if (globalThis.Array.isArray(value)) {
+        value.forEach(visit);
+        return;
+      }
+      if (typeof value.type !== "string") return;
+      if (value.type === "YieldExpression" && value.delegate) {
+        found = true;
+        return;
+      }
+      if (isFunctionNode(value)) return;
+      for (const [key, entry] of Object.entries(value)) {
+        if (key !== "parent") visit(entry);
+      }
+    };
+    visit(node);
+    return found;
+  };
+
+  const isBlankLineBetween = (context, from, to) =>
+    /\n[ \t]*\r?\n/u.test(context.sourceCode.text.slice(from, to));
+
+  const startOfNextLine = (context, offset) => {
+    const newline = context.sourceCode.text.indexOf("\n", offset);
+    return newline === -1 ? context.sourceCode.text.length : newline + 1;
+  };
+
+  const isSameLine = (context, from, to) => !context.sourceCode.text.slice(from, to).includes("\n");
+
+  return {
+    meta: {
+      type: "layout",
+      fixable: "whitespace",
+      docs: {
+        description:
+          "Put a blank line between a generator's last `yield*` and its `return` (separate-yields-from-the-return).",
+      },
+    },
+    create(context) {
+      const check = (fn) => {
+        if (!fn.generator || fn.body?.type !== "BlockStatement") return;
+        const statements = fn.body.body;
+        statements.forEach((statement, index) => {
+          if (statement.type !== "ReturnStatement") return;
+          if (statement.argument?.type === "YieldExpression") return;
+          const lastYield = statements.slice(0, index).findLast(containsDelegatedYield);
+          if (lastYield === undefined) return;
+          if (isBlankLineBetween(context, lastYield.range[1], statement.range[0])) return;
+          const message =
+            "Put a blank line between the last `yield*` and the `return` (separate-yields-from-the-return).";
+          if (isSameLine(context, lastYield.range[1], statement.range[0])) {
+            context.report({ node: statement, message });
+            return;
+          }
+          const lineStart = startOfNextLine(context, lastYield.range[1]);
+          context.report({
+            node: statement,
+            message,
+            fix: (fixer) => fixer.insertTextBeforeRange([lineStart, lineStart], "\n"),
+          });
+        });
+      };
+      return { FunctionExpression: check, FunctionDeclaration: check };
+    },
+  };
+})();
+
 const plugin = {
   meta: { name: "effect-antislop" },
   rules: {
+    "separate-yields-from-the-return": separateYieldsFromTheReturn,
+    "use-named-combinators": {
+      create(context) {
+        const report = (node, instead) =>
+          context.report({
+            node,
+            message: `This rebuilds ${instead}; call it instead (use-named-combinators).`,
+          });
+        return {
+          CallExpression(node) {
+            if (isFromEntriesOfEntries(node)) {
+              report(node, "a `Record` function (`Record.map`, `Record.filter`, `Record.remove`)");
+              return;
+            }
+            const cases = matchCasesOf(node);
+            if (cases === undefined) return;
+            if (isMemberCall(node, "Option", "match")) {
+              const onNone = returnedBy(caseValueOf(cases, "onNone"));
+              const onSome = returnedBy(caseValueOf(cases, "onSome"));
+              if (isEmptyArray(onNone) && isSingletonArray(onSome)) {
+                report(node, "`Option.toArray` (after `Option.map` when the element is computed)");
+                return;
+              }
+              const nothing = nothingOf(onNone);
+              if (nothing !== undefined && caseValueOf(cases, "onSome") !== undefined) {
+                const getter = nothing === "null" ? "Option.getOrNull" : "Option.getOrUndefined";
+                report(node, `\`${getter}\` (after \`Option.map\` when the value is computed)`);
+              }
+              return;
+            }
+            if (isMemberCall(node, "Result", "match")) {
+              const onFailure = returnedBy(caseValueOf(cases, "onFailure"));
+              if (isEffectCallNamed(onFailure, "fail") && isSucceed(caseValueOf(cases, "onSuccess"))) {
+                report(node, "`Effect.fromResult` (after `Result.mapError` when the failure is changed)");
+              }
+            }
+          },
+        };
+      },
+    },
     "no-domain-effect-run": {
       meta: { schema: effectOptionsSchema },
       create(context) {

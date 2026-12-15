@@ -1,6 +1,9 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Verdict, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
 import { Clock, Effect, Ref, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -99,11 +102,13 @@ export const policiesPlugin = (options: PoliciesOptions = {}) =>
         const version = yield* Effect.orElseSucceed(dataVersion, () => -2)
         const saved = (yield* store.all).map((rule): ListedRule => ({ ...rule, source: 'saved' }))
         yield* Ref.set(cache, { version, rules: saved })
+
         return saved
       })
       const savedRules = Effect.gen(function* () {
         const current = yield* Ref.get(cache)
         const version = yield* Effect.orElseSucceed(dataVersion, () => -2)
+
         return version === current.version ? current.rules : yield* reload
       })
       const allRules = Effect.map(savedRules, saved => [...configured, ...saved])
@@ -129,6 +134,7 @@ export const policiesPlugin = (options: PoliciesOptions = {}) =>
               if (exempt.has(invocation.participant.kind)) return Verdict.allow
               // A rule set that cannot be read fails closed for the configured rules and open for nothing else.
               const rules = yield* Effect.orElseSucceed(allRules, () => configured)
+
               const rule = PolicyMatch.denying(rules, { tool: operation.id, input })
               return rule === undefined ? Verdict.allow : Verdict.deny(PolicyMatch.refusal(rule))
             }).pipe(Effect.withSpan('policies check', { attributes: { operation: operation.id } })),
@@ -165,6 +171,7 @@ export const policiesPlugin = (options: PoliciesOptions = {}) =>
               const replaced = (yield* savedRules).some(existing => existing.name === rule.name)
               yield* store.put(rule, yield* Clock.currentTimeMillis)
               yield* reload
+
               return { rule, replaced }
             }),
         }),
@@ -176,6 +183,7 @@ export const policiesPlugin = (options: PoliciesOptions = {}) =>
               yield* humanOnly
               const removed = yield* store.remove(input.name)
               yield* reload
+
               return { removed }
             }),
         }),

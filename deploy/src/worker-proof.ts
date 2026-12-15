@@ -217,6 +217,7 @@ export const runWorkerProof = (options: WorkerProofOptions) =>
               }),
           ),
         )
+
         return page.threads.filter(thread => thread.project === marker.project && thread.title === marker.title)
       })
 
@@ -342,6 +343,7 @@ export const runWorkerProof = (options: WorkerProofOptions) =>
                       observed: `threads.create answered ${created.status}`,
                       hint: 'the profile serves threads.create; a 403 means the operation is not exposed on this deployment',
                     })
+
                   return (yield* decodeJson(MarkerThread, yield* read(created)).pipe(
                     Effect.mapError(
                       () =>
@@ -364,6 +366,7 @@ export const runWorkerProof = (options: WorkerProofOptions) =>
               observed: `threads.list returned ${after.length} cloudflare-proof markers after the seed`,
               hint: 'the Durable Object did not store the marker it answered, so this worker has no SQLite database behind it',
             })
+
           return id
         }),
       )

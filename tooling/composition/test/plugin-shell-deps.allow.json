@@ -1,0 +1,4 @@
+{
+  "regenerate": "node tooling/composition/guards.ts --write plugin-shell-deps",
+  "offenders": ["plugins/config → @notrecode/docklayout"]
+}

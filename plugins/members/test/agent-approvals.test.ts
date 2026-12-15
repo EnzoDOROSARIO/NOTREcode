@@ -1,6 +1,10 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { threadsPlugin } from '@notrecode/threads'
 import { Effect, Exit, Schema } from 'effect'
 import { type ApprovalPolicy, membersAdd, orgsCreate, type Right, threadsAccess, threadsApprovalsSet, threadsShare, threadsUnshare } from '../src/contracts.ts'
@@ -78,6 +82,7 @@ const setUp = Effect.gen(function* () {
   const thread = (yield* createThread(kernel, root, 'Retries')).id
   yield* share(kernel, thread, ['read', 'queue', 'steer'], 'guest:inv_m:*')
   yield* share(kernel, thread, ['read', 'queue', 'steer', 'approve'], 'guest:inv_r:*')
+
   const setPolicy = (policy: ApprovalPolicy) => kernel.invoke(threadsApprovalsSet, { thread, policy }).pipe(withInvocation(root))
   return { kernel, thread, setPolicy }
 })

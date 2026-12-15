@@ -2,9 +2,13 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, layer } from '@effect/vitest'
 import { dshCompatPlugin, dshImport, type DshReport } from '@notrecode/dsh-compat'
 import { layerNode } from '@notrecode/host'
-import { contribute, definePlugin, makeKernel, type KernelShape } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { type LanguagePluginSpec, makeLanguageHost } from '@notrecode/language-host'
-import { eventsPublish, eventsWatch, HarnessEvent, toolsExposed } from '@notrecode/mcp/contracts'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
+import { eventsPublish, eventsWatch, HarnessEvent } from '@notrecode/mcp/contracts'
 import { Context, Effect, FileSystem, Layer, Path, Queue, Schema, Stream } from 'effect'
 import { makeEventHub } from '../../mcp/src/events.ts'
 import { manifest as emitterManifest } from './fixtures/emitter.ts'
@@ -108,6 +112,7 @@ const served = Layer.effect(
     const languages = yield* makeLanguageHost()
     const kernel = yield* makeKernel([eventHub, languages.plugin(spec)])
     const operations = yield* kernel.operations
+
     const served = operations.filter(each => each.id.startsWith(`${manifest.id}.`))
     assert.strictEqual(served.length, 1, `the fixture package serves one operation, not ${served.map(each => each.id).join(', ')}`)
     return { kernel, operation: served[0]!.id, report: imported.report, manifest }

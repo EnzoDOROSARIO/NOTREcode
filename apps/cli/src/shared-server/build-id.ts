@@ -66,5 +66,6 @@ export const buildKey = Effect.gen(function* () {
   const root = yield* path.fromFileUrl(new URL('../../../..', import.meta.url))
   const digest = yield* Digest.Digest
   const hash = yield* digest.digestHex(Digest.sha256, encoder.encode(root))
+
   return `source-${hash.slice(0, 16)}`
 }).pipe(Effect.provide(Digest.layerWebCrypto))

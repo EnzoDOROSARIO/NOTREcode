@@ -1,9 +1,9 @@
-import { definePlugin } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { PluginControl } from '@notrecode/runtime-contracts/services'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { PluginControl } from './plugin-control.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /** What `plugins.builtin.starters.config` holds: nothing yet, and a Schema so the entry is configurable like any other. */
 const StartersConfig = Schema.Struct({})
@@ -31,6 +31,7 @@ export const startersBuiltin = (): BuiltinPlugin =>
           operations: plugin.operations ?? [],
           setup: Effect.gen(function* () {
             const active = yield* (yield* PluginControl).active
+
             return [
               ...(yield* plugin.setup),
               ...(active.builtin.includes('mcp') ? [exposeTools({ name: 'starters', entries: exposures.startersExposureEntries })] : []),

@@ -2,6 +2,7 @@ import { type ScreenRow, type ScreenSpec, ScreenSpecs, type ScreenRowsContext } 
 import { Schema } from 'effect'
 import { KeepAwakeStatus, keepAwakeStatus } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The Awake screen (the TUI half of the keep-awake plugin, beside `/health` and the web chip): `keepAwake.status` as one
@@ -12,7 +13,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
  * it belongs to — never a command line or a path.
  */
 
-const rows = (output: Schema.Json, _also?: Schema.Json, context: ScreenRowsContext = { now: Date.now() }): ReadonlyArray<ScreenRow> => {
+const rows = (output: Schema.Json, _also?: Schema.Json, context: ScreenRowsContext = { now: WallClock.currentTimeMillis() }): ReadonlyArray<ScreenRow> => {
   const status = ScreenSpecs.decode(KeepAwakeStatus, output)
   const now = context.now
   const tool = status.inhibitor === 'none' ? 'no sleep inhibitor' : status.inhibitor

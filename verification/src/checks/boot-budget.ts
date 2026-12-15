@@ -8,7 +8,7 @@ import { Commands } from '../command.ts'
  * file's own 60 s timeout while still sampling, another measured `threads list` best 353 ms pinned to one CPU), so the
  * number has to be measured on a reference machine, which is what this periodic check is for.
  *
- * It runs `acceptance/test/01-minimal-local-cli-boots-fast.test.ts` unchanged and reads the report the file logs before
+ * It runs `verification/acceptance/test/01-minimal-local-cli-boots-fast.test.ts` unchanged and reads the report the file logs before
  * it asserts — `ops best … / threads list best …`, with every sample — so the check and the acceptance suite cannot
  * disagree on what "booted" means. `NOTRECODE_BOOT_BUDGET` is pinned to `on` for the child: the file enforces its budget
  * unless the variable is exactly `off` (`off` is the CI job's setting, and this check exists only to hold the number).
@@ -17,7 +17,7 @@ import { Commands } from '../command.ts'
  * under, and a failure names both numbers in the report rather than inside a vitest run nobody reads.
  */
 
-/** plans/03's cold-start target, the number `acceptance/test/01` asserts against too. */
+/** plans/03's cold-start target, the number `verification/acceptance/test/01` asserts against too. */
 const budgetMs = 200
 
 /** What the acceptance file logs: the best and median boot of each command, in ms, out of every sample it took. */
@@ -89,10 +89,10 @@ export class BootBudget {
 }
 
 /** The acceptance file this check runs, relative to the repository root: the only timing assertion of the suite. */
-const acceptanceFile = 'acceptance/test/01-minimal-local-cli-boots-fast.test.ts'
+const acceptanceFile = 'verification/acceptance/test/01-minimal-local-cli-boots-fast.test.ts'
 
 export const bootBudgetCheck: Check = {
-  id: 'acceptance/boot-budget',
+  id: 'verification/acceptance/boot-budget',
   title: '`notre ops` and `notre threads list` boot under the 200 ms cold budget on this machine, with the assertion on',
   cost: 'machine',
   slow: true,
@@ -131,6 +131,7 @@ export const bootBudgetCheck: Check = {
           hint: '`plans/03` states the budget; find what the boot loads before the command runs. If this machine was loaded, re-run it quiet — a loaded run is not a number.',
           evidence: `${load}\n${verdict.line}`,
         })
+
       return Checks.passed(`\`ops\` and \`threads list\` boot under ${budgetMs} ms with the assertion on`, `${load}\n${verdict.line}`)
     }),
 }

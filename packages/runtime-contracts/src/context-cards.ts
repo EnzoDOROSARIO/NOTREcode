@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from 'effect'
+import { Clock, Effect, Option, Schema } from 'effect'
 import { FieldPath, fieldOf } from './status-items.ts'
 import { TextKit } from './text.ts'
 
@@ -45,7 +45,7 @@ type Check = typeof Check.Type
  * short one), `copy` text and `open` command (a count opening the view that lists it). `rows` lists the
  * answer's `list` (default: the answer itself), each row's `state` drawn as a mark (`running`, `failed`, `passed`…) and
  * `since` (epoch ms) as a live timer; a press runs `open`, whose string values `{field}` are the row's fields. `actions`
- * are buttons, each shown while its `when` holds. `island` names a bundled plugin's `./ui/*` component that draws the body
+ * are buttons, each shown while its `when` holds, whose `{field}` input values are the answer's fields. `island` names a bundled plugin's `./ui/*` component that draws the body
  * instead of the rows. `rank` orders the cards (lowest first) after the ones that need the person. `strip: false` keeps a
  * card's line out of a phone's one-line strip (where the thread runs rarely changes); the sheet it opens still shows it.
  * `strip: 'phone'` keeps it out of a narrow pane's strip only, where the header already shows the same fact (Land).
@@ -310,6 +310,8 @@ const view = (options: {
   readonly answer: Schema.Json
   readonly threadId: string
   readonly since?: number | null
+  /** Milliseconds since the epoch, for the day a `since` marker names. */
+  readonly now: number
 }): ContextCardView | null => {
   const { card, answer } = options
   if (card.has === undefined ? !holds(answer) : !passes(card.has, answer)) return null
@@ -324,8 +326,8 @@ const view = (options: {
     options.since === null || options.since === undefined
       ? answer
       : Object.assign({}, isJsonObject(answer) ? answer : {}, {
-          sinceDay: TextKit.moment({ at: options.since, now: Date.now() }),
-          sinceDayShort: TextKit.shortMoment({ at: options.since, now: Date.now() }),
+          sinceDay: TextKit.moment({ at: options.since, now: options.now }),
+          sinceDayShort: TextKit.shortMoment({ at: options.since, now: options.now }),
         })
   return {
     id: `${card.plugin}.${card.id}`,
@@ -354,7 +356,7 @@ const view = (options: {
               title: action.title,
               icon: action.icon ?? null,
               command: action.command,
-              input: inputOf(action.input, { threadId: options.threadId }),
+              input: inputOf(action.input, Object.assign({}, isJsonObject(answer) ? answer : {}, { threadId: options.threadId })),
               primary: action.primary ?? false,
               places: action.places ?? true,
               quiet: action.quiet ?? false,
@@ -425,29 +427,37 @@ const of = (entries: ReadonlyArray<unknown>): ReadonlyArray<ContextCard> => entr
 
 /**
  * Every card of a thread with something to say now, through `invoke` (an operation by id): `ui.contributions`, then each
- * card's query. A card whose query fails is left out: the column is never worth an error.
+ * card's query. A card whose query fails is left out: the column is never worth an error. A query that *dies* is left out
+ * too — a thread without a workspace is a normal state (`workspace.root` refuses it with a recovery hint), and a decorative
+ * column must never banner the screen it sits under.
  */
+/** How long one card's query may take before the card is left out: a hung plugin never holds the whole column. */
+const defaultCardTimeoutMillis = 5_000
+
 const read = <E>(
   invoke: (operation: string, input: Schema.Json) => Effect.Effect<unknown, E>,
-  options: { readonly threadId: string; readonly since: number | null },
+  options: { readonly threadId: string; readonly since: number | null; readonly timeoutMillis?: number | undefined },
 ): Effect.Effect<ReadonlyArray<ContextCardView>> =>
   invoke('ui.contributions', {}).pipe(
     Effect.map(answer => of(Array.isArray(answer) ? answer : [])),
-    Effect.flatMap(cards =>
+    Effect.flatMap(cards => Clock.currentTimeMillis.pipe(Effect.map(now => ({ cards, now })))),
+    Effect.flatMap(({ cards, now }) =>
       Effect.forEach(
         cards,
         card =>
-          invoke(card.query.operation, input({ card, ...options })).pipe(
+          invoke(card.query.operation, input({ card, threadId: options.threadId, since: options.since })).pipe(
             Effect.flatMap(answer => Schema.decodeUnknownEffect(Schema.Json)(answer)),
-            Effect.map(answer => view({ card, answer, ...options })),
-            Effect.orElseSucceed(() => null),
+            Effect.map(answer => view({ card, answer, threadId: options.threadId, since: options.since, now })),
+            Effect.timeoutOption(options.timeoutMillis ?? defaultCardTimeoutMillis),
+            Effect.map(Option.getOrNull),
+            Effect.catchCause(() => Effect.succeed(null)),
             Effect.map(shown => (shown === null ? [] : [[shown, card.rank ?? 1000] as const])),
           ),
         { concurrency: 'unbounded' },
       ),
     ),
     Effect.map(views => ordered(views.flat())),
-    Effect.orElseSucceed(() => []),
+    Effect.catchCause(() => Effect.succeed([])),
   )
 
 /** How every client reads a `ContextCard`: its query's input, its view from the answer, and all of a thread's now. */

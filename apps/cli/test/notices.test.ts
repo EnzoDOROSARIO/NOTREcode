@@ -16,6 +16,7 @@ const untrusted = Effect.gen(function* () {
   const dirs = yield* scratch
   yield* fs.makeDirectory(path.join(dirs.project, '.notrecode'), { recursive: true })
   yield* dirs.writeFile(path.join(dirs.project, '.notrecode', 'config.json'), JSON.stringify({ plugins: { load: 'once' } }))
+
   return dirs
 })
 

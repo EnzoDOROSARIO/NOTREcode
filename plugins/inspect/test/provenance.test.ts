@@ -2,9 +2,10 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { inspectHide, inspectMode, uiProvenance } from '@notrecode/inspect/contracts'
-import { CurrentInvocation, Kernel } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
-import { builtinPlugins, local } from '@notrecode/runtime'
+import { local } from '@notrecode/runtime'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { ConfigProvider, Effect, FileSystem, Layer } from 'effect'
 
@@ -22,7 +23,7 @@ const withRuntime = <A, E>(use: Effect.Effect<A, E, Kernel>) =>
     const runtime = local({
       project: null,
       pluginLoad: 'off',
-      builtins: withConfigBuiltin(builtinPlugins.map(entry => (entry.id === 'inspect' ? { ...entry, enabledByDefault: true } : entry))),
+      builtins: distribution => withConfigBuiltin(distribution.map(entry => (entry.id === 'inspect' ? { ...entry, enabledByDefault: true } : entry))),
     })
     const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } }))
     return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, environment)))))

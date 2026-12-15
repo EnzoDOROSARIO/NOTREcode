@@ -13,7 +13,6 @@
     "@effect/platform-node": "catalog:",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

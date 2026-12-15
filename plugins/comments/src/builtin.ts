@@ -4,7 +4,7 @@ import { Schema } from 'effect'
 const CommentsOptions = Schema.Struct({})
 
 /**
- * The `comments` built-in entry, as data (the runtime builds it with its own `builtin()`, `builtin-entries.gen.ts`).
+ * The `comments` built-in entry, as data (the runtime builds it with its own `builtin()`, `distribution-entries.ts`).
  * On by default: it spends nothing until a person comments, and it needs the threads plugin, whose messages it anchors on.
  */
 export const commentsBuiltin = {

@@ -1,4 +1,4 @@
-import type { KernelShape } from '@notrecode/kernel'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { DecisionAdvice } from '@notrecode/runtime-contracts/decision-advice'
 import { Effect, Option, Schema } from 'effect'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -24,6 +24,11 @@ export interface FlakeEvidence {
   readonly size: number
   /** The first line the failing check printed, when it printed one. */
   readonly firstLine: string
+  /**
+   * F1: the exact signature the failure had (`flake-signature.ts`). A judgement is about that signature and nothing
+   * wider: a pass on one rerun never exonerates a different assertion under the same test id.
+   */
+  readonly signature?: string | undefined
 }
 
 /** The flake advice's decisions and its one call, in one place: what to ask, when, what to record, and how to ask it. */
@@ -61,6 +66,9 @@ export class FlakeAdvice {
     return [
       `${evidence.checks.join(', ')} failed once in a gate over ${TextKit.plural({ count: evidence.size, one: 'entry', many: 'entries' })} and passed on the isolated rerun that followed.`,
       evidence.firstLine === '' ? '' : `The failing run printed: ${evidence.firstLine.slice(0, 500)}`,
+      evidence.signature === undefined || evidence.signature === ''
+        ? ''
+        : `Its signature is ${evidence.signature} (test id, first assertion and frames, and platform): an answer covers that signature only.`,
     ]
       .filter(line => line !== '')
       .join('\n')

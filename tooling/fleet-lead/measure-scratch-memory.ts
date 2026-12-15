@@ -6,6 +6,7 @@ import { connect } from '@notrecode/transport/client'
 import { Clock, Console, Deferred, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Host, testOwnerEnv } from '@notrecode/host'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Memory this harness attributes to one scratch `notre serve` and the processes it started, read from `/proc` before and
@@ -257,30 +258,32 @@ const ownedRows = Effect.fn('scratch memory listing')(function* (procRoot: strin
     const row = yield* readStat(procRoot, pid)
     if (row !== undefined) rows.push(row)
   }
+
   return rows
 })
 
 /** One selected process's readings: `status` for RSS as a fallback, `smaps_rollup` for the number that splits shared pages. */
-const readMemory = (procRoot: string, stat: ProcStat): Effect.Effect<ProcessMemory, never, FileSystem.FileSystem> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const status = yield* fs.readFileString(`${procRoot}/${stat.pid}/status`).pipe(
-      Effect.map(parseStatus),
-      Effect.orElseSucceed(() => undefined),
-    )
-    const rollup = yield* fs.readFileString(`${procRoot}/${stat.pid}/smaps_rollup`).pipe(
-      Effect.map(parseSmapsRollup),
-      Effect.orElseSucceed(() => parseSmapsRollup('')),
-    )
-    const rssBytes = rollup.rssBytes ?? status?.rssBytes ?? null
-    return { stat, rssBytes, pssBytes: rollup.pssBytes }
-  })
+const readMemory = Effect.fn('memory read')(function* (procRoot: string, stat: ProcStat): Effect.fn.Return<ProcessMemory, never, FileSystem.FileSystem> {
+  const fs = yield* FileSystem.FileSystem
+  const status = yield* fs.readFileString(`${procRoot}/${stat.pid}/status`).pipe(
+    Effect.map(parseStatus),
+    Effect.orElseSucceed(() => undefined),
+  )
+  const rollup = yield* fs.readFileString(`${procRoot}/${stat.pid}/smaps_rollup`).pipe(
+    Effect.map(parseSmapsRollup),
+    Effect.orElseSucceed(() => parseSmapsRollup('')),
+  )
+
+  const rssBytes = rollup.rssBytes ?? status?.rssBytes ?? null
+  return { stat, rssBytes, pssBytes: rollup.pssBytes }
+})
 
 /** Every process the harness owns right now: a fresh listing, so a process that exited is not reported from an old read. */
 export const sample = Effect.fn('scratch memory sample')(function* ({ root, procRoot }: SampleOptions) {
   const rows = yield* ownedRows(procRoot)
   const selected = selectOwned(root, rows)
   const memories = yield* Effect.forEach(selected, row => readMemory(procRoot, row))
+
   return { memories, totals: totalsOf(memories), pids: selected.map(row => row.pid) }
 })
 
@@ -295,6 +298,7 @@ const banner = (procRoot: string, name: string) =>
 
 const repoRoot = Effect.gen(function* () {
   const path = yield* Path.Path
+
   return path.resolve(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))), '..', '..')
 })
 
@@ -322,7 +326,7 @@ const run = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(scratchConfig))
   yield* fs.writeFileString(script, JSON.stringify(scriptedTurns))
   yield* fs.writeFileString(log, '')
-  const token = `scratch-${yield* Clock.currentTimeMillis}-${Math.random().toString(36).slice(2)}`
+  const token = `scratch-${yield* Clock.currentTimeMillis}-${WallClock.randomFloat().toString(36).slice(2)}`
   const env = yield* host.env
   const inherited = Object.fromEntries(
     ['PATH', 'TMPDIR', 'LANG', 'TERM'].flatMap(name => {
@@ -361,6 +365,7 @@ const run = Effect.gen(function* () {
   // The identity is read once, right after the spawn: every later sample compares against this start time.
   const identity = yield* Effect.gen(function* () {
     const row = yield* readStat(procRoot, pid)
+
     if (row === undefined) return undefined
     return { pid: row.pid, startTime: row.startTime }
   })
@@ -408,6 +413,7 @@ const run = Effect.gen(function* () {
       yield* client.invokeById('messages.send', { thread: thread.id, parts: [{ _tag: 'Text', text: 'Answer in one line.' }] })
       const started = yield* client.invokeById('agent.run', { threadId: thread.id, wait: true })
       const run = yield* Schema.decodeUnknownEffect(Schema.Struct({ runId: Schema.String }))(started)
+
       return `${run.runId} (thread ${thread.id})`
     }),
   ).pipe(Effect.provide(NodeSocket.layerWebSocketConstructor))
@@ -417,6 +423,7 @@ const run = Effect.gen(function* () {
   yield* handle.exitCode.pipe(Effect.ignore)
   const gone = yield* Effect.gen(function* () {
     const still = yield* sample({ root: identity, procRoot })
+
     return still.pids.length === 0
   })
   const afterPhase = yield* sample({ root: identity, procRoot })

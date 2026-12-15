@@ -3,7 +3,7 @@ import { type ComputeAdapter, notConfigured, registerAdapter } from '@notrecode/
 import { ComputeFailure, type ProviderInfo } from '@notrecode/compute/contracts'
 import { Shell } from '@notrecode/compute/shell'
 import { Ssh } from '@notrecode/compute/ssh'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Option, type Redacted, Schema } from 'effect'
 import type { SshComputeOptions, SshHost } from './options.ts'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -13,7 +13,7 @@ const encodeHandle = Schema.encodeSync(Handle)
 const decodeHandle = Schema.decodeUnknownOption(Handle)
 
 const configHint =
-  'Set fleet.compute.ssh: { "enabled": true, "sshPath": "/usr/bin/ssh", "hosts": [{ "name": "box", "target": "me@box" }] } (notre config edit), then retry.'
+  'Turn on compute-ssh with { "sshPath": "/usr/bin/ssh", "hosts": [{ "name": "box", "target": "me@box" }] } as its config (notre plugins configure compute-ssh), then retry.'
 
 const describeInfo = (options: SshComputeOptions, configured: boolean, hint: string | null): ProviderInfo => ({
   provider: 'ssh',
@@ -122,6 +122,7 @@ export const sshComputePlugin = (options: SshComputeOptions = {}) =>
                 message: `no ssh host in region ${input.spec.region ?? ''}`,
                 hint: `Configured regions: ${[...new Set(hosts.map(candidate => candidate.region ?? '(none)'))].join(', ')}. Pick one, or add a host with that region.`,
               })
+
             // The handle is the whole of `create`: the host is reached in `start`, so a failure there has a handle the
             // provisioning saga can compensate by. `home` is derived from the machine id, so a replay decodes the same one.
             return encodeHandle({ host: host.name, home: `${host.homeRoot ?? '.notrecode-compute'}/${input.machineId}` })

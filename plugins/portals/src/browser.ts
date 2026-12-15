@@ -112,6 +112,7 @@ export class PortalBrowserWebSocket {
       yield* writer
         .write(closeEvent(1000, 'portal closed'))
         .pipe(Effect.catchCause(cause => Effect.logDebug('portal browser close frame not sent', Cause.pretty(cause))))
+
       return HttpServerResponse.empty()
     }).pipe(
       // A browser that left, a socket that dropped, a portal channel that ended: the answer is the refusal page. A defect

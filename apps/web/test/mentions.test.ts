@@ -1,8 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import type { MentionSource } from '@notrecode/runtime-contracts/ui'
-import { MentionCompletion } from '../src/web/views/mention-composer.ts'
-import { MentionRows } from '../src/web/views/mention-rows.ts'
+import { MentionCompletion } from '@notrecode/threads/web/mention-composer'
+import { MentionRows } from '@notrecode/threads/web/mention-rows'
+import { projectsMentionSource, threadsMentionSource } from '@notrecode/threads/ui-metadata'
 
 /**
  * VISION 4.14: the thread composer's `@` offers the workspace's files, the other threads and the agents a delegation can
@@ -124,7 +125,7 @@ const answered = (input: { readonly files?: ReadonlyArray<string> } = {}) => [
     source: builtin.thread,
     rows: [
       { id: 't1', title: 'here', project: null, updatedAt: now },
-      { id: 't2', title: 'the other one', project: '/home/alex/dev/notrecode', updatedAt: now - 3 * 3_600_000 },
+      { id: 't2', title: 'the other one', project: '/home/mine/dev/notrecode', updatedAt: now - 3 * 3_600_000 },
     ],
   },
   {
@@ -324,6 +325,43 @@ describe('the mentions the composer offers', () => {
   })
 })
 
+describe('the threads and projects a composer mentions', () => {
+  const threads = [
+    { id: 't1', title: 'here', project: null, updatedAt: now },
+    { id: 't2', title: 'the other one', project: '/home/mine/dev/notrecode', updatedAt: now - 3 * 3_600_000 },
+  ]
+  const projects = [{ path: '/home/mine/dev/notrecode', name: 'notrecode', addedAt: null, lastUsedAt: now, threads: 3, position: null }]
+  const declared = [
+    { source: threadsMentionSource, rows: threads },
+    { source: projectsMentionSource, rows: projects },
+  ]
+
+  it("a new thread's @ offers the threads and the projects, by name", () => {
+    const rows = MentionRows.rank({ threadId: '', now, query: '', sources: declared })
+    assert.deepStrictEqual(
+      rows.map(row => `${row.kind}:${row.target}`),
+      ['thread:t1', 'thread:t2', 'project:/home/mine/dev/notrecode'],
+    )
+    const project = rows.find(row => row.kind === 'project')
+    assert.deepStrictEqual([project?.label, project?.group], ['notrecode', 'Projects'])
+    assert.strictEqual(
+      MentionRows.insert({ draft: 'compare with @not', kind: 'project', token: 'project', target: '/home/mine/dev/notrecode' }),
+      'compare with @project:/home/mine/dev/notrecode ',
+    )
+  })
+
+  it('a thread never offers itself, and @p: narrows to the projects', () => {
+    assert.notInclude(
+      MentionRows.rank({ threadId: 't1', now, query: '', sources: declared }).map(row => row.target),
+      't1',
+    )
+    assert.deepStrictEqual(
+      MentionRows.rank({ threadId: 't1', now, query: 'p:notre', sources: declared }).map(row => row.kind),
+      ['project'],
+    )
+  })
+})
+
 describe('the composer @ list', () => {
   it('asks for rows only while the draft ends in a mention being typed', () => {
     assert.strictEqual(MentionCompletion.asked('read @src/ma'), 'src/ma')
@@ -332,6 +370,53 @@ describe('the composer @ list', () => {
     // A space after a complete token ends the mention, and text that mentions nothing asks for nothing.
     assert.strictEqual(MentionCompletion.asked('read @file:src/main.ts '), null)
     assert.strictEqual(MentionCompletion.asked('read the file'), null)
+  })
+
+  it('asks for the mention at the caret, wherever it stands in the draft', () => {
+    const asked = (value: string, caret: number) => MentionCompletion.asked(MentionCompletion.typing({ value, caret }))
+    // At the start, mid-line, after a line break, before other text: the `@` the caret follows opens the list.
+    assert.strictEqual(asked('@ then more', 1), '')
+    assert.strictEqual(asked('first @ line', 7), '')
+    assert.strictEqual(asked('first line\n@ag', 14), 'ag')
+    assert.strictEqual(asked('see @src/ma and the rest', 11), 'src/ma')
+    assert.strictEqual(asked('one\ntwo @\nthree', 9), '')
+    // A caret away from any `@` asks for nothing, even when the draft ends in one.
+    assert.strictEqual(asked('first line @', 5), null)
+    assert.strictEqual(asked('mail a@b.c now', 8), null)
+  })
+
+  it('a pick replaces the mention at the caret, keeps the text after it, and puts the caret after the token', () => {
+    const list = { query: '', rows: [mention('agent', 'reviewer')], active: 0, error: '' }
+    const pick = (value: string, caret: number) => {
+      const head = MentionCompletion.picked({ draft: MentionCompletion.typing({ value, caret }), list, index: 0 })
+      return head === null ? null : MentionCompletion.placed({ value, caret, head })
+    }
+    assert.deepStrictEqual(pick('ask @ about it', 5), { value: 'ask @agent:reviewer about it', caret: 20 })
+    assert.deepStrictEqual(pick('ask @rev\nnext line', 8), { value: 'ask @agent:reviewer \nnext line', caret: 20 })
+    assert.deepStrictEqual(pick('@', 1), { value: '@agent:reviewer ', caret: 16 })
+    // Text glued to the caret keeps the token's space, so the token still ends where the mention does.
+    assert.deepStrictEqual(pick('ask @rest', 5), { value: 'ask @agent:reviewer rest', caret: 20 })
+  })
+
+  it('an @ opens the list on its keystroke, searching, and each source that answers fills it while the others are out', () => {
+    assert.deepStrictEqual(MentionCompletion.opening('ask @'), { query: '', rows: [], active: 0, error: '', loading: true })
+    assert.strictEqual(MentionCompletion.opening('ask nobody'), null)
+    // The quick sources' rows show while the workspace walk is still out; the last answer ends the search.
+    const partial = MentionCompletion.arrived({ draft: 'ask @', answer: { query: '', rows: [mention('agent', 'reviewer')], error: '', loading: true } })
+    assert.deepStrictEqual([partial?.rows.length, partial?.loading], [1, true])
+    const whole = MentionCompletion.arrived({ draft: 'ask @', answer: { query: '', rows: [mention('agent', 'reviewer')], error: '', loading: false } })
+    assert.strictEqual(whole?.loading, false)
+  })
+
+  it('a later source keeps the row the keys moved to, and an unmoved list keeps its first row active', () => {
+    const early = { query: '', rows: [mention('thread', 't2'), mention('agent', 'reviewer')], active: 0, error: '', loading: true }
+    const late = { query: '', rows: [mention('file', 'src/main.ts'), mention('thread', 't2'), mention('agent', 'reviewer')], active: 0, error: '' }
+    // Nobody moved: the top row of the fuller list is the one Enter takes, not the row that happened to answer first.
+    assert.strictEqual(MentionCompletion.refilled({ shown: early, next: late }).active, 0)
+    // The keys moved to the agent: it stays active where the new rows put it.
+    assert.strictEqual(MentionCompletion.refilled({ shown: { ...early, active: 1 }, next: late }).active, 2)
+    // Rows that answered an earlier draft carry no choice into this one.
+    assert.strictEqual(MentionCompletion.refilled({ shown: null, next: late }).active, 0)
   })
 
   it('a read answers for the draft it started on, and a newer draft owns the list', () => {

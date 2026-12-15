@@ -1,5 +1,5 @@
 import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
-import type { UiContribution } from '@notrecode/runtime-contracts/ui'
+import type { ToolApproval, ToolView, UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
 export const processesPanel = {
@@ -93,7 +93,7 @@ export const previewCommands = [
     input: PageCommands.input(Schema.Struct({ url: Schema.optionalKey(Schema.String) })),
     authority: 'any',
     run: { _tag: 'OpenPanel', kind: 'preview', params: { threadId: '{threadId}', url: '{input.url}' } },
-    palette: [{ label: 'Open preview', keywords: 'browser web page dev server localhost', input: {} }],
+    palette: [{ label: 'Open preview', icon: 'monitor', keywords: 'browser web page dev server localhost', input: {} }],
   },
   {
     _tag: 'PageCommand',
@@ -104,6 +104,65 @@ export const previewCommands = [
     input: PageCommands.input(Schema.Struct({})),
     authority: 'any',
     run: { _tag: 'OpenPanel', kind: 'preview', params: { threadId: '{threadId}' } },
-    palette: [{ label: 'Reload preview', keywords: 'browser refresh web page', input: {}, onQuery: true }],
+    palette: [{ label: 'Reload preview', icon: 'refresh', keywords: 'browser refresh web page', input: {}, onQuery: true }],
   },
 ] satisfies ReadonlyArray<UiContribution>
+
+const processTarget: NonNullable<ToolApproval['target']> = [
+  { field: 'name', read: 'text' },
+  { field: 'command', read: 'first-line' },
+]
+const runsCommand: NonNullable<ToolApproval['risk']> = [
+  { when: 'destructive-command', field: 'command', text: 'Deletes files' },
+  { when: 'always', text: 'Runs a command' },
+]
+
+/**
+ * How the timeline and the approval card read a call that starts, restarts or stops a process: "Start a process
+ * dev-server" with the command it runs, as Claude Code's prompt leads with the command.
+ */
+export const processToolViews = [
+  {
+    _tag: 'ToolView',
+    plugin: 'processes',
+    id: 'processes.view.processes.start',
+    tool: 'processes.start',
+    label: 'Start process',
+    summary: ['{input.name}: {input.command}', '{input.name}'],
+    approval: { verb: 'Start', noun: 'a process', target: processTarget, lines: { field: 'command', read: 'command' }, risk: runsCommand },
+  },
+  {
+    _tag: 'ToolView',
+    plugin: 'processes',
+    id: 'processes.view.processes.restart',
+    tool: 'processes.restart',
+    label: 'Restart process',
+    summary: ['{input.name}'],
+    approval: { verb: 'Restart', noun: 'a process', target: processTarget, lines: { field: 'command', read: 'command' }, risk: runsCommand },
+  },
+  {
+    _tag: 'ToolView',
+    plugin: 'processes',
+    id: 'processes.view.processes.stop',
+    tool: 'processes.stop',
+    label: 'Stop process',
+    summary: ['{input.name}'],
+    approval: { verb: 'Stop', noun: 'a process', target: [{ field: 'name', read: 'text' }] },
+  },
+] satisfies ReadonlyArray<ToolView>
+
+/**
+ * The running processes as a status item: the count on a bar, one row each in `notre status` (`processes.statusLines`).
+ * Offered hidden on a bar, where the ports chip already says what serves.
+ */
+export const processesStatusItem = {
+  _tag: 'StatusItem',
+  plugin: 'processes',
+  id: 'running',
+  title: 'Processes',
+  query: { operation: 'processes.statusLines', field: 'lines' },
+  label: ['{count} processes'],
+  lines: 'lines',
+  hiddenByDefault: true,
+  command: { command: 'page.panel.open', input: { kind: 'processes' } },
+} satisfies UiContribution

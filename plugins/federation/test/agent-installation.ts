@@ -2,9 +2,10 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { AgentLoopSettings, ThreadSettings, agentLoopPlugin } from '@notrecode/agent-loop'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { instructionsPlugin } from '@notrecode/instructions'
-import { definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
-import { builtin, type BuiltinPlugin, builtinPlugins, local } from '@notrecode/runtime'
+import { builtin, type BuiltinPlugin, local, distributionBuiltins } from '@notrecode/runtime'
 import { approvalsPlugin, type ApprovalsOptions, ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { ConfigProvider, Context, Deferred, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { identitiesEnsure } from '../src/contracts.ts'
@@ -13,6 +14,9 @@ import { makeFederationPlugin } from '../src/plugin.ts'
 import { bindFederationServer } from '../src/server.ts'
 import { FederationEvents, LocalInstallation } from '../src/services.ts'
 import { layerFederatedInstallation } from '../src/node.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 const NoConfig = Schema.Struct({})
 
@@ -74,6 +78,7 @@ export const startAgentInstallation = Effect.fn('federation test agent installat
         installation: Context.get(services, LocalInstallation).identity,
         events: Context.get(services, FederationEvents),
       })
+
       return contributions
     }),
   })
@@ -113,12 +118,13 @@ export const startAgentInstallation = Effect.fn('federation test agent installat
     ...(options.builtins ?? []),
   ]
   const builtins = options.withConfig === true ? withConfigBuiltin(listed) : listed
-  const runtime = local({ project: null, pluginLoad: 'off', builtins, plugins: [federationBuiltin] })
+  const runtime = local({ project: null, pluginLoad: 'off', builtins: () => builtins, plugins: [federationBuiltin] })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
   const context = yield* Layer.build(runtime.pipe(Layer.provide(environment)))
   const kernel = Context.get(context, Kernel)
   const services = yield* Deferred.await(hosted)
   yield* server.serve({ kernel, ...services })
+
   const participant = (name: string) =>
     Effect.map(kernel.invoke(identitiesEnsure, { name }), created => ({ id: created.did, kind: 'human' as const, installation: services.installation.did }))
   return {

@@ -2,8 +2,9 @@ import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
-import { adminOperations, exposureOf, OwnerTokens, ownerAuthorityOf, Runtime, server, uiOperations } from '../src/index.ts'
+import { OwnerTokens, ownerAuthorityOf, Runtime, server } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
+import { expand } from './distributed-operations.ts'
 
 const ownerToken = 'owner-token-8c17'
 const aliceToken = 'alice-token-4d2a'
@@ -39,6 +40,7 @@ const post = (options: { readonly url: string; readonly body: string; readonly h
     const request = HttpClientRequest.post(options.url).pipe(HttpClientRequest.bodyText(options.body, 'application/json'))
     const sent = Object.entries(options.headers ?? {}).reduce((each, [name, value]) => HttpClientRequest.setHeader(each, name, value), request)
     const response = yield* client.execute(sent)
+
     return { status: response.status, body: yield* response.text }
   }).pipe(Effect.orDie)
 
@@ -58,19 +60,19 @@ describe('the operations the minted owner credential reaches', () => {
     }
     // The assignment, not just the outcome: a write is an owner decision, a read is a full-client read, and neither is a
     // `@default` call, so a paired phone on `@default` never reaches one.
-    for (const operation of ownerWrites) assert.include(adminOperations, operation, `${operation} is an owner decision`)
-    for (const operation of ownerReads) assert.include(uiOperations, operation, `${operation} is a page read`)
-    const plain = exposureOf(['@default'])
+    for (const operation of ownerWrites) assert.include(expand(['@admin']), operation, `${operation} is an owner decision`)
+    for (const operation of ownerReads) assert.include(expand(['@ui']), operation, `${operation} is a page read`)
+    const plain = expand(['@default'])
     for (const operation of [...ownerWrites, ...ownerReads]) assert.notInclude(plain, operation, `${operation} is not a @default call`)
     // The event bus: reading it (`events.recent`) or following it (`events.watch`) is the owner's view, and a paired
     // phone (which carries `@ui`) sees neither, so a parked landing stays the owner's to act on.
     for (const operation of ownerBusReads) {
-      assert.include(adminOperations, operation, `${operation} carries every plugin's payloads: an owner decision`)
-      assert.notInclude(uiOperations, operation, `${operation} is not a full-client page read: a paired phone must not follow the bus`)
+      assert.include(expand(['@admin']), operation, `${operation} carries every plugin's payloads: an owner decision`)
+      assert.notInclude(expand(['@ui']), operation, `${operation} is not a full-client page read: a paired phone must not follow the bus`)
       assert.notInclude(plain, operation, `${operation} is an owner read, not a @default one`)
-      assert.notInclude(exposureOf(['@default', '@ui']), operation, `${operation} stays out of the served page's groups`)
+      assert.notInclude(expand(['@default', '@ui']), operation, `${operation} stays out of the served page's groups`)
     }
-    assert.notInclude(exposureOf(['@default', '@ui', '@admin']), 'events.publish', 'publishing an event stays in no exposure group')
+    assert.notInclude(expand(['@default', '@ui', '@admin']), 'events.publish', 'publishing an event stays in no exposure group')
   })
 })
 

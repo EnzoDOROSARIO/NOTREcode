@@ -9,10 +9,22 @@ import { Effect, Option, Schema } from 'effect'
 import type { BoardRow, BoardView, HistoryEntry } from '../src/contracts.ts'
 import { WorkstreamHeadline } from '../src/headline.ts'
 import { workCard, workPanel } from '../src/ui-metadata.ts'
-import workIsland, { CopyLink, CopyValue, LoadBoard, LoadHistory, ReadOpening, ResolveAsk, WorkMessage, WorkNoDeps, WorkRows, workUrl } from '../src/ui/work.ts'
+import workIsland, {
+  CopyLink,
+  CopyValue,
+  LoadBoard,
+  LoadHistory,
+  ReadOpening,
+  ResolveAsk,
+  WatchDays,
+  WorkMessage,
+  WorkNoDeps,
+  WorkRows,
+  workUrl,
+} from '../src/ui/work.ts'
 
 /**
- * The Work panel (docs/research/work-panel-2026-12-07.md): Linear's list grouped by stage, a desktop board over the same
+ * The Work panel (plugins/workstream/README.md): Linear's list grouped by stage, a desktop board over the same
  * rows, the landed changelog by week, "Needs you" as a preset, a detail pane where the person closes or declines an ask,
  * and every filter in the panel's own URL state.
  */
@@ -162,12 +174,14 @@ const workScene = () =>
           s.resolve(LoadHistory, WorkMessage.HistoryLoaded({ key: '', entries: [] }))
       }),
     )
+
     return s
   })
 
 const opened = (url: Partial<typeof workUrl.defaults> = {}, opening = WorkMessage.Opened({ thread: '', item: '', instance: '' })) =>
   Effect.gen(function* () {
     const s = yield* workScene()
+
     return s
       .resolve(workUrl.reading, { ...workUrl.defaults, ...url })
       .resolve(ReadOpening, opening)
@@ -611,6 +625,7 @@ describe('Workstreams panel', () => {
       const change = (over: Partial<HistoryEntry> & Pick<HistoryEntry, 'id' | 'at' | 'field'>): HistoryEntry => ({
         project: '/dev/notrecode',
         item: 'tm000001',
+        title: 'A status chip opens the panel',
         before: null,
         after: null,
         actor: { kind: 'human', id: 'local', name: 'local', onBehalfOf: null },
@@ -1313,6 +1328,7 @@ describe('Workstreams panel', () => {
       const heard: Array<string> = []
       const stop = toasts.subscribe(input => heard.push(input.message))
       const c = yield* opened({ view: 'changelog' })
+      c.expectMount(WatchDays({}))
       // Off by default: numbered areas and sentence-case trailer lines, without revision titles.
       c.expect(Locator.attr('data-work-changelog-revs')).toHaveAttribute('data-work-changelog-revs', 'false')
       c.expect(Locator.attr('data-work-entry')).toBeAbsent()
@@ -1344,6 +1360,7 @@ describe('Workstreams panel', () => {
   it.effect('scene: the changelog has a day rail that jumps to a day, and a line opens its ids and landing time in place', () =>
     Effect.gen(function* () {
       const c = yield* opened({ view: 'changelog' })
+      c.expectMount(WatchDays({}))
       const days = WorkRows.changelogDays(board.changelog, '')
       c.expect(Locator.attr('data-work-day-rail')).toExist()
       const newest = String(days[0]?.day ?? 0)
@@ -1358,6 +1375,19 @@ describe('Workstreams panel', () => {
       c.expect(Locator.attr('data-work-line-details')).toHaveText(/No work item linked/u)
       c.click(Locator.inside(Locator.attr('data-work-area', 'Editor'), Locator.attr('data-work-line-toggle')))
       c.expect(Locator.attr('data-work-line-details')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: the rail and Jump to day mark the day in view while the changelog scrolls', () =>
+    Effect.gen(function* () {
+      const c = yield* opened({ view: 'changelog' })
+      const [newest, older] = WorkRows.changelogDays(board.changelog, '').map(day => String(day.day))
+      c.expectMount(WatchDays({}))
+      c.mounted(WatchDays, older ?? '')
+      c.expect(Locator.attr('data-work-day-mark', older ?? '')).toHaveAttribute('aria-current', 'true')
+      c.expect(Locator.attr('data-work-day-mark', newest ?? '')).toHaveAttribute('aria-current', false)
+      c.click(Locator.attr('data-work-day-mark', newest ?? '')).resolve(HtmlCommand.ScrollIntoView, { found: true })
+      c.expect(Locator.attr('data-work-day-mark', newest ?? '')).toHaveAttribute('aria-current', 'true')
     }),
   )
 

@@ -73,6 +73,7 @@ export type RunFfmpeg = (input: FfmpegRun) => Effect.Effect<FfmpegResult, Ffmpeg
 /** One bounded ffmpeg process: a 30 s deadline, capped stdout and stderr, and a missing binary kept distinct from a failed run. */
 export const makeFfmpeg = Effect.fn('tweet context make ffmpeg')(function* (command: readonly [string, ...Array<string>]) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+
   const [executable, ...leading] = command
   const run: RunFfmpeg = input =>
     Effect.gen(function* () {
@@ -87,6 +88,7 @@ export const makeFfmpeg = Effect.fn('tweet context make ffmpeg')(function* (comm
       )
       yield* Effect.annotateCurrentSpan({ 'ffmpeg.exit_code': exitCode })
       if (exitCode !== 0) return yield* FfmpegFailed.of('exit', stderr)
+
       return { stdout, stderr }
     }).pipe(
       Effect.scoped,

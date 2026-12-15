@@ -61,7 +61,7 @@ isolation and whether it can fork.
    hash is reused (`cached: true`) unless `rebuild`. Reproducible byte for byte: fixed umask, `SOURCE_DATE_EPOCH` and
    `E2FSPROGS_FAKE_TIME`, filesystem UUID and hash seed from the hash, system directories first on PATH. The answer
    names the path to set as the host's `rootfsImage`. Agent tool, MCP tool, `notre compute microvm image build`,
-   palette action ([recorded](../../apps/cli/artifacts/compute-microvm-image.txt)).
+   palette action ([recorded](../../plugins/compute-microvm/artifacts/compute-microvm-image.txt)).
 
 ## Configuration
 
@@ -248,7 +248,7 @@ Until then it is a provider an installation must switch on with all of the above
    line): build, cached by content hash, `rebuild` gives the same sha256, a changed file gives a new hash, `debugfs`
    reads the init, the `notre` wrapper, the recipe file and the worker back. Mutation check: without the fixed time
    variables (and with `SOURCE_DATE_EPOCH` unset in the caller) the rebuilt sha256 differs and the test is red.
-4. `plugins/compute/test/microvm.system.test.ts` (fake hosts behind a fake ssh, real worker processes, 5): Firecracker
+4. `plugins/compute-microvm/test/microvm.system.test.ts` (fake hosts behind a fake ssh, real worker processes, 5): Firecracker
    (fake `firecracker` plays the guest) provision → `fleet.run` → release with tap/NAT/slot removed and the cost in
    `usage.report`; Firecracker `compute.fork` of 2 (one snapshot between pause and resume, two copies restored on
    taps `mvm2`/`mvm3` with their own MMDS token and address, the prepared state carried over, the snapshot removed,
@@ -262,7 +262,7 @@ Until then it is a provider an installation must switch on with all of the above
    the inherited worker, destroy all. Passed 2026-11-25 on the M4 (guest `Linux 6.18.60`, 68.5 s; 0 smolvm processes
    left). Warm-pool fork before the refill moved: 14 874 ms incl. refill (load 30); after: 3 233 ms, with the cold
    fork 5 075 ms and the refill of one slot 11 923 ms now off the fork's path (load 18–25).
-6. `plugins/compute/test/microvm-real.system.test.ts` via `pnpm run verify:periodic --only compute/microvm-real`
+6. `plugins/compute-microvm/test/microvm-real.system.test.ts` via `pnpm run verify:periodic --only compute/microvm-real`
    (ledger CP5): read-only probe of real hosts. 2026-11-25: Pi (Linux aarch64, KVM yes, docker, no
    firecracker/smolvm/msb/runsc) and VPS (Linux x86_64, no KVM, docker, no runsc)
    (results written to `verification/results/`, machine-local). With the secure default both now refuse until
@@ -293,11 +293,11 @@ Until then it is a provider an installation must switch on with all of the above
    API key while the key did reach the CLI child's environment. Mutation check: a token passed as an argument, or a
    teardown by label, turns it red.
 
-Recorded CLI output (`NOTRECODE_SCREENSHOTS=1`): [compute-microvm-session.txt](../../apps/cli/artifacts/compute-microvm-session.txt),
-[compute-microvm-gvisor.txt](../../apps/cli/artifacts/compute-microvm-gvisor.txt),
-[compute-microvm-fork.txt](../../apps/cli/artifacts/compute-microvm-fork.txt),
-[compute-microvm-probe-real.txt](../../apps/cli/artifacts/compute-microvm-probe-real.txt),
-[compute-microvm-image.txt](../../apps/cli/artifacts/compute-microvm-image.txt) — render specs over real
+Recorded CLI output (`NOTRECODE_SCREENSHOTS=1`): [compute-microvm-session.txt](../../plugins/compute/artifacts/compute-microvm-session.txt),
+[compute-microvm-gvisor.txt](../../plugins/compute-microvm/artifacts/compute-microvm-gvisor.txt),
+[compute-microvm-fork.txt](../../plugins/compute-microvm/artifacts/compute-microvm-fork.txt),
+[compute-microvm-probe-real.txt](../../plugins/compute-microvm/artifacts/compute-microvm-probe-real.txt),
+[compute-microvm-image.txt](../../plugins/compute-microvm/artifacts/compute-microvm-image.txt) — render specs over real
 in-process sessions, like the compute plugin's (plans/17 CP4). `notre compute microvm image build` is generated from the
 exposure once the runtime loads the plugin (`notre ops exposed --refresh`), like `microvm probe`.
 

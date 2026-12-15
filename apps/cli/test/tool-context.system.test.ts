@@ -68,14 +68,17 @@ const mcpSession = (options: { readonly node: string; readonly root: string; rea
           Effect.catchTag('TimeoutError', () => Effect.die(new Error(`notre mcp serve did not answer ${method} in 60 s`))),
         )
         if (response.error !== undefined) return yield* Effect.die(new Error(`${method}: ${JSON.stringify(response.error)}`))
+
         return response.result ?? null
       })
     yield* request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: options.client, version: '1.0.0' } })
     yield* Queue.offer(requests, JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }))
+
     const listTools = Effect.flatMap(request('tools/list', {}), Schema.decodeUnknownEffect(ToolsList))
     const callTool = (name: string, args: typeof Schema.Json.Type) =>
       Effect.gen(function* () {
         const result = yield* Effect.flatMap(request('tools/call', { name, arguments: args }), Schema.decodeUnknownEffect(CallResult))
+
         return { isError: result.isError === true, text: result.content.map(block => block.text ?? '').join('') }
       })
     return { listTools, callTool }

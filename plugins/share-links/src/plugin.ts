@@ -1,15 +1,9 @@
-import {
-  contribute,
-  CurrentInvocation,
-  definePlugin,
-  Kernel,
-  type KernelShape,
-  type Participant,
-  type ParticipantKind,
-  whenLoaded,
-  withInvocation,
-} from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Participant, type ParticipantKind, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
 import { type Message, messagesList, threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Context, Effect, Layer, Schema } from 'effect'
@@ -150,6 +144,7 @@ export const shareLinksPlugin = (options: ShareLinksPluginOptions = {}) =>
           const row = yield* store.byTokenHash(yield* hashToken(token))
           if (row === null) return null
           const at = yield* now
+
           const { share } = row
           if (share.revokedAt !== null) return null
           if (share.expiresAt !== null && share.expiresAt <= at) return null
@@ -171,6 +166,7 @@ export const shareLinksPlugin = (options: ShareLinksPluginOptions = {}) =>
               }),
             )
             .pipe(Effect.catch(() => Effect.succeed(null)))
+
           if (page === null) return null
           return entriesOf([...page.messages].reverse(), share.include)
         })
@@ -225,6 +221,7 @@ export const shareLinksPlugin = (options: ShareLinksPluginOptions = {}) =>
           const snapshotThread = share.mode === 'snapshot' ? yield* readableThread(kernel, share) : undefined
           if (snapshotThread === null) return unavailable()
           const title = snapshotThread === undefined ? yield* titleOf(kernel, share.thread) : snapshotThread.title
+
           return {
             status: 200 as const,
             html: SharePage.render({ title, entries, live: share.mode === 'live', token }),
@@ -299,6 +296,7 @@ export const shareLinksPlugin = (options: ShareLinksPluginOptions = {}) =>
           const row = yield* store.byTokenHash(shareRecord.tokenHash)
           if (row === null)
             return yield* failure('storage', 'the link was written but cannot be read back', 'Retry; if it keeps failing, check the SQLite file.')
+
           return { share: row.share, token, path: `/share/${token}` }
         }).pipe(Effect.withSpan('share-link create'))
 
@@ -307,6 +305,7 @@ export const shareLinksPlugin = (options: ShareLinksPluginOptions = {}) =>
           const invocation = yield* CurrentInvocation
           const at = yield* now
           const links = yield* store.list({ thread: input.thread, includeInactive: input.includeInactive, now: at })
+
           // A link is its creator's to see: the same list serves every participant, so an unscoped view would hand one
           // callers every thread id another published. The installation owner sees all of them.
           return isOwner(invocation.participant.id) ? links : links.filter(link => link.createdBy.id === invocation.participant.id)

@@ -1,7 +1,7 @@
 import type { Priority } from './contracts.ts'
 
 /**
- * dshfiles' capture grammar (`~/dev/dshfiles/plugins/@dshfiles/backlog` README, "Capture"), for brain dumps: a kind
+ * dshfiles' capture grammar (`<dshfiles>/plugins/@dshfiles/backlog` README, "Capture"), for brain dumps: a kind
  * prefix (`bug:`, `idea:`, `note:`, `question:`, `task:`/`todo:`) becomes a tag, `!1`–`!4` as a word of its own is
  * Linear's P1–P4, `#tag` adds a tag, and a first line ending in `?` is a question. A text whose every non-empty line is
  * a list entry (`-`, `*`, `1.`, `[ ]`) is one item per entry; any other text is one item, its first line the title and

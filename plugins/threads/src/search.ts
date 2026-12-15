@@ -31,6 +31,7 @@ export class ThreadSearchIndex {
         yield* sql`INSERT INTO threads_search_fts (entry_id, thread_id, kind, text)
           SELECT entry.id, entry.thread_id, entry.kind, entry.text FROM thread_search_entries entry
           WHERE NOT EXISTS (SELECT 1 FROM threads_search_fts WHERE threads_search_fts.entry_id = entry.id)`
+
       return true
     }).pipe(Effect.catchTag('SqlError', () => Effect.succeed(false)))
   }

@@ -1,13 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { BootTrace } from '@notrecode/kernel'
+import { BootTrace } from '@notrecode/kernel/boot-trace'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { runCliIn, type Scratch, scratch, startCli } from './harness.ts'
 
 /**
  * What a `--remote-url` read costs before it reaches the server (TRACKER S4): the address and the token are the only
- * local facts a thin client needs, so it must not boot this installation's runtime to find them. `bench/tti/README.md`
+ * local facts a thin client needs, so it must not boot this installation's runtime to find them. `verification/bench/tti/README.md`
  * measures what that boot costs (a remote `threads list` resolved and set up every core built-in — `plugin resolution`
  * 82 ms against a narrowed read's 19 ms, 48 plugins against 5 — and then sent one `POST /invoke/threads.list`).
  *

@@ -9,12 +9,14 @@ import { platform } from './workspace.ts'
  * An installation home reached through another spelling of its path: macOS `/tmp` -> `/private/tmp`, `/var` ->
  * `/private/var`, or any symlinked home. Node's permission model checks the *real* path it resolved, so the child's
  * `--allow-fs-read` roots must be resolved too. The plugin API shims sit under that home; an unresolved root denies them
- * while the plugin's own content directory (already resolved) is allowed, and the plugin cannot import `@notrecode/kernel`.
+ * while the plugin's own content directory (already resolved) is allowed, and the plugin cannot import the kernel.
  *
  * That is the documented example plugin (`docs/guide/hello-plugin`) installed with no grant, from a home under /tmp.
  */
 const api = [
-  { specifier: '@notrecode/kernel', load: () => import('@notrecode/kernel') },
+  { specifier: '@notrecode/kernel/contribution', load: () => import('@notrecode/kernel/contribution') },
+  { specifier: '@notrecode/kernel/operation', load: () => import('@notrecode/kernel/operation') },
+  { specifier: '@notrecode/kernel/plugin', load: () => import('@notrecode/kernel/plugin') },
   { specifier: 'effect', load: () => import('effect') },
 ] as const
 
@@ -35,7 +37,9 @@ describe('an isolated plugin in a home reached through a symlink', () => {
           directory: path.join(scratch, 'home'),
           reachableThrough: link,
           // Only the two modules this home's shims answer: everything else a checkout's node_modules would resolve.
-          source: ({ id }) => `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+          source: ({ id }) => `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 
 const ping = defineOperation({

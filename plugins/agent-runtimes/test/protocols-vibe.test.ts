@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Option, Schema } from 'effect'
-import { vibeDefaultModel, vibeProtocol, type ExternalEvent } from '../src/index.ts'
+import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
+import { vibeDefaultModel, vibeProtocol } from '../src/index.ts'
 
 /**
  * Recorded line shapes: Vibe 3.x `--output streaming` writes one completed history entry per line

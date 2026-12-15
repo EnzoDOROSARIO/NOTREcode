@@ -88,7 +88,7 @@ Notrecode-Thread: notre://<installation key>/thread/<id>
 ```
 
 The owner-keyed id survives a thread move (the host records resolve it), so a pushed commit names the thread that made
-it with no server involved. The team plugin only fills the `trailers` input `@notrecode/workspace-jj` already takes, and
+it with no server involved. The team plugin only fills the `trailers` input `@notrecode/workspace` already takes, and
 `withTrailers` replaces a line with the same key, so a second integrate rewrites nothing.
 
 `team.commitTrailers` decides: on by default, switchable per installation, project and thread

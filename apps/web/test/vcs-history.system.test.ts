@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { jj, runChild } from '@notrecode/kernel-test/child'
 import type { Locator, Page } from '@playwright/test'
 import { Clock, Effect, FileSystem, Path } from 'effect'
-import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The VCS graph on the real dev app, at 1280 and 390 px, over a scratch jj repository shaped like a working
@@ -71,6 +71,7 @@ const makeProject = Effect.gen(function* () {
   for (const name of ['web-ux', 'agent-web-ux-c8-views']) {
     yield* jj({ args: ['workspace', 'add', '--name', name, '-r', 'main', path.join(parent, name)], cwd: project })
   }
+
   return project
 })
 
@@ -100,6 +101,7 @@ const paletteWith = (page: Page, row: { readonly query: string; readonly value: 
       if (yield* attachedWithin(page, selector, 20_000)) return selector
     }
     yield* seeVisible(page, selector, 60_000)
+
     return selector
   })
 
@@ -108,6 +110,8 @@ const goToTrunk = (page: Page, panel: Locator) =>
   Effect.gen(function* () {
     yield* Effect.promise(() => panel.locator('[data-vcs-target]').click())
     yield* Effect.promise(() => page.locator('[data-vcs-landmark="trunk"]').click())
+    // The menu closes before anything else is pressed: a right-click while it fades lands on it.
+    yield* Effect.promise(() => page.locator('[data-vcs-landmark="trunk"]').waitFor({ state: 'hidden', timeout: 5_000 }))
   })
 
 const graphPanel = '#vcs-history-panel[data-vcs="jj"]'
@@ -130,7 +134,7 @@ describe('VCS graph on jj', () => {
             const phone = viewport.width < 768
             if (!phone) {
               // The kind asked for a place in the left rail: the first load offers it a tab there, named for no one tool.
-              yield* seeVisible(page, '[data-wb-rail="left"] [data-wb-rail-item]:has-text("VCS graph")', 60_000)
+              yield* seeVisible(page, '[data-wb-rail="left"] [data-wb-rail-item]:has-text("VCS")', 60_000)
             }
 
             const selector = yield* paletteWith(page, { query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
@@ -156,18 +160,41 @@ describe('VCS graph on jj', () => {
               )
             // Owner round 8: empty revisions are hidden by default, the current one kept: the other workspaces' fresh heads
             // are not rows until the toggle shows them.
-            yield* seeVisible(page, `${graphPanel} [data-vcs-action="empty"][aria-pressed="true"]`)
+            // ⋯ holds the setting on every width: a checked "Hide empty revisions".
+            const more = panel.getByRole('button', { name: 'More repository actions' })
+            const emptySetting = page.getByRole('menuitemcheckbox', { name: 'Hide empty revisions' })
+            yield* Effect.promise(() => more.click())
+            assert.strictEqual(yield* Effect.promise(() => emptySetting.getAttribute('aria-checked')), 'true')
+            yield* Effect.promise(() => more.click())
+            yield* Effect.promise(() => page.locator('[role="menu"][aria-label="Repository actions"]').waitFor({ state: 'hidden', timeout: 5_000 }))
+            // Off ⋯, so its focus ring does not mark the captures.
+            yield* Effect.promise(() => page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined)))
             assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-workspace="default"]').count()), 1, 'the current one stays')
             assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-workspace="web-ux"]').count()), 0, 'an empty head is hidden')
             yield* paths.shoot(page, `vcs-history/${viewport.name}-00-hidden-empty.png`)
+            // Landed revisions are hidden by default (VisualJJ's work-in-progress view: every change an ancestor of the
+            // trunk is done): the trunk's ancestors below its head are not rows until Show landed lists them.
+            yield* seeAttached(page, `${graphPanel} [data-vcs-action="landed"][aria-pressed="false"]`)
+            assert.strictEqual(
+              yield* Effect.promise(() => panel.locator('[data-vcs-revision]', { hasText: 'feat(app): the first screen' }).count()),
+              0,
+              'a revision the trunk already holds is hidden',
+            )
+            yield* paths.shoot(page, `vcs-history/${viewport.name}-00-hidden-landed.png`)
             if (phone) {
-              const more = panel.getByRole('button', { name: 'More repository actions' })
+              // DSH's phone header: the picker, Refresh (the action people press most) and ⋯, on one row.
               const toolbar = yield* Effect.promise(() =>
                 panel
-                  .locator('[data-vcs-action="more"], [data-select-field="vcs-history-root"]')
+                  .locator('[data-vcs-action="more"], [data-vcs-action="refresh"], [data-select-field="vcs-history-root"]')
                   .evaluateAll(buttons => buttons.map(button => ({ top: button.getBoundingClientRect().top, height: button.getBoundingClientRect().height }))),
               )
-              assert.lengthOf(toolbar, 2)
+              assert.lengthOf(toolbar, 3)
+              const hidden = yield* Effect.promise(() =>
+                panel
+                  .locator('[data-vcs-kind], [data-vcs-action="fetch"], [data-vcs-action="landed"]')
+                  .evaluateAll(nodes => nodes.map(node => getComputedStyle(node).display)),
+              )
+              assert.deepStrictEqual(hidden, ['none', 'none', 'none'], 'the tool badge, Show landed and the writes wait in ⋯')
               assert.isAtMost(
                 Math.max(...toolbar.map(button => button.top)) - Math.min(...toolbar.map(button => button.top)),
                 1,
@@ -180,8 +207,27 @@ describe('VCS graph on jj', () => {
               yield* seeVisible(page, `${graphPanel} [data-vcs-action="cancel-push"]`)
               yield* Effect.promise(() => panel.locator('[data-vcs-action="cancel-push"]').click())
             }
-            yield* Effect.promise(() => panel.locator('[data-vcs-action="empty"]').click())
-            yield* seeVisible(page, `${graphPanel} [data-vcs-action="empty"][aria-pressed="false"]`)
+            yield* Effect.promise(() => more.click())
+            yield* Effect.promise(() => emptySetting.click())
+            yield* seeVisible(page, `${graphPanel} [data-workspace="web-ux"]`)
+            // A setting's entry keeps the menu open, so the check is read where it was pressed.
+            if (!(yield* Effect.promise(() => page.locator('[role="menu"][aria-label="Repository actions"]').isVisible())))
+              yield* Effect.promise(() => more.click())
+            assert.strictEqual(yield* Effect.promise(() => emptySetting.getAttribute('aria-checked')), 'false')
+            yield* Effect.promise(() => more.click())
+            yield* Effect.promise(() => page.locator('[role="menu"][aria-label="Repository actions"]').waitFor({ state: 'hidden', timeout: 5_000 }))
+            if (!phone) yield* Effect.promise(() => page.mouse.move(400, 800))
+            // Show landed: the trunk's ancestors come back, so the graph tells the whole story again.
+            if (phone) {
+              yield* Effect.promise(() => panel.getByRole('button', { name: 'More repository actions' }).click())
+              yield* Effect.promise(() => page.getByRole('menuitem', { name: 'Show landed revisions' }).click())
+            } else {
+              yield* Effect.promise(() => panel.locator('[data-vcs-action="landed"]').click())
+              // Off the toggle, so its tooltip does not cover the capture.
+              yield* Effect.promise(() => page.mouse.move(400, 800))
+            }
+            yield* seeAttached(page, `${graphPanel} [data-vcs-action="landed"][aria-pressed="true"]`)
+            yield* seeVisible(page, `${graphPanel} [data-vcs-revision]:has-text("feat(app): the first screen")`)
             yield* seeVisible(page, `${graphPanel} [data-workspace="web-ux"]`)
             // Every revision of the view is a row: the trunk, the merge and its side, the open branch, three working copies.
             const rows = yield* Effect.promise(() => panel.locator('[data-vcs-revision]').count())
@@ -193,9 +239,28 @@ describe('VCS graph on jj', () => {
             assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-bookmark="main@origin"], [data-bookmark="main@git"]').count()), 0)
             assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-bookmark="r3-c7-rail"]').count()), 1)
             assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-bookmark="sb-5-chip-menu"]').count()), 1)
-            // An empty working copy reads as DSH's muted "· No changes", and every row has its age.
-            assert.include(yield* Effect.promise(() => panel.locator('[data-working-copy="true"] [data-description]').innerText()), 'No changes')
+            // An empty working copy reads as jj log and DSH write it, an italic "(empty)"; every row has its age and its id.
+            assert.include(yield* Effect.promise(() => panel.locator('[data-working-copy="true"] [data-description]').innerText()), '(empty)')
+            assert.strictEqual(
+              yield* Effect.promise(() => panel.locator('[data-working-copy="true"] [data-vcs-empty]').evaluate(node => getComputedStyle(node).fontStyle)),
+              'italic',
+            )
             assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-age]').count()), rows)
+            assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-change-id]').count()), rows)
+            // DSH's row: the change id at the end, its unique prefix at the strongest weight a label takes (600, DESIGN.md
+            // "Principles" 3 and 4); a workspace chip filled with its lane's colour.
+            const id = yield* Effect.promise(() =>
+              panel.locator('[data-working-copy="true"] [data-change-id]').evaluate(node => ({
+                text: node.textContent ?? '',
+                bold: node.firstElementChild?.textContent ?? '',
+                weight: node.firstElementChild === null ? '' : getComputedStyle(node.firstElementChild).fontWeight,
+              })),
+            )
+            assert.isAtLeast(id.bold.length, 1)
+            assert.isTrue(id.text.startsWith(id.bold), JSON.stringify(id))
+            assert.strictEqual(Number(id.weight), 600)
+            const chip = yield* Effect.promise(() => panel.locator('[data-workspace="default"]').evaluate(node => getComputedStyle(node).backgroundColor))
+            assert.notInclude(['rgba(0, 0, 0, 0)', 'transparent'], chip, 'the workspace chip is filled')
             // A merge draws lanes: some row needs more than one.
             const widest = yield* Effect.promise(() =>
               panel.locator('[data-graph-lanes]').evaluateAll(cells => Math.max(...cells.map(cell => Number(cell.getAttribute('data-graph-lanes'))))),

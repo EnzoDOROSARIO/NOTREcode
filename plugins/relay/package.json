@@ -17,7 +17,10 @@
     "./pair-options": "./src/pair-options.ts",
     "./cli/relay": "./src/cli/relay.ts",
     "./tui/devices": "./src/tui/devices.ts",
-    "./ui/devices": "./src/ui/devices.ts"
+    "./ui/devices": "./src/ui/devices.ts",
+    "./pairing": "./src/web/pairing.ts",
+    "./page/pair": "./src/web/pair-route.ts",
+    "./store": "./src/store.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -27,7 +30,6 @@
     "@notrecode/design": "workspace:*",
     "@notrecode/federation": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/pairing": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/server-clients": "workspace:*",
@@ -39,7 +41,9 @@
     "uqr": "0.1.3"
   },
   "devDependencies": {
+    "@effect/vitest": "catalog:",
     "@notrecode/events-bus": "workspace:*",
+    "@notrecode/inbox": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/reviews": "workspace:*",
     "@notrecode/runs": "workspace:*",
@@ -164,6 +168,20 @@
         "replaces": [
           "relay.status"
         ]
+      }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "devices"
+        ],
+        "summary": "Phones and other devices paired through the relay: list them, confirm one by its match code, revoke one."
+      },
+      {
+        "path": [
+          "relay"
+        ],
+        "summary": "The end-to-end encrypted relay this installation is reachable through."
       }
     ],
     "tui": [

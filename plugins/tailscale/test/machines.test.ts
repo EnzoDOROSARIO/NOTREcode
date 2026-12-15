@@ -1,6 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { makeTailscalePlugin, tailscaleMachines } from '@notrecode/tailscale'
 import { fakeTailscale, type FakeTailscale } from './fake-tailscale.ts'
@@ -53,6 +56,7 @@ const Refusal = Schema.Struct({
 const refusalOf = <A>(effect: Effect.Effect<A, unknown>) =>
   Effect.gen(function* () {
     const failure = yield* Effect.flip(effect)
+
     const decoded = Schema.decodeUnknownOption(Refusal)(failure)
     return Option.isSome(decoded) ? decoded.value : yield* Effect.die(`expected a TailscaleUnavailable, got ${String(failure)}`)
   })

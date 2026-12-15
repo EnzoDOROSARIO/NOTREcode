@@ -30,21 +30,22 @@ const outputMode = (settings: CliSettingsShape): OutputMode => (settings.json ? 
  * Prints a unary result: with `--json` the bare value (what `jq` sees is the operation's contract, no wrapper);
  * otherwise the command's human rendering, which `--quiet` suppresses.
  */
-export const render = <E, R, A>(value: A, human: Effect.Effect<void, E, R>): Effect.Effect<void, E, R | Output> =>
-  Effect.gen(function* () {
-    const mode = outputMode(yield* CliSettings)
-    const out = yield* Output
-    if (mode === 'json') return yield* out.line(prettyJson(value))
-    if (mode === 'quiet') return
-    return yield* human
-  })
+export const render = Effect.fn('cli-plugin render')(function* <E, R, A>(value: A, human: Effect.Effect<void, E, R>): Effect.fn.Return<void, E, R | Output> {
+  const mode = outputMode(yield* CliSettings)
+  const out = yield* Output
+  if (mode === 'json') return yield* out.line(prettyJson(value))
+  if (mode === 'quiet') return
+  return yield* human
+})
 
 /** One stream element: a compact JSON line with `--json` (JSONL), the human rendering otherwise, and nothing when quiet. */
-export const renderElement = <E, R, A>(value: A, human: Effect.Effect<void, E, R>): Effect.Effect<void, E, R | Output> =>
-  Effect.gen(function* () {
-    const mode = outputMode(yield* CliSettings)
-    const out = yield* Output
-    if (mode === 'json') return yield* out.line(JSON.stringify(value))
-    if (mode === 'quiet') return
-    return yield* human
-  })
+export const renderElement = Effect.fn('element render')(function* <E, R, A>(
+  value: A,
+  human: Effect.Effect<void, E, R>,
+): Effect.fn.Return<void, E, R | Output> {
+  const mode = outputMode(yield* CliSettings)
+  const out = yield* Output
+  if (mode === 'json') return yield* out.line(JSON.stringify(value))
+  if (mode === 'quiet') return
+  return yield* human
+})

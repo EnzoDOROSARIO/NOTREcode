@@ -102,7 +102,7 @@ notre triggers run                                               # the superviso
 ```
 
 An agent schedules its own wake with the `wake_me` tool (`{ on: 'timer', target: '30m' }`) and ends its turn. Recorded
-session: [apps/cli/artifacts/wake.txt](../../apps/cli/artifacts/wake.txt).
+session: [plugins/triggers/artifacts/wake.txt](../../plugins/triggers/artifacts/wake.txt).
 
 ```ts
 import { triggersCreate } from '@notrecode/triggers/contracts'

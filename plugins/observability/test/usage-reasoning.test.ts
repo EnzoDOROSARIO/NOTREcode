@@ -1,8 +1,9 @@
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, Layer } from 'effect'
-import { memoryUsageStore, sqlUsageStore, UsageStore, usagePlugin, type UsageRecordInput, usageRecord, usageReport } from '../src/index.ts'
+import { type UsageRecordInput, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
+import { memoryUsageStore, sqlUsageStore, UsageStore, usagePlugin } from '../src/index.ts'
 
 const call = (overrides: Partial<UsageRecordInput>): UsageRecordInput => ({
   provider: 'scripted',

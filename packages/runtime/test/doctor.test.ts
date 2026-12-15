@@ -1,12 +1,21 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, contribute, defineOperation, definePlugin } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { healthReport } from '@notrecode/observability'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
-import { DoctorReport, local, type ProfileOptions, Runtime } from '../src/index.ts'
+import { DoctorReport } from '@notrecode/runtime-contracts/doctor'
+import { distributionBuiltins } from '../src/builtins.ts'
+import { local, type ProfileOptions, Runtime } from '../src/index.ts'
 import { PluginOperationFailed, pluginsList } from '../src/plugin-switch-contracts.ts'
 import { environment, platform, scratch, toolchainOnPath } from './harness.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /** One plugin whose exposed command claims a one-letter shortcut (`cli.aliases`), under a group of its own. */
 const aliasPlugin = (options: { readonly id: string; readonly operation: string; readonly letter: string }) => {
@@ -79,12 +88,15 @@ const oneAccountPlugin = definePlugin({
   ]),
 })
 
-/** `harness.versions` as the ai-accounts inventory answers it: one CLI newer than its recorded versions, one older, one within. */
+/**
+ * `harness.versions` as the ai-accounts inventory answers it: one CLI newer than its recorded versions, one older, one
+ * within. Asked without `recordedOnly`, it also answers a row doctor must never have paid for (a cold `--version` spawn).
+ */
 const harnessVersionsFixture = defineOperation({
   id: 'harness.versions',
   kind: 'query',
   description: 'A fixture CLI version inventory. Read-only.',
-  input: Schema.Struct({}),
+  input: Schema.Struct({ recordedOnly: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Array(Schema.Unknown),
 })
 
@@ -95,8 +107,11 @@ const driftedClisPlugin = definePlugin({
   setup: Effect.succeed([
     contribute(harnessVersionsFixture).impl({
       name: 'drifted',
-      run: () =>
+      run: input =>
         Effect.succeed([
+          ...(input.recordedOnly === true
+            ? []
+            : [{ provider: 'copilot', executable: 'copilot', installedState: 'installed', version: '9.0.0', tested: 'newer', testedAgainst: '1.0.0' }]),
           { provider: 'claude', executable: 'claude', installedState: 'installed', version: '2.9.0', tested: 'newer', testedAgainst: '2.1.332' },
           { provider: 'codex', executable: 'codex', installedState: 'installed', version: '0.100.0', tested: 'older', testedAgainst: '0.174.0' },
           { provider: 'opencode', executable: 'opencode', installedState: 'installed', version: '2.4.2', tested: 'within' },
@@ -221,6 +236,9 @@ const selectedAgentPlugin = (options: { readonly agent: string; readonly served:
     ]),
   })
 
+/** The built-ins without the real model registry and agent loop, whose operations the model-check fixtures stand in for. */
+const withoutModelBuiltins = builtinPlugins.filter(entry => entry.id !== 'models' && entry.id !== 'agent-loop')
+
 /** One process lifetime on `home`, as an entry point runs it: `use` runs inside the runtime layer, closed when it ends. */
 const session = <A, E>(options: {
   readonly home: string
@@ -322,6 +340,7 @@ describe('installation.doctor', () => {
             assert.include(clis?.summary ?? '', 'claude 2.9.0 is newer than 2.1.332')
             assert.include(clis?.summary ?? '', 'codex 0.100.0 is older than 0.174.0')
             assert.notInclude(clis?.summary ?? '', 'opencode')
+            assert.notInclude(clis?.summary ?? '', 'copilot', 'doctor reads only the CLIs a runtime recorded versions for')
             assert.include(clis?.hint ?? '', 'notre harness plan')
           }),
         })
@@ -384,20 +403,20 @@ describe('installation.doctor', () => {
         const path = yield* Path.Path
         yield* fs.makeDirectory(path.join(dirs.home, 'profiles'), { recursive: true })
         yield* fs.writeFileString(
-          path.join(dirs.home, 'profiles', 'alex.json'),
+          path.join(dirs.home, 'profiles', 'mine.json'),
           JSON.stringify({
             format: 'notrecode.profile',
             version: 1,
-            name: 'alex',
+            name: 'mine',
             accounts: [
               { provider: 'claude', name: 'claude-work' },
-              { provider: 'codex', name: 'codex-alex2' },
+              { provider: 'codex', name: 'codex-work' },
             ],
           }),
         )
         yield* session({
           home: dirs.home,
-          env: { NOTRECODE_PROFILE: 'alex' },
+          env: { NOTRECODE_PROFILE: 'mine' },
           profile: { project: dirs.project, pluginLoad: 'off', plugins: [oneAccountPlugin] },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
@@ -405,7 +424,7 @@ describe('installation.doctor', () => {
             const accounts = report.findings.find(finding => finding.check === 'accounts')
             assert.strictEqual(accounts?.status, 'warn')
             // The store already holds claude-work: only the declared account nobody created is named.
-            assert.include(accounts?.summary ?? '', 'codex-alex2')
+            assert.include(accounts?.summary ?? '', 'codex-work')
             assert.notInclude(accounts?.summary ?? '', 'claude-work are not')
             assert.include(accounts?.hint ?? '', 'notre accounts declare')
           }),
@@ -528,7 +547,12 @@ describe('installation.doctor', () => {
         const dirs = yield* scratch
         yield* session({
           home: dirs.home,
-          profile: { project: dirs.project, pluginLoad: 'off', plugins: [selectedAgentPlugin({ agent: 'codex', served: false })] },
+          profile: {
+            project: dirs.project,
+            pluginLoad: 'off',
+            builtins: () => withoutModelBuiltins,
+            plugins: [selectedAgentPlugin({ agent: 'codex', served: false })],
+          },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
@@ -550,7 +574,12 @@ describe('installation.doctor', () => {
         const dirs = yield* scratch
         yield* session({
           home: dirs.home,
-          profile: { project: dirs.project, pluginLoad: 'off', plugins: [selectedAgentPlugin({ agent: 'codex', served: true })] },
+          profile: {
+            project: dirs.project,
+            pluginLoad: 'off',
+            builtins: () => withoutModelBuiltins,
+            plugins: [selectedAgentPlugin({ agent: 'codex', served: true })],
+          },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
@@ -571,7 +600,7 @@ describe('installation.doctor', () => {
         const dirs = yield* scratch
         yield* session({
           home: dirs.home,
-          profile: { project: dirs.project, pluginLoad: 'off', plugins: [subscriptionOnlyPlugin] },
+          profile: { project: dirs.project, pluginLoad: 'off', builtins: () => withoutModelBuiltins, plugins: [subscriptionOnlyPlugin] },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))

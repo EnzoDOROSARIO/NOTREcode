@@ -3,11 +3,11 @@ import { FleetQueue } from '../queue.ts'
 
 describe('the landing queue file', () => {
   it('reads one workspace per line, with its test paths', () => {
-    const parsed = FleetQueue.parse('flash-2 apps/cli/test/chat.test.ts\n# a comment\n\nbeta-1\n')
+    const parsed = FleetQueue.parse('flash-2 plugins/cli-chat/test/chat.test.ts\n# a comment\n\nbeta-1\n')
     assert.deepEqual(parsed.problems, [])
     assert.deepEqual(
       parsed.entries.map(entry => [entry.workspace, ...entry.tests]),
-      [['flash-2', 'apps/cli/test/chat.test.ts'], ['beta-1']],
+      [['flash-2', 'plugins/cli-chat/test/chat.test.ts'], ['beta-1']],
     )
   })
 

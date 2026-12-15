@@ -11,10 +11,13 @@ import {
   type OutputShape,
   Server,
 } from '@notrecode/cli-plugin'
-import { definePlugin, type KernelShape, WireError } from '@notrecode/kernel'
+import { WireError } from '@notrecode/kernel/errors'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Exit, Ref, Schema, Stream } from 'effect'
 import { runsApproveCommand } from '../src/cli/runs.ts'
-import { awaitApproval, runKind, runsGet, runsStart } from '../src/index.ts'
+import { awaitApproval, runKind } from '../src/authoring.ts'
+import { runsGet, runsStart } from '../src/index.ts'
 import { platform, restart, scratch } from './fixtures.ts'
 
 /**
@@ -83,6 +86,7 @@ const approveWith = (options: {
         Effect.scoped,
         Effect.exit,
       )
+
     return { exit, sent: yield* Ref.get(sent), text: (yield* Ref.get(lines)).join('\n') }
   })
 

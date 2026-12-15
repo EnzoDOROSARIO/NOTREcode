@@ -1,5 +1,5 @@
-import type { Kernel } from '@notrecode/kernel'
-import { Effect, Option, Schema } from 'effect'
+import type { Kernel } from '@notrecode/kernel/kernel-service'
+import { Array, Effect, Option, Schema } from 'effect'
 import type { CliRunner } from './cli-runner.ts'
 import type { AccountKind } from './contracts.ts'
 import type { CliOutput, ProfileEnvironment } from './drivers.ts'
@@ -8,8 +8,8 @@ import type { CliOutput, ProfileEnvironment } from './drivers.ts'
  * The model catalog of one subscription CLI, read in one account profile's environment: which exact model ids that CLI
  * offers for that login, so a picker offers a (agent, model) pair the CLI can really run instead of a name it may refuse.
  *
- * Every read here is a machine read of the CLI's own catalog in its own profile: no prompt is sent, no turn is spent, no
- * file of the profile is opened and no token is touched. A CLI that documents no such channel gets no invented one: its
+ * Every read here is a machine read of the CLI's own catalog in its own profile: no prompt is sent, no turn is spent and
+ * no token is touched. The one profile file read is Codex's own model cache, which holds no credential. A CLI that documents no such channel gets no invented one: its
  * catalog is the ids this plugin keeps for that kind (`maintained-models.ts`) or the installation lists instead
  * (`cli.<kind>.models`), labelled `configured` so nothing calls them verified.
  */
@@ -20,6 +20,8 @@ export type CliKind = Exclude<AccountKind, 'api'>
 /** What one profile's CLI offers: the exact ids, and how they were learned. */
 export interface CatalogReading {
   readonly ids: ReadonlyArray<string>
+  /** Each alias among `ids` (`opus`) and the exact id it resolves to today (`claude-opus-5-5`), when the CLI says. */
+  readonly aliases?: Readonly<Record<string, string>> | undefined
   /** `unread`: an account can read it, nobody asked yet (listing models never starts a CLI). */
   readonly state: 'discovered' | 'configured' | 'unread' | 'unavailable'
   /** One line a picker can show: what was read, or why nothing could be. Never a path, a token or a CLI's raw output. */
@@ -65,6 +67,54 @@ const CodexModelList = Schema.Struct({
 /** One answer line, decoded at the boundary: a line this schema does not know is not a catalog. */
 const decodeCodexModelList = Schema.decodeUnknownOption(Schema.fromJsonString(CodexModelList))
 
+/** Claude Code's answer to the stream-json `initialize` control request: the models its own `/model` picker offers. */
+const ClaudeInitialize = Schema.Struct({
+  type: Schema.Literal('control_response'),
+  response: Schema.Struct({
+    request_id: Schema.String,
+    response: Schema.Struct({
+      models: Schema.Array(
+        Schema.Struct({
+          value: Schema.String,
+          resolvedModel: Schema.optionalKey(Schema.String),
+        }),
+      ),
+    }),
+  }),
+})
+const decodeClaudeInitialize = Schema.decodeUnknownOption(Schema.fromJsonString(ClaudeInitialize))
+
+/**
+ * `claude -p` in stream-json answers `initialize` with the login's model list before any prompt: no message is sent and
+ * no token is spent. The aliases (`opus`, `fable`, …) come with the id each resolves to today, and the older models the
+ * picker keeps under "more" come by id. `default` is the CLI's own choice, not a model to pick.
+ */
+const claudeCatalog: CatalogSource = {
+  args: ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence'],
+  stdin: [JSON.stringify({ type: 'control_request', request_id: catalogRequestId, request: { subtype: 'initialize' } })],
+  done: line => line.includes(`"request_id":"${catalogRequestId}"`),
+  parse: lines => {
+    const line = Array.findLast(lines, each => each.includes(`"request_id":"${catalogRequestId}"`))
+    if (Option.isNone(line)) return Option.none()
+    const decoded = decodeClaudeInitialize(line.value)
+    if (Option.isNone(decoded))
+      return Option.some({ ids: [], state: 'unavailable', detail: 'the CLI answered its model list in a shape this version does not know; update notrecode' })
+    const models = decoded.value.response.response.models.filter(model => model.value !== 'default')
+    const ids = dedupe(
+      models.flatMap(model => (model.resolvedModel === undefined || model.resolvedModel === model.value ? [model.value] : [model.value, model.resolvedModel])),
+    )
+    const aliases = Object.fromEntries(
+      models.flatMap(model => (model.resolvedModel === undefined || model.resolvedModel === model.value ? [] : [[model.value, model.resolvedModel] as const])),
+    )
+    return Option.some({
+      ids,
+      aliases,
+      state: Array.isReadonlyArrayEmpty(ids) ? 'unavailable' : 'discovered',
+      detail: Array.isReadonlyArrayEmpty(ids) ? 'the CLI listed no model for this profile' : `${ids.length} model(s) from the CLI's own catalog`,
+    })
+  },
+}
+
 const codexCatalog: CatalogSource = {
   args: ['app-server'],
   stdin: [
@@ -97,6 +147,30 @@ const codexCatalog: CatalogSource = {
 }
 
 /**
+ * What Codex itself last fetched for a login: every Codex run refreshes `models_cache.json` in its home from the
+ * provider's model endpoint, filtered for that login's plan and the installed client's version. The file holds no
+ * credential, so reading it discovers a new model with no process and no token, as soon as the account has run once.
+ */
+const CodexModelsCache = Schema.Struct({
+  fetched_at: Schema.String,
+  models: Schema.Array(Schema.Struct({ slug: Schema.String, visibility: Schema.optionalKey(Schema.String) })),
+})
+const decodeCodexModelsCache = Schema.decodeUnknownOption(Schema.fromJsonString(CodexModelsCache))
+
+/** The cache file's name inside a Codex home (`CODEX_HOME`, the account's profile directory). */
+export const codexModelsCacheFile = 'models_cache.json'
+
+/** A reading from Codex's own cache and when Codex fetched it, or None when the text is not that cache. */
+export const codexCachedReading = (text: string): Option.Option<{ readonly reading: CatalogReading; readonly at: number }> =>
+  Option.flatMap(decodeCodexModelsCache(text), cache => {
+    const at = Date.parse(cache.fetched_at)
+    // Codex's own picker lists only `visibility: list`; a hidden slug is a route it keeps for itself.
+    const ids = dedupe(cache.models.filter(model => model.visibility === 'list').map(model => model.slug))
+    if (Number.isNaN(at) || Array.isReadonlyArrayEmpty(ids)) return Option.none()
+    return Option.some({ at, reading: { ids, state: 'discovered', detail: `${ids.length} model(s) Codex last fetched for this login` } })
+  })
+
+/**
  * A documented model identifier, as `opencode models` prints it: `<provider>/<model>` (`opencode-go/kimi-k3`,
  * `opencode/deepseek-v4.1-flash-free`). Anything else — a JSON payload, a heading, a provider in the wrong case — is not
  * a model, so it is dropped rather than turned into a row that would be guessed at.
@@ -122,8 +196,7 @@ const opencodeCatalog: CatalogSource = {
  * plugin can run without a sign-in prompt or a turn, so their catalog is the list this plugin keeps for them.
  */
 const catalogUnknown = {
-  claude:
-    'Claude Code documents no non-interactive model list, so its catalog is the aliases and ids AI accounts keeps for it (cli.claude.models replaces them).',
+  claude: 'Claude Code lists its models when a stream-json session starts; a profile that did not answer falls back to the ids AI accounts keeps for it.',
   codex: 'Codex app-server lists its models; a profile whose app-server did not answer falls back to the ids AI accounts keeps for it.',
   opencode: 'OpenCode lists its models with `opencode models`; a profile that did not answer falls back to the ids AI accounts keeps for it.',
   copilot: 'The Copilot CLI documents no non-interactive model list, so its catalog is the ids AI accounts keeps for it (cli.copilot.models replaces them).',
@@ -131,7 +204,18 @@ const catalogUnknown = {
 } satisfies Record<CliKind, string>
 
 /** The machine read of one kind, when that CLI documents one; the other kinds only ever answer from `configured`. */
-const catalogSourceOf = (kind: CliKind): CatalogSource | undefined => (kind === 'codex' ? codexCatalog : kind === 'opencode' ? opencodeCatalog : undefined)
+const catalogSourceOf = (kind: CliKind): CatalogSource | undefined => {
+  switch (kind) {
+    case 'codex':
+      return codexCatalog
+    case 'claude':
+      return claudeCatalog
+    case 'opencode':
+      return opencodeCatalog
+    default:
+      return undefined
+  }
+}
 
 const dedupe = (ids: ReadonlyArray<string>): ReadonlyArray<string> => [...new Set(ids.filter(id => id.trim() !== ''))]
 
@@ -145,6 +229,8 @@ interface CatalogRead {
   readonly environment: ProfileEnvironment
   /** The ids this kind falls back to: the installation's `cli.<kind>.models`, else the plugin's maintained list. */
   readonly configured: ReadonlyArray<string>
+  /** The aliases among `configured` and the ids they resolve to, kept with them. */
+  readonly configuredAliases: Readonly<Record<string, string>>
   readonly runner: CliRunner
   readonly timeout: number
   readonly cwd?: string | undefined
@@ -154,35 +240,35 @@ interface CatalogRead {
  * Reads one profile's catalog. A CLI that refuses, is missing or times out does not fail the caller: the reading says
  * `unavailable` (or falls back to the configured ids) so `agents.list` still answers with its agents.
  */
-export const readCatalog = (input: CatalogRead): Effect.Effect<CatalogReading, never, Kernel> =>
-  Effect.gen(function* () {
-    const configured = dedupe(input.configured)
-    const source = catalogSourceOf(input.kind)
-    const configuredReading = (why: string): CatalogReading =>
-      configured.length === 0
-        ? { ids: [], state: 'unavailable', detail: why }
-        : { ids: configured, state: 'configured', detail: `${why} Listing the ${configured.length} kept id(s).` }
-    if (source === undefined) return configuredReading(catalogUnknown[input.kind])
-    const output = yield* (
-      input.runner
-        .run({
-          binary: input.binary,
-          args: [...input.args, ...source.args],
-          environment: input.environment,
-          cwd: input.cwd,
-          stdin: source.stdin,
-          done: source.done,
-          timeout: input.timeout,
-        })
-        // One span per catalog read, with the kind and no payload: the read names its profile only through the environment.
-        .pipe(Effect.withSpan('account catalog run', { attributes: { kind: input.kind } }), Effect.option)
-    )
-    if (Option.isNone(output)) return configuredReading(`${input.binary} did not answer its model list.`)
-    const answer: CliOutput = output.value
-    if (answer.exitCode !== 0 && answer.stdout.length === 0)
-      return configuredReading(`${input.binary} could not list its models (exit ${answer.exitCode ?? 'signal'}).`)
-    const read = Option.getOrElse(source.parse(answer.stdout), () => configuredReading(`${input.binary} answered no model list.`))
-    // An installation's own list stands in whenever the CLI listed nothing: a refused request, an older build, or a
-    // login with no models says nothing about ids a person checked against that CLI's picker.
-    return read.ids.length === 0 ? configuredReading(read.detail) : read
-  })
+export const readCatalog = Effect.fn('catalog read')(function* (input: CatalogRead): Effect.fn.Return<CatalogReading, never, Kernel> {
+  const configured = dedupe(input.configured)
+  const source = catalogSourceOf(input.kind)
+  const configuredReading = (why: string): CatalogReading =>
+    configured.length === 0
+      ? { ids: [], state: 'unavailable', detail: why }
+      : { ids: configured, aliases: input.configuredAliases, state: 'configured', detail: `${why} Listing the ${configured.length} kept id(s).` }
+  if (source === undefined) return configuredReading(catalogUnknown[input.kind])
+  const output = yield* (
+    input.runner
+      .run({
+        binary: input.binary,
+        args: [...input.args, ...source.args],
+        environment: input.environment,
+        cwd: input.cwd,
+        stdin: source.stdin,
+        done: source.done,
+        timeout: input.timeout,
+      })
+      // One span per catalog read, with the kind and no payload: the read names its profile only through the environment.
+      .pipe(Effect.withSpan('account catalog run', { attributes: { kind: input.kind } }), Effect.option)
+  )
+
+  if (Option.isNone(output)) return configuredReading(`${input.binary} did not answer its model list.`)
+  const answer: CliOutput = output.value
+  if (answer.exitCode !== 0 && answer.stdout.length === 0)
+    return configuredReading(`${input.binary} could not list its models (exit ${answer.exitCode ?? 'signal'}).`)
+  const read = Option.getOrElse(source.parse(answer.stdout), () => configuredReading(`${input.binary} answered no model list.`))
+  // An installation's own list stands in whenever the CLI listed nothing: a refused request, an older build, or a
+  // login with no models says nothing about ids a person checked against that CLI's picker.
+  return read.ids.length === 0 ? configuredReading(read.detail) : read
+})

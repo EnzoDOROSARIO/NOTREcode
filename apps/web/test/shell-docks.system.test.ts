@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Locator, Page } from '@playwright/test'
 import { semanticColors } from '@notrecode/design/tokens'
 import { Effect, FileSystem } from 'effect'
-import { openSession, platform, type Viewport } from './dev-session.ts'
+import { openSession, platform, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The shell as docklayout areas (user feedback 2026-11-25, items 4, 5, 6, 8, 9): an icon rail and a list sidebar on
@@ -52,7 +52,7 @@ describe('the shell as docklayout areas', () => {
           yield* ready(page)
           // Usage, Traces and the VCS graph are their plugins' rail views, the VCS graph offered last (round 12 gave it a
           // rail tab on purpose, like DSH's Jujutsu page): it says the rail is complete.
-          yield* wait(page.locator('[data-wb-rail="left"] [data-wb-rail-item][data-tip="VCS graph"]'))
+          yield* wait(page.locator('[data-wb-rail="left"] [data-wb-rail-item][data-tip="VCS"]'))
           assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 4, 'Threads, Usage, Traces and the VCS graph in the rail')
           yield* wait(page.locator('[data-wb-dock="left"] #thread-search'))
           yield* shoot('01-rail')

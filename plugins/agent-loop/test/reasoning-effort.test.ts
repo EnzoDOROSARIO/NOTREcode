@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { configSet } from '@notrecode/config/contracts'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
@@ -27,6 +27,7 @@ describe('a thread’s reasoning effort', () => {
             const thread = yield* kernel.invoke(threadsCreate, { title })
             yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'say one word' }] })
             const run = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+
             assert.deepInclude(run, { started: true, state: 'completed' })
             return thread.id
           })

@@ -267,7 +267,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/onboarding.effect.test.ts",
+          "file": "plugins/plugin-manager/test/onboarding.effect.test.ts",
           "test": "scene: one question per screen, the next one after an answer, and All steps for the checklist"
         },
         {
@@ -297,7 +297,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/onboarding.effect.test.ts",
+          "file": "plugins/plugin-manager/test/onboarding.effect.test.ts",
           "test": "scene: the recommended plugins step is a row per plugin, ticked by default, and runs with the ones left ticked"
         },
         {
@@ -336,13 +336,8 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/plugins.effect.test.ts",
-          "test": "scene: a version row names its status, a rejected reason, and Revert asks for that version"
-        },
-        {
-          "kind": "screenshot",
-          "desktop": "apps/web/artifacts/plugins-island-desktop-01-versions.png",
-          "phone": "apps/web/artifacts/plugins-island-phone-01-versions.png"
+          "file": "plugins/plugin-manager/test/manager-revert.effect.test.ts",
+          "test": "scene: Revert on the older version asks first, and only a yes sends the revert once"
         }
       ]
     },
@@ -508,12 +503,12 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/discover.test.ts",
+          "file": "plugins/plugin-manager/test/discover.effect.test.ts",
           "test": "a card enables a plugin in one click and keeps saying Enabling\u2026 until the catalog shows it enabled, then a toast names what it added with Undo (owner round 34 item 5, round 36)"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/discover.test.ts",
+          "file": "plugins/plugin-manager/test/discover.effect.test.ts",
           "test": "a plugin page reads like a store page: summary, screenshot strip, key features, the long parts folded (owner round 34 item 1)"
         },
         {
@@ -532,8 +527,8 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/url-state-views.test.ts",
-          "test": "Discover's search rides the page URL and its filter boxes this panel's own, and a reload puts them back"
+          "file": "plugins/plugin-manager/test/discover-url.effect.test.ts",
+          "test": "the search and the filter boxes, Back to an earlier search, and a reload putting both back"
         },
         {
           "kind": "system",
@@ -557,7 +552,7 @@
     {
       "id": "public-index",
       "title": "Plugins from the public catalog",
-      "summary": "Discover also lists the plugins the public catalog (a static notrecode.catalog.json in the NOTREcode repository) names, with their features, screenshots and the source to install them from. A signed release shows Verified, an unsigned one Unsigned, a signature that does not hold Signature mismatch; none of them blocks an install. The index is cached for six hours, a host that stops answering leaves the last copy standing, and `index.enabled: false` turns it off.",
+      "summary": "Discover also lists the plugins the public catalog (a static notrecode.catalog.json in the NOTREcode repository) names, with their features, screenshots and the source to install them from. A signed release shows Verified, an unsigned one Unsigned, a signature that does not hold Signature mismatch; none of them blocks an install. The index is cached for six hours, a host that stops answering leaves the last copy standing, and `catalog.enabled: false` turns it off.",
       "surfaces": ["cli", "agent"],
       "operations": ["plugins.catalog", "plugins.asset"],
       "settings": ["plugins.builtin.plugin-manager.config.catalog"],
@@ -574,12 +569,12 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/discover.test.ts",
+          "file": "plugins/plugin-manager/test/discover.effect.test.ts",
           "test": "a plugin from the public catalog shows its signature verdict and installs from its source, asking for what it needs"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/discover.test.ts",
+          "file": "plugins/plugin-manager/test/discover.effect.test.ts",
           "test": "an index that did not answer says so above the grid and fetches again on Refresh"
         },
         {
@@ -607,6 +602,57 @@
           "scenes": [],
           "screenshots": [],
           "recordings": ["apps/cli/artifacts/plugins-discover.txt"]
+        }
+      }
+    },
+    {
+      "id": "catalog-sources",
+      "title": "Several plugin catalogs",
+      "summary": "Discover reads plugins from 1..N catalogs that anyone can host: a notrecode.catalog.json at any https URL or in a GitHub repository (github:owner/repo[#ref][:path]). Each catalog is fetched and cached on its own, the first one in the list wins when two list the same plugin and the others report it as shadowed, every card names its catalog once there are several, and a catalog that is down is one quiet row. `notre plugins catalog sources`, `add-source` and `remove-source`, an agent and Discover's Catalogs group list, add and remove them.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["plugins.catalog.sources", "plugins.catalog.addSource", "plugins.catalog.removeSource"],
+      "settings": ["plugins.builtin.plugin-manager.config.catalog"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/catalog-sources.test.ts",
+          "test": "merges sources in order, reports shadowed ids, survives one source down, caches each source, adds and removes sources"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/catalog-sources.test.ts",
+          "test": "resolves github: sources to their raw URL and refuses plain http off this machine"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/discover.effect.test.ts",
+          "test": "with two catalogs a card names its catalog, and the Catalogs group removes and adds a source"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/cli/test/discover.test.ts",
+          "test": "`notre plugins catalog sources` lists every catalog source with its state, and add-source and remove-source change the list"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/plugins-catalog-sources.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/discover-sources-desktop-01-cards.webp",
+          "phone": "apps/web/artifacts/discover-sources-phone-01-cards.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/discover-sources-desktop-02-catalogs.webp",
+          "phone": "apps/web/artifacts/discover-sources-phone-02-catalogs.webp"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/plugins-catalog-sources.txt"]
         }
       }
     }

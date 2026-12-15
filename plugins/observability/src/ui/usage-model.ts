@@ -5,11 +5,12 @@ import { IslandInstance } from '@notrecode/web-plugin'
 import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { PanelUrl, type PanelUrlValues } from '@notrecode/web-plugin/url-state'
-import { UsageDashboard, usageDashboard, UsageDimension, UsageEntry, UsageGrain, usageRequests } from '../contracts.ts'
+import { UsageEntry } from '@notrecode/runtime-contracts/usage'
+import { UsageDashboard, usageDashboard, UsageDimension, UsageGrain, usageRequests } from '../usage-contracts.ts'
 import { TableSort } from './usage-sort.ts'
 
 /**
- * The Usage page's state, URL and reads (dshfiles' Usage page, `docs/research/usage-panel-2026-12-05.md`): four tabs,
+ * The Usage page's state, URL and reads (dshfiles' Usage page, `plugins/observability/README.md`): four tabs,
  * a range preset or a custom window, the grain, the group and the purpose, all in the address bar, so a link opens the
  * same view. The reads are `usage.dashboard`, `usage.requests`, `analytics.operations` and `accounts.list`.
  */
@@ -330,10 +331,12 @@ export class LoadDashboard extends Command.Service<LoadDashboard>()('usage/LoadD
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ key, filters }) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
           const [dashboard, names] = yield* Effect.all([client.invoke(usageDashboard, dashboardQuery(filters, now)), titles(client)], { concurrency: 2 })
+
           return UsageMessage.LoadedDashboard({ key, dashboard, titles: names, now })
         }).pipe(Effect.catch(failed('dashboard', key)))
     }),
@@ -351,12 +354,14 @@ export class LoadRequests extends Command.Service<LoadRequests>()('usage/LoadReq
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ key, filters, requests, offset }) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
           const [page, names] = yield* Effect.all([client.invoke(usageRequests, requestsQuery({ filters, requests, offset, now })), titles(client)], {
             concurrency: 2,
           })
+
           return UsageMessage.LoadedRequests({ key, ...page, titles: names, append: offset > 0, now })
         }).pipe(Effect.catch(failed('requests', key)))
     }),
@@ -371,11 +376,13 @@ export class LoadTools extends Command.Service<LoadTools>()('usage/LoadTools', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ key, filters }) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
           const answer = yield* client.invokeById('analytics.operations', { since: windowOf(filters, now).from, limit: 100 })
           const decoded = yield* decodeOperations(answer)
+
           return UsageMessage.LoadedTools({ key, operations: decoded.operations })
         }).pipe(
           Effect.catch(error =>
@@ -396,9 +403,11 @@ export class LoadQuota extends Command.Service<LoadQuota>()('usage/LoadQuota', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.gen(function* () {
           const views = yield* decodeAccounts(yield* client.invokeById('accounts.list', {}))
+
           return UsageMessage.LoadedQuota({
             accounts: views.map(view => ({
               id: view.account.id,

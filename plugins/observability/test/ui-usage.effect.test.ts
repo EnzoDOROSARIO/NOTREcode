@@ -3,16 +3,20 @@ import { SqliteClient } from '@effect/sql-sqlite-node'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { agent } from '@notrecode/kernel-test/invocation'
-import { sqlUsageStore, usageDashboard, usagePlugin, type UsageRecordInput, usageRecord, usageRequests } from '@notrecode/observability'
+import { sqlUsageStore, usagePlugin } from '@notrecode/observability'
+import { usageDashboard, usageRequests } from '@notrecode/observability/usage'
+import { type UsageRecordInput, usageRecord } from '@notrecode/runtime-contracts/usage'
 import { Effect, Layer } from 'effect'
 import { TestClock } from 'effect/testing'
 import { LoadDashboard, LoadQuota, LoadRequests, UsageEvents, ReadInstance, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '../src/ui/usage.ts'
 import { defaultFilters } from '../src/ui/usage-model.ts'
 
 /**
- * Observe › Usage after dshfiles' Usage page (owner round 28, `docs/research/usage-panel-2026-12-05.md`). The store is
+ * Observe › Usage after dshfiles' Usage page (owner round 28, `plugins/observability/README.md`). The store is
  * real: `usage.record` writes rows into SQLite, and each screen is built from what `usage.dashboard` and
  * `usage.requests` answer there. No fixture stands in for a number.
  */

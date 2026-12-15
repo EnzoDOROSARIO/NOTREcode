@@ -14,7 +14,7 @@
           "file": "plugins/discovery/test/discovery.test.ts",
           "test": "nothing is published without the per-kind opt-in"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/discovery-session.txt" }
+        { "kind": "cli", "recording": "plugins/discovery/artifacts/discovery-session.txt" }
       ]
     },
     {
@@ -35,7 +35,7 @@
           "file": "plugins/discovery/test/federation.test.ts",
           "test": "a peer finds a signed entry by url, and a revocation there drops it from later searches"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/discovery-session.txt" }
+        { "kind": "cli", "recording": "plugins/discovery/artifacts/discovery-session.txt" }
       ]
     },
     {
@@ -50,7 +50,7 @@
           "file": "plugins/discovery/test/discovery.test.ts",
           "test": "a revocation is signed, hides the entry from every search and stays visible on the local list"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/discovery-session.txt" }
+        { "kind": "cli", "recording": "plugins/discovery/artifacts/discovery-session.txt" }
       ]
     },
     {

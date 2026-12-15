@@ -1,4 +1,4 @@
-import { invoke } from '@notrecode/kernel'
+import { invoke } from '@notrecode/kernel/kernel-service'
 import { Context, Effect, FileSystem, Layer, Path, type PlatformError } from 'effect'
 import { FsFailure, PathOutsideWorkspace, workspaceReadRoots, workspaceRoot } from './contracts.ts'
 import { isNotFound, toFsFailure } from './fs-errors.ts'
@@ -76,6 +76,7 @@ export const makeResolver = Effect.gen(function* () {
       const parent = path.dirname(absolute)
       if (parent === absolute) return absolute
       const real = yield* realOfNearest(parent)
+
       return real === undefined ? undefined : path.join(real, path.basename(absolute))
     })
 
@@ -101,6 +102,7 @@ export const makeResolver = Effect.gen(function* () {
         const relative = inside(realRoot.value, real)
         if (relative !== undefined && !closed(relative)) return { root: realRoot.value, absolute: real, relative: absolute } satisfies Resolved
       }
+
       return undefined
     })
 
@@ -111,12 +113,14 @@ export const makeResolver = Effect.gen(function* () {
     const elsewhere = Effect.gen(function* () {
       const target = access === 'read' ? yield* inReadRoot(absolute) : undefined
       if (target === undefined) return yield* outside(input, root, access)
+
       return target
     })
     if (relative === undefined) return yield* elsewhere
     const realRoot = yield* fs.realPath(root).pipe(Effect.mapError(error => (isNotFound(error) ? missingRoot(root) : toFsFailure(root)(error))))
     const real = yield* realOfNearest(absolute).pipe(Effect.mapError(toFsFailure(input)))
     if (real === undefined || inside(realRoot, real) === undefined) return yield* elsewhere
+
     return { root, absolute, relative } satisfies Resolved
   })
 })

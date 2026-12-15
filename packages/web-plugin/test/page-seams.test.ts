@@ -5,6 +5,8 @@ import { KernelClient } from '../src/client.ts'
 import { folderPicker } from '../src/folder-picker.ts'
 import { IslandEvents } from '../src/island.ts'
 import { pageSlots, pageTurns } from '../src/page-sources.ts'
+import { pageRegistry } from '../src/page-registry.ts'
+import { headerId, threadHeaderChannels } from '../src/thread-header-channels.ts'
 import { registryVersions } from '../src/slot-items.ts'
 
 /**
@@ -65,5 +67,61 @@ describe('the page seams a plugin view reads', () => {
       y: 20,
     })
     assert.strictEqual(event._tag, 'PressedSource')
+  })
+
+  it.effect('page registry: a view reads the slots and tool views the shell names, and nothing before it', () =>
+    Effect.sync(() => {
+      // A view drawn outside a page, before the shell names its registry: no slot holds an item and no tool declares a
+      // view, so a card with its own fallback draws the fallback.
+      assert.isFalse(pageRegistry.of().hasItems('timeline.card:agent'))
+      assert.strictEqual(pageRegistry.of().version(), 0)
+
+      const asked: Array<string> = []
+      const listeners = new Set<() => void>()
+      let version = 3
+      pageRegistry.provide({
+        hasItems: slot => slot === 'timeline.card:agent',
+        toolView: tool => {
+          asked.push(tool)
+          return undefined
+        },
+        version: () => version,
+        subscribe: listener => {
+          listeners.add(listener)
+          return () => listeners.delete(listener)
+        },
+      })
+
+      const view = pageRegistry.of()
+      assert.isTrue(view.hasItems('timeline.card:agent'))
+      assert.isFalse(view.hasItems('timeline.part:questions'))
+      assert.strictEqual(view.toolView('agent'), undefined)
+      assert.deepStrictEqual(asked, ['agent'])
+      assert.strictEqual(view.version(), 3)
+      // A view that subscribed redraws on the next version, and stops when it unsubscribes.
+      let redraws = 0
+      const unsubscribe = view.subscribe(() => {
+        redraws += 1
+      })
+      for (const listener of listeners) listener()
+      assert.strictEqual(redraws, 1)
+      unsubscribe()
+      for (const listener of listeners) listener()
+      assert.strictEqual(redraws, 1)
+    }),
+  )
+  it('thread header: one set of facts per tab, empty until that tab publishes, and its ids scoped', () => {
+    const channel = threadHeaderChannels.of('header-panel-a')
+    const empty = { scope: '', threadId: '', runId: '', runActive: false }
+    assert.deepStrictEqual(channel.current(), empty)
+
+    const facts = { scope: 'header-panel-a', threadId: 't1', runId: 'r1', runActive: true }
+    channel.publish(facts)
+    assert.deepStrictEqual(threadHeaderChannels.of('header-panel-a').current(), facts)
+    // The other tab keeps the facts it never published: two panels of the same view stay independent.
+    assert.deepStrictEqual(threadHeaderChannels.of('header-panel-b').current(), empty)
+
+    assert.strictEqual(headerId(facts, 'attach'), 'attach--header-panel-a')
+    assert.strictEqual(headerId(empty, 'attach'), 'attach')
   })
 })

@@ -1,5 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { definePlugin, defineOperation, contribute, type Invocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type Invocation } from '@notrecode/kernel/invocation'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Layer, Schema } from 'effect'
 
@@ -60,12 +63,14 @@ export const demoPlugin = definePlugin({
     contribute(demoClaim).impl({ name: 'demo', run: input => Effect.fail(new DemoNotFound({ thread: input.thread })) }),
     contribute(demoFlaky).impl({
       name: 'demo',
-      run: input =>
-        Effect.gen(function* () {
-          if (input.waitMs !== undefined) yield* Effect.sleep(input.waitMs)
+      run: input => {
+        const answer = Effect.gen(function* () {
           if (input.fail) return yield* new DemoFailure({ message: 'disk /tmp/x1234 is full', hint: 'free space and retry' })
+
           return { ok: true }
-        }),
+        })
+        return input.waitMs === undefined ? answer : Effect.delay(answer, input.waitMs)
+      },
     }),
   ]),
 })

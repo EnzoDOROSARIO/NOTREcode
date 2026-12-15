@@ -1,17 +1,17 @@
-$ mao threads new|send|export|import|list|tree (one session)
-$ mao threads new 'zebra migration'
+$ notre threads new|send|export|import|list|tree (one session)
+$ notre threads new 'zebra migration'
 <id1>
 zebra migration
 
-$ mao threads send <id1> 'The zebra escaped the pen.'
+$ notre threads send <id1> 'The zebra escaped the pen.'
 1	<id2>
 
-$ mao threads send <id1> 'Move it to the north field.'
+$ notre threads send <id1> 'Move it to the north field.'
 2	<id3>
 
-$ mao threads export <id1>
+$ notre threads export <id1>
 {
-  "format": "maocode.threads.export",
+  "format": "notrecode.threads.export",
   "version": 1,
   "exportedAt": <ms>,
   "thread": {
@@ -71,7 +71,7 @@ $ mao threads export <id1>
   ]
 }
 
-$ mao threads import - --json
+$ notre threads import - --json
 {
   "id": "<id6>",
   "title": "zebra migration",
@@ -95,10 +95,10 @@ $ mao threads import - --json
   }
 }
 
-$ mao threads list
+$ notre threads list
 <id6>	<time>	zebra migration
 <id1>	<time>	zebra migration
 
-$ mao threads tree <id6>
+$ notre threads tree <id6>
 <id1>  zebra migration  2 msg
 └ <id6>  zebra migration  (import)  2 msg

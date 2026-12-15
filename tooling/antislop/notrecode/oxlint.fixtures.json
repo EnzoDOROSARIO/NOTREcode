@@ -13,6 +13,7 @@
   },
   "rules": {
     "notrecode/no-effect-unstable-import": "error",
+    "notrecode/no-barrel": "error",
     "notrecode/require-curried-tagged-error": "error",
     "notrecode/no-effect-api-promise-lift": "error",
     "notrecode/no-try-catch-around-effect": "error",
@@ -29,7 +30,11 @@
     "notrecode/no-raw-response-json-assertion": "error",
     "notrecode/no-database-row-spread": "error",
     "notrecode/no-deeply-nested-ternary": "error",
+    "notrecode/dispatch-unions-exhaustively": "error",
     "notrecode/no-secure-context-api": "error",
+    "notrecode/use-null-for-a-model-without-state": "error",
+    "notrecode/keep-effect-import-names": "error",
+    "notrecode/no-user-filesystem-literals": "error",
     "notrecode/sorted-pin": "error"
   },
   "ignorePatterns": [

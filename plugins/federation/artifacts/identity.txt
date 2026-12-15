@@ -1,0 +1,5 @@
+$ notre identity
+participant local (human)
+federation  <did> · http://127.0.0.1:4999
+project     <project>
+trust       ✓ trusted · nothing to load

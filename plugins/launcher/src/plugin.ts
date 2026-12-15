@@ -1,4 +1,5 @@
-import { contributeEach, definePlugin } from '@notrecode/kernel'
+import { contributeEach } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 import { launcherPanel } from './ui-metadata.ts'
 

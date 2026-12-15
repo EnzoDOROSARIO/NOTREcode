@@ -4,7 +4,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import { CouncilRound } from '../round.ts'
 
 /**
- * A council round counts only when every seat could do its job (docs/research/council-and-design-lessons-2026-12-08.md):
+ * A council round counts only when every seat could do its job (.agents/skills/ask-council/SKILL.md):
  * a visual seat saw real pictures, not links or a text description; every answer is more than a preamble; at least two
  * providers sat, a visual round with an Opus seat; the median is taken over the seats that qualified, each read from its
  * `MEDIAN <n>` line.
@@ -24,6 +24,7 @@ const scratch = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(root, 'sol.out'), answer('8'))
   yield* fs.writeFileString(path.join(root, 'flash.out'), answer('8.5'))
   yield* fs.writeFileString(path.join(root, 'empty.out'), 'OUGABOUGA. Me look now.')
+
   return root
 })
 
@@ -97,7 +98,7 @@ describe('council round', () => {
         const root = yield* scratch
         const verdict = yield* CouncilRound.check(root, {
           kind: 'visual',
-          seats: [seat('flash-mathias', 'opencode', ['a-1280.png'], 'flash.out'), seat('flash-alex', 'opencode', ['b-1280.png'], 'sol.out')],
+          seats: [seat('flash-mathias', 'opencode', ['a-1280.png'], 'flash.out'), seat('flash-mine', 'opencode', ['b-1280.png'], 'sol.out')],
         })
         assert.deepStrictEqual(verdict.refusals, [
           'only one provider (opencode) answered: a council needs at least two',

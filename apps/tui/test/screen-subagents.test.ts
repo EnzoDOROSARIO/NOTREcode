@@ -79,6 +79,7 @@ const childSettled = (connection: ReturnType<typeof localConnection>, input: { r
     const children = yield* decodeChildren(yield* connection.invokeEncoded('agent.children', { threadId: input.threadId }))
     const settledRow = children.find(child => child.runId === input.runId)
     if (settledRow === undefined) return yield* Effect.die(new Error(`agent.children has no row for run ${input.runId}`))
+
     return settledRow
   })
 
@@ -87,6 +88,7 @@ const listedThread = (connection: ReturnType<typeof localConnection>) =>
   Effect.gen(function* () {
     // SAFETY: `threads.list` answers `{ threads: Thread[] }`; this test reads the one id it created.
     const listed = (yield* connection.invokeEncoded('threads.list', {})) as { readonly threads: ReadonlyArray<{ readonly id: string }> }
+
     return listed.threads[0]?.id ?? ''
   })
 

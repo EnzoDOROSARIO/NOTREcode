@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Path } from 'effect'
 import { onboardingStatus, pluginsApplyRecommended, pluginsCatalog, pluginsList, pluginsRecommended } from '../src/contracts.ts'
 import { scratch, session } from './harness.ts'
@@ -54,6 +54,13 @@ describe('the recommended plugins step', () => {
             const backlogLabel = prompt?.labels.find(label => label.value === 'backlog')
             assert.strictEqual(backlogLabel?.label, before.choices.find(choice => choice.id === 'backlog')?.name)
             assert.isNotNull(backlogLabel?.detail ?? null)
+            // A reader that counts only the required steps (`models.readiness`) never runs this optional step's catalog check.
+            const required = yield* kernel.invoke(onboardingStatus, { required: true })
+            assert.isTrue(required.steps.length > 0)
+            assert.deepStrictEqual(
+              required.steps.filter(each => each.optional).map(each => `${each.plugin}/${each.id}`),
+              [],
+            )
 
             const applied = yield* kernel.invoke(pluginsApplyRecommended, { ids: 'backlog, not-offered' })
             assert.deepStrictEqual(applied.enabled, ['backlog'])

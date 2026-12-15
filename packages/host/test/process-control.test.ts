@@ -7,11 +7,12 @@ import { ProcessControl } from '../src/process-control.ts'
 const { mailboxSignal, mailboxSignals, postSignal } = ProcessControl
 
 /** A pid no process of this machine holds for the length of a test. */
-const unusedPid = () => 2_000_000_000 + Math.floor(Math.random() * 100_000_000)
+const unusedPid = () => 2_000_000_000 + ((globalThis.crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) % 100_000_000)
 
 /** A scratch mailbox, removed with the test scope: a test never writes to the per-user one a live `notre serve` reads. */
 const scratchMailbox = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
+
   return { fs, directory: yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-signals-' }) }
 })
 

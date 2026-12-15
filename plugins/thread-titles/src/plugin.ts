@@ -1,5 +1,8 @@
-import { contribute, definePlugin, Kernel, type KernelShape, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { modelsInvoke, modelsRecommend } from '@notrecode/models/contracts'
 import { type Message, messagesList, messagesSend, threadsGet, threadsRename, ThreadTitles } from '@notrecode/threads/contracts'
 import { Cause, Effect, Stream } from 'effect'
@@ -46,6 +49,7 @@ const suggestionOf = (config: ThreadTitlesConfig) => {
           message: 'no model can suggest a thread title on this installation',
           hint: `Add an account (\`notre accounts add\`), or name a model in Settings › Plugins › Generated titles. ${recommendation.reason}`,
         })
+
       return recommendation.recommended
     })
 
@@ -79,6 +83,7 @@ const suggestionOf = (config: ThreadTitlesConfig) => {
           message: `the title model ${model} answered no title`,
           hint: 'Retry once; if it happens again, name another model in Settings › Plugins › Generated titles.',
         })
+
       return {
         title: ThreadTitles.fromMessage(read),
         suggestedBy: 'thread-titles/model',
@@ -108,6 +113,7 @@ const retitle = (input: typeof threadsRetitle.input.Type) =>
     const current = yield* kernel.invoke(threadsGet, { thread: thread.id })
     if (current.title !== thread.title) return { title: current.title, renamed: false, skipped: 'renamed-meanwhile' as const }
     const renamed = yield* kernel.invoke(threadsRename, { thread: thread.id, title: suggestion.title })
+
     return { title: renamed.title, renamed: true, skipped: null }
   }).pipe(Effect.withSpan('thread title retitle', { attributes: { thread: input.thread } }))
 

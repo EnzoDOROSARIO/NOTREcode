@@ -3,8 +3,11 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
-import { contribute, defineOperation, definePlugin, makeKernel, Verdict } from '@notrecode/kernel'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Layer, Schema } from 'effect'
 import type { Proposal } from '../src/contracts.ts'
@@ -41,12 +44,13 @@ const services = Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filena
 const setup = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const home = yield* fs.makeTempDirectoryScoped({ prefix: 'compositions-ui-' })
-  const kernel = yield* makeKernel([greeter, compositionsPlugin({ home, project: null }), layoutPlugin({})], { arrangers: ['compositions'] })
+  const kernel = yield* makeKernel([greeter, compositionsPlugin({ home, project: null }), uiHostPlugin()], { arrangers: ['compositions'] })
+
   return { kernel, home }
 })
 
 describe('Compositions panel', () => {
-  it.live('the compositions plugin contributes a panel kind, drawn by its own Effect UI island beside its Operations frame', () =>
+  it.live('the compositions plugin contributes two panel kinds, each drawn by its own Effect UI island', () =>
     Effect.gen(function* () {
       const { kernel } = yield* setup
       const entries = yield* kernel.invoke(uiContributions, {})
@@ -54,7 +58,7 @@ describe('Compositions panel', () => {
       assert.deepStrictEqual(
         panels.map(panel => [panel.id, panel.title, panel.multiple ?? true, panel.source._tag, panel.source._tag === 'Island' ? panel.source.module : '']),
         [
-          ['compositions.operations', 'Operations', false, 'Frame', ''],
+          ['compositions.operations', 'Operations', false, 'Island', '@notrecode/compositions/ui/operations'],
           ['compositions', 'Compositions', true, 'Island', '@notrecode/compositions/ui/compositions'],
         ],
       )

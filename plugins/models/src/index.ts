@@ -1,6 +1,6 @@
 export { defaultRetry, ModelsConfig, modelsConfig, type RetrySettings, retrySettings } from './config.ts'
 export { Account } from './contracts.ts'
-export { ModelsSettings, ScriptFile, type ScriptedFailure, ScriptedScript, type ScriptedStep, SerializedTurn, type ScriptedTurn } from './settings.ts'
+export { ModelsSettings, type ScriptedFailure, ScriptedScript, type ScriptedStep, SerializedTurn, type ScriptedTurn } from './settings.ts'
 export {
   CatalogRefresh,
   CatalogRefreshFailed,
@@ -40,4 +40,4 @@ export { type CompatibleOptions, openAiCompatibleProvider } from './openai-compa
 export { openRouterProvider } from './openrouter.ts'
 export { openAiProvider } from './openai.ts'
 export { offlineModels, offlineReply, type ScriptedOptions, scriptedModels } from './scripted.ts'
-export { envSecrets, SecretMissing, Secrets, type SecretsShape } from './secrets.ts'
+export { envSecrets, Secrets, type SecretsShape } from './secrets.ts'

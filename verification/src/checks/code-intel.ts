@@ -37,6 +37,7 @@ const lsp = (options: LspOptions): Check => ({
         'the test file reported no passing test: it may have skipped its real server',
         Checks.quote(result.stdout, 10),
       )
+
       return Checks.passed(`a real ${options.binary} server answered the LSP client`, Checks.quote(result.stdout, 8))
     }),
 })

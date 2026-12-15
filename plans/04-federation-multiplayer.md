@@ -3,7 +3,7 @@
 ## Requirements
 
 1. **No centralized logical authority as a long-term default** (`MUST`, T:2473). No mandatory global server, identity authority, database, coordinator or cluster.
-2. **Share individual agents, threads and workers across independent installations** (`MUST`, T:2477: "definitely yes, that's also part of the multiplayer story"). **Status:** threads, agents and fleet workers are shareable (2026-11-25: `agents.share`, `workers.share`, `peers.discover`, redaction, [`plugins/federation`](../plugins/federation/README.md#sharing-an-agent-or-a-worker); F4/F5 in [14-gap-audit.md](14-gap-audit.md#5-multiplayer-p05-and-federation-p03)); a public directory and TLS/NAT transport remain.
+2. **Share individual agents, threads and workers across independent installations** (`MUST`, T:2477: "definitely yes, that's also part of the multiplayer story"). **Status:** threads, agents and fleet workers are shareable (2026-11-25: `federation.agents.share`, `workers.share`, `peers.discover`, redaction, [`plugins/federation`](../plugins/federation/README.md#sharing-an-agent-or-a-worker); F4/F5 in [14-gap-audit.md](14-gap-audit.md#5-multiplayer-p05-and-federation-p03)); a public directory and TLS/NAT transport remain.
 3. **Multiplayer from day 1**: multiple people on one or several threads/projects (`MUST`, T:1113).
 4. **Players are humans or agents** (`MUST`, T:2920): agents from other threads, API webhooks, MCP events, external bots (OpenClaw, Grok bot, OpenAI Dots …).
 5. An installation works alone and connects to peers later.
@@ -34,7 +34,7 @@ Borrowed ideas (the user asked "mirror atproto? torrents? iroh?"):
 
 Humans, local agents, remote agents, bots, services, external assistants, webhooks, MCP callers, automations and workers are participants. Every operation call carries the participant, delegation chain and correlation id, so provenance follows delegated actions across installations. Sharing a resource never implicitly shares credentials or unrelated resources.
 
-`CANDIDATE` (2026-11-29): a verified chat author can act as a thread-scoped guest without a maocode account. The chat binding scopes what a platform author may request; members and the resource owner's federation grants still authorize access. A remote bridge may attest the actor for audit, never impersonate a local member or inherit a user's private grants. See [chat bots](work/chat-bots.md#operations-and-authority) for the queue-vs-steer boundary and executor tests.
+`CANDIDATE` (2026-11-29): a verified chat author can act as a thread-scoped guest without a notrecode account. The chat binding scopes what a platform author may request; members and the resource owner's federation grants still authorize access. A remote bridge may attest the actor for audit, never impersonate a local member or inherit a user's private grants. See [chat bots](work/chat-bots.md#operations-and-authority) for the queue-vs-steer boundary and executor tests.
 
 ## Teams (`DECIDED` 2026-11-29)
 

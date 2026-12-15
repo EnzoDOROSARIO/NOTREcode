@@ -5,10 +5,10 @@
 │                      ││                                                      │
 │ ┌─ Drops · 0 ──────────────────────────────────────────────────────────────┐ │
 │ │   nothing yet                                                            │ │
-│ │                                                                          │ │
-│ │                                                                          │ │
-│ │                                                                          │ │
-│ │  ! drop.list is not registered in this generation → Enable the plugin t… │ │
+│ │  ! drop.list is not registered in this generation → Enable the plugin    │ │
+│ │ that defines drop.list (plugins.list, plugins.enable), or check the id   │ │
+│ │ against tools.list.                                                      │ │
+│ │ [esc] close                                                              │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

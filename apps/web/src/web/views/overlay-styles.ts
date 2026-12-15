@@ -1,4 +1,4 @@
-import { css } from '../design/css.ts'
+import { css } from '@notrecode/design/css'
 
 /** The picker and the command palette share one overlay shape: a fixed layer, a backdrop, grouped rows. */
 export const overlayStyles = {

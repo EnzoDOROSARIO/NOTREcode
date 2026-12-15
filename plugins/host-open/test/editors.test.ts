@@ -24,6 +24,7 @@ const scratchPath = (programs: ReadonlyArray<{ readonly name: string; readonly e
         if (program.executable) yield* fs.chmod(file, 0o755)
       }),
     )
+
     return dir
   })
 

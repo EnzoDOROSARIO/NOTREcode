@@ -1,24 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, contribute, definePlugin, type KernelShape, Verdict } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { CallerGrant } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Ref, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import {
-  activity,
-  awaitEvent,
-  runChild,
-  runKind,
-  runsChildren,
-  runsCompensate,
-  runsFork,
-  runsGet,
-  runsKinds,
-  runsList,
-  runsResume,
-  runsRetry,
-  runsSkip,
-  runsStart,
-} from '../src/index.ts'
+import { activity, awaitEvent, runChild, runKind } from '../src/authoring.ts'
+import { runsChildren, runsCompensate, runsFork, runsGet, runsKinds, runsList, runsResume, runsRetry, runsSkip, runsStart } from '../src/index.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 
 /**
@@ -53,6 +42,7 @@ const gatedPlugin = definePlugin({
   setup: Effect.gen(function* () {
     // One failure per kernel: the first drive of `failKind` fails, and its retry succeeds.
     const failures = yield* Ref.make(1)
+
     return [
       ...runKind({
         kind: gatedKind,

@@ -35,6 +35,7 @@ export const makeRelayPacer = Effect.fn('relay pacer')(function* (pacing: RelayP
   const rate = Math.max(1, pacing.recordsPerSecond)
   const capacity = Math.max(1, pacing.burst)
   const bucket: Bucket = { tokens: capacity, at: yield* Clock.currentTimeMillis }
+
   const acquire: RelayPacer['acquire'] = lock.withPermit(
     Effect.gen(function* () {
       for (;;) {

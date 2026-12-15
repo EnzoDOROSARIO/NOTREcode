@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
+import { openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -23,7 +23,7 @@ describe('Settings > Profiles > Compare', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
-          yield* fs.writeFileString(path.join(home, 'profiles', 'alex.json'), profile('alex', { approvals: { mode: 'auto-edit' } }))
+          yield* fs.writeFileString(path.join(home, 'profiles', 'mine.json'), profile('mine', { approvals: { mode: 'auto-edit' } }))
           yield* fs.writeFileString(
             path.join(home, 'profiles', 'review.json'),
             profile('review', { approvals: { mode: 'ask' }, plugins: { builtin: { 'prompt-stash': { enabled: true } } } }),
@@ -32,7 +32,7 @@ describe('Settings > Profiles > Compare', () => {
           const existing = (yield* fs.exists(configFile))
             ? Schema.decodeUnknownSync(Schema.fromJsonString(JsonObject))(yield* fs.readFileString(configFile))
             : {}
-          yield* fs.writeFileString(configFile, JSON.stringify({ ...existing, profile: { default: 'alex' } }))
+          yield* fs.writeFileString(configFile, JSON.stringify({ ...existing, profile: { default: 'mine' } }))
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* openSettings(page, viewport)

@@ -1,5 +1,9 @@
-import { defineOperation, Kernel, type OperationDef, type UnaryKind } from '@notrecode/kernel'
-import { Cause, Effect, Option, Schema } from 'effect'
+import { type EachContribution } from '@notrecode/kernel/contribution'
+import { type Invocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation, type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
+import { type CoreParticipantKind } from '@notrecode/kernel/vocabulary'
+import { Cause, Context, Effect, Option, Schema } from 'effect'
 
 /**
  * The neutral notification contract: what a producer publishes, and the operations an optional receiver (the center, a
@@ -183,6 +187,118 @@ export const notificationsAudience = defineOperation({
   input: RouteRequest,
   output: Schema.Array(NotificationRecipient),
   error: NotificationAudienceUnsupported,
+})
+
+/** A kernel failure on the way (the seam unreachable in this build): the same typed refusal, naming what stopped it. */
+const audienceUnreachable = (audience: string, reason: string) =>
+  new NotificationAudienceUnsupported({
+    audience,
+    message: `notifications.audience could not resolve the ${audience} audience: ${reason}`,
+    hint: 'Retry; if it keeps failing, run `notre doctor` for the plugin that resolves audiences.',
+  })
+
+/**
+ * The notification seams' one audience resolver: `notifications.audience`, which each roster plugin wraps for the
+ * audiences it decides (membership: Owner, Thread, Participant, Caller; team: Team). The inbox and the router both ask it.
+ */
+const resolveNotificationAudience = Effect.fn('notification audience resolve')(function* (input: {
+  readonly request: RouteRequest
+  readonly invocation: Invocation
+}): Effect.fn.Return<ReadonlyArray<NotificationRecipient>, NotificationAudienceUnsupported, Kernel> {
+  const kernel = yield* Kernel
+  return yield* kernel
+    .invoke(notificationsAudience, input.request)
+    .pipe(
+      Effect.catch(error =>
+        Effect.fail(error._tag === 'NotificationAudienceUnsupported' ? error : audienceUnreachable(input.request.audience._tag, error._tag)),
+      ),
+    )
+})
+
+/**
+ * The in-app record is not an interruption channel: it is the row a person reads later, so no rule can switch it off and
+ * a mute never hides it.
+ */
+export const inAppChannel = 'in-app'
+
+/** Why one channel got its decision, so a surface can explain a silent notification instead of guessing. */
+export const RouteReason = Schema.Literals(['default', 'preference', 'mute', 'quiet-hours', 'breakthrough', 'advice', 'permission'])
+export type RouteReason = typeof RouteReason.Type
+
+/** One channel's answer for one recipient: deliver now, or hold it back and say why. */
+export const RouteChannelDecision = Schema.Struct({
+  channel: BoundedId,
+  decision: Schema.Literals(['deliver', 'suppress']),
+  reason: RouteReason,
+})
+export type RouteChannelDecision = typeof RouteChannelDecision.Type
+
+/**
+ * What a judge answered about one notification's urgency, recorded on the route decision when the installation opted
+ * into asking (`notificationRouting.urgencyAdvice: 'decide'`). It is an opinion, never an authorization: it orders the
+ * in-app row first and may break a quiet window only where the person allowed it, and it changes nothing a mute or a
+ * channel preference already decided.
+ */
+export const UrgencyAdvice = Schema.Struct({
+  /** `urgent` means the person should hear it before the window closes; `routine` means it can wait. */
+  urgency: Schema.Literals(['urgent', 'routine']),
+  /** Why, in the judge's own words, so a surface can show the reason beside the row it ordered. */
+  reason: Schema.String,
+  /** The implementation that answered (`decide/judge-turn`, or the adapter a plugin contributed), so an advice is traceable. */
+  decidedBy: Schema.String,
+})
+export type UrgencyAdvice = typeof UrgencyAdvice.Type
+
+/** One authorized recipient and the effective decision per channel. */
+const RouteRecipient = Schema.Struct({
+  participant: NotificationRecipient,
+  channels: Schema.Array(RouteChannelDecision),
+  /** The judge's urgency advice for this notification, present only when the installation asked for one. */
+  advice: Schema.optionalKey(UrgencyAdvice),
+})
+
+/**
+ * What routing answered. `Routed` is the only form a dispatcher delivers from; `Unsupported` is a typed refusal to guess
+ * an audience, `Denied` a refusal to route on behalf of a transport caller, and `Failed` a receiver that threw.
+ * `NoAdapter` is what `routeNotification` returns when nothing implements routing: never a fabricated empty delivery.
+ */
+export const RouteOutcome = Schema.Union([
+  Schema.TaggedStruct('Routed', { recipients: Schema.Array(RouteRecipient) }),
+  Schema.TaggedStruct('Unsupported', { audience: BoundedId, message: Schema.String, hint: Schema.String }),
+  Schema.TaggedStruct('Denied', { message: Schema.String, hint: Schema.String }),
+  Schema.TaggedStruct('NoAdapter', {}),
+  Schema.TaggedStruct('Failed', { message: Schema.String }),
+])
+export type RouteOutcome = typeof RouteOutcome.Type
+
+/** The routing seam: a router plugin implements it, a dispatcher (the inbox) asks it without importing the router. */
+export const notifyRoute = defineOperation({
+  id: 'notify.route',
+  kind: 'query',
+  version: '1',
+  description:
+    'Resolve who receives one notification event and which channels each recipient actually gets, after their preferences, mutes, device permissions and quiet hours. Internal: a delivery coordinator calls it in-process.',
+  input: RouteRequest,
+  output: RouteOutcome,
+})
+
+const routeFailed = (message: string): RouteOutcome => ({ _tag: 'Failed', message })
+
+/**
+ * Ask the selected router for one event, the way a producer asks the neutral receiver to publish: absent, the answer is
+ * `NoAdapter` and no work happens, and a router that throws is reported as `Failed` instead of a fabricated delivery.
+ */
+const routeNotification = Effect.fn('route notification')(function* (input: RouteRequest): Effect.fn.Return<RouteOutcome, never, Kernel> {
+  const kernel = yield* Kernel
+  const registered = yield* Effect.option(kernel.operation(notifyRoute.id))
+  if (Option.isNone(registered)) return { _tag: 'NoAdapter' } satisfies RouteOutcome
+  return yield* kernel.invoke(notifyRoute, input).pipe(
+    // One tag, one answer: an unexpected failure stays visible instead of turning into "nobody to notify".
+    Effect.catchTag('ResolutionError', error => Effect.succeed(routeFailed(`${error.kind}: ${error.message}`))),
+    Effect.catchTag('InvalidInput', error => Effect.succeed(routeFailed(`InvalidInput: ${error.message}`))),
+    Effect.catchTag('PlanDrift', error => Effect.succeed(routeFailed(`PlanDrift: ${error.message}`))),
+    Effect.catchCause(cause => Effect.succeed(routeFailed(Cause.pretty(cause).split('\n')[0] ?? 'unknown cause'))),
+  )
 })
 
 /** `Resolved`: the source closed the ask deliberately; `Expired`: its `expiresAt` passed first. */
@@ -498,3 +614,43 @@ export class NotificationKindConflict extends Schema.TaggedError<NotificationKin
 
 /** Which declaration each `(owner, kind, version)` was registered from: a second, incompatible one is rejected. */
 const registry = new Map<string, NotificationKindDefinition<unknown>>()
+
+/** One kind a producer declares, with the one owner a receiver accepts it from. */
+export interface ProducedNotificationKind {
+  readonly kind: NotificationKind<unknown>
+  readonly owner: { readonly id: string; readonly kind: CoreParticipantKind; readonly installation: string | null }
+}
+
+/** A text another plugin wrote whose `@name` mentions reach the inbox (a comment on a message). */
+interface WrittenMention {
+  readonly id: string
+  readonly thread: string
+  readonly author: ProducedNotificationKind['owner']
+  readonly onBehalfOf: ProducedNotificationKind['owner'] | null
+  readonly text: string
+  readonly title: string
+}
+
+/** One writer's observer of its own write, handing each text to the inbox's `record`. */
+export type MentionObserver = (record: (mention: WrittenMention) => Effect.Effect<void, never, Kernel>) => EachContribution
+
+/**
+ * What the host composing the producers knows about notifications: the kinds this build's producers declare, the
+ * channels this installation installed (`in-app` always, `desktop` with notification-os, `push` with Web Push) and the
+ * writers whose mentions reach the inbox. The inbox registers the kinds and observes the writers, the router lists the
+ * kinds and decides only installed channels; neither imports a producer.
+ */
+export class NotificationInstallation extends Context.Service<
+  NotificationInstallation,
+  {
+    readonly kinds: Effect.Effect<ReadonlyArray<ProducedNotificationKind>>
+    readonly channels: Effect.Effect<ReadonlyArray<string>>
+    readonly mentionObservers: Effect.Effect<ReadonlyArray<MentionObserver>>
+  }
+>()('notrecode/runtime/NotificationInstallation') {}
+
+/** The two calls a producer and the inbox make on a notification: who it reaches, and which channels deliver it. */
+export class NotificationRoutes {
+  static readonly resolveAudience = resolveNotificationAudience
+  static readonly route = routeNotification
+}

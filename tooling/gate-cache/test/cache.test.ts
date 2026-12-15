@@ -13,6 +13,7 @@ const tree = (files: Record<string, string>) =>
       yield* fs.makeDirectory(path.dirname(path.join(root, relative)), { recursive: true })
       yield* fs.writeFileString(path.join(root, relative), text)
     }
+
     return root
   })
 

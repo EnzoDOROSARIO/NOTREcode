@@ -1,14 +1,18 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { projectChecksPlugin } from '@notrecode/project-checks'
 import type { CheckDefinition } from '@notrecode/project-checks/contracts'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { toolsCorePlugin } from '@notrecode/tools-core'
-import { workspaceJjPlugin } from '@notrecode/workspace-jj'
+import { workspacePlugin } from '@notrecode/workspace'
 import { Effect, Fiber, FileSystem, Layer, Path, Ref, Schema } from 'effect'
 import { type IntegrationQueueOptions, integrationsEnqueue } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
@@ -116,7 +120,7 @@ const boot = (
     return yield* makeKernelWithBus([
       runsPlugin(),
       threadsPlugin,
-      workspaceJjPlugin({ command, git: { command: git }, environment }),
+      workspacePlugin({ command, git: { command: git }, environment }),
       toolsCorePlugin(),
       projectChecksPlugin({ checks: [...declared] }),
       rulesJudge({ asked, verdict, reason }),
@@ -163,6 +167,7 @@ const marker = Effect.gen(function* () {
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-flake-advice-' })
   const report = path.join(directory, 'timeout-report.txt')
   yield* fs.writeFileString(report, timeoutOnlyReport)
+
   return { marker: path.join(directory, 'marker'), report }
 })
 
@@ -187,6 +192,7 @@ const landOneFlakyThread = (input: { readonly verdict: string; readonly reason: 
     const watched = yield* collect(kernel, 1)
     yield* kernel.invoke(integrationsEnqueue, { thread: thread.id }).pipe(withInvocation(asThread(thread.id)))
     const outcome = yield* Fiber.join(watched)
+
     return { asked: yield* Ref.get(asked), entry: [...outcome.latest.values()][0] }
   })
 

@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { PluginNeeds } from '@notrecode/runtime-contracts/plugin-needs'
 import { Schema } from 'effect'
 
@@ -132,6 +132,7 @@ export type PortalsError = typeof PortalsError.Type
 export const portalsOpen = defineOperation({
   id: 'portals.open',
   kind: 'mutation',
+  exposure: ['ui'],
   description:
     'Open a portal: a local 127.0.0.1 port of this machine that everyone who may read the thread can reach, with an 8 hour lifetime by default. The port is probed first and refused when nothing listens on it. The agent may open one for a thread manager when the user asked. Runs only when the user asked.',
   input: Schema.Struct({
@@ -153,6 +154,7 @@ export const portalsOpen = defineOperation({
 export const portalsClose = defineOperation({
   id: 'portals.close',
   kind: 'mutation',
+  exposure: ['ui'],
   description:
     'Close a portal at once for every viewer; closing a portal that is already closed changes nothing. Needs `confirm: true`. Runs only when the user asked.',
   input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1)), confirm: Schema.Literal(true) }),
@@ -163,6 +165,7 @@ export const portalsClose = defineOperation({
 export const portalsExtend = defineOperation({
   id: 'portals.extend',
   kind: 'mutation',
+  exposure: ['ui'],
   description:
     'Push a portal’s expiry out to `ttlSeconds` from now (it never moves backwards). Past `portals.maxTtlSeconds` the call needs a person’s approval. Runs only when the user asked.',
   input: Schema.Struct({
@@ -177,6 +180,7 @@ export const portalsExtend = defineOperation({
 export const portalsList = defineOperation({
   id: 'portals.list',
   kind: 'query',
+  exposure: ['ui', 'guest'],
   description:
     "A thread's portals, newest first, with their status (`open`, `closed` or `expired`). The owner's port and process name are left out for a caller without the `manage` right. Read-only.",
   input: Schema.Struct({ thread: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)) }),
@@ -187,6 +191,7 @@ export const portalsList = defineOperation({
 export const portalsTicket = defineOperation({
   id: 'portals.ticket',
   kind: 'mutation',
+  exposure: ['ui', 'guest'],
   description:
     'Mint a single-use gateway ticket for one portal (valid 60 seconds) and return the `/__notre_portal/enter?t=…` URL a browser opens. Runs only when a viewer asked to open the portal in a browser.',
   input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1)) }),
@@ -197,6 +202,7 @@ export const portalsTicket = defineOperation({
 export const portalsLink = defineOperation({
   id: 'portals.link',
   kind: 'query',
+  exposure: ['ui'],
   description: 'The `notre-portal:<id>` link another installation attaches to. Read-only.',
   input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1)) }),
   output: Schema.Struct({ link: Schema.String }),
@@ -226,6 +232,7 @@ export const portalsUnpublish = defineOperation({
 export const portalsAudit = defineOperation({
   id: 'portals.audit',
   kind: 'query',
+  exposure: ['admin'],
   description: "A thread's newest portal events (opened, closed, extended, connected, refused), at most 1000. Read-only; needs the `manage` right.",
   input: Schema.Struct({ thread: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)) }),
   output: Schema.Array(PortalEvent),

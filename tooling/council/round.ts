@@ -2,7 +2,7 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
 
 /**
  * Whether one council round counts (`ask-council`, `replicate-best` §5, `blind-council`). Every rule here is a failure
- * a past round paid for (docs/research/council-and-design-lessons-2026-12-08.md): a text-only Flash seat scoring 9 on a
+ * a past round paid for (.agents/skills/ask-council/SKILL.md): a text-only Flash seat scoring 9 on a
  * description, a reference sent as a link, Codex reading no prompt because the images came first, empty answers read as
  * agreement, a "council" of two Flash accounts. The checker reads the round's files and refuses; it runs no seat.
  */
@@ -97,6 +97,7 @@ const check = Effect.fn('council round check')(function* (root: string, round: R
     const valid = refusals.length === before
     seats.push({ name: seat.name, provider: seat.provider, score: valid && text !== undefined ? scoreOf(text) : undefined, valid })
   }
+
   const answered = seats.filter(seat => seat.valid)
   const providers = [...new Set(answered.map(seat => seat.provider))]
   if (providers.length === 1) refusals.push(`only one provider (${providers[0]}) answered: a council needs at least two`)

@@ -5,7 +5,7 @@ import { type Check, CheckFailure, Checks } from '../check.ts'
 import { Commands } from '../command.ts'
 
 /**
- * The startup budgets of `plans/03-harness.md` "Performance budgets", measured the way `bench/perf-budgets-2026-11-25`
+ * The startup budgets of `plans/03-harness.md` "Performance budgets", measured the way `verification/bench/perf-budgets-2026-11-25`
  * measures them, on every run: the same artifact, the same commands, the same metrics, recorded as one JSONL row in
  * `results/startup.jsonl`. This is the repeatable warm-start and memory proof VISION 16.7 and 16.20 ask for across the
  * two runtimes notrecode ships (the Node bundle and, when Bun is on PATH, the compiled binary — the default install
@@ -14,7 +14,7 @@ import { Commands } from '../command.ts'
  * Three scenarios per artifact, 20 runs each: `notre --version`, `notre threads list` (a full boot of the plugin host) and
  * the idle REPL (`notre repl` waiting on stdin). Wall time is measured on a plain spawn; peak memory of a one-shot command
  * comes from `/usr/bin/time` (`peak memory footprint` on macOS, `Maximum resident set size` on Linux), and the idle REPL
- * is sampled at prompt + 3 s — boot work keeps running after the prompt (`bench/perf-budgets-2026-11-25/rss.ts`).
+ * is sampled at prompt + 3 s — boot work keeps running after the prompt (`verification/bench/perf-budgets-2026-11-25/rss.ts`).
  *
  * `plans/17` T7's three commands are measured the same way, per artifact, and gated on nothing: `--help`, `ops` and a nested
  * completion (`__complete -- ops describe th`) are what a generated-command change could slow, and `plans/03` states no
@@ -75,23 +75,23 @@ export interface GeneratedCommand {
 
 const ordered = (values: ReadonlyArray<number>) => values.toSorted((left, right) => left - right)
 
+// T2: the one recorded run puts the Node bundle's warm start at 71.1 ms against the 50 ms target under load
+// 80.29/68.33/44.80, so that number is an upper bound no idle machine has beaten yet; recorded, not gated.
+const nodeBudgets: Budgets = { versionPeakMb: 45, threadsListPeakMb: 65, idleMb: 80 }
+const bunBudgets: Budgets = { warmStartMs: 50, versionPeakMb: 70, threadsListPeakMb: 90, idleMb: 115 }
+
 /**
  * The budgets, the comparator and the three parsers that turn a tool's output into a number, as one seam the check and
  * its test share: the table is data, and each static is pure, so a fixture decides a verdict without a process.
  */
 export class StartupBudgets {
   /** The name each runtime carries in the report, the recorded row and a verdict line. */
-  static readonly names: Readonly<Record<Runtime, string>> = {
+  static readonly names = {
     node: 'node bundle',
     bun: 'bun bytecode binary',
-  }
+  } satisfies Readonly<Record<Runtime, string>>
 
-  static readonly budgets: Readonly<Record<Runtime, Budgets>> = {
-    // T2: the one recorded run puts the Node bundle's warm start at 71.1 ms against the 50 ms target under load
-    // 80.29/68.33/44.80, so that number is an upper bound no idle machine has beaten yet; recorded, not gated.
-    node: { versionPeakMb: 45, threadsListPeakMb: 65, idleMb: 80 },
-    bun: { warmStartMs: 50, versionPeakMb: 70, threadsListPeakMb: 90, idleMb: 115 },
-  }
+  static readonly budgets = { node: nodeBudgets, bun: bunBudgets } satisfies Readonly<Record<Runtime, Budgets>>
 
   /**
    * `plans/17` T7: what an added generated command may not cost. These three are the surfaces a command table grows into
@@ -196,17 +196,17 @@ const idleSettle = '3 seconds'
 const generatedRuns = 10
 const generatedWarmups = 2
 
-const cpuModel = (options: { readonly platform: string; readonly repoRoot: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    if (options.platform === 'linux') {
-      const info = yield* fs.readFileString('/proc/cpuinfo').pipe(Effect.orElseSucceed(() => ''))
-      return /model name\s*:\s*(.+)/u.exec(info)?.[1]?.trim() ?? 'unknown'
-    }
-    if (options.platform !== 'darwin') return 'unknown'
-    const probed = yield* Commands.run({ command: 'sysctl', args: ['-n', 'machdep.cpu.brand_string'] }).pipe(Effect.orElseSucceed(() => undefined))
-    return probed === undefined ? 'unknown' : probed.stdout.trim()
-  })
+const cpuModel = Effect.fn('cpu model')(function* (options: { readonly platform: string; readonly repoRoot: string }) {
+  const fs = yield* FileSystem.FileSystem
+  if (options.platform === 'linux') {
+    const info = yield* fs.readFileString('/proc/cpuinfo').pipe(Effect.orElseSucceed(() => ''))
+    return /model name\s*:\s*(.+)/u.exec(info)?.[1]?.trim() ?? 'unknown'
+  }
+  if (options.platform !== 'darwin') return 'unknown'
+  const probed = yield* Commands.run({ command: 'sysctl', args: ['-n', 'machdep.cpu.brand_string'] }).pipe(Effect.orElseSucceed(() => undefined))
+
+  return probed === undefined ? 'unknown' : probed.stdout.trim()
+})
 
 const loadAverage = () =>
   Commands.run({ command: 'uptime', args: [] }).pipe(
@@ -277,6 +277,7 @@ export const startupBudgetCheck: Check = {
               `notre ${options.args.join(' ')} exited ${result.exitCode} on ${StartupBudgets.names[options.artifact.runtime]}`,
               Checks.tail(result.stdout, result.stderr),
             )
+
           return round(StartupBudgets.median(samples.map(([duration]) => Duration.toMillis(duration))))
         })
 
@@ -296,10 +297,12 @@ export const startupBudgetCheck: Check = {
             })
             const text = yield* Commands.asCheck(fs.readFileString(report), 'could not read the time report')
             yield* Effect.ignore(fs.remove(report))
+
             const memory = StartupBudgets.peakMemory(text)
             return context.platform === 'darwin' ? memory.footprintMb : memory.rssMb
           })
           const samples = yield* Effect.forEach(Array.from({ length: peakSamples }), () => measure)
+
           return round(StartupBudgets.median(samples))
         })
 
@@ -363,6 +366,7 @@ export const startupBudgetCheck: Check = {
                     `footprint -p ${pid}`,
                   )
                 : ''
+
             return {
               readyMs,
               rssMb: Number(rss.trim()) / 1024,
@@ -385,6 +389,7 @@ export const startupBudgetCheck: Check = {
           // Two idle probes at a time: each sample is its own process and its own pid, and twenty settle windows in
           // sequence would not fit the runner's bound.
           const idles = yield* Effect.forEach(Array.from({ length: runs }), () => probeIdle(artifact), { concurrency: 2 })
+
           return {
             runtime: artifact.runtime,
             version: { medianMs: versionMs, peakMb: versionPeakMb },
@@ -420,7 +425,7 @@ export const startupBudgetCheck: Check = {
 
       // One row per run, in the bench's own results directory: the history is what makes a budget claim repeatable, and
       // a later run reads the previous number without a database.
-      const results = path.join(context.repoRoot, 'bench', 'perf-budgets-2026-11-25', 'results', 'startup.jsonl')
+      const results = path.join(context.repoRoot, 'verification', 'bench', 'perf-budgets-2026-11-25', 'results', 'startup.jsonl')
       const row = {
         at: new Date(yield* Clock.currentTimeMillis).toISOString(),
         machine: {
@@ -446,6 +451,7 @@ export const startupBudgetCheck: Check = {
           hint: `Find what the boot loads or allocates; plans/03 states each budget and this run recorded its numbers in ${path.relative(context.repoRoot, results)}. A budget is only raised by the change that measured why.`,
           evidence,
         })
+
       const gated = verdicts.filter(verdict => verdict.budget !== undefined)
       return Checks.passed(
         `${gated.length} budget(s) held on ${artifacts.length} artifact(s) (${artifacts.map(artifact => StartupBudgets.names[artifact.runtime]).join(', ')}), ${runs} runs each, plus ${StartupBudgets.generated.length} ungated generated-command medians on ${generatedRuns} runs, recorded in ${path.relative(context.repoRoot, results)}`,

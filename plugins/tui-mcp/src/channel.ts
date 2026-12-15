@@ -1,8 +1,10 @@
-import { CallerSession, type CallerSessionShape, CurrentInvocation, Kernel } from '@notrecode/kernel'
+import { CallerSession, type CallerSessionShape, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Clock, Deferred, Effect, Schema } from 'effect'
 import type { TuiAnswer, TuiCallOp, TuiDispatch, TuiPairOp, TuiToolsOp } from './contracts.ts'
 import { TuiUnavailable, tuiCallOp, tuiPairOp, tuiToolsOp } from './contracts.ts'
 import { Policies } from './policy.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * One lease per running terminal. A terminal pairs on the connection that runs it (`notre tui` in-process, or a TUI
@@ -69,22 +71,22 @@ interface Terminal {
  * (`notre tui`, `sdk.localConnection`) has no transport to authenticate against, so its invocation is the authority, and an
  * agent participant is refused either way: an agent asks to drive a terminal, it never becomes one.
  */
-const caller = (operation: string): Effect.Effect<Caller, TuiUnavailable> =>
-  Effect.gen(function* () {
-    const session = yield* CallerSession
-    const invocation = yield* CurrentInvocation
-    const person = invocation.participant.kind === 'human' && invocation.participant.onBehalfOf === undefined
-    if (session === undefined) {
-      if (!person) return yield* unavailable('Only a person’s own terminal pairs: an agent cannot open one, or keep it open.')
-      return { session: undefined, authority: { participant: invocation.participant, scope: invocation.scope, owner: true, grant: undefined } }
-    }
-    const authority = yield* session
-      .check(operation)
-      .pipe(Effect.mapError(() => unavailable('This connection no longer grants the terminal channel. Reconnect and pair again.')))
-    if (!sameParticipant(invocation.participant, authority.participant) || !sameScope(invocation.scope, authority.scope))
-      return yield* unavailable('The caller is not the principal authenticated on this session.')
-    return { session, authority }
-  })
+const caller = Effect.fn('tui-mcp caller')(function* (operation: string): Effect.fn.Return<Caller, TuiUnavailable> {
+  const session = yield* CallerSession
+  const invocation = yield* CurrentInvocation
+  const person = invocation.participant.kind === 'human' && invocation.participant.onBehalfOf === undefined
+  if (session === undefined) {
+    if (!person) return yield* unavailable('Only a person’s own terminal pairs: an agent cannot open one, or keep it open.')
+    return { session: undefined, authority: { participant: invocation.participant, scope: invocation.scope, owner: true, grant: undefined } }
+  }
+  const authority = yield* session
+    .check(operation)
+    .pipe(Effect.mapError(() => unavailable('This connection no longer grants the terminal channel. Reconnect and pair again.')))
+  if (!sameParticipant(invocation.participant, authority.participant) || !sameScope(invocation.scope, authority.scope))
+    return yield* unavailable('The caller is not the principal authenticated on this session.')
+
+  return { session, authority }
+})
 
 /** The person's own terminal: a human principal, never an agent speaking for one. */
 const openable = (who: Caller) =>
@@ -104,6 +106,7 @@ const sameConnection = (terminal: Terminal, who: Caller): boolean => {
 const approvals = Effect.gen(function* () {
   const kernel = yield* Kernel
   const operations = yield* kernel.operations
+
   return new Set(operations.filter(operation => operation.approval === true).map(operation => operation.id))
 })
 
@@ -133,6 +136,7 @@ export const makeTuiChannel = () => {
       const terminal = matches[0]
       if (terminal === undefined || terminal.expiresAt <= now || terminal.generation !== generation.id || terminals.get(terminal.id) !== terminal)
         return yield* unavailable('This terminal pairing is missing, revoked, expired or from an earlier plugin generation.')
+
       return terminal
     })
 
@@ -151,7 +155,7 @@ export const makeTuiChannel = () => {
       const terminal = options.terminal
       if (terminal.pending !== undefined) return yield* unavailable('The paired terminal already has a call in flight. Retry when it finishes.')
       const pending: Pending = {
-        ticket: crypto.randomUUID(),
+        ticket: WallClock.randomId(),
         dispatch: options.dispatch,
         gate: yield* Deferred.make<TuiAnswer, TuiUnavailable>(),
         claimed: false,
@@ -181,7 +185,7 @@ export const makeTuiChannel = () => {
           if (terminal.generation !== generation.id || terminal.expiresAt <= now || sameConnection(terminal, who)) terminals.delete(id)
         }
         if (terminals.size >= maxTerminals) return yield* unavailable('Too many paired terminals. Revoke one of them, or wait for it to expire.')
-        const id = crypto.randomUUID()
+        const id = WallClock.randomId()
         terminals.set(id, {
           id,
           participant: who.authority.participant.id,
@@ -226,6 +230,7 @@ export const makeTuiChannel = () => {
       }
       if (!pending.claimed || !(yield* Deferred.succeed(pending.gate, input.answer)))
         return yield* unavailable('This request ticket cannot be completed twice or without claiming it.')
+
       return { _tag: 'Done' }
     })
 
@@ -238,6 +243,7 @@ export const makeTuiChannel = () => {
       yield* checked({ terminal, who, channel: tuiToolsOp.id })
       if (answer._tag !== 'Listed') return yield* unavailable('The paired terminal did not provide an action list.')
       const declared = yield* approvals
+
       const offered = answer.tools.filter(tool => !Policies.control({ action: tool.name, approvals: declared }))
       return { terminal: { pairing: terminal.id, participant: terminal.participant }, tools: offered }
     })
@@ -259,6 +265,7 @@ export const makeTuiChannel = () => {
       if (offered._tag === 'Refused') return yield* unavailable(offered.message)
       if (offered._tag !== 'Called') return yield* unavailable('The paired terminal did not complete the action.')
       if (offered.text.length > 65_536) return yield* unavailable('The action output exceeds the terminal channel’s response limit.')
+
       const answered = {
         terminal: { pairing: terminal.id, participant: terminal.participant },
         action: target.action,

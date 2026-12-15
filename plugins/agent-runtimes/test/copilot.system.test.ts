@@ -1,12 +1,29 @@
 import { assert, describe } from '@effect/vitest'
 import { agentInterrupt, agentRun, agentsList } from '@notrecode/agent-loop'
-import { Kernel } from '@notrecode/kernel'
-import { usageReport } from '@notrecode/observability'
+import { agentExternalCli } from '@notrecode/agent-runtime-contracts/cli'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { runsWatch } from '@notrecode/runs'
 import { messagesSend, messagesWatch, type Message } from '@notrecode/threads/contracts'
 import { approvalsPlugin } from '@notrecode/tools-core'
 import { Deferred, Effect, Fiber, FileSystem, Stream } from 'effect'
-import { accountIn, detailOf, findPart, live, messagesOf, partsOf, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
+import {
+  accountIn,
+  detailOf,
+  findPart,
+  live,
+  messagesOf,
+  partsOf,
+  scratch,
+  session,
+  sessionMarkers,
+  spawns,
+  textOf,
+  threadWith,
+  withSession,
+} from './harness.ts'
 
 describe.concurrent('copilot -p --output-format json', () => {
   live(
@@ -32,7 +49,7 @@ describe.concurrent('copilot -p --output-format json', () => {
             // The same directory in PWD: a CLI that reads it instead of its own cwd must not start in the server's.
             assert.include(text, `pwd:${dirs.workspace}`)
             // The account's `COPILOT_HOME`, not the server's own login.
-            assert.include(text, `profile:${dirs.home}/copilot-alex`)
+            assert.include(text, `profile:${dirs.home}/copilot-mine`)
             // The default approval mode asks, so Copilot never gets its blanket tool approval.
             assert.include(text, 'allowAll:false')
             assert.include(text, 'done')
@@ -69,7 +86,7 @@ describe.concurrent('copilot -p --output-format json', () => {
           }),
         {
           account: dirs => [
-            accountIn({ runtime: 'copilot', account: 'copilot-alex', profileDir: `${dirs.home}/copilot-alex`, environment: dir => ({ COPILOT_HOME: dir }) }),
+            accountIn({ runtime: 'copilot', account: 'copilot-mine', profileDir: `${dirs.home}/copilot-mine`, environment: dir => ({ COPILOT_HOME: dir }) }),
           ],
         },
       ),
@@ -172,6 +189,41 @@ describe.concurrent('copilot -p --output-format json', () => {
         }),
       ),
     spawns(1) + 5_000,
+  )
+
+  live(
+    'a runtime with no binary of its own starts the CLI the account plugin was configured with',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        // `ai-accounts.cli.copilot.binary` (and its args), as the account plugin answers it through the seam.
+        const configured = definePlugin({
+          id: 'test-configured-copilot',
+          version: '1',
+          operations: [agentExternalCli],
+          setup: Effect.succeed([
+            contribute(agentExternalCli).impl({ name: 'copilot', run: () => Effect.succeed({ binary: process.execPath, args: [dirs.fakeCopilot] }) }),
+          ]),
+        })
+        const account = accountIn({
+          runtime: 'copilot',
+          account: 'copilot-mine',
+          profileDir: `${dirs.home}/copilot-mine`,
+          environment: dir => ({ COPILOT_HOME: dir }),
+        })
+        const providers = [{ definition: { id: 'copilot', description: 'Copilot with no binary of its own.', protocol: 'copilot' }, protocols: [] }]
+        yield* session(
+          { ...dirs, mode: 'protocols', providers, plugins: [configured, account] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('read the readme')
+            const started = yield* kernel.invoke(agentRun, { threadId, agent: 'copilot', wait: true })
+            assert.strictEqual(started.state, 'completed')
+            assert.include(textOf(yield* messagesOf(threadId)), 'prompt:read the readme resume:none')
+          }),
+        )
+      }),
+    spawns(1),
   )
 
   live(

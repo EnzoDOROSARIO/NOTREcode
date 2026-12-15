@@ -4,8 +4,7 @@ import { makeNodeHttpServer } from '@notrecode/transport'
 import type { Page } from '@playwright/test'
 import { Effect, Ref, Schedule, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { openSession, platform, seeVisible, type Viewport } from './dev-session.ts'
-import { pairedTools } from './paired-page.ts'
+import { openSession, pairedTools, platform, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The preview panel on the running app (owner r21 item 9): a dev server stand-in on loopback is opened in the focused
@@ -39,9 +38,11 @@ const serveApp = Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
       if (request.url.startsWith('/deny')) return HttpServerResponse.text('no frames', { headers: { 'x-frame-options': 'DENY' } })
       if (request.method === 'GET' && request.headers['sec-fetch-dest'] === 'iframe') yield* Ref.update(hits, count => count + 1)
+
       return HttpServerResponse.text(appPage, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } })
     }),
   )
+
   return { url: HttpServer.formatAddress(server.address), hits }
 })
 

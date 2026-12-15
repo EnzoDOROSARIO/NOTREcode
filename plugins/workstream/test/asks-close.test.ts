@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation, type Invocation } from '@notrecode/kernel'
+import { withInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Exit, FileSystem, Path } from 'effect'
 import { workstreamAsksClose } from '../src/contracts.ts'
@@ -29,6 +30,7 @@ const scratchRepository = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped()
   yield* fs.makeDirectory(path.join(root, 'plans', 'work'), { recursive: true })
   yield* fs.writeFileString(path.join(root, 'plans', 'work', 'asks.md'), asks)
+
   return { root, database: path.join(yield* fs.makeTempDirectoryScoped(), 'workstream.db'), file: path.join(root, 'plans', 'work', 'asks.md') }
 })
 

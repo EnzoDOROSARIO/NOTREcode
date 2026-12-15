@@ -1,6 +1,10 @@
-import { CallerGrant, contribute, CurrentInvocation, definePlugin, Kernel, type Participant, Verdict, whenLoaded, withInvocation } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { CallerGrant, CurrentInvocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { NotificationKinds } from '@notrecode/runtime-contracts/notifications'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { Clock, Effect, Option, Schema } from 'effect'
@@ -134,27 +138,26 @@ const wildcardRefusal = () =>
   )
 
 /** The URL a browser will use, normalized to its origin, with the warning its scheme earned. */
-const resolveOrigin = (
+const resolveOrigin = Effect.fn('origin resolve')(function* (
   origin: string,
   allowInsecureOrigins: ReadonlyArray<string>,
-): Effect.Effect<{ readonly origin: string; readonly warnings: ReadonlyArray<string> }, WebFailure> =>
-  Effect.gen(function* () {
-    const url = yield* Effect.try({
-      try: () => new URL(origin),
-      catch: cause =>
-        failure(
-          `the origin ${origin} is not a URL: ${cause instanceof Error ? cause.message : String(cause)}`,
-          'Pass an http(s) URL, like https://worker-a.tail1234.ts.net:3000.',
-        ),
-    })
-    const accepted = (warnings: ReadonlyArray<string>) => ({ origin: url.origin, warnings })
-    if (url.protocol !== 'http:' && url.protocol !== 'https:')
-      return yield* failure(`the origin ${origin} is not an http(s) URL`, 'Pass an http(s) URL, like https://worker-a.tail1234.ts.net:3000.')
-    if (url.protocol === 'https:') return accepted([])
-    if (loopback(url.hostname) || tailnet(url.hostname)) return accepted([])
-    if (namedInsecureOrigin(url, allowInsecureOrigins)) return accepted([insecureWarning(url)])
-    return yield* plainHttpRefusal(url)
+): Effect.fn.Return<{ readonly origin: string; readonly warnings: ReadonlyArray<string> }, WebFailure> {
+  const url = yield* Effect.try({
+    try: () => new URL(origin),
+    catch: cause =>
+      failure(
+        `the origin ${origin} is not a URL: ${cause instanceof Error ? cause.message : String(cause)}`,
+        'Pass an http(s) URL, like https://worker-a.tail1234.ts.net:3000.',
+      ),
   })
+  const accepted = (warnings: ReadonlyArray<string>) => ({ origin: url.origin, warnings })
+  if (url.protocol !== 'http:' && url.protocol !== 'https:')
+    return yield* failure(`the origin ${origin} is not an http(s) URL`, 'Pass an http(s) URL, like https://worker-a.tail1234.ts.net:3000.')
+  if (url.protocol === 'https:') return accepted([])
+  if (loopback(url.hostname) || tailnet(url.hostname)) return accepted([])
+  if (namedInsecureOrigin(url, allowInsecureOrigins)) return accepted([insecureWarning(url)])
+  return yield* plainHttpRefusal(url)
+})
 
 /** One rate-limit window: the timestamps inside it, newest last. */
 const withinWindow = (times: ReadonlyArray<number>, now: number, window: number): ReadonlyArray<number> => times.filter(time => now - time < window)
@@ -333,6 +336,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       const publicOrigin = Effect.gen(function* () {
         const kernel = yield* Kernel
         const answer = yield* kernel.invoke(webPublicOrigin, {})
+
         return answer.origin ?? undefined
       }).pipe(Effect.orElseSucceed(() => settings.publicUrl))
 
@@ -373,6 +377,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             ceiling: null,
             maxUses: 1,
           })
+
           const link = `${resolved.origin}/#login=${code}`
           return {
             link,
@@ -413,6 +418,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             address: input.address ?? null,
             ceiling: consumed.value.ceiling,
           })
+
           // The page keeps its own session id: that is what a sign-out from the web UI passes to `web.revoke`, and what
           // an extension from Settings › Session passes to `web.extend`.
           return { token, sessionId, participant: consumed.value.participant, expiresAt }
@@ -421,6 +427,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       const listSessions = (input: { readonly includeRevoked?: boolean | undefined }) =>
         Effect.gen(function* () {
           const at = yield* now
+
           return { sessions: yield* store.list({ includeRevoked: input.includeRevoked, now: at }) }
         }).pipe(Effect.withSpan('web sessions list'))
 
@@ -456,6 +463,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
               `the browser session ${found.id} has ended, so nothing extends it`,
               'Sign in again from the page, or mint a link with `notre web login`: a revoked or expired session is final.',
             )
+
           return extended.value
         }).pipe(Effect.withSpan('web session extend'))
 
@@ -488,6 +496,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             ceiling: input.ceiling,
             maxUses: input.maxUses,
           })
+
           const link = `${resolved.origin}/?thread=${encodeURIComponent(input.thread)}#login=${code}`
           // A guest needs no `@ui`: the page calls the `@guest` family, so only the origin's own warning applies.
           return { link, expiresAt, warnings: [...resolved.warnings] }
@@ -599,6 +608,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             })
           }
           yield* notifyOwner({ accessId, host, name, matchCode, at, expiresAt })
+
           return { requestId, matchCode, host, expiresAt, ...pageHintOf(matchCode) }
         }).pipe(Effect.withSpan('web access request'))
 
@@ -642,6 +652,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
                   address: found.row.address,
                   ceiling: null,
                 })
+
                 return { participant: claim.participant, sessionId, expiresAt }
               }),
             )
@@ -656,6 +667,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
                 ),
               ),
             )
+
           if (claimed === null) return { _tag: 'Used' as const }
           return { _tag: 'Approved' as const, token, sessionId: claimed.sessionId, participant: claimed.participant, expiresAt: claimed.expiresAt }
         }).pipe(Effect.withSpan('web access status'))
@@ -701,6 +713,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           const decided = yield* store.approveAccessRequest({ id, participant, sessionDays: settings.sessionDays, at })
           if (!decided.approved) return yield* decisionHints[decided.reason](input.id)
           yield* closeNotification(id, at)
+
           return { request: decided.request, participant }
         }).pipe(Effect.withSpan('web access approve'))
 
@@ -711,12 +724,14 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           const decided = yield* store.denyAccessRequest({ id, at })
           if (!decided.denied) return yield* decisionHints[decided.reason](input.id)
           yield* closeNotification(id, at)
+
           return { request: decided.request }
         }).pipe(Effect.withSpan('web access deny'))
 
       const listAccessRequests = () =>
         Effect.gen(function* () {
           const at = yield* now
+
           return { requests: yield* store.pendingAccessRequests(at), lastExpired: yield* store.lastExpiredAccessRequest(at) }
         }).pipe(Effect.withSpan('web access list'))
 
@@ -735,6 +750,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             Effect.gen(function* () {
               const at = yield* now
               const found = yield* store.findSession(input.id)
+
               // An ended session is the implementation's refusal to name, not an approval question.
               if (found === null || found.revokedAt !== null || found.expiresAt <= at) return Verdict.allow
               const proposed = Math.max(found.expiresAt, at + input.days * dayMillis)

@@ -55,6 +55,7 @@ describe('notre serve: a home that already serves', () => {
               Stream.runForEach(text => Ref.update(stderr, all => all + text)),
               Effect.forkScoped,
             )
+
             return { stdout, stderr, text: () => Ref.get(stdout), errors: () => Ref.get(stderr) }
           })
 
@@ -74,6 +75,7 @@ describe('notre serve: a home that already serves', () => {
             const child = yield* spawnOf(options)
             const output = yield* collected(child)
             const code = yield* child.exitCode
+
             return { code: Number(code), stdout: yield* output.text(), stderr: yield* output.errors() }
           })
 
@@ -102,6 +104,7 @@ describe('notre serve: a home that already serves', () => {
             )
             const url = text.split('\n').find(candidate => candidate.startsWith('http://')) ?? ''
             assert.notStrictEqual(url, '', `notre serve printed no address:\n${text}\n${yield* output.errors()}`)
+
             return { child, url, output }
           })
 
@@ -109,6 +112,7 @@ describe('notre serve: a home that already serves', () => {
         const record = (matches: (address: ServedAddress) => boolean) =>
           Effect.gen(function* () {
             const text = yield* fs.readFileString(path.join(home, 'servers', 'served.json')).pipe(Effect.option)
+
             if (Option.isNone(text)) return Option.none<ServedAddress>()
             const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(ServedAddress))(text.value)
             return Option.filter(decoded, matches)

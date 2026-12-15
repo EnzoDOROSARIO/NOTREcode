@@ -4,8 +4,11 @@ import { assert, describe, it } from '@effect/vitest'
 import { budgetsPlugin, type BudgetsOptions } from '@notrecode/budgets'
 import { human } from '@notrecode/kernel-test/invocation'
 import { makeMembersPlugin, membersAdd, orgsCreate } from '@notrecode/members'
-import { contribute, definePlugin, type KernelShape, withInvocation } from '@notrecode/kernel'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { modelsPlugin, type ScriptedTurn, scriptedModels } from '@notrecode/models'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
@@ -13,7 +16,8 @@ import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import type { Prompt } from 'effect/ai'
 import { SqlClient } from 'effect/sql'
-import { advisorAsk, advisorPlugin, type AdvisorOptions } from '../src/index.ts'
+import { advisorAsk } from '../src/contracts.ts'
+import { advisorPlugin, type AdvisorOptions } from '../src/plugin.ts'
 
 const alice = human('alice', { correlationId: 'test' })
 const bob = human('bob', { correlationId: 'test-bob' })
@@ -33,6 +37,7 @@ const mcpSeam = definePlugin({
 const databaseFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped(), 'advisor.db')
 })
 

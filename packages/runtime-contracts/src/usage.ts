@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
 
 /**
@@ -159,6 +159,7 @@ export const usageRecord = defineOperation({
 export const usageReport = defineOperation({
   id: 'usage.report',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Tokens and cost consumed, grouped by participant, thread, model, provider, account, project or hour, over an optional time range and with optional filters.',
   input: UsageQuery,

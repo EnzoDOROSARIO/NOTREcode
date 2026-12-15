@@ -2,9 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { servedBundle, setupLeft } from './served-app.ts'
-import { platform, type Viewport } from './dev-session.ts'
-import { servedPairedTools } from './paired-page.ts'
+import { platform, servedBundle, servedPairedTools, setupLeft, type Viewport } from '@notrecode/web-testing'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Every plugin panel on the real `notre serve`, from the built bundle in a directory that holds no checkout. The page's
@@ -40,7 +39,9 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
     const child = yield* spawn({
       args: [options.bundle, 'serve', '--port', '0'],
       cwd: options.cwd,
-      env: { ...options.env, HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0' },
+      // No compile cache: a process `notre serve` started can still flush it into the scratch home while the scope removes
+      // that home, which failed the removal with ENOTEMPTY.
+      env: { ...options.env, HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0', NOTRECODE_COMPILE_CACHE: 'off' },
     })
     yield* child.stderr.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
     const line = yield* child.stdout.pipe(
@@ -50,6 +51,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
       Stream.runHead,
     )
     if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
+
     return { child, url: line.value }
   })
 
@@ -68,6 +70,7 @@ const mintLink = (options: { readonly url: string; readonly token: string }) =>
     const decoded: unknown = JSON.parse(body)
     if (typeof decoded !== 'object' || decoded === null || !('link' in decoded) || typeof decoded.link !== 'string')
       return yield* Effect.die(new Error(`web.login answered no link: ${body}`))
+
     return decoded.link
   })
 
@@ -93,27 +96,15 @@ const shoot = (page: Page, name: string) =>
     yield* Effect.promise(() => page.screenshot({ path: path.join(directory, name), fullPage: true, animations: 'disabled' }))
   })
 
-/**
- * The views a plugin draws, and where its body lands: three sandboxed frames (a document of their own) and Ready work,
- * an island in the page's own tree since 2026-11-30, whose body has no iframe to look into.
- */
-const views = [
-  { kind: 'task-collab.tasks', title: 'Tasks', body: { _tag: 'Frame', text: 'No tasks published.' } },
-  { kind: 'compositions.operations', title: 'Operations', body: { _tag: 'Frame', text: 'operations' } },
-  { kind: 'backlog.ready', title: 'Ready work', body: { _tag: 'Island', selector: '#backlog-ready', text: 'Nothing ready.' } },
-  { kind: 'agent-mail.messages', title: 'Agent messages', body: { _tag: 'Frame', text: 'No messages.' } },
-] as const
+/** The views a plugin draws, and where its body lands: Ready work is an island in the page's own tree since 2026-11-30. */
+const views = [{ kind: 'backlog.ready', title: 'Ready work', body: { _tag: 'Island', selector: '#backlog-ready', text: 'Nothing ready.' } }] as const
 
 /** Opens a panel through the paired tab's `page.layout.open` tool, as an agent would, and waits on the body it draws. */
 const openView = (page: Page, tools: Effect.Success<ReturnType<typeof servedPairedTools>>, view: (typeof views)[number]) =>
   Effect.gen(function* () {
     yield* tools.call('page.layout.open', { kind: view.kind })
     const body = view.body
-    yield* Effect.promise(() =>
-      body._tag === 'Frame'
-        ? page.frameLocator(`iframe[data-wb-frame="${view.title}"]`).locator('body', { hasText: body.text }).waitFor({ timeout: 20_000 })
-        : page.locator(body.selector, { hasText: body.text }).waitFor({ timeout: 20_000 }),
-    )
+    yield* Effect.promise(() => page.locator(body.selector, { hasText: body.text }).waitFor({ timeout: 20_000 }))
   })
 
 const openSettings = (page: Page, viewport: (typeof viewports)[number]) =>
@@ -137,14 +128,14 @@ describe('web: plugin frames on the served UI', () => {
           // The served process runs from an empty directory: `GET /` can only answer from the assets the bundle carries.
           const outside = path.join(scratch, 'outside')
           for (const directory of [home, outside]) yield* fs.makeDirectory(directory, { recursive: true })
-          const ownerToken = `owner-${crypto.randomUUID()}`
+          const ownerToken = `owner-${WallClock.randomId()}`
           yield* fs.writeFileString(
             path.join(home, 'config.json'),
             `${JSON.stringify(
               setupLeft({
                 participant: { id: 'owner', kind: 'human' },
                 // Off by default, and their panels are the frames this test opens.
-                plugins: { builtin: { backlog: { enabled: true }, 'task-collab': { enabled: true } } },
+                plugins: { builtin: { backlog: { enabled: true } } },
                 server: {
                   host: '127.0.0.1',
                   port: 0,

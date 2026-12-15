@@ -45,103 +45,104 @@ export interface Git {
 /**
  * Runs the installed `git` through Effect's `ChildProcess` (never a shell), with bounded output and a timeout.
  * Ported in shape from this plugin's jj adapter: it needs its own error type and timeout, and the package boundary
- * keeps it here rather than importing @notrecode/workspace-jj's implementation.
+ * keeps it here rather than importing @notrecode/workspace's implementation.
  */
-export const makeGit = (options: GitOptions = {}) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const command = options.command ?? 'git'
-    const timeoutMs = options.timeoutMs ?? 60_000
-    const env = options.environment ?? {}
-    const commandLine = (args: ReadonlyArray<string>) => [command, ...args].join(' ')
+export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const command = options.command ?? 'git'
+  const timeoutMs = options.timeoutMs ?? 60_000
+  const env = options.environment ?? {}
+  const commandLine = (args: ReadonlyArray<string>) => [command, ...args].join(' ')
 
-    const failure = (args: ReadonlyArray<string>, exitCode: number, stderr: string, hint: string) =>
-      new CheckpointRepoFailed({ command: commandLine(args), exitCode, stderr, hint })
+  const failure = (args: ReadonlyArray<string>, exitCode: number, stderr: string, hint: string) =>
+    new CheckpointRepoFailed({ command: commandLine(args), exitCode, stderr, hint })
 
-    const run = (args: ReadonlyArray<string>, cwd: string): Effect.Effect<GitResult, CheckpointRepoFailed> =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const handle = yield* spawner.spawn(ChildProcess.make(command, args, { cwd, env, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }))
-          return yield* Effect.all([handle.exitCode, output.capture(handle.stdout), output.capture(handle.stderr)], { concurrency: 'unbounded' }).pipe(
-            Effect.map(([exitCode, stdout, stderr]): GitResult => ({ stdout, stderr, exitCode: Number(exitCode) })),
-          )
-        }),
-      ).pipe(
-        Effect.mapError((error: PlatformError.PlatformError) =>
-          failure(args, -1, error.message, 'Check that `git` is installed (`git --version`) and that the repository directory exists.'),
-        ),
-        Effect.timeoutOption(Duration.millis(timeoutMs)),
-        Effect.flatMap(
-          Option.match({
-            onNone: () =>
-              Effect.fail(
-                failure(
-                  args,
-                  -1,
-                  '',
-                  `Git did not finish within ${timeoutMs} ms; raise the plugin's \`timeoutMs\` or run the command in a terminal to see what it waits on.`,
-                ),
-              ),
-            onSome: Effect.succeed,
-          }),
-        ),
-        Effect.withSpan(`checkpoints git ${args[0] ?? 'run'}`, { attributes: { cwd } }),
-      )
-
-    const text = (args: ReadonlyArray<string>, cwd: string) =>
-      Effect.flatMap(run(args, cwd), result =>
-        result.exitCode === 0
-          ? Effect.succeed(result.stdout.trim())
-          : Effect.fail(
+  const run = (args: ReadonlyArray<string>, cwd: string): Effect.Effect<GitResult, CheckpointRepoFailed> =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* spawner.spawn(ChildProcess.make(command, args, { cwd, env, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }))
+        return yield* Effect.all([handle.exitCode, output.capture(handle.stdout), output.capture(handle.stderr)], { concurrency: 'unbounded' }).pipe(
+          Effect.map(([exitCode, stdout, stderr]): GitResult => ({ stdout, stderr, exitCode: Number(exitCode) })),
+        )
+      }),
+    ).pipe(
+      Effect.mapError((error: PlatformError.PlatformError) =>
+        failure(args, -1, error.message, 'Check that `git` is installed (`git --version`) and that the repository directory exists.'),
+      ),
+      Effect.timeoutOption(Duration.millis(timeoutMs)),
+      Effect.flatMap(
+        Option.match({
+          onNone: () =>
+            Effect.fail(
               failure(
                 args,
-                result.exitCode,
-                result.stderr,
-                'The repository may need a commit, or the directory may not be a working tree; run the command in a terminal for the full output.',
+                -1,
+                '',
+                `Git did not finish within ${timeoutMs} ms; raise the plugin's \`timeoutMs\` or run the command in a terminal to see what it waits on.`,
               ),
             ),
-      )
-
-    const status = (cwd: string) => text(['status', '--porcelain'], cwd)
-
-    return {
-      state: (cwd: string) =>
-        Effect.gen(function* () {
-          const commitId = yield* text(['rev-parse', 'HEAD'], cwd)
-          return { operationId: null, changeId: commitId, commitId } satisfies GitCheckpointState
+          onSome: Effect.succeed,
         }),
-      diff: (cwd: string, fromCommit: string) =>
+      ),
+      Effect.withSpan(`checkpoints git ${args[0] ?? 'run'}`, { attributes: { cwd } }),
+    )
+
+  const text = (args: ReadonlyArray<string>, cwd: string) =>
+    Effect.flatMap(run(args, cwd), result =>
+      result.exitCode === 0
+        ? Effect.succeed(result.stdout.trim())
+        : Effect.fail(
+            failure(
+              args,
+              result.exitCode,
+              result.stderr,
+              'The repository may need a commit, or the directory may not be a working tree; run the command in a terminal for the full output.',
+            ),
+          ),
+    )
+
+  const status = (cwd: string) => text(['status', '--porcelain'], cwd)
+
+  return {
+    state: (cwd: string) =>
+      Effect.gen(function* () {
+        const commitId = yield* text(['rev-parse', 'HEAD'], cwd)
+
+        return { operationId: null, changeId: commitId, commitId } satisfies GitCheckpointState
+      }),
+    diff: (cwd: string, fromCommit: string) =>
+      Effect.gen(function* () {
+        // `git diff <commit>` covers commits made since the checkpoint plus the working-copy edits of tracked files;
+        // untracked files are listed separately because a diff never shows them.
+        const tracked = yield* text(['diff', '--name-status', fromCommit, '--'], cwd)
+        const changes: Array<FileChange> = tracked
+          .split('\n')
+          .map(line => line.trimEnd())
+          .filter(line => line.length > 1)
+          .map(line => {
+            const [code = 'M', ...rest] = line.split('\t')
+            const path = rest.at(-1) ?? ''
+            return { path, change: code.startsWith('A') ? 'added' : code.startsWith('D') ? 'removed' : 'modified' } satisfies FileChange
+          })
+        const untracked = yield* text(['ls-files', '--others', '--exclude-standard'], cwd)
+
+        for (const path of untracked
+          .split('\n')
+          .map(entry => entry.trim())
+          .filter(entry => entry.length > 0))
+          changes.push({ path, change: 'added' })
+        return changes.sort((left, right) => left.path.localeCompare(right.path))
+      }),
+    patch: (cwd: string, fromCommit: string) => text(['diff', fromCommit, '--'], cwd),
+    restore: (cwd: string, commit: string) =>
+      Effect.asVoid(
         Effect.gen(function* () {
-          // `git diff <commit>` covers commits made since the checkpoint plus the working-copy edits of tracked files;
-          // untracked files are listed separately because a diff never shows them.
-          const tracked = yield* text(['diff', '--name-status', fromCommit, '--'], cwd)
-          const changes: Array<FileChange> = tracked
-            .split('\n')
-            .map(line => line.trimEnd())
-            .filter(line => line.length > 1)
-            .map(line => {
-              const [code = 'M', ...rest] = line.split('\t')
-              const path = rest.at(-1) ?? ''
-              return { path, change: code.startsWith('A') ? 'added' : code.startsWith('D') ? 'removed' : 'modified' } satisfies FileChange
-            })
-          const untracked = yield* text(['ls-files', '--others', '--exclude-standard'], cwd)
-          for (const path of untracked
-            .split('\n')
-            .map(entry => entry.trim())
-            .filter(entry => entry.length > 0))
-            changes.push({ path, change: 'added' })
-          return changes.sort((left, right) => left.path.localeCompare(right.path))
+          yield* text(['reset', '--hard', commit], cwd)
+          // Untracked files appeared after the checkpoint, so the tree it recorded did not have them. Ignored files stay:
+          // they are not part of the snapshot either.
+          yield* text(['clean', '-fdq'], cwd)
         }),
-      patch: (cwd: string, fromCommit: string) => text(['diff', fromCommit, '--'], cwd),
-      restore: (cwd: string, commit: string) =>
-        Effect.asVoid(
-          Effect.gen(function* () {
-            yield* text(['reset', '--hard', commit], cwd)
-            // Untracked files appeared after the checkpoint, so the tree it recorded did not have them. Ignored files stay:
-            // they are not part of the snapshot either.
-            yield* text(['clean', '-fdq'], cwd)
-          }),
-        ),
-      conflicted: (cwd: string) => Effect.map(status(cwd), output => /^(UU|AA|DD|AU|UA|DU|UD) /mu.test(output)),
-    } satisfies Git
-  })
+      ),
+    conflicted: (cwd: string) => Effect.map(status(cwd), output => /^(UU|AA|DD|AU|UA|DU|UD) /mu.test(output)),
+  } satisfies Git
+})

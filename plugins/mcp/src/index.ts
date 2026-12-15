@@ -1,12 +1,7 @@
 export {
-  Exposure,
-  exposeTools,
   HarnessEvent,
   operations,
-  ResourceExposure,
   ServerConfig,
-  ToolDescriptor,
-  ToolExposure,
   ToolMatch,
   toolsCall,
   toolsDescribe,

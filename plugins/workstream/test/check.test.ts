@@ -87,6 +87,124 @@ describe('WorkstreamCheck.run', () => {
   })
 })
 
+const linked = (path: string, front: ReadonlyArray<string>, body: ReadonlyArray<string> = []) => ({ path, text: doc(front, body) })
+
+const planLinked = (repo: string, number: number, id: string | null, extra: ReadonlyArray<string> = []) =>
+  linked(`plans/work/linked-${number}.md`, [
+    'work: plan',
+    'id: pn000003',
+    'workstream: ws000001',
+    'links:',
+    '  github:',
+    `    repo: ${repo}`,
+    `    number: ${number}`,
+    ...(id === null ? [] : [`    id: ${id}`]),
+    ...extra,
+  ])
+
+const phaseLinked = (number: number) =>
+  linked('plans/work/linked-phase.md', [
+    'work: phase',
+    'id: ph000003',
+    'workstream: ws000001',
+    'links:',
+    '  github:',
+    '    repo: astahmer/NOTREcode',
+    `    number: ${number}`,
+    '    id: I_kwDOphase',
+  ])
+
+describe('WorkstreamMarkdown.read on front-matter links (B2)', () => {
+  it('decodes a plan linked to its issue and a phase linked to its milestone, with the tracker ids', () => {
+    const plan = WorkstreamMarkdown.read(planLinked('astahmer/NOTREcode', 182, 'I_kwDOissue'))
+    assert.strictEqual(plan._tag, 'Work')
+    if (plan._tag !== 'Work') return
+    assert.deepStrictEqual(plan.file.links, { github: { repo: 'astahmer/NOTREcode', number: 182, id: 'I_kwDOissue' } })
+    const phase = WorkstreamMarkdown.read(phaseLinked(7))
+    assert.strictEqual(phase._tag, 'Work')
+    if (phase._tag !== 'Work') return
+    assert.deepStrictEqual(phase.file.links, { github: { repo: 'astahmer/NOTREcode', number: 7, id: 'I_kwDOphase' } })
+  })
+
+  it('reads both trackers at once, and a file with no links block as carrying none', () => {
+    const both = WorkstreamMarkdown.read(
+      linked('plans/work/both.md', [
+        'work: plan',
+        'id: pn000004',
+        'workstream: ws000001',
+        'links:',
+        '  github:',
+        '    repo: astahmer/NOTREcode',
+        '    number: 12',
+        '    id: I_kwDO12',
+        '  linear:',
+        '    team: ENG',
+        '    issue: ENG-12',
+        '    id: 3f2a9c1e',
+      ]),
+    )
+    assert.strictEqual(both._tag, 'Work')
+    if (both._tag !== 'Work') return
+    assert.deepStrictEqual(both.file.links, {
+      github: { repo: 'astahmer/NOTREcode', number: 12, id: 'I_kwDO12' },
+      linear: { team: 'ENG', issue: 'ENG-12', id: '3f2a9c1e' },
+    })
+    const none = WorkstreamMarkdown.read(plan(['- [ ] A ^aaaa0001']))
+    assert.strictEqual(none._tag, 'Work')
+    if (none._tag !== 'Work') return
+    assert.isNull(none.file.links)
+  })
+
+  it('refuses a links block it cannot read, naming the line', () => {
+    const noRepo = WorkstreamMarkdown.read(
+      linked('plans/work/bad.md', ['work: plan', 'id: pn000005', 'workstream: ws000001', 'links:', '  github:', '    number: 12']),
+    )
+    assert.strictEqual(noRepo._tag, 'Malformed')
+    const scalar = WorkstreamMarkdown.read(linked('plans/work/bad2.md', ['work: plan', 'id: pn000006', 'workstream: ws000001', 'links: none']))
+    assert.strictEqual(scalar._tag, 'Malformed')
+    const unknownBackend = WorkstreamMarkdown.read(
+      linked('plans/work/bad3.md', ['work: plan', 'id: pn000007', 'workstream: ws000001', 'links:', '  jira:', '    key: ABC-1']),
+    )
+    assert.strictEqual(unknownBackend._tag, 'Malformed')
+  })
+})
+
+describe('WorkstreamCheck.run on the front-matter links (B2)', () => {
+  it('passes a phase linked to a milestone and a plan linked to an issue, even at the same number', () => {
+    assert.deepStrictEqual(WorkstreamCheck.run({ files: [stream, phaseLinked(7), planLinked('astahmer/NOTREcode', 7, 'I_kwDOissue')] }), [])
+  })
+
+  it('fails a link with no tracker id, on the file that carries it', () => {
+    const issues = WorkstreamCheck.run({ files: [stream, planLinked('astahmer/NOTREcode', 182, null)] })
+    assert.deepStrictEqual(rules(issues), [['bad-link', 'plans/work/linked-182.md', 1]])
+    assert.match(issues[0]?.message ?? '', /astahmer\/NOTREcode#182/u)
+    assert.match(issues[0]?.message ?? '', /immutable/u)
+  })
+
+  it('fails an issue two plans link, and never a milestone and an issue that share a number', () => {
+    const issues = WorkstreamCheck.run({
+      files: [
+        stream,
+        planLinked('astahmer/NOTREcode', 182, 'I_kwDOissue'),
+        linked('plans/work/linked-other.md', [
+          'work: plan',
+          'id: pn000009',
+          'workstream: ws000001',
+          'links:',
+          '  github:',
+          '    repo: astahmer/NOTREcode',
+          '    number: 182',
+          '    id: I_kwDOissue',
+        ]),
+      ],
+    })
+    assert.deepStrictEqual(rules(issues), [
+      ['bad-link', 'plans/work/linked-182.md', 1],
+      ['bad-link', 'plans/work/linked-other.md', 1],
+    ])
+  })
+})
+
 describe('WorkstreamCheck.run on the Changelog trailer (WH29)', () => {
   it('warns about a pending revision that decides nothing, and never about the empty working copy', () => {
     const issues = WorkstreamCheck.run({

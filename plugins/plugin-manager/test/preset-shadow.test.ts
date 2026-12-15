@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
 import { presetsList } from '../src/contracts.ts'
 import { managerBuiltins, scratch, session } from './harness.ts'
@@ -36,7 +36,7 @@ describe('a user preset named like a built-in', () => {
         )
         yield* session({
           home: dirs.home,
-          profile: { builtins: managerBuiltins },
+          profile: { builtins: () => managerBuiltins },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const exit = yield* Effect.exit(kernel.invoke(presetsList, {}))

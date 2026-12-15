@@ -1,5 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { type InvokeError, type KernelShape, makeKernel } from '@notrecode/kernel'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Duration, Effect, FileSystem, Path, Schedule } from 'effect'
 import { processesLogs, processesShutdown, type ProcessesError as ProcessesFailure } from '../src/contracts.ts'
 import { processesPlugin, processesSupervisorPlugin } from '../src/index.ts'
@@ -9,6 +11,7 @@ export const installation = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const home = yield* fs.makeTempDirectoryScoped({ prefix: 'processes-home-' })
+
   return { home, fs, path }
 }).pipe(Effect.provide(NodeServices.layer))
 
@@ -27,6 +30,7 @@ export const script = (body: string) =>
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'processes-script-' })
     const file = path.join(directory, 'process.mjs')
     yield* fs.writeFileString(file, body)
+
     return { file, directory }
   }).pipe(Effect.provide(NodeServices.layer))
 

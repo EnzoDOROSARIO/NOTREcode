@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { inboxWatch, notificationsSend } from '@notrecode/inbox'
-import { Kernel, localParticipant } from '@notrecode/kernel'
+import { localParticipant } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Queue, type Scope, Stream } from 'effect'
 import { agentEvents, agentRun, isAgentProgress } from '../src/index.ts'
@@ -17,6 +18,7 @@ const collect = <A, E>(stream: Stream.Stream<A, E>) =>
       Stream.runForEach(event => Queue.offer(events, event)),
       Effect.forkScoped,
     )
+
     return events
   })
 

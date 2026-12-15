@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { runsGet, runsTimeline, runsWatch } from '@notrecode/runs'
 import { messagesList } from '@notrecode/threads/contracts'
@@ -80,6 +80,7 @@ describe('a review an agent read, held across a restart', () => {
             const [summary] = yield* kernel.invoke(reviewsList, { runId })
             if (summary === undefined) return yield* Effect.die('no review for the held run')
             const review = yield* kernel.invoke(reviewsGet, { reviewId: summary.id })
+
             assert.strictEqual(review.status, 'pending', "the reviewer's accept waits for a person")
             assert.strictEqual(review.agentVerdict?.decision, 'accept')
             assert.isNull(review.decidedBy)

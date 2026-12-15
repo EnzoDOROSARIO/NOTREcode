@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { definePlugin, type Invocation, Kernel, type Plugin, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { layerEnvSecrets, Secrets } from '@notrecode/runtime-contracts/secrets'
 import { ConfigProvider, Context, Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect'
 import { HttpClient, HttpClientRequest, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
@@ -55,11 +57,13 @@ const billingEndpoint = Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
         seen.push({ url: request.url, authorization: request.headers['authorization'] })
         const current = yield* Ref.get(answer)
+
         return HttpServerResponse.text(current.body, { status: current.status, contentType: 'application/json' })
       }),
     )
     return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
   }).pipe(Effect.provideContext(context))
+
   return { baseUrl, seen, answer }
 })
 
@@ -110,6 +114,7 @@ const startPair = (options: { readonly root: string; readonly baseUrl: string })
     const coordinator = yield* startInstallation({ databasePath: at('coordinator.sqlite') })
     const owner = yield* holder.participant('owner')
     const caller = yield* coordinator.participant('coordinator')
+
     const asOwner = withInvocation(invocationOf(owner, 'holder-read-owner'))
     const asCaller = withInvocation(invocationOf(caller, 'holder-read-caller'))
     const grant = (resource: string, operations: readonly [string, ...ReadonlyArray<string>]) =>

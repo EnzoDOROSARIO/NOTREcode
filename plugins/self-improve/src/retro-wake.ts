@@ -1,4 +1,4 @@
-import type { KernelNotReady, KernelShape } from '@notrecode/kernel'
+import type { KernelNotReady, KernelShape } from '@notrecode/kernel/kernel-service'
 import type { Migration } from '@notrecode/storage'
 import { Cause, Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -55,8 +55,13 @@ const message = (signal: { readonly key: string; readonly hits: number; readonly
     signal.threads === 1 ? '' : 's'
   }). Run \`notre improve signals\` to read it, then decide: a rule, a config default or a fix.`
 
+const decodeTagged = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String }))
+
 const failureTag = (error: unknown): string =>
-  typeof error === 'object' && error !== null && '_tag' in error && typeof error._tag === 'string' ? error._tag : 'Unknown'
+  Option.getOrElse(
+    Option.map(decodeTagged(error), tagged => tagged._tag),
+    () => 'Unknown',
+  )
 
 export interface RetroWakeOptions {
   /** `KernelHandle.current`: the kernel from a plugin setup, without asking the setup for a `Kernel` service. */
@@ -139,6 +144,7 @@ export const makeRetroWake = (options: RetroWakeOptions) => {
           woke.failure,
         )}). Load the triggers plugin, or unset plugins.builtin.self-improve.config.retroThread.`,
       )
+
       return false
     }).pipe(
       Effect.catchCause(cause =>

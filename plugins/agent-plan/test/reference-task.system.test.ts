@@ -121,6 +121,7 @@ const notre = (dirs: Dirs, args: ReadonlyArray<string>, extra: Record<string, st
           { concurrency: 'unbounded' },
         )
         const code = yield* child.exitCode
+
         return { stdout, stderr, code: Number(code) } satisfies Ran
       }),
     )
@@ -142,6 +143,7 @@ const scratch = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(project, 'client.ts'), clientFixture)
   const script = path.join(root, 'turns.json')
   yield* fs.writeFileString(script, JSON.stringify(turns))
+
   return { root, home, project, note, script, path, fs }
 })
 

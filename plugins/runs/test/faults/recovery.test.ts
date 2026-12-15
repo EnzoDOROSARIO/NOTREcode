@@ -37,6 +37,7 @@ const drive = (schedule: Schedule) =>
   Effect.gen(function* () {
     const baseline = yield* baselineOf(schedule.steps)
     const outcome = yield* runSchedule(schedule)
+
     return { baseline, outcome, violations: checkInvariants(outcome, baseline, outcome.ledger, outcome.committedAtStart) }
   })
 

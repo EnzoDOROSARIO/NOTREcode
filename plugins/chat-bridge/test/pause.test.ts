@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { runsList } from '@notrecode/runs/contracts'
-import { type KernelShape } from '@notrecode/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Stream } from 'effect'
 import { chatBridgeBind, chatBridgePause, chatBridgeResume, chatBridgeStatus } from '../src/index.ts'

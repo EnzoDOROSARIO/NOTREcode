@@ -1,7 +1,10 @@
-import { contribute, defineOperation, definePlugin, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Config, Deferred, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 
 /**
@@ -83,6 +86,7 @@ export default definePlugin({
     const gate = yield* Config.option(Config.String(gateVariable))
     const timeout = yield* Config.option(Config.Int(timeoutVariable))
     const hidden = yield* Config.option(Config.String(hideTimingVariable))
+
     return [
       contribute(held).impl({
         name: 'gate',
@@ -97,6 +101,7 @@ export default definePlugin({
                 orElse: () => Effect.die(new Error(`${gateVariable} file ${file} was not written within ${millis} ms`)),
               }),
             )
+
             return { released: true }
           }),
       }),

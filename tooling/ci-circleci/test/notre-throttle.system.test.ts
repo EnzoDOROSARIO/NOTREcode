@@ -1,7 +1,8 @@
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, makeKernel, withInvocation } from '@notrecode/kernel'
+import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Ref, Schema, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -73,11 +74,13 @@ const wire = (options: { readonly insights?: 'ok' | 'refused'; readonly post?: '
               return HttpServerResponse.text('{"message":"Insights is down"}', { status: 500, contentType: 'application/json' })
             return HttpServerResponse.text(JSON.stringify({ items: [], next_page_token: null }), { contentType: 'application/json' })
           }
+
           return HttpServerResponse.text('{"message":"not found"}', { status: 404, contentType: 'application/json' })
         }),
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     return { url, posts, insightsReads } satisfies Wire
   })
 
@@ -91,6 +94,7 @@ const run = (input: { readonly args: ReadonlyArray<string>; readonly env: Record
       [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
       { concurrency: 'unbounded' },
     )
+
     return { code: Number(code), stdout, stderr }
   })
 
@@ -102,6 +106,7 @@ const git = (input: { readonly cwd: string; readonly args: ReadonlyArray<string>
       [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
       { concurrency: 'unbounded' },
     )
+
     if (Number(code) !== 0) throw new Error(`git ${input.args.join(' ')} failed: ${stderr}`)
     return stdout
   })
@@ -133,6 +138,7 @@ const scratch = () =>
     yield* git({ cwd: work, args: ['remote', 'add', 'origin', origin], env })
     yield* git({ cwd: work, args: ['push', '--quiet', 'origin', 'HEAD:main'], env })
     const main = (yield* git({ cwd: work, args: ['rev-parse', 'HEAD'], env })).trim()
+
     return { dir, home, work, main, env, stateFile: path.join(dir, 'ci-throttle.json'), db: path.join(dir, 'notrecode.sqlite') }
   })
 
@@ -141,6 +147,7 @@ const advanceMain = (work: Scratch) =>
   Effect.gen(function* () {
     yield* git({ cwd: work.work, args: ['commit', '--allow-empty', '--quiet', '-m', 'test: another landing'], env: work.env })
     yield* git({ cwd: work.work, args: ['push', '--quiet', 'origin', 'HEAD:main'], env: work.env })
+
     return (yield* git({ cwd: work.work, args: ['rev-parse', 'HEAD'], env: work.env })).trim()
   })
 
@@ -198,6 +205,7 @@ const stateOf = (file: string) =>
     const fs = yield* FileSystem.FileSystem
     const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(ThrottleState))(yield* fs.readFileString(file))
     if (Option.isNone(decoded)) throw new Error(`the state file is not the receipt the core writes: ${yield* fs.readFileString(file)}`)
+
     return decoded.value
   })
 

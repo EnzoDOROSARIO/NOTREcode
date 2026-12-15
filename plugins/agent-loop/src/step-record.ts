@@ -1,4 +1,5 @@
-import { type Invocation, Kernel, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { RunScope, StepRecords } from '@notrecode/runs/authoring'
 import { Effect, Schema } from 'effect'
 import { assemblePrompt, type Prompt, threadMessages } from './context.ts'
@@ -54,6 +55,7 @@ export const makeStepRecorder = () => {
             })
             .pipe(withInvocation(recorder(input.as)), Effect.flatMap(decodeArtifact))).uri
         : null
+
       stored.set(input.hash, ref)
       return ref
     })
@@ -107,5 +109,6 @@ export const replayModelStep =
       const messages = (yield* threadMessages(options.threadId)).filter(message => message.seq <= committed.promptThrough)
       // Not the frozen prefix: the replay reads memory and instructions as they are now.
       const { prompt, toolset } = yield* assemblePrompt({ ...options, messages, frozen: undefined })
+
       return stepInputs(prompt, toolset, committed.toolCalls)
     })

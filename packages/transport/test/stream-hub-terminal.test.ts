@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { OperationFailed, type WireError } from '@notrecode/kernel'
+import { OperationFailed, type WireError } from '@notrecode/kernel/errors'
 import { Cause, Deferred, Effect, Exit, Fiber, Option, Queue, Ref, Stream } from 'effect'
 import { makeStreamHub, type SharedElement, StreamConsumerLagged } from '../src/stream-hub.ts'
 
@@ -17,11 +17,13 @@ const upstream = Effect.gen(function* () {
   const runs = yield* Ref.make(0)
   const opened = yield* Queue.unbounded<Queue.Queue<SharedElement, WireError | Cause.Done>>()
   const closed = yield* Queue.unbounded<'ended' | 'failed' | 'interrupted'>()
+
   const source = Stream.unwrap(
     Effect.gen(function* () {
       const queue = yield* Queue.unbounded<SharedElement, WireError | Cause.Done>()
       yield* Ref.update(runs, count => count + 1)
       yield* Queue.offer(opened, queue)
+
       return Stream.fromQueue(queue).pipe(
         Stream.onExit(exit => Queue.offer(closed, Exit.isFailure(exit) ? (Cause.hasInterruptsOnly(exit.cause) ? 'interrupted' : 'failed') : 'ended')),
       )
@@ -37,6 +39,7 @@ const settleUntil = (probe: Effect.Effect<boolean>) =>
       if (yield* probe) return true
       yield* Effect.yieldNow
     }
+
     return false
   })
 
@@ -47,6 +50,7 @@ const next = <A>(queue: Queue.Queue<A>): Effect.Effect<Option.Option<A>> =>
       if ((yield* Queue.size(queue)) > 0) return Option.some(yield* Queue.take(queue))
       yield* Effect.yieldNow
     }
+
     return Option.none<A>()
   })
 

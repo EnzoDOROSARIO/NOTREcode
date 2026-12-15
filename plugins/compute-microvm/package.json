@@ -6,14 +6,14 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./options": "./src/options.ts",
+    "./builtin": "./src/builtin.ts",
+    "./builtin-plugins": "./src/builtin-plugins.ts",
     "./contracts": "./src/contracts.ts"
   },
   "dependencies": {
     "@notrecode/compute": "workspace:*",
     "@notrecode/fleet": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/observability": "workspace:*",
     "effect": "catalog:",
     "rolldown": "catalog:"

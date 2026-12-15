@@ -11,7 +11,7 @@ const only = (output: ThreadDiff) => {
 ```
 
 - `source: 'jj'`, `files: []`, `truncated: false` → one row matching `/no changed files/`, and not `/omitted/`.
-- `source: 'jj'`, `files: []`, `truncated: true` → one row matching `/omitted/` that includes `mao threads changes <thread> --max-bytes <bytes>`, and not `/no changed files/`.
+- `source: 'jj'`, `files: []`, `truncated: true` → one row matching `/omitted/` that includes `notre threads changes <thread> --max-bytes <bytes>`, and not `/no changed files/`.
 - `source: 'none'` → one row labelled `no workspace` carrying its note, matching neither phrase.
 
 Each of the two `jj` cases also asserts `row.data` is `{ threadId: 't-1' }`, so `d` still reads the thread.
@@ -56,7 +56,7 @@ Also: `node tooling/typecheck/main.ts` → clean; `oxlint` on both files → 0 e
 + */
 +const emptyChangeSet = (truncated: boolean) =>
 +  truncated
-+    ? 'the patch was omitted: not one whole file fits the byte bound; `mao threads changes <thread> --max-bytes <bytes>` reads the change set'
++    ? 'the patch was omitted: not one whole file fits the byte bound; `notre threads changes <thread> --max-bytes <bytes>` reads the change set'
 +    : 'no changed files: the workspace matches its base'
 +
  /** A thread's whole change set: the totals, the comments waiting on it, then every file's patch. */

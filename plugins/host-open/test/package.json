@@ -11,6 +11,7 @@
     "@effect/vitest": "catalog:",
     "@notrecode/host-open": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:",

@@ -100,6 +100,7 @@ export const networkIsolation: Check = {
         `the sandboxed probe did not report ${isolated.expected.join(' or ')}: network isolation is not in effect (exit ${denied.exitCode})`,
         [isolated.line, Checks.quote(denied.stdout, 2), Checks.quote(denied.stderr, 4)].join('\n'),
       )
+
       return Checks.passed(
         `the same loopback connect is ${NetworkIsolation.allowed} without the sandbox and ${isolated.code ?? isolated.expected.join(' or ')} under ${platform === 'linux' ? '`unshare -rn`' : '`(deny network*)`'}`,
         [Checks.quote(control.stdout, 2), Checks.quote(denied.stdout, 2)].join('\n'),

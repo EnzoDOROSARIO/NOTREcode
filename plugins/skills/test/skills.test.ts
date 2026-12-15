@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
-import { toolsList, toolsSearch } from '@notrecode/mcp/contracts'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { toolsList } from '@notrecode/runtime-contracts/exposure'
+import { toolsSearch } from '@notrecode/mcp/contracts'
 import { local } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
 import { skillsAdd, skillsGet, skillsList, skillsRemove } from '../src/contracts.ts'
@@ -21,6 +22,7 @@ const scratch = Effect.gen(function* () {
     '---\nname: release\ndescription: Cut a release with a changelog.\n---\n\n# Release\n\nRun scripts/tag.sh.\n',
   )
   yield* fs.writeFileString(path.join(skill, 'scripts', 'tag.sh'), 'echo tag\n')
+
   return { home, project }
 })
 

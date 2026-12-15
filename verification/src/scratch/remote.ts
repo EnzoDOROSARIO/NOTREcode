@@ -39,52 +39,55 @@ const reachFailure = (url: string) => (error: { readonly message: string }) =>
 /** The environment variable a `secret:ALIAS` reads, matching the runtime's own rule. */
 const tokenVariable = (alias: string) => `NOTRECODE_SECRET_${alias.toUpperCase()}`
 
-const normalizeRemoteUrl = (raw: string) =>
-  Effect.gen(function* () {
-    const trimmed = raw.trim().replace(/\/+$/u, '')
-    const invalid = (problem: string) =>
-      new UsageError({
-        message: `--url ${raw} ${problem}`,
-        hint: 'Pass the http(s) address `notre serve` printed on the remote machine (e.g. http://100.64.0.5:3080), or the web URL serving that app.',
-      })
-    if (trimmed === '') return yield* invalid('is empty')
-    let parsed: URL
-    try {
-      parsed = new URL(trimmed)
-    } catch {
-      return yield* invalid('is not a URL')
-    }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return yield* invalid('is not http(s)')
-    return trimmed
-  })
+const normalizeRemoteUrl = Effect.fn('normalize remote url')(function* (raw: string) {
+  const trimmed = raw.trim().replace(/\/+$/u, '')
+  const invalid = (problem: string) =>
+    new UsageError({
+      message: `--url ${raw} ${problem}`,
+      hint: 'Pass the http(s) address `notre serve` printed on the remote machine (e.g. http://100.64.0.5:3080), or the web URL serving that app.',
+    })
+  if (trimmed === '') return yield* invalid('is empty')
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return yield* invalid('is not a URL')
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return yield* invalid('is not http(s)')
+
+  return trimmed
+})
 
 /**
  * `--token secret:ALIAS` → the variable named by that alias. A literal token is refused: it would land in the process
  * list and in the shell history, so the flag carries a reference and the value comes from the environment.
  */
-const resolveToken = (options: { readonly flag: string | undefined; readonly env: Readonly<Record<string, string | undefined>> }) =>
-  Effect.gen(function* () {
-    if (options.flag === undefined) return Option.none<Redacted.Redacted<string>>()
-    if (!options.flag.startsWith('secret:'))
-      return yield* new UsageError({
-        message: '--token takes a secret reference, not the token itself',
-        hint: 'Pass --token secret:ALIAS and export NOTRECODE_SECRET_ALIAS=<token from the remote server’s server.tokens>; the value never goes on the command line.',
-      })
-    const alias = options.flag.slice('secret:'.length)
-    if (alias === '')
-      return yield* new UsageError({
-        message: '--token secret: names no alias',
-        hint: 'Pass --token secret:ALIAS, then export NOTRECODE_SECRET_ALIAS=<token> on this machine.',
-      })
-    const variable = tokenVariable(alias)
-    const value = options.env[variable]
-    if (value === undefined || value === '')
-      return yield* new UsageError({
-        message: `--token secret:${alias} needs ${variable}, which is not set`,
-        hint: `export ${variable}=<a token from the remote server’s server.tokens>, then retry; the value stays in the environment.`,
-      })
-    return Option.some(Redacted.make(value))
-  })
+const resolveToken = Effect.fn('token resolve')(function* (options: {
+  readonly flag: string | undefined
+  readonly env: Readonly<Record<string, string | undefined>>
+}) {
+  if (options.flag === undefined) return Option.none<Redacted.Redacted<string>>()
+  if (!options.flag.startsWith('secret:'))
+    return yield* new UsageError({
+      message: '--token takes a secret reference, not the token itself',
+      hint: 'Pass --token secret:ALIAS and export NOTRECODE_SECRET_ALIAS=<token from the remote server’s server.tokens>; the value never goes on the command line.',
+    })
+  const alias = options.flag.slice('secret:'.length)
+  if (alias === '')
+    return yield* new UsageError({
+      message: '--token secret: names no alias',
+      hint: 'Pass --token secret:ALIAS, then export NOTRECODE_SECRET_ALIAS=<token> on this machine.',
+    })
+  const variable = tokenVariable(alias)
+  const value = options.env[variable]
+  if (value === undefined || value === '')
+    return yield* new UsageError({
+      message: `--token secret:${alias} needs ${variable}, which is not set`,
+      hint: `export ${variable}=<a token from the remote server’s server.tokens>, then retry; the value stays in the environment.`,
+    })
+
+  return Option.some(Redacted.make(value))
+})
 
 /** Reads the page once: an app answers HTML, a `notre serve` answers its transport body (usually 404 JSON). */
 const httpProbe = (url: string) =>
@@ -98,19 +101,20 @@ const httpProbe = (url: string) =>
         Effect.flatMap(Option.match({ onNone: () => Effect.fail(reachFailure(url)({ message: 'no answer within 10 s' })), onSome: Effect.succeed })),
       )
     const body = yield* response.text.pipe(Effect.mapError(reachFailure(url)))
+
     return Remote.classify({ status: response.status, contentType: response.headers['content-type'], body })
   }).pipe(Effect.provide(FetchHttpClient.layer))
 
-const verifyToken = (options: { readonly url: string; readonly token: Redacted.Redacted<string> }) =>
-  Effect.gen(function* () {
-    const info = yield* Remote.invoke({ url: options.url, token: Redacted.value(options.token), operation: 'runtime.info', input: {} })
-    if (!Schema.is(Schema.Struct({ profile: Schema.String }))(info))
-      return yield* new ScratchFailure({
-        message: `${options.url} answered runtime.info with a value this verifier cannot read`,
-        hint: 'The server and this verifier must run the same version; restart `notre serve` there and retry.',
-      })
-    return info.profile
-  })
+const verifyToken = Effect.fn('token verify')(function* (options: { readonly url: string; readonly token: Redacted.Redacted<string> }) {
+  const info = yield* Remote.invoke({ url: options.url, token: Redacted.value(options.token), operation: 'runtime.info', input: {} })
+  if (!Schema.is(Schema.Struct({ profile: Schema.String }))(info))
+    return yield* new ScratchFailure({
+      message: `${options.url} answered runtime.info with a value this verifier cannot read`,
+      hint: 'The server and this verifier must run the same version; restart `notre serve` there and retry.',
+    })
+
+  return info.profile
+})
 
 /** The remote installation's own helpers: one namespace, because they all speak to the same `notre serve`. */
 export class Remote {
@@ -182,6 +186,7 @@ export class Remote {
           message: `${options.operation} on ${options.url} answered HTTP ${response.status}: ${JSON.stringify(body).slice(0, 300)}`,
           hint: 'Check that token against the remote server’s server.tokens, and that the remote serves that operation in server.expose.',
         })
+
       return body
     }).pipe(Effect.provide(FetchHttpClient.layer))
 
@@ -226,6 +231,7 @@ export class Remote {
         })
       const origin = new URL(url).origin
       yield* options.verify ?? verifyToken({ url: origin, token: token.value }).pipe(Effect.asVoid)
+
       return { url: origin, wsUrl: wsUrlOf(origin), webUrl: undefined, token, pageConnected: false } satisfies RemoteTarget
     })
 
@@ -278,6 +284,7 @@ export class Remote {
   static readonly evidenceDirectory = (resultsRoot: string) =>
     Effect.gen(function* () {
       const path = yield* Path.Path
+
       return path.join(resultsRoot, new Date().toISOString().replace(/[:.]/gu, '-'))
     })
 
@@ -294,6 +301,7 @@ export class Remote {
             }),
         ),
       )
+
       return directory
     })
 }

@@ -1,4 +1,4 @@
-import { contribute, type Contribution, type EachContribution } from '@notrecode/kernel'
+import { contribute, type Contribution, type EachContribution } from '@notrecode/kernel/contribution'
 import { type SecretBackend, registerSecretBackend, type SecretBackendsReport, secretBackends } from '@notrecode/runtime-contracts/secret-backends'
 import { Effect } from 'effect'
 

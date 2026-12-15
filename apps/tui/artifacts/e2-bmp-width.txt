@@ -33,7 +33,7 @@ Every row is fitted to the inner width, so a width the renderer got wrong would 
 │fullwidth         ＡＢＣ１２３                                                │
 │symbols           ⌚ ⌛ ⏩ ⏰ ✅ ⚡ ✨ ☔                                     │
 │ascii             the quick brown fox                                         │
-│mixed             maocode 日本語 ✓ ⌚                                         │
+│mixed             notrecode 日本語 ✓ ⌚                                       │
 │ambiguous (1 col) ⚠ ✓ ▸ ● ★                                                   │
 │                                                                              │
 │                                                                              │
@@ -60,7 +60,7 @@ Every row is fitted to the inner width, so a width the renderer got wrong would 
 │fullwidth         ＡＢＣ１２３                                                                                        │
 │symbols           ⌚ ⌛ ⏩ ⏰ ✅ ⚡ ✨ ☔                                                                             │
 │ascii             the quick brown fox                                                                                 │
-│mixed             maocode 日本語 ✓ ⌚                                                                                 │
+│mixed             notrecode 日本語 ✓ ⌚                                                                               │
 │ambiguous (1 col) ⚠ ✓ ▸ ● ★                                                                                           │
 │                                                                                                                      │
 │                                                                                                                      │

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Participant } from '@notrecode/kernel'
+import type { Participant } from '@notrecode/kernel/invocation'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
@@ -25,6 +25,7 @@ const shared = (aProtocol?: { readonly min: number; readonly max: number }) =>
     const resource = ResourceIds.of({ owner: a.did, thread: thread.id })
     const invitation = yield* a.kernel.invoke(capabilitiesGrant, { resource, grantee: bob.id, operations: allOperations, ttlMs: 60_000 })
     yield* b.kernel.invoke(capabilitiesAccept, invitation)
+
     return { a, b, bob, resource, invitation, signer: yield* b.signer('bob') }
   })
 
@@ -44,6 +45,7 @@ const listWith = (setup: Effect.Success<ReturnType<typeof shared>>, protocol: { 
     const client = yield* HttpClient.HttpClient
     const body = protocol === undefined ? { payload, signature } : { payload, signature, protocol }
     const response = yield* client.execute(HttpClientRequest.post(`${setup.a.url}/federation/call`).pipe(HttpClientRequest.bodyJsonUnsafe(body)))
+
     return { status: response.status, version: response.headers[FederationProtocol.header], json: JSON.stringify(yield* response.json) }
   }).pipe(Effect.orDie)
 

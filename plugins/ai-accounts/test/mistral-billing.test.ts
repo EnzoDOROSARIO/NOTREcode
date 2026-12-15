@@ -23,6 +23,7 @@ const fixture = (body: string, status = 200) =>
     )
     const { kernel } = yield* accountsKernel({ httpClient, accounts: { vibeAppServer: fakeVibeAppServer } })
     yield* kernel.invoke(accountsAdd, { id: 'mistral', kind: 'api', provider: 'mistral', secret: 'secret:MISTRAL_KEY' })
+
     return { kernel, calls }
   })
 

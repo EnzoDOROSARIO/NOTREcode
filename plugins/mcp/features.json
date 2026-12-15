@@ -36,7 +36,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/tools-surface.txt"
+          "recording": "plugins/mcp/artifacts/tools-surface.txt"
         }
       ]
     },
@@ -136,7 +136,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/cli/test/mcp.test.ts",
+          "file": "plugins/mcp/test/mcp-cli.test.ts",
           "test": "`notre mcp login` names the next step when a server has no provider to sign in to, and `notre mcp logout` says nothing was stored"
         }
       ],
@@ -144,7 +144,7 @@
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/mcp-login.txt"]
+          "recordings": ["plugins/mcp/artifacts/mcp-login.txt"]
         }
       }
     },

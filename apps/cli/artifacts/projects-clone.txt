@@ -1,7 +1,7 @@
-$ mao projects clone <origin> <dir>/app --vcs jj
-cloned <dir>/origin into <dir>/app; next: mao threads new --project <dir>/app
-$ mao projects clone-progress <dir>/app
+$ notre projects clone <origin> <dir>/app --vcs jj
+cloned <dir>/origin into <dir>/app; next: notre threads new --project <dir>/app
+$ notre projects clone-progress <dir>/app
 no clone runs there
-$ mao projects clone <origin> <dir>/app --vcs git
+$ notre projects clone <origin> <dir>/app --vcs git
 error: <dir>/app already exists
-hint: Pick a folder name that does not exist yet, or add the existing one as a project: `mao projects add <dir>/app` (Browse folders… in the picker).
+hint: Pick a folder name that does not exist yet, or add the existing one as a project: `notre projects add <dir>/app` (Browse folders… in the picker).

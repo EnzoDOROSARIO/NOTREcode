@@ -5,11 +5,11 @@ import { Effect, FileSystem, Path } from 'effect'
 /**
  * Sentence case and two weights (DESIGN.md principles 3 and 4): no uppercase tracked labels, and nothing heavier than
  * 600. Visual councils and the owner flagged uppercase eyebrows and bold labels as the AI-generated look again and again
- * (docs/research/council-and-design-lessons-2026-12-08.md), and the rule had no check, so fourteen labels drifted in.
+ * (.agents/skills/ask-council/SKILL.md), and the rule had no check, so fourteen labels drifted in.
  * This reads every view the web app draws, its plugins' islands and modules and the shared kit.
  */
 
-const viewRoots = ['apps/web/src/web', 'packages/web-plugin/src', 'packages/docklayout/src/ui', 'packages/discover-ui/src']
+const viewRoots = ['apps/web/src/web', 'packages/web-plugin/src']
 
 /** An identity mark's initials are a letter, not a label: they stay capitals. */
 const exempt: ReadonlyArray<{ readonly file: string; readonly className: string; readonly reason: string }> = [

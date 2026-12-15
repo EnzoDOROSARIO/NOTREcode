@@ -1,14 +1,17 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { connect } from '@notrecode/transport/client'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const greet = defineOperation({ id: 'greet.say', kind: 'query', input: Schema.Struct({}), output: Schema.String })
 
-const greeter = (label: string) => `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+const greeter = (label: string) => `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 const greet = defineOperation({ id: 'greet.say', kind: 'query', input: Schema.Struct({}), output: Schema.String })
 export default definePlugin({ id: 'greeter', version: '1.0.0', operations: [greet], setup: Effect.succeed([contribute(greet).impl({ name: 'hi', run: () => Effect.succeed('${label}') })]) })
@@ -23,7 +26,7 @@ describe('notre serve', () => {
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         // Inside the package, so the plugin file's bare imports resolve from this package's node_modules.
-        const home = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+        const home = path.join(import.meta.dirname, '..', '.runtime', `${WallClock.randomId()}`)
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
         yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })
         yield* fs.writeFileString(path.join(home, 'plugins', 'greeter.plugin.ts'), greeter('v1'))

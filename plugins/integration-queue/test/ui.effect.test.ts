@@ -3,8 +3,9 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
-import { makeKernel, withInvocation } from '@notrecode/kernel'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { human } from '@notrecode/kernel-test/invocation'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
@@ -118,6 +119,7 @@ const inEntry = (id: string, locator: Parameters<typeof Locator.inside>[1]) => L
 const opened = (entries: ReadonlyArray<IntegrationEntry> = [], titles: Record<string, string> = {}) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(QueueNoDeps, {})
+
     return s.resolve(LoadQueue, textOf(entries, titles))
   })
 
@@ -131,7 +133,7 @@ describe('Landing queue panel', () => {
       const path = yield* Path.Path
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-integration-queue-ui-' })
       // The real layout plugin answers `ui.contributions`: what lists the entry is the queue's own contribution.
-      const kernel = yield* makeKernel([layoutPlugin(), runsPlugin(), integrationQueuePlugin({ paused: true })]).pipe(
+      const kernel = yield* makeKernel([uiHostPlugin(), runsPlugin(), integrationQueuePlugin({ paused: true })]).pipe(
         Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'queue.db') })),
       )
       const entries = yield* kernel.invoke(uiContributions, {}).pipe(withInvocation(alice))

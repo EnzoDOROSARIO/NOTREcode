@@ -112,6 +112,7 @@ const login = (options: LoginOptions) =>
         onEvent: event => Ref.update(events, recorded => [...recorded, event]),
       }),
     ).pipe(Effect.result)
+
     return { outcome, events: yield* Ref.get(events), profileDir }
   }).pipe(Effect.scoped)
 
@@ -129,6 +130,7 @@ const fixtureChildren = Effect.gen(function* () {
     concurrency: 'unbounded',
   })
   if (Number(code) !== 0) return yield* Effect.die(`ps exited ${code}`)
+
   return out
     .split('\n')
     .filter(line => line.includes('fake-device-login.mjs'))

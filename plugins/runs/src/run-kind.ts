@@ -1,4 +1,5 @@
-import { contribute, type Contribution, type Kernel } from '@notrecode/kernel'
+import { contribute, type Contribution } from '@notrecode/kernel/contribution'
+import { type Kernel } from '@notrecode/kernel/kernel-service'
 import { Duration, Effect, Schema } from 'effect'
 import { type JournaledStep, RunBodyFailed, RunKindInfo, runsBody, runsForkInput, runsKinds } from './contracts.ts'
 import { describe, isRunControl } from './run-control.ts'
@@ -115,6 +116,7 @@ export const runKind = <I, O, E>(definition: {
                   Effect.succeed({ input, threadId: request.threadId })
                 )
                 const encoded = yield* Effect.flatMap(encodeInput(forked.input), toJson)
+
                 return { input: encoded, threadId: forked.threadId }
               }).pipe(Effect.mapError(error => new RunBodyFailed({ message: `${definition.kind} could not fork: ${describe(error)}` }))),
           }),

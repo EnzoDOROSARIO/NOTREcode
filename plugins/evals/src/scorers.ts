@@ -61,6 +61,7 @@ export const makeScorers = (services: ScorerServices) => {
         const [output, exitCode] = yield* Effect.all([Stream.mkString(Stream.decodeText(Stream.merge(handle.stdout, handle.stderr))), handle.exitCode], {
           concurrency: 'unbounded',
         })
+
         return { output, exitCode: Number(exitCode) }
       }),
     ).pipe(
@@ -124,6 +125,7 @@ export const makeScorers = (services: ScorerServices) => {
       const lines = yield* Effect.forEach(input.task.scorers, scorer =>
         Effect.map(scoreOne(input, scorer), (scored): ScoreLine => ({ type: scorer.type, label: labelOf(scorer), weight: scorer.weight ?? 1, ...scored })),
       )
+
       const total = lines.reduce((sum, line) => sum + line.weight, 0)
       const value = total === 0 ? 0 : lines.reduce((sum, line) => sum + line.score * line.weight, 0) / total
       return { lines, score: value, pass: value >= (input.task.threshold ?? 1) }

@@ -1,2 +1,2 @@
-$ mao todos write --thread t1 --todos '[{"content":"Read the code","status":"completed"},{"content":"Fix the rounding bug","status":"in_progress"},{"content":"Add a test","status":"pending"}]'
+$ notre todos write --thread t1 --todos '[{"content":"Read the code","status":"completed"},{"content":"Fix the rounding bug","status":"in_progress"},{"content":"Add a test","status":"pending"}]'
 Step 2 of 3 (3 steps, 1 done)

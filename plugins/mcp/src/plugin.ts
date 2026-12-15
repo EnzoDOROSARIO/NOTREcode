@@ -1,34 +1,26 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { mcpServersCommand, mcpServersPopover, mcpServersSettingsSection } from './ui-metadata.ts'
-import {
-  type AnyOperation,
-  contribute,
-  type Contribution,
-  contributeEach,
-  CurrentInvocation,
-  Kernel,
-  type KernelHandleShape,
-  type KernelShape,
-  type Plugin,
-  Verdict,
-  withInvocation,
-} from '@notrecode/kernel'
+import { contribute, type Contribution, contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelHandleShape, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation } from '@notrecode/kernel/operation'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { secretsRemove, secretsSet } from '@notrecode/runtime-contracts/secret-backends'
 import { ApprovalMode, ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { migrate } from '@notrecode/storage'
-import { type Duration, Effect, Option, Redacted, Schema } from 'effect'
+import { type Duration, Effect, Option, Record, Redacted, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { recordApprovalIssuer } from './approval-issuer.ts'
 import { defaultExposures, listTools, ToolCatalog } from './catalog.ts'
-import { harnessExposures } from './harness-exposures.ts'
 import { searchCatalog } from './search.ts'
 import { confirmsInput, makeStandingApprovals, SqlFailure, type StandingApprovals, standingApprovalMigration, validPattern } from './standing-approvals.ts'
 import { ToolSurfaces } from './surface.ts'
 import type { ConnectionPool, Lease } from './client.ts'
 import type { Client, Pending, Tokens } from './oauth.ts'
+import { toolsExposed, toolsList } from '@notrecode/runtime-contracts/exposure'
 import {
   eventsPublish,
   eventsRecent,
@@ -58,8 +50,6 @@ import {
   toolsCall,
   toolsDescribe,
   toolsIds,
-  toolsExposed,
-  toolsList,
   toolsSearch,
   toolsSurface,
   type SurfaceChannel,
@@ -67,6 +57,7 @@ import {
 } from './contracts.ts'
 import { type EventHub, makeEventHub } from './events.ts'
 import { versionOf } from './version.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface McpPluginOptions {
   /** How long connecting to one server (spawn, initialize, list tools) may take before it is reported as failed. Default 10 seconds. */
@@ -81,7 +72,7 @@ export interface McpPluginOptions {
    */
   readonly callerWrites?: 'ask' | 'guards'
   /** How each channel lists tools (`tools.surface`): every tool, or a core plus search/describe/call past a size. Default `auto`. */
-  readonly surfaces?: Partial<Record<SurfaceChannel, ToolSurface>>
+  readonly surfaces?: Partial<Record.ReadonlyRecord<SurfaceChannel, ToolSurface>>
 }
 
 /** The name the MCP client reports (`clientInfo.name`): its participant id without the `mcp:` prefix. */
@@ -99,6 +90,7 @@ const effectiveMode = Effect.gen(function* () {
   const registered = yield* Effect.option(kernel.operation('approvals.getMode'))
   if (registered._tag === 'None') return Option.getOrElse(yield* resolveSetting({ key: 'approvals.mode', schema: ApprovalMode }), (): string => 'ask')
   const output = yield* kernel.invokeEncoded('approvals.getMode', {})
+
   return (yield* decodeMode(output)).mode
 }).pipe(Effect.orElseSucceed(() => 'ask'))
 
@@ -142,6 +134,7 @@ const callerWritesAsk = (standing: StandingApprovals) =>
               return Verdict.ask(
                 `${operation.id} is destructive, so MCP callers always ask, even under standing approval ${covering.id} (${covering.operations}). Approve this call.`,
               )
+
             return Verdict.allow
           }),
       }
@@ -189,7 +182,7 @@ const tokenAlias = (name: string) => `MCP_${name.toUpperCase().replaceAll('-', '
 const refreshAlias = (name: string) => `MCP_${name.toUpperCase().replaceAll('-', '_')}_REFRESH`
 
 /** A token refresh runs between calls, for whoever's call needed it; the secret write is the installation's own. */
-const refresher = () => ({ participant: { id: 'service:mcp-oauth', kind: 'service' as const }, scope: {}, correlationId: `mcp-oauth:${crypto.randomUUID()}` })
+const refresher = () => ({ participant: { id: 'service:mcp-oauth', kind: 'service' as const }, scope: {}, correlationId: `mcp-oauth:${WallClock.randomId()}` })
 
 /** Signing in opens a browser and stores credentials: a person's act, like granting a standing approval. */
 const personOnly = {
@@ -234,7 +227,7 @@ const makeStore = (sql: SqlClient.SqlClient) => ({
     Effect.mapError(SqlFailure.of),
   ),
   setDisabled: (name: string, disabled: boolean) =>
-    sql`UPDATE mcp_servers SET disabled = ${disabled ? 1 : 0}, updated_at = ${Date.now()} WHERE name = ${name}`.pipe(
+    sql`UPDATE mcp_servers SET disabled = ${disabled ? 1 : 0}, updated_at = ${WallClock.currentTimeMillis()} WHERE name = ${name}`.pipe(
       Effect.asVoid,
       Effect.mapError(SqlFailure.of),
     ),
@@ -245,7 +238,7 @@ const makeStore = (sql: SqlClient.SqlClient) => ({
     ),
   put: (config: ServerConfig) =>
     Effect.flatMap(Effect.mapError(encodeConfig(config), SqlFailure.of), text =>
-      sql`INSERT INTO mcp_servers (name, config, updated_at) VALUES (${config.name}, ${text}, ${Date.now()})
+      sql`INSERT INTO mcp_servers (name, config, updated_at) VALUES (${config.name}, ${text}, ${WallClock.currentTimeMillis()})
           ON CONFLICT (name) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at`.pipe(Effect.asVoid, Effect.mapError(SqlFailure.of)),
     ),
   /** The saved tool list of each server, kept only where it was saved under the server's current config. */
@@ -253,11 +246,12 @@ const makeStore = (sql: SqlClient.SqlClient) => ({
     Effect.gen(function* () {
       const rows = yield* sql<{ readonly name: string; readonly config: string; readonly tools: string }>`SELECT name, config, tools FROM mcp_tool_lists`
       const current = new Map(yield* Effect.forEach(configs, config => Effect.map(encodeConfig(config), text => [config.name, text] as const)))
+
       return new Map(rows.filter(row => current.get(row.name) === row.config).map(row => [row.name, row.tools]))
     }).pipe(Effect.mapError(SqlFailure.of)),
   saveTools: (config: ServerConfig, tools: string) =>
     Effect.flatMap(Effect.mapError(encodeConfig(config), SqlFailure.of), text =>
-      sql`INSERT INTO mcp_tool_lists (name, config, tools, updated_at) VALUES (${config.name}, ${text}, ${tools}, ${Date.now()})
+      sql`INSERT INTO mcp_tool_lists (name, config, tools, updated_at) VALUES (${config.name}, ${text}, ${tools}, ${WallClock.currentTimeMillis()})
           ON CONFLICT (name) DO UPDATE SET config = excluded.config, tools = excluded.tools, updated_at = excluded.updated_at`.pipe(
         Effect.asVoid,
         Effect.mapError(SqlFailure.of),
@@ -275,7 +269,7 @@ const makeStore = (sql: SqlClient.SqlClient) => ({
       Effect.mapError(SqlFailure.of),
     ),
   putOauthClient: (name: string, client: Client) =>
-    sql`INSERT INTO mcp_oauth (name, client_id, token_endpoint, resource, updated_at) VALUES (${name}, ${client.clientId}, ${client.tokenEndpoint}, ${client.resource}, ${Date.now()})
+    sql`INSERT INTO mcp_oauth (name, client_id, token_endpoint, resource, updated_at) VALUES (${name}, ${client.clientId}, ${client.tokenEndpoint}, ${client.resource}, ${WallClock.currentTimeMillis()})
         ON CONFLICT (name) DO UPDATE SET client_id = excluded.client_id, token_endpoint = excluded.token_endpoint, resource = excluded.resource, updated_at = excluded.updated_at`.pipe(
       Effect.asVoid,
       Effect.mapError(SqlFailure.of),
@@ -305,16 +299,14 @@ const looksSecret = (key: string, value: string) => credentialKey.test(key) || c
 /** A credential-looking header or environment value becomes `secret:<KEY>`: a stored config is reported, never its credentials. */
 const redactConfig = (server: ServerConfig) => {
   const redacted: Array<string> = []
-  const redact = (values: Readonly<Record<string, string>> | undefined) =>
+  const redact = (values: Record.ReadonlyRecord<string, string> | undefined) =>
     values === undefined
       ? undefined
-      : Object.fromEntries(
-          Object.entries(values).map(([key, value]) => {
-            if (value.startsWith('secret:') || !looksSecret(key, value)) return [key, value]
-            redacted.push(key)
-            return [key, `secret:${key.toUpperCase().replace(/[^A-Z0-9_]/g, '_')}`]
-          }),
-        )
+      : Record.map(values, (value, key) => {
+          if (value.startsWith('secret:') || !looksSecret(key, value)) return value
+          redacted.push(key)
+          return `secret:${key.toUpperCase().replace(/[^A-Z0-9_]/g, '_')}`
+        })
   /** The transport with its credentials replaced by references; one carrying none is kept as it is. */
   const redactTransport = (transport: ServerTransport): ServerTransport => {
     if (transport._tag === 'Stdio') {
@@ -366,6 +358,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
       const oauth = yield* Effect.promise(() => import('./oauth.ts'))
       const tokens = yield* oauth.McpOAuth.refresh(input.server, client.value, Redacted.value(refreshToken))
       yield* storeTokens(kernel, input.server, tokens).pipe(withInvocation(refresher()))
+
       return true
     }).pipe(Effect.catch(error => Effect.as(Effect.logWarning(`the token of MCP server ${input.server} could not be refreshed: ${error._tag}`), false)))
   /** Imported on the first generation that has a server configured, so an installation without MCP servers never loads the client. */
@@ -448,13 +441,24 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
           yield* refreshKernel
           const found = statusOf(name)
           if (found === undefined) return yield* new McpStorageFailure({ message: `${name} was switched but not loaded; run mcp.servers.refresh` })
+
           return found
         })
       const contributions: ReadonlyArray<Contribution> = [
-        // `defaultExposures: false` offers only what plugins mark themselves: neither the defaults nor the harness catalog.
+        // `defaultExposures: false` offers only what plugins mark themselves: every row here carries `harnessDefault`, so
+        // the gate below drops them. The rest of the catalog lives beside the plugins that own the operations (composition
+        // wave 6c), and each of those marks its own rows the same way.
         contribute(toolsExposed).impl({
           name: 'defaults',
-          run: () => Effect.succeed(options.defaultExposures === false ? [] : [...defaultExposures, ...harnessExposures]),
+          run: () => Effect.succeed(defaultExposures.map(entry => ({ ...entry, harnessDefault: true }))),
+        }),
+        // The harness catalog's rows stop here, after every plugin appended its own: an installation that turned the
+        // harness catalog off keeps exactly the entries its plugins published themselves. A finalizer ordered first is
+        // applied last (`plan.ts` folds the reversed order), so this is the last word on the list.
+        contribute(toolsExposed).finalize({
+          name: 'defaults-gate',
+          band: 'outermost',
+          map: entries => Effect.succeed(options.defaultExposures === false ? entries.filter(entry => entry.harnessDefault !== true) : entries),
         }),
         contribute(toolsList).impl({ name: 'registry', run: listTools }),
         contribute(toolsIds).impl({ name: 'registry', run: ToolCatalog.ids }),
@@ -474,6 +478,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
                   name: input.name,
                   message: `no MCP server named ${input.name}; mcp.servers.list shows the configured ones`,
                 })
+
               return selected.map(redactConfig)
             }),
         }),
@@ -491,6 +496,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               const status = statusOf(input.server.name)
               if (status === undefined)
                 return yield* new McpStorageFailure({ message: `${input.server.name} was saved but not loaded; run mcp.servers.refresh` })
+
               return status
             }),
         }),
@@ -505,6 +511,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
                   message: `no MCP server named ${input.name}; mcp.servers.list shows the configured ones`,
                 })
               yield* refreshKernel
+
               return { name: input.name, removed }
             }),
         }),
@@ -547,7 +554,8 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
                 redirectUri: input.redirectUri,
                 clientId: input.clientId,
               })
-              const now = Date.now()
+
+              const now = WallClock.currentTimeMillis()
               for (const [state, waiting] of pending) if (waiting.expiresAt < now) pending.delete(state)
               pending.set(started.state, { ...started.pending, expiresAt: now + pendingMillis })
               return { name: input.name, authorizationUrl: started.authorizationUrl, state: started.state }
@@ -559,7 +567,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
             Effect.gen(function* () {
               const waiting = pending.get(input.state)
               pending.delete(input.state)
-              if (waiting === undefined || waiting.expiresAt < Date.now())
+              if (waiting === undefined || waiting.expiresAt < WallClock.currentTimeMillis())
                 return yield* new McpLoginFailed({
                   name: waiting?.name ?? 'unknown',
                   message: 'no sign-in is waiting for this browser answer: it expired after ten minutes, or was already used',
@@ -581,6 +589,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               yield* refreshKernel
               const status = statusOf(name)
               if (status === undefined) return yield* new McpStorageFailure({ message: `${name} signed in but was not loaded; run mcp.servers.refresh` })
+
               return status
             }),
         }),
@@ -597,7 +606,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               const signedOut = yield* store.removeOauthClient(input.name)
               const reference = `secret:${tokenAlias(input.name)}`
               if (server.transport._tag === 'Http' && server.transport.headers?.['Authorization'] === reference) {
-                const headers = Object.fromEntries(Object.entries(server.transport.headers).filter(([key]) => key !== 'Authorization'))
+                const headers = Record.remove(server.transport.headers, 'Authorization')
                 yield* store.put({ ...server, transport: { _tag: 'Http', url: server.transport.url, headers } })
               }
               const kernel = yield* Kernel
@@ -607,6 +616,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               )
               yield* Effect.flatMap(poolFor, connections => connections.invalidate(input.name))
               yield* refreshKernel
+
               return { name: input.name, signedOut }
             }),
         }),

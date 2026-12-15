@@ -50,6 +50,7 @@ const scratch = Effect.gen(function* () {
   yield* fs.makeDirectory(path.join(project, '.notrecode'), { recursive: true })
   yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ plugins: { builtin: { inbox: { enabled: false } } } }))
   yield* fs.writeFileString(path.join(project, '.notrecode', 'config.json'), '{}')
+
   return { root, home, project }
 })
 

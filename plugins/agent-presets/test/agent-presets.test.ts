@@ -17,8 +17,9 @@ import {
   operations,
   PresetPolicy,
 } from '@notrecode/agent-presets'
-import { toolsList } from '@notrecode/mcp/contracts'
-import { Kernel, withInvocation } from '@notrecode/kernel'
+import { toolsList } from '@notrecode/runtime-contracts/exposure'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ModelRequest } from '@notrecode/models'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend } from '@notrecode/threads/contracts'
@@ -591,6 +592,7 @@ describe('agent presets', () => {
               Effect.gen(function* () {
                 yield* kernel.invoke(agentPresetsSet, { preset: id })
                 const resolved = yield* kernel.invoke(agentPresetsResolve, {})
+
                 return resolved.preset?.memory
               })
             assert.strictEqual(yield* memoryOf('scribe'), 'own', 'memory: own on the file reaches the overlay')

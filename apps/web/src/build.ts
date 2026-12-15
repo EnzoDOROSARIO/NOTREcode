@@ -1,7 +1,10 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
-import { Console, Effect, Option, Schema } from 'effect'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Console, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'vite'
 import { hotBuildDefine, webViteConfig } from './vite-config.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const packageDirectory = `${import.meta.dirname}/..`
 
@@ -45,7 +48,7 @@ export type BuiltFile = BuiltAsset | BuiltChunk
 export const buildWeb = Effect.fn('web build')(function* (options: {
   readonly write: boolean
   readonly outDir?: string | undefined
-  /** `false` keeps names, for a CPU profile of the built page (`bench/web-frame`); the shipped build is minified. */
+  /** `false` keeps names, for a CPU profile of the built page (`verification/bench/web-frame`); the shipped build is minified. */
   readonly minify?: boolean
 }) {
   const config = webViteConfig({ root: packageDirectory })
@@ -69,6 +72,7 @@ export const buildWeb = Effect.fn('web build')(function* (options: {
       else globalThis.process.env['NODE_ENV'] = previous
     }
   })
+
   const outputs = Array.isArray(result) ? result : 'output' in result ? [result] : []
   return outputs.flatMap(output =>
     output.output.map((file): BuiltFile =>
@@ -133,16 +137,16 @@ const watchWeb = (options: { readonly outDir: string }) =>
     )
     if (!('on' in watcher))
       return yield* new WebWatchUnavailable({ hint: 'vite build returned no watcher for build.watch: check the Vite version, then restart notre serve --hot' })
-    let started = Date.now()
+    let started = WallClock.currentTimeMillis()
     // Rolldown ends a failed run with END too: only a run without an ERROR is a build the server may serve.
     let failed = false
     watcher.on('event', event => {
       if (event.code === 'START') {
-        started = Date.now()
+        started = WallClock.currentTimeMillis()
         failed = false
       }
       if (event.code === 'BUNDLE_END') return event.result.close()
-      if (event.code === 'END' && !failed) console.log(`web build ready ${Date.now() - started}`)
+      if (event.code === 'END' && !failed) console.log(`web build ready ${WallClock.currentTimeMillis() - started}`)
       if (event.code === 'ERROR') {
         failed = true
         console.log(`web build failed: ${describeBuildError(event.error)}`)
@@ -158,6 +162,24 @@ const watchWeb = (options: { readonly outDir: string }) =>
       stdin.resume()
     })
   }).pipe(Effect.scoped)
+
+/**
+ * `.source-commit` beside the build: the Git commit it was built from, the way `apps/cli/build.ts` stamps the CLI. A server
+ * that runs other code names the stale build and the rebuild at boot, instead of a page that keeps answering "was not
+ * sent: the server was updated" after every reload (owner 2026-12-14). No Git (a tarball): no stamp, and nothing is said.
+ */
+const stampSource = Effect.fn('web build stamp')(function* (outDir: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const file = path.join(path.resolve(packageDirectory, outDir), '.source-commit')
+  const commit = yield* spawner.string(ChildProcess.make('git', ['rev-parse', 'HEAD'], { cwd: packageDirectory })).pipe(
+    Effect.map(text => text.trim()),
+    Effect.option,
+  )
+  if (Option.isSome(commit) && /^[0-9a-f]{40,64}$/u.test(commit.value)) return yield* fs.writeFileString(file, `${commit.value}\n`)
+  yield* fs.remove(file, { force: true })
+})
 
 /** `--out-dir <directory>`, or `dist/` under the app: a flag without a value refuses instead of building elsewhere. */
 const outDirFlag = () => {
@@ -175,7 +197,9 @@ if (import.meta.main) {
     watchWeb({ outDir: flag.value ?? 'dist' }).pipe(NodeRuntime.runMain)
   } else {
     buildWeb(flag.value === undefined ? { write: true } : { write: true, outDir: flag.value }).pipe(
+      Effect.tap(() => stampSource(flag.value ?? 'dist')),
       Effect.flatMap(files => Console.log(files.map(file => `${flag.value ?? 'dist'}/${file.fileName} ${file.text.length} B`).join('\n'))),
+      Effect.provide(NodeServices.layer),
       NodeRuntime.runMain,
     )
   }

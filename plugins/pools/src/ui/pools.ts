@@ -83,6 +83,7 @@ export class LoadPools extends Command.Service<LoadPools>()('pools-island/LoadPo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(poolsList, {}).pipe(
           Effect.match({
@@ -106,6 +107,7 @@ export class LoadPool extends Command.Service<LoadPool>()('pools-island/LoadPool
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ pool }: { readonly pool: string }) =>
         Effect.all(
           [
@@ -140,6 +142,7 @@ export class WithdrawOffer extends Command.Service<WithdrawOffer>()('pools-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ pool, offer }: { readonly pool: string; readonly offer: string }) =>
         client.invoke(poolsWithdraw, { pool, offer, confirm: true }).pipe(
           Effect.match({
@@ -159,6 +162,7 @@ export class ReleaseLease extends Command.Service<ReleaseLease>()('pools-island/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ pool, lease }: { readonly pool: string; readonly lease: string }) =>
         client.invoke(poolsRelease, { pool, lease }).pipe(
           Effect.match({

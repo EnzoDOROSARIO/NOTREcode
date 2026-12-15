@@ -6,13 +6,16 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./settings": "./src/settings.ts",
     "./contracts": "./src/contracts.ts",
+    "./http-mount": "./src/http-mount.ts",
     "./plugin": "./src/plugin.ts",
     "./cli/mcp": "./src/cli/mcp.ts",
-    "./ui/servers": "./src/ui/servers.ts"
+    "./ui/servers": "./src/ui/servers.ts",
+    "./exposures": "./src/exposures.ts"
   },
   "dependencies": {
-    "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@notrecode/cli-plugin": "workspace:*",
@@ -21,16 +24,18 @@
     "@notrecode/kernel": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
-  "devDependencies": {
-    "@notrecode/tools-core": "workspace:*"
-  },
   "notrecode": {
     "id": "mcp",
+    "mounts": [
+      {
+        "prefix": "/mcp",
+        "module": "./http-mount"
+      }
+    ],
     "cli": [
       {
         "path": [
@@ -77,6 +82,20 @@
         ],
         "capabilities": [],
         "json": "ServerStatus"
+      }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "mcp"
+        ],
+        "summary": "MCP: serve the exposed tools to MCP clients, and use MCP servers as operations."
+      }
+    ],
+    "cliGuide": [
+      {
+        "chapter": "mcp",
+        "text": "`notre mcp serve` speaks MCP over stdio, so an MCP client starts it as a child process: the tools it serves are\nthe ones exposed by the installation that process runs in (its NOTRECODE_HOME, project and config), and every write an MCP\ncaller runs follows that installation's approval policy (plugins.builtin.mcp.config.callerWrites, approvals.mode).\n\n  claude mcp add notrecode -- notre mcp serve   register this installation with Claude Code\n  notre help mcp                              the mcp commands, their flags, and the HTTP endpoint `notre serve` mounts\n  notre tools                                 what is exposed, the same list a client sees\n\nA client discovers tools with `tools/list`; when the surface is progressive some tools are deferred and reached through\n`tools.search`, `tools.describe` and `tools.call`, so one `tools/list` answer need not list every exposed tool."
       }
     ]
   }

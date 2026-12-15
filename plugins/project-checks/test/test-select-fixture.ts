@@ -159,6 +159,7 @@ const build = Effect.gen(function* () {
   yield* jj(['describe', '-m', 'base'])
   // The base change holds the whole fixture; every case opens a new change on top of it, so `@-` is the base.
   yield* jj(['new'])
+
   const next = jj(['new'])
   // The `unit` project, all of it or only the files named: any run refreshes the record, and one file's run is what a
   // reader does between two selections of the same change.
@@ -230,7 +231,14 @@ export const useTestSelectFixture = () => {
       return need().record
     },
   }
-  /** The tool's own answer, in this file's scratch repository: the selection, without the checkout and base around it. */
-  const selection = (base = '@-') => select({ base, directory: fixture.root }).pipe(Effect.map(answer => answer.selection))
-  return { fixture, selection }
+  /** The tool's own answer, in this file's scratch repository: the selection with each file's reasons (`why`). */
+  const explained = (base = '@-') => select({ base, directory: fixture.root }).pipe(Effect.map(answer => answer.selection))
+  /** The selection without `why`: the cases that pin which files run, not the rule that named each. */
+  const selection = (base = '@-') =>
+    Effect.map(explained(base), answer => {
+      if (answer._tag !== 'Selected') return answer
+      const { why: _why, ...rest } = answer
+      return rest
+    })
+  return { fixture, selection, explained }
 }

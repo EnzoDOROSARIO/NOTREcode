@@ -13,7 +13,8 @@
  * journal); a simulation is what a workflow author reads before a run exists. Nothing here reads a clock: virtual time
  * starts at zero and every step advances it, so the trace of a seed is the same tomorrow and on another machine.
  */
-import { contribute, defineOperation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
 import { RunLifecycle } from './run-machine.ts'
 import { RunState } from './run-schemas.ts'
@@ -66,7 +67,7 @@ const sum = (amounts: ReadonlyMap<string, number>) => [...amounts.values()].redu
  * activities around a named event, then two timers), so a seeded schedule here and a swept one there describe the same
  * run; `deploy` is the short one: provision, cool down, smoke test, promote.
  */
-const workflows: Readonly<Record<WorkflowName, SimulatedWorkflow>> = {
+const workflows = {
   saga: {
     steps: [
       { _tag: 'activity', name: 'A', millis: 2_000 },
@@ -87,7 +88,7 @@ const workflows: Readonly<Record<WorkflowName, SimulatedWorkflow>> = {
     ],
     output: answers => ({ checks: answers.amounts.get('smoke') ?? 0, promoted: true }),
   },
-}
+} satisfies Readonly<Record<WorkflowName, SimulatedWorkflow>>
 
 // ---------------------------------------------------------------------------------------------------------------
 // The schedule a seed names: when each event arrives, which ones arrive twice, and which write never happens.

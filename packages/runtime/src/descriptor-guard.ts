@@ -102,18 +102,18 @@ const softLimit = (limits: string): number | undefined => {
  * (`/proc/self/fd`). `Option.none` with no procfs — macOS, the browser — or when either read fails, so a guard on such a
  * host waits for nothing. `root` is the procfs directory to read, overridable so a test can point it at real files.
  */
-const procFree = (options: { readonly root?: string } = {}) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const root = options.root ?? '/proc/self'
-    const limits = yield* fs.readFileString(path.join(root, 'limits')).pipe(Effect.option)
-    const limit = Option.flatMap(limits, text => Option.fromUndefinedOr(softLimit(text)))
-    if (Option.isNone(limit)) return Option.none<number>()
-    const open = yield* fs.readDirectory(path.join(root, 'fd')).pipe(Effect.option)
-    if (Option.isNone(open)) return Option.none<number>()
-    return Option.some(limit.value - open.value.length)
-  })
+const procFree = Effect.fn('proc free')(function* (options: { readonly root?: string } = {}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = options.root ?? '/proc/self'
+  const limits = yield* fs.readFileString(path.join(root, 'limits')).pipe(Effect.option)
+  const limit = Option.flatMap(limits, text => Option.fromUndefinedOr(softLimit(text)))
+  if (Option.isNone(limit)) return Option.none<number>()
+  const open = yield* fs.readDirectory(path.join(root, 'fd')).pipe(Effect.option)
+
+  if (Option.isNone(open)) return Option.none<number>()
+  return Option.some(limit.value - open.value.length)
+})
 
 /**
  * The descriptor guard over any descriptor source. One guard per process is enough (build it once and pass it to the

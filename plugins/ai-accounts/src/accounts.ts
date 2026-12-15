@@ -1,6 +1,7 @@
-import { CallerGrant, Kernel } from '@notrecode/kernel'
+import { CallerGrant } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Secrets } from '@notrecode/models'
-import { Clock, Deferred, Effect, FileSystem, Option, Path, Duration, type Result, Schema, type Scope, Semaphore } from 'effect'
+import { Clock, Deferred, Effect, FileSystem, Option, Path, Duration, Record, type Result, Schema, type Scope, Semaphore } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
 import { type CliRunner, CliRunners } from './cli-runner.ts'
@@ -65,7 +66,7 @@ export interface AccountsSettings {
   readonly quotaReadTimeout: Duration.Input
   readonly cliTimeout: Duration.Input
   readonly loginTimeout: Duration.Input
-  readonly cli: Partial<Record<Exclude<AccountKind, 'api'>, CliOverride>>
+  readonly cli: Partial<Record.ReadonlyRecord<Exclude<AccountKind, 'api'>, CliOverride>>
   readonly vibeAppServer?: CliOverride | undefined
   /** Each CLI's default profile on this machine: an account there runs the CLI without moving its home. */
   readonly defaultProfiles: DefaultProfiles
@@ -80,7 +81,7 @@ const kindLabels = {
   copilot: 'Copilot',
   vibe: 'Mistral Vibe',
   api: 'API key',
-} satisfies Record<AccountKind, string>
+} satisfies Record.ReadonlyRecord<AccountKind, string>
 const planKinds: ReadonlySet<QuotaWindow['kind']> = new Set(['session', 'weekly', 'monthly'])
 
 const planWindows = (quota: Pick<Quota, 'windows'>) => quota.windows.filter(window => planKinds.has(window.kind))
@@ -187,6 +188,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const found = yield* deps.store.list(filter)
     const states = yield* deps.store.states(found.map(stored => stored.account.id))
     const now = yield* Clock.currentTimeMillis
+
     return found.map(stored =>
       view(stored, states.get(stored.account.id) ?? { auth: null, quota: null, exhaustedUntil: null, exhaustedReason: null, lastUsedAt: null }, now),
     )
@@ -338,6 +340,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       createdAt: now,
     }
     yield* deps.store.insert({ account, profileOwned })
+
     return account
   })
 
@@ -410,6 +413,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
         }),
       )
     }
+
     return { adopted, skipped }
   })
 
@@ -479,6 +483,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       created.push(added.success)
     }
     yield* Effect.annotateCurrentSpan({ 'accounts.declared': declared.length, 'accounts.created': created.length, 'accounts.manual': manual.length })
+
     const result: DeclareResult = { created, present, manual }
     return result
   })
@@ -610,6 +615,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const key = yield* Effect.result(deps.secrets.value.resolve(account.secret))
     if (key._tag === 'Failure') return unknownQuota(account, unreadMistral('the configured secret could not be resolved; check `notre secrets list`'), now)
     const reading = yield* readMistralBilling({ client: deps.http.value, key: key.success, timeout: deps.settings.probeTimeout })
+
     if (reading.windows.length === 0) return unknownQuota(account, reading.reason ?? unreadMistral('billing returned no windows'), now)
     const value = quotaFrom(account, reading, now, deps.settings.exhaustedCooldownMs)
     return { ...value, reason: [value.reason, reading.reason].filter(reason => reason !== null).join('. ') || null }
@@ -623,6 +629,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const save = (value: Quota) =>
       Effect.gen(function* () {
         yield* deps.store.saveQuota(value)
+
         return effectiveQuota({ ...(yield* deps.store.state(account.id)), quota: value }, now) ?? value
       })
     if (isMistralApi(account)) {
@@ -683,6 +690,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     Effect.fn(enabled ? 'accounts enable' : 'accounts disable')(function* (id: string) {
       const stored = yield* require(id)
       yield* deps.store.setEnabled(stored.account.id, enabled)
+
       return { ...stored.account, enabled }
     })
 
@@ -714,6 +722,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       allowExtraUsage: input.allowExtraUsage ?? stored.account.allowExtraUsage,
     }
     yield* deps.store.update(next.id, { displayName: next.displayName, allowExtraUsage: next.allowExtraUsage })
+
     return next
   })
 
@@ -729,12 +738,14 @@ export const makeAccounts = (deps: AccountsDeps) => {
       ordered.splice(target, 0, stored.account)
     }
     yield* deps.store.reorder(ordered.map(account => account.id))
+
     return ordered.map((account, priority) => ({ ...account, priority }))
   })
 
   /** The enabled accounts routing skips now, each with what frees it. */
   const recovery = Effect.fn('accounts recovery')(function* (input: { readonly account?: string }) {
     const views = (yield* list({ enabled: true })).filter(view => input.account === undefined || view.account.id === input.account)
+
     return views.flatMap((view): ReadonlyArray<RecoveryEntry> => {
       const account = view.account
       if (view.auth?.state === 'unauthenticated')
@@ -768,6 +779,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
   const clearRefusal = Effect.fn('accounts clear refusal')(function* (input: { readonly account: string }) {
     const stored = yield* require(input.account)
     yield* deps.store.markExhausted(stored.account.id, null, null)
+
     return view(stored, yield* deps.store.state(stored.account.id), yield* Clock.currentTimeMillis)
   })
 
@@ -785,6 +797,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
             new InvalidAccount({ message: `the account is removed but its profile ${directory} could not be deleted`, hint: 'Delete the directory by hand.' }),
         ),
       )
+
     return { account: stored.account.id, profileDeleted: true }
   })
 
@@ -817,6 +830,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       yield* deps.store.markExhausted(stored.account.id, until, input.message)
       if (state.quota === null) yield* deps.store.saveQuota(unknownQuota(stored.account, input.message, now))
     }
+
     return view(stored, yield* deps.store.state(stored.account.id), now)
   })
 
@@ -851,7 +865,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     // `agent-runtimes.auth` decides whether that turn forces the subscription.
     const environment: ProfileEnvironment = { ...environmentOf(account), ...driver.loginEnvironment }
     const command = [binary, ...prefix, ...driver.login]
-    const shown = Object.fromEntries(Object.entries(environment).flatMap(([name, value]) => (value === null ? [] : [[name, value]])))
+    const shown = Record.getSomes(Record.map(environment, value => Option.fromNullishOr(value)))
     const where = account.host === localHost ? 'on this machine' : `on worker ${account.host}`
     const base: LoginInstructions = {
       account: account.id,
@@ -903,6 +917,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       })
     }
     const checked = yield* status(account.id)
+
     return { ...base, status: checked }
   })
 
@@ -961,6 +976,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       checkedAt: now,
     })
     yield* Effect.annotateCurrentSpan({ 'account.id': account.id, 'windows.count': input.windows.length, exhausted: value.exhausted })
+
     return effectiveQuota({ ...(yield* deps.store.state(account.id)), quota: value }, now) ?? value
   })
 
@@ -1060,6 +1076,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
         Effect.withSpan('accounts refresh account', { attributes: { 'account.id': id, status: due.status, quota: due.quota } }),
         Effect.forkIn(deps.scope),
       )
+
       return done
     })
 
@@ -1210,6 +1227,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     yield* deps.store.touch(chosen.account.id, now)
     if (input.thread !== undefined) yield* deps.store.stick(input.thread, input.kind, chosen.account.id)
     yield* Effect.annotateCurrentSpan({ 'account.id': chosen.account.id, 'account.kind': input.kind, strategy, 'candidates.count': candidates.length })
+
     const selection: Selection = { account: chosen.account, strategy, alternatives: order.slice(1), skipped }
     return selection
   })

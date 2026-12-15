@@ -140,71 +140,71 @@ const firstTestScript = (scripts: ReadonlyArray<{ readonly name: string }>) =>
   null
 
 /** Every directory that may hold a TODO, how many test files it holds, and what could not be read. */
-const boundedText = (fs: FileSystem.FileSystem, file: string, limit: number) =>
-  Effect.gen(function* () {
-    const info = yield* fs.lstat(file)
-    if (info.type !== 'File') return null
-    const chunks = yield* Stream.runCollect(fs.stream(file, { bytesToRead: limit }))
-    const decoder = new TextDecoder()
-    return Array.from(chunks, chunk => decoder.decode(chunk, { stream: true })).join('') + decoder.decode()
-  })
+const boundedText = Effect.fn('bounded text')(function* (fs: FileSystem.FileSystem, file: string, limit: number) {
+  const info = yield* fs.lstat(file)
+  if (info.type !== 'File') return null
+  const chunks = yield* Stream.runCollect(fs.stream(file, { bytesToRead: limit }))
 
-const scan = (input: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly root: string }) =>
-  Effect.gen(function* () {
-    const visited = new Set<string>()
-    const todos: Array<TodoFact> = []
-    let unreadable = 0
-    let testFiles = 0
-    let files = 0
-    let bytes = 0
-    const directories: Array<{ readonly absolute: string; readonly relative: string }> = [{ absolute: input.root, relative: '' }]
-    while (directories.length > 0 && visited.size < bounds.directories) {
-      const directory = directories.shift()
-      if (directory === undefined) break
-      visited.add(directory.absolute)
-      const entries = yield* Effect.option(input.fs.readDirectory(directory.absolute))
-      if (Option.isNone(entries)) {
+  const decoder = new TextDecoder()
+  return Array.from(chunks, chunk => decoder.decode(chunk, { stream: true })).join('') + decoder.decode()
+})
+
+const scan = Effect.fn('starters scan')(function* (input: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly root: string }) {
+  const visited = new Set<string>()
+  const todos: Array<TodoFact> = []
+  let unreadable = 0
+  let testFiles = 0
+  let files = 0
+  let bytes = 0
+  const directories: Array<{ readonly absolute: string; readonly relative: string }> = [{ absolute: input.root, relative: '' }]
+  while (directories.length > 0 && visited.size < bounds.directories) {
+    const directory = directories.shift()
+    if (directory === undefined) break
+    visited.add(directory.absolute)
+    const entries = yield* Effect.option(input.fs.readDirectory(directory.absolute))
+    if (Option.isNone(entries)) {
+      unreadable += 1
+      continue
+    }
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one file and byte budget for the whole scan, and the walk stops early, so a directory's reads finish before the next one starts
+    for (const entry of [...entries.value].sort()) {
+      const absolute = input.path.join(directory.absolute, entry)
+      const relative = directory.relative === '' ? entry : directory.relative + '/' + entry
+      const info = yield* Effect.option(input.fs.lstat(absolute))
+      if (Option.isNone(info)) {
         unreadable += 1
         continue
       }
-      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one file and byte budget for the whole scan, and the walk stops early, so a directory's reads finish before the next one starts
-      for (const entry of [...entries.value].sort()) {
-        const absolute = input.path.join(directory.absolute, entry)
-        const relative = directory.relative === '' ? entry : directory.relative + '/' + entry
-        const info = yield* Effect.option(input.fs.lstat(absolute))
-        if (Option.isNone(info)) {
-          unreadable += 1
-          continue
-        }
-        if (info.value.type === 'Directory') {
-          if (!skippedDirectories.has(entry)) directories.push({ absolute, relative })
-          continue
-        }
-        if (info.value.type !== 'File') continue
-        files += 1
-        if (files > bounds.files) break
-        if (testFileNames.test(entry)) testFiles += 1
-        const extension = input.path.extname(entry).toLowerCase()
-        if (!scannedExtensions.has(extension) || todos.length >= bounds.todos) continue
-        if (bytes >= bounds.scannedBytes) continue
-        const text = yield* Effect.option(boundedText(input.fs, absolute, Math.min(bounds.fileBytes + 1, bounds.scannedBytes - bytes)))
-        if (Option.isNone(text)) {
-          unreadable += 1
-          continue
-        }
-        if (text.value === null) continue
-        bytes += new TextEncoder().encode(text.value).length
-        if (text.value.length > bounds.fileBytes) continue
-        const lines = text.value.split(/\r?\n/u)
-        for (const [index, line] of lines.entries()) {
-          if (todos.length >= bounds.todos) break
-          if (!todoLine.test(line)) continue
-          todos.push({ path: relative, line: index + 1, text: todoText(line) })
-        }
+      if (info.value.type === 'Directory') {
+        if (!skippedDirectories.has(entry)) directories.push({ absolute, relative })
+        continue
+      }
+      if (info.value.type !== 'File') continue
+      files += 1
+      if (files > bounds.files) break
+      if (testFileNames.test(entry)) testFiles += 1
+      const extension = input.path.extname(entry).toLowerCase()
+      if (!scannedExtensions.has(extension) || todos.length >= bounds.todos) continue
+      if (bytes >= bounds.scannedBytes) continue
+      const text = yield* Effect.option(boundedText(input.fs, absolute, Math.min(bounds.fileBytes + 1, bounds.scannedBytes - bytes)))
+      if (Option.isNone(text)) {
+        unreadable += 1
+        continue
+      }
+      if (text.value === null) continue
+      bytes += new TextEncoder().encode(text.value).length
+      if (text.value.length > bounds.fileBytes) continue
+      const lines = text.value.split(/\r?\n/u)
+      for (const [index, line] of lines.entries()) {
+        if (todos.length >= bounds.todos) break
+        if (!todoLine.test(line)) continue
+        todos.push({ path: relative, line: index + 1, text: todoText(line) })
       }
     }
-    return { todos, testFiles, unreadable }
-  })
+  }
+
+  return { todos, testFiles, unreadable }
+})
 
 const exists = (fs: FileSystem.FileSystem, file: string) =>
   Effect.map(
@@ -213,62 +213,66 @@ const exists = (fs: FileSystem.FileSystem, file: string) =>
   )
 
 /** The first readable name of a list of candidate files, if any exists. */
-const anyOf = (input: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly root: string; readonly names: ReadonlyArray<string> }) =>
-  Effect.gen(function* () {
-    for (const name of input.names) {
-      if (yield* exists(input.fs, input.path.join(input.root, name))) return name
-    }
-    return null
-  })
+const anyOf = Effect.fn('any of')(function* (input: {
+  readonly fs: FileSystem.FileSystem
+  readonly path: Path.Path
+  readonly root: string
+  readonly names: ReadonlyArray<string>
+}) {
+  for (const name of input.names) {
+    if (yield* exists(input.fs, input.path.join(input.root, name))) return name
+  }
+
+  return null
+})
 
 /**
  * The project's facts, bounded. A missing README, manifest or lockfile is a normal project: they are optional facts. A
  * project that is not a directory is refused, so an empty task list always means "a clean project", never "a broken
  * configuration" (a failed read is not "nothing found").
  */
-export const readFacts = (input: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly root: string }) =>
-  Effect.gen(function* () {
-    const info = yield* Effect.option(input.fs.stat(input.root))
-    if (Option.isNone(info) || info.value.type !== 'Directory')
-      return yield* Effect.fail(
-        new StartersProjectNotFound({
-          project: input.root,
-          hint: 'Start NOTREcode with an existing project directory (--project <dir>), or pass one to the command.',
-        }),
-      )
+export const readFacts = Effect.fn('facts read')(function* (input: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly root: string }) {
+  const info = yield* Effect.option(input.fs.stat(input.root))
+  if (Option.isNone(info) || info.value.type !== 'Directory')
+    return yield* Effect.fail(
+      new StartersProjectNotFound({
+        project: input.root,
+        hint: 'Start NOTREcode with an existing project directory (--project <dir>), or pass one to the command.',
+      }),
+    )
 
-    const readmeName = yield* anyOf({ fs: input.fs, path: input.path, root: input.root, names: readmeNames })
-    const readmeText =
-      readmeName === null ? Option.none() : yield* Effect.option(boundedText(input.fs, input.path.join(input.root, readmeName), bounds.fileBytes))
-    const readme =
-      readmeName === null || Option.isNone(readmeText) || readmeText.value === null
-        ? null
-        : { path: readmeName, title: readmeTitle(readmeText.value.slice(0, bounds.fileBytes)) }
+  const readmeName = yield* anyOf({ fs: input.fs, path: input.path, root: input.root, names: readmeNames })
+  const readmeText =
+    readmeName === null ? Option.none() : yield* Effect.option(boundedText(input.fs, input.path.join(input.root, readmeName), bounds.fileBytes))
+  const readme =
+    readmeName === null || Option.isNone(readmeText) || readmeText.value === null
+      ? null
+      : { path: readmeName, title: readmeTitle(readmeText.value.slice(0, bounds.fileBytes)) }
 
-    const manifestText = yield* Effect.option(boundedText(input.fs, input.path.join(input.root, 'package.json'), bounds.manifestBytes))
-    const manifest =
-      Option.isNone(manifestText) || manifestText.value === null ? Option.none() : decodeManifest(manifestText.value.slice(0, bounds.manifestBytes))
-    const scripts = Option.isNone(manifest)
-      ? []
-      : Object.entries(manifest.value.scripts ?? {})
-          .map(([name, command]) => ({ name, command }))
-          .sort((left, right) => left.name.localeCompare(right.name))
+  const manifestText = yield* Effect.option(boundedText(input.fs, input.path.join(input.root, 'package.json'), bounds.manifestBytes))
+  const manifest =
+    Option.isNone(manifestText) || manifestText.value === null ? Option.none() : decodeManifest(manifestText.value.slice(0, bounds.manifestBytes))
+  const scripts = Option.isNone(manifest)
+    ? []
+    : Object.entries(manifest.value.scripts ?? {})
+        .map(([name, command]) => ({ name, command }))
+        .sort((left, right) => left.name.localeCompare(right.name))
 
-    const lockfile = yield* anyOf({ fs: input.fs, path: input.path, root: input.root, names: lockfiles.map(entry => entry.file) })
-    const packageManager = lockfiles.find(entry => entry.file === lockfile)?.manager ?? null
+  const lockfile = yield* anyOf({ fs: input.fs, path: input.path, root: input.root, names: lockfiles.map(entry => entry.file) })
+  const packageManager = lockfiles.find(entry => entry.file === lockfile)?.manager ?? null
 
-    const scanned = yield* scan(input)
-    const folder = input.path.basename(input.root)
-    const name = Option.isNone(manifest) ? folder || input.root : (manifest.value.name ?? (folder || input.root))
+  const scanned = yield* scan(input)
+  const folder = input.path.basename(input.root)
+  const name = Option.isNone(manifest) ? folder || input.root : (manifest.value.name ?? (folder || input.root))
 
-    return {
-      name,
-      packageManager,
-      readme,
-      scripts,
-      testScript: firstTestScript(scripts),
-      testFiles: scanned.testFiles,
-      todos: scanned.todos,
-      unreadable: scanned.unreadable,
-    } satisfies ProjectFacts
-  })
+  return {
+    name,
+    packageManager,
+    readme,
+    scripts,
+    testScript: firstTestScript(scripts),
+    testFiles: scanned.testFiles,
+    todos: scanned.todos,
+    unreadable: scanned.unreadable,
+  } satisfies ProjectFacts
+})

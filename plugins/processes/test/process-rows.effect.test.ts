@@ -28,6 +28,7 @@ const command = 'cd /Users/me/project && python3 - <<EOF p="plans/work/web-threa
 
 const loaded = Effect.gen(function* () {
   const s = yield* HtmlScene.make(ProcessRowsNoDeps, {})
+
   s.expectHas(LoadProcessRows.make()).resolve(
     LoadProcessRows,
     ProcessRowsMessage.Loaded({ threadId: 't1', rows: [{ name: 'plan-edit', command, startedAt: 1_000 }], now: 61_000 }),

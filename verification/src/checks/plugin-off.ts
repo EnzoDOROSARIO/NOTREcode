@@ -39,6 +39,7 @@ export const anyPluginOff: Check = {
         Effect.andThen(fs.makeDirectory(directory, { recursive: true }), fs.writeFileString(file, `${report}\n`)),
         'could not write the matrix report',
       )
+
       const broken = results.filter(result => rowBroken(result).length > 0)
       const headline = `${results.length} configurations, ${broken.length} with a broken surface; report: ${file}`
       return broken.length === 0

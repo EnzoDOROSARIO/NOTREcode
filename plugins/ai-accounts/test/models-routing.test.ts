@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, type KernelShape, type Plugin } from '@notrecode/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import {
   defineProvider,
   ModelsConfig,
@@ -211,6 +212,7 @@ describe('models.invoke through API-key accounts', () => {
       const refusal = (account: string) =>
         Effect.gen(function* () {
           const error = yield* Effect.flip(pinned(account))
+
           assert(error._tag === 'ModelError')
           assert.notInclude(`${error.message} ${error.hint}`, sentinel)
           assert.notInclude(`${error.message} ${error.hint}`, 'secret:KEY_B')

@@ -18,6 +18,7 @@ export interface PluginModuleLike {
   readonly default?: unknown
   readonly check?: unknown
   readonly isolated?: unknown
+  // oxlint-disable-next-line antislop/no-unsafe-dictionary-type -- a dynamic import's namespace: the host checks every export it reads (isPlugin, isCheck, a loader)
   readonly [name: string]: unknown
 }
 
@@ -58,46 +59,48 @@ export interface ModuleGraphOptions {
  * deterministic — the host hashes the graph, and the loader drops the modules whose content moved before importing, so
  * no watcher or save debounce decides when a version lands.
  */
-export const makeModuleGraph = (options: ModuleGraphOptions): Effect.Effect<ModuleGraph, ModuleGraphFailed, Scope.Scope> =>
-  Effect.gen(function* () {
-    const shared = {
-      root: options.root,
-      cacheDir: options.cacheDir,
-      appType: 'custom' as const,
-      logLevel: 'silent' as const,
-      // The host already watches every source, and its hash decides what reloads: a second watcher would only race it.
-      server: { middlewareMode: true, watch: null },
-    }
-    const configuration = options.externalPackages === true ? { ...shared, configFile: false as const, ssr: { external: true as const } } : shared
-    const vite = yield* Effect.tryPromise({
-      try: () => import('vite'),
-      catch: failure =>
-        new ModuleGraphFailed({
-          reason: `plugins.imports is 'closure', which loads plugin files through Vite, and Vite could not be imported: ${failure instanceof Error ? failure.message : String(failure)}`,
-          hint: "Install the workspace dependencies (`pnpm install`) and run notrecode from its checkout, or set plugins.imports to 'file'.",
-        }),
-    })
-    const server = yield* Effect.tryPromise({
-      try: () => vite.createServer(configuration),
-      catch: failure =>
-        new ModuleGraphFailed({
-          reason: `Vite could not serve the plugin directory ${options.root}: ${failure instanceof Error ? failure.message : String(failure)}`,
-          hint: "Fix what Vite refused (a permission, a config file it reads there), or set plugins.imports to 'file'.",
-        }),
-    })
-    yield* Effect.addFinalizer(() => Effect.promise(() => server.close()).pipe(Effect.ignore))
-    const runner = vite.createServerModuleRunner(server.environments.ssr)
-    const modules = server.environments.ssr.moduleGraph
-    return {
-      import: (file: string) =>
-        Effect.tryPromise({
-          try: () => runner.import<PluginModuleLike>(file),
-          catch: failure =>
-            new ModuleGraphFailed({
-              reason: `${file} could not be loaded through Vite's module runner: ${failure instanceof Error ? failure.message : String(failure)}`,
-              hint: 'Fix that file and save it again; the plugins serving now keep serving until it loads.',
-            }),
-        }),
-      invalidate: Effect.sync(() => modules.invalidateAll()),
-    } satisfies ModuleGraph
+export const makeModuleGraph = Effect.fn('module graph make')(function* (
+  options: ModuleGraphOptions,
+): Effect.fn.Return<ModuleGraph, ModuleGraphFailed, Scope.Scope> {
+  const shared = {
+    root: options.root,
+    cacheDir: options.cacheDir,
+    appType: 'custom' as const,
+    logLevel: 'silent' as const,
+    // The host already watches every source, and its hash decides what reloads: a second watcher would only race it.
+    server: { middlewareMode: true, watch: null },
+  }
+  const configuration = options.externalPackages === true ? { ...shared, configFile: false as const, ssr: { external: true as const } } : shared
+  const vite = yield* Effect.tryPromise({
+    try: () => import('vite'),
+    catch: failure =>
+      new ModuleGraphFailed({
+        reason: `plugins.imports is 'closure', which loads plugin files through Vite, and Vite could not be imported: ${failure instanceof Error ? failure.message : String(failure)}`,
+        hint: "Install the workspace dependencies (`pnpm install`) and run notrecode from its checkout, or set plugins.imports to 'file'.",
+      }),
   })
+  const server = yield* Effect.tryPromise({
+    try: () => vite.createServer(configuration),
+    catch: failure =>
+      new ModuleGraphFailed({
+        reason: `Vite could not serve the plugin directory ${options.root}: ${failure instanceof Error ? failure.message : String(failure)}`,
+        hint: "Fix what Vite refused (a permission, a config file it reads there), or set plugins.imports to 'file'.",
+      }),
+  })
+  yield* Effect.addFinalizer(() => Effect.promise(() => server.close()).pipe(Effect.ignore))
+
+  const runner = vite.createServerModuleRunner(server.environments.ssr)
+  const modules = server.environments.ssr.moduleGraph
+  return {
+    import: (file: string) =>
+      Effect.tryPromise({
+        try: () => runner.import<PluginModuleLike>(file),
+        catch: failure =>
+          new ModuleGraphFailed({
+            reason: `${file} could not be loaded through Vite's module runner: ${failure instanceof Error ? failure.message : String(failure)}`,
+            hint: 'Fix that file and save it again; the plugins serving now keep serving until it loads.',
+          }),
+      }),
+    invalidate: Effect.sync(() => modules.invalidateAll()),
+  } satisfies ModuleGraph
+})

@@ -1,6 +1,7 @@
-import { Kernel, type WireError } from '@notrecode/kernel'
+import { type WireError } from '@notrecode/kernel/errors'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Message, MessagePart } from '@notrecode/threads/contracts'
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Match, Option, Schema } from 'effect'
 import type { CarriedAttachment, CarriedSetting, RedactedRule } from './contracts.ts'
 import { InvalidRecord } from './errors.ts'
 import { type Json, type Redactor, walkStrings } from './redaction.ts'
@@ -131,6 +132,7 @@ const collect = Effect.fn('federation carry collect')(function* (options: { read
   )
   const settings = threadValues.filter(setting => !holdsSecret(setting.value))
   yield* Effect.annotateCurrentSpan({ attachments: attachments.length, settings: settings.length })
+
   return {
     attachments: attachments.map(each => each.carried),
     attachmentBytes: attachments.reduce((sum, each) => sum + each.stored.artifact.size, 0),
@@ -200,6 +202,7 @@ const restore = Effect.fn('federation carry restore')(function* (options: {
   )
   const settings = skipped.flat()
   yield* Effect.annotateCurrentSpan({ skippedSettings: settings.length })
+
   return settings
 })
 
@@ -217,20 +220,14 @@ const redact = (options: { readonly redactor: Redactor; readonly messages: Reado
     return result.text
   }
   const json = (value: Json) => walkStrings(value, text)
-  const part = (each: MessagePart): MessagePart => {
-    switch (each._tag) {
-      case 'Text':
-        return { _tag: 'Text', text: text(each.text) }
-      case 'ToolCall':
-        return { _tag: 'ToolCall', callId: each.callId, tool: each.tool, input: json(each.input) }
-      case 'ToolResult':
-        return { _tag: 'ToolResult', callId: each.callId, output: json(each.output), isError: each.isError }
-      case 'AttachmentRef':
-        return each.name === undefined ? each : { ...each, name: text(each.name) }
-      case 'Extension':
-        return { _tag: 'Extension', kind: each.kind, data: json(each.data) }
-    }
-  }
+  const part = (each: MessagePart): MessagePart =>
+    Match.valueTags(each, {
+      Text: (value): MessagePart => ({ _tag: 'Text', text: text(value.text) }),
+      ToolCall: (value): MessagePart => ({ _tag: 'ToolCall', callId: value.callId, tool: value.tool, input: json(value.input) }),
+      ToolResult: (value): MessagePart => ({ _tag: 'ToolResult', callId: value.callId, output: json(value.output), isError: value.isError }),
+      AttachmentRef: (value): MessagePart => (value.name === undefined ? value : { ...value, name: text(value.name) }),
+      Extension: (value): MessagePart => ({ _tag: 'Extension', kind: value.kind, data: json(value.data) }),
+    })
   const messages = options.messages.map((message): Message => ({ ...message, parts: message.parts.map(part) }))
   const settings = options.settings.map((setting): CarriedSetting => ({ key: setting.key, value: json(setting.value) }))
   const redacted = [...fired].map(([rule, values]): RedactedRule => ({ rule, values }))

@@ -137,6 +137,7 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
   const guard = yield* makeGuard({ rest, channelId: options.lockChannelId ?? options.channelId, instance: options.instance, ttlMs: lease.ttlMs })
   /** A takeover wakes a server waiting in standby at once instead of at its next look. */
   const wake = yield* Queue.sliding<void>(1)
+
   const pause = Effect.raceFirst(Effect.sleep(Duration.millis(lease.renewMs)), Queue.take(wake))
   const standby = (holder: LockHolder) =>
     SubscriptionRef.update(connection, current => ({
@@ -265,6 +266,7 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
       const watch = Effect.gen(function* () {
         const me = yield* bot
         const wanted = [{ place: options.channelId, guild: options.guildId }, ...(yield* handlers.places), ...(yield* Ref.get(opened))]
+
         const places = new Map<string, WatchedPlace>()
         for (const each of wanted)
           if (!places.has(each.place))

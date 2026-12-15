@@ -1,6 +1,7 @@
-import type { KernelShape, WireError } from '@notrecode/kernel'
+import type { WireError } from '@notrecode/kernel/errors'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { sharesList, type IssuedShare, type SharingError } from '@notrecode/federation/contracts'
-import { Effect, Option } from 'effect'
+import { Effect, Match, Option } from 'effect'
 import { TeamFailure, type TeamVisibilityLevel } from './contracts.ts'
 import { type ShareRight, Visibility } from './visibility.ts'
 
@@ -42,42 +43,49 @@ const asShareFailure =
   (options: { readonly operation: string; readonly plugin: string }) =>
   (error: WireError | SharingError): TeamFailure => {
     const operation = options.operation
-    switch (error._tag) {
-      case 'OperationDenied':
-        return failure('forbidden', `${operation} was refused: ${error.reason}`, error.hint ?? 'Ask the owner of this installation for the right, then retry.')
-      case 'ApprovalRequired':
-        return failure('forbidden', `${operation} waits for an approval: ${error.reason}`, error.hint ?? 'Approve it, then retry.')
-      case 'InvalidInput':
-        return failure('invalid', `${operation}: ${error.message}`, error.hint ?? 'Check the team and the thread, then retry.')
-      case 'ResolutionError':
-        return failure(
+    return Match.value(error).pipe(
+      Match.tag('OperationDenied', denied =>
+        failure('forbidden', `${operation} was refused: ${denied.reason}`, denied.hint ?? 'Ask the owner of this installation for the right, then retry.'),
+      ),
+      Match.tag('ApprovalRequired', required =>
+        failure('forbidden', `${operation} waits for an approval: ${required.reason}`, required.hint ?? 'Approve it, then retry.'),
+      ),
+      Match.tag('InvalidInput', invalid =>
+        failure('invalid', `${operation}: ${invalid.message}`, invalid.hint ?? 'Check the team and the thread, then retry.'),
+      ),
+      Match.tag('ResolutionError', unresolved =>
+        failure(
           'forbidden',
-          `${operation} needs the ${options.plugin} plugin on this installation: ${error.message}`,
+          `${operation} needs the ${options.plugin} plugin on this installation: ${unresolved.message}`,
           `Enable it (\`notre plugins enable ${options.plugin}\`), then set the visibility again.`,
-        )
-      case 'PlanDrift':
-        return failure(
+        ),
+      ),
+      Match.tag('PlanDrift', drift =>
+        failure(
           'invalid',
-          `${operation} is pinned to a plan this kernel no longer has (${error.expected} → ${error.actual})`,
+          `${operation} is pinned to a plan this kernel no longer has (${drift.expected} → ${drift.actual})`,
           'Re-run without a pinned plan, then retry.',
-        )
-      case 'OperationFailed':
-        return failure(
+        ),
+      ),
+      Match.tag('OperationFailed', failed =>
+        failure(
           'storage',
-          `${operation} failed: ${String(error.error)}`,
-          error.hint ?? 'Retry; if it keeps failing, check that the NOTREcode data directory is writable.',
-        )
-      default:
-        // The owner plugin's own failure (`shares.list` now answers federation's typed errors directly): its hint says
-        // what to do, and a share that could not be read is a storage problem for the team, never a silent one.
-        return failure(
+          `${operation} failed: ${String(failed.error)}`,
+          failed.hint ?? 'Retry; if it keeps failing, check that the NOTREcode data directory is writable.',
+        ),
+      ),
+      // The owner plugin's own failure (`shares.list` now answers federation's typed errors directly): its hint says
+      // what to do, and a share that could not be read is a storage problem for the team, never a silent one.
+      Match.orElse(other =>
+        failure(
           'storage',
-          `${operation} failed: ${error._tag}`,
-          'hint' in error && error.hint !== undefined
-            ? error.hint
+          `${operation} failed: ${other._tag}`,
+          'hint' in other && other.hint !== undefined
+            ? other.hint
             : 'Retry; if it keeps failing, check that the NOTREcode data directory is writable and that both installations run the same federation contract.',
-        )
-    }
+        ),
+      ),
+    )
   }
 
 /** One share as federation's own `shares.list` answers it: the operations it carries say which level it is. */
@@ -94,54 +102,54 @@ export const issuedShares = (kernel: KernelShape): Effect.Effect<ReadonlyArray<I
  * installation puts under the team, private ones included: a share on any of them that the wanted set no longer names is
  * taken back, so hiding a thread reaches the teammates that were reading it.
  */
-export const reconcile = (options: {
+export const reconcile = Effect.fn('team reconcile')(function* (options: {
   readonly team: string
   readonly kernel: KernelShape
   readonly now: number
   readonly threads: ReadonlyArray<string>
   readonly wanted: ReadonlyArray<WantedShare>
-}): Effect.Effect<ShareReport, TeamFailure> =>
-  Effect.gen(function* () {
-    const kernel = options.kernel
-    if (Option.isNone(yield* Effect.option(kernel.operation('threads.share'))))
-      return yield* failure(
-        'forbidden',
-        `${options.team} cannot be shared: this installation has no members plugin, which owns the grants a team hands out`,
-        'Enable it (`notre plugins enable members`), then set the visibility again.',
-      )
-    const key = (share: { readonly thread: string; readonly participant: string }) => `${share.thread}\u0000${share.participant}`
-    const wanted = new Map(options.wanted.filter(share => Visibility.visible(share.level)).map(share => [key(share), share]))
-    const scope = new Set(options.threads)
-    const issued = (yield* issuedShares(kernel)).filter(share => scope.has(share.resource))
-    const kept = new Set<string>()
-    let revoked = 0
-    // A share stays when its level still matches and it is not inside the renewal window; everything else is taken back
-    // first, so the wanted pass below shares it again when it is still wanted.
-    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
-    for (const share of issued) {
-      if (share.revoked) continue
-      const want = wanted.get(key({ thread: share.resource, participant: share.grantee }))
-      if (want !== undefined && want.level === Visibility.levelOf(share.operations) && share.expiresAt - options.now > renewalWindowMs) {
-        kept.add(key({ thread: share.resource, participant: share.grantee }))
-        continue
-      }
-      yield* kernel
-        .invokeEncoded('threads.unshare', { thread: share.resource, with: share.grantee })
-        .pipe(Effect.mapError(asShareFailure({ operation: 'threads.unshare', plugin: 'members' })))
-      revoked += 1
+}): Effect.fn.Return<ShareReport, TeamFailure> {
+  const kernel = options.kernel
+  if (Option.isNone(yield* Effect.option(kernel.operation('threads.share'))))
+    return yield* failure(
+      'forbidden',
+      `${options.team} cannot be shared: this installation has no members plugin, which owns the grants a team hands out`,
+      'Enable it (`notre plugins enable members`), then set the visibility again.',
+    )
+  const key = (share: { readonly thread: string; readonly participant: string }) => `${share.thread}\u0000${share.participant}`
+  const wanted = new Map(options.wanted.filter(share => Visibility.visible(share.level)).map(share => [key(share), share]))
+  const scope = new Set(options.threads)
+  const issued = (yield* issuedShares(kernel)).filter(share => scope.has(share.resource))
+  const kept = new Set<string>()
+  let revoked = 0
+  // A share stays when its level still matches and it is not inside the renewal window; everything else is taken back
+  // first, so the wanted pass below shares it again when it is still wanted.
+  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
+  for (const share of issued) {
+    if (share.revoked) continue
+    const want = wanted.get(key({ thread: share.resource, participant: share.grantee }))
+    if (want !== undefined && want.level === Visibility.levelOf(share.operations) && share.expiresAt - options.now > renewalWindowMs) {
+      kept.add(key({ thread: share.resource, participant: share.grantee }))
+      continue
     }
-    let granted = 0
-    let renewed = 0
-    const had = new Set(issued.map(share => key({ thread: share.resource, participant: share.grantee })))
-    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
-    for (const want of options.wanted) {
-      if (kept.has(key(want))) continue
-      if (!Visibility.visible(want.level)) continue
-      yield* kernel
-        .invokeEncoded('threads.share', { thread: want.thread, with: want.participant, rights: [...want.rights] })
-        .pipe(Effect.mapError(asShareFailure({ operation: 'threads.share', plugin: 'members' })))
-      if (had.has(key(want))) renewed += 1
-      else granted += 1
-    }
-    return { granted, renewed, revoked }
-  })
+    yield* kernel
+      .invokeEncoded('threads.unshare', { thread: share.resource, with: share.grantee })
+      .pipe(Effect.mapError(asShareFailure({ operation: 'threads.unshare', plugin: 'members' })))
+    revoked += 1
+  }
+  let granted = 0
+  let renewed = 0
+  const had = new Set(issued.map(share => key({ thread: share.resource, participant: share.grantee })))
+  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
+  for (const want of options.wanted) {
+    if (kept.has(key(want))) continue
+    if (!Visibility.visible(want.level)) continue
+    yield* kernel
+      .invokeEncoded('threads.share', { thread: want.thread, with: want.participant, rights: [...want.rights] })
+      .pipe(Effect.mapError(asShareFailure({ operation: 'threads.share', plugin: 'members' })))
+    if (had.has(key(want))) renewed += 1
+    else granted += 1
+  }
+
+  return { granted, renewed, revoked }
+})

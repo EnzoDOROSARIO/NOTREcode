@@ -15,6 +15,7 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode }
       }),
     )
@@ -25,9 +26,11 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
  * (`@notrecode/kernel`, `@notrecode/mcp`, `@notrecode/runtime`, `effect`), which the installation provides from its own
  * copies. `PluginControl` proves the runtime copy is the running installation's, not a second install beside the file.
  */
-const pluginSource = `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp'
-import { PluginControl } from '@notrecode/runtime'
+const pluginSource = `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { Effect, Option, Schema } from 'effect'
 
 const greet = defineOperation({

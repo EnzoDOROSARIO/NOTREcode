@@ -1,4 +1,6 @@
-import { type InvokeError, Kernel, type Participant, OperationDenied, WireError } from '@notrecode/kernel'
+import { type InvokeError, OperationDenied, WireError } from '@notrecode/kernel/errors'
+import { type Participant } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import {
   type Message,
   type MessagesEvent,
@@ -9,7 +11,7 @@ import {
   messagesSend,
   messagesWatch,
 } from '@notrecode/threads/contracts'
-import { Data, Effect, Option, Queue, Ref, Schema, Stream, type Cause } from 'effect'
+import { Clock, Data, Effect, Match, Option, Queue, Ref, Schema, Stream, type Cause } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import {
@@ -39,17 +41,18 @@ export interface FederationDeps {
 type RemoteError = ThreadNotFound | ThreadArchived | ThreadsStorageFailure | InvokeError
 
 /** `messages.list` and `messages.watch` cannot fail with `ThreadArchived`; narrowing here keeps the forwarded ops honest. */
-const toReadError = (error: RemoteError): ThreadNotFound | ThreadsStorageFailure | InvokeError => {
-  switch (error._tag) {
-    case 'ThreadArchived':
-      return new ThreadsStorageFailure({
-        message: `the host reported an archived thread while reading it: ${error.hint}`,
-        hint: 'unarchive the thread on the host, then retry',
-      })
-    default:
-      return error
-  }
-}
+const toReadError = (error: RemoteError): ThreadNotFound | ThreadsStorageFailure | InvokeError =>
+  Match.value(error).pipe(
+    Match.tag(
+      'ThreadArchived',
+      archived =>
+        new ThreadsStorageFailure({
+          message: `the host reported an archived thread while reading it: ${archived.hint}`,
+          hint: 'unarchive the thread on the host, then retry',
+        }),
+    ),
+    Match.orElse(other => other),
+  )
 
 const decodeRedirect = Schema.decodeUnknownOption(Redirect)
 const decodeWireError = Schema.decodeUnknownOption(WireError)
@@ -70,21 +73,21 @@ const decodeWatchEvent = Schema.decodeUnknownEffect(Schema.toCodecJson(messagesW
  * thread back, this installation shows its own agents under their local ids again: an agent loop running here for a
  * remote thread recognises its own messages.
  */
-const localAuthors = (deps: FederationDeps, messages: ReadonlyArray<Message>): Effect.Effect<ReadonlyArray<Message>> =>
-  Effect.gen(function* () {
-    const names = new Map<string, string | undefined>()
-    const localOf = (did: string) =>
-      Effect.gen(function* () {
-        if (!did.startsWith('did:key:')) return did
-        if (!names.has(did)) names.set(did, yield* deps.store.nameByDid(did).pipe(Effect.orElseSucceed(() => undefined)))
-        const name = names.get(did)
-        // Only agent keys: a human acting as a did keeps the did, which is its id everywhere.
-        return name?.startsWith('participant:agent:') === true ? name.slice('participant:'.length) : did
-      })
-    return yield* Effect.forEach(messages, message =>
-      Effect.map(localOf(message.author.id), id => (id === message.author.id ? message : { ...message, author: { ...message.author, id } })),
-    )
-  })
+const localAuthors = Effect.fn('local authors')(function* (deps: FederationDeps, messages: ReadonlyArray<Message>): Effect.fn.Return<ReadonlyArray<Message>> {
+  const names = new Map<string, string | undefined>()
+  const localOf = (did: string) =>
+    Effect.gen(function* () {
+      if (!did.startsWith('did:key:')) return did
+      if (!names.has(did)) names.set(did, yield* deps.store.nameByDid(did).pipe(Effect.orElseSucceed(() => undefined)))
+
+      const name = names.get(did)
+      // Only agent keys: a human acting as a did keeps the did, which is its id everywhere.
+      return name?.startsWith('participant:agent:') === true ? name.slice('participant:'.length) : did
+    })
+  return yield* Effect.forEach(messages, message =>
+    Effect.map(localOf(message.author.id), id => (id === message.author.id ? message : { ...message, author: { ...message.author, id } })),
+  )
+})
 
 /** The host stores the thread under its local id; the caller wrote a resource id, so the answer names the resource. */
 const withResource =
@@ -111,32 +114,28 @@ const unreachable = (target: string) => (cause: { readonly message: string }) =>
   })
 
 /** A remote failure as the local caller would have seen it: the operation's own error, or the kernel error tagged with the host. */
-const failWire = (error: WireError, host: string): Effect.Effect<never, RemoteError> =>
-  Effect.gen(function* () {
-    if (error._tag === 'OperationFailed') {
-      const decoded = decodeDomainError(error.error)
-      if (Option.isSome(decoded)) return yield* Effect.fail(decoded.value)
-      return yield* protocolFailure(error.operationId, `undecodable domain error ${JSON.stringify(error.error)}`)
-    }
-    if (error._tag === 'OperationDenied')
-      return yield* new OperationDenied({ operationId: error.operationId, reason: error.reason, by: `${host}:${error.by}`, hint: error.hint })
-    return yield* Effect.fail(error)
-  })
-
-const toRemoteError = (error: FederationError | InvokeError): RemoteError => {
-  switch (error._tag) {
-    case 'UnknownResource':
-      return new ThreadNotFound({ thread: error.resource, hint: error.hint })
-    case 'HostUnreachable':
-      return new ThreadsStorageFailure({ message: `the host ${error.url} could not be reached: ${error.reason}`, hint: error.hint })
-    case 'InvalidRecord':
-      return new ThreadsStorageFailure({ message: `a federation record was rejected: ${error.reason}`, hint: error.hint })
-    case 'FederationStorageFailure':
-      return new ThreadsStorageFailure({ message: error.message, hint: error.hint })
-    default:
-      return error
+const failWire = Effect.fn('fail wire')(function* (error: WireError, host: string): Effect.fn.Return<never, RemoteError> {
+  if (error._tag === 'OperationFailed') {
+    const decoded = decodeDomainError(error.error)
+    if (Option.isSome(decoded)) return yield* Effect.fail(decoded.value)
+    return yield* protocolFailure(error.operationId, `undecodable domain error ${JSON.stringify(error.error)}`)
   }
-}
+  if (error._tag === 'OperationDenied')
+    return yield* new OperationDenied({ operationId: error.operationId, reason: error.reason, by: `${host}:${error.by}`, hint: error.hint })
+  return yield* Effect.fail(error)
+})
+
+const toRemoteError = (error: FederationError | InvokeError): RemoteError =>
+  Match.value(error).pipe(
+    Match.tag('UnknownResource', unknown => new ThreadNotFound({ thread: unknown.resource, hint: unknown.hint })),
+    Match.tag(
+      'HostUnreachable',
+      unreachable => new ThreadsStorageFailure({ message: `the host ${unreachable.url} could not be reached: ${unreachable.reason}`, hint: unreachable.hint }),
+    ),
+    Match.tag('InvalidRecord', invalid => new ThreadsStorageFailure({ message: `a federation record was rejected: ${invalid.reason}`, hint: invalid.hint })),
+    Match.tag('FederationStorageFailure', failure => new ThreadsStorageFailure({ message: failure.message, hint: failure.hint })),
+    Match.orElse((other): RemoteError => other),
+  )
 
 const knownHost = (deps: FederationDeps, resource: string): Effect.Effect<SignedHostRecord, RemoteError> =>
   deps.store.hostRecord(resource).pipe(
@@ -160,7 +159,7 @@ const request = (deps: FederationDeps, options: { readonly host: HostRecord; rea
     .pipe(Effect.mapError(unreachable(url)), Effect.withSpan('federation request', { attributes: { path: options.path, host: options.host.installation } }))
 }
 
-const signedRequest = (
+const signedRequest = Effect.fn('signed request')(function* (
   deps: FederationDeps,
   options: {
     readonly operation: FederatedOperationId
@@ -170,51 +169,49 @@ const signedRequest = (
     readonly participant: Participant
     readonly correlationId: string
   },
-): Effect.Effect<{ readonly payload: unknown; readonly signature: string }, OperationDenied | FederationStorageFailure> =>
-  Effect.gen(function* () {
-    const signer = yield* PeerClient.resolveSigner(deps, options.participant)
-    if (signer === undefined) {
-      return yield* new OperationDenied({
-        operationId: options.operation,
-        reason: `participant ${options.participant.id} holds no key on this installation`,
-        by: 'federation',
-        hint: `Create an identity key on this installation (identities.ensure { name: "${options.participant.id}" }) and act as it.`,
-      })
-    }
-    const capability = yield* deps.store.heldCapability({ resource: options.resource, grantee: signer.key.did })
-    if (capability === undefined) {
-      return yield* new OperationDenied({
-        operationId: options.operation,
-        reason: `no capability for ${options.resource}`,
-        by: 'federation',
-        hint: `Ask the owner of ${options.resource} for an invitation and accept it here.`,
-      })
-    }
-    const payload = RequestWire.encode({
-      operation: options.operation,
-      input: deps.redactor.json(options.encodedInput),
-      participant: signer.wire,
-      capability,
-      audience: options.host.installation,
-      correlationId: options.correlationId,
-      nonce: yield* deps.random.uuidV4(),
-      issuedAt: Date.now(),
+): Effect.fn.Return<{ readonly payload: unknown; readonly signature: string }, OperationDenied | FederationStorageFailure> {
+  const signer = yield* PeerClient.resolveSigner(deps, options.participant)
+  if (signer === undefined) {
+    return yield* new OperationDenied({
+      operationId: options.operation,
+      reason: `participant ${options.participant.id} holds no key on this installation`,
+      by: 'federation',
+      hint: `Create an identity key on this installation (identities.ensure { name: "${options.participant.id}" }) and act as it.`,
     })
-    return { payload, signature: yield* signer.key.sign(payload) }
+  }
+  const capability = yield* deps.store.heldCapability({ resource: options.resource, grantee: signer.key.did })
+  if (capability === undefined) {
+    return yield* new OperationDenied({
+      operationId: options.operation,
+      reason: `no capability for ${options.resource}`,
+      by: 'federation',
+      hint: `Ask the owner of ${options.resource} for an invitation and accept it here.`,
+    })
+  }
+  const payload = RequestWire.encode({
+    operation: options.operation,
+    input: deps.redactor.json(options.encodedInput),
+    participant: signer.wire,
+    capability,
+    audience: options.host.installation,
+    correlationId: options.correlationId,
+    nonce: yield* deps.random.uuidV4(),
+    issuedAt: yield* Clock.currentTimeMillis,
   })
 
-const announce = (signed: SignedHostRecord): Effect.Effect<void, RemoteError, Kernel> =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    yield* kernel.invoke(resourcesAnnounce, signed).pipe(Effect.mapError(toRemoteError))
-  })
+  return { payload, signature: yield* signer.key.sign(payload) }
+})
 
-const followRedirect = (json: Json): Effect.Effect<void, RemoteError, Kernel> =>
-  Effect.gen(function* () {
-    const redirect = decodeRedirect(json)
-    if (Option.isNone(redirect)) return yield* protocolFailure('federation/redirect', 'a 409 answer without a Redirect body')
-    yield* announce(redirect.value.host)
-  })
+const announce = Effect.fn('federation announce')(function* (signed: SignedHostRecord): Effect.fn.Return<void, RemoteError, Kernel> {
+  const kernel = yield* Kernel
+  yield* kernel.invoke(resourcesAnnounce, signed).pipe(Effect.mapError(toRemoteError))
+})
+
+const followRedirect = Effect.fn('follow redirect')(function* (json: Json): Effect.fn.Return<void, RemoteError, Kernel> {
+  const redirect = decodeRedirect(json)
+  if (Option.isNone(redirect)) return yield* protocolFailure('federation/redirect', 'a 409 answer without a Redirect body')
+  yield* announce(redirect.value.host)
+})
 
 interface UnaryOptions<O> {
   readonly operation: FederatedOperationId
@@ -229,44 +226,43 @@ interface UnaryOptions<O> {
  * Sends one signed unary call to the current host, following owner-signed redirects. A stale record is corrected from
  * the host's 409 answer, so a caller never needs to know that the thread moved.
  */
-const forwardUnary = <O>(deps: FederationDeps, options: UnaryOptions<O>): Effect.Effect<O, RemoteError, Kernel> =>
-  Effect.gen(function* () {
-    const attempt = (hop: number): Effect.Effect<O, RemoteError, Kernel> =>
-      Effect.gen(function* () {
-        if (hop >= maxMoveHops) {
-          return yield* new ThreadNotFound({
-            thread: options.resource,
-            hint: `this resource moved more than ${maxMoveHops} times in one call; re-resolve it and retry`,
-          })
-        }
-        const known = yield* knownHost(deps, options.resource)
-        if (known.record.installation === deps.identity.did) {
-          return yield* new ThreadNotFound({
-            thread: options.resource,
-            hint: 'the newest owner-signed host record names this installation; re-resolve the resource and retry',
-          })
-        }
-        const body = yield* signedRequest(deps, {
-          operation: options.operation,
-          encodedInput: options.encodedInput,
-          resource: options.resource,
-          host: known.record,
-          participant: options.participant,
-          correlationId: options.correlationId,
-        }).pipe(Effect.mapError(toRemoteError))
-        const response = yield* request(deps, { host: known.record, path: '/federation/call', body }).pipe(Effect.mapError(toRemoteError))
-        const json = asAnswer(yield* response.json.pipe(Effect.mapError(error => toRemoteError(unreachable(known.record.url)(error)))))
-        if (response.status === 200) return yield* options.decodeOutput(json)
-        if (response.status === 409) {
-          yield* followRedirect(json)
-          return yield* attempt(hop + 1)
-        }
-        const wire = decodeWireError(json)
-        if (Option.isNone(wire)) return yield* protocolFailure(options.operation, 'an HTTP error without a WireError body')
-        return yield* failWire(wire.value, known.record.installation)
-      })
-    return yield* attempt(0)
-  })
+const forwardUnary = Effect.fn('forward unary')(function* <O>(deps: FederationDeps, options: UnaryOptions<O>): Effect.fn.Return<O, RemoteError, Kernel> {
+  const attempt = (hop: number): Effect.Effect<O, RemoteError, Kernel> =>
+    Effect.gen(function* () {
+      if (hop >= maxMoveHops) {
+        return yield* new ThreadNotFound({
+          thread: options.resource,
+          hint: `this resource moved more than ${maxMoveHops} times in one call; re-resolve it and retry`,
+        })
+      }
+      const known = yield* knownHost(deps, options.resource)
+      if (known.record.installation === deps.identity.did) {
+        return yield* new ThreadNotFound({
+          thread: options.resource,
+          hint: 'the newest owner-signed host record names this installation; re-resolve the resource and retry',
+        })
+      }
+      const body = yield* signedRequest(deps, {
+        operation: options.operation,
+        encodedInput: options.encodedInput,
+        resource: options.resource,
+        host: known.record,
+        participant: options.participant,
+        correlationId: options.correlationId,
+      }).pipe(Effect.mapError(toRemoteError))
+      const response = yield* request(deps, { host: known.record, path: '/federation/call', body }).pipe(Effect.mapError(toRemoteError))
+      const json = asAnswer(yield* response.json.pipe(Effect.mapError(error => toRemoteError(unreachable(known.record.url)(error)))))
+      if (response.status === 200) return yield* options.decodeOutput(json)
+      if (response.status === 409) {
+        yield* followRedirect(json)
+        return yield* attempt(hop + 1)
+      }
+      const wire = decodeWireError(json)
+      if (Option.isNone(wire)) return yield* protocolFailure(options.operation, 'an HTTP error without a WireError body')
+      return yield* failWire(wire.value, known.record.installation)
+    })
+  return yield* attempt(0)
+})
 
 /** Control signal for the watch consumer: the peer answered with the owner-signed address that replaces the one we used. */
 class HostMoved extends Data.TaggedError('HostMoved')<{ readonly host: SignedHostRecord }> {}
@@ -406,6 +402,7 @@ export class RemoteThreads {
             }),
             Effect.forkScoped,
           )
+
           return Stream.fromQueue(queue).pipe(Stream.mapError(toReadError))
         }),
       ),

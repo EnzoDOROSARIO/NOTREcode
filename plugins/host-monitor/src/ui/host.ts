@@ -27,7 +27,7 @@ import {
 import { HostFormat } from './format.ts'
 
 /**
- * The Host panel (owner round 28 item 6; `docs/research/host-performance-2026-12-05.md`). Stats' and btop's summary on
+ * The Host panel (owner round 28 item 6; `plugins/host-monitor/README.md`). Stats' and btop's summary on
  * top — CPU, Memory, Load, Disk and Network, each a current value over its history — then what notrecode causes on the
  * machine, one row per owner, then htop's and Activity Monitor's process table: sortable columns, one filter field, a
  * notrecode / All scope, and End on the rows notrecode owns, asked once on the row as btop does. It polls every two
@@ -107,6 +107,7 @@ export class LoadHost extends Command.Service<LoadHost>()('host-monitor/LoadHost
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: ViewInput) => read(client, input)
     }),
   )
@@ -117,6 +118,7 @@ export class LoadTargets extends Command.Service<LoadTargets>()('host-monitor/Lo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(hostTargets, {}).pipe(
           Effect.match({
@@ -136,6 +138,7 @@ export class EndProcess extends Command.Service<EndProcess>()('host-monitor/EndP
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ pid }: { readonly pid: number }) =>
         client.invoke(hostKill, { pid, confirm: true }).pipe(
           Effect.match({
@@ -597,36 +600,36 @@ const notrecodeView = HostDef.fragment((h, metrics: HostMetrics) => {
  * Chrome's task manager, one row per tab: what each thread costs, its processes and the CLIs they run summed; a row
  * filters the table to that thread's processes. Heaviest first; nothing when no thread runs a process here.
  */
-const threadsView = HostDef.fragment((h, metrics: HostMetrics) =>
-  metrics.threads.length === 0
-    ? null
-    : h.section
-        .attr('data-host-threads', String(metrics.threads.length))
-        .class(panelClasses.section)
-        .children(
-          h.div.class(panelClasses.sectionHead).children(h.h2.class(panelClasses.sectionTitle).children('By thread')),
-          h.div.class(styles.table).children(
-            ...metrics.threads.slice(0, ownerRows).map(usage =>
-              h.button
-                .key(usage.thread)
-                .attr('type', 'button')
-                .attr('data-thread-row', usage.thread)
-                .attr('aria-label', `Show the processes of ${usage.title ?? usage.thread}`)
-                .class(classes(styles.usageRow, styles.ownerRow, styles.threadRow))
-                .on('click', () => HostMessage.ClickedOwner({ label: usage.thread }))
-                .children(
-                  h.span
-                    .class(truncate)
-                    .attr('data-tip', usage.thread)
-                    .children(usage.title ?? usage.thread),
-                  h.span.class(styles.number).children(HostFormat.percent(machineShare(usage.cpuPercent, metrics.host.cores))),
-                  h.span.class(styles.number).children(HostFormat.bytes(usage.memoryBytes)),
-                  h.span.class(classes(styles.number, styles.ownerCount)).children(String(usage.processes)),
-                ),
-            ),
-            totalRow(h, { id: 'threads', cores: metrics.host.cores, rows: metrics.threads, thread: true }),
+const threadsView = HostDef.fragment(
+  (h, metrics: HostMetrics) =>
+    metrics.threads.length !== 0 &&
+    h.section
+      .attr('data-host-threads', String(metrics.threads.length))
+      .class(panelClasses.section)
+      .children(
+        h.div.class(panelClasses.sectionHead).children(h.h2.class(panelClasses.sectionTitle).children('By thread')),
+        h.div.class(styles.table).children(
+          ...metrics.threads.slice(0, ownerRows).map(usage =>
+            h.button
+              .key(usage.thread)
+              .attr('type', 'button')
+              .attr('data-thread-row', usage.thread)
+              .attr('aria-label', `Show the processes of ${usage.title ?? usage.thread}`)
+              .class(classes(styles.usageRow, styles.ownerRow, styles.threadRow))
+              .on('click', () => HostMessage.ClickedOwner({ label: usage.thread }))
+              .children(
+                h.span
+                  .class(truncate)
+                  .attr('data-tip', usage.thread)
+                  .children(usage.title ?? usage.thread),
+                h.span.class(styles.number).children(HostFormat.percent(machineShare(usage.cpuPercent, metrics.host.cores))),
+                h.span.class(styles.number).children(HostFormat.bytes(usage.memoryBytes)),
+                h.span.class(classes(styles.number, styles.ownerCount)).children(String(usage.processes)),
+              ),
           ),
+          totalRow(h, { id: 'threads', cores: metrics.host.cores, rows: metrics.threads, thread: true }),
         ),
+      ),
 )
 
 const columns: ReadonlyArray<{

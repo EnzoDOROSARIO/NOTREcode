@@ -6,9 +6,9 @@
 │ ┌─ Runs · 3 ───────────────────────────────────────────────────────────────┐ │
 │ │ › ✓ fixture.gated · completed run-gate · no thread · since <at> │ │
 │ │   ✗ fixture.ship · failed     Error: exit status 3: the compiler reject… │ │
-│ │   ◐ fixture.hold · waiting    Waiting for event ship.approved · run-hel… │ │
-│ │                                                                          │ │
-│ │  ! that run already settled as completed: nothing pauses it now; Enter … │ │
+│ │  ! that run already settled as completed: nothing pauses it now; Enter   │ │
+│ │ shows what it did, and a new message starts the next run                 │ │
+│ │ [⏎] Open trace  [p] Pause  [u] Resume  [x] Cancel twice  [esc] close     │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

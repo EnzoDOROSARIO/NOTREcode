@@ -1,0 +1,82 @@
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
+import { Effect, Schema } from 'effect'
+
+export const AgentRuntimesConfig = Schema.Struct({
+  auth: Schema.Literals(['cli', 'oidc'])
+    // Annotated before the decoding default: annotating after it leaves both on the decoded side, where the settings
+    // registry's JSON Schema read drops them (`notre config search` then shows `agent-runtimes auth.`).
+    .annotate({
+      description:
+        "Vibe authentication: oidc (default) bills the subscription's browser login and drops MISTRAL_API_KEY from the turn; cli keeps the CLI's environment, so an API-key login (and its API credit) is used.",
+      default: 'oidc',
+    })
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed<'cli' | 'oidc'>('oidc'))),
+  remoteSetup: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description:
+      'Install a project\'s dependencies on a worker before a turn whose account lives there: e.g. ["pnpm","install","--frozen-lockfile","--prefer-offline"]. A snapshot carries no node_modules, so without it a remote turn starts with none. Off by default.',
+  }),
+  remoteTurnTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+    description: 'How long a turn on a fleet worker may run before its process group is killed. Default 4 h.',
+  }),
+  remoteStallMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+    description: 'How long a turn on a fleet worker may stream nothing before its thread shows a stall line with the next step. Default 1 min.',
+  }),
+  claudeSessions: Schema.Boolean.annotate({
+    description:
+      'Answer each thread’s Claude Code turns on one warm CLI kept between turns instead of starting one per turn (faster follow-ups, background agents outlive the turn). Experimental: off until mid-turn steering is proven. Default false.',
+    default: false,
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  claudeIdleMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+    description: 'With claudeSessions: how long a warm Claude Code session waits unused before it stops. Default 10 min.',
+  }),
+  claudeBackgroundPinMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+    description: 'With claudeSessions: how long a running background agent keeps an idle session alive at most. Default 4 h.',
+  }),
+  maxWarmIdleSessions: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+    description:
+      'With claudeSessions: idle warm sessions kept at most; over it the least recently used idle one stops. A running turn is never refused or delayed by it. Default one per 2 GB of this machine’s memory, at most 16.',
+  }),
+  keeperAttachTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+    description:
+      "How long the server waits for a local turn's keeper process to start listening, and the keeper for a server to attach before it exits without running the CLI. Raise it on a heavily loaded host. Default 2 min.",
+  }),
+  mcpGateway: Schema.Boolean.annotate({
+    description:
+      "Hand each Claude Code, Codex and OpenCode turn on this machine notrecode's own MCP server (`notre mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",
+    default: true,
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  globalInstructions: Schema.Boolean.annotate({
+    description:
+      "Let Claude Code and OpenCode load your own global instructions (`~/.claude/CLAUDE.md`, `~/.config/opencode/AGENTS.md`) in a turn on this machine. Off runs them with the thread's instructions only (Claude Code then skips every CLAUDE.md); Codex has no switch and always reads `$CODEX_HOME/AGENTS.md`. Default true.",
+    default: true,
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  models: Schema.optionalKey(Schema.Record(Schema.String, Schema.NonEmptyString.annotate({ [settingKindKey]: 'model' }))).annotate({
+    description:
+      'The model each CLI runs when neither the turn nor its thread names one, by agent id, as the CLI spells it: { "codex": "gpt-6-sol" }. The model picker\'s Default sets it. Unset, a CLI runs its own default.',
+  }),
+})
+export type AgentRuntimesConfig = typeof AgentRuntimesConfig.Type
+
+/**
+ * The `agent-runtimes` built-in entry, as data: external CLI agents on the accounts ai-accounts selects. Off by default:
+ * a turn through them spends the user's subscription, and a project may load its own runtime for the same agent id from
+ * a plugin file. Setup turns it on once a signed-in subscription needs it (ai-accounts' `agent-runtimes` step).
+ */
+export const agentRuntimesBuiltin = {
+  id: 'agent-runtimes',
+  description:
+    'Claude Code, Codex, OpenCode, Copilot, Vibe, pi and Command Code as agents: turns run through their official CLIs, on the accounts ai-accounts selects.',
+  enabledByDefault: false,
+  config: AgentRuntimesConfig,
+  manifest: {
+    area: 'models' as const,
+    tags: ['agents'] as const,
+    name: 'Agent runtimes',
+    requires: { plugins: ['agent-loop', 'runs'] },
+    capabilities: { permissions: ['process' as const] },
+  },
+  load: async (config: AgentRuntimesConfig) => {
+    const { agentRuntimesEntryPlugins } = await import('./builtin-plugins.ts')
+    return agentRuntimesEntryPlugins(config)
+  },
+}

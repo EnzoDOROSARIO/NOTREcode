@@ -23,6 +23,7 @@ const freePort = Effect.scoped(
     const server = yield* NodeSocketServer.makeWebSocket({ port: 0, host: '127.0.0.1' })
     const address = server.address
     if (address._tag !== 'InetAddressV4') return yield* Effect.die(new Error(`expected an IPv4 bound address, got ${address._tag}`))
+
     return address.port
   }),
 )
@@ -38,6 +39,7 @@ const notre = (where: Scratch, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const ran = yield* runMainIn({ args, home: where.home, project: where.project })
     if (ran.exitCode !== 0) return yield* Effect.fail(new Error(`notre ${args.join(' ')} exited ${ran.exitCode}: ${ran.stderr.trim() || ran.stdout.trim()}`))
+
     return ran.stdout
   })
 
@@ -50,7 +52,7 @@ const identityOf = (text: string) => text.split('\n').find(line => line.startsWi
 const federated = (port: number) =>
   JSON.stringify({
     server: { host: '127.0.0.1', port },
-    federation: { enabled: true, publicUrl: `http://127.0.0.1:${port}` },
+    plugins: { builtin: { federation: { enabled: true, config: { publicUrl: `http://127.0.0.1:${port}` } } } },
     participant: { id: 'local', kind: 'human' },
   })
 
@@ -140,7 +142,7 @@ describe('a generated command that previews before it asks', () => {
         const b = yield* scratch
         const path = yield* Path.Path
         // A stays a plain CLI installation that hosts the thread; B is the address the thread moves to.
-        yield* write(a, 'config.json', JSON.stringify({ federation: { enabled: true } }))
+        yield* write(a, 'config.json', JSON.stringify({ plugins: { builtin: { federation: { enabled: true } } } }))
         const { port } = yield* serving(b)
 
         const identityA = identityOf(yield* notre(a, ['federation', 'id']))

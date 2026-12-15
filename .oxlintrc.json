@@ -12,16 +12,21 @@
     {
       "name": "notrecode",
       "specifier": "./tooling/antislop/notrecode/index.mjs"
+    },
+    {
+      "name": "effect-traits-ui",
+      "specifier": "./tooling/antislop/effect-traits/index.mjs"
     }
   ],
   "categories": {
     "correctness": "error"
   },
   "rules": {
+    "effect-antislop/separate-yields-from-the-return": "error",
     "antislop/no-chained-type-assertions": "error",
     "antislop/no-broad-object-parameters": "error",
-    "antislop/no-conditional-empty-object-spread": "warn",
-    "antislop/no-known-value-widening": "warn",
+    "effect-traits-ui/render-optional-children-with-and": "error",
+    "antislop/no-known-value-widening": "error",
     "antislop/no-export-bag": [
       "error",
       {
@@ -32,9 +37,9 @@
     "antislop/no-reflect-apply": "error",
     "antislop/no-reflect-get": "error",
     "antislop/no-passthrough-variable": "error",
-    "antislop/no-unsafe-dictionary-type": "warn",
-    "antislop/no-unknown-parameters": "warn",
-    "antislop/no-unknown-returns": "warn",
+    "antislop/no-unsafe-dictionary-type": "error",
+    "antislop/no-unknown-parameters": "error",
+    "antislop/no-unknown-returns": "error",
     "antislop/no-widen-then-assert": "error",
     "antislop/require-safety-comment-for-type-assertion": "error",
     "effect-antislop/no-catch-if-tagged-error": "error",
@@ -50,16 +55,17 @@
     "effect-antislop/no-untyped-readable-stream-error": "error",
     "effect-antislop/no-fallible-database-promise": "error",
     "effect-antislop/no-domain-effect-run": [
-      "warn",
+      "error",
       {
         "domainPaths": ["packages/*/src/", "plugins/*/src/"],
         "excludePaths": [".test.", ".bench.", "/fixtures/"]
       }
     ],
+    "effect-antislop/use-named-combinators": "error",
     "antislop/no-module-mocking": "error",
     "antislop/no-unknown-type-aliases": "error",
     "antislop/no-runtime-typeof": [
-      "warn",
+      "error",
       {
         "allowInTypeGuards": true,
         "allowWhenStaticallyTyped": true,
@@ -71,25 +77,48 @@
     "notrecode/no-effect-api-promise-lift": "error",
     "notrecode/no-try-catch-around-effect": "error",
     "notrecode/no-unscoped-timer": "error",
-    "notrecode/no-wall-clock-in-tests": "warn",
+    "notrecode/no-wall-clock-in-tests": "error",
     "notrecode/no-gen-inside-fn": "error",
-    "notrecode/no-inline-schema-decode": "warn",
-    "notrecode/no-effect-gen-arrow": "warn",
+    "notrecode/no-inline-schema-decode": "error",
+    "notrecode/no-effect-gen-arrow": "error",
     "notrecode/no-repeat-over-uncaught-effect": "error",
     "notrecode/no-void-then": "error",
     "notrecode/no-raw-response-json-assertion": "error",
     "notrecode/no-database-row-spread": "error",
+    "notrecode/dispatch-unions-exhaustively": "error",
     "notrecode/no-secure-context-api": "error",
+    "notrecode/use-null-for-a-model-without-state": "error",
+    "notrecode/no-user-filesystem-literals": "error",
     "notrecode/no-raw-error-in-effect": "error",
     "notrecode/no-cause-dropping-catch": "error",
-    "notrecode/effect-span-name-format": "warn",
+    "notrecode/effect-span-name-format": "error",
     "notrecode/no-direct-json-parse": "error",
     "notrecode/no-deeply-nested-ternary": "error",
+    "notrecode/keep-effect-import-names": "error",
+    "notrecode/no-barrel": "error",
     "no-unused-vars": [
       "error",
       {
         "argsIgnorePattern": "^_",
         "varsIgnorePattern": "^_"
+      }
+    ],
+    "no-restricted-properties": [
+      "error",
+      {
+        "object": "Date",
+        "property": "now",
+        "message": "Read time through the Effect Clock: `yield* Clock.currentTimeMillis` inside an Effect, or `currentTimeMillis()` from @notrecode/runtime-contracts/wall-clock at a sync boundary."
+      },
+      {
+        "object": "Math",
+        "property": "random",
+        "message": "Read randomness through the Effect Random: `yield* Random.next` inside an Effect, or `randomFloat()` from @notrecode/runtime-contracts/wall-clock at a sync boundary."
+      },
+      {
+        "object": "crypto",
+        "property": "randomUUID",
+        "message": "Generate ids from Effect Random (`Random.next`, seeded per test), or `randomId()` from @notrecode/runtime-contracts/wall-clock — the one adapter allowed to touch crypto.randomUUID."
       }
     ],
     "no-restricted-imports": [
@@ -110,12 +139,22 @@
       }
     ]
   },
+  "overrides": [
+    {
+      "files": ["packages/web-testing/src/**"],
+      "rules": { "notrecode/no-raw-error-in-effect": "off", "antislop/no-export-bag": "off", "effect-antislop/no-domain-effect-run": "off" }
+    },
+    {
+      "files": ["packages/runtime-contracts/src/wall-clock.ts"],
+      "rules": { "no-restricted-properties": "off" }
+    }
+  ],
   "ignorePatterns": [
     "**/dist/**",
     "**/node_modules/**",
     "tooling/antislop/**",
     "plugins/*/src/vendor/**",
     ".notrecode/evals/fixtures/**",
-    "bench/**/fixtures/**"
+    "verification/bench/**/fixtures/**"
   ]
 }

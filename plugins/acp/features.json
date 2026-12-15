@@ -39,10 +39,10 @@
       "proof": [
         {
           "kind": "system",
-          "file": "apps/cli/test/acp.system.test.ts",
+          "file": "plugins/acp/test/acp-cli.system.test.ts",
           "test": "serves ACP v1 over stdio: initialize, approve, reject, cancel, list, load and a foreign cwd refusal"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/acp-session.json" }
+        { "kind": "cli", "recording": "plugins/acp/artifacts/acp-session.json" }
       ]
     },
     {
@@ -54,10 +54,10 @@
       "proof": [
         {
           "kind": "system",
-          "file": "apps/cli/test/acp.system.test.ts",
+          "file": "plugins/acp/test/acp-cli.system.test.ts",
           "test": "serves ACP v1 over stdio: initialize, approve, reject, cancel, list, load and a foreign cwd refusal"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/acp-session.json" }
+        { "kind": "cli", "recording": "plugins/acp/artifacts/acp-session.json" }
       ]
     }
   ]

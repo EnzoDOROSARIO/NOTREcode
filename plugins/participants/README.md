@@ -15,7 +15,7 @@ A display name, a kind badge, a color and an optional avatar for every identity 
 | `participants.avatar`   | query    | `notre participants avatar <hash>`                         | The avatar bytes as base64, by the hash a profile carries. Only a hash some stored profile still references is served, so the operation is no blob oracle; an unused hash is `ParticipantsNotFound`.                                                |
 | `participants.announce` | mutation | — (internal: peer only)                                    | A peer announces the signed caller's own profile after accepting a capability on a thread here. The caller is the authenticated peer, never a field; a local caller is refused.                                                                     |
 
-One `exposeTools` declaration gives the seven local operations an agent tool, an MCP tool, a generated `notre participants …` command and a palette action; `participants.announce` stays internal to peers. Recorded session against a real `notre` on a scratch home: [apps/cli/artifacts/participants-session.txt](../../apps/cli/artifacts/participants-session.txt).
+One `exposeTools` declaration gives the seven local operations an agent tool, an MCP tool, a generated `notre participants …` command and a palette action; `participants.announce` stays internal to peers. Recorded session against a real `notre` on a scratch home: [plugins/participants/artifacts/participants-session.txt](../../plugins/participants/artifacts/participants-session.txt).
 
 ## Kinds and defaults
 

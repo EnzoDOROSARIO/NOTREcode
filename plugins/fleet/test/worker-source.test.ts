@@ -1,6 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, type KernelShape, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { type SourceEvent, triggersPlugin, triggersSource } from '@notrecode/triggers'
 import { Effect, Layer, Ref, Schema, Stream } from 'effect'
@@ -38,6 +41,7 @@ const fixturePlugin = (rounds: ReadonlyArray<ReadonlyArray<WorkerSummary>>) =>
     operations: [fleetWorkers],
     setup: Effect.gen(function* () {
       const calls = yield* Ref.make(0)
+
       return [
         ...fleetWorkerSource,
         contribute(fleetWorkers).impl({
@@ -45,6 +49,7 @@ const fixturePlugin = (rounds: ReadonlyArray<ReadonlyArray<WorkerSummary>>) =>
           run: () =>
             Effect.gen(function* () {
               const round = yield* Ref.getAndUpdate(calls, count => count + 1)
+
               return rounds[Math.min(round, rounds.length - 1)] ?? []
             }),
         }),

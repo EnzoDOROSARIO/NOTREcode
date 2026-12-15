@@ -1,5 +1,7 @@
 import { agentRun } from '@notrecode/agent-loop/contracts'
-import { contribute, definePlugin, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { Effect } from 'effect'
@@ -26,6 +28,7 @@ export const agentsPlugin = (options: AgentsOptions = {}) =>
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'agents', migrations })
+
       const directory = makeDirectory(makeStore(sql), options)
       return [
         contribute(agentsSave).impl({ name: 'config', strength: 'default', run: directory.save }),

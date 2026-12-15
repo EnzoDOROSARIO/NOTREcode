@@ -1,5 +1,0 @@
-$ mao --json dsh-policies policy-check --tool bash
-{
-  "denied": false,
-  "reason": null
-}

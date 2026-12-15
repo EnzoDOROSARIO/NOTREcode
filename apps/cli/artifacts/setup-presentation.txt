@@ -1,8 +1,8 @@
-$ mao setup  # on an 80-column terminal
+$ notre setup  # on an 80-column terminal
 ◻ Pick a default model
   The cheapest available model is offered first; with no account the offline
   fallback answers until you add one, which
-  `mao accounts add --kind api --provider anthropic` does.
-  or: mao config set agent-loop.defaultModel offline/default
+  `notre accounts add --kind api --provider anthropic` does.
+  or: notre config set agent-loop.defaultModel offline/default
   · left for later
-1 step left: run `mao setup` again when ready (`--skip <plugin>/<id>` stops asking)
+1 step left: run `notre setup` again when ready (`--skip <plugin>/<id>` stops asking)

@@ -1,10 +1,10 @@
-$ mao plugins create notes-demo --description "Demo notes." --activate
-created notes-demo in <tmp>/project/.maocode/plugins/notes-demo (notes-demo.hello)
+$ notre plugins create notes-demo --description "Demo notes." --activate
+created notes-demo in <tmp>/project/.notrecode/plugins/notes-demo (notes-demo.hello)
 tests passed (exit 0)
 activated notes-demo 0.1.0 · generation <n>
-Live: try `mao ops run notes-demo.hello '{"name":"Ada"}'`; after editing, `mao plugins update notes-demo`.
+Live: try `notre ops run notes-demo.hello '{"name":"Ada"}'`; after editing, `notre plugins update notes-demo`.
 
-$ mao ops run notes-demo.hello '{"name":"Ada"}'
+$ notre ops run notes-demo.hello '{"name":"Ada"}'
 {
   "greeting": "Hello, Ada!"
 }

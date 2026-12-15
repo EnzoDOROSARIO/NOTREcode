@@ -1,7 +1,7 @@
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { HttpServer, HttpServerResponse } from 'effect/http'
@@ -20,6 +20,7 @@ const deadEndpoint = Effect.gen(function* () {
       }).pipe(Effect.provideContext(context))
     }),
   )
+
   return address.startsWith('http') ? address : `http://${address}`
 })
 
@@ -27,6 +28,7 @@ const deadEndpoint = Effect.gen(function* () {
 const scratchDatabase = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-otlp-health-' }), 'state.db')
 })
 

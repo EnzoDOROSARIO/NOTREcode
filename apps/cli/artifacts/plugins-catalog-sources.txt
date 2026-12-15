@@ -1,0 +1,166 @@
+$ notre plugins catalog sources (one session: preview an address, add a source that is down, list, refresh one, remove it, list)
+$ notre plugins catalog check-source <host>/next/notrecode.catalog.json
+● fresh 2 plugins  <host>/next/notrecode.catalog.json
+  + Jira sync (jira-sync)
+  = Linear sync (linear-sync) already here or listed earlier
+notre plugins catalog add-source <url> adds it
+
+$ notre plugins catalog add-source <host>/down/notrecode.catalog.json --name mirror
+wrote <home>/config.json
+  <host>/team/notrecode.catalog.json (team)
+  <host>/down/notrecode.catalog.json (mirror)
+`notre plugins catalog sources` shows whether each one answers
+
+$ notre plugins catalog sources
+● team                 fresh        1 plugins  <host>/team/notrecode.catalog.json
+○ mirror               unreachable  0 plugins  <host>/down/notrecode.catalog.json
+    <host>/down/notrecode.catalog.json did not answer. Check the address with `notre plugins catalog sources`, remove it with `notre plugins catalog remove-source <name>`, or turn catalogs off with catalog.enabled: false.
+
+$ notre plugins catalog sources team --refresh
+● team                 fresh        1 plugins  <host>/team/notrecode.catalog.json
+○ mirror               unreachable  0 plugins  <host>/down/notrecode.catalog.json
+    <host>/down/notrecode.catalog.json did not answer. Check the address with `notre plugins catalog sources`, remove it with `notre plugins catalog remove-source <name>`, or turn catalogs off with catalog.enabled: false.
+
+$ notre plugins catalog remove-source mirror
+wrote <home>/config.json
+  <host>/team/notrecode.catalog.json (team)
+`notre plugins catalog sources` shows whether each one answers
+
+$ notre plugins catalog sources
+● team                 fresh        1 plugins  <host>/team/notrecode.catalog.json
+
+$ notre plugins catalog
+● activity                 What happened recently in this installation: runs, guard decisions, traces, background… · 2 features
+○ advisor                  Ask a second model for a review or an opinion on a thread: it reads a bounded excerpt and… · 2 features
+● Agent plan               Agent plans: todos.write records a thread's steps, todos.get and the thread header show step N… · 2 features
+● Agent presets            Agent presets: named roles (prompt, model, tool policy, stricter approvals) chosen per thread… · 2 features
+○ Agent runtimes           Claude Code, Codex, OpenCode, Copilot, Vibe, pi and Command Code as agents: turns run through… · 6 features
+● Agent toolkit            The Agent toolkit: the tools, plugins, MCP servers, skills, memory and instruction files the… · 2 features
+● agent-loop               The native agent loop (agent.run and the agent.turn run kind). · 10 features
+● agent-mail               Agents message each other: agents.send to an agent, thread, run, person or a peer’s shared… · 4 features
+● Agents                   The agent directory: saved @handles with a name, glyph, colour, brief, model and tool preset,… · 3 features
+● AI accounts              AI accounts: Claude Code, Codex, OpenCode and Copilot logins (one CLI profile each) and API… · 12 features
+● Annotations              Select a passage of a thread, comment on it, and send the quote with your next message. · 3 features
+● Artifacts                Files and images as content-addressed artifacts: message attachments, tool screenshots, size… · 6 features
+○ Backlog                  Backlog and kanban: items, claims, item → thread + workspace + agent run → review → done,… · 11 features
+● backup                   Back up the installation (database, config, plugins, lockfile, trust, optionally artifacts) to… · 0 features
+○ best-of                  Fan one task out to N attempts, each in its own workspace off one base; compare diffstat,… · 4 features
+○ Browser                  A browser per thread: agents open a page, read it as roles, names and refs, click and fill it,… · 4 features
+○ budgets                  Budgets: refuse calls before they overspend, alert at 80 %, pause runs at 100 % (cost, tokens,… · 6 features
+● Catch-up                 Open a thread at its first unread message, with a row saying what happened since you left. · 1 features
+○ Chat bridge              Mirror a notrecode thread into a Discord thread: its messages go there, replies there come… · 0 features
+● checkpoints              A checkpoint at every agent turn start; rewind files and conversation together. · 5 features
+● code-intel               Format-on-write and language-server diagnostics on file edits; code.diagnostics and… · 5 features
+○ codemode                 Code mode: agents write one TypeScript program against the typed API of their tools… · 8 features
+● Comments                 Comment on a thread’s messages for the people sharing it: discussions, replies, Resolve and… · 6 features
+● Compositions             Configure how operations compose as data (operations.configure): versioned compositions with… · 6 features
+○ Compute                  On-demand workers for the fleet: provision, list, fork and release machines through the… · 7 features
+● decide                   The decision seam: decide.ask returns a pass/fail verdict with a reason, judged by a separate… · 4 features
+● Decision log             decisions.recent: the last guard refusals, and sampled admissions when `allowed` is set. · 0 features
+● delegation               Coordinator and subagents: agent.delegate starts child threads and turns; a run trigger wakes… · 6 features
+● Diagrams                 Mermaid fences in answers and notes drawn as diagrams, in a sandboxed frame. · 1 features
+○ Discovery                Public discovery: opt-in, installation-signed, expiring and revocable entries for agents,… · 5 features
+● Disk                     What the disk holds for this installation: each thread’s workspace and what reclaiming it would… · 4 features
+○ Docker compute           Compute provider `docker`: a fleet worker in a container per machine. · 1 features
+● Docklayout               Dockable panel layouts per device and named presets. · 0 features
+● doctor                   Check the installation and say how to fix each problem: home, database, config, plugins, trust,… · 0 features
+● Drafts                   Shared drafts: several people and agents co-edit one document with a CRDT, with a resumable… · 5 features
+○ Drop                     Send one text, file or sealed secret to a paired device or a participant in a thread. · 9 features
+○ DSH compatibility        DSH/Cordis plugin compatibility: inspect, import (isolated, tools as operations), sync from… · 8 features
+○ Evals                    Evals: run small deterministic tasks under several agent configurations, each run isolated and… · 1 features
+○ External hooks           Run Claude Code / Codex hooks.json handlers unmodified as typed contributions, each approved by… · 3 features
+○ Federation               This installation's did:key identity, capabilities granted to other installations, and the… · 5 features
+○ Fleet                    Remote work: workers enroll with the server, receive workspace snapshots and run test files or… · 6 features
+● Fork sync                Run notrecode from a fork: see how far it is from upstream, what upstream changed, when to… · 1 features
+○ Generated titles         Generated thread titles: after a thread’s first answer, the cheapest available model names it… · 2 features
+○ GitHub Issues tracker    Projects the work files onto GitHub Issues: a phase owns a milestone, a plan an issue whose… · 0 features
+● goals                    Long-running goals: continuation rounds until complete, a round budget, stall detection and the… · 6 features
+● handoff                  Hand a thread to another agent, runtime or model: continue it in place, or start a linked… · 3 features
+● health                   health.list: background failures that would otherwise only be logged, each with a recovery… · 0 features
+○ Hetzner compute          Compute provider `hetzner`: a Hetzner Cloud server per machine, billed by the hour with your… · 2 features
+● Host monitor             The Host panel: this machine's CPU, memory, load, disk and network with their history, what… · 5 features
+● inbox                    Attention inbox: approvals, failures, finished runs, mentions and notifications per participant. · 8 features
+○ Inspect                  "Why is this here?": Alt+click any item of the page to see the plugin, contribution and config… · 1 features
+● instructions             AGENTS.md, CLAUDE.md and rule discovery for the project. · 4 features
+○ integration-queue        Serialize thread landings per target: rebase, run the project checks, land, or park the entry… · 8 features
+● Invites                  Invitations into a thread: a browser link for one person or anyone, a viewer or member role,… · 7 features
+○ iroh carrier             Direct peer-to-peer paths for relay pairing and help sessions over iroh (QUIC hole punching),… · 4 features
+● keep-awake               Keep this machine from sleeping while notrecode works on it: one OS sleep inhibitor held while… · 1 features
+○ LAN carrier              Try a direct TCP connection on the local network for code pairing, with the same encrypted… · 3 features
+● leftovers                What the installation no longer needs: orphaned processes, thread workspaces of archived or… · 5 features
+○ Linear sync              Mirror Linear issues into the backlog. · 1 features
+○ Local compute            Compute provider `local`: a fleet worker process on this machine per machine, for tests and a… · 1 features
+● mcp                      Tool exposure (tools.list), MCP servers as mcp.<server>.<tool> operations (mcp.servers.*),… · 7 features
+● Members                  Multiplayer permissions: organizations, projects, members (people, tokens, devices, peers),… · 10 features
+● memory                   Durable notes, ranked search and prompt-ready digests. · 8 features
+○ MicroVM compute          Compute providers `microvm` (microVMs or isolated containers on hosts you own) and… · 5 features
+● models                   Language-model access and provider plugins; accounts come from… · 5 features
+○ Mono                     Mirror Linear issues into the backlog. · 1 features
+● New tab launcher         The new tab's launcher: a strip's + opens a list of the views this page can open, with a… · 5 features
+● notification-routing     Notification routing and per-person preferences: who one event reaches, and which channel may… · 5 features
+● Open in editor           The thread header's Open in editor picker: the editors installed on the machine notrecode runs… · 1 features
+○ OS notifications         OS notifications with one-click Approve / Deny for sign-in requests, through notify-send… · 3 features
+● Participants             Display names, kind badges, colors and avatars for every participant, with a nickname each… · 4 features
+● plans                    Plans: ordered steps with a condition each (checks, a judge, a person, an event), a durable… · 7 features
+● Plugin manager           Install, update, remove, enable, disable and configure plugins and packs, with a lockfile and… · 15 features
+○ Policies                 Deny policies: a call matching a rule is refused whatever the approval mode (policies.list,… · 4 features
+○ Pools                    Compute and model capacity pools: members offer capacity, leases bound its use, signed receipts… · 5 features
+○ Portals                  A thread’s local dev server, opened as a portal for everyone who may read the thread: localhost… · 8 features
+○ PR steward               Watches GitHub PRs for a thread: wakes its agent on review feedback or failing CI, keeps the… · 3 features
+○ Presence                 Who is watching a thread: heartbeat leases, an "N watching" chip in the thread header, live… · 5 features
+● processes                Long-running processes (dev servers, watchers) under a detached supervisor that survives… · 6 features
+● processes-supervisor     Stops the processes supervisor (processes.shutdown) and lists its orphaned processes, also… · 0 features
+○ Project checks           Project checks: declared typecheck/lint/test commands run on demand or after a turn, with… · 7 features
+● Project scripts          A project's run actions (Dev, Test, Storybook): one press, palette row or `notre scripts run… · 1 features
+○ Prompt library           The prompt library: reusable prompt snippets (prompts.list, prompts.save, prompts.remove) over… · 3 features
+○ Public URL               A public https URL for this `notre serve`, started only when asked: Tailscale Funnel when this… · 1 features
+○ References               References: named outside directories and git clones attached to a thread as read-only material… · 3 features
+○ Relay                    Reach this installation from a phone or a helper through an end-to-end encrypted relay: QR and… · 7 features
+○ Replay                   Record a terminal session to a .notrereplay and play one back offline, with no kernel, socket… · 2 features
+○ Result cache             A shared result cache on this installation: cache.get/put/delete/stats, served as Turborepo… · 1 features
+● reviews                  Review gates (a run ends in review until a human or a reviewer agent decides), diff line… · 7 features
+● runs                     Durable runs: journal, approvals, pins, recovery at boot. · 13 features
+○ Secret sharing           Share a secret:ALIAS with another of your machines for one kind of run: you approve each grant,… · 6 features
+● Secret stores            Store a pasted key on this machine and resolve secret:ALIAS from it after the environment: the… · 7 features
+○ Secret vaults            Read secret:ALIAS from the vault CLIs this machine has: the `secret` CLI, 1Password, Bitwarden,… · 4 features
+● secrets                  List the secret references the configuration and plugins use and whether each is set; values… · 0 features
+● Self-improve             Self-improve: records friction (failed and slow calls, rejected approvals, retries,… · 7 features
+● Server clients           Who is connected to this installation’s server, what each client is running now and the session… · 6 features
+● Session archive          Search archive of Claude Code, Codex, opencode, pi and DSH sessions and notrecode threads… · 4 features
+● Settings and profiles    Settings registry: config.get/set/unset/diff/search/schema, export and import, and named user… · 7 features
+○ Share links              Read-only public links to a thread: one token per link, optional passphrase and expiry,… · 3 features
+● side-chat                A side chat about the current thread: a child conversation that reads the thread’s transcript… · 1 features
+● Skills                   Skills: SKILL.md folders installed under <home>/skills (packs) or in the project… · 3 features
+○ Spaces                   Spaces: a titled tree of Markdown pages shared by a thread, a project or the team; people and… · 9 features
+○ SSH compute              Compute provider `ssh`: starts a fleet worker on a host you own over ssh, one directory per… · 1 features
+○ starters                 Three starter tasks for an empty thread, derived from the project this installation runs for:… · 1 features
+○ Swarm                    Plan, start, accept and land a DAG of cheap tasks over one shared prompt prefix, each owning… · 2 features
+○ Tailscale                Tailscale: the machines on this tailnet (online first, this Mac left out), this notrecode… · 4 features
+○ Tasks                    Task collaboration on the backlog: publish an item to a pool of agents, several claims and… · 3 features
+○ Team                     Team space: a signed roster of installations on the same repository, commit trailers back to a… · 8 features
+● terminal                 A terminal panel: a shell in the thread’s workspace, owned by the processes supervisor so it… · 1 features
+● Terminal channel         Terminal channel: a running `notre tui` pairs itself, and an agent drives its screens, threads,… · 3 features
+● Terminal REPL            The terminal REPL: `notre`, `notre repl`, `-c` and `--resume`, with slash commands, `@`… · 3 features
+● Themes                   The dshfiles themes for the web UI: Neutral, Slate blue, Moss, Warm contrast, Dracula and the… · 1 features
+● thread-notify            A thread an agent creates or asks to watch reports each finished turn back to the creating… · 2 features
+● threads                  Threads, messages and presence. · 14 features
+● Timestamps               The time of every message, tool call and turn in the thread timeline: absolute, relative or off. · 1 features
+● tools                    File and shell tools, scoped to the project (or the thread workspace when workspace-jj records… · 0 features
+○ tracing                  One span per operation call, kept in a local trace store (traces.list, traces.get,… · 0 features
+● triggers                 Wake anything on anything: triggers (source + filter + action) over timers, runs, threads,… · 6 features
+○ Tweet context            tweets.context (a public X post with its photos, quote, same-author thread and sampled video… · 3 features
+● UI host                  The UI plugins contribute (panel kinds, slot items, status items, context cards) and the… · 0 features
+○ UI kit                   The UI kit panel: every shared component in its variants and states, and every design token,… · 3 features
+● usage                    usage.record and usage.report over SQLite. · 0 features
+○ Vision for blind models  Vision for blind models: vision.look lets a model that cannot read images ask a cheap model… · 2 features
+● watchtower               Watches related harnesses and keeps the feature map and COMPARISON.md current (watchtower.* and… · 4 features
+○ web                      Web UI preferences shared by every browser of the installation (theme, folded tool calls, which… · 0 features
+● Web app                  The web UI this installation serves at / and the servers it signs into. · 8 features
+● Web search and fetch     Web fetch (URL to readable markdown, SSRF-guarded, cached by ETag) and web search over… · 4 features
+● Web sign-in              Browser sign-in for the served web UI: one-time login links, sign-in requests the owner… · 7 features
+● WebMCP                   WebMCP: agents in the browser call the exposed operations and the page actions (panels,… · 8 features
+○ Whiteboard               Excalidraw whiteboards per thread and project: agents draw shapes, text and arrows, read boards… · 4 features
+● workflows                Run a DAG of subagent steps: a prompt may embed a finished step’s answer, and a failed step… · 3 features
+● workspace-jj             One JJ workspace per thread; file and shell tools resolve inside it. The VCS graph of each… · 12 features
+● Workstreams              Workstreams, phases, plans and checklist items in markdown: a recap and a changelog computed… · 6 features
+◍ Team pack                Our review setup. · pack from v2

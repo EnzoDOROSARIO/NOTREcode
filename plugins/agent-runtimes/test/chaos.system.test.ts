@@ -2,11 +2,12 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
 import { Host } from '@notrecode/host'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Fiber, FileSystem, Path, Schedule, type Scope } from 'effect'
 import { gone, keeperOf, messagesOf, scratch, session, textOf } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The chaos matrix of plans/work/runtime-hardening.md §2.2 (R4): one process killed (`SIGKILL`) at one step of a turn.
@@ -66,7 +67,7 @@ const hangingTurn = (home: string) =>
     const host = yield* Host
     const thread = yield* kernel.invoke(threadsCreate, { title: 'chaos' })
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'work' }] })
-    const runId = crypto.randomUUID()
+    const runId = WallClock.randomId()
     const drive = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', runId, wait: true }))
     const record = yield* keeperOf(home, runId)
     // Golden rule 13 even when an assertion fails first: nothing this case started outlives it.
@@ -76,6 +77,7 @@ const hangingTurn = (home: string) =>
         host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore),
       ),
     )
+
     return { threadId: thread.id, runId, record, drive }
   })
 

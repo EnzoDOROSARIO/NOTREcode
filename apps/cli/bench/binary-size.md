@@ -1,6 +1,6 @@
 # Release binary size: where the bytes go
 
-Chunk C0b of [plans/work/cli-core-split.md](../../../plans/work/cli-core-split.md): before building packs (C3, C5, C6),
+Chunk C0b of [the CLI core split](../../../plans/work/composition-from-profiles.md#102-the-cli-core-split): before building packs (C3, C5, C6),
 how much of a release binary is the Bun runtime, how much is the JS, its bytecode and the embedded UI, and how much a
 core-only binary (S1 bootstrap + S15 offline set) saves against today's full set.
 

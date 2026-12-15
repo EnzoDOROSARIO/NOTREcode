@@ -63,6 +63,7 @@ export const untilReadyLine = (options: {
             Effect.catchCause(() => Effect.void),
           )
         : Fiber.interrupt(drain)
+
       return { ready: Option.none<string>(), stderr: yield* Ref.get(tail) }
     }),
   ).pipe(Effect.catch(error => Effect.succeed({ ready: Option.none<string>(), stderr: String(error) })))

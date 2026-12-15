@@ -1,2 +1,2 @@
-$ mao questions list
+$ notre questions list
 no pending questions.

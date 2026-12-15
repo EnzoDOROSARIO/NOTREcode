@@ -39,6 +39,7 @@ const snapshot = (directory: string): Effect.Effect<ReadonlyArray<string>, unkno
           },
           { concurrency: 'unbounded' },
         )
+
         return parts.flat()
       })
     return yield* walk(directory)
@@ -48,6 +49,7 @@ const snapshot = (directory: string): Effect.Effect<ReadonlyArray<string>, unkno
 const threadsOf = (options: { readonly home: string; readonly project: string }) =>
   Effect.gen(function* () {
     const listed = yield* runCliIn({ ...options, args: ['threads', 'list', '--json'], terminal: true })
+
     assert.isTrue(listed.success, listed.output)
     return Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ threads: Schema.Array(Schema.Unknown) })))(listed.stdout).threads
   })

@@ -1,12 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { runConformance } from '@notrecode/conformance'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
 import { packsPreview, pluginsConfigure, pluginsInstall } from '@notrecode/plugin-manager/contracts'
-import { builtinPlugins, local } from '@notrecode/runtime'
+import { local } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
 import hello from '../guide/hello-plugin/src/plugin.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * A home inside this package, as an installation would be: the installed copy imports `effect` and `@notrecode/*` from
@@ -15,13 +16,14 @@ import hello from '../guide/hello-plugin/src/plugin.ts'
 const scratchHome = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = path.join(import.meta.dirname, '..', '.runtime', crypto.randomUUID())
+  const root = path.join(import.meta.dirname, '..', '.runtime', WallClock.randomId())
   yield* fs.makeDirectory(root, { recursive: true })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
   // The guide's plugin is installed untrusted, with the empty grant its manifest asks for, and this test claims that it
   // still loads and serves: a host that cannot take the network away (the GitHub runner forbids unprivileged user
   // namespaces) would refuse the child instead, so the installation runs such plugins with the network anyway.
   yield* fs.writeFileString(path.join(root, 'config.json'), JSON.stringify({ plugins: { isolationNetwork: { allowUnenforced: true } } }))
+
   return root
 })
 
@@ -58,7 +60,7 @@ describe('the guide’s hello plugin, installed', () => {
           assert.include(JSON.stringify(preview), 'hello')
         }).pipe(
           Effect.provide(
-            local({ project: null, pluginLoad: 'once', builtins: [...builtinPlugins, pluginManagerBuiltin] }).pipe(
+            local({ project: null, pluginLoad: 'once', builtins: distribution => [...distribution, pluginManagerBuiltin] }).pipe(
               Layer.provideMerge(Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))),
             ),
           ),

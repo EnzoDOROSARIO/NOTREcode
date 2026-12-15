@@ -1,21 +1,21 @@
 import { type ComputeAdapter, notConfigured, registerAdapter } from '@notrecode/compute/adapter'
 import { ComputeFailure, type Isolation, type ProviderInfo } from '@notrecode/compute/contracts'
 import { Shell } from '@notrecode/compute/shell'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { reportHealth } from '@notrecode/observability/health'
 import { Duration, Effect, FileSystem, Option, Path, Redacted, Schema, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { MicrovmCloudOptions } from './options.ts'
 
 /** Resolves `secret:ALIAS` server-side; the runtime passes its Secrets service. */
-export type ResolveSecret = (ref: string) => Effect.Effect<Redacted.Redacted<string>, { readonly message: string }>
+type ResolveSecret = (ref: string) => Effect.Effect<Redacted.Redacted<string>, { readonly message: string }>
 
 export interface MicrovmCloudPluginOptions extends MicrovmCloudOptions {
   readonly resolveSecret?: ResolveSecret | undefined
 }
 
-/** The provider id `compute.providers` lists and `fleet.compute.onDemand.provider` names. */
-export const microvmCloudProvider = 'microvm-cloud'
+/** The provider id `compute.providers` lists and `compute.onDemand.provider` names. */
+const microvmCloudProvider = 'microvm-cloud'
 
 /** A sandbox carries this label with its machine id, so a replay can tell its own sandbox from a stranger of that name. */
 const handleLabel = 'notrecode.compute'
@@ -153,6 +153,7 @@ const cli = (input: {
         [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
         { concurrency: 'unbounded' },
       )
+
       const outcome: CliOutcome = { exitCode: Number(exitCode), stdout, stderr }
       return outcome
     }),
@@ -180,7 +181,7 @@ const exactlyLabeled = (stdout: string, machineId: string) => {
 }
 
 const configHint =
-  'Set fleet.compute.microvmCloud: { "enabled": true, "msb": "/abs/path/to/msb", "image": "<repo>@sha256:<digest>", "apiKey": "secret:MSB_API_KEY", "coordinatorUrl": "wss://<host>/fleet" } (notre config edit), then retry.'
+  'Set compute-microvm.cloud to { "msb": "/abs/path/to/msb", "image": "<repo>@sha256:<digest>", "apiKey": "secret:MSB_API_KEY", "coordinatorUrl": "wss://<host>/fleet" } (notre plugins configure compute-microvm), then retry.'
 
 const describeInfo = (options: MicrovmCloudOptions, configured: boolean, hint: string | null): ProviderInfo => ({
   provider: microvmCloudProvider,
@@ -226,18 +227,18 @@ export const microvmCloudPlugin = (options: MicrovmCloudPluginOptions = {}) =>
       if (resolveSecret === undefined)
         return refuse(`no secret resolver: compute-microvm's managed backend runs inside \`notre serve\`, which resolves ${apiKeyRef}.`)
       if (!secretRefShape.test(apiKeyRef))
-        return refuse(`fleet.compute.microvmCloud.apiKey must be a secret reference such as "secret:MSB_API_KEY" (got ${apiKeyRef}).`)
+        return refuse(`compute-microvm.cloud.apiKey must be a secret reference such as "secret:MSB_API_KEY" (got ${apiKeyRef}).`)
       if (msb === undefined || !msb.startsWith('/'))
         return refuse(
-          `fleet.compute.microvmCloud.msb must be the absolute path of the pinned msb 0.8.x binary (got ${msb ?? 'nothing'}); this adapter never looks one up on PATH and never installs one.`,
+          `compute-microvm.cloud.msb must be the absolute path of the pinned msb 0.8.x binary (got ${msb ?? 'nothing'}); this adapter never looks one up on PATH and never installs one.`,
         )
       if (image === undefined || !digestShape.test(image))
         return refuse(
-          `fleet.compute.microvmCloud.image must be an OCI image pinned by digest, \`repository@sha256:<64 hex>\`, carrying the worker at /usr/local/bin/notre (got ${image ?? 'nothing'}); a tag can move between two provisions.`,
+          `compute-microvm.cloud.image must be an OCI image pinned by digest, \`repository@sha256:<64 hex>\`, carrying the worker at /usr/local/bin/notre (got ${image ?? 'nothing'}); a tag can move between two provisions.`,
         )
       if (coordinatorUrl === undefined)
         return refuse(
-          'fleet.compute.microvmCloud.coordinatorUrl is required: the worker inside the sandbox dials it, and the enrollment URL is the coordinator’s own view (often loopback), so the guest would dial itself.',
+          'compute-microvm.cloud.coordinatorUrl is required: the worker inside the sandbox dials it, and the enrollment URL is the coordinator’s own view (often loopback), so the guest would dial itself.',
         )
       const parsed = yield* Effect.try(() => new URL(coordinatorUrl)).pipe(Effect.option)
       if (
@@ -248,7 +249,7 @@ export const microvmCloudPlugin = (options: MicrovmCloudPluginOptions = {}) =>
         parsed.value.hostname === '::'
       )
         return refuse(
-          `fleet.compute.microvmCloud.coordinatorUrl must be an absolute ws://, wss://, http:// or https:// URL a remote sandbox can reach, not a wildcard address (got ${coordinatorUrl}); a hosted setup uses wss:// or https://.`,
+          `compute-microvm.cloud.coordinatorUrl must be an absolute ws://, wss://, http:// or https:// URL a remote sandbox can reach, not a wildcard address (got ${coordinatorUrl}); a hosted setup uses wss:// or https://.`,
         )
 
       const services = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>()
@@ -277,7 +278,7 @@ export const microvmCloudPlugin = (options: MicrovmCloudPluginOptions = {}) =>
           : Effect.fail(
               new ComputeFailure({
                 message: `the msb at ${msb} is not the pinned 0.8.x release (${exitLine(outcome)})`,
-                hint: `Point fleet.compute.microvmCloud.msb at an msb 0.8.x binary; this adapter never installs or upgrades one.`,
+                hint: `Point compute-microvm.cloud.msb at an msb 0.8.x binary; this adapter never installs or upgrades one.`,
               }),
             )
       const version = cli({ msb, args: MicrovmCloudCli.version(), env: env(undefined), timeoutMs: 30_000, what: 'read the msb version', hint }).pipe(
@@ -336,6 +337,7 @@ export const microvmCloudPlugin = (options: MicrovmCloudPluginOptions = {}) =>
             // the sandbox a later destroy must remove.
             yield* key
             yield* version
+
             const handle: Handle = { name, image }
             return { handle: encodeHandle(handle), isolation: cloudIsolation }
           }).pipe(Effect.provideContext(services), Effect.withSpan('microvm cloud create', { attributes: { machineId: input.machineId } })),
@@ -354,7 +356,7 @@ export const microvmCloudPlugin = (options: MicrovmCloudPluginOptions = {}) =>
                 error =>
                   new ComputeFailure({
                     message: `cannot create this adapter's msb home at ${home}: ${error.message}`,
-                    hint: `Point fleet.compute.microvmCloud.homeRoot at a directory the server can write, then retry.`,
+                    hint: `Point compute-microvm.cloud.homeRoot at a directory the server can write, then retry.`,
                   }),
               ),
             )

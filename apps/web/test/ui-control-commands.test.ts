@@ -1,11 +1,10 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { islands } from '../src/web/effect-ui/islands.ts'
+import { islands, type IslandEntry } from '../src/web/effect-ui/islands.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { shellPageActions } from '../src/web/page-actions.ts'
-import { pageActions, paletteless } from '../src/web/shell-actions.ts'
-import { ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
+import { ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { loadShellActions } from '../src/web/views/palette.ts'
 import { WebCommands } from '../src/web/ui-control/commands.ts'
 import { webPlaceOf, webUiSnapshot } from '../src/web/ui-control/snapshot.ts'
@@ -20,7 +19,7 @@ import { bootModel } from './fixtures/shell-root.ts'
 const place = webPlaceOf('http://127.0.0.1:7340/')
 
 /** The shell with one thread tab focused, its message box holding `draft`, a gate parked at `approval`. */
-const frame = (options: { readonly draft?: string; readonly busy?: boolean; readonly approval?: string | null; readonly review?: boolean } = {}) => {
+const frame = (options: { readonly draft?: string; readonly busy?: boolean; readonly approval?: string | null } = {}) => {
   const shell = bootModel()
   const panel = ThreadPanelPart.init().model
   const tab = {
@@ -31,7 +30,6 @@ const frame = (options: { readonly draft?: string; readonly busy?: boolean; read
       runId: options.busy === true || options.approval != null ? 'run-1' : '',
       pendingApproval: options.approval == null ? null : { key: options.approval },
     },
-    reviewCard: options.review === true ? { ...panel.reviewCard, review: { ...panel.reviewCard.review, id: 'r1', status: 'pending' } } : panel.reviewCard,
   }
   return webUiSnapshot({ ...shell, currentPanel: 'p1', threads: { p1: tab } }, place, 1)
 }
@@ -65,16 +63,8 @@ describe('the web command catalog', () => {
         .map(action => action.name)
         .toSorted(),
     )
-    // The decisions a person answers: the approval, the review, the send, the file chooser, the interrupt, the budget.
-    for (const name of [
-      'approval.approve',
-      'approval.reject',
-      'review.accept',
-      'review.requestchanges',
-      'review.reject',
-      'composer.send',
-      'composer.pickfiles',
-    ])
+    // The decisions a person answers: the approval, the send, the file chooser, the interrupt, the budget.
+    for (const name of ['approval.approve', 'approval.reject', 'composer.send', 'composer.pickfiles'])
       assert.equal(byId.get(WebCommands.id(name))?.authority, 'human', name)
     for (const name of ['thread.new', 'thread.open', 'palette.open', 'panel.open', 'composer.type'])
       assert.equal(byId.get(WebCommands.id(name))?.authority, 'any', name)
@@ -88,9 +78,8 @@ describe('the web command catalog', () => {
     assert.isFalse(byId.get(WebCommands.id('composer.removeattachment'))?.allows(idle))
     assert.isTrue(byId.get(WebCommands.id('palette.open'))?.allows(idle))
 
-    const gate = frame({ draft: 'go', busy: true, approval: 'a7', review: true })
-    for (const name of ['approval.approve', 'approval.reject', 'review.accept', 'review.requestchanges', 'review.reject', 'run.interrupt'])
-      assert.isTrue(byId.get(WebCommands.id(name))?.allows(gate), name)
+    const gate = frame({ draft: 'go', busy: true, approval: 'a7' })
+    for (const name of ['approval.approve', 'approval.reject', 'run.interrupt']) assert.isTrue(byId.get(WebCommands.id(name))?.allows(gate), name)
   })
 
   it('sets the focused panel’s turn scope through the typed page command', () => {
@@ -120,18 +109,18 @@ describe('the web command catalog', () => {
   })
 
   it('binds every generated island row to the command that opens it, and refuses a view it no longer registers', () => {
-    const panelIsland = islands.find(entry => entry.place === 'panel')
-    const settingsIsland = islands.find(entry => entry.place === 'settings')
-    assert.isDefined(panelIsland)
-    assert.isDefined(settingsIsland)
-    if (panelIsland === undefined || settingsIsland === undefined) return
-    assert.deepEqual(WebCommands.binding(`island.${panelIsland.id}`, {}, islands), WebCommands.islandBinding(panelIsland))
+    // The core registers no island of its own now; two made-up entries stand for a panel view and a Settings tab.
+    const load = () => Promise.reject(new Error('never loaded'))
+    const panelIsland: IslandEntry = { id: 'a-panel-view', label: 'A panel view', icon: '', place: 'panel', load }
+    const settingsIsland: IslandEntry = { id: 'a-settings-view', label: 'A settings view', icon: '', place: 'settings', load }
+    const registered: ReadonlyArray<IslandEntry> = [panelIsland, settingsIsland]
+    assert.deepEqual(WebCommands.binding(`island.${panelIsland.id}`, {}, registered), WebCommands.islandBinding(panelIsland))
     assert.deepEqual(WebCommands.islandBinding(panelIsland), { id: 'page.panel.open', input: { kind: panelIsland.id } })
     assert.deepEqual(WebCommands.islandBinding(settingsIsland), { id: 'page.settings.section', input: { section: `island:${settingsIsland.id}` } })
     assert.isTrue(byId.has('page.panel.open'))
     assert.isTrue(byId.has('page.settings.section'))
     // A row for a view this page no longer registers still names the generic opener, whose own refusal carries the next step.
-    assert.deepEqual(WebCommands.binding('island.a-view-that-left', {}, islands), { id: 'page.panel.open', input: { kind: 'a-view-that-left' } })
+    assert.deepEqual(WebCommands.binding('island.a-view-that-left', {}, registered), { id: 'page.panel.open', input: { kind: 'a-view-that-left' } })
   })
 
   it('binds every row of the palette and every key the shell answers to a declared command', () => {
@@ -139,17 +128,27 @@ describe('the web command catalog', () => {
       const bound = WebCommands.binding(action.name, {}, islands)
       assert.isTrue(byId.has(bound.id), `${action.name} binds to ${bound.id}, which ${bound.id.startsWith('page.island.') ? 'does not exist' : 'is declared'}`)
     }
-    for (const binding of WebCommands.keys) assert.isTrue(byId.has(binding.command), `${binding.keys} runs ${binding.command}`)
+    const keys = WebCommands.keys(commands)
+    for (const binding of keys) assert.isTrue(byId.has(binding.command), `${binding.keys} runs ${binding.command}`)
     // The sheet's own row, bound where the shell can answer it before the sheet's chunk has loaded (QA web #2).
-    assert.strictEqual(WebCommands.keys.find(binding => binding.keys === '?')?.command, WebCommands.id('shortcuts.open'))
+    assert.strictEqual(keys.find(binding => binding.keys === '?')?.command, WebCommands.id('shortcuts.open'))
     // Every command is reachable: a palette row, a key, or a named reason it is reached another way.
     const boundIds = new Set([
       ...commands.map(action => WebCommands.binding(action.name, {}, islands)).map(bound => bound.id),
-      ...WebCommands.keys.map(binding => binding.command),
+      ...keys.map(binding => binding.command),
     ])
     const unbound = declared.filter(command => !boundIds.has(command.id)).map(command => command.id)
     assert.deepEqual(unbound, [], 'every command has a binding')
-    for (const name of Object.keys(paletteless)) assert.isTrue(byId.has(WebCommands.id(name)), `${name} is declared`)
+  })
+
+  it('reads a key the frame decides from the action that declares it, before the keys that always run', () => {
+    const keys = WebCommands.keys(commands)
+    const escape = keys.filter(binding => binding.keys === 'Escape').map(binding => binding.command)
+    assert.includeMembers(escape, [WebCommands.id('overlays.dismiss'), WebCommands.id('menu.toggle'), WebCommands.id('replay.close')])
+    const modK = keys.filter(binding => binding.keys === 'Mod+K').map(binding => binding.command)
+    assert.deepEqual(modK, [WebCommands.id('overlays.dismiss'), WebCommands.id('palette.open')], 'the closing ⌘K comes first')
+    assert.strictEqual(WebCommands.key({ snapshot: frame(), keys: 'Mod+K', actions: commands })?.command, WebCommands.id('palette.open'))
+    assert.isUndefined(WebCommands.key({ snapshot: frame(), keys: ',', actions: commands }), 'the replay keys answer only while a thread replays')
   })
 
   it('registers a page tool exactly for the commands an agent may run', () => {
@@ -170,7 +169,6 @@ describe('the web command catalog', () => {
       'composer.recall',
       'composer.removeattachment',
       'composer.reuse',
-      'composer.starter',
       'composer.type',
       'composer.where',
       // The connection card's Later puts the reload off; Retry now dials again or reloads. Neither sends anything.
@@ -236,6 +234,7 @@ describe('the web command catalog', () => {
       'tab.close',
       'tab.closeothers',
       'tab.closeright',
+      'tab.keep',
       'tab.layout',
       'tab.menu',
       'tab.new',
@@ -246,7 +245,6 @@ describe('the web command catalog', () => {
       // A plain chat's folder, picked once it needs one: it sends nothing.
       'thread.folder',
       'thread.folder.pick',
-      'thread.holds',
       'thread.image.close',
       // An image's menu: Copy image and Download; Show in Finder opens a window on the server's screen, a person's choice.
       'thread.image.copy',
@@ -313,10 +311,11 @@ describe('the web command catalog', () => {
     )
   })
 
-  it('refuses to load an action no command covers, with the edit that resolves it', () => {
-    const actions = pageActions()
-    // SAFETY: the catalog only reads `name`; a real action's other fields stand in so the declaration shape matches.
-    const stranger = [...actions, { ...actions[0], name: 'a.stranger' } as (typeof actions)[number]]
-    assert.throws(() => WebCommands.of(stranger), /the web action `a.stranger` has no command spec/u)
+  it('reads every command’s state paths from the action that declares it', () => {
+    for (const command of declared) assert.isAbove(command.affects.length, 0, `${command.id} names the state it moves`)
+    for (const action of commands) {
+      const command = byId.get(WebCommands.id(action.name))
+      if (command !== undefined) assert.deepEqual(command.affects, action.affects, action.name)
+    }
   })
 })

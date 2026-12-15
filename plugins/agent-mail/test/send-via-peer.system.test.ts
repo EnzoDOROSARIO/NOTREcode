@@ -31,7 +31,7 @@ interface Spawned {
 
 /**
  * A port nothing listens on right now: federation signs host records naming the address peers reach this installation
- * at, so a served installation cannot bind 0 (`federation.enabled` needs a fixed, reachable address). Two of them are
+ * at, so a served installation cannot bind 0 (federation needs a fixed, reachable address). Two of them are
  * taken in one scope, so the pair is distinct; a run of this file never fights another over a hardcoded port.
  */
 const freePort = Effect.map(NodeSocketServer.makeWebSocket({ port: 0, host: '127.0.0.1' }), server => {
@@ -61,6 +61,7 @@ const notre = (options: { readonly installation: Installation; readonly args: Re
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode: Number(exitCode) } satisfies Spawned
       }),
     )
@@ -92,6 +93,7 @@ const serve = (installation: Installation) =>
       )
       const address = yield* Deferred.await(bound).pipe(Effect.timeoutOption(Duration.seconds(60)))
       if (Option.isNone(address)) return yield* Effect.die('notre serve never printed the address it bound')
+
       return { url: address.value, child }
     }),
     // Only the process this test started, and only its own pid: a shared working copy never loses someone else's server.
@@ -100,7 +102,7 @@ const serve = (installation: Installation) =>
 
 const configOf = (port: number, participant: { readonly id: string; readonly kind: string }) => ({
   server: { host: '127.0.0.1', port, tokens: [] },
-  federation: { enabled: true, publicUrl: `http://127.0.0.1:${port}` },
+  plugins: { builtin: { federation: { enabled: true, config: { publicUrl: `http://127.0.0.1:${port}` } } } },
   participant,
 })
 
@@ -138,6 +140,7 @@ describe('notre agents send --via peer against a second installation', () => {
             yield* fs.makeDirectory(home, { recursive: true })
             yield* fs.makeDirectory(project, { recursive: true })
             yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(configOf(port, participant)))
+
             return { home, project, env: { NOTRECODE_HOME: home, NOTRECODE_PROJECT: project } } satisfies Installation
           })
 
@@ -150,6 +153,7 @@ describe('notre agents send --via peer against a second installation', () => {
         const run = (installation: Installation, args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
             const result = yield* notre({ installation, args })
+
             assert.strictEqual(result.exitCode, 0, `notre ${args.join(' ')}: ${result.stderr}`)
             return result.stdout
           })
@@ -162,7 +166,8 @@ describe('notre agents send --via peer against a second installation', () => {
         const participantOfA = /"did":\s*"([^"]+)"/u.exec(ensured)?.[1] ?? assert.fail(`identities.ensure printed no did: ${ensured}`)
 
         const shared = yield* run(b, ['agents', 'share', 'default', '--with', participantOfA, '--scope', 'invoke'])
-        const agentResource = /notre:\/\/[1-9A-HJ-NP-Za-km-z]+\/agent\/default/u.exec(shared)?.[0] ?? assert.fail(`agents.share printed no resource: ${shared}`)
+        const agentResource =
+          /notre:\/\/[1-9A-HJ-NP-Za-km-z]+\/agent\/default/u.exec(shared)?.[0] ?? assert.fail(`federation.agents.share printed no resource: ${shared}`)
         yield* run(a, ['peers', 'discover', urlB, '--accept'])
 
         // `wake: false` keeps the peer from starting a turn: this proof is the delivery, not the answer (the answer over

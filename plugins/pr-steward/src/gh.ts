@@ -59,6 +59,7 @@ export const makeGh = (
           )
         const [exitCode, stdout, stderr] = yield* Effect.all([handle.exitCode, collect(handle.stdout), collect(handle.stderr)], { concurrency: 'unbounded' })
         if (Number(exitCode) !== 0) return yield* new GhFailed({ command: label, message: `${label} exited ${exitCode}: ${stderr.trim().slice(0, 300)}` })
+
         return stdout
       }),
     ).pipe(

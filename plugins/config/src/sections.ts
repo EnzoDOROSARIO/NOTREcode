@@ -1,5 +1,5 @@
-import type { KernelShape } from '@notrecode/kernel'
-import { Effect, Schema } from 'effect'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import { Effect, Record, Schema } from 'effect'
 import {
   type CompositionsSection,
   ConfigImportInvalid,
@@ -51,7 +51,7 @@ const owners = {
   skills: { plugin: 'skills', operation: 'skills.list' },
   themes: { plugin: 'themes', operation: 'themes.export' },
   compositions: { plugin: 'compositions', operation: 'compositions.get' },
-} satisfies Readonly<Record<SectionName, { readonly plugin: string; readonly operation: string }>>
+} satisfies Record.ReadonlyRecord<SectionName, { readonly plugin: string; readonly operation: string }>
 
 /** The name the exporting device's own arrangement travels under: layouts stay per device, a preset travels. */
 const currentLayoutPreset = 'Current layout'
@@ -85,6 +85,7 @@ const exportLayouts = Effect.fn('config export layouts')(function* (kernel: Sect
   const names = yield* call(kernel, 'docklayout.presets.list', {}, PresetNames)
   const presets = yield* Effect.forEach(names.presets, preset => call(kernel, 'docklayout.presets.get', { name: preset.name }, Preset))
   const current = device === undefined ? null : (yield* call(kernel, 'docklayout.get', { device }, DeviceLayout)).document
+
   const section: LayoutsSection = {
     version: 1,
     presets: [
@@ -110,11 +111,10 @@ const exportSkills = Effect.fn('config export skills')(function* (kernel: Sectio
   const skills = yield* Effect.forEach(rows, row =>
     Effect.map(call(kernel, 'skills.get', { name: row.name, files: true }, SkillContents), detail => ({
       name: row.name,
-      files: Object.fromEntries(
-        Object.entries(detail.contents ?? {}).map(([file, text]) => [file, String(SecretReferences.redact(text, `skills:${row.name}/${file}`, redacted))]),
-      ),
+      files: Record.map(detail.contents ?? {}, (text, file) => String(SecretReferences.redact(text, `skills:${row.name}/${file}`, redacted))),
     })),
   )
+
   const section: SkillsSection = { version: 1, skills }
   return section
 })
@@ -166,6 +166,7 @@ const exportSections = Effect.fn('config export sections')(function* (options: {
       ),
     )
   }
+
   return { sections, skipped }
 })
 
@@ -311,6 +312,7 @@ const planSections = Effect.fn('config import sections')(function* (options: {
       )),
     )
   }
+
   const apply = Effect.forEach(
     planned.flatMap(item => (item.apply === null ? [] : [item.apply])),
     effect =>

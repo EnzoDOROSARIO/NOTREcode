@@ -1,4 +1,4 @@
-import type { CompletionSource } from '@notrecode/mcp/contracts'
+import type { CompletionSource } from '@notrecode/runtime-contracts/exposure'
 import { Schema } from 'effect'
 import type { PaletteTool, ToolForm } from './palette-tools.ts'
 
@@ -13,13 +13,30 @@ export type PickOption = typeof PickOption.Type
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
-/** What a person reads for an operation: its exposure's title, else its id in words (`threads.rename` → Threads: Rename). */
-const toolTitle = (tool: PaletteTool): string =>
-  tool.title ??
-  tool.operation
+/** An operation id in words: `threads.rename` → `Threads: Rename`, `threads.setProject` → `Threads: Set Project`. */
+const idWords = (id: string): string =>
+  id
     .split('.')
     .map(part => capitalize(part.replace(/([a-z0-9])([A-Z])/gu, '$1 $2').replace(/[_-]+/gu, ' ')))
     .join(': ')
+
+/** What a person reads for an operation: its exposure's title, else its id in words. */
+const toolTitle = (tool: PaletteTool): string => tool.title ?? idWords(tool.operation)
+
+/**
+ * The verb of an operation, read off its own id in a person's sentence case (`threads.setProject` → `Set project`, an
+ * acronym stays one): a row on its object's actions page reads as what it does, not as the whole sentence its exposure
+ * describes it with (council r4: "Set Project" read as a title, not a verb).
+ */
+const sentence = (text: string): string =>
+  text
+    .split(' ')
+    .map((word, index) =>
+      word.length > 1 && word === word.toUpperCase() ? word : index === 0 ? word.charAt(0).toUpperCase() + word.slice(1).toLowerCase() : word.toLowerCase(),
+    )
+    .join(' ')
+
+const operationVerb = (operation: string): string => sentence(idWords(operation.split('.').slice(1).join('.') || operation).replaceAll(': ', ' '))
 
 /** A form not filled in yet, on its first step. */
 const formFor = (operation: string): ToolForm => ({ operation, value: {}, drafts: {}, confirmed: false, error: '', step: 0 })
@@ -38,6 +55,7 @@ const pickerOf = (tool: PaletteTool, field: string): CompletionSource | undefine
 /** What the palette reads off one operation before its form code is here: its title and its pickers. */
 export class ToolCatalog {
   static readonly title = toolTitle
+  static readonly verb = operationVerb
   static readonly formFor = formFor
   static readonly pickerOf = pickerOf
 }

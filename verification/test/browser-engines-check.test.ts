@@ -9,7 +9,7 @@ import { BrowserEngines, browserEngines, type Engine, type Trial } from '../src/
  */
 
 const clipboard = 'apps/web/test/clipboard-image.system.test.ts'
-const relay = 'apps/web/test/relay-pair.system.test.ts'
+const relay = 'plugins/relay/test/pair-browser.system.test.ts'
 const replay = 'apps/web/test/replay-phone.system.test.ts'
 
 /** vitest's stdout for one file that reported a single passing test: the lines a recorded run carries. */

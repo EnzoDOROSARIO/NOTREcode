@@ -1,17 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Context, Deferred, Effect, Option, Schema, Stream } from 'effect'
-import {
-  type ApprovalIssuerShape,
-  claimApprovalIssuer,
-  contribute,
-  DecisionLog,
-  defineOperation,
-  definePlugin,
-  Kernel,
-  makeKernel,
-  Verdict,
-  withApproval,
-} from '../src/index.ts'
+import { type ApprovalIssuerShape, withApproval } from '../src/approval.ts'
+import { claimApprovalIssuer } from '../src/approval-claim.ts'
+import { contribute, Verdict } from '../src/contribution.ts'
+import { DecisionLog } from '../src/explain.ts'
+import { makeKernel } from '../src/kernel.ts'
+import { Kernel } from '../src/kernel-service.ts'
+import { defineOperation } from '../src/operation.ts'
+import { definePlugin } from '../src/plugin.ts'
 import { coreThreads, threadsCreate, threadsList } from './fixtures.ts'
 
 class Greeting extends Context.Service<Greeting, { readonly word: string }>()('test/Greeting') {}
@@ -56,6 +52,7 @@ describe('plugin services', () => {
         version: '1.0.0',
         setup: Effect.gen(function* () {
           const greeting = yield* Greeting
+
           return [
             contribute(threadsCreate).finalize({ name: 'greet', map: thread => Effect.succeed({ ...thread, title: `${greeting.word} ${thread.title}` }) }),
           ]
@@ -399,6 +396,7 @@ describe('approval grants', () => {
         setup: Effect.gen(function* () {
           const claimed = yield* claimApprovalIssuer
           if (Option.isSome(claimed)) yield* Deferred.succeed(issuer, claimed.value)
+
           return []
         }),
       })

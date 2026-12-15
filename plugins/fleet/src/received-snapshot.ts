@@ -301,6 +301,7 @@ const assess = Effect.fn('fleet received snapshot assess')(function* (archive: U
   }
   if (!closed)
     return yield* refusal('', offset >= size ? 'the archive has no terminator blocks' : 'the archive is truncated: a header block never completes', closingHint)
+
   return [...files].sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0))
 })
 
@@ -315,6 +316,7 @@ const notrecodeHomeOf = Effect.gen(function* () {
   const explicit = yield* homeVariable('NOTRECODE_HOME')
   if (Option.isSome(explicit)) return path.resolve(explicit.value)
   const userHome = yield* homeVariable('HOME')
+
   return Option.isSome(userHome) ? path.join(path.resolve(userHome.value), '.notrecode') : undefined
 })
 
@@ -381,6 +383,7 @@ export const stageReceivedSnapshot = Effect.fn('fleet received snapshot stage')(
   yield* fs.chmod(root, stageDirectoryMode).pipe(Effect.mapError(() => refusal(root, 'the stage could not be made private', writeHint)))
   yield* materialize(root, input.archive, files)
   yield* Effect.annotateCurrentSpan({ files: files.length })
+
   return {
     root,
     files: files.map(file => ({ path: file.path, size: file.size })),

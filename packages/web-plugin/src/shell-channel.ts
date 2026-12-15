@@ -32,7 +32,7 @@ const sameIds = (left: ReadonlyArray<string>, right: ReadonlyArray<string>): boo
 const sameSnapshot = (left: ShellSnapshot, right: ShellSnapshot): boolean =>
   left.activeThreadId === right.activeThreadId && sameIds(left.openThreadIds, right.openThreadIds)
 
-const makePageChannel = <A>(initial: A, same: (left: A, right: A) => boolean): PageChannel<A> => {
+export const makePageChannel = <A>(initial: A, same: (left: A, right: A) => boolean): PageChannel<A> => {
   let current = initial
   const listeners = new Set<(value: A) => void>()
   return {

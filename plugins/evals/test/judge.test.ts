@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { type ModelPart, type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
 import { Effect, Stream } from 'effect'
 import { makeJudge } from '../src/judge.ts'

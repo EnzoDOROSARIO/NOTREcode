@@ -10,7 +10,7 @@ import { Effect, FileSystem, Path } from 'effect'
  */
 
 /** What the stylesheet extractor scans (`scannedSources` in src/vite-config.ts), from the repository root. */
-const sourceRoots = ['apps/web/src', 'packages/discover-ui/src', 'packages/docklayout/src', 'packages/design/src', 'packages/web-plugin/src']
+const sourceRoots = ['apps/web/src', 'plugins/docklayout/src', 'packages/design/src', 'packages/web-plugin/src']
 
 /** The text without its comments, which name the rules they keep (`&::after:is(:hover)`) without being one. */
 const withoutComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//gu, comment => comment.replace(/[^\n]/gu, '')).replace(/^[ \t]*\/\/.*$/gmu, '')
@@ -138,15 +138,16 @@ const row = (duration: number, viewport: number): PaneStyleDebt => ({ duration, 
  */
 const paneRecipes: ReadonlyArray<string> = [
   '../../plugins/inbox/src/ui/notifications.ts',
-  'src/web/shell/thread/thread-panel-part.ts',
+  '../../plugins/threads/src/ui/thread-panel-part.ts',
   'src/web/views/status-marks.ts',
 ]
 
 /** Measured on the tree this guard landed against, per recipe: only the ported recipes are scanned. */
 const paneStyleBaseline = {
   // The header's run dot still uses an animation shorthand with a literal duration. The remaining viewport
-  // conditions belong to the header and composer; the conversation padding and rail follow the pane.
-  'src/web/shell/thread/thread-panel-part.ts': row(1, 9),
+  // conditions belong to the header and the composer; the title's phone shape, the conversation padding and the rail
+  // follow the pane, and the switcher room the dock counts.
+  '../../plugins/threads/src/ui/thread-panel-part.ts': row(1, 8),
   '../../plugins/inbox/src/ui/notifications.ts': row(0, 0),
   'src/web/views/status-marks.ts': row(0, 0),
 }

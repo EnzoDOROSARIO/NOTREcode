@@ -1,6 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentExternalAccount, agentExternalAccountFailed, agentExternalRateLimits } from '@notrecode/agent-runtime-contracts'
-import { CallerGrant, contribute, defineOperation, definePlugin, type KernelShape } from '@notrecode/kernel'
+import { agentExternalAccount, agentExternalAccountFailed, agentExternalRateLimits } from '@notrecode/agent-runtime-contracts/accounts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CallerGrant } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, FileSystem, Option, Path, Schedule, Schema, Tracer } from 'effect'
 import { TestClock } from 'effect/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
@@ -689,24 +693,24 @@ describe('several accounts per provider', () => {
         const { kernel, profilesRoot } = yield* accountsKernel({
           accounts: {
             cli: fakeCli(where.fakeCli, {
-              'opencode-go-alex': { loggedIn: true },
-              'opencode-go-mathias': { loggedIn: false },
+              'opencode-go-mine': { loggedIn: true },
+              'opencode-go-work': { loggedIn: false },
             }),
             probeOnSelect: false,
           },
         })
-        const alex = yield* kernel.invoke(accountsAdd, { kind: 'opencode', id: 'opencode-go-alex' })
-        const mathias = yield* kernel.invoke(accountsAdd, { kind: 'opencode', id: 'opencode-go-mathias' })
-        assert.strictEqual(alex.profileDir, `${profilesRoot}/opencode/opencode-go-alex`)
-        assert.strictEqual(mathias.profileDir, `${profilesRoot}/opencode/opencode-go-mathias`)
-        assert.notStrictEqual(alex.profileDir, mathias.profileDir, 'one profile directory per account, never a shared one')
-        const alexStatus = yield* kernel.invoke(accountsStatus, { account: 'opencode-go-alex' })
-        const mathiasStatus = yield* kernel.invoke(accountsStatus, { account: 'opencode-go-mathias' })
+        const mine = yield* kernel.invoke(accountsAdd, { kind: 'opencode', id: 'opencode-go-mine' })
+        const mathias = yield* kernel.invoke(accountsAdd, { kind: 'opencode', id: 'opencode-go-work' })
+        assert.strictEqual(mine.profileDir, `${profilesRoot}/opencode/opencode-go-mine`)
+        assert.strictEqual(mathias.profileDir, `${profilesRoot}/opencode/opencode-go-work`)
+        assert.notStrictEqual(mine.profileDir, mathias.profileDir, 'one profile directory per account, never a shared one')
+        const alexStatus = yield* kernel.invoke(accountsStatus, { account: 'opencode-go-mine' })
+        const mathiasStatus = yield* kernel.invoke(accountsStatus, { account: 'opencode-go-work' })
         assert.deepInclude(alexStatus, { state: 'authenticated', method: 'opencode-console' })
         assert.strictEqual(mathiasStatus.state, 'unauthenticated')
         assert.deepStrictEqual(
           (yield* kernel.invoke(accountsSelect, { kind: 'opencode' })).account.id,
-          'opencode-go-alex',
+          'opencode-go-mine',
           'only the signed-in profile is routeable',
         )
       }),
@@ -906,14 +910,14 @@ describe('a quota probe that cannot start', () => {
 
 describe('the accounts an active profile declares', () => {
   /**
-   * `~/.notrecode/profiles/alex.json` declares the accounts a person expects (`{provider: 'claude', name: 'claude-work'}`).
+   * `~/.notrecode/profiles/mine.json` declares the accounts a person expects (`{provider: 'claude', name: 'claude-work'}`).
    * They were documentation only: nothing read the block into the store, so `notre accounts list` answered "no accounts"
    * and no route ever used the ids the profile names.
    */
   const declarations = [
     { provider: 'claude', name: 'claude-work', note: 'Claude Code login' },
-    { provider: 'codex', name: 'codex-alex2' },
-    { provider: 'api', name: 'opencode-go-alex', secret: 'secret:OPENCODE_GO_API_KEY' as const },
+    { provider: 'codex', name: 'codex-work' },
+    { provider: 'api', name: 'opencode-go-mine', secret: 'secret:OPENCODE_GO_API_KEY' as const },
     { provider: 'not-a-provider', name: 'mystery' },
   ]
 
@@ -930,7 +934,7 @@ describe('the accounts an active profile declares', () => {
       const listed = yield* kernel.invoke(accountsList, {})
       assert.deepStrictEqual(
         listed.map(view => view.account.id),
-        ['claude-work', 'codex-alex2'],
+        ['claude-work', 'codex-work'],
       )
       const adopted = listed.find(view => view.account.id === 'claude-work')?.account
       assert.strictEqual(adopted?.profileDir, path.join(home, '.claude'), "the CLI's own login is adopted, not copied")
@@ -938,18 +942,18 @@ describe('the accounts an active profile declares', () => {
       // A note says something about the account; the row is named like one (owner round 37).
       assert.strictEqual(adopted?.displayName, 'Claude work')
       // The second declared codex account has no login to adopt: it gets its own 0700 profile directory to sign in to.
-      const fresh = listed.find(view => view.account.id === 'codex-alex2')?.account
-      assert.match(fresh?.profileDir ?? '', /\/profiles\/codex\/codex-alex2$/)
+      const fresh = listed.find(view => view.account.id === 'codex-work')?.account
+      assert.match(fresh?.profileDir ?? '', /\/profiles\/codex\/codex-work$/)
       const mode = (yield* fs.stat(fresh?.profileDir ?? '')).mode & 0o777
       assert.strictEqual(mode, 0o700)
       // The declarations ai-accounts cannot honour say so, with the command that does (an API key needs its provider).
       const declared = yield* kernel.invoke(accountsDeclare, { declarations })
-      assert.deepStrictEqual(declared.present, ['claude-work', 'codex-alex2'])
+      assert.deepStrictEqual(declared.present, ['claude-work', 'codex-work'])
       assert.deepStrictEqual(
         declared.manual.map(each => each.account),
-        ['opencode-go-alex', 'mystery'],
+        ['opencode-go-mine', 'mystery'],
       )
-      assert.match(declared.manual[0]?.command ?? '', /notre accounts add --id opencode-go-alex --kind api --provider <models provider>/)
+      assert.match(declared.manual[0]?.command ?? '', /notre accounts add --id opencode-go-mine --kind api --provider <models provider>/)
       assert.match(declared.manual[0]?.reason ?? '', /models provider/)
       assert.match(declared.manual[1]?.reason ?? '', /not one of claude, codex, opencode, copilot, vibe, api/)
       // A second call creates nothing: every declaration is already an entry.
@@ -961,7 +965,7 @@ describe('the accounts an active profile declares', () => {
 describe('a probe of an official CLI that never answers', () => {
   /**
    * Measured by the user (2026-11-26): right after `codex login` created the account's profile, `notre accounts status
-   * codex-alex2` hung past a 120 s timeout. A read of a CLI may not hold a command: it is bounded, and what it could not
+   * codex-work` hung past a 120 s timeout. A read of a CLI may not hold a command: it is bounded, and what it could not
    * learn is `unknown` with what to run by hand. `it.live`: the bound is a real-clock one (the effect tests above run on
    * the test clock, where a timeout cannot elapse).
    */

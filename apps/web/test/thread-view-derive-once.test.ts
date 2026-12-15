@@ -1,6 +1,6 @@
 import { assert, it } from '@effect/vitest'
 import type { Message } from '@notrecode/threads/contracts'
-import { openThread, pendingCall, Recording, ThreadViewPart } from '../src/web/shell/thread/thread-view-part.ts'
+import { openThread, pendingCall, Recording, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 
 it('derives timeline rows once for each updated model', () => {
   let iterations = 0

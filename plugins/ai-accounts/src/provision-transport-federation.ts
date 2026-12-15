@@ -1,4 +1,7 @@
-import { contribute, defineOperation, Kernel, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Clock, Context, Effect, Option, Schema } from 'effect'
 import { accountsProvisionReceive, ProvisionDelivery, ProvisionFailure, ProvisionState } from './provision-contracts.ts'
 import { readProvisionHeader } from './provision-seal.ts'
@@ -145,10 +148,12 @@ export const peersAccountsProvisionCopy = defineOperation({
   error: ProvisionFailure,
 })
 
+const decodeInstallationInfo = Schema.decodeUnknownOption(Schema.Struct({ did: Schema.String }))
+
 /** This installation's own did, read from federation: the owner half of every resource it answers for. */
 const installationDid = (kernel: KernelShape): Effect.Effect<string, ProvisionFailure> =>
-  kernel.invokeEncoded('installation.info', {}).pipe(
-    Effect.map(Schema.decodeUnknownOption(Schema.Struct({ did: Schema.String }))),
+  kernel.invokeEncoded('federation.installation.info', {}).pipe(
+    Effect.map(decodeInstallationInfo),
     Effect.mapError(() =>
       failure(
         'transport',
@@ -344,6 +349,7 @@ export const federatedProvisionIngress = (options: FederatedProvisionIngressOpti
           Effect.provideService(ProvisionInbound, { resource: input.target, installation: caller.installation }),
           Effect.catch(error => Effect.fail(ofPeerFailure(error, 'this machine'))),
         )
+
         return { receipt: received.receipt, state: received.state } satisfies ProvisionCopyReceipt
       }).pipe(Effect.withSpan('accounts provision inbound copy', { attributes: { resource: input.target, receipt: input.delivery.receipt } })),
   })

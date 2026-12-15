@@ -62,6 +62,7 @@ const install = Effect.fn('plugin-off install')(function* (options: { readonly r
   const script = path.join(base, 'turns.json')
   yield* fs.writeFileString(script, JSON.stringify([{ text: ['Scripted reply.'] }]))
   if (options.config !== undefined) yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify(options.config, null, 2)}\n`)
+
   const inherited = Object.fromEntries(['PATH', 'TMPDIR', 'LANG'].flatMap(name => (env[name] === undefined ? [] : [[name, env[name]]])))
   return {
     home,
@@ -111,6 +112,7 @@ const runCli = (options: { readonly binaries: Binaries; readonly install: Instal
         [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
         { concurrency: 'unbounded' },
       ).pipe(Effect.timeoutOption('90 seconds'))
+
       return Option.match(result, {
         onNone: (): Run => ({ exitCode: -1, stdout: '', stderr: `notre ${options.args.join(' ')} did not finish in 90 s` }),
         onSome: ([exitCode, stdout, stderr]): Run => ({ exitCode: Number(exitCode), stdout, stderr }),
@@ -123,6 +125,7 @@ export const enabledBuiltins = Effect.fn('plugin-off enabled builtins')(function
   const fresh = yield* install({ root: options.root, name: 'list' })
   const run = yield* runCli({ binaries: options.binaries, install: fresh, args: ['plugins', 'list', '--json'] })
   const rows = yield* Schema.decodeUnknownEffect(PluginRows)(run.stdout).pipe(Effect.orDie)
+
   return rows.filter(row => row.status === 'enabled').map(row => row.id)
 })
 
@@ -133,6 +136,7 @@ export const enabledBuiltins = Effect.fn('plugin-off enabled builtins')(function
 const dependentsOf = Effect.fn('plugin-off dependents of')(function* (options: { readonly binaries: Binaries; readonly root: string; readonly id: string }) {
   const fresh = yield* install({ root: options.root, name: `deps-${options.id}` })
   const run = yield* runCli({ binaries: options.binaries, install: fresh, args: ['plugins', 'disable', options.id, '--json'] })
+
   if (run.exitCode === 0) return []
   const envelope = Schema.decodeUnknownOption(Envelope)(run.stderr.trim().split('\n').at(-1) ?? '')
   return Option.match(envelope, { onNone: () => [], onSome: value => dependentsFromRefusal(options.id, value.error.message) })
@@ -156,6 +160,7 @@ export const dependentsGraph = Effect.fn('plugin-off dependents graph')(function
     for (const [id, dependents] of probed) graph.set(id, dependents)
     pending = [...new Set(probed.flatMap(([, dependents]) => dependents))].filter(id => !graph.has(id))
   }
+
   return graph
 })
 
@@ -198,6 +203,7 @@ const serve = Effect.fn('plugin-off serve')(function* (options: { readonly binar
     Effect.provide(FetchHttpClient.layer),
     Effect.orElseSucceed(() => Option.none<string>()),
   )
+
   return { outcome: { verdict: 'ok', note: `bound ${bound.value}` } satisfies Outcome, url: bound, link, token }
 })
 
@@ -216,6 +222,7 @@ const disableLive = Effect.fn('plugin-off disable live')(function* (options: { r
     Effect.provide(FetchHttpClient.layer),
     Effect.orElseSucceed(() => ({ status: 0, text: 'the server did not answer' })),
   )
+
   if (answer.status === 200) return { verdict: 'ok', note: `live disable of ${options.id} answered` } satisfies Outcome
   return judgeCommand({ exitCode: 1, stdout: '', stderr: answer.text })
 })
@@ -312,6 +319,7 @@ const mcpTools = (options: { readonly binaries: Binaries; readonly install: Inst
           ? ({ verdict: 'ok', note: `${listed.value.result.tools.length} tools` } satisfies Outcome)
           : ({ verdict: 'broken', note: 'tools/list answered no tool' } satisfies Outcome)
       const code = yield* handle.exitCode.pipe(Effect.timeoutOption('2 seconds'), Effect.orElseSucceed(Option.none))
+
       return judgeCommand({
         exitCode: Option.getOrElse(Option.map(code, Number), () => -1),
         stdout: '',
@@ -345,6 +353,7 @@ const tuiReady = (options: { readonly install: Install }) =>
         ),
       )
       const text = (yield* terminal.text()).replaceAll(ansiEscape, ' ')
+
       if (settled === 'idle') return { verdict: 'ok', note: 'status line reads ● idle' } satisfies Outcome
       if (settled === 'exited') return judgeCommand({ exitCode: 1, stdout: text, stderr: '' })
       return { verdict: 'broken', note: `never idle in 60 s: ${text.replaceAll(/\s+/gu, ' ').slice(-180)}` } satisfies Outcome
@@ -355,6 +364,7 @@ const tuiReady = (options: { readonly install: Install }) =>
 export const baselineDoctorFails = Effect.fn('plugin-off baseline doctor fails')(function* (options: { readonly binaries: Binaries; readonly root: string }) {
   const fresh = yield* install({ root: options.root, name: 'doctor-baseline' })
   const run = yield* runCli({ binaries: options.binaries, install: fresh, args: ['doctor', '--json'] })
+
   return doctorFails(run.stdout) ?? []
 })
 
@@ -393,6 +403,7 @@ export const probeRow = (options: {
         const changed =
           options.row.live === true && target !== undefined ? yield* disableLive({ url: url.value, token: served.token, id: target }) : served.outcome
         const reading = yield* readPage({ browser: options.browser, target: Option.getOrElse(served.link, () => url.value) })
+
         const page = judgePage(reading)
         const linkNote = Option.isNone(served.link) ? ' (no login link: web.login is not served)' : ''
         return { serve: changed, web: { ...page, note: `${page.note}${linkNote}` } }
@@ -406,6 +417,7 @@ export const probeRow = (options: {
       first === undefined
         ? { verdict: 'ok', note: 'nothing to turn back on' }
         : judgeRecovery({ id: first, run: yield* runCli({ binaries, install: at, args: ['plugins', 'enable', first] }) })
+
     return {
       row: options.row,
       closure,

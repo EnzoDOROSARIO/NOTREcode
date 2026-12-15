@@ -1,20 +1,15 @@
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { activity, runKind, runsPlugin, runsStart } from '@notrecode/runs'
 import { Effect, Layer, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import {
-  memoryUsageStore,
-  sqlUsageStore,
-  type UsageRecordInput,
-  UsageStore,
-  usagePlugin,
-  usageRecord,
-  usageThread,
-  usageThreadRoutes,
-  usageThreadTiming,
-} from '../src/index.ts'
+import { type UsageRecordInput, usageRecord } from '@notrecode/runtime-contracts/usage'
+import { usageThread, usageThreadRoutes, usageThreadTiming } from '../src/usage-contracts.ts'
+import { memoryUsageStore, sqlUsageStore, UsageStore, usagePlugin } from '../src/index.ts'
 import { asBuilder } from './fixtures.ts'
 
 /**
@@ -133,6 +128,7 @@ const toolTurns = definePlugin({
         Effect.gen(function* () {
           yield* activity('step:0:tool:0:shell.run', TestClock.adjust('3 seconds'), { output: Schema.Void })
           yield* activity('step:1:tool:0:fs.read', TestClock.adjust('2 seconds'), { output: Schema.Void })
+
           return {}
         }),
     }),

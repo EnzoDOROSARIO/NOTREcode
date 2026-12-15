@@ -1,7 +1,8 @@
-import { Kernel, type WireError } from '@notrecode/kernel'
+import { type WireError } from '@notrecode/kernel/errors'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { makeOscScanner } from '@notrecode/inbox/osc'
 import { Cause, Clock, Duration, Effect, Exit, Fiber, Option, Ref, Schema, Stream } from 'effect'
-import { type ExternalProcessResult, ExternalAgentFailure } from '@notrecode/agent-runtime-contracts'
+import { type ExternalProcessResult, ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
 import type { ProcessRequest } from './process.ts'
 import { readableEvents } from './readable-events.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -197,6 +198,7 @@ export const runRemoteExternalProcess = <E>(
           const scanned = scanner.push(text)
           const notify = request.onNotifications
           if (scanned.notifications.length > 0 && notify !== undefined) yield* notify(scanned.notifications)
+
           return scanned.text
         })
 
@@ -334,6 +336,7 @@ export const runRemoteExternalProcess = <E>(
       // A partial hand-back ends the run here, before review: the safe paths it already applied stay, and nothing spawns a
       // second turn over them.
       if (incomplete !== null) return yield* Effect.fail(incomplete)
+
       return ended
     }),
   ).pipe(Effect.withSpan('agent remote turn', { attributes: { binary: request.binary, worker: request.workerId } }))

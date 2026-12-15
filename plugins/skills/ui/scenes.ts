@@ -41,7 +41,7 @@ const skills: ReadonlyArray<SkillSummary> = [
     name: 'release-notes',
     description: 'Turn a range of commits into the release notes this project ships.',
     origin: 'project',
-    path: '/home/emi/dev/notrecode/skills/release-notes',
+    path: '/home/someone/dev/notrecode/skills/release-notes',
     files: ['SKILL.md'],
   }),
   summary({

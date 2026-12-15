@@ -37,12 +37,14 @@ Default marks (`defaultExposures`, on by default): `runtime.info`, `threads.list
 `messages.send`; resources `notrecode://threads|runs|inbox|events` (read with the list query, updated by the watch
 subscription). Marks naming operations that are not loaded are skipped.
 
-**Every built-in operation is classified** in [src/harness-exposures.ts](src/harness-exposures.ts) (on with
-`defaultExposures`; turning that off leaves only what plugins mark themselves): a `Tool` (agent tool, MCP tool, generated `notre` command, web and TUI palette action) or an
-`{ _tag: 'Internal', operation, reason }` (a seam another operation drives, a boot step, an agent-only tool, a
-subscription), or a `{ _tag: 'View', operation, reason }` (an operation only the plugin's own views call: `tools.ids`
-returns it under `views` so it is discoverable; it is never listed as a tool and `@tools` never grants it). Plugins that mark their own operations keep doing so; two entries for one operation merge, the later
-fields winning, so the catalog can add a `render` to a plugin's entry. `pnpm run audit plugins packages apps` reports an
+**Every built-in operation is classified beside the plugin that owns it**, in that plugin's `src/exposures.ts`
+(composition wave 6c: the mcp plugin's hand-written catalog is gone): a `Tool` (agent tool, MCP tool, generated `notre`
+command, web and TUI palette action) or an `{ _tag: 'Internal', operation, reason }` (a seam another operation drives, a
+boot step, an agent-only tool, a subscription), or a `{ _tag: 'View', operation, reason }` (an operation only the
+plugin's own views call: `tools.ids` returns it under `views` so it is discoverable; it is never listed as a tool and
+`@tools` never grants it). A plugin publishes its rows with `exposeTools`; the ones that used to live in this catalog
+pass `defaults: true`, which stamps `harnessDefault` so `defaultExposures: false` still drops them. Two entries for one
+operation merge, the later fields winning. `pnpm run audit plugins packages apps` reports an
 operation that is neither as `unexposed-operation` (0 since 2026-11-24) and an `Internal` without a reason as an error.
 
 ## Exposure entries: render, cli, complete
@@ -90,7 +92,7 @@ the web palette's form and the TUI's prefilled input all come from it.
 ## Use it
 
 ```ts
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 
 // In a plugin's setup: offer two operations and a live list on every channel.
 return [
@@ -176,6 +178,16 @@ and retains the last `retainEvents` events, so a watch passing `after` resumes g
 D16/D17): `notre wake <thread> on event mcp:github --event notifications/resources/updated`. The hub's sequence restarts
 with the process, so that source is live-only.
 
+## Design: servers from the composer
+
+`/mcp-servers` opens dshfiles' quick panel above the composer (`thread.composer.popover`) instead of navigating away:
+search, failed servers first with a transport glyph, a status line, Reconnect, and a `⋯` with Edit and a confirmed
+Remove; Refresh, Manage and Add at the foot. One add/edit form (Command or URL, `secret:` rows, "Save and connect"
+naming what runs) serves the popover and Settings › MCP servers. `mcp.servers.enable` / `disable` switch a server Off
+without removing it. Left for later ([plans/31-deferred.md](../../plans/31-deferred.md)): known providers as plugin data,
+registry search, browser sign-in, a card in the thread when the agent calls a failed server's tool, per-tool toggles
+and per-thread scope.
+
 ## Tests
 
 1. [test/server.test.ts](test/server.test.ts) (in-process, `McpTest`): `tools/list` serves marked operations with the
@@ -193,7 +205,7 @@ with the process, so that source is live-only.
 5. [test/surface.test.ts](test/surface.test.ts): the surface selection, and through an MCP client on a 120-tool catalog
    a small `tools/list`, search → describe → `tools.call` of a hidden tool, guards kept, `claude-code` flat.
    `apps/cli/test/tool-context.system.test.ts` proves the same with the real catalog over `notre mcp serve` and in a browser.
-6. CLI: `apps/cli/test/mcp.test.ts` (`notre tools`, `notre tool`, `notre mcp add/list/refresh/remove`) and
+6. CLI: `plugins/mcp/test/mcp-cli.test.ts` (`notre tools`, `notre tool`, `notre mcp add/list/refresh/remove`) and
    `apps/cli/test/mcp.system.test.ts` (an MCP client spawns `notre mcp serve`, creates and lists a thread).
 
 ## Open

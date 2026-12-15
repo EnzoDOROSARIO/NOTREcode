@@ -1,4 +1,4 @@
-import type { ToolView, UiContribution } from '@notrecode/runtime-contracts/ui'
+import type { ToolApproval, ToolView, UiContribution } from '@notrecode/runtime-contracts/ui'
 import { bodyTools } from './ui/tool-body-data.ts'
 
 /**
@@ -23,16 +23,54 @@ const wrote = { verb: 'Wrote', one: 'file', many: 'files' }
 const edited = { verb: 'Edited', one: 'file', many: 'files' }
 const searched = { verb: 'Searched', one: 'time', many: 'times' }
 
+/** What the approval card reads first for each call (Claude Code's and Codex's prompts): "Write notes.txt", "Run pnpm test". */
+const outsideProject: NonNullable<ToolApproval['risk']>[number] = { when: 'outside-project', field: 'path', text: 'Outside the project' }
+const pathTarget: NonNullable<ToolApproval['target']> = [{ field: 'path', read: 'path' }]
+
 export const toolViews: ReadonlyArray<ToolView> = [
   { ...view('fs.read', 'Read', ['{input.path}'], ['{output.note}']), activity: read },
-  { ...view('fs.write', 'Write', ['{input.path}'], ['{output.bytes} bytes']), activity: wrote },
-  { ...view('fs.edit', 'Edit', ['{input.path}']), activity: edited },
-  { ...view('fs.applyPatch', 'Patch', [], ['{output.changes.length} changed']), activity: edited },
+  {
+    ...view('fs.write', 'Write', ['{input.path}'], ['{output.bytes} bytes']),
+    activity: wrote,
+    approval: { verb: 'Write', noun: 'a file', target: pathTarget, lines: { field: 'content', read: 'added' }, risk: [outsideProject] },
+  },
+  {
+    ...view('fs.edit', 'Edit', ['{input.path}']),
+    activity: edited,
+    approval: { verb: 'Edit', noun: 'a file', target: pathTarget, lines: { field: 'edits', read: 'edits' }, risk: [outsideProject] },
+  },
+  {
+    ...view('fs.applyPatch', 'Patch', [], ['{output.changes.length} changed']),
+    activity: edited,
+    approval: {
+      verb: 'Patch',
+      noun: 'files',
+      target: [{ field: 'patch', read: 'patch-files' }],
+      lines: { field: 'patch', read: 'patch' },
+      risk: [
+        { when: 'patch-deletes', field: 'patch', text: 'Deletes files' },
+        { when: 'patch-outside', field: 'patch', text: 'Outside the project' },
+      ],
+    },
+  },
   { ...view('fs.glob', 'Glob', ['{input.pattern} in {input.path}', '{input.pattern}'], ['{output.total} found']), activity: searched },
   { ...view('fs.grep', 'Grep', ['{input.pattern} in {input.path}', '{input.pattern}'], ['{output.total} found']), activity: searched },
-  { ...view('shell.run', 'Run', ['{input.command}'], ['exit {output.exitCode}', '{output.status}']), activity: ran },
+  {
+    ...view('shell.run', 'Run', ['{input.command}'], ['exit {output.exitCode}', '{output.status}']),
+    activity: ran,
+    approval: {
+      verb: 'Run',
+      noun: 'a command',
+      target: [{ field: 'command', read: 'first-line' }],
+      lines: { field: 'command', read: 'command' },
+      risk: [
+        { when: 'destructive-command', field: 'command', text: 'Deletes files' },
+        { when: 'always', text: 'Runs a command' },
+      ],
+    },
+  },
   view('shell.output', 'Job output', ['{input.jobId}'], ['exit {output.exitCode}', '{output.status}']),
-  view('shell.kill', 'Stop job', ['{input.jobId}']),
+  { ...view('shell.kill', 'Stop job', ['{input.jobId}']), approval: { verb: 'Stop', noun: 'a job', target: [{ field: 'jobId', read: 'text' }] } },
 ]
 
 /**

@@ -1,4 +1,5 @@
-import { invoke, type InvokeError, type Kernel } from '@notrecode/kernel'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { invoke, type Kernel } from '@notrecode/kernel/kernel-service'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 

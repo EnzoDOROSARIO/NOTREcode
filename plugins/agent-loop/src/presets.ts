@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, type Schema } from 'effect'
 import { AgentLoopFailure } from './contracts.ts'
 import { registered } from './registry.ts'
@@ -51,6 +51,7 @@ const presetFor = (threadId: string, agentPreset?: string) =>
     if (!(yield* registered(agentPresetsResolve.id))) return undefined
     const kernel = yield* Kernel
     const resolution = yield* kernel.invoke(agentPresetsResolve, agentPreset === undefined ? { threadId } : { threadId, agentPreset })
+
     return resolution.preset ?? undefined
   }).pipe(
     Effect.catchTag('PresetResolveFailed', error => Effect.fail(new AgentLoopFailure({ message: error.message, hint: error.hint }))),

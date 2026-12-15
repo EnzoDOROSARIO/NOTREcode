@@ -62,4 +62,5 @@ When no subagent can start, ask fresh models through their official CLIs from ba
 [ask-council](../ask-council/SKILL.md#without-subagents-seats-through-the-official-clis) (Sol through `codex exec -s
 read-only`, Opus through `claude -p` with the prompt on stdin, Flash through `opencode run`). The prompt starts with
 "Answer from knowledge only; do not run commands or edit files.", carries only the neutral description, and runs from a
-folder outside the repository so no seat reads our version. Save each answer verbatim in `docs/research` before round 2.
+folder outside the repository so no seat reads our version. Save each answer verbatim before round 2, in your scratch or a temp dir, never in the
+repository (it is public): only the decision lands, as a `plans/` row or in the owning README.

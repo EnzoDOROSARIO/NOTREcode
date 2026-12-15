@@ -115,7 +115,7 @@ describe('slash commands plugins contribute', () => {
   })
 
   it.live(
-    'a real installation’s /fork /handoff /inbox /usage: plugin commands, behind a screen or the inbox view of the same name',
+    'a real installation’s /fork /handoff /inbox /usage: plugin commands, behind a screen of the same name',
     () =>
       Effect.gen(function* () {
         const home = yield* scratchHome({})
@@ -143,7 +143,7 @@ describe('slash commands plugins contribute', () => {
         assert.deepStrictEqual(fork?._tag === 'Contributed' ? [fork.command.operation, fork.tool.operation] : fork, ['threads.fork', 'threads.fork'])
         assert.deepStrictEqual(first('handoff'), { _tag: 'Screen', id: 'handoff' }, 'the Handoff screen of the same name comes first')
         assert.deepStrictEqual(first('usage'), { _tag: 'Screen', id: 'usage' }, 'the Usage screen of the same name comes first')
-        assert.deepStrictEqual(first('inbox'), { _tag: 'Command', name: 'inbox' }, 'the TUI’s own inbox view comes first')
+        assert.deepStrictEqual(first('inbox'), { _tag: 'Screen', id: 'inbox' }, 'the Inbox screen of the same name comes first')
         yield* Fiber.interrupt(tui)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
     30_000,

@@ -28,7 +28,7 @@ const lent = {
   '@effect/ui-kit': { Dialog: 'all' },
   'effect/encoding': { Base64: 'all' },
   // A view's own contracts define its operations and read the page's contract helpers.
-  '@notrecode/kernel': { defineOperation: 'all' },
+  '@notrecode/kernel/operation': { defineOperation: 'all' },
   '@notrecode/runtime-contracts/page-commands': { PageCommands: 'all' },
   '@notrecode/runtime-contracts/redacted-string': { RedactedString: 'all' },
   // The thread list's own reads and helpers, for a view that redraws the list (a layout plugin's channels).

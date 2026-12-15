@@ -37,12 +37,13 @@ const requireRelay = (caller: CallerShape) =>
  * decides, so a laptop with the relay off can still list, revoke or pair a device on the installation that holds the
  * connection.
  */
-const withRelay = <A>(use: (caller: CallerShape) => Effect.Effect<A, CliFailure, CommandServices>): Effect.Effect<A, CliFailure, CommandServices> =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    if (!caller.remote) yield* requireRelay(caller)
-    return yield* use(caller)
-  })
+const withRelay = Effect.fn('with relay')(function* <A>(
+  use: (caller: CallerShape) => Effect.Effect<A, CliFailure, CommandServices>,
+): Effect.fn.Return<A, CliFailure, CommandServices> {
+  const caller = yield* Caller
+  if (!caller.remote) yield* requireRelay(caller)
+  return yield* use(caller)
+})
 
 const ask = (options: ConfirmOptions) => Effect.flatMap(Confirm, confirm => confirm(options))
 

@@ -49,6 +49,7 @@ const section = (help: string, heading: string): ReadonlyArray<string> => {
 const generatedPlan = (dirs: Scratch) =>
   Effect.gen(function* () {
     const operations = yield* exposedManifest.load({ mode: 'cached', boot: () => Effect.succeed([]) })
+
     return exposedPlan.commands({ operations })
   }).pipe(
     Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: dirs.home, NOTRECODE_HOME: dirs.home, NOTRECODE_PROJECT: dirs.project } }))),

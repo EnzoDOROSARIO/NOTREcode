@@ -1,9 +1,12 @@
-import { contribute, defineOperation, Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect, Schema } from 'effect'
-import { ContextCard as ContextCardEntry, ContextCards, ContextCardView } from './context-cards.ts'
+import { ContextCard as ContextCardEntry, ContextCardView } from './context-cards.ts'
 import { approvalButtons, approvalFactNames, approvalFacts } from './approval-buttons.ts'
+import { DraftSuggestion as DraftSuggestionEntry } from './draft-suggestions.ts'
 import { SettingsCategory } from './settings-category.ts'
-import { countOf, FieldPath, fieldOf, StatusItem as StatusItemEntry, StatusItemText, StatusItems } from './status-items.ts'
+import { countOf, FieldPath, fieldOf, StatusItem as StatusItemEntry, StatusItemText } from './status-items.ts'
 
 /**
  * The UI plugins contribute, as data any client reads: the named slots and panel kinds (`ui.contributions`), where a
@@ -76,12 +79,21 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   { name: 'thread.body', params: ['threadId'], what: "A thread panel's body, around the timeline." },
   {
     name: 'thread.composer',
-    params: ['threadId', 'reader'],
-    what: 'The composer card; `reader` is `comment` or `view` for a person who may not send, whose line (`core:reader`) an item may replace.',
+    params: ['threadId', 'reader', 'firstRun'],
+    what: 'The composer card; `reader` is `comment` or `view` for a person who may not send, whose line (`core:reader`) an item may replace. `firstRun` (for `when` only, a new thread): `done` once the first-run card handed over, else `open`.',
   },
   { name: 'thread.composer.attachments', params: ['threadId'], what: "The composer card's attachment row, above the draft." },
+  {
+    name: 'thread.composer.binder',
+    params: ['threadId'],
+    what: "Inside the composer's form, after its field: an item that binds the field (a shared draft) and reports through the field's events.",
+  },
   { name: 'thread.composer.start', params: ['threadId'], what: "The composer card's control row, before the model chip." },
-  { name: 'thread.composer.end', params: ['threadId'], what: "The composer card's control row, the model chip, the context ring and Send." },
+  {
+    name: 'thread.composer.end',
+    params: ['threadId', 'anchor'],
+    what: "The composer card's control row, the model chip, the context ring and Send; `anchor` is the card's id.",
+  },
   {
     name: 'thread.composer.dock',
     params: ['threadId', 'context'],
@@ -95,8 +107,8 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   },
   {
     name: 'thread.composer.popover',
-    params: ['threadId', 'popover'],
-    what: 'The popover above the focused composer card; draws only the item `page.composer.popover` names.',
+    params: ['threadId', 'popover', 'anchor'],
+    what: 'The popover above the focused composer card; draws only the item `page.composer.popover` names. `anchor` is the card it hangs from.',
   },
   { name: 'thread.start', params: ['threadId'], what: "A new thread's start bar under the composer: folder, workspace, machine." },
   { name: 'thread.rail', params: ['threadId'], what: "The turn rail on the thread panel's right edge." },
@@ -115,6 +127,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     what: "An opened tool row's body, instead of its JSON.",
   },
   { name: 'timeline.tool.meta', params: ['threadId', 'callId', 'tool', 'at', 'status'], what: "A tool row's end, beside its status." },
+  {
+    name: 'timeline.tool.meta:<tool>',
+    params: ['threadId', 'callId', 'tool', 'at', 'status', 'place'],
+    what: "That tool's rows' meta, beside its title, in place of `timeline.tool.meta`; `place` is `line` inside a group's line.",
+  },
   { name: 'timeline.part:<kind>', params: ['threadId', 'messageId', 'at', 'data'], what: "A message's Extension part of that kind, in place of its text." },
   {
     name: 'timeline.message.meta',
@@ -139,31 +156,31 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
 
 export { settingControls } from './setting-controls.ts'
 
-/**
- * Where a contribution's code comes from. `Builtin`: a module the page already knows by id (first-party plugins
- * bundled with the shell). `Module`: a prebuilt ES module in the plugin's own folder, read with `ui.module` and
- * imported in the page (trusted plugins); its default export answers `{ component, events }`, an Effect UI component
- * (docs/guide/plugin-author.md §4b). `Frame`: a page from the plugin's folder in a sandboxed iframe
- * that talks only through `postMessage` kernel calls filtered by the plugin's grants (isolated plugins). `Island`: a
- * plugin's Effect UI component, loaded when drawn from its `./ui/*` package export (bundled) or its prebuilt `path`.
- */
 /** A panel param's name, as its body reads it from `IslandParams` and a link or `page.panel.open` passes it: `threadId`. */
 export const PanelParam = Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9]{0,39}$/))
 
+const IslandSource = Schema.TaggedStruct('Island', {
+  module: Schema.NonEmptyString,
+  /**
+   * A plugin the page does not bundle (one installed or kept in its own repository) ships the island prebuilt in its
+   * `ui/` folder (`ui/panel.js`, built with `@notrecode/web/island-build`): the page reads it through `ui.module` and
+   * lends it its own `effect`, `@effect/ui`, `@notrecode/web-plugin` and `@notrecode/design` instances.
+   */
+  path: Schema.optionalKey(Schema.NonEmptyString),
+  /** The stylesheet built beside it (`ui/panel.css`): its atoms, added to the page when the island first loads. */
+  style: Schema.optionalKey(Schema.NonEmptyString),
+})
+
+/**
+ * Where a contribution's code comes from. `Module`: a prebuilt ES module in the plugin's own folder, read with `ui.module`
+ * and imported in the page (trusted plugins); its default export answers `{ component, events }`, an Effect UI component
+ * (docs/guide/plugin-author.md §4b). `Frame`: a page from the plugin's folder in a sandboxed iframe that talks only
+ * through `postMessage` kernel calls filtered by the plugin's grants (isolated plugins). `Island`: a plugin's Effect UI
+ * component, loaded when drawn from its `./ui/*` package export (bundled) or its prebuilt `path`.
+ */
 const sources = [
-  Schema.TaggedStruct('Builtin', { id: Schema.NonEmptyString }),
   Schema.TaggedStruct('Module', { path: Schema.NonEmptyString }),
-  Schema.TaggedStruct('Island', {
-    module: Schema.NonEmptyString,
-    /**
-     * A plugin the page does not bundle (one installed or kept in its own repository) ships the island prebuilt in its
-     * `ui/` folder (`ui/panel.js`, built with `@notrecode/web/island-build`): the page reads it through `ui.module` and
-     * lends it its own `effect`, `@effect/ui`, `@notrecode/web-plugin` and `@notrecode/design` instances.
-     */
-    path: Schema.optionalKey(Schema.NonEmptyString),
-    /** The stylesheet built beside it (`ui/panel.css`): its atoms, added to the page when the island first loads. */
-    style: Schema.optionalKey(Schema.NonEmptyString),
-  }),
+  IslandSource,
   Schema.TaggedStruct('Frame', {
     path: Schema.NonEmptyString,
     /**
@@ -329,6 +346,9 @@ const PageCommandRun = Schema.Union([
   }),
 ])
 
+/** An `iconMasks` name (the page's glyph set) or a tone the page cannot draw: both fall back to neutral. */
+const DisplayName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/))
+
 /** One palette row a page command offers: its words and the input it runs the command with. */
 const PageCommandRow = Schema.Struct({
   label: Schema.NonEmptyString,
@@ -336,6 +356,21 @@ const PageCommandRow = Schema.Struct({
   input: JsonObject,
   /** `true`: listed only while the query's words start the row's, so the resting palette stays short. */
   onQuery: Schema.optionalKey(Schema.Boolean),
+  /** The glyph in the row's plate (`clock`): the page's mask, or none when it does not know the name. */
+  icon: Schema.optionalKey(DisplayName),
+  /** The word at the row's right edge (`Command`, `Setting`); absent: `Command`. */
+  kind: Schema.optionalKey(Schema.NonEmptyString),
+  /**
+   * The identity slot the row's plate takes (`backlog`, `thread`, `message`, `file`): the page's tone table names the
+   * tokens, and a tone it does not know draws the neutral plate. A command about one kind of thing wears that kind's
+   * plate (council 2026-12-14: "Add to backlog" was grey on desktop while the same row was tinted on a phone).
+   */
+  tone: Schema.optionalKey(DisplayName),
+  /**
+   * An exposed operation whose form this row opens instead of running the command as typed (`Add to backlog` with no
+   * title): Raycast's argument form for a command whose arguments are not filled yet.
+   */
+  form: Schema.optionalKey(Schema.NonEmptyString),
 })
 
 /**
@@ -370,11 +405,48 @@ const PaletteScopeRows = Schema.Struct({
   list: Schema.optionalKey(FieldPath),
   target: Schema.optionalKey(FieldPath),
   label: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
+  /**
+   * The row's source, as the first segment of its muted line: the first template that fills (a thread's project, else the
+   * machine it ran on). A `detail` line of an age alone (`now`) says nothing about where the row is (council 2026-12-14).
+   */
+  source: Schema.optionalKey(MentionTemplates),
   detail: Schema.optionalKey(MentionTemplates),
+  /**
+   * The field that says a row's object sits in its kind's archived state (a thread's `archivedAt`): when its template
+   * fills, the row's ⌘K page lists the actions that apply to an archived object and leaves out the ones that undo a state
+   * it is not in (council 2026-12-14: Archive and Unarchive were both offered on every thread).
+   */
+  archived: Schema.optionalKey(Schema.String),
 })
 
 /** A list of rows that need no query, under its own heading: what a scope shows before anything is typed. */
 const PaletteScopeRecent = Schema.Struct({ ...PaletteScopeRows.fields, title: Schema.NonEmptyString })
+
+/**
+ * What a scope's tab can create (`PaletteScope.capture`), as data: a typed text becomes one item of the plugin's own
+ * domain, with the quick add's columns beside it. The page knows no plugin, so a scope without `capture` offers no create
+ * row and no quick add.
+ */
+const PaletteScopeCapture = Schema.Struct({
+  /** The operation the typed title becomes: `input` plus `text` (what was typed) and, from a column row, `status`. */
+  operation: Schema.NonEmptyString,
+  input: JsonObject,
+  /** The answer's items at a path (default: the answer itself). */
+  list: Schema.optionalKey(FieldPath),
+  /** The row that turns the typed text into an item, beside the scope's rows: its first template that fills is the label. */
+  label: Schema.NonEmptyArray(Schema.String),
+  /** The row under Actions that opens the quick add, and the quick-add page's title. */
+  title: Schema.NonEmptyString,
+  /** The quick add's columns, one row each, the first the default: `value` is the `status` its row sends. */
+  statuses: Schema.NonEmptyArray(Schema.Struct({ value: Schema.String, label: Schema.NonEmptyString })),
+  /** What the quick-add page says while its title is empty. */
+  hint: Schema.NonEmptyString,
+  /**
+   * One made item's row, under the scope's title: its first template that fills over the item is the label, every `detail`
+   * template that fills the line beside it. The row opens the scope's `open` on the item's `search.target` field.
+   */
+  made: Schema.Struct({ label: Schema.NonEmptyArray(Schema.String), detail: Schema.optionalKey(MentionTemplates) }),
+})
 
 /** A letter a typed `<prefix>:` narrows the palette with; `>` is the palette's own (commands only). */
 const PaletteScopePrefix = Schema.String.check(Schema.isPattern(/^[a-z]$/))
@@ -387,7 +459,8 @@ const PaletteScopePrefix = Schema.String.check(Schema.isPattern(/^[a-z]$/))
  * answer whose `match` field is the target under the row's `facts`; the first `state` template that fills is the word
  * the row's mark draws (`working`, `waiting`, `failed`, `done`, `idle`). A pick runs the page command `open`, whose
  * string values `{target}` are the row's target. `prefix` (`t` for `t:`) opens the tab from the query. `needsThread`:
- * listed only while a thread tab is focused, as a file search that reads that thread's workspace.
+ * listed only while a thread tab is focused, as a file search that reads that thread's workspace. `capture` lets the tab
+ * create: a typed text becomes an item of the plugin's own domain, and its title row opens a quick add over its columns.
  */
 export const PaletteScope = Schema.TaggedStruct('PaletteScope', {
   plugin: Schema.NonEmptyString,
@@ -397,13 +470,55 @@ export const PaletteScope = Schema.TaggedStruct('PaletteScope', {
   /** Where its tab sits after Everything, and its rows in Everything, lowest first. */
   rank: Schema.Number,
   icon: Schema.optionalKey(Schema.String),
+  /** What its rows are, as the palette's right-hand word (`Thread`, `Message`); absent: its `title`. */
+  kind: Schema.optionalKey(Schema.NonEmptyString),
+  /**
+   * The identity slot its rows' glyph plates take (`thread`, `message`, `backlog`, `file`): the page's tone table names the
+   * tokens, and a tone it does not know draws the neutral plate. Never an agent's identity.
+   */
+  tone: Schema.optionalKey(DisplayName),
+  /**
+   * The `RowKind.kind` its rows stand for: that kind's curated `rowActions` are the row's ⌘K actions, with the row's
+   * `target` as the object id. Absent: the row has no actions page (a file path).
+   */
+  rowKind: Schema.optionalKey(Schema.NonEmptyString),
   search: PaletteScopeRows,
   recent: Schema.optionalKey(PaletteScopeRecent),
   facts: Schema.optionalKey(Schema.Struct({ operation: Schema.NonEmptyString, input: JsonObject, list: Schema.optionalKey(FieldPath), match: FieldPath })),
   state: Schema.optionalKey(MentionTemplates),
   open: Schema.Struct({ command: CommandSource.fields.command, input: JsonObject }),
   needsThread: Schema.optionalKey(Schema.Boolean),
+  capture: Schema.optionalKey(PaletteScopeCapture),
 })
+
+/**
+ * A row the palette lists when a query matches nothing (Raycast's `Use "…" with…`): the label's templates fill with `{query}`,
+ * and a pick runs `command` with `input` (its strings' `{query}` is what was typed). `when`: `noMatches` for a row that uses
+ * the query, `path` for one that opens it as a path, also only while `pattern` matches it. The page draws whatever arrives,
+ * ordered by `rank`; the plugin that is off takes its fallbacks with it.
+ */
+export const PaletteFallback = Schema.TaggedStruct('PaletteFallback', {
+  plugin: Schema.NonEmptyString,
+  id: Schema.NonEmptyString,
+  rank: Schema.Number,
+  when: Schema.Literals(['noMatches', 'path']),
+  /** A regular expression the query must match for a `path` row (a path, a URL, a known file extension). */
+  pattern: Schema.optionalKey(Schema.String),
+  /** The first template that fills is the row's line (`Draft new thread`, `Open {query}`). */
+  label: Schema.NonEmptyArray(Schema.String),
+  icon: Schema.optionalKey(DisplayName),
+  /** The plate's identity slot, from what picking the row acts on (`thread`, `file`); absent: neutral. */
+  tone: Schema.optionalKey(DisplayName),
+  keywords: Schema.optionalKey(Schema.String),
+  /**
+   * The row acts inside a thread (the file search, a path opened in its Files panel): the palette leaves it out while no
+   * thread is focused, so a person never runs a fallback whose surface is not on offer.
+   */
+  needsThread: Schema.optionalKey(Schema.Boolean),
+  command: CommandSource.fields.command,
+  input: JsonObject,
+})
+export type PaletteFallback = typeof PaletteFallback.Type
 
 const ThemeColor = Schema.String.check(Schema.isPattern(/^#[0-9a-f]{6}$/iu))
 
@@ -633,6 +748,33 @@ export class ApprovalViews {
     entries.flatMap(entry => (entry._tag === 'ApprovalView' ? [entry] : []))
 }
 
+const InputField = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/))
+
+/**
+ * A `ToolView`'s approval reading, as data over the call's top-level input fields. `target` names the first field
+ * present (`path`: relative to the project or cut to its last two folders; `first-line`: a command's first line;
+ * `patch-files`: the files an `*** Add/Update/Delete File:` patch touches). `lines` reads one field as the change
+ * (`added`: every line `+`; `edits`: `{old,new}` pairs as `-`/`+`; `patch`: a patch's signed lines; `command`: `$` and
+ * its first line). `risk` is the first phrase whose condition holds.
+ */
+export const ToolApproval = Schema.Struct({
+  verb: Schema.NonEmptyString,
+  /** What the verb acts on in general ("a file", "a command"), for a reader who may not see the target. */
+  noun: Schema.String,
+  target: Schema.optionalKey(Schema.Array(Schema.Struct({ field: InputField, read: Schema.Literals(['text', 'path', 'first-line', 'patch-files']) }))),
+  lines: Schema.optionalKey(Schema.Struct({ field: InputField, read: Schema.Literals(['added', 'edits', 'patch', 'command']) })),
+  risk: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        when: Schema.Literals(['always', 'outside-project', 'destructive-command', 'patch-deletes', 'patch-outside']),
+        field: Schema.optionalKey(InputField),
+        text: Schema.NonEmptyString,
+      }),
+    ),
+  ),
+})
+export type ToolApproval = typeof ToolApproval.Type
+
 export const UiContribution = Schema.Union([
   ThemeEntry,
   MenuItem,
@@ -641,6 +783,7 @@ export const UiContribution = Schema.Union([
   ApprovalView,
   StatusItemEntry,
   ContextCardEntry,
+  DraftSuggestionEntry,
   Schema.TaggedStruct('PanelKind', {
     plugin: Schema.NonEmptyString,
     id: Schema.NonEmptyString,
@@ -842,10 +985,62 @@ export const UiContribution = Schema.Union([
     summary: Schema.optionalKey(Schema.Array(Schema.String)),
     result: Schema.optionalKey(Schema.Array(Schema.String)),
     /**
-     * How a run of consecutive calls names this tool's share (DSH's process groups): `Ran` 2 `commands`, `read` 1
-     * `file`. Tools with the same three words count together; a tool without one counts as a tool called.
+     * `summary`: the call's summary is the row's title and its label is left out (dshfiles' subagent row reads its task,
+     * "Refusal slice X1", not "Subagent · Refusal slice X1"); the label still names it to a screen reader.
      */
-    activity: Schema.optionalKey(Schema.Struct({ verb: Schema.NonEmptyString, one: Schema.NonEmptyString, many: Schema.NonEmptyString })),
+    title: Schema.optionalKey(Schema.Literal('summary')),
+    /**
+     * `meta`: how the call ended is said by the tool's own meta (`timeline.tool.meta:<tool>`, a subagent's "Done · 1h 19m"
+     * or "Turn failed"), so the row drops its own Failed and Stopped words; its glyph still shows the state.
+     */
+    outcome: Schema.optionalKey(Schema.Literal('meta')),
+    /**
+     * How a run of consecutive calls names this tool's share (DSH's process groups): `Ran` 2 `commands`, `read` 1
+     * `file`. Tools with the same three words count together; a tool without one counts as a tool called. `counted:
+     * false` names the share without a number (`coordinated subagents`): its calls are no count of what they act on.
+     */
+    activity: Schema.optionalKey(
+      Schema.Struct({
+        verb: Schema.NonEmptyString,
+        one: Schema.NonEmptyString,
+        many: Schema.NonEmptyString,
+        counted: Schema.optionalKey(Schema.Literal(false)),
+      }),
+    ),
+    /**
+     * What the approval card reads first for a call of this tool, as Claude Code's and Codex's prompts lead: the action
+     * and what it acts on ("Write notes.txt"), one quiet risk phrase, and the lines that will change. A tool with none
+     * gets the generic reading (its label, its arguments as key-values, `Network` when it names a `url`).
+     */
+    approval: Schema.optionalKey(ToolApproval),
+  }),
+  /**
+   * A page a plugin draws in place of the shell for one address (`?replay=<file>`, `?setup`, `#pair`): the page resolves
+   * it before the shell mounts, so the shell names no plugin's boot mode. `beforeConnect`: drawn before the page has a
+   * connection (a login, a pairing), so the server lists it in the page's boot data rather than `ui.contributions`.
+   */
+  Schema.TaggedStruct('PageRoute', {
+    plugin: Schema.NonEmptyString,
+    id: Schema.NonEmptyString,
+    title: Schema.NonEmptyString,
+    on: Schema.Union([
+      Schema.TaggedStruct('Query', { param: PanelParam }),
+      Schema.TaggedStruct('Hash', { hash: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/u)) }),
+    ]),
+    beforeConnect: Schema.optionalKey(Schema.Boolean),
+    source: IslandSource,
+  }),
+  /**
+   * A list of rows a plugin's UI adds to the page's `UiSnapshot` (golden rule 12): a driver addresses its rows by
+   * `items.<list>`, and a page command names that path in its `affects`. The plugin's web module fills the rows from the
+   * page's state; the declaration lets an agent and a test know the list and its owner while it is empty. `title` says
+   * what one row stands for (`Pending approval`).
+   */
+  Schema.TaggedStruct('ListProvider', {
+    plugin: Schema.NonEmptyString,
+    id: Schema.NonEmptyString,
+    list: Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)*$/u)),
+    title: Schema.NonEmptyString,
   }),
   /**
    * A command the composer's `/` and `+` menus offer (DSH's slash commands): `/<slash>` with its title and a line on what
@@ -920,7 +1115,7 @@ export const UiContribution = Schema.Union([
     handle: Schema.optionalKey(MentionTemplates),
     /** The words a typed query is ranked against (default: the label). */
     search: Schema.optionalKey(MentionTemplates),
-    /** `true`: offered only in a thread that exists, and never the focused thread itself as a target. */
+    /** `true`: offered only in a thread that exists (a file needs its workspace). No source offers the focused thread itself. */
     needsThread: Schema.optionalKey(Schema.Boolean),
     /** Rows where any `field` holds its `equals` are left out (an agent turned off, or one this machine cannot run). */
     skip: Schema.optionalKey(Schema.Array(Schema.Struct({ field: FieldPath, equals: Schema.Json }))),
@@ -933,6 +1128,7 @@ export const UiContribution = Schema.Union([
     ),
   ),
   PaletteScope,
+  PaletteFallback,
   /**
    * One kind of object a list row stands for (a thread, a run, a backlog item), as Raycast's action panel knows the
    * selected item: with such a row focused, Mod+. (or ⌘K's first group) lists the kind's `rowActions` whose input takes
@@ -949,6 +1145,10 @@ export const UiContribution = Schema.Union([
     /** The `data-part` inside the row that names it for the palette's heading (`row-title`); default: its first line. */
     labelPart: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/))),
     fields: Schema.NonEmptyArray(Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9]{0,39}$/))),
+    /** The plate's glyph (`chat`), as the object's actions page draws its header; absent: none. */
+    icon: Schema.optionalKey(DisplayName),
+    /** The plate's identity slot (`thread`, `backlog`); absent: neutral. */
+    tone: Schema.optionalKey(DisplayName),
     /**
      * The operations a row of this kind offers, in order (the first two answer Enter and Mod+Enter): a curated list,
      * at most eight, as Raycast's action panel and Linear's context menu keep to what one acts on every day.
@@ -990,6 +1190,7 @@ export const UiContribution = Schema.Union([
 ])
 export type UiContribution = typeof UiContribution.Type
 export type ToolView = Extract<UiContribution, { readonly _tag: 'ToolView' }>
+export type ListProvider = Extract<UiContribution, { readonly _tag: 'ListProvider' }>
 export type ComposerCommand = Extract<UiContribution, { readonly _tag: 'ComposerCommand' }>
 export type PageCommand = Extract<UiContribution, { readonly _tag: 'PageCommand' }>
 export type SettingsSection = Extract<UiContribution, { readonly _tag: 'SettingsSection' }>
@@ -1007,6 +1208,7 @@ export type MentionChip = typeof MentionChip.Type
 export const uiContributions = defineOperation({
   id: 'ui.contributions',
   kind: 'query',
+  exposure: ['ui', 'guest'],
   description:
     "The UI plugins contribute: panel kinds (dockable views, with the params they open on and where they open), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, Settings pages, the composer's `/` commands, its `@` mention sources, the row kinds a list's focused row stands for, typed page commands (`page.<plugin>.<name>`), context menu entries that run one, what opens a file path an answer links to, and themes (colours per scheme and an optional decoration). Plugins add entries with `contributeUi`. Read-only.",
   input: Schema.Struct({ slot: Schema.optionalKey(SlotName) }),
@@ -1016,46 +1218,37 @@ export const uiContributions = defineOperation({
 export const uiStatusItems = defineOperation({
   id: 'ui.statusItems',
   kind: 'query',
+  exposure: ['ui'],
   description:
-    "The plugins' status items (`StatusItem` in `ui.contributions`) that have a text now, in declared order: each item's query read and its label filled, the words the web status bar draws. The TUI status line and `notre status` show these. Read-only.",
-  input: Schema.Struct({}),
+    "The plugins' status items (`StatusItem` in `ui.contributions`) that have a text now, in declared order: each item's query read and its label filled, the words the web status bar draws. The TUI status line and `notre status` show these. `threadId`: the open thread an item's `{threadId}` reads; without one, thread items draw nothing. `probe` sends each item's live-check input instead (`notre status --probe`), which may ask other machines. `includeHidden` also reads the items a bar offers off (`hiddenByDefault`): `notre status` lists them, a status line does not, and a hidden item costs no read by default. `timeoutMillis` (default 2000) is how long one item may take before it draws as unknown (`<title> ?`). Read-only.",
+  input: Schema.Struct({
+    threadId: Schema.optionalKey(Schema.String),
+    probe: Schema.optionalKey(Schema.Boolean),
+    includeHidden: Schema.optionalKey(Schema.Boolean),
+    timeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  }),
   output: Schema.Array(StatusItemText),
-})
-
-/** `ui.statusItems` read through the kernel by operation id, so the layout serves it without knowing any plugin's query. */
-export const statusItemsImpl = contribute(uiStatusItems).impl({
-  name: 'status-items',
-  strength: 'default',
-  run: () => Effect.flatMap(Kernel, kernel => StatusItems.read((operation, input) => kernel.invokeEncoded(operation, input))),
 })
 
 export const uiContextCards = defineOperation({
   id: 'ui.contextCards',
   kind: 'query',
+  exposure: ['ui'],
   description:
-    "The cards of a thread's context column (`ContextCard` in `ui.contributions`) that have something to say now: each card's query read for the thread, the ones that need you first (with why), then by rank, each with its one-line summary, what changed since you last read the thread, its rows and its actions. The web column, the phone's status strip and the TUI show these. Read-only.",
+    "The cards of a thread's context column (`ContextCard` in `ui.contributions`) that have something to say now: each card's query read for the thread, the ones that need you first (with why), then by rank, each with its one-line summary, what changed since you last read the thread, its rows and its actions. The web column, the phone's status strip and the TUI show these. `timeoutMillis` (default 5000) is how long one card's query may take before the card is left out, so one slow plugin never holds the column. Read-only.",
   input: Schema.Struct({
     threadId: Schema.NonEmptyString.annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
     since: Schema.optionalKey(
       Schema.Number.annotate({ description: 'Epoch ms the viewer last read the thread (`threads.seen` `at`): what each card counts as new. Omit for none.' }),
     ),
+    timeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   }),
   output: Schema.Array(ContextCardView),
 })
 
-/** `ui.contextCards` read through the kernel by operation id, so the layout serves it without knowing any plugin's query. */
-export const contextCardsImpl = contribute(uiContextCards).impl({
-  name: 'context-cards',
-  strength: 'default',
-  run: input =>
-    Effect.flatMap(Kernel, kernel =>
-      ContextCards.read((operation, payload) => kernel.invokeEncoded(operation, payload), { threadId: input.threadId, since: input.since ?? null }),
-    ),
-})
-
 /**
  * Adds a plugin's UI entries to `ui.contributions` (a finalize contribution, like `exposeTools`). Guarded by
- * `whenLoaded`, so a kernel without the layout plugin skips the declaration and still loads the plugin.
+ * `whenLoaded`, so a kernel without the UI host (`ui-host`) skips the declaration and still loads the plugin.
  */
 export const contributeUi = (options: {
   readonly plugin: string
@@ -1079,6 +1272,7 @@ export class UiModuleUnavailable extends Schema.TaggedError<UiModuleUnavailable>
 export const uiModule = defineOperation({
   id: 'ui.module',
   kind: 'query',
+  exposure: ['ui', 'guest'],
   description:
     "Read one prebuilt UI file (ES module, CSS or a sandboxed frame's HTML) from a plugin's own folder, with its SHA-256, so a client loads plugin UI over the same channel as every other call (also through the relay). Only files under the plugin's `ui/` directory are served. Read-only.",
   input: Schema.Struct({ plugin: Schema.NonEmptyString, path: Schema.NonEmptyString }),

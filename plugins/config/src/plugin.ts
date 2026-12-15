@@ -1,7 +1,11 @@
-import { contribute, definePlugin, KernelHandle, type KernelHandleShape, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { ConfigStore, type ConfigStoreShape, LiveConfig, RuntimeConfig, TrustStore } from '@notrecode/runtime-contracts/services'
+import { contribute } from '@notrecode/kernel/contribution'
+import { KernelHandle, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { type BuiltinPlugin, ConfigStore, type ConfigStoreShape, LiveConfig, RuntimeConfig, Secrets, TrustStore } from '@notrecode/runtime'
+import { type BuiltinPlugin, Secrets } from '@notrecode/runtime'
 import { Config, ConfigProvider, Context, Effect, FileSystem, Layer, Option, Path, PubSub, Schema, Stream } from 'effect'
 import {
   configChanges,
@@ -20,6 +24,7 @@ import {
   configWrite,
   operations,
 } from './contracts.ts'
+import { entries as catalogRows } from './exposures.ts'
 import { ConfigHistory } from './history.ts'
 import { fleetSwitchCommand, historySettingsSection, portableSettingsSection, profileSettingsSection } from './ui-metadata.ts'
 import type { Applied, ConfigChange } from './contracts.ts'
@@ -61,13 +66,15 @@ const listFrom = (handle: KernelHandleShape, operation: 'plugins.list' | 'packs.
 
 const installedFrom = (handle: KernelHandleShape) => listFrom(handle, 'plugins.list', 'the export carries no installed plugin list')
 
+const decodeGrants = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String, granted: Schema.Array(Schema.String) })))
+
 const grantsFrom = (handle: KernelHandleShape) =>
   Effect.gen(function* () {
     const kernel = yield* handle.current
     const operations = yield* kernel.operations
     if (!operations.some(each => each.id === 'plugins.permissions')) return null
     const listed = yield* kernel.invokeEncoded('plugins.permissions', {})
-    return yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String, granted: Schema.Array(Schema.String) })))(listed)
+    return yield* decodeGrants(listed)
   }).pipe(Effect.catchCause(() => Effect.succeed(null)))
 
 // One `config.changes` hub per store. The runtime's store outlives its generations while each live write builds the next
@@ -159,6 +166,7 @@ export const configPlugin = (options: ConfigPluginOptions) =>
             ...(Option.isSome(applyLive) ? { applyLive: applyLive.value } : {}),
             changes: yield* changeHubOf(store),
           })
+
           const profiles = makeProfileService({
             config,
             registry,
@@ -171,9 +179,11 @@ export const configPlugin = (options: ConfigPluginOptions) =>
           return { config, profiles }
         }).pipe(Effect.provideService(ConfigProvider.ConfigProvider, environment), Effect.orDie),
       )
+
       const settingsOf = Effect.map(service, each => each.config)
       const profiles = Effect.map(service, each => each.profiles)
       return [
+        whenLoaded(exposeTools({ name: 'config-catalog', defaults: true, entries: catalogRows })),
         contribute(configSchema).impl({ name: 'registry', run: input => Effect.flatMap(settingsOf, config => config.schema(input)) }),
         contribute(configGet).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.get(input)) }),
         contribute(configSet).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.set(input)) }),

@@ -49,6 +49,7 @@ const fakeClis = Effect.gen(function* () {
     fs.writeFileString(path.join(bin, name), `#!/bin/sh\nprintf '%s\\n' '${banner}'\n`).pipe(Effect.andThen(fs.chmod(path.join(bin, name), 0o755)))
   yield* write('claude', '2.1.314 (Claude Code)')
   yield* write('codex', 'codex-cli 0.159.2')
+
   return {
     bin,
     /** What the CLI still prints: an update that touched it would have changed this. */
@@ -82,7 +83,7 @@ describe('the harnesses screen', () => {
           kind: 'worker',
           principal: 'installation:coordinator',
           machineId: 'machine-ubuntu',
-          note: 'the CachyOS box',
+          note: 'the BuildBox box',
           confirm: true,
         })
 

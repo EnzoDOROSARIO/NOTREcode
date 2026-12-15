@@ -4,8 +4,8 @@ import { SceneIndex } from '../ui-scenes/discovery.ts'
 
 /**
  * Whether the committed captures still show the code (r34: "screenshots must refresh when a view's code changes"). A
- * capture group is one plugin's scene captures (`scene:<plugin>`, `apps/web/artifacts/scene-*.png`) or its proofs:generate
- * panel and Settings captures (`panel:<plugin>`, `apps/web/artifacts/generated/*.png`). Its stamp is the content hash of
+ * capture group is one plugin's scene captures (`scene:<plugin>`, `apps/web/artifacts/scene-*.webp`) or its proofs:generate
+ * panel and Settings captures (`panel:<plugin>`, `apps/web/artifacts/generated/*.webp`). Its stamp is the content hash of
  * the plugin's UI files (`GateCache.fingerprint`), written by the runner that took the pictures into its own file
  * (`apps/web/artifacts/capture-stamps/<kind>.<plugin>.txt`, so two lines that retake different groups never touch the
  * same file); a group whose hash moved since is stale, and names the command that retakes it.
@@ -51,7 +51,10 @@ const generatedName = (target: { readonly kind: string; readonly id: string }) =
 const existing = Effect.fn('capture freshness existing')(function* (root: string, files: ReadonlyArray<string>) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  return yield* Effect.filter(files, file => fs.exists(path.join(root, file)).pipe(Effect.orElseSucceed(() => false)))
+  return yield* Effect.filter(
+    files.flatMap(file => [file, file.replace(/\.webp$/u, '.png')]),
+    file => fs.exists(path.join(root, file)).pipe(Effect.orElseSucceed(() => false)),
+  )
 })
 
 const sceneGroups = Effect.fn('capture freshness scenes')(function* (root: string) {
@@ -60,7 +63,7 @@ const sceneGroups = Effect.fn('capture freshness scenes')(function* (root: strin
     Effect.map(
       existing(
         root,
-        entry.scenes.scenes.map(scene => `apps/web/artifacts/scene-${scene.id}-${scene.viewport === 'phone' ? 390 : 1280}-dark.png`),
+        entry.scenes.scenes.map(scene => `apps/web/artifacts/scene-${scene.id}-${scene.viewport === 'phone' ? 390 : 1280}-dark.webp`),
       ),
       (captures): CaptureGroup => ({ key: `scene:${entry.scenes.plugin}`, kind: 'scene', plugin: entry.scenes.plugin, captures }),
     ),
@@ -80,7 +83,7 @@ const panelGroups = Effect.fn('capture freshness panels')(function* (root: strin
         root,
         targets
           .filter(target => target.plugin === plugin)
-          .flatMap(target => ['desktop', 'phone'].map(viewport => `apps/web/artifacts/generated/${generatedName(target)}-${viewport}.png`)),
+          .flatMap(target => ['desktop', 'phone'].map(viewport => `apps/web/artifacts/generated/${generatedName(target)}-${viewport}.webp`)),
       ),
       (captures): CaptureGroup => ({ key: `panel:${plugin}`, kind: 'panel', plugin, captures }),
     ),
@@ -104,6 +107,7 @@ const readStamps = Effect.fn('capture freshness read stamps')(function* (root: s
     files.filter(file => file.endsWith('.txt')),
     file => Effect.map(fs.readFileString(path.join(dir, file)).pipe(Effect.orElseSucceed(() => '')), text => [keyOfStampFile(file), text.trim()] as const),
   )
+
   return Object.fromEntries(entries)
 })
 
@@ -111,6 +115,7 @@ const readStamps = Effect.fn('capture freshness read stamps')(function* (root: s
 const stale = Effect.fn('capture freshness stale')(function* (root: string) {
   const stamps = yield* readStamps(root)
   const rows = yield* groups(root)
+
   return rows
     .filter(row => stamps[row.group.key] !== row.fingerprint.key)
     .map((row): StaleGroup => ({ ...row.group, refresh: refreshOf(row.group) }))

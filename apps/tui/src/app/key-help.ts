@@ -1,4 +1,4 @@
-import type { Schema } from 'effect'
+import { Match, type Schema } from 'effect'
 import type { KeyPress } from '../input/keys.ts'
 import type { Model } from './model.ts'
 import { ApprovalAnswers } from './approval-answers.ts'
@@ -71,9 +71,8 @@ const keys = {
   newThread: 'ctrl+n',
   search: 'ctrl+f',
   sidebar: 'ctrl+b',
-  inbox: 'ctrl+t',
   help: 'f1',
-  starter: 'ctrl+1-3',
+  suggestion: 'ctrl+1-3',
   newline: 'ctrl+j',
   editor: 'ctrl+g',
   quit: 'ctrl+q',
@@ -147,16 +146,6 @@ const pressOf = (keys: string): KeyPress | null => {
 
 const isSteering = (model: Model) => model.run !== null && model.run.state !== 'waitingApproval'
 
-/** Whether the inbox holds something to open: an unread row, or one nobody has seen yet (the badge shows either). */
-const inboxWaiting = (model: Model) => model.inbox !== null && !model.unavailable.includes('inbox') && (model.inbox.unread > 0 || (model.inbox.unseen ?? 0) > 0)
-
-/**
- * The inbox key, right after the panel's first hint, while the inbox holds something: the badge and its key are then one
- * thing to find. A waiting card keeps its own keys, since those decide what the run does next.
- */
-const withInbox = (model: Model, hints: ReadonlyArray<KeyHint>): ReadonlyArray<KeyHint> =>
-  inboxWaiting(model) ? [...hints.slice(0, 1), hint(keys.inbox, 'inbox'), ...hints.slice(1)] : hints
-
 const cardHints = (model: Model): ReadonlyArray<KeyHint> => {
   if (model.question !== null)
     return model.question.options.length === 0
@@ -166,7 +155,6 @@ const cardHints = (model: Model): ReadonlyArray<KeyHint> => {
   if (model.pending !== null && answers !== undefined)
     return [...answers.map(each => hint(each.key, each.answer.label.toLowerCase())), hint(keys.escape, 'later')]
   if (model.pending !== null) return [hint('a', 'approve'), hint('r', 'reject'), hint(keys.escape, 'later')]
-  if (model.review !== null) return [hint('a', 'accept'), hint('c', 'changes'), hint('x', 'reject'), hint(keys.escape, 'later')]
   return []
 }
 
@@ -183,7 +171,7 @@ const composerHints = (model: Model): ReadonlyArray<KeyHint> => {
     hint(keys.tab, 'focus'),
     // With no text to type into, `?` asks for the keys; a draft keeps it as a character.
     ...(model.composer.text === '' ? [hint('?', 'keys')] : []),
-    // No group for the starter rows: each row they draw names its own key, and a group here would sit behind `? keys` in
+    // No group for the suggested rows: each row they draw names its own key, and a group here would sit behind `? keys` in
     // a footer that drops whole groups from the end, so it could never be read.
   ]
 }
@@ -234,29 +222,21 @@ const screenHints = (model: Model): ReadonlyArray<KeyHint> => {
   return [hint(keys.escape, 'close'), ...navigation, ...screenActionHints(model, overlay.id)]
 }
 
-const overlayHints = (model: Model): ReadonlyArray<KeyHint> => {
-  const overlay = model.overlay
-  switch (overlay._tag) {
-    case 'None':
-      return []
-    case 'Palette':
-      return [hint(keys.escape, 'close'), hint(keys.enter, 'run'), hint(keys.upDown, 'move'), hint(keys.tab, 'move')]
-    case 'Picker':
-      return [hint(keys.escape, 'close'), hint(keys.enter, 'choose'), hint(keys.upDown, 'move'), hint(keys.tab, 'move')]
-    case 'Inbox':
-      return [hint(keys.escape, 'close'), hint(keys.enter, 'open'), hint(keys.upDown, 'move'), hint(keys.tab, 'move')]
-    case 'Dialog':
-      return [hint(keys.tab, 'next'), hint(keys.enter, 'press'), hint('1-3', 'pick'), hint(keys.escape, 'cancel')]
-    case 'Help':
-      return [hint(keys.escape, 'close'), hint(keys.leftRight, 'page'), hint('c a', 'here, context')]
-    case 'OpForm':
-      return [hint(keys.escape, 'close'), hint(keys.enter, overlay.confirming ? 'run it' : 'run')]
-    case 'OpResult':
-      return [hint(keys.escape, overlay.screen === '' ? 'close' : 'back'), hint(keys.upDown, 'scroll'), hint(`${keys.pageUp} ${keys.pageDown}`, 'page')]
-    case 'Screen':
-      return screenHints(model)
-  }
-}
+const overlayHints = (model: Model): ReadonlyArray<KeyHint> =>
+  Match.valueTags(model.overlay, {
+    None: (): ReadonlyArray<KeyHint> => [],
+    Palette: () => [hint(keys.escape, 'close'), hint(keys.enter, 'run'), hint(keys.upDown, 'move'), hint(keys.tab, 'move')],
+    Picker: () => [hint(keys.escape, 'close'), hint(keys.enter, 'choose'), hint(keys.upDown, 'move'), hint(keys.tab, 'move')],
+    Dialog: () => [hint(keys.tab, 'next'), hint(keys.enter, 'press'), hint('1-3', 'pick'), hint(keys.escape, 'cancel')],
+    Help: () => [hint(keys.escape, 'close'), hint(keys.leftRight, 'page'), hint('c a', 'here, context')],
+    OpForm: overlay => [hint(keys.escape, 'close'), hint(keys.enter, overlay.confirming ? 'run it' : 'run')],
+    OpResult: overlay => [
+      hint(keys.escape, overlay.screen === '' ? 'close' : 'back'),
+      hint(keys.upDown, 'scroll'),
+      hint(`${keys.pageUp} ${keys.pageDown}`, 'page'),
+    ],
+    Screen: () => screenHints(model),
+  })
 
 /** The context the keys act in: the overlay owns the keys, else an open completion list, else the focused panel. */
 const contextOf = (model: Model): KeyContext => {
@@ -288,26 +268,26 @@ const hintsOf = (model: Model, context: KeyContext = contextOf(model)): Readonly
       // While the reverse search holds the keys, nothing else is dispatched: Esc keeps the draft, Enter hands the match on.
       return PromptHistory.searching(model)
         ? [hint(keys.escape, 'keep the draft'), hint(keys.enter, 'put the match in'), hint(keys.upDown, 'prev/next')]
-        : withInbox(model, composerHints(model))
+        : composerHints(model)
     case 'timeline':
       // While the find bar holds the keys, Esc closes it and the arrows walk the matches: nothing else is dispatched.
       return model.find.searching
         ? [hint(keys.escape, 'close find'), hint(keys.enter, 'next match'), hint(keys.upDown, 'prev/next')]
-        : withInbox(model, [
+        : [
             hint(keys.escape, 'composer'),
             hint(keys.enter, 'expand'),
             ...(model.selected === null ? [] : [hint('/', 'find')]),
             hint(keys.upDown, 'select'),
             hint(keys.tab, 'focus'),
             hint(keys.pageUp, 'scroll'),
-          ])
+          ]
     case 'sidebar':
-      return withInbox(model, sidebarHints(model))
+      return sidebarHints(model)
   }
 }
 
 /** Moving a list's selection is what the list is for; its footer says how to leave it, not how to scroll it. */
-const listedOverlay = (model: Model) => model.overlay._tag === 'Palette' || model.overlay._tag === 'Picker' || model.overlay._tag === 'Inbox'
+const listedOverlay = (model: Model) => model.overlay._tag === 'Palette' || model.overlay._tag === 'Picker'
 
 /** The footer's hints at `width` columns: whole groups only, in priority order, so `enter send` never splits. */
 const footerHints = (model: Model, width: number): ReadonlyArray<KeyHint> => {
@@ -407,11 +387,11 @@ const keyBindings: ReadonlyArray<KeyBinding> = [
   },
   {
     _tag: 'command',
-    id: 'tui.key.starter',
-    label: 'Pick a starter task',
+    id: 'tui.key.suggestion',
+    label: 'Pick a suggested row',
     affects: ['composer.length'],
     keys: ['ctrl+1', 'ctrl+2', 'ctrl+3'],
-    help: [{ spelling: keys.starter, what: 'a starter task, on an empty draft' }],
+    help: [{ spelling: keys.suggestion, what: 'a suggested row (a starter task), on an empty draft' }],
   },
   {
     _tag: 'command',
@@ -427,14 +407,6 @@ const keyBindings: ReadonlyArray<KeyBinding> = [
     input: () => ({ mode: 'toggle' }),
     keys: [keys.sidebar],
     help: [{ spelling: keys.sidebar, what: 'toggle sidebar' }],
-  },
-  {
-    _tag: 'command',
-    id: 'tui.key.inbox',
-    label: 'Open the inbox',
-    affects: ['place', 'overlays'],
-    keys: [keys.inbox],
-    help: [{ spelling: keys.inbox, what: 'inbox: click the ✉ badge on the status line, or ctrl+t' }],
   },
   {
     _tag: 'command',
@@ -489,7 +461,7 @@ const contextHelp: ReadonlyArray<HelpRow> = [
   },
   { keys: '/', what: 'composer: commands; sidebar: thread search; transcript: find in this thread' },
   { keys: '?', what: 'the keys, with an empty composer (a draft keeps the ?)' },
-  { keys: 'a r c x', what: 'the approval card (a r) and the review card (a c x); a screen uses its own keys' },
+  { keys: 'a r', what: 'the approval card; a screen uses its own keys' },
   { keys: 'r a u v', what: 'a sidebar row: rename, archive, restore, and the filter that lists the archived threads' },
   { keys: keys.enter, what: 'composer sends; a list runs its row; the timeline folds a tool; a screen opens its thread' },
 ]

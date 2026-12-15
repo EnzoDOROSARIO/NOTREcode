@@ -1,3 +1,3 @@
-$ mao seerve
+$ notre seerve
 error: unknown command "seerve"
-hint: Did you mean mao serve? To send it as a prompt anyway: mao -p "seerve" (one headless turn, prints the answer) or mao chat "seerve" (a turn on a new thread); mao repl opens a session. Run mao --help for every command.
+hint: Did you mean notre serve? To send it as a prompt anyway: notre -p "seerve" (one headless turn, prints the answer) or notre chat "seerve" (a turn on a new thread); notre repl opens a session. Run notre --help for every command.

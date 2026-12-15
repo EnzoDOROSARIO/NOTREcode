@@ -1,4 +1,6 @@
-import { CurrentInvocation, type Invocation, type InvokeError, type KernelShape } from '@notrecode/kernel'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Schema } from 'effect'
 import { type HttpServerError, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { webRedeem, webRequestAccess, webRequestStatus } from './contracts.ts'
@@ -40,35 +42,34 @@ interface RedeemInput {
   address?: string
 }
 
-const login = (options: { readonly kernel: KernelShape }) =>
-  Effect.gen(function* () {
-    const request = yield* HttpServerRequest.HttpServerRequest
-    if (!sameOrigin(request))
-      return json(403, {
-        error: 'a login must come from the served page itself',
-        hint: 'Open the link with the whole fragment, from the same origin the page is served on; a cross-site POST is refused.',
-      })
-    const body = yield* request.text
-    if (new TextEncoder().encode(body).byteLength > maxLoginBodyBytes)
-      return json(400, { error: `the login body is larger than ${String(maxLoginBodyBytes)} bytes`, hint: 'Send only {"code": "<the #login= value>"}.' })
-    const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(loginBody))(body)
-    if (Option.isNone(decoded))
-      return json(400, {
-        error: 'the login body is not {"code": "<the #login= value>"}',
-        hint: 'Copy the whole link; the page sends its fragment back as `code`.',
-      })
-    const input: RedeemInput = { code: decoded.value.code }
-    const userAgent = request.headers['user-agent']
-    if (userAgent !== undefined) input.userAgent = userAgent
-    const address = Option.getOrNull(request.remoteAddress)
-    if (address !== null) input.address = address
-    return yield* options.kernel.invoke(webRedeem, input).pipe(
-      Effect.provideService(CurrentInvocation, serviceInvocation),
-      Effect.map(redeemed => json(200, redeemed)),
-      Effect.catchTag('WebFailure', failure => Effect.succeed(json(401, { error: failure.message, hint: failure.hint }))),
-      Effect.withSpan('web login exchange'),
-    )
-  })
+const login = Effect.fn('web-auth login')(function* (options: { readonly kernel: KernelShape }) {
+  const request = yield* HttpServerRequest.HttpServerRequest
+  if (!sameOrigin(request))
+    return json(403, {
+      error: 'a login must come from the served page itself',
+      hint: 'Open the link with the whole fragment, from the same origin the page is served on; a cross-site POST is refused.',
+    })
+  const body = yield* request.text
+  if (new TextEncoder().encode(body).byteLength > maxLoginBodyBytes)
+    return json(400, { error: `the login body is larger than ${String(maxLoginBodyBytes)} bytes`, hint: 'Send only {"code": "<the #login= value>"}.' })
+  const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(loginBody))(body)
+  if (Option.isNone(decoded))
+    return json(400, {
+      error: 'the login body is not {"code": "<the #login= value>"}',
+      hint: 'Copy the whole link; the page sends its fragment back as `code`.',
+    })
+  const input: RedeemInput = { code: decoded.value.code }
+  const userAgent = request.headers['user-agent']
+  if (userAgent !== undefined) input.userAgent = userAgent
+  const address = Option.getOrNull(request.remoteAddress)
+  if (address !== null) input.address = address
+  return yield* options.kernel.invoke(webRedeem, input).pipe(
+    Effect.provideService(CurrentInvocation, serviceInvocation),
+    Effect.map(redeemed => json(200, redeemed)),
+    Effect.catchTag('WebFailure', failure => Effect.succeed(json(401, { error: failure.message, hint: failure.hint }))),
+    Effect.withSpan('web login exchange'),
+  )
+})
 
 /** What the route hands `web.requestAccess`: the body's name plus whatever the transport knows about the caller. */
 interface AccessRequestInput {
@@ -95,63 +96,61 @@ const accessRequestBody = (body: string): Option.Option<{ readonly name?: string
   Option.map(Schema.decodeUnknownOption(Schema.fromJsonString(requestBody))(body), decoded => (decoded.name === undefined ? {} : { name: decoded.name }))
 
 /** `POST /web/request`: create one pending request, or tell the browser why it may not. */
-const askAccess = (options: { readonly kernel: KernelShape }) =>
-  Effect.gen(function* () {
-    const request = yield* HttpServerRequest.HttpServerRequest
-    if (!sameOrigin(request)) return crossOriginRefusal()
-    const body = yield* request.text
-    if (new TextEncoder().encode(body).byteLength > maxLoginBodyBytes) return bodyTooLarge()
-    const decoded = accessRequestBody(body)
-    if (Option.isNone(decoded))
-      return json(400, { error: 'the request body is not {"name": "<your name>"}', hint: 'Leave the name field empty or send at most 40 characters.' })
-    const input: AccessRequestInput = { ...decoded.value }
-    const userAgent = request.headers['user-agent']
-    if (userAgent !== undefined) input.userAgent = userAgent
-    const address = Option.getOrNull(request.remoteAddress)
-    if (address !== null) input.address = address
-    const host = request.headers['host']
-    if (host !== undefined && host.trim() !== '') input.host = host.trim().slice(0, 200)
-    return yield* options.kernel.invoke(webRequestAccess, input).pipe(
-      Effect.provideService(CurrentInvocation, serviceInvocation),
-      Effect.map(created => json(200, created)),
-      Effect.catchTag('WebRateLimited', limited => Effect.succeed(json(429, { error: limited.message, hint: limited.hint }))),
-      Effect.catchTag('WebFailure', failure => Effect.succeed(json(400, { error: failure.message, hint: failure.hint }))),
-      Effect.withSpan('web access request route'),
-    )
-  })
+const askAccess = Effect.fn('ask access')(function* (options: { readonly kernel: KernelShape }) {
+  const request = yield* HttpServerRequest.HttpServerRequest
+  if (!sameOrigin(request)) return crossOriginRefusal()
+  const body = yield* request.text
+  if (new TextEncoder().encode(body).byteLength > maxLoginBodyBytes) return bodyTooLarge()
+  const decoded = accessRequestBody(body)
+  if (Option.isNone(decoded))
+    return json(400, { error: 'the request body is not {"name": "<your name>"}', hint: 'Leave the name field empty or send at most 40 characters.' })
+  const input: AccessRequestInput = { ...decoded.value }
+  const userAgent = request.headers['user-agent']
+  if (userAgent !== undefined) input.userAgent = userAgent
+  const address = Option.getOrNull(request.remoteAddress)
+  if (address !== null) input.address = address
+  const host = request.headers['host']
+  if (host !== undefined && host.trim() !== '') input.host = host.trim().slice(0, 200)
+  return yield* options.kernel.invoke(webRequestAccess, input).pipe(
+    Effect.provideService(CurrentInvocation, serviceInvocation),
+    Effect.map(created => json(200, created)),
+    Effect.catchTag('WebRateLimited', limited => Effect.succeed(json(429, { error: limited.message, hint: limited.hint }))),
+    Effect.catchTag('WebFailure', failure => Effect.succeed(json(400, { error: failure.message, hint: failure.hint }))),
+    Effect.withSpan('web access request route'),
+  )
+})
 
 /** `POST /web/request/status`: the browser's poll; an approved request answers its one session token. */
-const pollAccess = (options: { readonly kernel: KernelShape }) =>
-  Effect.gen(function* () {
-    const request = yield* HttpServerRequest.HttpServerRequest
-    if (!sameOrigin(request)) return crossOriginRefusal()
-    const body = yield* request.text
-    if (new TextEncoder().encode(body).byteLength > maxLoginBodyBytes) return bodyTooLarge()
-    const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(statusBody))(body)
-    if (Option.isNone(decoded))
-      return json(400, {
-        error: 'the status body is not {"requestId": "<the id this browser holds>"}',
-        hint: 'Reload the page and ask again: the id never leaves this browser.',
-      })
-    return yield* options.kernel.invoke(webRequestStatus, { requestId: decoded.value.requestId }).pipe(
-      Effect.provideService(CurrentInvocation, serviceInvocation),
-      Effect.map(status => json(200, status)),
-      Effect.catchTag('WebFailure', failure => Effect.succeed(json(404, { error: failure.message, hint: failure.hint }))),
-      Effect.withSpan('web access status route'),
-    )
-  })
-
-export const webAuthRoute = (options: {
-  readonly kernel: KernelShape
-}): Effect.Effect<HttpServerResponse.HttpServerResponse, HttpServerError.HttpServerError | InvokeError, HttpServerRequest.HttpServerRequest> =>
-  Effect.gen(function* () {
-    const request = yield* HttpServerRequest.HttpServerRequest
-    const [path = '/'] = request.url.split('?')
-    if (path === '/web/login') return yield* login(options)
-    if (path === '/web/request') return yield* askAccess(options)
-    if (path === '/web/request/status') return yield* pollAccess(options)
-    return json(404, {
-      error: `${path} is not a sign-in endpoint`,
-      hint: 'POST /web/login with a code, /web/request to ask the owner, or /web/request/status to poll a request.',
+const pollAccess = Effect.fn('access poll')(function* (options: { readonly kernel: KernelShape }) {
+  const request = yield* HttpServerRequest.HttpServerRequest
+  if (!sameOrigin(request)) return crossOriginRefusal()
+  const body = yield* request.text
+  if (new TextEncoder().encode(body).byteLength > maxLoginBodyBytes) return bodyTooLarge()
+  const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(statusBody))(body)
+  if (Option.isNone(decoded))
+    return json(400, {
+      error: 'the status body is not {"requestId": "<the id this browser holds>"}',
+      hint: 'Reload the page and ask again: the id never leaves this browser.',
     })
+  return yield* options.kernel.invoke(webRequestStatus, { requestId: decoded.value.requestId }).pipe(
+    Effect.provideService(CurrentInvocation, serviceInvocation),
+    Effect.map(status => json(200, status)),
+    Effect.catchTag('WebFailure', failure => Effect.succeed(json(404, { error: failure.message, hint: failure.hint }))),
+    Effect.withSpan('web access status route'),
+  )
+})
+
+export const webAuthRoute = Effect.fn('web auth route')(function* (options: {
+  readonly kernel: KernelShape
+}): Effect.fn.Return<HttpServerResponse.HttpServerResponse, HttpServerError.HttpServerError | InvokeError, HttpServerRequest.HttpServerRequest> {
+  const request = yield* HttpServerRequest.HttpServerRequest
+  const [path = '/'] = request.url.split('?')
+  if (path === '/web/login') return yield* login(options)
+  if (path === '/web/request') return yield* askAccess(options)
+  if (path === '/web/request/status') return yield* pollAccess(options)
+
+  return json(404, {
+    error: `${path} is not a sign-in endpoint`,
+    hint: 'POST /web/login with a code, /web/request to ask the owner, or /web/request/status to poll a request.',
   })
+})

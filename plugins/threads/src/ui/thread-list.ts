@@ -24,11 +24,13 @@ import { shellChannel, ShellSnapshot, threadOrderChannel } from '@notrecode/web-
 import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
 import { pageSlots, pageTurns } from '@notrecode/web-plugin/page-sources'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
+import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
+import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -48,7 +50,8 @@ const ProjectPicker = Component.lazy('ProjectPicker', () => import('./project-pi
 /**
  * The sidebar's thread list as an Effect UI component (`plans/30-effect-ui.md`, phase 3): one `threads.list` page, more
  * on the bottom sentinel, a debounced search, project groups with row actions and the archive toast. A row a run is
- * working on sorts first inside its project and wears its state (`running`, `waiting`) beside the title. The shell reads the
+ * working on sorts first inside its project, in an order its messages never change, and wears its state (`running`,
+ * `waiting`) beside the title. The shell reads the
  * thread it shows and the threads other panels hold open from its channel (`@notrecode/web-plugin/shell-channel`), because a
  * root's props are fixed at mount; everything else the list reads through kernel operations itself.
  */
@@ -76,6 +79,8 @@ const Facts = Schema.Struct({
   empty: Schema.Boolean,
   host: Schema.String,
   waitingOn: Schema.String,
+  model: Schema.String,
+  account: Schema.String,
 })
 type Facts = typeof Facts.Type
 
@@ -108,6 +113,7 @@ const readHosts = (input: readonly [string, number]) =>
       if (input[0] === '') return ThreadListMessage.LoadedHosts({ hosts: {} })
       const answer = yield* KernelClient.use(client => client.invokeById('web.servers', {}, { readOnly: true }))
       const decoded = yield* Schema.decodeUnknownEffect(ServersAnswer)(answer)
+
       return ThreadListMessage.LoadedHosts({
         hosts: Object.fromEntries(decoded.servers.map(server => [server.name, { status: server.status ?? 'unknown', lastSeenAt: server.lastSeenAt ?? null }])),
       })
@@ -120,6 +126,7 @@ const readCounts = (input: readonly [string, string]) =>
     Effect.gen(function* () {
       const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
       const counts = yield* KernelClient.use(client => client.invoke(contracts.threadsCounts, input[0] === '' ? {} : { project: serverProject(input[0]) }))
+
       return ThreadListMessage.LoadedCounts({ counts })
       // A server that cannot count draws the presets without counts, never a count of zero it did not read.
     }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedCounts({ counts: null })))),
@@ -134,6 +141,7 @@ const readKnownProjects = (_version: number) =>
     Effect.gen(function* () {
       const contracts = yield* Effect.promise(() => import('../projects-contracts.ts'))
       const result = yield* KernelClient.use(client => client.invoke(contracts.projectsList, {}))
+
       return ThreadListMessage.ReceivedKnownProjects({ paths: result.projects.map(project => project.path) })
     }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.ReceivedKnownProjects({ paths: [] })))),
   )
@@ -148,6 +156,7 @@ const readFacts = (input: readonly [string, number]) =>
       if (input[0] === '') return ThreadListMessage.LoadedFacts({ facts: [] })
       const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
       const found = yield* KernelClient.use(client => client.invoke(contracts.threadsFacts, { threads: input[0].split(',') }))
+
       return ThreadListMessage.LoadedFacts({ facts: found.facts })
     }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedFacts({ facts: [] })))),
   )
@@ -165,8 +174,17 @@ const searchWriter = UrlSearch.debouncedSearch()
 export const ThreadListMessage = UiSchema.TaggedEnum({
   /** The shell's facts, from its channel: which row is current, which threads another panel already shows. */
   ReceivedShell: { snapshot: ShellSnapshot },
-  /** `focus`: opened by a key (Enter on the row), so the composer takes the caret, a phone included. */
-  Selected: { threadId: Schema.String, title: Schema.String, newTab: Schema.Boolean, focus: Schema.optionalKey(Schema.Boolean) },
+  /**
+   * `focus`: opened by a key (Enter on the row), so the composer takes the caret, a phone included. `preview`: a single
+   * pointer click, opening in the focused group's preview tab (VS Code's italic tab).
+   */
+  Selected: {
+    threadId: Schema.String,
+    title: Schema.String,
+    newTab: Schema.Boolean,
+    focus: Schema.optionalKey(Schema.Boolean),
+    preview: Schema.optionalKey(Schema.Boolean),
+  },
   /** J/K, the arrows, Home or End on a row (or ArrowDown in the search): the list's one Tab stop moves to that row. */
   MovedCursor: { threadId: Schema.String },
   /** A row pressed with a mouse or pen: the layout drags it once it moves past the tab threshold, a click stays a click. */
@@ -183,6 +201,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ProjectRemoved: { project: Schema.String, error: Schema.String },
   ReceivedPage: {
     threads: Schema.Array(Thread),
+    /** The ids of the first page as it was last read: what a background refresh replaces, so its rows are never kept. */
+    firstPage: Schema.optionalKey(Schema.Array(Schema.String)),
     next: Schema.NullOr(Schema.String),
     append: Schema.Boolean,
     empty: Schema.Array(Schema.String),
@@ -279,14 +299,23 @@ export type ThreadListMessage = typeof ThreadListMessage.Type
  * A row picked: `page.thread.open` shows it in the focused thread tab, or in a new tab beside it with `newTab` (middle
  * click, Ctrl/⌘+Enter), as the palette's thread rows do.
  */
-const opened = (input: { readonly threadId: string; readonly title: string; readonly newTab: boolean; readonly focus?: boolean | undefined }) =>
+const opened = (input: {
+  readonly threadId: string
+  readonly title: string
+  readonly newTab: boolean
+  readonly focus?: boolean | undefined
+  readonly preview?: boolean | undefined
+}) =>
   IslandEvents.RunCommand({
     command: 'thread.open',
     input: input.newTab
       ? { threadId: input.threadId, title: input.title, newTab: true }
-      : input.focus === true
-        ? { threadId: input.threadId, title: input.title, focus: true }
-        : { threadId: input.threadId, title: input.title },
+      : {
+          threadId: input.threadId,
+          title: input.title,
+          ...(input.focus === true ? { focus: true } : {}),
+          ...(input.preview === true ? { preview: true } : {}),
+        },
   })
 
 /** The activity list with one thread's state set, or dropped when the turn ended. */
@@ -296,15 +325,19 @@ const withRunState = (activity: ReadonlyArray<ThreadActivity>, threadId: string,
 }
 
 /**
- * Where a row goes in its project: the rows a run works on first, running before waiting, then the order the sort asked
- * for. `Array.prototype.sort` is stable, so the sort's own order survives inside each group of three.
+ * Where a row goes in its group: the rows a run works on first, in their stable order (`ThreadRow.orderActive`), then the
+ * rest in the order the sort asked for. Running and waiting share one place, so a turn pausing on a tool never moves
+ * its row (owner, 2026-12-13: active threads do not change order).
  */
-const activeFirst = (threads: ReadonlyArray<Thread>, activity: ReadonlyArray<ThreadActivity>): ReadonlyArray<Thread> => {
-  const rank = (thread: Thread): number => {
-    const state = activity.find(entry => entry.threadId === thread.id)?.state
-    return state === 'running' ? 0 : state === 'waiting' ? 1 : 2
-  }
-  return [...threads].sort((left, right) => rank(left) - rank(right))
+const activeFirst = (threads: ReadonlyArray<Thread>, activity: ReadonlyArray<ThreadActivity>, sort: ThreadSort): ReadonlyArray<Thread> => {
+  const live = new Set(activity.map(entry => entry.threadId))
+  return [
+    ...ThreadRow.orderActive(
+      threads.filter(thread => live.has(thread.id)),
+      sort,
+    ),
+    ...threads.filter(thread => !live.has(thread.id)),
+  ]
 }
 
 /** One `threads.list` input as this list builds it: a page size, and only the fields that apply. */
@@ -350,6 +383,7 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({
         cursor,
         append,
@@ -415,9 +449,13 @@ const slowLoadMillis = 400
  * it, which the re-read did not cover. Replacing them all dropped those pages, so the end marker came back into view and
  * loaded them again, flashing "Loading…" at every refresh (owner 2026-12-12).
  */
-const refreshedRows = (current: ReadonlyArray<Thread>, page: ReadonlyArray<Thread>): ReadonlyArray<Thread> => {
+const refreshedRows = (current: ReadonlyArray<Thread>, page: ReadonlyArray<Thread>, firstPage: ReadonlyArray<string>): ReadonlyArray<Thread> => {
   const fresh = new Set(page.map(thread => thread.id))
-  return [...page, ...current.slice(page.length).filter(thread => !fresh.has(thread.id))]
+  // The rows of the *old* first page are the ones the re-read answers: a thread archived since it was read left that page,
+  // so a row of it is not a later page's, even when the list shifts up (an archived row at the top used to be kept, and
+  // the sidebar showed the archived thread until the next reload).
+  const replaced = new Set(firstPage)
+  return [...page, ...current.filter(thread => !fresh.has(thread.id) && !replaced.has(thread.id))]
 }
 
 /** Whether two filters draw from different pages: only the Archived view asks `threads.list` for archived threads. */
@@ -432,6 +470,7 @@ export class SearchThreads extends Command.Service<SearchThreads>()('thread-list
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ query }: { readonly query: string }) =>
         Effect.sleep(Duration.millis(150)).pipe(
           Effect.andThen(client.invoke(threadsSearch, { query, limit: 20 })),
@@ -467,11 +506,13 @@ export class MarkThread extends Command.Service<MarkThread>()('thread-list-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId, mark }) =>
         Effect.gen(function* () {
           const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
           const now = yield* Clock.currentTimeMillis
           yield* client.invoke(contracts.threadsMark, { thread: threadId, ...markInput(mark, now) })
+
           return ThreadListMessage.Marked({ threadId })
         }).pipe(Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: `Could not mark the thread: ${describeError(error)}` }))))
     }),
@@ -483,6 +524,7 @@ export class CopyLink extends Command.Service<CopyLink>()('thread-list-island/Co
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       // The public URL a running tunnel opened, read now: a link copied here must open on a friend's machine.
       return ({ threadId }: { readonly threadId: string }) =>
         PageAddress.refresh(client).pipe(
@@ -500,6 +542,7 @@ class ArchiveThread extends Command.Service<ArchiveThread>()('thread-list-island
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId }: { readonly threadId: string }) =>
         client.invoke(threadsArchive, { thread: threadId }).pipe(
           Effect.map(thread => ThreadListMessage.Archived({ threadId: thread.id })),
@@ -516,6 +559,7 @@ export class UnarchiveThread extends Command.Service<UnarchiveThread>()('thread-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId }: { readonly threadId: string }) =>
         client.invoke(threadsUnarchive, { thread: threadId }).pipe(
           Effect.map(thread => ThreadListMessage.Unarchived({ threadId: thread.id })),
@@ -536,6 +580,7 @@ class AskPurge extends Command.Service<AskPurge>()('thread-list-island/AskPurge'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ threadId, title }: { readonly threadId: string; readonly title: string }) =>
         askPerson<typeof ThreadListMessage.Type>(dialogs, {
           plugin: 'threads',
@@ -563,6 +608,7 @@ class PurgeThread extends Command.Service<PurgeThread>()('thread-list-island/Pur
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId }: { readonly threadId: string }) =>
         client.invoke(threadsPurge, { threads: [threadId], confirm: true }).pipe(
           Effect.map(result =>
@@ -596,6 +642,7 @@ export class ArchiveSelected extends Command.Service<ArchiveSelected>()('thread-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadIds }: { readonly threadIds: ReadonlyArray<string> }) =>
         Effect.gen(function* () {
           const archived: Array<string> = []
@@ -609,6 +656,7 @@ export class ArchiveSelected extends Command.Service<ArchiveSelected>()('thread-
               break
             }
           }
+
           return ThreadListMessage.ArchivedSelected({
             archived,
             refusedThreadId: refused === null ? null : refused.threadId,
@@ -627,6 +675,7 @@ export class UndoSelected extends Command.Service<UndoSelected>()('thread-list-i
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadIds }: { readonly threadIds: ReadonlyArray<string> }) =>
         Effect.gen(function* () {
           const restored: Array<string> = []
@@ -640,6 +689,7 @@ export class UndoSelected extends Command.Service<UndoSelected>()('thread-list-i
               break
             }
           }
+
           return ThreadListMessage.UndoneSelected({
             restored,
             refusedThreadId: refused === null ? null : refused.threadId,
@@ -657,6 +707,7 @@ export class RemoveProject extends Command.Service<RemoveProject>()('thread-list
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ project }) =>
         Effect.promise(() => import('../projects-contracts.ts')).pipe(
           Effect.flatMap(contracts => client.invoke(contracts.projectsRemove, { path: project })),
@@ -674,6 +725,7 @@ export class RenameThread extends Command.Service<RenameThread>()('thread-list-i
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId, title }: { readonly threadId: string; readonly title: string }) =>
         client.invoke(threadsRename, { thread: threadId, title }).pipe(
           Effect.map(thread => ThreadListMessage.Renamed({ threadId: thread.id, title: thread.title })),
@@ -687,6 +739,7 @@ class ForkThread extends Command.Service<ForkThread>()('thread-list-island/ForkT
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId }: { readonly threadId: string }) =>
         client.invoke(threadsFork, { threadId }).pipe(
           Effect.map(thread => ThreadListMessage.Forked({ threadId: thread.id, title: thread.title })),
@@ -994,6 +1047,7 @@ const styles = {
   // A subagent's row under its parent: one step in, with a rule the eye follows back up.
   nested: css.class({ marginLeft: 2.5, borderLeftWidth: '1px', borderLeftStyle: 'solid', borderLeftColor: 'border', borderRadius: 0 }),
   metaHost: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0, maxWidth: '45%' }),
+  metaModel: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0, maxWidth: '50%' }),
   // The word must survive a narrow dock: the machine's name gives way first.
   metaHostOffline: css.class({ maxWidth: '80%' }),
   chevronUp: css.class({ transform: 'rotate(180deg)' }),
@@ -1401,6 +1455,8 @@ const ThreadListDef = Html.component({
     /** False for an invitation's guest, read once: no New thread, project `+` or Add project it would be refused. */
     startsThreads: Schema.Boolean,
     threads: Schema.Array(Thread),
+    /** The ids of the first page as it was last read: what a background refresh replaces, so its rows are never kept. */
+    firstPage: Schema.optionalKey(Schema.Array(Schema.String)),
     next: Schema.NullOr(Schema.String),
     /**
      * The rows on the page nothing was ever sent in (`threads.list`): DSH's Empty drafts group. The page carries it so
@@ -1497,6 +1553,7 @@ const makeThreadList = (compact: boolean) =>
         compact,
         startsThreads: !viewer.guest(),
         threads: [],
+        firstPage: [],
         next: null,
         empty: [],
         query: ListUrl.read().q,
@@ -1610,11 +1667,11 @@ const makeThreadList = (compact: boolean) =>
     ],
     update: {
       ReceivedShell: ($, { snapshot }) => $.evolve({ activeThreadId: snapshot.activeThreadId, openThreadIds: snapshot.openThreadIds }),
-      Selected: ($, { threadId, title, newTab, focus }) => {
+      Selected: ($, { threadId, title, newTab, focus, preview }) => {
         searchWriter.cancel()
         ListUrl.write({ q: '' })
         return $.evolve({ query: '', hits: [], searching: false, opened: threadId, menu: '', renaming: null, cursor: threadId }).emit(
-          opened({ threadId, title, newTab, focus }),
+          opened({ threadId, title, newTab, focus, preview }),
         )
       },
       MovedCursor: ($, { threadId }) => $.evolve({ cursor: threadId }).run(...KeyboardList.focusRow(rowSelectRef(threadId))),
@@ -1747,10 +1804,14 @@ const makeThreadList = (compact: boolean) =>
       ReceivedPage: ($, { threads, next, append, empty, refresh }) => {
         // A re-read of the first page under pages already loaded keeps them and their cursor.
         const keeps = refresh === true && !append && $.model.threads.length > threads.length
+        // A row this page re-read that now has messages leaves Empty drafts: keep the older rows' empties only.
+        const pageIds = new Set(threads.map(thread => thread.id))
+        const keptEmpty = append || keeps ? $.model.empty.filter(id => !pageIds.has(id) || empty.includes(id)) : []
         return $.evolve({
-          threads: append ? mergePage($.model.threads, threads) : keeps ? refreshedRows($.model.threads, threads) : threads,
+          threads: append ? mergePage($.model.threads, threads) : keeps ? refreshedRows($.model.threads, threads, $.model.firstPage ?? []) : threads,
+          firstPage: append ? ($.model.firstPage ?? []) : threads.map(thread => thread.id),
           // The page's own empties, kept with the rows it answers: a fresh page replaces the set, an appended one adds to it.
-          empty: append || keeps ? [...new Set([...$.model.empty, ...empty])] : empty,
+          empty: [...new Set([...keptEmpty, ...empty])],
           next: keeps ? $.model.next : next,
           loadingMore: append ? false : $.model.loadingMore,
           slowMore: append ? false : $.model.slowMore,
@@ -1954,6 +2015,12 @@ const makeThreadList = (compact: boolean) =>
       /** The loaded threads made from `threadId` (its subagents, a handoff): drawn under it, not in a section. */
       const loadedIds = new Set(model.threads.map(thread => thread.id))
       const childrenOf = (threadId: string) => model.threads.filter(thread => model.facts[thread.id]?.parent === threadId)
+      /**
+       * The sub-threads a row nests under it when opened: a running one is already a line of the row's own subagent list
+       * (`thread.row.children`), so it is nested only once it settled (owner 2026-12-14: each running subagent read twice).
+       */
+      const inlineChildren = pageRegistry.of().hasItems('thread.row.children')
+      const nestedOf = (threadId: string) => childrenOf(threadId).filter(child => !(inlineChildren && model.facts[child.id]?.state === 'working'))
 
       /** One project's list would repeat the same avatar on every row: it tells rows apart only across projects. */
       const spansProjects = new Set(model.threads.flatMap(thread => (thread.project === null ? [] : [thread.project]))).size > 1
@@ -1982,6 +2049,27 @@ const makeThreadList = (compact: boolean) =>
                     .children(project.slice(0, 2).toUpperCase()),
                 ]),
             ...(what === '' ? [] : [h.span.class(classes(styles.metaText, truncate)).attr('data-part', 'row-activity').children(what)]),
+            ...((facts?.model ?? '') === ''
+              ? []
+              : [
+                  h.span
+                    .class(classes(styles.metaCount, styles.metaModel))
+                    .attr('data-part', 'row-model')
+                    .attr('data-tip', [facts?.model ?? '', facts?.account ?? ''].filter(s => s !== '').join(' · '))
+                    .children(
+                      providerIcon(h, { agent: '', provider: (facts?.model ?? '').split('/')[0] ?? '', model: facts?.model ?? '' }),
+                      h.span.class(truncate).children((facts?.model ?? '').slice((facts?.model ?? '').indexOf('/') + 1)),
+                      ...((facts?.account ?? '') === '' || model.compact
+                        ? []
+                        : [
+                            h.span.class(styles.metaCount).attr('aria-hidden', 'true').children('·'),
+                            h.span
+                              .class(truncate)
+                              .attr('data-part', 'row-account')
+                              .children(facts?.account ?? ''),
+                          ]),
+                    ),
+                ]),
             ...(state === 'failed' ? [h.span.class(styles.review).attr('data-part', 'row-review').children('Review')] : []),
             // The machine it lives on (a paired server's row, known from its id before any fact) or the fleet worker its last
             // turn ran on (DSH's machine on the row); nothing when it ran here.
@@ -2052,8 +2140,15 @@ const makeThreadList = (compact: boolean) =>
         const state = stateOf(threadId)
         return slotItems(h, {
           slot: 'thread.row.children',
-          params: { threadId, working: String(state === 'working' || state === 'waiting') },
+          // Its subagents count too: a thread whose subagents work while its own turn is idle still lists them.
+          params: {
+            threadId,
+            working: String(state === 'working' || state === 'waiting'),
+            subagents: String((model.facts[threadId]?.subagents ?? 0) + childrenOf(threadId).length),
+          },
           key: `children:${threadId}`,
+          // A child row opens its subagent's tab (owner 2026-12-13: a press did nothing, the event was dropped here).
+          onEmit: event => (event._tag === 'RunCommand' || event._tag === 'OpenPanel' ? ThreadListMessage.SectionAsked({ event }) : undefined),
         })
       }
 
@@ -2269,10 +2364,7 @@ const makeThreadList = (compact: boolean) =>
                             ...avatar(item.value),
                             h.span
                               .class(classes(styles.menuLabel, truncate))
-                              .children(
-                                item.label,
-                                suffixOf(item.value) === '' ? null : h.span.class(styles.menuSuffix).children(` · ${suffixOf(item.value)}`),
-                              ),
+                              .children(item.label, suffixOf(item.value) !== '' && h.span.class(styles.menuSuffix).children(` · ${suffixOf(item.value)}`)),
                             h.span
                               .class(styles.menuCheck)
                               .children(combobox.itemIndicator({ element: h.span.class(iconMasks.check), value: item.value }) ?? []),
@@ -2454,17 +2546,19 @@ const makeThreadList = (compact: boolean) =>
             .ref(rowSelectRef(thread.id))
             .attr('tabindex', thread.id === rover ? '0' : '-1')
             .class(styles.select)
-            .attr('data-tip', 'Double-click to rename')
+            .attr('data-tip', 'F2 to rename')
             .attr('aria-current', thread.id === model.activeThreadId ? 'page' : undefined)
             .on('click', ({ pointerType }) =>
               // A click with no pointer is Enter or Space on the row: an explicit open, so the composer takes the caret.
+              // A pointer click previews the thread (VS Code): the next single click replaces that tab's thread.
               ThreadListMessage.Selected(
                 pointerType === ''
                   ? { threadId: thread.id, title: thread.title, newTab: false, focus: true }
-                  : { threadId: thread.id, title: thread.title, newTab: false },
+                  : { threadId: thread.id, title: thread.title, newTab: false, preview: true },
               ),
             )
-            .on('dblclick', ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title }))
+            // A double-click keeps the thread open (the second click's preview open clears its preview flag).
+            .on('dblclick', ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: false }))
             .on('pointerdown', pointer =>
               pointer.button === 1 ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true }) : pressedRow(thread, pointer),
             )
@@ -2487,12 +2581,11 @@ const makeThreadList = (compact: boolean) =>
                     .attr('data-tip', thread.title)
                     .attr('data-tip-when', 'cut')
                     .children(thread.title),
-                  ...Option.match(creator, {
-                    onNone: () => [],
-                    onSome: (id: string) => [
+                  ...Option.toArray(
+                    Option.map(creator, (id: string) =>
                       h.span.attr('data-creator', id).attr('data-tip', `started by ${id}`).class(classes(styles.creator, truncate)).children(id),
-                    ],
-                  }),
+                    ),
+                  ),
                   // A thread another installation hosts says so beside its title: the word carries it, the colour does not.
                   ...(isRemoteThread(thread.id)
                     ? [
@@ -2577,7 +2670,7 @@ const makeThreadList = (compact: boolean) =>
                             .children(h.span.class(iconMasks.circleCheck).attr('aria-hidden', 'true')),
                         ]),
                     // DSH's \"N subagents ⌄\": the threads this one delegated to, opened under the row.
-                    ...(childrenOf(thread.id).length === 0
+                    ...(nestedOf(thread.id).length === 0
                       ? []
                       : [
                           h.button
@@ -2588,7 +2681,7 @@ const makeThreadList = (compact: boolean) =>
                             .attr('aria-expanded', model.expandedParents.includes(thread.id) ? 'true' : 'false')
                             .attr(
                               'aria-label',
-                              `${model.expandedParents.includes(thread.id) ? 'Hide' : 'Show'} ${childrenOf(thread.id).length} subagent threads of ${thread.title}`,
+                              `${model.expandedParents.includes(thread.id) ? 'Hide' : 'Show'} ${nestedOf(thread.id).length} subagent threads of ${thread.title}`,
                             )
                             .attr('data-tip', 'Subagents')
                             .on('click', ThreadListMessage.ToggledChildren({ threadId: thread.id }))
@@ -2660,13 +2753,20 @@ const makeThreadList = (compact: boolean) =>
       }
 
       /** The subagents drawn under a row while it is opened. */
-      const expandedChildren = (thread: Thread) => (model.expandedParents.includes(thread.id) ? childrenOf(thread.id) : [])
+      const expandedChildren = (thread: Thread) => (model.expandedParents.includes(thread.id) ? nestedOf(thread.id) : [])
 
       /** A row, then (opened) the subagents it delegated to, one step in. */
       const withChildren = (thread: Thread) => [row(thread), ...expandedChildren(thread).map(child => row(child, true))]
 
-      /** A group's rows in the order it draws them: the ones a run works on first, each opened row before its subagents. */
-      const rowsIn = (threads: ReadonlyArray<Thread>) => activeFirst(threads, model.activity).flatMap(thread => [thread, ...expandedChildren(thread)])
+      /**
+       * A group's threads in the order it draws them: the ones a run works on first. Every row of the Active section is
+       * active, also one whose turn began before this page read `agent.events`, so that section is in the stable order alone.
+       */
+      const inOrder = (threads: ReadonlyArray<Thread>, section?: Section) =>
+        section === 'active' ? ThreadRow.orderActive(threads, model.sort) : activeFirst(threads, model.activity, model.sort)
+
+      /** A group's rows in the order it draws them, each opened row before its subagents. */
+      const rowsIn = (threads: ReadonlyArray<Thread>, section?: Section) => inOrder(threads, section).flatMap(thread => [thread, ...expandedChildren(thread)])
 
       /** Where a row belongs outside the sections: under its loaded parent, in its missing parent's group, or a draft. */
       const placeOf = (thread: Thread): 'row' | 'child' | 'orphan' | 'draft' => {
@@ -2676,8 +2776,10 @@ const makeThreadList = (compact: boolean) =>
         const open = thread.id === model.activeThreadId || model.openThreadIds.includes(thread.id)
         // A thread the reader marked (pinned, done) is theirs to keep in its section, however empty.
         const marked = facts?.pinned === true || facts?.done === true
-        // The page it was read on says it: no message was ever sent in it, so it is a draft from the first frame.
-        return model.empty.includes(thread.id) && !open && !marked && thread.archivedAt === null ? 'draft' : 'row'
+        // The page it was read on says it: no message was ever sent in it. Facts can overrule it: a thread with an
+        // agent message or a running or recorded turn was used, and is never an empty draft.
+        const used = facts !== undefined && (facts.empty === false || facts.state !== 'idle')
+        return model.empty.includes(thread.id) && !used && !open && !marked && thread.archivedAt === null ? 'draft' : 'row'
       }
 
       /**
@@ -2768,7 +2870,7 @@ const makeThreadList = (compact: boolean) =>
                   h.ul
                     .attr('id', `section-rows-${section}`)
                     .class(styles.threads)
-                    .children(...activeFirst(threads, model.activity).flatMap(withChildren)),
+                    .children(...inOrder(threads, section).flatMap(withChildren)),
                 ]),
           )
       }
@@ -2779,26 +2881,24 @@ const makeThreadList = (compact: boolean) =>
        */
       const projectActions = (group: ThreadProjectGroup) =>
         h.span.class(styles.projectActions).children(
-          !model.startsThreads
-            ? null
-            : h.button
-                .attr('type', 'button')
-                .class(styles.rowIcon)
-                .attr('data-project-new', group.key === '' ? 'none' : group.key)
-                .attr('aria-label', group.key === '' ? 'New thread' : `New thread in ${group.label}`)
-                .attr('data-tip', group.key === '' ? 'New thread' : `New thread in ${group.label}`)
-                .on('click', group.key === '' ? ThreadListMessage.StartedNew() : ThreadListMessage.StartedIn({ project: group.key }))
-                .children(h.span.class(iconMasks.compose).attr('aria-hidden', 'true')),
-          group.key === '' || !model.known.includes(group.key)
-            ? null
-            : h.button
-                .attr('type', 'button')
-                .class(styles.rowIcon)
-                .attr('data-project-remove', group.key)
-                .attr('aria-label', `Remove ${group.label} from the list`)
-                .attr('data-tip', 'Remove from the list')
-                .on('click', ThreadListMessage.RemovedProject({ project: group.key }))
-                .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+          !!model.startsThreads &&
+            h.button
+              .attr('type', 'button')
+              .class(styles.rowIcon)
+              .attr('data-project-new', group.key === '' ? 'none' : group.key)
+              .attr('aria-label', group.key === '' ? 'New thread' : `New thread in ${group.label}`)
+              .attr('data-tip', group.key === '' ? 'New thread' : `New thread in ${group.label}`)
+              .on('click', group.key === '' ? ThreadListMessage.StartedNew() : ThreadListMessage.StartedIn({ project: group.key }))
+              .children(h.span.class(iconMasks.compose).attr('aria-hidden', 'true')),
+          !(group.key === '' || !model.known.includes(group.key)) &&
+            h.button
+              .attr('type', 'button')
+              .class(styles.rowIcon)
+              .attr('data-project-remove', group.key)
+              .attr('aria-label', `Remove ${group.label} from the list`)
+              .attr('data-tip', 'Remove from the list')
+              .on('click', ThreadListMessage.RemovedProject({ project: group.key }))
+              .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
         )
 
       const projectSection = (group: ThreadProjectGroup) => {
@@ -2832,7 +2932,7 @@ const makeThreadList = (compact: boolean) =>
                   h.ul
                     .attr('id', `project-rows-${key}`)
                     .class(styles.threads)
-                    .children(...activeFirst(group.threads, model.activity).flatMap(withChildren)),
+                    .children(...inOrder(group.threads).flatMap(withChildren)),
                 ]),
           )
       }
@@ -2885,7 +2985,7 @@ const makeThreadList = (compact: boolean) =>
                   h.ul
                     .attr('id', `host-rows-${host === '' ? 'here' : host}`)
                     .class(styles.threads)
-                    .children(...activeFirst(group.threads, model.activity).flatMap(withChildren)),
+                    .children(...inOrder(group.threads).flatMap(withChildren)),
                 ]),
           )
       }
@@ -2915,27 +3015,30 @@ const makeThreadList = (compact: boolean) =>
         ).length
         // The server does not count failures: only the rows drawn are known to have failed.
         const failed = ordered.filter(thread => sectionOf(thread) === 'failed').length
-        const countOf = (section: Section, inside: number) => {
-          if (counted === null) return inside
+        const insideOf = (section: Section) => ordered.filter(thread => sectionOf(thread) === section)
+        const server = {
+          'needs-you': needsYou,
+          pinned: Math.max(0, (counted?.pinned ?? 0) - pinnedNeedsYou),
           // The server counts a turn waiting on the person as working: here it sits in Needs you instead, pinned or not.
-          const active = Math.max(0, counted.working - needsYou - pinnedWorking)
-          const server = {
-            'needs-you': needsYou,
-            pinned: Math.max(0, counted.pinned - pinnedNeedsYou),
-            active,
-            failed,
-            done: counted.done,
-            archived: 0,
-            // Subagents under their parent, orphans and drafts are drawn in their own places, not in Idle.
-            idle: counted.all - Math.max(0, counted.pinned - pinnedNeedsYou) - needsYou - active - failed - counted.done - elsewhere,
-          }[section]
-          return Math.max(inside, server)
+          active: Math.max(0, (counted?.working ?? 0) - needsYou - pinnedWorking),
+          failed,
+          done: counted?.done ?? 0,
+          archived: 0,
+        }
+        const countOf = (section: Section, inside: number): number => {
+          if (counted === null) return inside
+          if (section !== 'idle') return Math.max(inside, server[section])
+          // Idle is what the other sections leave, by the counts they draw: a row a live run moved to Active that the
+          // server does not count as working (an external CLI session's run) must not be counted in Idle too. Subagents
+          // under their parent, orphans and drafts are drawn in their own places, not in Idle.
+          const drawn = sectionOrder.filter(other => other !== 'idle').reduce((sum, other) => sum + countOf(other, insideOf(other).length), 0)
+          return Math.max(inside, counted.all - drawn - elsewhere)
         }
         return {
           sections: !model.factsRead
             ? []
             : sectionOrder.flatMap(section => {
-                const inside = ordered.filter(thread => sectionOf(thread) === section)
+                const inside = insideOf(section)
                 const count = countOf(section, inside.length)
                 return count === 0 ? [] : [{ section, inside, count }]
               }),
@@ -2966,7 +3069,7 @@ const makeThreadList = (compact: boolean) =>
         ? model.hits.map(hit => hit.thread.id)
         : [
             ...(model.group === 'state'
-              ? listed.sections.filter(entry => !sectionCollapsed(entry.section)).flatMap(entry => rowsIn(entry.inside))
+              ? listed.sections.filter(entry => !sectionCollapsed(entry.section)).flatMap(entry => rowsIn(entry.inside, entry.section))
               : listed.groups.filter(group => !group.collapsed).flatMap(group => rowsIn(group.threads))),
             ...listed.extras.filter(extra => model.collapsed.includes(`extra:${extra.key}`)).flatMap(extra => extra.threads),
           ].map(thread => thread.id)
@@ -3175,16 +3278,15 @@ const makeThreadList = (compact: boolean) =>
           ),
           // DSH's toolbar: the project picker, then the filters popover (presets with counts, the list's order and
           // grouping, Select threads). The compact landing leaves both to the dock's own list: the rows are what it is for.
-          model.compact ? null : h.div.class(styles.toolbar).children(...(headNamesProject ? [] : [projectPicker(), addProject()]), filtersMenu()),
+          !model.compact && h.div.class(styles.toolbar).children(...(headNamesProject ? [] : [projectPicker(), addProject()]), filtersMenu()),
           // Only a phone keeps this row: a wide page starts a thread from the sidebar head (owner round 7).
-          !model.startsThreads
-            ? null
-            : h.div.class(styles.phoneOnly).children(
-                Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
-                  .attr('id', 'new-thread')
-                  .class(classes(buttonClasses.ghost, styles.newThread))
-                  .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'), 'New thread'),
-              ),
+          !!model.startsThreads &&
+            h.div.class(styles.phoneOnly).children(
+              Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
+                .attr('id', 'new-thread')
+                .class(classes(buttonClasses.ghost, styles.newThread))
+                .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'), 'New thread'),
+            ),
           model.error === ''
             ? h.p.attr('id', 'thread-list-error').children('')
             : h.p.attr('id', 'thread-list-error').class(inlineError).attr('role', 'alert').children(model.error),

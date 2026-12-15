@@ -15,8 +15,8 @@ says so in its `missing` list; the generated data is never edited by hand.
 ```markdown
 ---
 readme: plugins/goals/README.md
-screenshots: apps/web/artifacts/goal-banner/desktop-01-paused.png, apps/web/artifacts/goal-banner/phone-01-paused.png
-recordings: apps/cli/artifacts/goals-session.txt
+screenshots: plugins/goals/artifacts/desktop-01-paused.png, plugins/goals/artifacts/phone-01-paused.png
+recordings: plugins/goals/artifacts/goals-session.txt
 ---
 
 One paragraph: what the plugin is for, in the user's words. The catalog front page and the profile builder show it.
@@ -32,5 +32,5 @@ One paragraph: what the plugin is for, in the user's words. The catalog front pa
 
 1. `readme` (required): the README the page links to for the full documentation.
 2. `screenshots` and `recordings` (optional, comma-separated): repository paths of evidence the feature's tests
-   already produce (`NOTRECODE_SCREENSHOTS=1` screenshots, `apps/cli/artifacts/*.txt` recordings). Phone screenshots
+   already produce (`NOTRECODE_SCREENSHOTS=1` screenshots, `plugins/agent-mail/artifacts/agents-send-tasks-session.txt` recordings). Phone screenshots
    (a `phone` in the file name) show side by side; recordings render as terminal blocks.

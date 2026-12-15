@@ -9,8 +9,9 @@ const command = (name: string, lines: ReadonlyArray<string>) => ({ path: `comman
 const entry = (file: string, plugin: string): OffendingCommand => ({ command: `commands/${file}`, plugin, split: false })
 
 describe('cli commands', () => {
-  it('reports a module that calls one plugin’s operations whatever CLI-core module it also imports, and each plugin of a module that calls several', () => {
+  it('reports a module that imports one plugin through any subpath whatever CLI-core module it also imports, and each plugin of a module that imports several', () => {
     const offenders = CliCommands.offenders({
+      plugins: new Set(['@notrecode/drafts', '@notrecode/runs', '@notrecode/triggers', '@notrecode/host']),
       files: [
         // One plugin, nothing else: this command belongs in the plugin.
         command('a.ts', ["import { draftsGet } from '@notrecode/drafts/contracts'"]),
@@ -22,13 +23,16 @@ describe('cli commands', () => {
         command('d.ts', ["import { codec } from '@notrecode/runtime-contracts'"]),
         // A CLI-core command may import one plugin: moving `lkg` into a plugin would move the installation's own.
         command('lkg.ts', ["import { hostInstall } from '@notrecode/host/contracts'"]),
+        // Outside commands/, through a dynamic import of an implementation subpath: still the plugin's code (repl-loop.ts).
+        { path: 'repl-loop.ts', text: "const later = () => import('@notrecode/triggers/cli/supervise')" },
       ],
     })
     assert.deepStrictEqual(offenders.map(CliCommands.describe), [
-      'commands/a.ts imports @notrecode/drafts/contracts: a command outside the CLI core belongs in the plugin (A1)',
-      'commands/b.ts imports @notrecode/drafts/contracts: a command outside the CLI core belongs in the plugin (A1)',
-      'commands/c.ts imports @notrecode/drafts/contracts beside another plugin’s: split it so each part moves into its plugin (A1)',
-      'commands/c.ts imports @notrecode/runs/contracts beside another plugin’s: split it so each part moves into its plugin (A1)',
+      'commands/a.ts imports @notrecode/drafts: a module outside the CLI core belongs in the plugin (A1)',
+      'commands/b.ts imports @notrecode/drafts: a module outside the CLI core belongs in the plugin (A1)',
+      'commands/c.ts imports @notrecode/drafts beside another plugin’s: split it so each part moves into its plugin (A1)',
+      'commands/c.ts imports @notrecode/runs beside another plugin’s: split it so each part moves into its plugin (A1)',
+      'repl-loop.ts imports @notrecode/triggers: a module outside the CLI core belongs in the plugin (A1)',
     ])
   })
 
@@ -61,12 +65,12 @@ describe('cli commands', () => {
           .pipe(Effect.flatMap(Schema.decodeUnknownEffect(CliCommands.ratchetFromJson)))
         const files = yield* CliCommands.sources(root)
         // A scan that read nothing would pass whichever way the commands import: say what it covered.
-        assert.isAbove(files.length, 20, 'the scan reads every command module of the CLI')
-        const found = CliCommands.offenders({ files })
+        assert.isAbove(files.length, 100, 'the scan reads every module of the CLI')
+        const found = CliCommands.offenders({ files, plugins: yield* CliCommands.plugins(root) })
         assert.deepStrictEqual(
           CliCommands.unlisted({ found, ratchet }).map(CliCommands.describe),
           [],
-          'a command module that imports one plugin’s operations and no CLI-core module belongs in the plugin (A1)',
+          'a CLI module outside the core that imports a plugin belongs in the plugin (A1)',
         )
         assert.deepStrictEqual(
           CliCommands.stale({ found, ratchet }).map(CliCommands.describe),

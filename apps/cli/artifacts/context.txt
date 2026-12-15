@@ -1,4 +1,4 @@
-$ mao context <thread>
+$ notre context <thread>
 default · scripted/default · build mode
 window  6616/200000 tokens (3.3%) · compacts at 160000
 prefix  6333 tokens frozen · hash 6837f2de

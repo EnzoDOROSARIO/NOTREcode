@@ -22,7 +22,7 @@ action uses; `gh` is the only GitHub client (no token handling here — `gh auth
 
 Every operation is a tool (agents, MCP, the web palette) and a `notre pr-steward …` command
 (`notre pr-steward watch owner/name 12 --thread <thread>`; the number is converted per the input schema, `status <id>`, `list`, `check <id>`, `stop <id>`,
-`merge <id> --approved --yes`). Recorded output: [apps/cli/artifacts/runs-inspector-session.txt](../../apps/cli/artifacts/runs-inspector-session.txt).
+`merge <id> --approved --yes`). Recorded output: [plugins/runs/artifacts/runs-inspector-session.txt](../../plugins/runs/artifacts/runs-inspector-session.txt).
 
 ## Configuration (data)
 

@@ -1,4 +1,4 @@
-$ mao config history
+$ notre config history
 <time>	advisor.model	(unset) → claude-sonnet-5	installation	set by human local
 	<id>
 <time>	activity.limit	200 → 500	installation	set by human local
@@ -6,11 +6,11 @@ $ mao config history
 <time>	activity.limit	(unset) → 200	installation	set by human local
 	<id>
 
-$ mao config revert <id>
+$ notre config revert <id>
 advisor.model = (unset)  [installation]
 Reverted advisor.model to not set (installation).
 
-$ mao config history advisor
+$ notre config history advisor
 <time>	advisor.model	claude-sonnet-5 → (unset)	installation	revert by human local
 	<id>
 <time>	advisor.model	(unset) → claude-sonnet-5	installation	set by human local	reverted by <id>

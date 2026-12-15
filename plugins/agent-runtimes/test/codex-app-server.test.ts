@@ -4,8 +4,8 @@ import { agentEvents, agentInterrupt, agentRun, agentSteer, isAgentProgress } fr
 import { agentQueueList } from '@notrecode/agent-loop/queue'
 import { messagesSend } from '@notrecode/threads/contracts'
 import { questionsAnswer, questionsList } from '@notrecode/agent-loop/questions'
-import type { ExternalEvent } from '@notrecode/agent-runtime-contracts'
-import { Kernel } from '@notrecode/kernel'
+import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsApprove, runsGet, runsWatch } from '@notrecode/runs'
 import { approvalsPlugin } from '@notrecode/tools-core'
 import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, Schema, type Scope, Stream } from 'effect'
@@ -299,6 +299,7 @@ describe('codex app-server: one process per thread', () => {
         Effect.forkChild,
       )
       yield* Deferred.await(ran)
+
       return { stop: (yield* Deferred.await(registered)).kill, turn }
     })
 
@@ -820,6 +821,7 @@ describe('codex app-server: a runtime that names the protocol', () => {
               const threadId = yield* threadWith('list the files')
               const started = yield* kernel.invoke(agentRun, { threadId, agent })
               yield* statesUntil(started.runId, 'waitingApproval')
+
               return (yield* kernel.invoke(runsGet, { runId: started.runId })).pendingApproval
             }),
           )

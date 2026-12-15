@@ -43,6 +43,7 @@ const render = Effect.fn('marketplace data render')(function* (root: string) {
           : []
         const pagePath = path.join(root, 'docs', 'catalog', `${id}.md`)
         const parsed = (yield* fs.exists(pagePath)) ? Catalog.parseEntry({ id, text: yield* fs.readFileString(pagePath) }) : undefined
+
         const page = parsed === undefined || parsed instanceof Error ? undefined : parsed
         if (page === undefined && features.length === 0) return []
         const declared = features.flatMap(feature =>
@@ -66,6 +67,7 @@ const render = Effect.fn('marketplace data render')(function* (root: string) {
       }),
     { concurrency: 8 },
   )
+
   return `[\n${lines.flat().join(',\n')}\n]\n`
 })
 

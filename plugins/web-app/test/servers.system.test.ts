@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, FileSystem, Path } from 'effect'
@@ -27,11 +28,13 @@ const serving = (answer: { readonly status: number; readonly body: unknown }) =>
     const seen: Array<string> = []
     const app = Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
+
       seen.push(`${request.method} ${request.url} ${request.headers['authorization'] ?? ''}`)
       return HttpServerResponse.jsonUnsafe(answer.body, { status: answer.status })
     })
     const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
     yield* server.serve(app)
+
     return { url: HttpServer.formatAddress(server.address), seen }
   })
 

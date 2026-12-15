@@ -25,6 +25,7 @@ const freePort = Effect.scoped(
     const server = yield* NodeSocketServer.makeWebSocket({ port: 0, host: '127.0.0.1' })
     const address = server.address
     if (address._tag !== 'InetAddressV4') return yield* Effect.die(new Error(`expected an IPv4 bound address, got ${address._tag}`))
+
     return address.port
   }),
 )
@@ -50,6 +51,7 @@ const notre = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode: Number(exitCode) } satisfies Spawned
       }),
     )
@@ -119,7 +121,7 @@ const waitForTurn = (installation: Installation) =>
 
 const configOf = (port: number, participant: { readonly id: string; readonly kind: string }) => ({
   server: { host: '127.0.0.1', port, tokens: [] },
-  federation: { enabled: true, publicUrl: `http://127.0.0.1:${port}` },
+  plugins: { builtin: { federation: { enabled: true, config: { publicUrl: `http://127.0.0.1:${port}` } } } },
   participant,
 })
 
@@ -168,11 +170,12 @@ describe('notre agents send --via peer between two served installations', () => 
             yield* fs.makeDirectory(home, { recursive: true })
             yield* fs.makeDirectory(project, { recursive: true })
             yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(configOf(port, participant)))
+
             return { home, project, env: { NOTRECODE_HOME: home, NOTRECODE_PROJECT: project } } satisfies Installation
           })
 
         // A is the person sending; B hosts the shared agent and answers as it (`participant:agent:default` is the key
-        // `agents.share` names, so B's CLI speaks as that agent — a scripted model cannot echo a mail id into `replyTo`).
+        // `federation.agents.share` names, so B's CLI speaks as that agent — a scripted model cannot echo a mail id into `replyTo`).
         const a = yield* installationOf('a', yield* freePort, { id: 'local', kind: 'human' })
         const b = yield* installationOf('b', yield* freePort, { id: 'agent:default', kind: 'agent' })
         const script = path.join(root, 'turns.json')
@@ -187,6 +190,7 @@ describe('notre agents send --via peer between two served installations', () => 
           Effect.gen(function* () {
             const where = who === 'A' ? a : b
             const result = yield* notre({ args, cwd: where.project, env: who === 'A' ? a.env : envB })
+
             const status = result.exitCode === 0 && options.status !== undefined ? options.status(result.stderr) : ''
             const rendered = result.exitCode === 0 ? `${result.stdout}${status}` : `${result.stdout}${result.stderr}`
             transcript.push(`[${who}] $ notre ${args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${rendered}`)

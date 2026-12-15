@@ -1,4 +1,7 @@
-import { type AnyOperation, type KernelShape, OperationDenied, type Participant, type WireError } from '@notrecode/kernel'
+import { OperationDenied, type WireError } from '@notrecode/kernel/errors'
+import { type Participant } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation } from '@notrecode/kernel/operation'
 import { Effect } from 'effect'
 
 /**

@@ -1,17 +1,20 @@
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { assert, describe, it } from '@effect/vitest'
 import { inboxList, pushList, pushSubscribe } from '@notrecode/inbox'
-import { contribute, definePlugin, type Kernel, type KernelShape, Kernel as KernelService, withInvocation, type Invocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { type Kernel, type KernelShape, Kernel as KernelService } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { healthList } from '@notrecode/observability'
 import { healthNotificationKinds } from '@notrecode/observability/notification'
-import { notificationsMute, notifyRoute, type RouteOutcome } from '@notrecode/notification-routing/contracts'
-import { NotificationKinds, type RouteRequest } from '@notrecode/runtime-contracts/notifications'
+import { notificationsMute } from '@notrecode/notification-routing/contracts'
+import { NotificationKinds, notifyRoute, type RouteOutcome, type RouteRequest } from '@notrecode/runtime-contracts/notifications'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, Effect, Layer, Option, Queue, Schema } from 'effect'
 import { KeyAgreement, KeyFormat, SecureRandom, Signature } from 'effect/crypto'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { builtin, builtinPlugins, local, type ProfileOptions } from '../src/index.ts'
+import { builtin, local, type ProfileOptions } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 const NoConfig = Schema.Struct({})
@@ -46,10 +49,12 @@ const makePushStub = Effect.gen(function* () {
       const entry: ReceivedPush = { path: new URL(request.url, 'http://stub').pathname, method: request.method }
       received.push(entry)
       yield* Queue.offer(arrivals, entry)
+
       return HttpServerResponse.empty({ status: 201 })
     }),
   ).pipe(Effect.provideContext(context))
   const origin = yield* HttpServer.addressFormattedWith(address => Effect.succeed(address)).pipe(Effect.provideContext(context))
+
   return { origin, received, next: Queue.take(arrivals) }
 })
 
@@ -65,6 +70,7 @@ const subscriptionKeys = Effect.gen(function* () {
   const agreement = yield* KeyAgreement.KeyAgreement
   const random = yield* SecureRandom.SecureRandom
   const device = yield* agreement.generateKeyPair(KeyAgreement.ecdhP256)
+
   return { p256dh: yield* KeyAgreement.toBytes(device.publicKey), auth: yield* random.randomBytes(16) }
 })
 
@@ -108,6 +114,7 @@ const publishFinding = (input: { readonly thread: string; readonly eventId: stri
       body: 'The notification dispatch test published this.',
       occurredAt: yield* Clock.currentTimeMillis,
     }).pipe(withInvocation(observabilityProducer))
+
     return receipt
   })
 
@@ -320,7 +327,7 @@ describe('committed inbox notices are delivered through the routing policy', () 
             profile: {
               project: dirs.project,
               pluginLoad: 'off',
-              builtins: [...builtinPlugins, refusing],
+              builtins: distribution => [...distribution, refusing],
               onlyBuiltins: ['threads', 'runs', 'inbox', 'members', 'health', 'fixture-router'],
             },
             use: Effect.gen(function* () {

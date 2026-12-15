@@ -306,8 +306,8 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/agent-loop-cards.effect.test.ts",
-          "test": "a row the timeline says ended never shows the running read another row cached before it ended"
+          "file": "plugins/agent-loop/test/tool-meta.effect.test.ts",
+          "test": "a row the timeline says ended never shows the running read cached before it ended: it reads again at once"
         },
         {
           "kind": "cli",
@@ -364,7 +364,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/run-control.effect.test.ts",
+          "file": "plugins/runs/test/run-control.effect.test.ts",
           "test": "a run waiting out a rate limit counts down with Retry now and Stop; parked, it says how many attempts failed"
         },
         {

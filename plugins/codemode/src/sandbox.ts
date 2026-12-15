@@ -1,5 +1,5 @@
 import { Host } from '@notrecode/host'
-import type { ApprovalRequired } from '@notrecode/kernel'
+import type { ApprovalRequired } from '@notrecode/kernel/errors'
 import { Deferred, Duration, Effect, Exit, FileSystem, Option, Path, Queue, Schema, Scope, Semaphore, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { ChildProcessHandle } from 'effect/process/ChildProcessSpawner'
@@ -101,6 +101,7 @@ const resolvePsychoscript = (options: { readonly fs: FileSystem.FileSystem; read
     const acornLink = options.path.join(options.path.dirname(root), 'acorn')
     const acorn = yield* options.fs.realPath(acornLink)
     const entry = yield* options.path.toFileUrl(options.path.join(root, 'dist', 'index.js'))
+
     return { args: ['psychoscript', entry.href], reads: [root, acornLink, acorn] } satisfies InterpreterFiles
   }).pipe(Effect.mapError(notInstalled('psychoscript')))
 
@@ -118,6 +119,7 @@ const resolveQuickjs = (options: { readonly fs: FileSystem.FileSystem; readonly 
     const types = yield* options.fs.realPath(coreTypes)
     const coreEntry = yield* options.path.toFileUrl(options.path.join(core, 'dist', 'index.mjs'))
     const variantEntry = yield* options.path.toFileUrl(options.path.join(variant, 'dist', 'index.mjs'))
+
     return { args: ['quickjs', coreEntry.href, variantEntry.href], reads: [core, variant, coreTypes, variantTypes, types] } satisfies InterpreterFiles
   }).pipe(Effect.mapError(notInstalled('quickjs')))
 
@@ -153,178 +155,178 @@ export interface SandboxOptions {
  * processes, workers, addons or code generation from strings, an empty environment, a heap cap and a wall-time limit.
  * The program talks to the host only through `{t:'call'}` lines, each checked against the allowlist and the call cap.
  */
-export const makeSandbox = (options: SandboxOptions = {}) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const path = yield* Path.Path
-    const runner = yield* path.fromFileUrl(runnerUrl)
-    const node = options.nodePath ?? (yield* Host).execPath
-    const wrapper = options.wrapper ?? []
-    const backend = options.backend ?? 'process'
-    const fs = yield* FileSystem.FileSystem
-    const interpreterFiles =
-      backend === 'psychoscript'
-        ? yield* Effect.cached(resolvePsychoscript({ fs, path, runner }))
-        : backend === 'quickjs'
-          ? yield* Effect.cached(resolveQuickjs({ fs, path, runner }))
-          : undefined
+export const makeSandbox = Effect.fn('sandbox make')(function* (options: SandboxOptions = {}) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const path = yield* Path.Path
+  const runner = yield* path.fromFileUrl(runnerUrl)
+  const node = options.nodePath ?? (yield* Host).execPath
+  const wrapper = options.wrapper ?? []
+  const backend = options.backend ?? 'process'
+  const fs = yield* FileSystem.FileSystem
+  const interpreterFiles =
+    backend === 'psychoscript'
+      ? yield* Effect.cached(resolvePsychoscript({ fs, path, runner }))
+      : backend === 'quickjs'
+        ? yield* Effect.cached(resolveQuickjs({ fs, path, runner }))
+        : undefined
 
-    const commandFor = (limits: ResolvedLimits, interpreter: InterpreterFiles | undefined) => {
-      const reads = interpreter === undefined ? [runner] : [runner, ...interpreter.reads]
-      const nodeArgs = [
-        '--permission',
-        ...reads.map(read => `--allow-fs-read=${read}`),
-        '--disallow-code-generation-from-strings',
-        '--no-warnings',
-        `--max-old-space-size=${limits.maxMemoryMb}`,
-        runner,
-        ...(interpreter === undefined ? [] : [...interpreter.args, String(limits.maxMemoryMb)]),
-      ]
-      const [program, ...prefix] = wrapper
-      return program === undefined ? { command: node, args: nodeArgs } : { command: program, args: [...prefix, node, ...nodeArgs] }
-    }
+  const commandFor = (limits: ResolvedLimits, interpreter: InterpreterFiles | undefined) => {
+    const reads = interpreter === undefined ? [runner] : [runner, ...interpreter.reads]
+    const nodeArgs = [
+      '--permission',
+      ...reads.map(read => `--allow-fs-read=${read}`),
+      '--disallow-code-generation-from-strings',
+      '--no-warnings',
+      `--max-old-space-size=${limits.maxMemoryMb}`,
+      runner,
+      ...(interpreter === undefined ? [] : [...interpreter.args, String(limits.maxMemoryMb)]),
+    ]
+    const [program, ...prefix] = wrapper
+    return program === undefined ? { command: node, args: nodeArgs } : { command: program, args: [...prefix, node, ...nodeArgs] }
+  }
 
-    /** One sandbox child, started but not yet given a program: the same command `execute` would spawn. */
-    const spawnChild = (limits: ResolvedLimits) =>
-      Effect.gen(function* () {
-        const { command, args } = commandFor(limits, interpreterFiles === undefined ? undefined : yield* interpreterFiles)
-        return yield* spawner.spawn(ChildProcess.make(command, args, { env: {}, extendEnv: false, forceKillAfter: '1 second' })).pipe(
-          Effect.mapError(
-            error =>
-              new SandboxUnavailable({
-                message: `the sandbox process (${command}) could not start: ${error.message}`,
-                hint: 'Check that Node 24 is installed at that path, or set the codemode plugin option nodePath; remove `wrapper` if its command is missing.',
-              }),
-          ),
-        )
-      })
-
-    const prestart = options.prestart === true ? yield* makePrestart({ spawn: spawnChild(options.limits ?? defaultLimits) }) : undefined
-
-    /** Runs one program on a child that is already running: start line, calls, logs, output cap, wall-time limit. */
-    const runOn = (handle: ChildProcessHandle, request: ProgramRequest) =>
-      Effect.gen(function* () {
-        const allowed = new Set(request.operations)
-        // Replies waiting for the sandbox's stdin; a full queue makes the next reply wait for the child to read.
-        const outbox = yield* Queue.bounded<string>(256)
-        yield* Stream.fromQueue(outbox).pipe(
-          Stream.map(line => `${line}\n`),
-          Stream.encodeText,
-          Stream.run(handle.stdin),
-          Effect.ignore,
-          Effect.forkScoped,
-        )
-        const stderr = keepTail(2_000)
-        yield* handle.stderr.pipe(
-          Stream.decodeText,
-          Stream.runForEach(chunk => Effect.sync(() => stderr.push(chunk))),
-          Effect.ignore,
-          Effect.forkScoped,
-        )
-
-        const done = yield* Deferred.make<ProgramOutcome, ApprovalRequired>()
-        // Every line the child streams as it is written, so a kill at the time limit keeps what came before it.
-        const logs: Array<string> = []
-        const permits = yield* Semaphore.make(8)
-        let calls = 0
-        let transferred = 0
-
-        const answer = (id: number, reply: CallReply) => Effect.asVoid(Queue.offer(outbox, JSON.stringify({ t: 'reply', id, ...reply })))
-
-        const onCall = (message: typeof CallMessage.Type): Effect.Effect<void, never, Scope.Scope> => {
-          calls++
-          if (!allowed.has(message.operationId))
-            return answer(message.id, refuse(message.operationId, 'NotAllowed', `${message.operationId} is not in this program's api`))
-          if (calls > request.limits.maxCalls)
-            return answer(
-              message.id,
-              refuse(message.operationId, 'CallLimit', `the program made more than ${request.limits.maxCalls} operation calls; do less per program`),
-            )
-          return request.call(message.operationId, message.input).pipe(
-            permits.withPermit,
-            Effect.flatMap(reply => answer(message.id, reply)),
-            Effect.catch(approval => Deferred.fail(done, approval)),
-            Effect.forkScoped,
-            Effect.asVoid,
-          )
-        }
-
-        const finished = (message: typeof DoneOk.Type | typeof DoneFailed.Type): ProgramOutcome =>
-          message.ok
-            ? { ok: true, value: message.value, error: null, logs: [...logs], truncated: message.truncated }
-            : { ok: false, value: null, error: message.error, logs: [...logs], truncated: message.truncated }
-
-        const reader = handle.stdout.pipe(
-          Stream.tap(chunk =>
-            Effect.suspend(() => {
-              transferred += chunk.length
-              if (transferred <= request.limits.maxTransferBytes) return Effect.void
-              return Deferred.succeed(
-                done,
-                failed('OutputLimit', `the program sent more than ${request.limits.maxTransferBytes} bytes to the host and was stopped`, [...logs]),
-              )
+  /** One sandbox child, started but not yet given a program: the same command `execute` would spawn. */
+  const spawnChild = (limits: ResolvedLimits) =>
+    Effect.gen(function* () {
+      const { command, args } = commandFor(limits, interpreterFiles === undefined ? undefined : yield* interpreterFiles)
+      return yield* spawner.spawn(ChildProcess.make(command, args, { env: {}, extendEnv: false, forceKillAfter: '1 second' })).pipe(
+        Effect.mapError(
+          error =>
+            new SandboxUnavailable({
+              message: `the sandbox process (${command}) could not start: ${error.message}`,
+              hint: 'Check that Node 24 is installed at that path, or set the codemode plugin option nodePath; remove `wrapper` if its command is missing.',
             }),
-          ),
-          Stream.decodeText,
-          Stream.splitLines,
-          Stream.runForEach(line =>
-            decodeMessage(line).pipe(
-              Effect.flatMap(message => {
-                if (message.t === 'log') return Effect.sync(() => logs.push(message.line))
-                if (message.t === 'call') return onCall(message)
-                return Effect.asVoid(Deferred.succeed(done, finished(message)))
-              }),
-              Effect.catch(error => Deferred.succeed(done, failed('ProtocolError', `the sandbox sent an invalid message: ${error.message}`, [...logs]))),
-            ),
-          ),
-        )
-        yield* reader.pipe(
-          Effect.andThen(
-            Effect.suspend(() => Deferred.succeed(done, failed('SandboxCrashed', `the sandbox exited early: ${stderr.text() || 'no output'}`, [...logs]))),
-          ),
-          Effect.catch(error => Deferred.succeed(done, failed('SandboxCrashed', error.message, [...logs]))),
+        ),
+      )
+    })
+
+  const prestart = options.prestart === true ? yield* makePrestart({ spawn: spawnChild(options.limits ?? defaultLimits) }) : undefined
+
+  /** Runs one program on a child that is already running: start line, calls, logs, output cap, wall-time limit. */
+  const runOn = (handle: ChildProcessHandle, request: ProgramRequest) =>
+    Effect.gen(function* () {
+      const allowed = new Set(request.operations)
+      // Replies waiting for the sandbox's stdin; a full queue makes the next reply wait for the child to read.
+      const outbox = yield* Queue.bounded<string>(256)
+      yield* Stream.fromQueue(outbox).pipe(
+        Stream.map(line => `${line}\n`),
+        Stream.encodeText,
+        Stream.run(handle.stdin),
+        Effect.ignore,
+        Effect.forkScoped,
+      )
+      const stderr = keepTail(2_000)
+      yield* handle.stderr.pipe(
+        Stream.decodeText,
+        Stream.runForEach(chunk => Effect.sync(() => stderr.push(chunk))),
+        Effect.ignore,
+        Effect.forkScoped,
+      )
+
+      const done = yield* Deferred.make<ProgramOutcome, ApprovalRequired>()
+      // Every line the child streams as it is written, so a kill at the time limit keeps what came before it.
+      const logs: Array<string> = []
+      const permits = yield* Semaphore.make(8)
+      let calls = 0
+      let transferred = 0
+
+      const answer = (id: number, reply: CallReply) => Effect.asVoid(Queue.offer(outbox, JSON.stringify({ t: 'reply', id, ...reply })))
+
+      const onCall = (message: typeof CallMessage.Type): Effect.Effect<void, never, Scope.Scope> => {
+        calls++
+        if (!allowed.has(message.operationId))
+          return answer(message.id, refuse(message.operationId, 'NotAllowed', `${message.operationId} is not in this program's api`))
+        if (calls > request.limits.maxCalls)
+          return answer(
+            message.id,
+            refuse(message.operationId, 'CallLimit', `the program made more than ${request.limits.maxCalls} operation calls; do less per program`),
+          )
+        return request.call(message.operationId, message.input).pipe(
+          permits.withPermit,
+          Effect.flatMap(reply => answer(message.id, reply)),
+          Effect.catch(approval => Deferred.fail(done, approval)),
           Effect.forkScoped,
+          Effect.asVoid,
         )
+      }
 
-        yield* Queue.offer(
-          outbox,
-          JSON.stringify({
-            t: 'start',
-            code: request.code,
-            operations: request.operations,
-            limits: { maxLogBytes: request.limits.maxLogBytes, maxResultBytes: request.limits.maxResultBytes },
+      const finished = (message: typeof DoneOk.Type | typeof DoneFailed.Type): ProgramOutcome =>
+        message.ok
+          ? { ok: true, value: message.value, error: null, logs: [...logs], truncated: message.truncated }
+          : { ok: false, value: null, error: message.error, logs: [...logs], truncated: message.truncated }
+
+      const reader = handle.stdout.pipe(
+        Stream.tap(chunk =>
+          Effect.suspend(() => {
+            transferred += chunk.length
+            if (transferred <= request.limits.maxTransferBytes) return Effect.void
+            return Deferred.succeed(
+              done,
+              failed('OutputLimit', `the program sent more than ${request.limits.maxTransferBytes} bytes to the host and was stopped`, [...logs]),
+            )
           }),
-        )
-        const outcome = yield* Effect.timeoutOption(Deferred.await(done), Duration.millis(request.limits.timeoutMs))
-        yield* Effect.annotateCurrentSpan({ 'codemode.calls': calls })
-        return Option.getOrElse(outcome, () =>
-          failed('Timeout', `the program ran longer than ${request.limits.timeoutMs} ms and was stopped; do less per program or raise limits.timeoutMs`, [
-            ...logs,
-          ]),
-        )
-      })
+        ),
+        Stream.decodeText,
+        Stream.splitLines,
+        Stream.runForEach(line =>
+          decodeMessage(line).pipe(
+            Effect.flatMap(message => {
+              if (message.t === 'log') return Effect.sync(() => logs.push(message.line))
+              if (message.t === 'call') return onCall(message)
+              return Effect.asVoid(Deferred.succeed(done, finished(message)))
+            }),
+            Effect.catch(error => Deferred.succeed(done, failed('ProtocolError', `the sandbox sent an invalid message: ${error.message}`, [...logs]))),
+          ),
+        ),
+      )
+      yield* reader.pipe(
+        Effect.andThen(
+          Effect.suspend(() => Deferred.succeed(done, failed('SandboxCrashed', `the sandbox exited early: ${stderr.text() || 'no output'}`, [...logs]))),
+        ),
+        Effect.catch(error => Deferred.succeed(done, failed('SandboxCrashed', error.message, [...logs]))),
+        Effect.forkScoped,
+      )
 
-    const execute = (request: ProgramRequest) =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const idle = prestart === undefined ? Option.none<IdleChild>() : yield* prestart.claim
-          const handle = yield* Option.match(idle, {
-            onNone: () => spawnChild(request.limits),
-            onSome: child => Effect.succeed(child.handle),
-          })
-          // A claimed child belongs to this program now: its scope is closed (and the child killed) when the program ends.
-          if (Option.isSome(idle)) {
-            const scope = idle.value.scope
-            yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void))
-          }
-          yield* Effect.annotateCurrentSpan({ 'codemode.prestarted': Option.isSome(idle), 'codemode.backend': backend })
-          return yield* runOn(handle, request)
+      yield* Queue.offer(
+        outbox,
+        JSON.stringify({
+          t: 'start',
+          code: request.code,
+          operations: request.operations,
+          limits: { maxLogBytes: request.limits.maxLogBytes, maxResultBytes: request.limits.maxResultBytes },
         }),
-      ).pipe(Effect.withSpan('sandbox run'))
+      )
+      const outcome = yield* Effect.timeoutOption(Deferred.await(done), Duration.millis(request.limits.timeoutMs))
+      yield* Effect.annotateCurrentSpan({ 'codemode.calls': calls })
 
-    const prestarted = prestart === undefined ? Effect.succeed(Option.none<number>()) : prestart.pid
+      return Option.getOrElse(outcome, () =>
+        failed('Timeout', `the program ran longer than ${request.limits.timeoutMs} ms and was stopped; do less per program or raise limits.timeoutMs`, [
+          ...logs,
+        ]),
+      )
+    })
 
-    return { execute, prestarted }
-  })
+  const execute = (request: ProgramRequest) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const idle = prestart === undefined ? Option.none<IdleChild>() : yield* prestart.claim
+        const handle = yield* Option.match(idle, {
+          onNone: () => spawnChild(request.limits),
+          onSome: child => Effect.succeed(child.handle),
+        })
+        // A claimed child belongs to this program now: its scope is closed (and the child killed) when the program ends.
+        if (Option.isSome(idle)) {
+          const scope = idle.value.scope
+          yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void))
+        }
+        yield* Effect.annotateCurrentSpan({ 'codemode.prestarted': Option.isSome(idle), 'codemode.backend': backend })
+        return yield* runOn(handle, request)
+      }),
+    ).pipe(Effect.withSpan('sandbox run'))
+
+  const prestarted = prestart === undefined ? Effect.succeed(Option.none<number>()) : prestart.pid
+
+  return { execute, prestarted }
+})
 
 export type Sandbox = Effect.Success<ReturnType<typeof makeSandbox>>

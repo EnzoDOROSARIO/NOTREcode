@@ -129,6 +129,7 @@ const connectWorker = (input: {
       )
     })
     yield* Effect.forkIn(Effect.scoped(body), scope)
+
     return { id: input.id, frames, shards, commands, welcomed, stop }
   })
 
@@ -164,6 +165,7 @@ const joinWorker = (
     const greeted = yield* Deferred.await(worker.welcomed).pipe(Effect.timeoutOption('5 seconds'))
     assert.isTrue(Option.isSome(greeted), `${input.id} was never welcomed, so its session is not live`)
     yield* cluster.coordinator.awaitWorker(input.id)
+
     return worker
   })
 

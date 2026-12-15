@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { KeyIdentities } from '@notrecode/federation/identity'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { migrate } from '@notrecode/storage'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { ClientFrame, ServerFrame } from '@notrecode/transport'
@@ -34,6 +34,7 @@ const memoryPath: CarrierPath = { kind: 'relay', via: 'memory://relay.test' }
 const memoryCarriers = Effect.gen(function* () {
   const toHost = yield* Queue.unbounded<Uint8Array, Cause.Done>()
   const toClient = yield* Queue.unbounded<Uint8Array, Cause.Done>()
+
   const carrier = (incoming: Queue.Queue<Uint8Array, Cause.Done>, outgoing: Queue.Queue<Uint8Array, Cause.Done>): Carrier => ({
     path: memoryPath,
     receive: Queue.take(incoming).pipe(Effect.catchTag('Done', () => Effect.fail(new CarrierClosed({ code: 1000, reason: 'closed' })))),
@@ -49,6 +50,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'relay.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -118,6 +120,7 @@ describe('relay carrier', () => {
           })
           const answer: HostAuth = { _tag: 'Paired', deviceId: 'dev_memory', token: 'mrt_memory', installation: installation.did, sas }
           yield* accepted.session.send(ChannelMessages.encode(HostAuth, answer), record => carriers.host.send(record))
+
           return { session: accepted.session, sas, proven }
         }),
       )

@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { anthropicProvider, type ModelRequest, modelsInvoke, modelsList, openAiCompatibleProvider, openAiProvider, scriptedModels } from '@notrecode/models'
 import { ConfigProvider, Effect, Schema, Stream } from 'effect'
 import type { Prompt } from 'effect/ai'

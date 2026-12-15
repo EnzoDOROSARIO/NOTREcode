@@ -1,11 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe } from '@effect/vitest'
 import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
-import { contribute, CurrentInvocation, definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
-import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
+import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, Layer, Ref, Schema } from 'effect'
-import { agentExternalAccount, ExternalAccountUnavailable, vibeRuntime } from '../src/index.ts'
+import { agentExternalAccount, ExternalAccountUnavailable } from '@notrecode/agent-runtime-contracts/accounts'
+import { vibeRuntime } from '../src/index.ts'
 import { detailOf, live, messagesOf, scratch, spawns, textOf, threadWith, type Scratch } from './harness.ts'
 
 const NoConfig = Schema.Struct({})
@@ -80,7 +84,8 @@ const accountsSeam = (options: { readonly asked: Ref.Ref<ReadonlyArray<Asked>>; 
                 message: "no vibe account can take a strict vibe turn: vibe-keyed (signed in with api-key, and this turn runs Vibe's OIDC sign-in)",
                 hint: 'Sign vibe-keyed in with browser sign-in (`notre accounts login vibe-keyed`), refresh it (`notre accounts refresh`), then retry: a key login is not proof of the subscription sign-in this turn needs.',
               })
-            return { account: 'vibe-alex', environment: { VIBE_HOME: options.profileDir } }
+
+            return { account: 'vibe-mine', environment: { VIBE_HOME: options.profileDir } }
           }),
       }),
     ]),
@@ -100,7 +105,7 @@ const boot = <A, E>(options: BootOptions, use: Effect.Effect<A, E, Kernel | Runt
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [...builtinPlugins, agentLoop],
+    builtins: distribution => [...distribution, agentLoop],
     plugins: [fixtureWorkspace({ root: options.dirs.workspace, withoutThread: options.dirs.home }), options.runtime, ...options.plugins],
   })
   // `false` is not strict: it says so explicitly, so a case never inherits the mode of another.
@@ -128,7 +133,7 @@ describe("a Vibe turn's lease auth policy", () => {
             dirs,
             runtime,
             strict: true,
-            plugins: [accountsSeam({ asked, profileDir: `${dirs.home}/profiles/vibe/vibe-alex` })],
+            plugins: [accountsSeam({ asked, profileDir: `${dirs.home}/profiles/vibe/vibe-mine` })],
           },
           Effect.gen(function* () {
             const kernel = yield* Kernel
@@ -159,7 +164,7 @@ describe("a Vibe turn's lease auth policy", () => {
         const asked = yield* Ref.make<ReadonlyArray<Asked>>([])
         const runtime = withServices(vibeRuntime({ binary: process.execPath, args: [dirs.fakeVibe], auth: 'oidc' }), NodeServices.layer)
         yield* boot(
-          { dirs, runtime, strict: false, plugins: [accountsSeam({ asked, profileDir: `${dirs.home}/profiles/vibe/vibe-alex` })] },
+          { dirs, runtime, strict: false, plugins: [accountsSeam({ asked, profileDir: `${dirs.home}/profiles/vibe/vibe-mine` })] },
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const threadId = yield* threadWith('hello')
@@ -183,7 +188,7 @@ describe("a Vibe turn's lease auth policy", () => {
         // A binary that is not installed: a launch would fail loudly instead of quietly proving nothing.
         const runtime = withServices(vibeRuntime({ binary: '/nonexistent/vibe', auth: 'oidc' }), NodeServices.layer)
         yield* boot(
-          { dirs, runtime, strict: true, plugins: [accountsSeam({ asked, profileDir: `${dirs.home}/profiles/vibe/vibe-alex`, refuse: true })] },
+          { dirs, runtime, strict: true, plugins: [accountsSeam({ asked, profileDir: `${dirs.home}/profiles/vibe/vibe-mine`, refuse: true })] },
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const threadId = yield* threadWith('hello')

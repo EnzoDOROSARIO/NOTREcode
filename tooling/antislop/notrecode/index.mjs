@@ -4,10 +4,20 @@
  *     DSH-only rules (Host files, Cordis, dshx plugin factories) left out and the path scope rewritten for
  *     packages/plugins/apps;
  *   - ast-grep rules from emilint (`tooling/antislop/ast-grep/rules/*.yml`) ported to Oxlint so notrecode keeps one
- *     checker (the antislop skill: one implementation per rule).
+ *     checker (the antislop skill: one implementation per rule);
+ *   - `use-null-for-a-model-without-state` from effect-traits (`oxlint/effect-ui/`, rule adopted in the
+ *     effect-traits pick list §4 item 1; that repository has no LICENSE file, so the rule is reimplemented here on
+ *     notrecode's helpers from its published source, with the source URL and commit recorded next to the rule);
+ *   - `dispatch-unions-exhaustively` ported from effect-traits `oxlint/effect/dispatch-unions-exhaustively.ts`
+ *     (https://github.com/devinjameson/effect-traits, commit b85cebc), which reports every `switch`; narrowed here to
+ *     switches whose discriminant reads a tagged union's `_tag`, so only union dispatch is banned. effect-traits is
+ *     unpublished and ships no LICENSE file, so this derivation keeps the upstream rule's name and intent, and the
+ *     adopt/adapt/reject reasoning lives in lead-tools/effect-traits-2026-12-12.md (pick list item 8).
  * Adopt/adapt/reject log: .agents/skills/adopt-from-reference/references/dshfiles-lint.md.
  * Fixtures: tooling/antislop/notrecode/fixtures/{bad,good}; check with `pnpm run lint:repo-rules`.
  */
+
+import barrelAllowList from './no-barrel.allow.json' with { type: 'json' }
 
 const normalizePath = value => String(value).replaceAll('\\', '/')
 
@@ -86,19 +96,28 @@ const isOwnedSource = perFile(context => {
 
 /**
  * Effect source where a named unit should carry a span: product source, plus the tooling and verification scripts whose
- * long runs (land, gates, checks) a trace has to attribute.
+ * long runs (land, gates, checks) a trace has to attribute. The proof directories are not long runs a trace attributes:
+ * `acceptance`, `eval` benchmarks and benches were their own top-level roots and outside this rule before they moved under
+ * `verification/` (2026-12-13, plans/work/repo-layout.md), so the move must not widen the rule's scope.
  */
+const proofScriptPattern = /\/(?:verification\/)?(?:acceptance|evals)\//u
 const isNamedUnitSource = perFile(context => {
   const filename = normalizePath(context.getFilename())
   if (filename.includes(fixturesPath)) return importsEffect(context)
+  if (proofScriptPattern.test(filename)) return false
   const owned = /\/(?:packages|plugins|apps)\/[^/]+\/src\//u.test(filename) || /\/(?:tooling|verification)\//u.test(filename)
   return owned && importsEffect(context) && !testFilePattern.test(filename) && !testDirectoryPattern.test(filename)
 })
 
 /** Code that runs in a browser tab: the web shell's client half. */
+/**
+ * Code a page runs: the web shell, the page-side plugin API (`@notrecode/web-plugin`, whose `Intent.fresh` crashed a
+ * plain-HTTP send through `globalThis.crypto.randomUUID`) and every plugin's or package's UI modules.
+ */
+const browserSourcePattern = /\/(?:apps\/web\/src\/web|packages\/web-plugin\/src|(?:plugins|packages)\/[^/]+\/(?:src\/)?ui)\//u
 const isBrowserSource = perFile(context => {
   const filename = normalizePath(context.getFilename())
-  return filename.includes('/apps/web/src/web/') || filename.includes(`${fixturesPath}bad/browser-`) || filename.includes(`${fixturesPath}good/browser-`)
+  return browserSourcePattern.test(filename) || filename.includes(`${fixturesPath}bad/browser-`) || filename.includes(`${fixturesPath}good/browser-`)
 })
 
 const effectProgramMethods = new Set(['fn', 'gen', 'sync', 'try', 'promise', 'tryPromise', 'fail', 'failSync', 'map', 'flatMap', 'catch', 'catchTag', 'catchIf', 'mapError', 'tapError'])
@@ -270,6 +289,43 @@ const returnedExpression = fn => {
   return statements.length === 1 && statements[0].type === 'ReturnStatement' ? statements[0].argument : undefined
 }
 
+const leadingVerbs = new Set(
+  'add apply attach await build check clean close collect compute connect create decode delete detect drain encode ensure fetch find flush get handle init install launch list load lookup make merge open parse persist poll prepare probe publish pull push read record refresh register reload remove render repair replay report request require resolve restore run save scan select send serve set spawn start stop subscribe sync update upgrade validate verify wait watch write'.split(' '),
+)
+
+/** `makeBrowserSupervisor` → `browser supervisor make`; a one-word name takes its package as the subject. */
+const spanNameOf = ({ name, filename }) => {
+  const words = (name.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+/gu) ?? []).map(word => word.toLowerCase())
+  if (words.length === 0) return undefined
+  const ordered = words.length > 1 && leadingVerbs.has(words[0]) ? [...words.slice(1), words[0]] : words
+  if (ordered.length > 1) return ordered.join(' ')
+  const owner = /\/(?:packages|plugins|apps|tooling|verification)\/([a-z][a-z0-9-]*)\//u.exec(normalizePath(filename))?.[1] ?? 'notrecode'
+  return `${owner} ${ordered[0]}`
+}
+
+/**
+ * The `Effect.fn` rewrite of `const name = (…) => Effect.gen(function* () { … })`, or `undefined` when a mechanical
+ * rewrite could change the meaning: a function expression (`this`), an `async` arrow, an arrow return type other than
+ * `Effect.Effect<…>` (which becomes `Effect.fn.Return<…>`), a wrapped or `this`-bound `Effect.gen`, or a generator that
+ * takes parameters. Type parameters move onto the generator, and Effect.fn keeps them generic.
+ */
+const effectFnReplacement = ({ context, name, arrow, gen }) => {
+  if (arrow.type !== 'ArrowFunctionExpression' || arrow.async) return undefined
+  if (gen?.type !== 'CallExpression' || gen.arguments.length !== 1) return undefined
+  const body = gen.arguments[0]
+  if (body.type !== 'FunctionExpression' || !body.generator || body.async || body.params.length > 0 || body.typeParameters) return undefined
+  const spanName = spanNameOf({ name, filename: context.getFilename() })
+  if (spanName === undefined || !spanNamePattern.test(spanName)) return undefined
+  const source = context.sourceCode
+  const effect = source.getText(gen.callee.object)
+  const params = arrow.params.length === 0 ? '' : source.text.slice(arrow.params[0].start, arrow.params.at(-1).end)
+  const arrowReturn = arrow.returnType ? /^:\s*([A-Za-z_$][\w$]*)\.Effect<([\s\S]*)>$/u.exec(source.getText(arrow.returnType)) : undefined
+  if (arrow.returnType && (arrowReturn === null || arrowReturn[1] !== effect || body.returnType)) return undefined
+  const returnType = arrowReturn ? `: ${effect}.fn.Return<${arrowReturn[2]}>` : body.returnType ? source.getText(body.returnType) : ''
+  const typeParameters = arrow.typeParameters ? source.getText(arrow.typeParameters) : ''
+  return `${effect}.fn('${spanName}')(function* ${typeParameters}(${params})${returnType} ${source.getText(body.body)})`
+}
+
 const referencesIdentifier = (node, name) => visit(node, child => child.type === 'Identifier' && child.name === name)
 
 const catchDropsCause = fn => {
@@ -373,12 +429,105 @@ const leadingComments = (node, sourceCode) => {
   return []
 }
 
+/**
+ * `notrecode/keep-effect-import-names`: ported from `effect/keep-effect-import-names` in devinjameson/effect-traits,
+ * <https://github.com/devinjameson/effect-traits/blob/b85cebc/oxlint/effect/keep-effect-import-names.ts> (read at commit
+ * `b85cebc`, 2026-12-12), from the trait of the same name. Provenance and license: upstream ships no LICENSE file, so
+ * this port keeps the rule's behaviour only, rewritten in this plugin's style, and records the source here; ask upstream
+ * for a license before copying more of its rules (lead-tools/effect-traits-2026-12-12.md, risk 1).
+ * Why: in a file that imports Effect's `Array`, `String` or `Record`, the bare name must mean the Effect module, so the
+ * native one is written `globalThis.Array`; one name never means two things two files apart.
+ */
+const effectSharedNames = new Set(['Array', 'BigInt', 'Boolean', 'Function', 'Iterable', 'Number', 'Record', 'RegExp', 'Request', 'String', 'Symbol'])
+
+/** Effect's `Iterable` and `Record` are types here: a type position is out of scope (upstream reads it the same way). */
+const effectTypeOnlyNames = new Set(['Iterable', 'Record'])
+
+const isEffectModuleSource = source => typeof source === 'string' && /^effect(?:\/|$)/u.test(source)
+
+const effectModuleOf = source => source.split('/').at(-1) ?? source
+
+const expressionWrappers = new Set(['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TSTypeAssertion', 'TSInstantiationExpression'])
+
+const isInTypePosition = node => {
+  const parent = node.parent
+  if (parent === undefined || parent === null) return false
+  if (expressionWrappers.has(parent.type)) return false
+  return parent.type.startsWith('TS')
+}
+
+const isPropertyNameNode = node => {
+  const parent = node.parent
+  if (parent?.type === 'MemberExpression') return parent.property === node && !parent.computed
+  if (parent?.type === 'Property' || parent?.type === 'MethodDefinition' || parent?.type === 'PropertyDefinition') return parent.key === node && !parent.computed
+  return false
+}
+
+/** A local binding of that name (a parameter, a `const String = …`) is the binding's, not the global's. */
+const isDeclaredInScope = (context, node, name) => {
+  for (let scope = context.sourceCode.getScope(node); scope !== null && scope !== undefined; scope = scope.upper) {
+    const variable = scope.set.get(name)
+    if (variable !== undefined && variable.defs.length > 0) return true
+  }
+  return false
+}
+
+const importedNameOf = specifier => (specifier.imported.type === 'Identifier' ? specifier.imported.name : `${specifier.imported.value}`)
+
 /** Byte order of the entry source text: the same key a reviewer reads, and the one an autofix can move without decoding it. */
 const pinnedKey = (sourceCode, entry) => sourceCode.getText().slice(entry.start, entry.end).replaceAll(/\s+/gu, ' ').trim()
+
+/**
+ * `notrecode/no-barrel`: a module that forwards values from two or more modules, or a whole module with `export *`, makes
+ * every importer load all of them: the deleted kernel root's 23 re-exports put 1,841 of 2,313 unit test files on every kernel module
+ * (lead-tools/fanout/report.md, 2026-12-13). Type-only forwards load nothing and stay free. The frozen offenders and
+ * their reasons live in `no-barrel.allow.json`, which only shrinks (`tooling/antislop/test/no-barrel.test.ts`).
+ */
+const barrelScopePattern = /\/(?:packages|plugins)\/[^/]+\/src\//u
+const isBarrelScope = perFile(context => {
+  const filename = normalizePath(context.getFilename())
+  if (filename.includes(fixturesPath)) return true
+  return barrelScopePattern.test(filename) && !testFilePattern.test(filename)
+})
+const allowedBarrel = filename => Object.keys(barrelAllowList.offenders).some(path => filename.endsWith(`/${path}`))
 
 const plugin = {
   meta: { name: 'notrecode' },
   rules: {
+    'no-barrel': {
+      meta: { schema: [{ type: 'object', properties: { frozen: { type: 'boolean' } }, additionalProperties: false }] },
+      create(context) {
+        if (!isBarrelScope(context)) return {}
+        const filename = normalizePath(context.getFilename())
+        // `{ frozen: false }` judges the frozen files too: the shrink-only test proves each one still offends.
+        if (context.options?.[0]?.frozen !== false && allowedBarrel(filename)) return {}
+        const forwarded = []
+        const add = (node, source) => forwarded.push({ node, source })
+        return {
+          ExportAllDeclaration(node) {
+            if (node.exportKind === 'type') return
+            add(node, node.source.value)
+            context.report({
+              node,
+              message: `\`export * from '${node.source.value}'\` forwards a whole module: every importer of this file loads it. Import from that module (or its package subpath) where it is used (no-barrel).`,
+            })
+          },
+          ExportNamedDeclaration(node) {
+            if (node.source === null || node.source === undefined || node.exportKind === 'type') return
+            if (node.specifiers.every(specifier => specifier.exportKind === 'type')) return
+            add(node, node.source.value)
+          },
+          'Program:exit'() {
+            const sources = new Set(forwarded.map(entry => entry.source))
+            if (sources.size < 2) return
+            context.report({
+              node: forwarded[1].node,
+              message: `This file forwards values from ${sources.size} modules (a barrel): every importer loads all of them. Give each module its own package subpath in \`exports\` and import it there (no-barrel).`,
+            })
+          },
+        }
+      },
+    },
     'no-wall-clock-in-tests': {
       create(context) {
         if (!/(?:^|\/)test\//u.test(normalizePath(context.getFilename()))) return {}
@@ -515,16 +664,20 @@ const plugin = {
       },
     },
     'no-effect-gen-arrow': {
+      meta: { fixable: 'code' },
       create(context) {
         return {
           VariableDeclarator(node) {
             if (!isNamedUnitSource(context) || node.id.type !== 'Identifier' || !isFunctionNode(node.init)) return
             const owner = node.parent?.parent
             if (owner?.type !== 'Program' && owner?.type !== 'ExportNamedDeclaration') return
-            if (!isEffectCall(unwrapExpression(returnedExpression(node.init)), ['gen'], context)) return
+            const returned = returnedExpression(node.init)
+            if (!isEffectCall(unwrapExpression(returned), ['gen'], context)) return
+            const replacement = effectFnReplacement({ context, name: node.id.name, arrow: node.init, gen: returned })
             context.report({
               node: node.id,
               message: `\`${node.id.name}\` is a named effect written as an arrow returning Effect.gen, so a trace cannot name it: write \`Effect.fn('<subject> <verb>')(function* (…) { … })\` (Effect.fnUntraced only on a hot pure path).`,
+              ...(replacement === undefined ? {} : { fix: fixer => fixer.replaceText(node.init, replacement) }),
             })
           },
         }
@@ -672,6 +825,130 @@ const plugin = {
             const object = node.object?.type === 'MemberExpression' ? memberName(node.object) : node.object?.type === 'Identifier' ? node.object.name : undefined
             if (object === 'crypto' && (name === 'randomUUID' || name === 'subtle')) report(node)
             if (object === 'navigator' && name === 'clipboard') report(node)
+          },
+        }
+      },
+    },
+    /**
+     * A component with no state gives its Model `Schema.Null` and has `init` return `null`: `Schema.Struct({})` types
+     * the Model as `{}`, which accepts any value but `null` and `undefined`, so it checks nothing.
+     * Source: effect-traits `oxlint/effect-ui/use-null-for-a-model-without-state.ts` at `b85cebc`
+     * (https://github.com/devinjameson/effect-traits/blob/b85cebc/oxlint/effect-ui/use-null-for-a-model-without-state.ts).
+     * License: the upstream repository ships no LICENSE file (research note
+     * `lead-tools/effect-traits-2026-12-12.md` §6.1), so this is a reimplementation on notrecode's own AST helpers, not
+     * a verbatim copy, and it reports the same shape the upstream rule reports.
+     */
+    'use-null-for-a-model-without-state': {
+      create(context) {
+        const check = property => {
+          const key = property.computed ? staticString(property.key) : property.key?.type === 'Identifier' ? property.key.name : undefined
+          if (key !== 'model') return
+          const model = property.value
+          if (model.type !== 'CallExpression' || model.callee.type !== 'MemberExpression' || memberName(model.callee) !== 'Struct') return
+          const [fields, ...rest] = model.arguments
+          if (rest.length > 0 || fields?.type !== 'ObjectExpression' || fields.properties.length > 0) return
+          context.report({
+            node: model,
+            message:
+              'A component without state has `model: Schema.Null` and `init` returning `null`, not `Schema.Struct({})`: `{}` accepts any value, so it checks nothing (use-null-for-a-model-without-state).',
+          })
+        }
+        return {
+          ObjectExpression(node) {
+            for (const property of node.properties) if (property.type === 'Property') check(property)
+          },
+        }
+      },
+    },
+    'keep-effect-import-names': {
+      create(context) {
+        const importedFromEffect = new Set()
+        return {
+          Program(program) {
+            for (const statement of program.body) {
+              if (statement.type !== 'ImportDeclaration' || !isEffectModuleSource(statement.source.value)) continue
+              for (const specifier of statement.specifiers) {
+                if (specifier.type === 'ImportSpecifier') importedFromEffect.add(importedNameOf(specifier))
+                else if (specifier.type === 'ImportNamespaceSpecifier') importedFromEffect.add(effectModuleOf(statement.source.value))
+              }
+            }
+          },
+          ImportDeclaration(node) {
+            const source = node.source.value
+            if (!isEffectModuleSource(source)) return
+            for (const specifier of node.specifiers) {
+              if (specifier.type === 'ImportSpecifier') {
+                const name = importedNameOf(specifier)
+                if (!effectSharedNames.has(name) || specifier.local.name === name) continue
+                context.report({
+                  node: specifier,
+                  message: `Import Effect's \`${name}\` as \`${name}\`, not \`${specifier.local.name}\`: write the native one as \`globalThis.${name}\` (keep-effect-import-names).`,
+                })
+              } else if (specifier.type === 'ImportNamespaceSpecifier') {
+                const name = effectModuleOf(source)
+                if (!effectSharedNames.has(name) || specifier.local.name === name) continue
+                context.report({
+                  node: specifier,
+                  message: `Import "${source}" as \`${name}\`, not \`${specifier.local.name}\`: write the native one as \`globalThis.${name}\` (keep-effect-import-names).`,
+                })
+              }
+            }
+          },
+          Identifier(node) {
+            if (!importedFromEffect.has(node.name) || effectTypeOnlyNames.has(node.name)) return
+            if (isInTypePosition(node) || isPropertyNameNode(node)) return
+            if (node.parent?.type === 'ImportSpecifier' || node.parent?.type === 'ImportNamespaceSpecifier') return
+            if (isDeclaredInScope(context, node, node.name)) return
+            context.report({ node, message: `This file imports Effect's \`${node.name}\`, so write the native one as \`globalThis.${node.name}\` (keep-effect-import-names).` })
+          },
+        }
+      },
+    },
+    'dispatch-unions-exhaustively': {
+      create(context) {
+        return {
+          SwitchStatement(node) {
+            if (!isOwnedSource(context)) return
+            const discriminant = unwrapExpression(node.discriminant)
+            if (discriminant?.type !== 'MemberExpression') return
+            const tag = discriminant.computed ? staticString(discriminant.property) : memberName(discriminant)
+            if (tag !== '_tag') return
+            const tagText = context.sourceCode.getText(discriminant)
+            context.report({
+              node,
+              message: `\`switch (${tagText})\` dispatches a tagged union by hand: give it the union's own matcher (Match.valueTags) or a handler record, so a new tag cannot fall through unnoticed.`,
+            })
+          },
+        }
+      },
+    },
+    'no-user-filesystem-literals': {
+      create(context) {
+        const filename = normalizePath(context.getFilename())
+        // A test writes its own scratch home, and a bench harness reads one it made: nothing there is a default a person
+        // inherits. The one resolver is where the names are allowed to live; every other file goes through it.
+        if (testFilePattern.test(filename) || /(?:^|\/)(?:test|tests|bench)\//u.test(filename)) return {}
+        if (filename.endsWith('/packages/runtime-contracts/src/installation-directories.ts')) return {}
+        // Screenshot scene data: a made-up persona's folder, drawn in a capture, never resolved or read. The demo path is
+        // the point of the scene, so a placeholder would make the picture show something the product cannot print.
+        if (/(?:^|\/)ui\/scenes\.ts$/u.test(filename)) return {}
+        const forbidden = [
+          { pattern: /~\/\.dsh(?![\w-])/gu, what: "another harness's home (`~/.dsh`)" },
+          { pattern: /\/Users\/[A-Za-z0-9._-]+/gu, what: 'one machine\'s home (`/Users/<name>`)' },
+          { pattern: /\/home\/[A-Za-z0-9._-]+/gu, what: "one machine's home (`/home/<name>`)" },
+        ]
+        return {
+          Program(node) {
+            const text = context.sourceCode.getText()
+            for (const each of forbidden) {
+              for (const match of text.matchAll(each.pattern)) {
+                const line = text.slice(0, match.index).split('\n').length
+                context.report({
+                  node,
+                  message: `${each.what} is a user-filesystem assumption: a default must resolve through @notrecode/runtime-contracts/installation-directories (env var first, then the platform layout), a harness home through its documented variable, and a document uses <home>. Line ${line}.`,
+                })
+              }
+            }
           },
         }
       },

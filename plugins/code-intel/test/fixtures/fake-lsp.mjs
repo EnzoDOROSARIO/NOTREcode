@@ -245,6 +245,7 @@ const handle = async message => {
       ])
     case 'test/delayed': {
       const { delay, value } = message.params
+      // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- a fake language-server process answering late in real time
       setTimeout(() => respond(message.id, { delay, value }), delay)
       return
     }

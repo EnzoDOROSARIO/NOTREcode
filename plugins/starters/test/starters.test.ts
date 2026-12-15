@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { startersList, StartersProjectNotFound } from '../src/contracts.ts'
 import { deriveStarters } from '../src/derive.ts'
@@ -39,6 +39,7 @@ const project = Effect.gen(function* () {
   // A TODO under a dependency and one in generated output must never name a task.
   yield* fs.writeFileString(path.join(root, 'node_modules', 'left-pad', 'index.js'), '// TODO: never a task\n')
   yield* fs.writeFileString(path.join(root, 'dist', 'bundle.js'), '// TODO: never a task either\n')
+
   return { fs, path, root }
 })
 

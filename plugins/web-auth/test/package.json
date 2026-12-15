@@ -7,6 +7,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
+    "@effect/vitest": "catalog:",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
@@ -14,6 +15,7 @@
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/web-auth": "workspace:*",
+    "effect": "catalog:",
     "happy-dom": "catalog:"
   }
 }

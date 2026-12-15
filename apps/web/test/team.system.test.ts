@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { invokeOperation, jj } from '@notrecode/kernel-test/child'
-import { fill, openSession, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, pressKey, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The Team panel on the real app (`plans/04-federation-multiplayer.md`, chunk E): a scratch JJ repository with a github remote, a team
@@ -38,6 +38,7 @@ const makeProject = (remote: string) =>
     yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
     yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@'], cwd: project })
     yield* jj({ args: ['new'], cwd: project })
+
     return project
   })
 
@@ -73,6 +74,7 @@ const fixture = (options: { readonly page: Page; readonly project: string; reado
     yield* call('team.comment', { thread, text: 'The race is in the ready line.' })
     // A second team, on another repository: one installation, several teams, and the picker between them.
     const other = yield* decode(Roster, yield* call('team.create', { project: options.otherProject, name: 'globex' }))
+
     return { thread, team, owner: owner.name, other: other.roster.team }
   })
 
@@ -127,7 +129,7 @@ describe('web: the Team panel', () => {
           const otherProject = yield* makeProject('git@github.com:acme/other.git')
           // The team built-in is off by default (being seen by teammates is opt-in); the dev session turns it on the
           // way `notre` does, with `plugins.builtin.team.enabled`. A visibility level is a members share reconciled
-          // against federation's `shares.list`, so federation (`federation.enabled`, not a built-in) is on too.
+          // against federation's `shares.list`, so the federation built-in is on too.
           const { paths, open, pageErrors } = yield* openSession(script, {
             devArgs: ['--project', project],
             env: { NOTRECODE_WEB_ENABLE: 'team,federation' },

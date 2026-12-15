@@ -1,6 +1,5 @@
 import { Host } from '@notrecode/host'
 import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
-import { renamedEnvironmentRefusal } from '@notrecode/runtime-contracts/home-environment'
 import { Clock, Config, Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { diskConfig } from './disk-config.ts'
@@ -45,33 +44,24 @@ export const ServedAddress = Schema.Struct({
 })
 export type ServedAddress = typeof ServedAddress.Type
 
-const recordFile = (home: string) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    return path.join(home, 'servers', 'served.json')
-  })
+const recordFile = Effect.fn('file record')(function* (home: string) {
+  const path = yield* Path.Path
+
+  return path.join(home, 'servers', 'served.json')
+})
 
 const configOption = (name: string) => Config.option(Config.String(name)).pipe(Effect.orElseSucceed((): Option.Option<string> => Option.none()))
 
 /**
  * The installation home every `notre` command resolves: `NOTRECODE_HOME`, else `$HOME/.notrecode`, through the one rule
- * the pre-boot readers share (`@notrecode/runtime-contracts/cli-settings`). A renamed variable that still picks a home
- * refuses here with the same sentence the entry prints, before the command creates anything.
+ * the pre-boot readers share (`@notrecode/runtime-contracts/cli-settings`).
  */
 export const installationHome: Effect.Effect<string, CliFailure, Path.Path> = Effect.gen(function* () {
   const path = yield* Path.Path
   const env = {
-    MAOCODE_HOME: Option.getOrUndefined(yield* configOption('MAOCODE_HOME')),
     NOTRECODE_HOME: Option.getOrUndefined(yield* configOption('NOTRECODE_HOME')),
     HOME: Option.getOrUndefined(yield* configOption('HOME')),
   }
-  const refusal = renamedEnvironmentRefusal({ env })
-  if (refusal !== undefined)
-    return yield* cliErrors.failure(
-      refusal,
-      'Set it in the same place the old name is set (a shell profile, a systemd unit or a CI job), then run the command again.',
-      'config_invalid',
-    )
   const home = installationHomeOf({ env, path })
   if (home !== undefined) return home
   return yield* cliErrors.failure('no installation home', 'Set NOTRECODE_HOME to the directory notrecode keeps its data in.', 'config_invalid')
@@ -175,6 +165,7 @@ const answers = (url: string) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
     const response = yield* client.execute(HttpClientRequest.get(`${url}/health`)).pipe(Effect.timeoutOption('1 second'))
+
     return Option.isSome(response) && response.value.status === 200
   }).pipe(
     Effect.provide(FetchHttpClient.layer),
@@ -185,6 +176,7 @@ const answers = (url: string) =>
 const recorded = Effect.fn('served record read')(function* (home: string) {
   const fs = yield* FileSystem.FileSystem
   const text = yield* fs.readFileString(yield* recordFile(home)).pipe(Effect.option)
+
   return Option.flatMap(text, body => Schema.decodeUnknownOption(Schema.fromJsonString(ServedAddress))(body))
 })
 
@@ -214,6 +206,7 @@ const liveAddress = (home: string): Effect.Effect<Option.Option<LiveServer>, nev
     if (!(yield* host.isAlive(address.value.pid))) return Option.none<LiveServer>()
     const url = address.value.url.replace(/\/$/u, '')
     if (!(yield* answers(url))) return Option.none<LiveServer>()
+
     return Option.some({
       pid: address.value.pid,
       url,
@@ -258,6 +251,7 @@ const quoted = (name: string) => (/^[\w.-]+$/u.test(name) ? name : `'${name.repl
 const pairedNames: Effect.Effect<ReadonlyArray<string>, never, FileSystem.FileSystem | Path.Path> = Effect.gen(function* () {
   const disk = yield* diskConfig({ project: yield* projectPath })
   const servers = yield* serversOf(disk.config)
+
   return servers.map(server => server.name)
 }).pipe(Effect.catchCause(() => Effect.succeed([] satisfies ReadonlyArray<string>)))
 
@@ -273,6 +267,7 @@ const whereRequestsWait: Effect.Effect<string, CliFailure, FileSystem.FileSystem
   const live = yield* origin(home)
   if (Option.isSome(live)) return `looked in ${home}, whose \`notre serve\` at ${live.value} records every request its page sends.`
   const paired = yield* pairedNames
+
   /** The command that reads another installation's requests, which is where a page's requests live. */
   const theirs = 'NOTRECODE_HOME=<its home> notre web requests'
   if (paired.length === 0)
@@ -289,45 +284,45 @@ const ServeLock = Schema.Struct({ pid: Schema.Int })
 const holder = Effect.fn('served lock holder')(function* (home: string) {
   const fs = yield* FileSystem.FileSystem
   const text = yield* fs.readFileString(yield* lockFile(home)).pipe(Effect.option)
+
   return Option.map(
     Option.flatMap(text, body => Schema.decodeUnknownOption(Schema.fromJsonString(ServeLock))(body)),
     lock => lock.pid,
   )
 })
 
-const lockFile = (home: string) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    return path.join(home, 'servers', 'serve.lock')
-  })
+const lockFile = Effect.fn('lock file')(function* (home: string) {
+  const path = yield* Path.Path
+
+  return path.join(home, 'servers', 'serve.lock')
+})
 
 const alreadyExists = (error: PlatformError.PlatformError) => error.reason._tag === 'AlreadyExists'
 
-const writeLock = (file: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const host = yield* Host
-    return yield* fs.writeFileString(file, JSON.stringify({ pid: host.pid }), { flag: 'wx', mode: 0o600 }).pipe(
-      Effect.as(true),
-      Effect.catchIf(alreadyExists, () => Effect.succeed(false)),
-    )
-  })
+const writeLock = Effect.fn('lock write')(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem
+  const host = yield* Host
+  return yield* fs.writeFileString(file, JSON.stringify({ pid: host.pid }), { flag: 'wx', mode: 0o600 }).pipe(
+    Effect.as(true),
+    Effect.catchIf(alreadyExists, () => Effect.succeed(false)),
+  )
+})
 
 /** The refusal a second `notre serve` on one home prints: who holds it, where it answers, how to open or stop it. */
-const heldBy = (options: { readonly home: string; readonly pid: number; readonly file: string; readonly notreCommand: string }) =>
-  Effect.gen(function* () {
-    const live = yield* origin(options.home)
-    const elsewhere = 'or serve another installation with `NOTRECODE_HOME=<another directory> notre serve`'
-    if (Option.isSome(live))
-      return cliErrors.failure(
-        `\`notre serve\` (pid ${String(options.pid)}) already serves ${options.home} at ${live.value}; two servers on one home would run its triggers and schedules twice`,
-        `Open it with \`${options.notreCommand} web login\`, stop it with \`kill ${String(options.pid)}\`, ${elsewhere}.`,
-      )
+const heldBy = Effect.fn('held by')(function* (options: { readonly home: string; readonly pid: number; readonly file: string; readonly notreCommand: string }) {
+  const live = yield* origin(options.home)
+
+  const elsewhere = 'or serve another installation with `NOTRECODE_HOME=<another directory> notre serve`'
+  if (Option.isSome(live))
     return cliErrors.failure(
-      `\`notre serve\` (pid ${String(options.pid)}) already holds ${options.home}, and has not recorded an address yet`,
-      `Wait for it to print its address, stop it with \`kill ${String(options.pid)}\`, ${elsewhere}. If pid ${String(options.pid)} is not a \`notre serve\`, remove ${options.file}.`,
+      `\`notre serve\` (pid ${String(options.pid)}) already serves ${options.home} at ${live.value}; two servers on one home would run its triggers and schedules twice`,
+      `Open it with \`${options.notreCommand} web login\`, stop it with \`kill ${String(options.pid)}\`, ${elsewhere}.`,
     )
-  })
+  return cliErrors.failure(
+    `\`notre serve\` (pid ${String(options.pid)}) already holds ${options.home}, and has not recorded an address yet`,
+    `Wait for it to print its address, stop it with \`kill ${String(options.pid)}\`, ${elsewhere}. If pid ${String(options.pid)} is not a \`notre serve\`, remove ${options.file}.`,
+  )
+})
 
 /**
  * Claims the home for this `notre serve` until the scope closes: one server per installation, because two would both run
@@ -415,6 +410,7 @@ const otherServers = (home: string): Effect.Effect<ReadonlyArray<{ readonly pid:
     const live = yield* Effect.forEach(slots, slot =>
       Effect.map(host.isAlive(slot.server.pid), alive => (alive && slot.server.pid !== host.pid ? { pid: slot.server.pid, url: slot.server.url } : undefined)),
     )
+
     return live.filter((entry): entry is { readonly pid: number; readonly url: string } => entry !== undefined)
   }).pipe(Effect.catchCause(() => Effect.succeed([])))
 

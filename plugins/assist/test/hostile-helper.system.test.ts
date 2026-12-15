@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { type DeviceCredentials, PairingLinks, pairDevice, RelaySocket, relayCryptoLayer } from '@notrecode/relay/client'
 import { devicesConfirm, devicesList, devicesPair, relayServe } from '@notrecode/relay/contracts'
 import { serveRelay } from '@notrecode/relay/node'
@@ -9,7 +9,7 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { fsRead, shellRun } from '@notrecode/tools-core/contracts'
 import { connect } from '@notrecode/transport/client'
-import { Deferred, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
+import { Clock, Deferred, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
 import { type AssistDevice, AssistScopes, assistPlugin, makeAssistSession } from '../src/index.ts'
@@ -78,6 +78,7 @@ const hostileSession = Effect.gen(function* () {
   yield* host.invoke(devicesConfirm, { id: device.id, code: device.sas })
   yield* session.open(helper)
   const client = yield* clientOf(credentials)
+
   return { fs, path, home, project, secret, auditPath, session, host, client, credentials, services, helper }
 })
 
@@ -98,17 +99,19 @@ const auditLines = (auditPath: string) =>
     const none: ReadonlyArray<AuditLine> = []
     if (!(yield* fs.exists(auditPath))) return none
     const text = yield* fs.readFileString(auditPath)
+
     const decode = Schema.decodeUnknownOption(Schema.fromJsonString(AuditLine))
     return text
       .split('\n')
       .filter(line => line.trim().length > 0)
-      .flatMap(line => Option.match(decode(line), { onNone: (): ReadonlyArray<AuditLine> => [], onSome: parsed => [parsed] }))
+      .flatMap(line => Option.toArray(decode(line)))
   })
 
 /** Every name under the host's chosen folder: a hostile helper must leave it exactly as it found it. */
 const contentsOf = (directory: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
+
     return (yield* fs.readDirectory(directory)).sort()
   })
 
@@ -150,7 +153,7 @@ describe('a hostile helper inside a real help session', () => {
         assert.include(read.content, 'hello world')
 
         // The clock passing is the only thing that expires a grant: write the row past its expiry, as one process would.
-        const now = Date.now()
+        const now = yield* Clock.currentTimeMillis
         yield* Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient
           yield* sql`UPDATE relay_devices SET expires_at = ${now - 1_000} WHERE did = ${client.participant.id}`

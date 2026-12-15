@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # precheck.sh <branch>... — gate a line on an idle lander BEFORE it is queued (2026-12-07). It runs the same staging,
 # derived preflight, selected checks and tree guards as a landing, on the first lander whose gate lock is free
-# (LANDQ_PRECHECK_FIRST, default cachyos, so the live lander stays free), and never pushes: a lander never pushes main,
+# (LANDQ_PRECHECK_FIRST, else the conf order, which lists the spare lander first), and never pushes: a lander never pushes main,
 # and a precheck prints no `LANDED` line, so the queue has nothing to push.
 #
 #   precheck.sh l-r85-foo                 # one line, whatever number of commits it carries
@@ -22,7 +22,8 @@ fi
 }
 # The host lines, in the same shape landq.sh reads: `host <name>[,ssh=<alias>][,config=<lander.conf>][,when=…][,cmd=…]`.
 # Parallel arrays, so this script runs on the bash 3.2 a Mac still has.
-NAMES=(); SSH=(); CFG=(); CMD=(); NEVER_SET="emi emi-wsl"
+# The hosts a queue excludes come from its own `never=` line; no host name is baked in here.
+NAMES=(); SSH=(); CFG=(); CMD=(); NEVER_SET=""
 while IFS= read -r line || [ -n "$line" ]; do
   line=${line%%#*}
   case $line in
@@ -42,15 +43,18 @@ for i in "${!NAMES[@]}"; do
   case " $NEVER_SET " in *" ${NAMES[$i]} "*) continue ;; esac
   ORDER+=("$i")
 done
-# The quiet lander first: LANDQ_PRECHECK_FIRST names it (cachyos by default), the conf order follows.
+# The quiet lander first: LANDQ_PRECHECK_FIRST names it when set, else the conf order (setup writes the spare lander
+# ahead of the live one, so no host name is baked in here).
 ORDERED=()
 if [ -n "${LANDQ_PRECHECK_HOST:-}" ]; then
   for i in "${ORDER[@]}"; do [ "${NAMES[$i]}" = "$LANDQ_PRECHECK_HOST" ] && ORDERED+=("$i"); done
   [ ${#ORDERED[@]} -gt 0 ] || { echo "precheck: LANDQ_PRECHECK_HOST=$LANDQ_PRECHECK_HOST is not a lander in $CONF" >&2; exit 2; }
+elif [ -n "${LANDQ_PRECHECK_FIRST:-}" ]; then
+  for i in "${ORDER[@]}"; do [ "${NAMES[$i]}" = "$LANDQ_PRECHECK_FIRST" ] && ORDERED+=("$i"); done
+  [ ${#ORDERED[@]} -gt 0 ] || { echo "precheck: LANDQ_PRECHECK_FIRST=$LANDQ_PRECHECK_FIRST is not a lander in $CONF" >&2; exit 2; }
+  for i in "${ORDER[@]}"; do [ "${NAMES[$i]}" = "$LANDQ_PRECHECK_FIRST" ] || ORDERED+=("$i"); done
 else
-  FIRST=${LANDQ_PRECHECK_FIRST:-cachyos-x8664-alex}
-  for i in "${ORDER[@]}"; do [ "${NAMES[$i]}" = "$FIRST" ] && ORDERED+=("$i"); done
-  for i in "${ORDER[@]}"; do [ "${NAMES[$i]}" = "$FIRST" ] || ORDERED+=("$i"); done
+  ORDERED=("${ORDER[@]}")
 fi
 branches="$*"
 tried=""

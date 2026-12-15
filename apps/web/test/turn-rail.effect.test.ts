@@ -3,7 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { PlaceCard, TurnRail, WatchTurns } from '../src/web/views/turn-rail-component.ts'
+import { PlaceCard, TurnRail, WatchTurns } from '@notrecode/threads/web/turn-rail-component'
 
 /** DSH's minimap (owner round 3, r3-img14): the cards, the filter and the arrows, without a browser. */
 
@@ -19,7 +19,7 @@ const turn = (id: string, kind: string, changed: boolean) => ({
 })
 
 describe('the turn rail', () => {
-  it.effect('one press reads only human messages, and the same rail can step through file edits', () =>
+  it.effect('one scope menu filters the rail, and the same rail can step through file edits', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TurnRail, {
         threadId: 't1',
@@ -31,7 +31,8 @@ describe('the turn rail', () => {
       s.expectMount(PlaceCard({}))
       s.expect(Locator.attr('data-turn-mark', 'b')).toHaveAttribute('aria-label', 'Edited files: Ask b')
       s.expect(Locator.inside(Locator.attr('data-turn-mark', 'b'), Locator.attr('data-part', 'turn-card'))).toHaveText('Edited filesAsk bAnswer b')
-      s.click(Locator.attr('data-part', 'turn-filter')).emitted({ _tag: 'ScopePicked', scope: 'users' })
+      // One filter control: the scope menu, wearing the filter icon (owner 2026-12-14), no separate toggle beside it.
+      s.expect(Locator.attr('data-part', 'turn-filter')).toBeAbsent()
       s.expect(Locator.attr('data-part', 'turn-scopes')).toHaveText('All turns')
       s.expect(Locator.attr('data-turn-mark', 'b')).toHaveAttribute('aria-description', /1970/u)
       // No turn in view yet: ↑ goes to the last, ↓ to the first.
@@ -61,9 +62,8 @@ describe('the turn rail', () => {
       const users = yield* HtmlScene.make(TurnRail, { threadId: 't1', panel: 'p1', turnScope: 'users', turns })
       users.expectMount(WatchTurns({}))
       users.expectMount(PlaceCard({}))
-      users.expect(Locator.attr('data-part', 'turn-scopes')).toHaveText('User messages')
+      users.expect(Locator.attr('data-part', 'turn-scopes')).toHaveText('User/Agent messages')
       users.expect(Locator.inside(Locator.attr('data-turn-mark', 'b'), Locator.attr('data-part', 'turn-card'))).toHaveText('User messageAsk b')
-      users.click(Locator.attr('data-part', 'turn-filter')).emitted({ _tag: 'ScopePicked', scope: 'all' })
     }),
   )
 })

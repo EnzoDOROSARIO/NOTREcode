@@ -12,6 +12,7 @@ const fixture = Effect.gen(function* () {
   const standby = path.join(root, 'standby')
   yield* fs.makeDirectory(runner)
   const mirror = yield* makeLandingMirror({ state })
+
   return { fs, path, runner, state, standby, mirror }
 })
 

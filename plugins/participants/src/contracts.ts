@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /**
@@ -104,6 +104,7 @@ const profileUpdateFields = {
 export const participantsGet = defineOperation({
   id: 'participants.get',
   kind: 'query',
+  exposure: ['default', 'guest'],
   description:
     'One participant’s profile: display name, kind badge, color, initials and optional avatar, plus where its name came from and the default it falls back to. Omitting `participant` answers the caller’s own profile. Read-only; a client reads the ids it already holds.',
   input: Schema.Struct({
@@ -116,6 +117,7 @@ export const participantsGet = defineOperation({
 export const participantsResolve = defineOperation({
   id: 'participants.resolve',
   kind: 'query',
+  exposure: ['default', 'guest'],
   description: 'Profiles for a page of participant ids, in the same order (at most 200): one call names every author of a thread page. Read-only.',
   input: Schema.Struct({ ids: Schema.Array(ParticipantId) }),
   output: Schema.Struct({ profiles: Schema.Array(Profile) }),
@@ -125,6 +127,7 @@ export const participantsResolve = defineOperation({
 export const participantsSet = defineOperation({
   id: 'participants.set',
   kind: 'mutation',
+  exposure: ['default', 'guest'],
   description:
     'Edit the caller’s own profile: display name, color and avatar. The participant is the authenticated caller, never a field; `null` clears a field back to its default. A peer edits its profile at its home installation instead. Runs only when the user asked.',
   input: Schema.Struct(profileUpdateFields),
@@ -135,6 +138,7 @@ export const participantsSet = defineOperation({
 export const participantsSetFor = defineOperation({
   id: 'participants.setFor',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Edit a local identity’s profile for it (a token participant, a paired device, an agent), for the owner of the installation. A target that belongs to another installation is refused: it edits its own profile at home. Runs only when the user asked.',
   input: Schema.Struct({ participant: ParticipantId, ...profileUpdateFields }),
@@ -145,6 +149,7 @@ export const participantsSetFor = defineOperation({
 export const participantsNickname = defineOperation({
   id: 'participants.nickname',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Nickname a participant in the caller’s own view: only the caller sees it, and `null` removes it. Useful for two agents or two people whose default names collide. Runs only when the user asked.',
   input: Schema.Struct({ participant: ParticipantId, name: Schema.NullOr(Name) }),
@@ -155,6 +160,7 @@ export const participantsNickname = defineOperation({
 export const participantsList = defineOperation({
   id: 'participants.list',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Every participant with a stored profile row, with the caller’s nicknames applied. This is installation-wide data (who exists here, and what other installations announced), so the server exposes it to an `@admin` token only. Read-only.',
   input: Schema.Struct({}),
@@ -165,6 +171,7 @@ export const participantsList = defineOperation({
 export const participantsAvatar = defineOperation({
   id: 'participants.avatar',
   kind: 'query',
+  exposure: ['default', 'guest'],
   description:
     'An avatar’s bytes as base64, by the hash a profile carries. Only a hash some stored profile references is served, so the operation is no blob oracle; an unused hash fails as not found. Read-only.',
   input: Schema.Struct({ hash: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(100)) }),

@@ -36,8 +36,8 @@ import { watchtowerPlugin, watchtowerWeeklyPlugin } from '@notrecode/watchtower'
 makeKernel([
   runsPlugin(),
   triggersPlugin(),
-  watchtowerPlugin({ oursRoot: '~/dev/maocode' }),
-  watchtowerWeeklyPlugin({ reportPath: '~/dev/maocode/COMPARISON.md' }, { enabled: true, cadence: '1 day' }),
+  watchtowerPlugin({ oursRoot: '~/dev/notrecode' }),
+  watchtowerWeeklyPlugin({ reportPath: '~/dev/notrecode/COMPARISON.md' }, { enabled: true, cadence: '1 day' }),
 ])
 ```
 
@@ -62,7 +62,7 @@ notre watchtower diff --json      # since the last recorded report: commits and 
 
 ```cron
 # crontab -e: every Monday 08:00
-0 8 * * 1  cd ~/dev/maocode && notre op run runs.start '{"kind":"watchtower.weekly","input":{}}'
+0 8 * * 1  cd ~/dev/notrecode && notre op run runs.start '{"kind":"watchtower.weekly","input":{}}'
 ```
 
 ```xml
@@ -70,7 +70,7 @@ notre watchtower diff --json      # since the last recorded report: commits and 
 <plist version="1.0"><dict>
   <key>Label</key><string>dev.notrecode.watchtower</string>
   <key>ProgramArguments</key><array><string>/bin/sh</string><string>-lc</string>
-    <string>cd ~/dev/maocode &amp;&amp; notre op run runs.start '{"kind":"watchtower.weekly","input":{}}'</string></array>
+    <string>cd ~/dev/notrecode &amp;&amp; notre op run runs.start '{"kind":"watchtower.weekly","input":{}}'</string></array>
   <key>StartCalendarInterval</key><dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>8</integer></dict>
 </dict></plist>
 ```
@@ -98,6 +98,13 @@ notre watchtower diff --json      # since the last recorded report: commits and 
 6. **A second opinion, off by default.** `advisory: 'decide'` puts each weak detection to the decision seam, `decide.ask` by id (`Extractors.kernelJudge`), with the feature name as the question, the bar the extractors apply as the criteria and the matched signals as the evidence. The verdict lands in `Detection.advice` (`{ status, reason, decidedBy }`) beside the rule's own `status`, which is never rewritten; a call that fails (no judge loaded, an abstention, a refusal, a spent budget) leaves the rule's result alone. The seam is exported (`Extractors.advise`) and needs no `@notrecode/decide` dependency, so an installation without the judge simply gets the deterministic answer.
 7. **Spans:** `watchtower scan`, `watchtower source scan`, `watchtower source read`, `watchtower git sync`, `watchtower git refresh`, `watchtower help read`, `watchtower page fetch`, `watchtower feed fetch`, `watchtower report` (ids and counts only).
 
+## Design: the panel
+
+One feed of commits and newly detected features, newest first, grouped by day with the project on each line (Feedly
+and Readwise Reader), a chip per project with its count, and a short "needs attention" block first (Renovate's
+dashboard: never-scanned sources folded into one line, scans older than 30 days, at most 3 rows); the sources come last
+behind one disclosure. Not yet: release-note lines (the diff carries commits only), a read cursor, j/k keys.
+
 ## Tests
 
 `pnpm exec vitest run plugins/watchtower`: extractors on real `--help` excerpts and fixture Markdown (`extract.test.ts`); feature map from fixture projects with the registry and README `ours` column, report rendering and write, diff between scans, model summary on/off with the scripted provider, the weekly run kind under `TestClock` (`watchtower.test.ts`); the schedule it owns, its trigger and the receipt a fired day leaves behind, on and off (`runs.test.ts`, `TestClock`); the advisory judge on and off against a rules judge over a hand-labeled corpus, with the rule's status checked to survive every verdict (`advisory.test.ts`); pure rendering and ranking (`report.test.ts`); Atom and RSS release feeds — the entry reader on both shapes and on GitHub-shaped release-note bodies, and a served feed reaching the scan, the report and an offline or HTTP-error scan, plus the warning a non-feed body leaves (`feed-entries.test.ts`, `feeds.system.test.ts`); two temp git repositories — one cloned and fetched, one read in place — across three scans, a report and a diff, and a shallow reference copy moved to its remote tip while a dirty one stays put (`scan.system.test.ts`).
@@ -105,7 +112,7 @@ notre watchtower diff --json      # since the last recorded report: commits and 
 ## Open
 
 1. The CLI registers `watchtowerPlugin` (`notre op run watchtower.*` works); the script still mirrors `notre ops --json` for the `ours` column, minus the `watchtower.*` operations it loads itself.
-2. The schedule is registered from the plugin's own setup through `triggers.create`/`update` by id; a config field for it still has to be threaded through `capability-builtins` (`weekly` today carries only `WeeklyOptions`), so the CLI/TUI path reaches it by passing the second argument.
+2. The schedule is registered from the plugin's own setup through `triggers.create`/`update` by id; a config field for it still has to be threaded through the `watchtower` entry (`src/builtin.ts`; `weekly` today carries only `WeeklyOptions`), so the CLI/TUI path reaches it by passing the second argument.
 3. Docs-only sources (Conductor, Cursor, Zed, Amp, Delta, Factory) still show only their curated cells until an online scan through the runtime; a feed is read only for sources that list one.
 4. DSH's default `localPath` is the versioned pnpm store path of this machine; it breaks on a DSH upgrade (the scan then warns). It is a package store with no git history, so DSH's changes come from its GitHub releases feed; the runtime knows the install path and could pass it for the docs and package signals.
 5. Extra catalog features come from code (`catalog.ts`); configuration can override statuses but not add features yet.

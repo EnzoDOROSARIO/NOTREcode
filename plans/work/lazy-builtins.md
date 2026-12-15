@@ -1,7 +1,7 @@
 # Lazy built-ins: load a built-in on first use (2026-12-08)
 
 Owner: "maybe we shouldn't start with that many plugins". Golden rule 10: unused features cost nothing at startup.
-Every `mao` mutation, every hand-written command that is not a query, `mao serve`, the TUI and the REPL boot all 64
+Every `notre` mutation, every hand-written command that is not a query, `notre serve`, the TUI and the REPL boot all 64
 enabled built-ins; only a bundled one-shot query narrows ([03-harness](../03-harness.md) "Lazy boot",
 `apps/cli/src/exposed/narrow.ts`). This plan defers a built-in's import **and** setup until the first plan that needs
 it. Status: `REJECTED` (owner, 2026-12-08: not worth it — the import saves 0.5–0.7 s for only 7 of 50 packages);
@@ -14,8 +14,8 @@ promoted and the measurements stay as the record of why.
 ## 1. Where a full boot spends its time (cachyos, 2026-12-08)
 
 Host cachyos (12 cores, load average 30–35, shared), Node 24.11.1, bundle `node apps/cli/build.ts --no-binaries
---no-web`, fresh scratch `MAOCODE_HOME` and empty project, manifest warmed first, `MAOCODE_BOOT_TRACE=1`, medians of 3–5
-runs. Script: [`bench/lazy-builtins/measure.sh`](../../bench/lazy-builtins/measure.sh). New trace row: `plugin resolve
+--no-web`, fresh scratch `NOTRECODE_HOME` and empty project, manifest warmed first, `NOTRECODE_BOOT_TRACE=1`, medians of 3–5
+runs. Script: [`verification/bench/lazy-builtins/measure.sh`](../../verification/bench/lazy-builtins/measure.sh). New trace row: `plugin resolve
 <entry>` (one per built-in entry: config decode + the entry's dynamic import; resolution is serial, so a row is that
 entry's own time, but an entry that first pulls a shared chunk pays it).
 
@@ -77,7 +77,7 @@ first entries also pay shared chunks). What setups do eagerly, by reading the to
 watchers, keep-awake, host-monitor), subscribe to the event bus, register `contributeEach` cross-cutting contributions
 (43 plugin packages use it), or only return contributions. 50 plugin packages fork a fiber somewhere in `src/`.
 
-Unmeasured: m1-perso (its lander was running `l-r92-*` during this pass); memory; `mao serve` / TUI start.
+Unmeasured: m1-perso (its lander was running `l-r92-*` during this pass); memory; `notre serve` / TUI start.
 
 ## 2. Design
 
@@ -148,7 +148,7 @@ A built-in entry declares `activation: 'lazy'` (data, default `'eager'`). With t
 5. **Listing loads everything** (§2.7): a server's first `tools/list` costs the deferred share once.
 6. **Generation identity change**: plugins counted from declarations, so an admit-only plugin now enters
    `pluginKeys`; pinned runs from before the switch drift once (pre-release, acceptable).
-7. **Benchmark choice**: `mao config get` is already narrowed; slices report it plus a full-boot mutation
+7. **Benchmark choice**: `notre config get` is already narrowed; slices report it plus a full-boot mutation
    (`config set`) and `status`.
 8. **Noise**: on cachyos at load 18–35 one command varies 3–5× in wall time; compare boot-trace rows and medians of
    interleaved repeats, never single wall times.
@@ -159,7 +159,7 @@ A built-in entry declares `activation: 'lazy'` (data, default `'eager'`). With t
 | --- | --- | --- |
 | 1 | Kernel: `DeferredPlugin` in `makeKernel`/`reload`, load-on-miss, once, guards both ways, fail-closed, identity from declarations. No runtime use. | `packages/kernel/test/deferred-plugin.test.ts`: first call runs setup once (also two concurrent first calls); a lazy plugin's `admit` on an eager op refuses the first call; an eager `contributeEach` guard applies to a lazy op's first call; reload keeps it deferred and drains; a failing setup fails the call typed; an invariant-cache hit never loads. |
 | 2 | Runtime: `boot.lazyBuiltins` setting (off), `activation: 'lazy'` on entries, `builtin-surface.gen.ts` generator + `regen --check`, `resolveBuiltins` hands lazy entries to the kernel as deferred. First entries: the top resolve rows that only register (decide, reviews, agent-toolkit, artifacts, web-tools, docklayout, host-open, doctor, self-improve, goals — each read first). | runtime test: with the setting on, a full boot imports none of them, `reviews.*` loads `reviews` once and its guards apply; bench before/after (§1 commands) in the commit body. |
-| 3 | More entries, one family at a time, each with its setup read and the no-fork test. | `bench/lazy-builtins/measure.sh` per family. |
+| 3 | More entries, one family at a time, each with its setup read and the no-fork test. | `verification/bench/lazy-builtins/measure.sh` per family. |
 | 4 | Listings from the table's JSON Schemas instead of loading everything. | MCP `tools/list` on a fresh server loads nothing. |
 | 5 | Default on; delete `narrow.ts`, the manifest's `builtins` field and `watched-kernel.ts`. | `narrow-boot.system.test.ts` rewritten against lazy boot; `node --run obvious:check`. |
 

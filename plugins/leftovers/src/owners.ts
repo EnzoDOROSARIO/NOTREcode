@@ -104,6 +104,7 @@ export const makeOwners = (deps: { readonly fs: FileSystem.FileSystem; readonly 
         marker: input.marker ?? null,
       }
       yield* write(io, [next, ...current.filter(entry => entry.id !== id)])
+
       return next
     })
   const forget = (id: string) =>
@@ -112,6 +113,7 @@ export const makeOwners = (deps: { readonly fs: FileSystem.FileSystem; readonly 
       const kept = current.filter(entry => entry.id !== id)
       if (kept.length === current.length) return { id, removed: false }
       yield* write(io, kept)
+
       return { id, removed: true }
     })
   return {

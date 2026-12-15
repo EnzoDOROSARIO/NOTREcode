@@ -74,6 +74,7 @@ const drive = (plan: Plan) =>
     const schedule = toSchedule(plan)
     const baseline = yield* baselineOf(schedule.steps)
     const outcome = yield* runSchedule(schedule)
+
     return {
       schedule,
       outcome,

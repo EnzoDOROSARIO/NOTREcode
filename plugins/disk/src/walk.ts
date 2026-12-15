@@ -10,6 +10,7 @@
 
 import { Effect, FileSystem, Option, Path } from 'effect'
 import type { DiskRoot, DiskRole, RoleBytes } from './contracts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface DiskRootUsage {
   readonly root: DiskRoot
@@ -124,7 +125,7 @@ export const walkRoots = (input: DiskWalkInput) =>
     const path = yield* Path.Path
     const maxFiles = input.maxFiles ?? 2_000_000
     const concurrency = input.concurrency ?? 16
-    const startedAt = Date.now()
+    const startedAt = WallClock.currentTimeMillis()
     const errors: Array<{ path: string; reason: string }> = []
     const links = new Map<string, { bytes: number; links: number; holders: Map<string, number> }>()
     const usages: Array<DiskRootUsage> = []
@@ -263,7 +264,7 @@ export const walkRoots = (input: DiskWalkInput) =>
       })),
       files,
       dirs,
-      elapsedMs: Date.now() - startedAt,
+      elapsedMs: WallClock.currentTimeMillis() - startedAt,
       errors,
       truncated,
     } satisfies DiskWalk

@@ -4,7 +4,7 @@ The ledger's SEC1 / V359 row: the macOS keychain backend, live, at the tip that 
 (`plugins/secret-stores/test/keychain-live.system.test.ts`). Two disposable items, a uniquely named service and alias,
 deleted by the test; the run holds no value in any output.
 
-`MAOCODE_VERIFY_KEYCHAIN=1` rather than the fixture test's `MAOCODE_TEST_KEYCHAIN=1`, and the wrapper below, because this
+`NOTRECODE_VERIFY_KEYCHAIN=1` rather than the fixture test's `NOTRECODE_TEST_KEYCHAIN=1`, and the wrapper below, because this
 shell runs in a `Background` launchd session (`launchctl managername`): `security` there answers
 `SecKeychainItemCreateFromContent: User interaction is not allowed` (exit 36) for the login keychain, which is unlocked
 only for an `Aqua` session. The wrapper makes a scratch keychain the default for the run and restores the login keychain
@@ -14,7 +14,7 @@ session the login keychain is already the default and the wrapper is not needed:
     $ security default-keychain
         "login.keychain-db"
 
-    $ MAOCODE_VERIFY_KEYCHAIN=1 pnpm exec vitest run plugins/secret-stores/test/keychain-live.system.test.ts
+    $ NOTRECODE_VERIFY_KEYCHAIN=1 pnpm exec vitest run plugins/secret-stores/test/keychain-live.system.test.ts
 
 Wrapper used here (the trap restores the login keychain even when the run fails):
 
@@ -24,7 +24,7 @@ Wrapper used here (the trap restores the login keychain even when the run fails)
     $ security create-keychain -p l17-verify "$kc"; security unlock-keychain -p l17-verify "$kc"
     $ security default-keychain -s "$kc"
         "…/verify.keychain-db"
-    $ MAOCODE_VERIFY_KEYCHAIN=1 pnpm exec vitest run plugins/secret-stores/test/keychain-live.system.test.ts
+    $ NOTRECODE_VERIFY_KEYCHAIN=1 pnpm exec vitest run plugins/secret-stores/test/keychain-live.system.test.ts
 
      RUN  v5.1.1
 
@@ -36,7 +36,7 @@ Wrapper used here (the trap restores the login keychain even when the run fails)
           Tests  1 passed (1)
 
     # the test's own final check, before the scratch keychain is deleted: no item survived the run
-    $ security find-generic-password -s "maocode-verify"
+    $ security find-generic-password -s "notrecode-verify"
     security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.
 
     $ security default-keychain
@@ -48,7 +48,7 @@ without the other:
 
     $ # const alias = `L17_${unique}` / const sibling = `L17_${unique}_sibling`
     $ #   → const alias = 'L17_FIXED' / const sibling = 'L17_FIXED'
-    $ MAOCODE_VERIFY_KEYCHAIN=1 pnpm exec vitest run plugins/secret-stores/test/keychain-live.system.test.ts
+    $ NOTRECODE_VERIFY_KEYCHAIN=1 pnpm exec vitest run plugins/secret-stores/test/keychain-live.system.test.ts
 
      FAIL  system  plugins/secret-stores/test/keychain-live.system.test.ts
        the macOS keychain, live > writes two disposable items, resolves each one alone, removes them and reads no other item

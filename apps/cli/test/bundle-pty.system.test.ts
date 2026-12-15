@@ -14,6 +14,7 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
         [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
         { concurrency: 'unbounded' },
       )
+
       return { stdout, stderr, exitCode: Number(exitCode) }
     }),
   )
@@ -31,6 +32,7 @@ const buildBundle = (scratch: string) =>
     const home = path.join(scratch, 'home')
     yield* fs.makeDirectory(home, { recursive: true })
     const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--no-binaries', '--no-web'], { cwd: project })
+
     assert.strictEqual(built.exitCode, 0, built.stderr)
     // `pnpm exec` puts `node_modules/.pnpm/node_modules` on NODE_PATH, where every hoisted platform package resolves;
     // an installed `notre` runs without it, so the child must too or the test passes where the owner's terminal fails.

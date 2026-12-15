@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 import { ArchiveInvalid } from './backup-archive-error.ts'
 
@@ -117,6 +117,7 @@ const BackupError = Schema.Union([BackupFailed, ArchiveInvalid])
 export const installationBackup = defineOperation({
   id: 'installation.backup',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Write one archive (.tar.gz) of this installation: a consistent SQLite snapshot (VACUUM INTO), config.json, the plugin lockfile, installed plugins, packs, skills, trust and onboarding state, thread settings and hot plugin history, optionally the stored artifacts, with a manifest of SHA-256 checksums. Secrets stay references (`secret:ALIAS` and env var names); CLI logins and caches are never copied. Runs only when the user asked.',
   input: BackupInput,
@@ -127,6 +128,7 @@ export const installationBackup = defineOperation({
 export const installationRestorePreview = defineOperation({
   id: 'installation.restorePreview',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Show what restoring a backup archive would do to a home (this one by default, or a fresh directory): checksums verified, each file added, changed or unchanged, the database added or replaced. Changes nothing; installation.restore applies it.',
   input: RestorePreviewInput,
@@ -137,6 +139,7 @@ export const installationRestorePreview = defineOperation({
 export const installationRestore = defineOperation({
   id: 'installation.restore',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Restore a backup archive into a home (this one by default, or a fresh directory) after verifying every checksum: overwrites the files it lists and the database; files the archive does not hold stay. Restoring this installation's own open database stages it and swaps it in at the next start. installation.restorePreview shows the same plan first. Overwrites state: requires confirm: true. Runs only when the user asked.",
   input: RestoreInput,

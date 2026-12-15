@@ -1,9 +1,9 @@
 import type { KeyIdentity } from '@notrecode/federation/identity'
 import { KeyIdentities } from '@notrecode/federation/identity'
-import { Kernel, type KernelShape } from '@notrecode/kernel'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { ServerConnections } from '@notrecode/server-clients/contracts'
 import { Authenticate, serveSocket, Unauthenticated } from '@notrecode/transport'
-import { Cause, Clock, Duration, Effect, Option, type PubSub, Queue, Ref, Schedule, Schema, Stream } from 'effect'
+import { Cause, Clock, Duration, Effect, Match, Option, type PubSub, Queue, Ref, Schedule, Schema, Stream } from 'effect'
 import { Digest, Signature } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
@@ -41,6 +41,7 @@ export const installationAddress = Effect.fn('relay installation address')(funct
   const signature = yield* Signature.Signature
   const privateKey = yield* Effect.orDie(Signature.privateKey(Signature.ed25519, identity.seed))
   const publicKey = yield* Effect.orDie(Effect.flatMap(signature.publicKeyOf(privateKey), Signature.toBytes))
+
   return { privateKey, publicKey, rendezvous: yield* rendezvousOf(publicKey) }
 })
 
@@ -88,118 +89,114 @@ class LinkDropped extends Schema.TaggedError<LinkDropped>()('LinkDropped', {
  * The installation's side of the relay, for as long as the returned effect runs: one outbound WebSocket to the relay,
  * a handshake per device, and the transport protocol served over each decrypted channel. Reconnects with backoff.
  */
-export const runRelayHost = (options: RelayHostOptions, emit: (event: RelayEvent) => Effect.Effect<void>) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const address = yield* installationAddress(options.identity)
-    const signature = yield* Signature.Signature
-    const socketUrl = `${options.relay.replace(/\/+$/, '')}/v1/rendezvous/${address.rendezvous}?role=host`
-    const path: CarrierPath = { kind: 'relay', via: options.relay }
+export const runRelayHost = Effect.fn('relay host run')(function* (options: RelayHostOptions, emit: (event: RelayEvent) => Effect.Effect<void>) {
+  const kernel = yield* Kernel
+  const address = yield* installationAddress(options.identity)
+  const signature = yield* Signature.Signature
+  const socketUrl = `${options.relay.replace(/\/+$/, '')}/v1/rendezvous/${address.rendezvous}?role=host`
+  const path: CarrierPath = { kind: 'relay', via: options.relay }
 
-    const link = Effect.gen(function* () {
-      yield* emit({ _tag: 'Connecting', relay: options.relay })
-      const makeWebSocket = yield* Socket.WebSocketConstructor
-      const socket = yield* Socket.fromWebSocket(
-        Effect.acquireRelease(
-          Effect.try({
-            try: () => makeWebSocket(socketUrl),
-            catch: cause => new Socket.SocketError({ reason: new Socket.SocketOpenError({ kind: 'Unknown', cause }) }),
-          }),
-          webSocket => Effect.sync(() => webSocket.close(1000)),
-        ),
-        { disableReconnects: true },
-      )
-      const pull = yield* Socket.readerString(socket)
-      const writer = yield* socket.writer
-      // Every frame of this connection shares one bucket: a page load's burst queues here instead of tripping the hub's limit.
-      const linkPacer = yield* makeRelayPacer({
-        recordsPerSecond: options.linkRecordsPerSecond ?? defaultLinkPacing.recordsPerSecond,
-        burst: options.linkBurst ?? defaultLinkPacing.burst,
-      })
-      const send = (frame: HostToRelay) => linkPacer.acquire.pipe(Effect.andThen(writer.write(encodeHostFrame(frame))))
-      // Portal records have their own bucket: a page load through a portal must leave the hub's headroom to device traffic.
-      const portalPacer = yield* makeRelayPacer(options.portalPacing ?? defaultPortalPacing)
-      const frames = pull.pipe(Effect.map(texts => texts.flatMap(text => Option.toArray(decodeRelayFrame(text)))))
-
-      const [challenge] = yield* frames
-      if (challenge?._tag !== 'Challenge')
-        return yield* new LinkDropped({
-          message: 'the relay did not send a challenge',
-          hint: `Check \`plugins.builtin.relay.config.url\` names a notrecode relay (${options.relay} answered something else), then reconnect.`,
-        })
-      const sig = yield* Effect.orDie(signature.sign(address.privateKey, Rendezvous.challengePayload(address.rendezvous, challenge.nonce)))
-      yield* send({ _tag: 'Auth', key: Base64Url.encode(address.publicKey), sig: Base64Url.encode(sig) })
-      const [ready] = yield* frames
-      if (ready?._tag !== 'Ready')
-        return yield* new LinkDropped({
-          message: 'the relay refused the installation key',
-          hint: 'The relay rejected this installation: check that its URL belongs to this installation, then restart `notre serve`.',
-        })
-      yield* emit({ _tag: 'Connected', relay: options.relay, rendezvous: address.rendezvous, path })
-
-      const mailboxes = new Map<string, Queue.Queue<string, Cause.Done>>()
-      const closeClient = (client: string, code: number, reason: string) =>
-        send({ _tag: 'Close', client, code, reason }).pipe(Effect.ignore({ log: 'Debug' }), Effect.andThen(Effect.sync(() => mailboxes.delete(client))))
-
-      const open = Effect.fn('relay device open')(function* (client: string) {
-        const mailbox = yield* Queue.bounded<string, Cause.Done>(mailboxCapacity)
-        mailboxes.set(client, mailbox)
-        const carrier = relayCarrier({ client, path, mailbox, send })
-        yield* serveDevice({ ...options, kernel, client, rendezvous: address.rendezvous, carrier, portalPacer }).pipe(
-          Effect.catchTag('ChannelError', error =>
-            Effect.logDebug('relay device refused', error.reason).pipe(Effect.andThen(closeClient(client, HostCloseCodes.refused, error.message))),
-          ),
-          Effect.catchTag('DeviceClosed', closed => closeClient(client, closed.code, closed.reason)),
-          Effect.ensuring(Effect.sync(() => mailboxes.delete(client))),
-          Effect.forkScoped,
-        )
-      })
-
-      yield* frames.pipe(
-        Effect.flatMap(batch =>
-          Effect.forEach(
-            batch,
-            frame => {
-              switch (frame._tag) {
-                case 'Open':
-                  return open(frame.client)
-                case 'Data': {
-                  const mailbox = mailboxes.get(frame.client)
-                  if (mailbox === undefined || Queue.offerUnsafe(mailbox, frame.data)) return Effect.void
-                  return closeClient(frame.client, HostCloseCodes.refused, 'too many frames queued')
-                }
-                case 'Closed':
-                  return Effect.sync(() => {
-                    const mailbox = mailboxes.get(frame.client)
-                    if (mailbox !== undefined) Queue.endUnsafe(mailbox)
-                    mailboxes.delete(frame.client)
-                  })
-                case 'Challenge':
-                case 'Ready':
-                  return Effect.void
-              }
-            },
-            { discard: true },
-          ),
-        ),
-        Effect.forever,
-      )
-    }).pipe(Effect.scoped, Effect.withSpan('relay link'))
-
-    // A drop after `Ready` ends the attempt normally, so the backoff restarts; failures before it are retried with backoff.
-    const connected = yield* Ref.make(false)
-    const attempt = link.pipe(
-      Effect.tap(() => Ref.set(connected, true)),
-      Effect.catchCause(cause =>
-        Effect.gen(function* () {
-          const wasConnected = yield* Ref.getAndSet(connected, false)
-          yield* emit({ _tag: 'Disconnected', reason: Cause.pretty(cause).split('\n')[0] ?? 'dropped' })
-          if (!wasConnected) return yield* Effect.fail(cause)
+  const link = Effect.gen(function* () {
+    yield* emit({ _tag: 'Connecting', relay: options.relay })
+    const makeWebSocket = yield* Socket.WebSocketConstructor
+    const socket = yield* Socket.fromWebSocket(
+      Effect.acquireRelease(
+        Effect.try({
+          try: () => makeWebSocket(socketUrl),
+          catch: cause => new Socket.SocketError({ reason: new Socket.SocketOpenError({ kind: 'Unknown', cause }) }),
         }),
+        webSocket => Effect.sync(() => webSocket.close(1000)),
       ),
+      { disableReconnects: true },
     )
-    return yield* Effect.forever(Effect.retry(attempt, { schedule: options.reconnect ?? defaultReconnect }))
-  })
+    const pull = yield* Socket.readerString(socket)
+    const writer = yield* socket.writer
+    // Every frame of this connection shares one bucket: a page load's burst queues here instead of tripping the hub's limit.
+    const linkPacer = yield* makeRelayPacer({
+      recordsPerSecond: options.linkRecordsPerSecond ?? defaultLinkPacing.recordsPerSecond,
+      burst: options.linkBurst ?? defaultLinkPacing.burst,
+    })
+    const send = (frame: HostToRelay) => linkPacer.acquire.pipe(Effect.andThen(writer.write(encodeHostFrame(frame))))
+    // Portal records have their own bucket: a page load through a portal must leave the hub's headroom to device traffic.
+    const portalPacer = yield* makeRelayPacer(options.portalPacing ?? defaultPortalPacing)
+    const frames = pull.pipe(Effect.map(texts => texts.flatMap(text => Option.toArray(decodeRelayFrame(text)))))
+
+    const [challenge] = yield* frames
+    if (challenge?._tag !== 'Challenge')
+      return yield* new LinkDropped({
+        message: 'the relay did not send a challenge',
+        hint: `Check \`plugins.builtin.relay.config.url\` names a notrecode relay (${options.relay} answered something else), then reconnect.`,
+      })
+    const sig = yield* Effect.orDie(signature.sign(address.privateKey, Rendezvous.challengePayload(address.rendezvous, challenge.nonce)))
+    yield* send({ _tag: 'Auth', key: Base64Url.encode(address.publicKey), sig: Base64Url.encode(sig) })
+    const [ready] = yield* frames
+    if (ready?._tag !== 'Ready')
+      return yield* new LinkDropped({
+        message: 'the relay refused the installation key',
+        hint: 'The relay rejected this installation: check that its URL belongs to this installation, then restart `notre serve`.',
+      })
+    yield* emit({ _tag: 'Connected', relay: options.relay, rendezvous: address.rendezvous, path })
+
+    const mailboxes = new Map<string, Queue.Queue<string, Cause.Done>>()
+    const closeClient = (client: string, code: number, reason: string) =>
+      send({ _tag: 'Close', client, code, reason }).pipe(Effect.ignore({ log: 'Debug' }), Effect.andThen(Effect.sync(() => mailboxes.delete(client))))
+
+    const open = Effect.fn('relay device open')(function* (client: string) {
+      const mailbox = yield* Queue.bounded<string, Cause.Done>(mailboxCapacity)
+      mailboxes.set(client, mailbox)
+      const carrier = relayCarrier({ client, path, mailbox, send })
+      yield* serveDevice({ ...options, kernel, client, rendezvous: address.rendezvous, carrier, portalPacer }).pipe(
+        Effect.catchTag('ChannelError', error =>
+          Effect.logDebug('relay device refused', error.reason).pipe(Effect.andThen(closeClient(client, HostCloseCodes.refused, error.message))),
+        ),
+        Effect.catchTag('DeviceClosed', closed => closeClient(client, closed.code, closed.reason)),
+        Effect.ensuring(Effect.sync(() => mailboxes.delete(client))),
+        Effect.forkScoped,
+      )
+    })
+
+    yield* frames.pipe(
+      Effect.flatMap(batch =>
+        Effect.forEach(
+          batch,
+          frame =>
+            Match.valueTags(frame, {
+              Open: opened => open(opened.client),
+              Data: data => {
+                const mailbox = mailboxes.get(data.client)
+                if (mailbox === undefined || Queue.offerUnsafe(mailbox, data.data)) return Effect.void
+                return closeClient(data.client, HostCloseCodes.refused, 'too many frames queued')
+              },
+              Closed: closed =>
+                Effect.sync(() => {
+                  const mailbox = mailboxes.get(closed.client)
+                  if (mailbox !== undefined) Queue.endUnsafe(mailbox)
+                  mailboxes.delete(closed.client)
+                }),
+              Challenge: () => Effect.void,
+              Ready: () => Effect.void,
+            }),
+          { discard: true },
+        ),
+      ),
+      Effect.forever,
+    )
+  }).pipe(Effect.scoped, Effect.withSpan('relay link'))
+
+  // A drop after `Ready` ends the attempt normally, so the backoff restarts; failures before it are retried with backoff.
+  const connected = yield* Ref.make(false)
+  const attempt = link.pipe(
+    Effect.tap(() => Ref.set(connected, true)),
+    Effect.catchCause(cause =>
+      Effect.gen(function* () {
+        const wasConnected = yield* Ref.getAndSet(connected, false)
+        yield* emit({ _tag: 'Disconnected', reason: Cause.pretty(cause).split('\n')[0] ?? 'dropped' })
+        if (!wasConnected) return yield* Effect.fail(cause)
+      }),
+    ),
+  )
+  return yield* Effect.forever(Effect.retry(attempt, { schedule: options.reconnect ?? defaultReconnect }))
+})
 
 /** One device session ended, with the close code its device reads; every site names the next step it leaves. */
 class DeviceClosed extends Schema.TaggedError<DeviceClosed>()('DeviceClosed', {
@@ -533,6 +530,7 @@ const serveDevice = (
           if (found === undefined || found.id !== device.id)
             return yield* Effect.fail(new Unauthenticated({ reason: 'this token does not belong to the paired device; pair again with notre pair' }))
           yield* admits(found)
+
           const credential = { participant: { id: found.did, kind: 'human' as const }, scope: {}, owner: found.owner, recheck }
           // An owner device acts as the owner, not as a granted caller: no `CallerGrant`, like the runtime's owner credential.
           return found.owner ? credential : { ...credential, granted: options.exposureOf(found) }
@@ -605,9 +603,11 @@ export const listenDirect = (
           ),
           Effect.forkScoped,
         )
+
         return Option.some(listening.value.reach)
       }),
     )
+
     const reaches: ReadonlyArray<DirectReach> = listened.flatMap(Option.toArray)
     return reaches
   }).pipe(Effect.withSpan('relay direct listen', { attributes: { carriers: options.carriers.length } }))

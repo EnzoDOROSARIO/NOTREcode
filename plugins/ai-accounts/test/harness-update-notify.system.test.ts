@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { NotificationKinds } from '@notrecode/runtime-contracts/notifications'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
@@ -23,6 +24,7 @@ import { workspace } from './update-workspace.ts'
 const registry = (version: string) =>
   Effect.gen(function* () {
     const underlying = yield* HttpClient.HttpClient
+
     return underlying.pipe(
       HttpClient.mapRequest(request => HttpClientRequest.setUrl(request, `data:application/json,${encodeURIComponent(JSON.stringify({ version }))}`)),
     )
@@ -48,6 +50,7 @@ const kernelOf = (options: { readonly registryVersion: string }) =>
         }),
       ],
     })
+
     return kernel
   })
 

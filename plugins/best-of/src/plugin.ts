@@ -1,4 +1,9 @@
-import { CurrentInvocation, contribute, contributeEach, definePlugin, Kernel, resolveIdPrefix, whenLoaded } from '@notrecode/kernel'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { resolveIdPrefix } from '@notrecode/kernel/id-prefix'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { runsCancel, runsGet } from '@notrecode/runs'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type ChildSpec, FanoutStepFailed, firstModelResponse, makeStagger, type StartChildrenOptions, startChildren } from '@notrecode/fanout'
@@ -30,6 +35,7 @@ import { exposures } from './exposures.ts'
 import { bestOfPanel } from './ui-metadata.ts'
 import { RunStates } from '@notrecode/runs/contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** The states in which nothing drives a run any more: a batch holding only these is settled, not open. */
 
@@ -98,6 +104,7 @@ type CandidateRow = typeof CandidateRow.Type
 
 const decodeBatches = Schema.decodeUnknownEffect(Schema.Array(BatchRow))
 const decodeCandidates = Schema.decodeUnknownEffect(Schema.Array(CandidateRow))
+const decodeIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
 
 const TurnInput = Schema.Struct({ agent: Schema.String, model: Schema.String })
 const decodeTurnInput = Schema.decodeUnknownOption(TurnInput)
@@ -119,7 +126,7 @@ const decodeUsage = Schema.decodeUnknownOption(UsageOutput)
 const Signalled = Schema.Struct({ recorded: Schema.Boolean, run: Schema.Struct({ runId: Schema.String, state: Schema.String }) })
 const decodeSignalledOption = Schema.decodeUnknownOption(Signalled)
 const decodeSignalled = (value: unknown): string | undefined =>
-  Option.match(decodeSignalledOption(value), { onNone: () => undefined, onSome: signalled => signalled.run.state })
+  Option.getOrUndefined(Option.map(decodeSignalledOption(value), signalled => signalled.run.state))
 
 const InnerFailure = Schema.Struct({ _tag: Schema.String, message: Schema.optionalKey(Schema.String), hint: Schema.optionalKey(Schema.String) })
 const decodeInner = Schema.decodeUnknownOption(InnerFailure)
@@ -197,8 +204,6 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
           Effect.mapError(storage('read batches')),
         )
 
-      const decodeIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
-
       /**
        * What a batch id, or the unique prefix a person copies out of `notre best-of list`, names. The list prints the first
        * eight characters, so every read accepts them back.
@@ -235,6 +240,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
               batch: given,
               hint: 'List this thread’s batches with `notre best-of list`, or start one with `notre best-of start`.',
             })
+
           return toBatch(row, yield* candidatesOf(id))
         })
 
@@ -243,6 +249,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
         const kernel = yield* Kernel
         const invocation = yield* CurrentInvocation
         const run = yield* Effect.option(kernel.invoke(runsGet, { runId: invocation.correlationId }))
+
         return Option.flatMap(run, detail => (detail.kind === 'agent.turn' ? decodeTurnInput(detail.input) : Option.none()))
       })
 
@@ -250,6 +257,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const run = yield* Effect.option(kernel.invoke(runsGet, { runId }))
+
           return Option.match(run, { onNone: () => 'unknown', onSome: detail => detail.state })
         })
 
@@ -263,10 +271,12 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
               Effect.gen(function* () {
                 const candidates = yield* candidatesOf(row.id)
                 const states = yield* Effect.forEach(candidates, candidate => stateOf(candidate.run_id), { concurrency: 4 })
+
                 return states.length === 0 || states.some(state => !RunStates.isTerminal(state))
               }),
             { concurrency: 2 },
           )
+
           return flags.filter(Boolean).length
         })
 
@@ -303,7 +313,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
           const turn = yield* callerTurn
           const agent = input.agent ?? Option.getOrUndefined(Option.map(turn, value => value.agent))
           const model = input.model ?? Option.getOrUndefined(Option.map(turn, value => value.model))
-          const batchId = crypto.randomUUID()
+          const batchId = WallClock.randomId()
           const at = yield* Clock.currentTimeMillis
           const title = input.title ?? parent.title.slice(0, 80)
           const childRows: Array<CandidateRow> = []
@@ -369,6 +379,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
               ),
           }).pipe(Effect.mapError(error => new BestOfRefused({ message: error.message, hint: error.hint })))
           const batch = yield* batchOf(batchId)
+
           return {
             batch,
             note:
@@ -402,6 +413,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
             ],
             { concurrency: 3 },
           )
+
           const patch = Option.flatMap(diff, decodeDiff)
           const group = Option.flatMap(usage, decoded =>
             Option.flatMap(decodeUsage(decoded), parsed =>
@@ -411,29 +423,26 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
           const evidence: BestOfEvidence = {
             ...candidate,
             state: Option.match(run, { onNone: () => 'unknown', onSome: detail => detail.state }),
-            reason: Option.match(run, { onNone: () => null, onSome: detail => detail.reason }),
-            diffstat: Option.match(patch, {
-              onNone: () => null,
-              onSome: value => {
+            reason: Option.getOrNull(Option.map(run, detail => detail.reason)),
+            diffstat: Option.getOrNull(
+              Option.map(patch, value => {
                 const stat = diffstatOf(value.patch, value.truncated)
                 return { files: [...stat.files], added: stat.added, removed: stat.removed, truncated: stat.truncated }
-              },
-            }),
-            checks: Option.match(Option.flatMap(checks, decodeChecks), {
-              onNone: () => null,
-              onSome: value => ({ done: value.done, freshness: value.freshness, reason: value.reason }),
-            }),
-            usage: Option.match(group, {
-              onNone: () => null,
-              onSome: value => ({
+              }),
+            ),
+            checks: Option.getOrNull(
+              Option.map(Option.flatMap(checks, decodeChecks), value => ({ done: value.done, freshness: value.freshness, reason: value.reason })),
+            ),
+            usage: Option.getOrNull(
+              Option.map(group, value => ({
                 calls: value.calls,
                 inputTokens: value.inputTokens,
                 outputTokens: value.outputTokens,
                 cachedTokens: value.cachedTokens,
                 costMicros: value.costMicros,
                 estimatedCalls: value.estimatedCalls,
-              }),
-            }),
+              })),
+            ),
           }
           return evidence
         })
@@ -442,6 +451,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
         Effect.gen(function* () {
           const batch = yield* batchOf(input.batch)
           const candidates = yield* Effect.forEach(batch.candidates, evidenceOf, { concurrency: 2 })
+
           const ranked = rank(candidates)
           const comparison: BestOfComparison = {
             batch,
@@ -470,6 +480,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
           )
           const at = yield* Clock.currentTimeMillis
           yield* sql`UPDATE best_of_batches SET cancelled_at = ${at} WHERE id = ${batch.id}`.pipe(Effect.mapError(storage('record cancellation')))
+
           return { batch: yield* batchOf(batch.id), cancelled: outcomes.filter((id): id is string => id !== undefined) }
         })
 
@@ -519,6 +530,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
                   ),
                   { onFailure: error => ({ removed: false as const, error }), onSuccess: () => ({ removed: true as const, error: undefined }) },
                 )
+
                 if (outcome.removed)
                   return { index: candidate.index, threadId: candidate.threadId, workspace, removed: true, reason: null } satisfies BestOfDiscard
                 // A refusal without its recovery is a dead end: the reason carries the message and the hint together.
@@ -543,6 +555,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
               }),
             { concurrency: 1 },
           )
+
           return { batch: comparison.batch.id, discarded, kept: [...keep] }
         })
 

@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -15,7 +15,7 @@ export type MailState = typeof MailState.Type
 export const RecipientKind = Schema.Literals(['agent', 'thread', 'run', 'remote', 'human'])
 export type RecipientKind = typeof RecipientKind.Type
 
-export const MailParticipant = Schema.Struct({ id: Schema.String, kind: Schema.String })
+const MailParticipant = Schema.Struct({ id: Schema.String, kind: Schema.String })
 
 /**
  * Where a peer pushes the answer to a mail it received, and which of the sender's mails it answers: the sender's mailbox
@@ -85,6 +85,7 @@ const MailError = Schema.Union([MailRefused, MailNotFound, MailFailure])
 export const agentsSend = defineOperation({
   id: 'agents.send',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Sends a message to another agent: `to` is `agent:<id>` (its mailbox thread), `thread:<id>`, `run:<id>`, `human:<id>` (their inbox) or a shared agent `notre://…/agent/<name>` of a peer. The message is posted to the recipient’s thread and, with `wake` (default true), its turn reads it at the next model call (a new turn starts when none runs). To answer a message, pass `replyTo` with its id and omit `to`: the reply goes to the thread it came from, or is pushed back to the peer that sent it (its reply address). A shared agent is used two ways: `via: loop` (default) runs its turn over this installation’s thread, `via: peer` sends the mail to the peer’s own mailbox through a plain `peers.call agents.send` carrying a reply address, so the peer’s answer is pushed back here. Follow delivery with agents.mail (queued → delivered → read → answered). Conversations are bounded: too many hops or messages are refused. Runs only when the user or an agent asked.',
   input: Schema.Struct({
@@ -109,6 +110,7 @@ export const MailBox = Schema.Literals(['in', 'out', 'all'])
 export const agentsRead = defineOperation({
   id: 'agents.read',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Messages agents sent: `in` (default) what was sent to the caller (its agent id, its thread, or to a person their own), `out` what the caller sent, `all` both (a person sees every message). Newest first, with each delivery state. Read-only.',
   input: Schema.Struct({
@@ -124,6 +126,7 @@ export const agentsRead = defineOperation({
 export const agentsMail = defineOperation({
   id: 'agents.mail',
   kind: 'query',
+  exposure: ['default'],
   description: 'One message between agents with its delivery state and the time it reached each state. Read-only.',
   input: Schema.Struct({ id: Schema.NonEmptyString }),
   output: Mail,
@@ -133,6 +136,7 @@ export const agentsMail = defineOperation({
 export const agentsMailWatch = defineOperation({
   id: 'agents.mail.watch',
   kind: 'subscription',
+  exposure: ['default'],
   description:
     'Follows messages between agents: first the current state of `id` (when given), then every change (sent, delivered, read, answered, refused) made in this process, filtered by `id` or `thread`. Read-only.',
   input: Schema.Struct({ id: Schema.optionalKey(Schema.String), thread: Schema.optionalKey(Schema.String) }),

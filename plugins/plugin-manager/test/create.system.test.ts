@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, FileSystem, Path } from 'effect'
 import { pluginsCreate, pluginsPermissions } from '../src/contracts.ts'
@@ -26,6 +26,7 @@ describe('plugins.create', () => {
             const result = yield* kernel.invoke(pluginsCreate, { id: 'notes-demo', description: 'Demo notes.', activate: true })
             const answer = yield* kernel.invokeEncoded('notes-demo.hello', { name: 'Ada' })
             const permissions = yield* kernel.invoke(pluginsPermissions, { id: 'notes-demo' })
+
             return { result, answer, permissions }
           }),
         })
@@ -80,6 +81,7 @@ describe('plugins.create', () => {
           const created = yield* kernel.invoke(pluginsCreate, { id: 'quiet', test: false, directory: path.join(dirs.sources, 'quiet') })
           const refused = yield* Effect.flip(kernel.invoke(pluginsCreate, { id: 'kept', test: false, directory }))
           const operations = (yield* kernel.operations).map(operation => operation.id)
+
           return { created, refused, operations }
         }),
       })

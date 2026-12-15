@@ -37,6 +37,7 @@ class Isolated extends Context.Service<
       })
       yield* expectTag(yield* workspace.host.reload, 'Reloaded')
       const port = yield* loopbackServer
+
       return { ...workspace, granted: path.join(granted, 'note.txt'), outside: path.join(outside, 'secret.txt'), port }
     }),
   ).pipe(Layer.provideMerge(platform))

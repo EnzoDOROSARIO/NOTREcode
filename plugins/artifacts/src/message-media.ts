@@ -1,4 +1,7 @@
-import { contribute, CurrentInvocation, invoke, type InvokeError, type Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { invoke, type Kernel } from '@notrecode/kernel/kernel-service'
 import { type MessagePart, messagesSend } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { makeResolver } from '@notrecode/tools-core/workspace'
@@ -93,6 +96,7 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
         const relative = inside(realRoot.value, real.value)
         if (relative !== undefined && !closed(relative, path.basename(real.value))) return { file: real.value }
       }
+
       return {
         refused: `${named} is outside this thread's workspace and the folders pictures are copied from. Ask the agent to save it under the workspace or /tmp, or add its folder with \`notre config set artifacts.namedMedia.extraRoots\`.`,
       }
@@ -110,6 +114,7 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
           refused: `${named} is ${megabytes(Number(info.value.size))}, over the ${megabytes(options.maxBytes)} a message's pictures may copy: raise it with \`notre config set artifacts.namedMedia.maxBytes\`, or attach a smaller file.`,
         }
       const chunks = yield* fs.stream(file, { bytesToRead: options.maxBytes + 1 }).pipe(Stream.runCollect, Effect.option)
+
       if (Option.isNone(chunks)) return { refused: `${where} could not be read on the server: check it is readable by the user notrecode runs as.` }
       const bytes = new Uint8Array(chunks.value.reduce((total, chunk) => total + chunk.length, 0))
       let offset = 0
@@ -224,6 +229,7 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
           Effect.tap(done => Effect.annotateCurrentSpan({ 'media.named': named.length, 'media.copied': done.filter(result => '_tag' in result).length })),
           Effect.withSpan('artifacts copy named media'),
         )
+
         const parts = results.flatMap(result => ('_tag' in result ? [result] : []))
         const unshown: ReadonlyArray<Unshown> = [
           ...results.flatMap(result => ('_tag' in result ? [] : [result])),

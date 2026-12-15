@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { configResolve, type ResolvedSource } from '@notrecode/runtime-contracts/config-resolve'
 import { type UiContribution, uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Effect, Option, Schema } from 'effect'
@@ -32,7 +32,6 @@ const loadsOf = (item: SlotItem | PanelKind): string => {
   const source = item.source
   if (source._tag === 'Island') return `island ${source.module}`
   if (source._tag === 'Command') return `command ${source.command}`
-  if (source._tag === 'Builtin') return `builtin ${source.id}`
   return `${source._tag.toLowerCase()} ${source.path}`
 }
 
@@ -61,11 +60,12 @@ export const regionProvenance = Effect.fn('region provenance')(function* (input:
       plugin =>
         Effect.map(resolved(`${plugin}.enabled`), (setting): readonly [string, ResolvedSource | null] => [
           plugin,
-          Option.match(setting, { onNone: () => null, onSome: found => found.source }),
+          Option.getOrNull(Option.map(setting, found => found.source)),
         ]),
       { concurrency: 'unbounded' },
     ),
   )
+
   const described = items.map((item): ItemProvenance => {
     const loaded = generation.plugins.find(plugin => plugin.id === item.plugin)
     const step = steps.find(candidate => candidate.plugin === item.plugin && candidate.contribution.startsWith(`${item.plugin}/ui-${item.plugin}`))
@@ -85,7 +85,7 @@ export const regionProvenance = Effect.fn('region provenance')(function* (input:
       layout: {
         hidden: (layout?.hidden ?? []).includes(item.id),
         first: (layout?.order ?? []).includes(item.id),
-        layer: Option.match(regions, { onNone: () => null, onSome: setting => setting.source }),
+        layer: Option.getOrNull(Option.map(regions, setting => setting.source)),
       },
     }
   })
@@ -113,5 +113,6 @@ export const hideItem = Effect.fn('region item hide')(function* (input: { readon
         }),
     ),
   )
+
   return { regionId: input.regionId, hidden }
 })

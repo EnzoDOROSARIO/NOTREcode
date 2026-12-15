@@ -1,4 +1,4 @@
-import { contributeEach } from '@notrecode/kernel'
+import { contributeEach } from '@notrecode/kernel/contribution'
 import { Effect } from 'effect'
 import { type AccountReferenceOptions, rewriteAccountIdReferences } from './account-id-sweep.ts'
 import { type Account, AccountStoreFailure, type SharedHome } from './contracts.ts'
@@ -50,6 +50,7 @@ export const mergeHomes = Effect.fn('accounts merge homes')(function* (input: {
     ),
   )
   yield* Effect.annotateCurrentSpan({ groups: groups.length, files: swept.files })
+
   return { applied: true, groups, files: swept.files }
 })
 

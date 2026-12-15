@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { startersList } from '@notrecode/starters/contracts'
 import { Effect, Layer, Option } from 'effect'
 import { local, type ProfileOptions, type Runtime } from '../src/index.ts'
@@ -22,6 +22,7 @@ describe('the starters built-in', () => {
         const dirs = yield* scratch
         const present = Effect.gen(function* () {
           const kernel = yield* Kernel
+
           return Option.isSome(yield* Effect.option(kernel.operation('starters.list')))
         })
         yield* session({

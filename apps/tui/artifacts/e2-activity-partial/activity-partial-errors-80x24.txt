@@ -8,7 +8,7 @@
 │ │                                                                          │ │
 │ │ 1 kind not read                                                          │ │
 │ │ ! build failed · Reading build activity failed: build history is locked  │ │
-│ │ Run `mao doctor`.                                                        │ │
+│ │ Run `notre doctor`.                                                      │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

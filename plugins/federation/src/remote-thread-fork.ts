@@ -1,18 +1,12 @@
-import {
-  type Contribution,
-  CurrentInvocation,
-  type Invocation,
-  type InvokeError,
-  Kernel,
-  OperationDenied,
-  type WireError,
-  contribute,
-  defineOperation,
-} from '@notrecode/kernel'
+import { type Contribution, contribute } from '@notrecode/kernel/contribution'
+import { type InvokeError, OperationDenied, type WireError } from '@notrecode/kernel/errors'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { ContentHash } from '@notrecode/kernel/hash'
 import { Thread, ThreadNotFound, ThreadsStorageFailure, threadsFork } from '@notrecode/threads/contracts'
 import { ForkIdentity } from '@notrecode/threads/portable'
-import { Clock, Effect, Option, Schema, Semaphore } from 'effect'
+import { Clock, Effect, Match, Option, Schema, Semaphore } from 'effect'
 import { FederatedRequest, Invitation, capabilitiesAccept, capabilitiesGrant } from './contracts.ts'
 import { InvalidRecord, PeerCallFailed, UnknownResource } from './errors.ts'
 import type { KeyIdentities, KeyIdentity } from './identity.ts'
@@ -99,18 +93,14 @@ const sharedChildThread = (thread: Thread, child: string, source: string): Threa
   forkedFrom: thread.forkedFrom === null ? null : { threadId: source, seq: thread.forkedFrom.seq },
 })
 
-const describePeerError = (error: PeerError): string => {
-  switch (error._tag) {
-    case 'HostUnreachable':
-      return `the host ${error.url} could not be reached (${error.reason})`
-    case 'PeerCallFailed':
-      return `${error.operation} failed on ${error.host}`
-    case 'FederationStorageFailure':
-      return `${error._tag}: ${error.message}`
-    default:
-      return `${error._tag}: ${error.reason}`
-  }
-}
+const describePeerError = (error: PeerError): string =>
+  Match.valueTags(error, {
+    HostUnreachable: failure => `the host ${failure.url} could not be reached (${failure.reason})`,
+    PeerCallFailed: failure => `${failure.operation} failed on ${failure.host}`,
+    FederationStorageFailure: failure => `${failure._tag}: ${failure.message}`,
+    UnknownResource: failure => `${failure._tag}: ${failure.reason}`,
+    InvalidRecord: failure => `${failure._tag}: ${failure.reason}`,
+  })
 
 export interface ThreadForkOptions {
   readonly self: KeyIdentity
@@ -165,6 +155,7 @@ export const remoteThreadFork = (options: ThreadForkOptions): ReadonlyArray<Cont
           hint: 'retry so the peer follows the owner-signed redirect',
         })
       }
+
       return parsed
     })
 
@@ -190,6 +181,7 @@ export const remoteThreadFork = (options: ThreadForkOptions): ReadonlyArray<Cont
         })
         if (denial === undefined) return record
       }
+
       return undefined
     })
 
@@ -209,6 +201,7 @@ export const remoteThreadFork = (options: ThreadForkOptions): ReadonlyArray<Cont
       const host = yield* store.hostRecord(request.child)
       if (host === undefined) return undefined
       const decoded = yield* Effect.option(Schema.decodeUnknownEffect(Schema.toCodecJson(Invitation))({ capability: known.signed, host }))
+
       return Option.getOrUndefined(decoded)
     })
 
@@ -272,9 +265,11 @@ export const remoteThreadFork = (options: ThreadForkOptions): ReadonlyArray<Cont
         operations: [...childOperations],
         ttlMs: Math.max(1_000, Math.min(remaining - 1_000, childGrantTtlMs)),
       })
+
       return { child, thread: sharedChildThread(childThread, child, call.thread), invitation }
     })
     const answer = yield* permits.withPermit(landed)
+
     return Schema.encodeSync(Schema.toCodecJson(ForkAnswer))({
       child: answer.child,
       thread: encodeThread(answer.thread),
@@ -289,6 +284,7 @@ export const remoteThreadFork = (options: ThreadForkOptions): ReadonlyArray<Cont
       // A peer's own request is answered here: routing it back out would loop.
       if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return 'local' as const
       const known = yield* store.hostRecord(resource).pipe(Effect.orElseSucceed(() => undefined))
+
       if (known !== undefined) return known.record.installation === self.did ? ('local' as const) : ('remote' as const)
       return ResourceIds.ownerOf(resource) === self.did ? ('local' as const) : ('remote' as const)
     })
@@ -318,7 +314,7 @@ export const remoteThreadFork = (options: ThreadForkOptions): ReadonlyArray<Cont
           const kernel = yield* Kernel
           const invocation: Invocation = yield* CurrentInvocation
           // The request is named here, once: retrying the same call is answered with the same child instead of a copy.
-          const requestId = input.requestId ?? crypto.randomUUID()
+          const requestId = input.requestId ?? (yield* deps.random.uuidV4())
           const answer = yield* PeerClient.call(deps, {
             resource: input.threadId,
             operation: peersThreadFork.id,

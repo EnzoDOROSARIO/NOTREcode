@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Deferred, Effect, FileSystem, Option, Path, PlatformError, Schema, Stream } from 'effect'
+import { Deferred, Effect, FileSystem, Option, Path, PlatformError, Schedule, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -21,6 +21,7 @@ const readBundle = (fs: FileSystem.FileSystem, path: Path.Path, directory: strin
       const file = path.join(directory, name)
       return Effect.flatMap(fs.stat(file), info => (info.type === 'Directory' ? readBundle(fs, path, file) : fs.readFileString(file)))
     })
+
     return parts.join('\n')
   })
 
@@ -34,6 +35,7 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
         [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
         { concurrency: 'unbounded' },
       )
+
       return { stdout, stderr, exitCode: Number(exitCode) }
     }),
   )
@@ -62,13 +64,10 @@ const waitForExit = (pid: number) => {
       return false
     }
   }
-  return Effect.gen(function* () {
-    for (let attempt = 0; attempt < 50; attempt += 1) {
-      if (!alive()) return true
-      yield* Effect.sleep('100 millis')
-    }
-    return !alive()
-  })
+  return Effect.sync(alive).pipe(
+    Effect.repeat({ schedule: Schedule.spaced('100 millis'), while: stillAlive => stillAlive, times: 50 }),
+    Effect.map(stillAlive => !stillAlive),
+  )
 }
 
 const SumsLine = Schema.String.check(
@@ -123,6 +122,7 @@ const serveFromSource = (options: { readonly project: string; readonly home: str
         Stream.runForEach(line => (line.startsWith('http://') ? Deferred.succeed(printed, line).pipe(Effect.asVoid) : Effect.void)),
       ),
     )
+
     return { url: yield* Deferred.await(printed) }
   })
 
@@ -136,7 +136,7 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
           const path = yield* Path.Path
           const digest = yield* Digest.Digest
           const project = yield* path.fromFileUrl(root)
-          const dist = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-release-assets-' }), 'dist')
+          const dist = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-release-assets-' }), 'dist')
           const asset = `notre-${hostTarget}`
 
           const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--targets', hostTarget], {
@@ -290,7 +290,7 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
       Effect.gen(function* () {
         const path = yield* Path.Path
         const project = yield* path.fromFileUrl(root)
-        const dist = path.join(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: 'maocode-release-refuse-' }), 'dist')
+        const dist = path.join(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: 'notrecode-release-refuse-' }), 'dist')
         const build = (...args: ReadonlyArray<string>) => run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, ...args], { cwd: project })
 
         const unknown = yield* build('--targets', 'windows-x64')

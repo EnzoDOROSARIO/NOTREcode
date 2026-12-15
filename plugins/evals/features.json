@@ -9,13 +9,13 @@
       "evidence": {
         "web": {
           "scenes": ["evals-populated", "evals-phone"],
-          "screenshots": ["apps/web/artifacts/desktop-evals-03-created.png", "apps/web/artifacts/phone-evals-03-created.png"],
+          "screenshots": ["plugins/evals/artifacts/desktop-evals-03-created.png", "plugins/evals/artifacts/phone-evals-03-created.png"],
           "recordings": []
         },
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/evals-session.txt", "apps/cli/artifacts/evals-tasks-session.txt"]
+          "recordings": ["plugins/evals/artifacts/evals-session.txt", "apps/cli/artifacts/evals-tasks-session.txt"]
         }
       },
       "evidenceVersion": 1,
@@ -49,17 +49,17 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/evals-panel.system.test.ts",
+          "file": "plugins/evals/test/evals-panel.system.test.ts",
           "test": "lists the tasks, names the commands before any result, and New eval writes a task file it then lists"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-evals-03-created.png",
-          "phone": "apps/web/artifacts/phone-evals-03-created.png"
+          "desktop": "plugins/evals/artifacts/desktop-evals-03-created.png",
+          "phone": "plugins/evals/artifacts/phone-evals-03-created.png"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/evals-session.txt"
+          "recording": "plugins/evals/artifacts/evals-session.txt"
         }
       ]
     }

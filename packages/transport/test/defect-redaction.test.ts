@@ -1,6 +1,10 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, Kernel, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Cause, Effect, Layer, Logger, Option, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { Socket } from 'effect/socket'
@@ -60,6 +64,7 @@ const start = Effect.gen(function* () {
     // The server's fibers inherit this context, so what it logs about a defect lands in `logged`.
     Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
   )
+
   const defectLogs = Effect.sync(() =>
     logged.filter(line => line.message[0] === 'http invoke defect' || line.message[0] === 'shared stream defect' || line.message[0] === 'socket invoke defect'),
   )

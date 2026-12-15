@@ -1,9 +1,8 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import type { AgentInfo } from '@notrecode/agent-loop/contracts'
 import { type ShellModel, ShellMessage } from '../src/web/shell/shell-model.ts'
-import { showThread, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
-import { ThreadViewMessage, ThreadViewPart } from '../src/web/shell/thread/thread-view-part.ts'
+import { showThread, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
+import { ThreadViewMessage, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 import { bootModel, shellUpdate } from './fixtures/shell-root.ts'
 
 /**
@@ -15,37 +14,19 @@ import { bootModel, shellUpdate } from './fixtures/shell-root.ts'
 
 const update = shellUpdate()
 
-const agent = (fields: Partial<AgentInfo> & { readonly id: string }): AgentInfo => ({
-  description: '',
-  model: null,
-  systemPrompt: '',
-  tools: [],
-  approvalMode: 'ask',
-  maxSteps: null,
-  isDefault: false,
-  ...fields,
-})
-
-const catalog = ShellMessage.PickerCatalog({
-  agents: [
-    agent({ id: 'notrecode', name: 'Agent', isDefault: true }),
-    agent({ id: 'reviewer', name: 'Reviewer' }),
-    agent({
-      id: 'claude-code',
-      name: 'Claude Code',
-      external: true,
-      modelChoices: [{ id: 'claude-code/opus', source: 'discovered', accounts: [], available: true }],
-    }),
-  ],
-  models: [],
-  accounts: [],
-})
-
-/** The shell with one tab on `threadId` (`''`: the New thread page), the picker's catalog read. */
+/** The shell with one tab on `threadId` (`''`: the New thread page), its context read as the shell reads it on open. */
 const page = (threadId: string): ShellModel => {
   const shell = bootModel()
   const panel = showThread(ThreadPanelPart.init().model, { threadId, title: 'Fix the watcher', choice: undefined, runId: '' })
-  return update.update({ ...shell, currentPanel: 'p1', threads: { p1: panel } }, catalog).model
+  // The shell reads the thread's context before anyone picks: the agent id it names is the default profile, the `''` role.
+  const withContext = {
+    ...panel,
+    threadView: ThreadViewPart.update(
+      panel.threadView,
+      ThreadViewMessage.ReceivedContext({ me: 'u', agentId: 'notrecode', model: '', agents: {}, profiles: ['notrecode', 'reviewer'] }),
+    ).model,
+  }
+  return { ...shell, currentPanel: 'p1', threads: { p1: withContext } }
 }
 
 const view = (model: ShellModel) => {
@@ -58,8 +39,9 @@ const view = (model: ShellModel) => {
 const argsOf = (command: { readonly name: string } | undefined): string => (command !== undefined && 'args' in command ? JSON.stringify(command.args) : '')
 
 const pickRole = (model: ShellModel, role: string) => update.update(model, ShellMessage.PickerAgent({ agent: role }))
+/** The models picker kept Claude Code's Opus for the thread (`page.picker.applied`). */
 const pickOpus = (model: ShellModel) =>
-  update.update(model, ShellMessage.PickerRan({ key: 'choice:claude-code:claude-code/opus', effort: null, account: null }))
+  update.update(model, ShellMessage.PickerApplied({ agent: 'claude-code', model: 'claude-code/opus', account: '', accountName: '', effort: '' }))
 
 describe("the composer's agent select beside the model picker", () => {
   it('a model pick keeps the role, and a role pick keeps the model', () => {
@@ -76,8 +58,9 @@ describe("the composer's agent select beside the model picker", () => {
     const picked = pickRole(page('t1'), 'reviewer')
     const kept = picked.commands.find(command => command.name === 'KeepThreadAgent')
     assert.strictEqual(argsOf(kept), JSON.stringify({ thread: 't1', agent: 'reviewer' }))
-    assert.isUndefined(
-      picked.commands.find(command => command.name === 'KeepPickerRoute'),
+    assert.deepStrictEqual(
+      picked.commands.map(command => command.name),
+      ['KeepThreadAgent'],
       'a role pick leaves the model route alone',
     )
     const back = pickRole(picked.model, 'notrecode')

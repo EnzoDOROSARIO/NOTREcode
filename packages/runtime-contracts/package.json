@@ -14,11 +14,15 @@
     "./cli-settings": "./src/cli-settings.ts",
     "./config-resolve": "./src/config-resolve.ts",
     "./decision-advice": "./src/decision-advice.ts",
+    "./doctor": "./src/doctor.ts",
     "./error-hints": "./src/error-hints.ts",
-    "./home-environment": "./src/home-environment.ts",
+    "./exposure": "./src/exposure.ts",
+    "./installation-directories": "./src/installation-directories.ts",
     "./kebab": "./src/kebab.ts",
+    "./lazy-dns": "./src/lazy-dns.ts",
     "./markdown": "./src/markdown.ts",
     "./mention-tokens": "./src/mention-tokens.ts",
+    "./not-installed": "./src/not-installed.ts",
     "./notifications": "./src/notifications.ts",
     "./profile": "./src/profile.ts",
     "./render": "./src/render.ts",
@@ -30,6 +34,7 @@
     "./secrets": "./src/secrets.ts",
     "./serve-restart": "./src/serve-restart.ts",
     "./servers": "./src/servers.ts",
+    "./services": "./src/services.ts",
     "./settings": "./src/settings.ts",
     "./settings-category": "./src/settings-category.ts",
     "./plugin-needs": "./src/plugin-needs.ts",
@@ -40,20 +45,28 @@
     "./tokens": "./src/tokens.ts",
     "./slot-when": "./src/slot-when.ts",
     "./context-cards": "./src/context-cards.ts",
+    "./draft-suggestions": "./src/draft-suggestions.ts",
     "./status-items": "./src/status-items.ts",
     "./text": "./src/text.ts",
     "./tool-view": "./src/tool-view.ts",
     "./ui": "./src/ui.ts",
+    "./ui-host": "./src/ui-host.ts",
+    "./ui-host-builtin": "./src/ui-host-builtin.ts",
     "./setting-controls": "./src/setting-controls.ts",
     "./usage": "./src/usage.ts",
     "./usage-purpose": "./src/usage-purpose.ts",
     "./page-commands": "./src/page-commands.ts",
-    "./which": "./src/which.ts",
-    "./http-streams": "./src/http-streams.ts"
+    "./http-streams": "./src/http-streams.ts",
+    "./wall-clock": "./src/wall-clock.ts"
   },
   "dependencies": {
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/plugin-host": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@notrecode/kernel-test": "workspace:*"
   }
 }

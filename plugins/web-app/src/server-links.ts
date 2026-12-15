@@ -117,6 +117,7 @@ export const makeServerLinks = Effect.fn('server links make')(function* (options
           ] as const
         }
         yield* follow(state, dialed.value, child)
+
         return [Exit.succeed(dialed.value), { client: dialed.value, scope: child, status: 'online', failedAt: undefined, lastSeenAt: now }] as const
       }),
     ).pipe(Effect.flatten)

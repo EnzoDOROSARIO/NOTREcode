@@ -2,7 +2,6 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { contributedScreens } from '../src/app/screens.gen.ts'
-import { ScreenRegistry } from '../src/app/screens/index.ts'
 import type { ScreenSpec } from '../src/app/screens/spec.ts'
 import { FeatureMap } from '../../../verification/src/scratch/feature-map.ts'
 
@@ -49,7 +48,7 @@ describe('every TUI screen works on an operation something defines', () => {
         screen => Effect.promise(() => screen.load()),
         { concurrency: 'unbounded' },
       )
-      const missing = [...ScreenRegistry.core, ...plugin].flatMap(spec =>
+      const missing = plugin.flatMap(spec =>
         named(spec)
           .filter(operation => !defined.has(operation))
           .map(operation => `${spec.id}: ${operation}`),

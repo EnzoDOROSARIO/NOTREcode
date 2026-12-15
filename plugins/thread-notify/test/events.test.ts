@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { goalsBlock, goalsComplete, goalsCreate } from '@notrecode/goals/contracts'
-import { Kernel, type KernelShape } from '@notrecode/kernel'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { type Message, messagesSend, threadsArchive, threadsCreate } from '@notrecode/threads/contracts'
 import { agentRun } from '@notrecode/agent-loop'
@@ -40,6 +40,7 @@ const childOf = (kernel: KernelShape, title: string) =>
   Effect.gen(function* () {
     const lead = yield* kernel.invoke(threadsCreate, { title: 'Lead' })
     const child = yield* agentThread(kernel, { creator: lead.id, title })
+
     return { lead, child, feed: yield* noticeFeed(kernel, lead.id) }
   })
 

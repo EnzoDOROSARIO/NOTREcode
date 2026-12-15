@@ -9,7 +9,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
 import { PanelParts } from '@notrecode/web-plugin/panel'
-import { Clock, Duration, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
+import { Clock, Duration, Effect, Layer, Match, Option, Queue, Schema, Stream } from 'effect'
 import { terminalClose, terminalFollow, terminalInput, terminalList, terminalOpen, terminalResize } from '../contracts.ts'
 import { excerptLabel } from './excerpt.ts'
 
@@ -104,10 +104,12 @@ export class OpenTerminal extends Command.Service<OpenTerminal>()('terminal-isla
       const params = yield* IslandParams
       const focused = yield* FocusedThread
       const instance = yield* Effect.serviceOption(IslandInstance)
+
       const keyFor = (panel: string, thread: string) =>
         Effect.gen(function* () {
           const adopted = `terminal:${thread === '' ? 'here' : thread}:${panel}`
           const running = yield* client.invoke(terminalList, thread === '' ? {} : { thread }).pipe(Effect.orElseSucceed(() => []))
+
           if (running.some(each => each.name === adopted && each.status === 'running')) return panel
           return `${panel}-${(yield* Clock.currentTimeMillis).toString(36)}`
         })
@@ -118,6 +120,7 @@ export class OpenTerminal extends Command.Service<OpenTerminal>()('terminal-isla
           const key = params.key ?? (panel === undefined ? undefined : yield* keyFor(panel.id, thread))
           const request = key === undefined ? { size: initialSize } : { size: initialSize, key }
           const opened = yield* client.invoke(terminalOpen, thread === '' ? request : { ...request, thread })
+
           const pinned = key === undefined || (params.key !== undefined && params.thread !== undefined)
           return TerminalMessage.Opened({ name: opened.name, thread: opened.thread ?? '', pin: pinned ? null : { key, thread }, run: params.run ?? '' })
         }).pipe(
@@ -143,6 +146,7 @@ export class RestartSupervisor extends Command.Service<RestartSupervisor>()('ter
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(processesShutdown, { confirm: true }).pipe(
           Effect.as(TerminalMessage.Restarted()),
@@ -162,6 +166,7 @@ export class TypeInTerminal extends Command.Service<TypeInTerminal>()('terminal-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name, text }) =>
         client.invoke(terminalInput, { name, data: `${text.replaceAll(/\r?\n/gu, '\r')}\r` }).pipe(
           Effect.as(TerminalMessage.Typed()),
@@ -180,6 +185,7 @@ export class SendSelection extends Command.Service<SendSelection>()('terminal-is
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread, text, label }) =>
         client.invoke(annotationsAdd, { threadId: thread, text, comment: '', messageId: '' }).pipe(
           Effect.as(TerminalMessage.Sent({ label })),
@@ -227,19 +233,17 @@ export const AttachTerminal = Mount.makeStream('TerminalAttach', { args: { name:
       )
       const sizing = Effect.forever(Effect.flatMap(Queue.take(sizes), size => client.invoke(terminalResize, { name, size }).pipe(Effect.ignore)))
       const screen = client.stream(terminalFollow, { name }).pipe(
-        Stream.runForEach(event => {
-          switch (event._tag) {
-            case 'Output':
-              return Effect.sync(() => {
-                attached.write(event.text)
-                Queue.offerUnsafe(printed, event.cursor)
-              })
-            case 'Running':
-              return Queue.offer(messages, TerminalMessage.Running({ commands: event.commands }))
-            case 'Ended':
-              return Queue.offer(messages, TerminalMessage.Ended({ status: event.status, exitCode: event.exitCode }))
-          }
-        }),
+        Stream.runForEach(event =>
+          Match.valueTags(event, {
+            Output: output =>
+              Effect.sync(() => {
+                attached.write(output.text)
+                Queue.offerUnsafe(printed, output.cursor)
+              }),
+            Running: running => Queue.offer(messages, TerminalMessage.Running({ commands: running.commands })),
+            Ended: ended => Queue.offer(messages, TerminalMessage.Ended({ status: ended.status, exitCode: ended.exitCode })),
+          }),
+        ),
 
         Effect.catch(error => Queue.offer(messages, TerminalMessage.Failed({ message: describeError(error), outdated: false }))),
       )
@@ -254,6 +258,7 @@ export const AttachTerminal = Mount.makeStream('TerminalAttach', { args: { name:
         ),
       )
       yield* Queue.offer(sizes, attached.size())
+
       attached.focus()
       return Stream.fromQueue(messages)
     }),
@@ -343,23 +348,21 @@ export const TerminalNoDeps = TerminalDef.make({
       .attr('aria-label', 'Terminal')
       .class(styles.root)
       .children(
-        model.error === ''
-          ? null
-          : h.div
-              .attr('data-terminal-error', '')
-              .class(styles.status)
-              .children(PanelParts.error(h, refusalOf(model.error))),
-        model.restart === 'none'
-          ? null
-          : h.div.class(styles.status).children(
-              h.button
-                .attr('type', 'button')
-                .attr('data-terminal-action', 'restart-supervisor')
-                .class(buttonClasses.secondarySm)
-                .disabled(model.restart === 'restarting')
-                .on('click', TerminalMessage.PressedRestart())
-                .children(model.restart === 'restarting' ? 'Restarting supervisor…' : 'Restart supervisor'),
-            ),
+        model.error !== '' &&
+          h.div
+            .attr('data-terminal-error', '')
+            .class(styles.status)
+            .children(PanelParts.error(h, refusalOf(model.error))),
+        model.restart !== 'none' &&
+          h.div.class(styles.status).children(
+            h.button
+              .attr('type', 'button')
+              .attr('data-terminal-action', 'restart-supervisor')
+              .class(buttonClasses.secondarySm)
+              .disabled(model.restart === 'restarting')
+              .on('click', TerminalMessage.PressedRestart())
+              .children(model.restart === 'restarting' ? 'Restarting supervisor…' : 'Restart supervisor'),
+          ),
         model.name === ''
           ? // Busy while the shell opens; a refusal settles it, and the error above is the whole panel.
             model.error === ''
@@ -370,19 +373,18 @@ export const TerminalNoDeps = TerminalDef.make({
               .class(styles.screen)
               .attr('data-terminal-screen', model.name)
               .onMount(AttachTerminal({ name: model.name, run: model.run }).pipe(Mount.map(message => message))),
-        model.selection === ''
-          ? null
-          : h.div
-              .class(styles.bar)
-              .children(
-                h.button
-                  .attr('type', 'button')
-                  .attr('data-terminal-send', '')
-                  .class(buttonClasses.secondarySm)
-                  .attr('data-tip', 'Add to chat (⌘⇧E)')
-                  .on('click', TerminalMessage.RequestedSend())
-                  .children(`Add ${model.label} to chat`),
-              ),
+        model.selection !== '' &&
+          h.div
+            .class(styles.bar)
+            .children(
+              h.button
+                .attr('type', 'button')
+                .attr('data-terminal-send', '')
+                .class(buttonClasses.secondarySm)
+                .attr('data-tip', 'Add to chat (⌘⇧E)')
+                .on('click', TerminalMessage.RequestedSend())
+                .children(`Add ${model.label} to chat`),
+            ),
         model.ended === ''
           ? model.notice === ''
             ? null

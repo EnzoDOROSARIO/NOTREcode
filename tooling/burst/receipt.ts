@@ -188,6 +188,7 @@ export class Precheck {
       const file = path.join(input.root, '.notrecode', 'burst', 'receipts', `${input.receipt.sha}.json`)
       yield* fs.makeDirectory(path.dirname(file), { recursive: true })
       yield* fs.writeFileString(file, `${JSON.stringify(input.receipt, null, 2)}\n`)
+
       return file
     })
 }

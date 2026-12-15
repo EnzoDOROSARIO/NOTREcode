@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 const mutates = 'Mutates the workspace: runs only when the user asked for this change.'
@@ -131,6 +131,7 @@ const JobError = Schema.Union([JobNotFound])
 export const workspaceRoot = defineOperation({
   id: 'workspace.root',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'The workspace root of the calling thread: the folder the thread was started in when it names one, else the installation root. Every file and shell tool resolves paths against it and refuses paths outside it. A workspace plugin (per-thread JJ workspaces) replaces the default.',
   input: Schema.Struct({}),
@@ -174,6 +175,7 @@ export const ImageMediaType = Schema.Literals(['image/png', 'image/jpeg', 'image
 export const fsReadImage = defineOperation({
   id: 'fs.readImage',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'Reads one image file (PNG, JPEG, WebP or GIF) of the workspace as base64 with its media type, for a client to draw: the web timeline previews an image a message names with it. `thread` reads in that thread’s workspace when the call carries no thread of its own. Refuses paths outside the workspace, other file types and files over the size limit. Read-only.',
   input: Schema.Struct({
@@ -206,6 +208,7 @@ const MutationFeedback = {
 export const fsWrite = defineOperation({
   id: 'fs.write',
   kind: 'mutation',
+  exposure: ['admin'],
   description: `Creates or replaces a whole file, creating parent directories. Replacing an existing file requires reading it first with fs.read (or fs.readText) in this thread, and refuses a file changed since. \`thread\` writes in that thread’s workspace when the call carries no thread of its own (the web editor). ${mutates}`,
   input: Schema.Struct({ path: RelativePath, content: Schema.String, thread: Schema.optionalKey(ClientThread) }),
   output: Schema.Struct({ path: Schema.String, bytes: Count, created: Schema.Boolean, ...MutationFeedback }),
@@ -279,6 +282,7 @@ export type FsEntry = typeof FsEntry.Type
 export const fsList = defineOperation({
   id: 'fs.list',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "Lists one directory of the workspace, one level deep, as a file tree shows it: folders first, then files, by name. Entries a .gitignore matches (and dependency folders) are listed with `ignored: true`; VCS metadata folders (.git, .jj) are left out. `thread` lists in that thread's workspace when the call carries no thread of its own. Read-only.",
   input: Schema.Struct({
@@ -302,6 +306,7 @@ export type FsWatchEvent = typeof FsWatchEvent.Type
 export const fsWatch = defineOperation({
   id: 'fs.watch',
   kind: 'subscription',
+  exposure: ['ui'],
   description:
     "Follows one file or one folder of the workspace for a client that shows it (the Files panel's live refresh): `Ready` once the watcher is installed, then `Changed` each time the file is written, replaced or removed, or an entry of the folder is added, changed or removed (one level, never recursive). A file is watched through its folder, so a save by rename still reports. `thread` watches in that thread's workspace when the call carries no thread of its own. Read-only.",
   input: Schema.Struct({
@@ -315,6 +320,7 @@ export const fsWatch = defineOperation({
 export const fsReadText = defineOperation({
   id: 'fs.readText',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "Reads one whole text file of the workspace for a client to show or edit (the web file viewer): its text unnumbered, its size and when it last changed. Records the read receipt fs.write requires, for the caller only, so a later save refuses a file someone changed since. `thread` reads in that thread's workspace when the call carries no thread of its own. Refuses binary files and files over the size limit. Read-only.",
   input: Schema.Struct({ path: RelativePath, thread: Schema.optionalKey(ClientThread) }),
@@ -344,6 +350,7 @@ const OpenedPathKind = Schema.Literals(['directory', 'text', 'image', 'binary'])
 export const fsOpen = defineOperation({
   id: 'fs.open',
   kind: 'query',
+  exposure: ['ui'],
   ownerOnly: true,
   description:
     "Opens any path on the machine notrecode runs on, for the owner alone (VS Code's Open File…, Finder's Go to Folder): a folder as its entries one level deep with the parent and home, a text file as its text, a PNG/JPEG/WebP/GIF as base64 to draw, any other file as `binary`. `~` is expanded against the server's home, and `thread` answers whether the path sits inside that thread's workspace (outside it, the panel is read-only). The tools' guard keeps .env files and the hidden folders at the top of home or of a volume closed. Never served to a guest, a share link or another credential. Read-only.",
@@ -383,6 +390,7 @@ export const fsOpen = defineOperation({
 export const fsBrowseRoots = defineOperation({
   id: 'fs.browseRoots',
   kind: 'query',
+  exposure: ['ui'],
   ownerOnly: true,
   description:
     "The places 'Browse…' starts from on the machine notrecode runs on: the server's home folder and every mounted volume (macOS /Volumes, Linux /media, /mnt, /run/media). The owner's alone. Read-only.",
@@ -397,6 +405,7 @@ export const fsBrowseRoots = defineOperation({
 export const fsMentions = defineOperation({
   id: 'fs.mentions',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "The workspace paths a composer's `@` completion offers for a typed query: a case-insensitive fuzzy match on the path, best match first (a contiguous or word-start match wins). Skips .gitignore'd files and VCS directories, as fs.glob does, and caps the list; an unmatched query is an empty list, never an error.",
   input: Schema.Struct({
@@ -411,6 +420,7 @@ export const fsMentions = defineOperation({
 export const fsReveal = defineOperation({
   id: 'fs.reveal',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Show one workspace file or folder in the file manager of the machine notrecode runs on (Finder on macOS, its folder on Linux, Explorer on Windows), as a file reference's Show in Finder does. Only the installation's own user may run it, and only for a path inside the workspace root; it opens a window on the server's screen and changes nothing. Runs only when the user asked.",
   input: Schema.Struct({ path: RelativePath }),

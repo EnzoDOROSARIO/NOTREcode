@@ -3,7 +3,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { type DropPluginOptions, makeDropPlugin } from '@notrecode/drop'
 import { dropAudit, dropList, dropOpen, dropSend } from '@notrecode/drop/contracts'
-import { definePlugin, type Invocation, type Plugin, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { layerEnvSecrets } from '@notrecode/runtime-contracts/secrets'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -68,7 +69,7 @@ const pair = (options: { readonly a: Installation; readonly b: Installation }) =
     const invitation = yield* options.b.kernel.invoke(capabilitiesGrant, {
       resource: resourceOf(options.b, 'drop-peer'),
       grantee: options.a.did,
-      operations: ['agents.remote.describe'],
+      operations: ['federation.agents.remote.describe'],
       ttlMs: 3_600_000,
     })
     const wire = Schema.decodeUnknownSync(Invitation)(Schema.encodeSync(Invitation)(invitation))

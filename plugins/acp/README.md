@@ -38,7 +38,7 @@ Tool kinds map from the operation id: `fs.read`/`fs.list`/`fs.glob` → `read`, 
 
 1. The hand-written schema subset (`src/schema.ts`) follows ACP schema v1 as published in
    `@agentclientprotocol/sdk@2.12.0/schema/v1/schema.json` (Apache-2.0, Zed Industries). The SDK is not a dependency: it
-   is the test oracle of `apps/cli/test/acp.system.test.ts`, which checks the real wire shapes against the upstream
+   is the test oracle of `plugins/acp/test/acp-cli.system.test.ts`, which checks the real wire shapes against the upstream
    client.
 2. `src/prompt-turn.ts` adapts `apps/cli/src/turn.ts` (`settle`, `untilResting`, `runTurn`). It is a copy on purpose, so
    the plugin keeps no dependency on `apps/`.

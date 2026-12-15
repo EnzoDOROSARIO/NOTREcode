@@ -18,6 +18,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@agentclientprotocol/sdk": "2.12.1",
     "@effect/platform-node": "catalog:",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*"

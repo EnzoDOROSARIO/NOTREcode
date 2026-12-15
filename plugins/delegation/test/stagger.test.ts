@@ -1,16 +1,19 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
-import { contribute, CurrentInvocation, definePlugin, Kernel, type Plugin, Verdict } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
 import { type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
-import { builtin, builtinPlugins, local } from '@notrecode/runtime'
+import { builtin, local } from '@notrecode/runtime'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { triggersPlugin } from '@notrecode/triggers'
 import { human } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Duration, Effect, Fiber, FileSystem, Layer, Ref, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
 import { TestClock } from 'effect/testing'
-import { agentDelegate, agentChildren } from '../src/index.ts'
+import { agentDelegate, agentChildren } from '../src/contracts.ts'
 import { delegationPlugin, type DelegationOptions } from '../src/plugin.ts'
 
 const NoConfig = Schema.Struct({})
@@ -26,7 +29,7 @@ const slowFirstResponse = (delay: '500 millis' | '10 seconds') =>
     setup: Effect.succeed([
       contribute(modelsInvoke).around({
         name: 'slow',
-        wrap: next => input => Stream.unwrap(Effect.as(Effect.sleep(delay), next(input))),
+        wrap: next => input => Stream.unwrap(Effect.delay(Effect.succeed(next(input)), delay)),
       }),
     ]),
   })
@@ -118,7 +121,7 @@ const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel 
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [...builtinPlugins.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
+    builtins: distribution => [...distribution.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
     plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin(options.delegation), ...(options.plugins ?? [])],
   })
   const base = Layer.mergeAll(TestClock.layer(), NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
@@ -140,6 +143,7 @@ const startedThread = (title: string, text = 'Count the apples.') =>
     const kernel = yield* Kernel
     const thread = yield* kernel.invoke(threadsCreate, { title })
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+
     return thread.id
   }).pipe(Effect.provideService(CurrentInvocation, alice))
 

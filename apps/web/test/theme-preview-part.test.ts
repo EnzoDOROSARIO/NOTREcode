@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { ThemePart, ThemeMessage, type ThemeModel } from '../src/web/shell/theme-part.ts'
+import { ThemePart, ThemeMessage, type ThemeModel } from '@notrecode/web-plugin/theme-part'
 
 /**
  * The palette's theme quick pick previews a theme on the page as the arrows move over it, as VS Code's theme picker

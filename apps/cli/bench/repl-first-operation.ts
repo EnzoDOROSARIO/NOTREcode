@@ -1,8 +1,8 @@
-/* oxlint-disable antislop/no-export-bag -- bench/ is evidence, not product code: the modes, the transcript reader and the runner one report is reproduced from, and a namespace class would only add a level between the test and the frames it asserts. */
+/* oxlint-disable antislop/no-export-bag -- verification/bench/ is evidence, not product code: the modes, the transcript reader and the runner one report is reproduced from, and a namespace class would only add a level between the test and the frames it asserts. */
 /**
  * How long a person waits from `notre` to an answer they can use — on a *shipped* bundle, not on the sources.
  *
- * `bench/perf-2026-11-27.py` times `repl` until it prints `/help`, and every startup number since times the painted
+ * `verification/bench/perf-2026-11-27.py` times `repl` until it prints `/help`, and every startup number since times the painted
  * prompt. Neither is the moment the terminal becomes usable: the prompt is drawn before the boot (plans/03, "the REPL
  * prompt"), so a key typed at it is queued behind the runtime, and the answer to that key is what a person waits for.
  * This bench keeps the three moments apart, on one stopwatch started before the spawn:
@@ -43,8 +43,9 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Clock, Console, Duration, Effect, FileSystem, Option, Path, Queue, Ref, Result, Schedule, Schema, type Scope, Stdio, Stream } from 'effect'
 import { sharedServerSlots } from '../src/shared-server/attach.ts'
 import { type ServerFile, ServerFile as ServerFileSchema } from '../src/shared-server/slot.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
-/** The prompt the REPL draws before its runtime exists (`repl-loop.ts`, `commands/repl.ts`). */
+/** The prompt the REPL draws before its runtime exists (`@notrecode/cli-repl` `repl-loop.ts`, `commands/repl.ts`). */
 const promptText = 'notre › '
 
 /** What the line editor redraws on every key: `\r`, erase, then the prompt and the buffer. */
@@ -230,6 +231,7 @@ export const parsePlan = (argv: ReadonlyArray<string>, node: string): Result.Res
         )
       resolved.push(mode)
     }
+
     const markerFlag = argv.indexOf('--marker')
     const rawMarker = markerFlag === -1 ? undefined : argv[markerFlag + 1]
     const runtimeFlag = argv.indexOf('--node')
@@ -240,7 +242,7 @@ export const parsePlan = (argv: ReadonlyArray<string>, node: string): Result.Res
       project,
       runs,
       modes: resolved,
-      marker: rawMarker ?? `j25-marker-${Date.now().toString(36)}`,
+      marker: rawMarker ?? `j25-marker-${WallClock.currentTimeMillis().toString(36)}`,
     } satisfies BenchPlan
   })
 
@@ -286,6 +288,7 @@ const terminalOf = (options: { readonly plan: BenchPlan; readonly project: strin
         yield* Ref.update(frames, all => [...all, { atMs: Number(at - started) / 1_000_000, text }])
       })
     for (const stream of [handle.stdout, handle.stderr]) yield* stream.pipe(Stream.decodeText(), Stream.runForEach(record), Effect.forkScoped)
+
     return { handle, frames, type: (text: string) => Queue.offer(keys, encoder.encode(text)) }
   }).pipe(Effect.mapError(error => refused(`the terminal could not start: ${String(error)}`)))
 
@@ -305,6 +308,7 @@ const slotOf = (home: string) =>
         ),
       { concurrency: 'unbounded' },
     )
+
     return decoded.flatMap(Option.toArray)[0]
   })
 
@@ -380,10 +384,12 @@ const startDaemon = (options: { readonly plan: BenchPlan; readonly project: stri
           return yield* Effect.fail(
             refused(`the daemon never answered server.info, so it was never ready; it printed: ${JSON.stringify(yield* Ref.get(printed))}`),
           )
+
         return { handle, target }
       }),
       'the shared daemon could not be readied',
     ).pipe(Effect.onError(() => stop(handle)))
+
     return adopted
   })
 
@@ -483,6 +489,7 @@ const sampleOf = (
                 ),
               )
           }
+
           return { mode: options.mode, promptMs, echoMs, resultMs, sessions }
         }),
       )
@@ -538,10 +545,11 @@ export const measure = (options: {
     const samples: Array<Sample> = []
     for (const mode of options.plan.modes)
       for (let run = 0; run < options.plan.runs; run++) samples.push(yield* sampleOf({ plan: options.plan, home: options.home, temp, mode }))
+
     return samples
   })
 
-/** The p50 and p90 of a column, on the convention `bench/generated-table.ts` uses: a sorted index, never an average. */
+/** The p50 and p90 of a column, on the convention `verification/bench/generated-table.ts` uses: a sorted index, never an average. */
 const percentile = (samples: ReadonlyArray<number>, q: number): number => {
   const sorted = [...samples].toSorted((left, right) => left - right)
   return sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? Number.NaN

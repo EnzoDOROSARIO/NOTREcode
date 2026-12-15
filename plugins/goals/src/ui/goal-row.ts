@@ -68,6 +68,7 @@ export class StartGoalRow extends Command.Service<StartGoalRow>()('goal-row/Star
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const threadId = (yield* IslandParams).threadId ?? ''
+
       return () => Effect.succeed(GoalRowMessage.Started({ threadId }))
     }),
   )
@@ -81,6 +82,7 @@ export class ToggleGoal extends Command.Service<ToggleGoal>()('goal-row/Toggle',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, pause }) =>
         (pause ? client.invoke(goalsPause, { id, reason: 'paused from the thread' }) : client.invoke(goalsResume, { id })).pipe(
           Effect.map(answered),
@@ -98,6 +100,7 @@ export class EditGoal extends Command.Service<EditGoal>()('goal-row/Edit', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, objective }) =>
         client.invoke(goalsUpdate, { id, objective }).pipe(
           Effect.map(answered),
@@ -119,6 +122,7 @@ export class StopGoal extends Command.Service<StopGoal>()('goal-row/Stop', {
     Effect.gen(function* () {
       const client = yield* KernelClient
       const dialogs = yield* PageDialog
+
       return ({ id, objective }) =>
         askPerson<GoalRowMessage | 'yes'>(dialogs, {
           plugin: 'goals',
@@ -305,37 +309,33 @@ export const GoalRowNoDeps = Def.make({
                 },
                 { preventDefault: true },
               ),
-        model.error === ''
-          ? null
-          : h.span
-              .class(classes(stackText, styles.error))
-              .attr('role', 'alert')
-              .attr('data-goal-part', 'error')
-              .attrs(stackReadable(model.error))
-              .children(model.error),
+        model.error !== '' &&
+          h.span
+            .class(classes(stackText, styles.error))
+            .attr('role', 'alert')
+            .attr('data-goal-part', 'error')
+            .attrs(stackReadable(model.error))
+            .children(model.error),
         h.span.class(styles.rounds).attr('data-goal-part', 'rounds').children(`${goal.rounds}/${goal.maxRounds}`),
         h.span.class(classes(styles.actions, phoneTargets)).children(
-          !open
-            ? null
-            : model.draft === null
+          !!open &&
+            (model.draft === null
               ? button({ part: 'edit', label: 'Edit the objective', icon: stackIcons.pencil, message: GoalRowMessage.StartedEdit() })
-              : button({ part: 'save', label: 'Save the objective', icon: stackIcons.check, message: GoalRowMessage.Saved() }),
-          !open || goal.phase === 'blocked'
-            ? null
-            : button({ part: 'stop', label: 'Stop the goal', icon: stackIcons.trash, message: GoalRowMessage.PressedStop() }),
-          action === null
-            ? null
-            : h.button
-                .attr('type', 'button')
-                .class(styles.action)
-                .attr('data-goal-action', action)
-                .attr('data-tip', `${action === 'pause' ? 'Pause' : 'Resume'} the goal`)
-                .attr('disabled', model.busy ? '' : undefined)
-                .on('click', GoalRowMessage.Toggled())
-                .children(
-                  h.span.class(action === 'pause' ? stackIcons.pause : stackIcons.play).attr('aria-hidden', 'true'),
-                  h.span.class(srOnly).children(action === 'pause' ? 'Pause goal' : 'Resume goal'),
-                ),
+              : button({ part: 'save', label: 'Save the objective', icon: stackIcons.check, message: GoalRowMessage.Saved() })),
+          !(!open || goal.phase === 'blocked') &&
+            button({ part: 'stop', label: 'Stop the goal', icon: stackIcons.trash, message: GoalRowMessage.PressedStop() }),
+          action !== null &&
+            h.button
+              .attr('type', 'button')
+              .class(styles.action)
+              .attr('data-goal-action', action)
+              .attr('data-tip', `${action === 'pause' ? 'Pause' : 'Resume'} the goal`)
+              .attr('disabled', model.busy ? '' : undefined)
+              .on('click', GoalRowMessage.Toggled())
+              .children(
+                h.span.class(action === 'pause' ? stackIcons.pause : stackIcons.play).attr('aria-hidden', 'true'),
+                h.span.class(srOnly).children(action === 'pause' ? 'Pause goal' : 'Resume goal'),
+              ),
         ),
       )
   },

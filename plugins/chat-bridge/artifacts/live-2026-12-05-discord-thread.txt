@@ -1,6 +1,6 @@
-maobot [bot]: Mirroring the maocode thread “Discord bridge live proof”. Replies here are added to it; only its owner starts the agent.
+maobot [bot]: Mirroring the notrecode thread “Discord bridge live proof”. Replies here are added to it; only its owner starts the agent.
 maobot [bot]: **local**
-Hello from maocode: this line is mirrored into Discord. Owner, please reply in this Discord thread.
+Hello from notrecode: this line is mirrored into Discord. Owner, please reply in this Discord thread.
 maobot [bot]: **🤖 default**
 Scripted reply: I read the Discord thread and the mirror works both ways.
-maobot [bot]: This thread is no longer mirrored from maocode; its history stays here.
+maobot [bot]: This thread is no longer mirrored from notrecode; its history stays here.

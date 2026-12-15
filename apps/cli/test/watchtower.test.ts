@@ -32,6 +32,7 @@ const watchedFixture = Effect.gen(function* () {
       },
     }),
   )
+
   return { dirs, fixture }
 })
 

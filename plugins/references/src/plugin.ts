@@ -1,7 +1,10 @@
 import { instructionsResolve } from '@notrecode/instructions/contracts'
-import { contribute, CurrentInvocation, definePlugin, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { ContentHash } from '@notrecode/kernel/hash'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
 import { Config, Duration, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -108,6 +111,7 @@ export const referencesPlugin = (options: ReferencesOptions = {}) =>
             const thread = (yield* CurrentInvocation).scope.thread
             if (thread === undefined) return output
             const text = promptText(yield* Effect.orElseSucceed(store.attached(thread), () => []))
+
             if (text === '') return output
             return {
               ...output,
@@ -132,6 +136,7 @@ export const referencesPlugin = (options: ReferencesOptions = {}) =>
           run: input =>
             Effect.gen(function* () {
               const thread = input.threadId ?? (yield* CurrentInvocation).scope.thread
+
               return { references: yield* store.all, attached: thread === undefined ? [] : yield* store.attachedNames(thread) }
             }),
         }),
@@ -153,6 +158,7 @@ export const referencesPlugin = (options: ReferencesOptions = {}) =>
               // Only a clone this plugin made is deleted; a directory reference is never touched.
               if (existing.kind === 'git' && existing.path.startsWith(`${prepareOptions.clonesDirectory}/`))
                 yield* Effect.ignore(fs.remove(existing.path, { recursive: true, force: true }))
+
               return { removed }
             }),
         }),

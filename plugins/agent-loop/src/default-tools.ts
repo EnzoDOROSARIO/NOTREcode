@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Option } from 'effect'
 import { optionalDefaultTools, type ResolvedAgent } from './settings.ts'
 
@@ -7,10 +7,10 @@ import { optionalDefaultTools, type ResolvedAgent } from './settings.ts'
  * agent configured without `tools` gets the extras, not only the default one, so an agent made in the directory starts
  * with `@default`'s tool set (owner round 10).
  */
-export const toolsFor = (agent: ResolvedAgent) =>
-  Effect.gen(function* () {
-    if (!agent.usesDefaultTools) return agent.tools
-    const kernel = yield* Kernel
-    const extras = yield* Effect.filter(optionalDefaultTools, operationId => Effect.map(Effect.option(kernel.operation(operationId)), Option.isSome))
-    return [...agent.tools, ...extras]
-  })
+export const toolsFor = Effect.fn('tools for')(function* (agent: ResolvedAgent) {
+  if (!agent.usesDefaultTools) return agent.tools
+  const kernel = yield* Kernel
+  const extras = yield* Effect.filter(optionalDefaultTools, operationId => Effect.map(Effect.option(kernel.operation(operationId)), Option.isSome))
+
+  return [...agent.tools, ...extras]
+})

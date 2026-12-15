@@ -146,6 +146,7 @@ export const launch = Effect.fn('tunnel launch', { kind: 'client' })(function* (
       ),
     )
     const startedAt = yield* Clock.currentTimeMillis
+
     return { scope, url: printed.replace(/\/$/u, ''), provider: options.provider, startedAt } satisfies Launched
   }).pipe(
     Effect.provideService(Scope.Scope, scope),

@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { renderOutput, RenderSpec } from '@notrecode/runtime-contracts/render'
-import { harnessExposures } from '../../../plugins/mcp/src/harness-exposures.ts'
+import { entries as inboxRows } from '@notrecode/inbox/exposures'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
 import { runCliIn, scratch } from './harness.ts'
@@ -151,7 +151,7 @@ describe('notre inbox is one generated command for the list and its verbs', () =
 
 describe('notre inbox prints a row’s declared answers as commands to copy', () => {
   const spec = Schema.decodeUnknownSync(RenderSpec)(
-    harnessExposures.flatMap(entry => (entry._tag === 'Tool' && entry.operation === 'inbox.list' ? [entry.render] : []))[0],
+    inboxRows.flatMap(entry => (entry._tag === 'Tool' && entry.operation === 'inbox.list' ? [entry.render] : []))[0],
   )
   const row = (id: string, answers: ReadonlyArray<{ readonly label: string; readonly cli: string }>) => ({
     id,

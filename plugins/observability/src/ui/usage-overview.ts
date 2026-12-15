@@ -1,7 +1,7 @@
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { panelClasses } from '@notrecode/web-plugin/panel'
-import type { UsageDashboard, UsageTotals } from '../contracts.ts'
+import type { UsageDashboard, UsageTotals } from '../usage-contracts.ts'
 import { UsageCharts } from './usage-charts.ts'
 import { UsageFormat } from './usage-format.ts'
 import { UsageMessage, type UsageModel, type UsageMsg, type UsageShareBy, UsageUrl } from './usage-model.ts'
@@ -439,7 +439,7 @@ const topThreadsCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: Usage
                   .on('click', UsageMessage.OpenedThread({ threadId: thread.thread, title }))
                   .children(
                     h.span.class(styles.threadTitle).children(title),
-                    thread.project === null ? null : h.span.class(styles.threadMeta).children(UsageParts.nameOf('project', thread.project)),
+                    thread.project !== null && h.span.class(styles.threadMeta).children(UsageParts.nameOf('project', thread.project)),
                   ),
                 h.span
                   .class(UsageParts.partStyles.number, UsageParts.partStyles.muted)

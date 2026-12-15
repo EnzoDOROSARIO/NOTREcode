@@ -80,6 +80,7 @@ export class LoadPrompts extends Command.Service<LoadPrompts>()('prompts-island/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ search }: { readonly search: string }) =>
         client.invoke(promptsList, search.trim() === '' ? {} : { search }).pipe(
           Effect.match({
@@ -99,6 +100,7 @@ export class SavePrompt extends Command.Service<SavePrompt>()('prompts-island/Sa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ title, text }: { readonly title: string; readonly text: string }) => {
         // An empty title is omitted, not sent as `''`: the library then labels the prompt from the first line.
         const input = title.trim() === '' ? { text, expectedRevision: null } : { text, title, expectedRevision: null }
@@ -122,6 +124,7 @@ export class AskRemove extends Command.Service<AskRemove>()('prompts-island/AskR
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ id, title }: { readonly id: string; readonly title: string }) =>
         askPerson<typeof PromptsMessage.Type>(dialogs, {
           plugin: 'prompt-stash',
@@ -144,6 +147,7 @@ export class RemovePrompt extends Command.Service<RemovePrompt>()('prompts-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, revision }: { readonly id: string; readonly revision: string }) =>
         client.invoke(promptsRemove, { id, expectedRevision: revision, confirm: true }).pipe(
           Effect.match({
@@ -163,6 +167,7 @@ export class CopyPrompt extends Command.Service<CopyPrompt>()('prompts-island/Co
   static readonly layer = this.toLayer(
     Effect.succeed(({ title, text }: { readonly title: string; readonly text: string }) =>
       Effect.suspend(() => {
+        // oxlint-disable-next-line notrecode/no-secure-context-api -- guarded: a page without a secure context gets the clipboard hint
         const clipboard = globalThis.navigator?.clipboard
         return clipboard === undefined
           ? Effect.succeed(PromptsMessage.Failed({ message: clipboardHint }))

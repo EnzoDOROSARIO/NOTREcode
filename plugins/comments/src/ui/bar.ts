@@ -31,6 +31,7 @@ export class ConfigureBar extends Command.Service<ConfigureBar>()('comments/Conf
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+
       return () => Effect.succeed(BarMessage.Configured({ threadId: params['threadId'] ?? '' }))
     }),
   )
@@ -44,6 +45,7 @@ export class PostComment extends Command.Service<PostComment>()('comments/PostCo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId, text }) =>
         client.invoke(messagesList, { thread: threadId, order: 'desc', limit: 1 }).pipe(
           Effect.flatMap(page => {
@@ -135,7 +137,7 @@ export const commentBarComponent = Html.component({ name: 'CommentBar', model: M
             .attr('disabled', model.sending || model.draft.trim() === '' ? '' : undefined)
             .children('Comment'),
         ),
-        model.error === '' ? null : h.p.class(styles.error).attr('data-comment-bar', 'error').attr('role', 'alert').children(model.error),
+        model.error !== '' && h.p.class(styles.error).attr('data-comment-bar', 'error').attr('role', 'alert').children(model.error),
       ),
 })
 

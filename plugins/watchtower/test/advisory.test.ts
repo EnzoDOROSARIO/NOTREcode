@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Queue } from 'effect'
 import { decideAsk, DecideRefused } from '../../decide/src/contracts.ts'
 import { decidePlugin } from '../../decide/src/plugin.ts'
@@ -179,6 +181,7 @@ describe('watchtower advisory', () => {
             Effect.gen(function* () {
               const detections = Extractors.detect(catalog, row.signals)
               const result = yield* Extractors.advise({ features: catalog, detections, mode: 'decide', judge })
+
               const detection = result.get(row.feature)
               if (detection === undefined) throw new Error(`no detection for ${row.feature}`)
               return { row, detection, rule: detections.get(row.feature) }

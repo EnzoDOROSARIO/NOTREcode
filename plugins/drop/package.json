@@ -24,7 +24,6 @@
     "@notrecode/design": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
@@ -175,6 +174,15 @@
         ],
         "capabilities": [],
         "json": "{drop: Drop}"
+      }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "drop"
+        ],
+        "summary": "Drop: send one text, file or sealed secret to a paired device, a person in a thread or another installation.",
+        "alias": "d"
       }
     ],
     "tui": [

@@ -1,5 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Ref, Schema } from 'effect'
 import { dropAudit, dropChannelDeliver, DropFailure, dropList, dropSend } from '../src/contracts.ts'
 import { claude, dropKernel, dropServices, root, rowsIn } from './harness.ts'
@@ -15,6 +18,7 @@ const decodeFailure = Schema.decodeUnknownOption(DropFailure)
 const refusalOf = <A>(effect: Effect.Effect<A, unknown>) =>
   Effect.gen(function* () {
     const failure = yield* Effect.flip(effect)
+
     const decoded = decodeFailure(failure)
     return decoded._tag === 'Some' ? decoded.value : yield* Effect.die(`expected a DropFailure, got ${String(failure)}`)
   })

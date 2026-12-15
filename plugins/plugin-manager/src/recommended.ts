@@ -31,6 +31,7 @@ const make = <E extends { readonly message: string }, R>(options: {
   const list = Effect.gen(function* () {
     const choices = choicesOf((yield* options.catalog).entries)
     const answered = yield* options.manager.decided(stepKey)
+
     return { decided: answered || choices.length === 0, choices }
   }).pipe(Effect.withSpan('recommended plugins list'))
 
@@ -71,6 +72,7 @@ const make = <E extends { readonly message: string }, R>(options: {
       })
     }
     yield* options.manager.decide(stepKey)
+
     return { enabled, installed, pending }
   })
 

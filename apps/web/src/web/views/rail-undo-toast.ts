@@ -1,8 +1,8 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Schema } from 'effect'
-import { css } from '../design/css.ts'
-import { buttonClasses } from '../ui/button-classes.ts'
+import { css } from '@notrecode/design/css'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { toastClasses } from '../ui/toast-classes.ts'
 import { isApple } from './shortcuts-list.ts'
 
@@ -26,13 +26,13 @@ const RailUndoEvents = UiSchema.TaggedEnum({ Undo: {} })
 const RailUndoDef = Html.component({
   name: 'RailUndo',
   props: Schema.Struct({ title: Schema.String, last: Schema.NullOr(Schema.Literals(['left', 'right'])) }),
-  model: Schema.Struct({}),
+  model: Schema.Null,
   message: RailUndoMessage,
   events: RailUndoEvents,
 })
 
 export const RailUndo = RailUndoDef.make({
-  init: $ => $.set({}),
+  init: $ => $.set(null),
   update: { PressedUndo: $ => $.emit(RailUndoEvents.Undo()) },
   view: h =>
     h.div
@@ -42,8 +42,8 @@ export const RailUndo = RailUndoDef.make({
       .children(
         h.span
           .class(toastClasses.message)
-          .children(h.props.last === null ? `${h.props.title} removed from the strip` : `${h.props.last === 'left' ? 'Left' : 'Right'} side hidden`),
+          .children(h.props.last === null ? `${h.props.title} hidden from rail` : `${h.props.last === 'left' ? 'Left' : 'Right'} side hidden`),
         h.button.attr('type', 'button').attr('data-rail-undo', '').class(buttonClasses.ghostSm).on('click', RailUndoMessage.PressedUndo()).children('Undo'),
-        h.props.last === null ? null : h.kbd.class(styles.key).attr('data-rail-undo-key', h.props.last).children(sideKey(h.props.last, isApple())),
+        h.props.last !== null && h.kbd.class(styles.key).attr('data-rail-undo-key', h.props.last).children(sideKey(h.props.last, isApple())),
       ),
 })

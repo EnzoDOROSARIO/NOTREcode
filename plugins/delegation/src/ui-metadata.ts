@@ -84,6 +84,23 @@ export const rowSubagentsItem = {
 } satisfies UiContribution
 
 /**
+ * The rest of a subagent call's timeline row, as dshfiles reads it (owner 2026-12-14): a launch's model and "Done · 1h
+ * 19m", a message's recipient and "Message delivered" (`delegation.callSubagents`). Claude Code's launch tools and the
+ * one it writes to a running subagent with.
+ */
+export const callSubagentItems = ['Agent', 'Task', 'SendMessage'].map(
+  tool =>
+    ({
+      _tag: 'SlotItem',
+      plugin: 'delegation',
+      slot: `timeline.tool.meta:${tool}`,
+      id: `delegation.call.${tool}`,
+      title: 'Subagent call',
+      source: { _tag: 'Island', module: '@notrecode/delegation/ui/call-subagent' },
+    }) satisfies UiContribution,
+)
+
+/**
  * The moment the subagents reported back (DSH's "Subagent run completed 22:04", owner round 11, r11-img4): the message
  * `delegation.report` posts to the coordinator, drawn from its `delegation.results` part in place of its text as one
  * line; each child's state and outcome are the delegating turn's subagent list.
@@ -95,4 +112,67 @@ export const resultsNoticeItem = {
   id: 'delegation.results',
   title: 'Subagent results',
   source: { _tag: 'Island', module: '@notrecode/delegation/ui/results-notice' },
+} satisfies UiContribution
+
+/**
+ * The context column's Subagents card (owner 2026-12-13, t3code's and Claude's right-side cards): the thread's running
+ * subagents and its running turn's settled ones, each with its model, account and live time; a press opens it in its own
+ * tab, or focuses the one already open. After where the thread runs and its changes, before its review and work.
+ */
+export const subagentsCard = {
+  _tag: 'ContextCard',
+  plugin: 'delegation',
+  id: 'subagents',
+  title: 'Subagents',
+  icon: 'users',
+  rank: 250,
+  query: { operation: 'delegation.threadSubagents', input: { threadId: '{threadId}' } },
+  has: { field: 'rows' },
+  summary: ['{runningText} · {count|plural:subagent|subagents}', '{count|plural:subagent|subagents}'],
+  rows: {
+    list: 'rows',
+    label: ['{name}'],
+    // The row's value slot holds its live time, so its model and login lead the detail line.
+    detail: [
+      '{modelName} · {account} · {current}',
+      '{modelName} · {current}',
+      '{current}',
+      '{modelName} · {account} · {result}',
+      '{modelName} · {result}',
+      '{result}',
+      '{modelName} · {account}',
+      '{modelName}',
+    ],
+    state: 'mark',
+    since: 'since',
+    open: {
+      command: 'page.panel.open',
+      input: { kind: '{openKind}', params: { threadId: '{openThreadId}' } },
+    },
+  },
+} satisfies UiContribution
+
+/**
+ * The context column's Background jobs card (owner 2026-12-14: "you said a background job started but I can't see it
+ * anywhere"): the thread's commands its agent runs in the background (`Bash` with `run_in_background`, `Monitor`), each
+ * with its live time while it runs and how it ended for a while after. After the subagents, as their sibling.
+ */
+export const backgroundJobsCard = {
+  _tag: 'ContextCard',
+  plugin: 'delegation',
+  id: 'background-jobs',
+  title: 'Background jobs',
+  icon: 'terminal',
+  rank: 260,
+  query: { operation: 'delegation.threadBackgroundJobs', input: { threadId: '{threadId}' } },
+  has: { field: 'rows' },
+  summary: ['{runningText} · {count|plural:job|jobs}', '{count|plural:job|jobs}'],
+  rows: {
+    list: 'rows',
+    label: ['{name}'],
+    detail: ['{command}'],
+    value: ['{outcome}'],
+    state: 'mark',
+    since: 'since',
+  },
 } satisfies UiContribution

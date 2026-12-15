@@ -68,6 +68,7 @@ export const makeUpdatePlans = (sql: SqlClient.SqlClient) => {
       const row = yield* Schema.decodeUnknownEffect(Row)(first)
       // A row written by an older version fails here instead of being acted on with fields this version cannot read.
       const plan = yield* decodePlan(row.plan)
+
       return Option.some<StoredPlan>({ plan, targetVersion: row.target_version })
     }).pipe(Effect.mapError(storeFailure('read the update plan')))
 

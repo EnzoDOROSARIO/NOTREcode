@@ -20,22 +20,46 @@ verdict or sat in its own wait.
 
 1. **Ledger.** `$LANDQ_DIR/ledger.tsv` is append-only, one event per line: `<seq> <time> <branch> <state> <detail>`
    (tab-separated). An entry's state is its last event: `queued`, `running`, `pushed`, `refused` (with the lander's
-   reason), `host-failed` (requeued, at most twice), `cancelled`. Re-enqueueing a queued or running branch returns its
+   reason), `host-failed` (requeued, at most twice; a timeout requeues the line alone and refuses it the second time),
+   `cancelled`. Re-enqueueing a queued or running branch returns its
    seq.
 2. **One consumer, a heartbeat, budgets.** `consumer.lock/owner` holds `<pid> <host> <start epoch> landq run` and
    `consumer.lock/heartbeat` is rewritten every 60 s beside the landing. The lock is taken over at once when its pid is
    gone or its host does not answer, and after 5 min without a heartbeat. However a consumer takes the lock, takeover or
-   a free lock dir, every entry still `running` was left by one that is gone and is requeued with the reason written down. A running batch has its own budget: 10 min while the lander runs a test selection, 25 min
-   when it runs the whole unit project (a full-lane line, or the lander's `select.note` says FULL). Past it the consumer
-   ends the land-git process group it started (the pid the lander's lock names, never a pattern; a local lander runs in
-   its own group, so the consumer never ends itself) and the batch is `host-failed` and requeued.
-3. **Batches and lander failover.** The consumer takes the queue's FIFO prefix, up to `LANDQ_BATCH` lines (default 4),
-   without waiting to fill it, and hands it to `land-git.sh` on the first host of `LANDQ_LANDERS` that answers, has the
+   a free lock dir, every entry still `running` was left by one that is gone and is requeued with the reason written down. A running batch has its own budget: 10 min while the lander runs a test selection, 60 min
+   (`LANDQ_MAX_FULL`) for a heavy line gated alone, 25 min (`LANDQ_MAX_BATCH_FULL`) for a batch the lander's
+   `select.note` turns FULL. Past it the consumer ends the land-git process group it started (the pid the lander's lock
+   names, never a pattern; a local lander runs in its own group, so the consumer never ends itself) and every line of
+   the batch is `host-failed` and requeued alone; a line's second timeout is `refused` with "too big for the gate: split
+   it or verify with test:remote and direct-push" (2026-12-13: l-research-fold and l-web-testing each ran past the gate
+   alone, then again inside a batch, 50 min and four small lines lost).
+   The consumer drains the queue, then idles: it does not exit on an empty queue, so a line enqueued a second later
+   still lands (`LANDQ_STOP_WHEN_EMPTY=1` restores ending once nothing is queued; tests use it). It ends when a lander
+   cannot take the first batch at all, or when it loses its lease to another consumer.
+3. **Batches and lander failover.** The consumer takes the queue's FIFO prefix, up to `LANDQ_BATCH` lines (default 8)
+   and up to `LANDQ_BATCH_SECONDS` of predicted gate time (default 900 s, 0 turns the cap off), without waiting to fill
+   it, and hands it to `land-git.sh` on the first host of `LANDQ_LANDERS` that answers, has the
    clone and proves it can push (`git push --dry-run` through its own ssh alias). A candidate it skips is named in the
-   ledger, so a host never runs a gate it cannot land; `emi` never lands main (it crashes and runs one suite at a time)
+   ledger, so a host never runs a gate it cannot land; a host under `never` never lands main (a spare box that crashes and runs one suite at a time)
    and stays a test shard. The lander stacks the lines, gates the tip once and bisects a red batch so a line is refused
-   only when it fails alone. A line whose own diff touches the lockfile or the test toolchain (the selector's full-suite
-   rule) is gated alone and ends the batch before it, so it never makes its neighbours pay the whole unit project.
+   only when it fails alone. A heavy line is gated alone and ends the batch before it, so it never makes its neighbours
+   pay its run: its own diff touches the lockfile or the test toolchain (the selector's full-suite rule) or changes more
+   than `LANDQ_HEAVY_CHANGED` files (150, about the p99 of a main commit), an earlier gate of it selected more than
+   `LANDQ_HEAVY_SELECTED` unit files (1000: 5 of the 6 recorded gates over 600 s, 27 of the 553 under it, gates.jsonl
+   2026-12-13) or the whole project, or it timed out before. Its gate passes `LAND_SHARD_ABOVE=0`, so land-git shards
+   every unit file it selects over the fleet (`tooling/land-shard/shard-unit.sh`).
+   _How a batch is priced:_ a line the records name costs its own last gate (`gateSeconds` in `gates.jsonl`); a fresh
+   line costs `120 + 2 x changed files` seconds (the selector reaches roughly two test files per changed file through
+   importers), or the fit `gateSeconds = intercept + slope x changed files` once that fit shows a real size effect (a
+   slope over 0.05 s per file) and the line is inside the range it saw. `landq.sh fit` rebuilds the book: for every
+   record it reads the commit's changed count from the queue repo (`git diff --shortstat <sha>^ <sha>`, cached per sha
+   in `<queue>/batch-cost.json`), joins the record to the lander that ran it through the ledger's `batch of N on <host>`
+   rows, and writes `<queue>/gate-fit.json`, which the composer reads once per batch. Measured 2026-12-14 04:43 over 435
+   records (406 with a changed count, 2-335 changed files): all lines `186.0 + 0.000 x files` (mean error 96.9 s),
+   m1-perso `144.2 + 0.000 x files` (316 samples, mean error 55.1 s) - the slope is zero, so today lines are priced by
+   their size and the fit takes over only once the records carry a size effect. The same numbers say gate time is flat
+   in changed files (slope 0, ~144-186 s): what actually pushes a gate over its budget is how many lines ride together,
+   so the batch size is what the budget limits. One line always goes, so a line over the whole budget still lands alone.
    Policy from a two-provider council on 2026-12-07 (GPT Sol, DeepSeek Flash; GitHub merge queue, bors-ng, Mergify,
    Zuul, Graphite and SubmitQueue as references).
 4. **The queue host pushes, never the lander** (owner: "we should be able to swap the lander at any time"). The lander
@@ -46,7 +70,8 @@ verdict or sat in its own wait.
    whose token no longer names the lock is not pushed (an aged lease is not a reason): the batch re-gates, and twice in a row refuses
    it. Main moving under the gate also re-gates instead of forcing.
 5. **Compatibility.** Each `run` first imports `land-remote.txt` (one branch per line) as enqueues, and appends the
-   lander's output to `land-queue.log`, which `auto-fix.sh` reads. After a push it starts `main-check.sh`, copies the
+   lander's output to `land-queue.log`, which `auto-fix.sh` reads. After a push it starts `main-check.sh` and the
+   `retake_main` command (see Captures), copies the
    lander's `known-reds.txt` and `flakes.txt`, and appends the batch's gate record to `~/fleet/gates.jsonl` on that
    lander.
 6. **State any lander can reach.** The consumer mirrors the lander's `test-map/`, gate records, known reds and flakes in
@@ -63,6 +88,44 @@ verdict or sat in its own wait.
 8. **macOS-only frames.** Only a Mac refreshes or checks the `caffeinate` TUI frames (`apps/tui/test/__screens__`). A
    Linux lander leaves them alone and its verdict carries `frames=mac-only`, so a Mac session knows the refresh is owed.
 
+## Publishing main: one conditional publisher
+
+Main has one writer rule: a commit reaches it only through a conditional fast-forward against the exact parent it was
+gated on, and never with a force. The queue's lane implements it (`plugins/integration-queue/src/landing-push.ts`: fetch
+`origin/main`, prove it is an ancestor of the verified commit, push fast-forward only, re-gate when main moved —
+`test/fleet-push.test.ts`). Every writer that is not the queue uses the same rule through one command:
+
+```sh
+node tooling/land-queue/publish.ts --expect <main sha> --candidate <tip>
+```
+
+`--expect` is the sha `git rev-parse origin/main` reads after a fetch, the parent the candidate's gate ran against;
+`--candidate` defaults to `HEAD`; `--repo` defaults to `.` (the clone holding both commits); `--dry-run` is the shadow
+form and pushes nothing. It prints one `publish: <VERDICT> <what to do>` line and exits by verdict: `0` published (or
+would-publish), `3` the tip moved, `4` origin unreadable, `5` the candidate does not contain the expected parent, `6` the
+push was refused, `7` pushed but the remote does not read back the candidate. After a successful push it fetches again
+and only then prints `PUBLISHED`: the proof is the remote, not the push's exit code.
+
+Every writer goes through it: the lead's direct pushes (instead of `jj bookmark set main` + `jj git push`), a wave, a
+fix, and `retake-main.sh` (see Captures). Two publishers are named, not hidden: a hand `jj git push`, and GitHub's merge
+button (the owner declined a ruleset for its pull-request friction), both of which bypass the compare-and-swap. The
+queue already serialises its own push behind `push.mutex`; this command is what lets a writer that is not the queue
+publish with the same guarantee.
+
+## Captures
+
+A capture conflict never refuses a line. Both resolvers (`land-git.sh` and `tooling/land-line/land-line.sh`) take main's
+side of a conflicted picture or capture stamp, a deletion included, and put every stamp that commit changed back to
+main's (`tooling/land-line/classify.sh` `capture`), so the group reads stale instead of trusted. After each push the
+queue runs the `retake_main` command, `RETAKE_MAIN_WORKTREE=<a clone it owns> bash tooling/land-queue/retake-main.sh`:
+it retakes every group `node --run captures:check` calls stale on main and pushes the pictures and stamps as one
+fast-forward commit with no gate (only `capture` paths; anything else a retake wrote is named and discarded). The push
+goers through `tooling/land-queue/publish.ts` with the fetched main as its expected parent, so a main that moved under the
+retake is a retake on the new main instead of a push on a stale base. A retake
+that fails is named in `retake-main.log` and skipped for `RETAKE_MAIN_BACKOFF` seconds. Run it on the machine the
+committed pictures came from: font rendering differs per OS. A batch gating while it pushes finds main moved and
+re-gates once. `test/capture-conflict-stub.sh` and `test/retake-main-stub.sh` prove both halves.
+
 ## Configuration
 
 Nothing is derived from a home directory: every location comes from two files `setup-lander.sh` writes from explicit
@@ -75,37 +138,78 @@ flags, or from an explicit variable. A missing file or key is an error that name
    are written shell-quoted, so a remote PATH like `$HOME/.nix-profile/bin` expands on the shard host. Without it,
    `land-git.sh` answers `HOST_FAILED missing-config: …` per line and the queue requeues the batch elsewhere.
 2. **`landq.conf`, on the queue host** (`setup-lander.sh --queue --config <path> --fleet … --state … --repo …`, optional
-   `--delete-landed`, `--main-check`, `--stats-cmd`, `--never`, `--origin`, and one `--host
+   `--delete-landed`, `--main-check`, `--retake-main`, `--stats-cmd`, `--never`, `--origin`, and one `--host
    <name>[,ssh=<alias>][,config=<lander.conf there>][,cmd=<land-git command>]` per candidate, in failover order).
    `landq.sh` reads `LANDQ_CONFIG`, else `landq.conf` beside itself. The probe reports `missing-config` (no `config=`,
    no file there, or a key missing) and `missing-scripts` (the `cmd=` script, or a gate helper on main) and skips that
    host.
-3. **The queue host as last resort.** A `host local,config=…,when=unreachable,cmd=…` line lands on this host only when
-   every earlier candidate is unreachable or down (one that answers but cannot land leaves the batch queued). Its
-   lander.conf sets `--no-shard 1 --max-workers 4`: the unit run stays here on four workers, its shard hosts file lists
-   only `local` (reruns stay here), and the queue fetches the verified commit from its clone like from any lander.
+   `--main-check tooling/land-queue/main-check.sh` also needs `--main-check-wt` and `--main-check-out` (a worktree
+   and a run folder on the first host, which main-check owns), optional `--main-check-reserve <shard-hosts regex>`,
+   `--main-check-leads "<session> …"` and `--main-check-notify <log>`. After every push `landq.sh` starts it with
+   `LANDQ_CONFIG`; it records the whole `unit` project on main and installs the first host's test map (`sha`,
+   `dependencies.json`, `reads.json`, `results.json`) and known reds. A config it cannot use is named in
+   `<fleet>/main-check.log` with the flag that fixes it, and every gate's verdict says `test map N commits behind main`
+   once the map is more than `LAND_MAP_STALE` commits (20) old, or names a map with no sha or an unknown one.
+   A worktree that exists but is not a usable git checkout (the clone pruned its registration and left the directory: `fatal: gitfile does not point to a valid repository`) is removed and added again, never trusted, and the shard's previous `tests.log` is deleted first so a run that died before the shard can never install another run's record; the failure names the step that ended it (`rc=128 reason=…`) and the record stays as it was.
+   `test/main-check-stub.sh` and `test/map-age-stub.sh [<land-git.sh>]` prove both.
+   `main-system.sh` is the nightly `system` project on main (cron on the queue host, `LANDQ_CONFIG=<landq.conf>`): it
+   runs `node --run test:remote -- system --shards auto --state <fleet>/main-system/partial.txt` on main's tip from its
+   own worktree of `repo=` (optional `--main-system-workers <test-workers.json>`), sizes each shard to about 15 minutes
+   from the recorded durations it keeps in `main-system/durations.tsv` (file count when none), writes the reds to
+   `<fleet>/main-system/reds.txt` only once every shard has a summary, merges them into every lander's known reds so a
+   gate counts them as already red on main, and names new ones to the main-check leads and notify log; main-check carries
+   the file into each rebuild. There is no outer all-or-nothing timeout: each shard has its own wall from its started
+   frame, a wall/host failure retries once on another worker, and a run that leaves shards without a summary writes the
+   PARTIAL result (`partial.txt`: the finished shards' reds and the missing shard indexes) and exits 1. The next tick
+   resumes only those missing shards at the same sha while main moved at most `MAIN_SYSTEM_RESUME_LINES` (20) commits
+   past it; further movement drops the partial result and runs a fresh plan at main's tip.
+   With `main_system_workers=` in `landq.conf` (the opt-in), the consumer's tick also starts `landq.sh system-run` when
+   that baseline is missing, older than `LANDQ_MAIN_SYSTEM_EVERY` (6 h), or main moved `LANDQ_MAIN_SYSTEM_LINES` (20)
+   commits past `main-system/last-sha`; the run self-guards on its own `.lock` and `last-sha`, and a baseline that is still
+   due after an INCOMPLETE attempt is retried after `LANDQ_MAIN_SYSTEM_RETRY` (1 h), not after the whole window. Unset,
+   nothing starts it.
+   `test/main-system-stub.sh` proves it, and `test/main-check-stub.sh` the loud warning a missing baseline prints.
+   `post_merge=` (default `shadow`, `off`/`shadow`/`revert`) is X1's scoped post-merge backstop
+   (`plugins/integration-queue/src/post-merge.ts` and the single moved-check plan `src/post-merge-plan.ts`). The consumer
+   tick starts `landq.sh post-merge` every `LANDQ_POST_MERGE_EVERY` (300 s). The job reuses main-check's complete unit
+   reds in `known-reds.txt`, subtracts `main-system/reds.txt`, and confirms a culprit on its parent and itself from
+   main-check's recorded runs before acting. In `shadow` it only logs what it would revert (one `post-merge (shadow):
+   would revert <culprit> on <tip> …` line in `land-queue.log` and `post-merge.log`) and appends the escape to
+   `<state>/post-merge.jsonl`; no revert is called. A dependent later commit blocks it, names the incident owner from
+   `main_check_leads` and says to hold dispatch for the check's inputs; `revert` reverts through a worktree, verifies
+   the moved checks, publishes conditionally and halts past `LANDQ_POST_MERGE_RED_MINUTES` (30 min/day). `report.ts`
+   reads the ledger into `postMerge.escaped`, `reverted`, `blocked` and `escapedPer100Landings`. The gate owns every
+   moved check too until one family is rolled over; global guards stay pre-merge because M1 cannot scope their red.
 
-| Variable              | Meaning                                                                  |
-| --------------------- | ------------------------------------------------------------------------ |
-| `LANDQ_CONFIG`        | the queue config, default `landq.conf` beside `landq.sh`                 |
-| `NOTRECODE_FLEET_DIR` | overrides `fleet` (`land-queue.log`, `land-remote.txt`)                  |
-| `LANDQ_DIR`           | the queue's state; default `<fleet>/landq`                               |
-| `LANDQ_BATCH`         | lines per batch, default 4; 1 lands one line at a time                   |
-| `LANDQ_LANDERS`       | overrides the host lines (tests); its hosts use the two variables below  |
-| `LANDQ_LANDER_CONFIG` | the lander.conf path for hosts named by `LANDQ_LANDERS` / `LANDQ_LANDER` |
-| `LANDQ_LAND_CMD`      | the land command for those hosts                                         |
-| `LANDQ_LANDERS_NEVER` | overrides `never`; unset everywhere it is `emi emi-wsl`                  |
-| `LANDQ_LANDER`        | one fixed lander (overrides the list; tests use a fake)                  |
-| `LANDQ_NO_START`      | `1`: `enqueue` does not start a consumer (tests)                         |
-| `LANDQ_STATE`         | overrides `state`, default `$LANDQ_DIR/state`                            |
-| `LANDQ_REPO`          | overrides `repo`, the bare repo the consumer fetches and pushes from     |
-| `LANDQ_ORIGIN_URL`    | overrides `origin`, used once to create that repo                        |
-| `LANDQ_PROBE_TTL`     | seconds a cached probe result is trusted, default 600                    |
-| `LANDQ_REQUIRE_PUSH`  | `1`: also prove `git push --dry-run` on a candidate (not needed under C) |
+| Variable                       | Meaning                                                                                        |
+| ------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `LANDQ_CONFIG`                 | the queue config, default `landq.conf` beside `landq.sh`                                       |
+| `NOTRECODE_FLEET_DIR`          | overrides `fleet` (`land-queue.log`, `land-remote.txt`)                                        |
+| `LANDQ_DIR`                    | the queue's state; default `<fleet>/landq`                                                     |
+| `LANDQ_BATCH`                  | lines per batch, default 8; 1 lands one line at a time                                         |
+| `LANDQ_BATCH_SECONDS`          | predicted gate seconds one batch may add up to, default 900                                    |
+| `LANDQ_LANDERS`                | overrides the host lines (tests); its hosts use the two variables below                        |
+| `LANDQ_LANDER_CONFIG`          | the lander.conf path for hosts named by `LANDQ_LANDERS` / `LANDQ_LANDER`                       |
+| `LANDQ_LAND_CMD`               | the land command for those hosts                                                               |
+| `LANDQ_LANDERS_NEVER`          | overrides `never`; unset, the queue config's own `never=` line decides                         |
+| `LANDQ_LANDER`                 | one fixed lander (overrides the list; tests use a fake)                                        |
+| `LANDQ_NO_START`               | `1`: `enqueue` does not start a consumer (tests)                                               |
+| `LANDQ_STATE`                  | overrides `state`, default `$LANDQ_DIR/state`                                                  |
+| `LANDQ_REPO`                   | overrides `repo`, the bare repo the consumer fetches and pushes from                           |
+| `LANDQ_ORIGIN_URL`             | overrides `origin`, used once to create that repo                                              |
+| `LANDQ_PROBE_TTL`              | seconds a cached probe result is trusted, default 600                                          |
+| `LANDQ_MAIN_SYSTEM_EVERY`      | seconds a `main-system/reds.txt` baseline may age before the tick runs it again, default 21600 |
+| `LANDQ_MAIN_SYSTEM_LINES`      | commits main may move past `main-system/last-sha` before the tick runs it again, default 20    |
+| `LANDQ_POST_MERGE`             | X1 post-merge mode: `shadow` (default), `revert` or `off` (`post_merge=` in landq.conf)        |
+| `LANDQ_POST_MERGE_EVERY`       | seconds between consumer post-merge starts, default 300                                        |
+| `LANDQ_POST_MERGE_RED_MINUTES` | daily red-tree-minutes cap that halts a revert rollout, default 30                             |
+| `LANDQ_REQUIRE_PUSH`           | `1`: also prove `git push --dry-run` on a candidate (not needed under C)                       |
 
-`test/landq-stub.sh` runs it against a fake fleet: states, requeue caps, cancel, stale and unreachable owners, the
-heartbeat, budgets, lanes, lander failover (dead host, a host that cannot push, `emi` never picked) and the queue-host
-push of a verified commit (token, stale holder refused, main moved). `test/land-git-verify-stub.sh` checks that
+`landq.sh` is a launcher for `plugins/integration-queue/src/landing-ledger-main.ts` (the plugin README, "The landing
+queue CLI"); landq.conf's `checkout=` key (`setup-lander.sh --queue --checkout <dir>`, or `LANDQ_CHECKOUT`) names the
+main checkout it runs from. The `plugins/integration-queue/test/fleet-*.test.ts` files cover what `test/landq-stub.sh`
+used to: states, requeue caps, cancel, stale and unreachable owners, the heartbeat, budgets, lanes, lander failover and
+the queue-host push of a verified commit (token, stale holder refused, main moved). `test/land-git-verify-stub.sh` checks that
 `land-git.sh` prints `LANDED …` and never touches origin. `test/known-reds-record-stub.sh [<land-git.sh>]` checks that
 triage answers a failing file from main-check's recorded run (its `results.json` `failed` flag and the sha beside the
 map) instead of reinstalling and rerunning it on main, and still reruns a file no record saw or one a landing touched
@@ -143,8 +247,8 @@ gated on an idle lander first, never on the live one:
 tooling/land-queue/precheck.sh <branch>...   # the same stage, derived preflight, selected checks and tree guards
 ```
 
-It picks the first candidate of `landq.conf` whose `/tmp/land-git.lock` is free, starting with `cachyos-x8664-alex`
-(`LANDQ_PRECHECK_FIRST`, or `LANDQ_PRECHECK_HOST` to force one, skipping `never`), runs `land-git.sh` there with
+It picks the first candidate of `landq.conf` whose `/tmp/land-git.lock` is free, in the queue's own order
+(`LANDQ_PRECHECK_FIRST` names one to try first, `LANDQ_PRECHECK_HOST` forces one, `never` is skipped), runs `land-git.sh` there with
 `LAND_PRECHECK=1`, and prints the same verdict lines a landing prints: `PRECHECK OK <sha>` plus one `VERDICT` per line
 (`precheck=1`), or the refusal. It prints no `LANDED` line, so the queue has nothing to push, and it never touches main's
 known reds. Exit 0 every line ready, 1 a refusal, 2 no idle lander or config. Queue only after a green precheck
@@ -171,8 +275,22 @@ gate that never lands records nothing as pushed. The verdict carries `SLOW <n>x 
 the gate took over 1.5 times the median of the previous seven days' gates in the same mode (at least five of them). The
 consumer mirrors the file to `$LANDQ_DIR/gates.jsonl` after each batch.
 
-A refusal also carries what a helper needs to fix it without an ssh roundtrip (2026-12-08,
-[docs/research/land-parity-2026-12-08.md](../../docs/research/land-parity-2026-12-08.md) #2): the verdict ends with
+A refusal names every red step at once (`gate=<first red step> reds=<step>,<step> first=<line> | also red <step>: <line>`): `gate=` stays the first one, which the ledger and the stats read, the repro reruns each red step and the kept tail shows each under a `== <step>` header (2026-12-13: one line was refused eight times in an hour, once per cheap step the same gate had already seen red; `test/all-reds-stub.sh`). A single line keeps its test run when a cheap step is red (`LAND_FAIL_FAST=batch`, the default; `always` ends the slow steps for every gate as before), so its test reds join the same refusal; a features red beside a generator red is repaired with it (`derived_fix` checks features again).
+
+The scoped re-gate (land-10x R5, `LAND_REGATE=1`, off by default; owner 2026-12-13: a refused line must never pay for a full re-gate): a refused batch of one leaves a record beside the gate folder (`<gates>-regate/<branch>.json`: the refused tip, the steps that were red, ended early or untested, the failing test files). The next gate of that branch on the same host asks `plugins/integration-queue/src/landing-regate-main.ts plan` for the fix (the refused tip merged onto today's main, against the tree staged now) and runs the red steps plus the steps whose declared inputs the fix touches; the rest are reused and count green. A green lint the fix touched runs oxlint on the changed files, knip, and `plans:check` when a plan moved; a green fmt checks the changed files; the unit selection reads the fix instead of the whole stack, plus the files that failed. A requeue that only rebased reruns the red steps alone; a fix through the toolchain (`package.json`, the lockfile, a tsconfig) and anything the planner cannot read get a full gate. The verdict says `regate <mode>: ran … reused …`. `test/regate-stub.sh` proves the gate side, `plugins/integration-queue/test/fleet-regate.test.ts` the planner.
+
+A gate records the failed tests it _accepted_ apart from the ones that passed (F1): `plugins/integration-queue/src/flake-decision-main.ts`
+decides each failed test (the same configuration rerun passed it, a quarantine entry covers its exact signature, the base
+reproduces it, or it is this line's own red), the shell appends one `waived=<signature>|<test id>` token per acceptance,
+separated by `;;`, and `parseWaived` keeps them in the record's `waived` array. An older line has none, which decodes as
+no waiver. A waiver is a known doubt, not a pass: the escaped-regression metric counts the line if that signature later
+causes a revert. Wired shadow first (2026-12-14): `land-git.sh`'s triage has the gate's own run and the rerun write
+vitest's JSON (`--reporter=json --outputFile.json`), puts that pair to the CLI and logs its verdict beside the gate's
+own `flaky=N` (the note, the refusal line and `select.note`); the CLI reads a vitest report directly, so the shell never
+re-implements the failed ids or the frames. Nothing reads the verdict yet: no `waived=` token and no rc. `test/flake-shadow-stub.sh`
+proves the wiring; a run that left no report (sharded, cache-served, rerun alone) says so instead of guessing.
+
+A refusal also carries what a helper needs to fix it without an ssh roundtrip (after land's `repro`): the verdict ends with
 `repro=<sha> <command>`, the staged commit and one command that installs then reruns exactly the red step (the failing test
 files, or `node --run lint` and its siblings for a static gate), and the record keeps it as `repro{sha,run}` beside
 `tail`, the failing log's last 40 lines (ANSI stripped, 200 columns each). `landq.sh status --json` splices both fields
@@ -187,10 +305,157 @@ The backfill reads the verdicts that carry a gate time (2026-12-06 evening onwar
 `=== <time> git-batch` header and folds a pushed batch into one record. On 2026-12-07 at 10:17 it found 99 gates: p50
 4m44s, p90 9m25s, 70 % of them the whole unit project (added 29, toolchain 24, unrecorded input 14, deleted 2).
 
+## The honest refusal report
+
+The refusal numbers used to come from an unversioned script over the same three files, and two holes made them unusable
+as a baseline: a row the queue writes as `refused` may hold no verdict at all (a timeout, a host that answered nothing, a
+commit the push never received), and a line enqueued again after a refusal writes a second `refused` row for the one
+submission. `report.ts` reconciles both before counting anything: every gate entry gets one terminal verdict, a requeue is
+an attempt of one submission, a hold is a hold, and an abandoned line is an abandoned submission counted apart.
+
+```sh
+node tooling/land-queue/report.ts --state <queue state dir> [--reds <dir>] [--since <time>] [--until <time>] \
+  [--files <tsv>] [--ops <queue-ops.log>] [--gates <gates.jsonl>] [--offset <+HH:MM>] [--json | --rows]
+```
+
+**The `--state` contract.** The report reads a directory, never a path of its own, and never writes:
+
+1. `ledger.tsv` (required) — `<seq> <time> <branch> <state> <detail>`. `state` is the queue's own: `queued`, `running`,
+   `pushed`, `refused`, `host-failed`, `cancelled`, and `held` for a queue that parks a line. `seq` names an entry, so a
+   requeue writes a second `refused` row under the same `seq`; the report keys rows by their line, not by `seq`.
+2. `gates.jsonl` (required, or `--gates`) — one `GateRecord` per gate, through the Schema `gates-main.ts` writes: it names
+   the batch a refusal belonged to. A record written before `repro`/`tail` existed does not decode and is counted as such.
+3. `queue-ops.log` (required, or `--ops`) — `<iso> QUEUED|REPLACED <id12> <branch>`, the commit each enqueue carried. A
+   changed-files table (`--files <tsv>`, `<id12>\t<paths>`) turns it into what a line touched; without it no culprit, no
+   selection recall, and `red already on main` reads proximity alone.
+4. `known-reds.txt` and its `known-reds.txt.bak*` snapshots (optional, `--reds` when the queue mirrors them below its
+   ledger) — `main <sha> <time>` then `red <test file> > …`, the only record of which reds main carried on which sha.
+   `flakes.txt` beside them names a test that passed on the retry.
+5. `post-merge.jsonl` (optional) — the X1 backstop's incident ledger, one JSON row per escaped post-merge red with
+   `escaped`, `reverted` and `blocked` fields; the report counts them into `postMerge.escaped`, `reverted`, `blocked`
+   and `escapedPer100Landings` (reverts also add to `interventions.postMergeReverts`).
+
+A missing required file is an error naming the path and the flag that points elsewhere, never an empty result. `--since`
+and `--until` take `YYYY-MM-DD` or `YYYY-MM-DD HH:MM:SS`; the ledger, gates and snapshots write the queue host's wall clock
+and `queue-ops.log` UTC, so `--offset` (default `+01:00`) is how the two are read on one clock.
+
+**The four metrics.**
+
+1. **Refusal rate** — refusals / (refusals + pushes), with the old classifier's class table (its labels and its rules,
+   ported into the repo) and the class's share. `raw` keeps the old denominator (every `refused` row, requalification
+   off) so the two can be compared; `reconciled` drops the no-verdict rows and says how many.
+2. **First-attempt pass rate** — the share of original submissions whose first attempt pushed, overall and per cause: for
+   each class, the submissions whose first attempt it refused, how many landed, how many went green on the next attempt,
+   and how many were abandoned.
+3. **Refusals per landed line** — every refused attempt over the landed lines of the window.
+4. **Interventions per landed line** (the headline) — refusals + intake rebases + post-merge reverts, each counted once and
+   attributed to the line it landed on, over the landed lines, with the median repair time (a landed submission's push
+   minus its first refusal). Beside it, **original submissions needing intervention**: a submission with at least one
+   refused attempt, once, however many attempts. Work moved to intake or post-merge is charged here, never counted as a
+   saving, and a refusal of an abandoned submission is listed apart instead of charged to a line that never landed.
+
+Holds, requeues (an attempt after a refusal or a no-verdict) and abandoned submissions are listed separately. A held line
+is a hold, never a refusal, and it is neither landed nor abandoned.
+
+**Incidents and selection recall.** A red snapshot opens one incident per red and the next snapshot closes it, so a main
+red is one incident and not N refusals. Each incident carries its first and last red sha, the refusals it caused, the fix
+that touched the same inputs, and an origin from named evidence: `selection-miss` (a queue push in the 6 h before it
+touched the red's test or package), `direct-push` (the red's main sha is no queue push's commit), `flake` (`flakes.txt`
+names the same test within 12 h), `environment` (a host-failure marker beside the red — none in this state), else
+`unknown`. A gate-green line with a known culprit is a **selection miss** and names the input or check its selection would
+need; an incident with no such line is listed as escaped, never blamed on the selection. Without a snapshot a red
+discovered on two refused lines is still one incident, marked `two-lines`, with its first red sha and culprit unknown.
+
+**What it refuses to fake.** Any metric this state cannot answer is named in `unverified` (holds, intake rebases,
+post-merge reverts, escaped regressions, gate percentiles) rather than printed as a zero it never observed, and every
+place the report and the old classifier disagree is named in `discrepancies`: the requalified no-verdict rows, the
+fingerprint cut, the proximity windows, the enqueue-time file attribution.
+
+Golden check on the 2026-12-13 21:50 state directory: `--since '2026-12-11 00:00:00' --until '2026-12-13 21:50:00'`
+printed the known split exactly — 290 refusals, 340 pushes, 46.0 % — and the class table of `refusal-drop/plan.md`
+(72 / 55 / 52 / 44 / 41 / 14 / 5 / 7) row for row against the old `classify.mjs --rows`. On the same window, reconciled:
+238 refusals out of 578 entries (41.2 %, the 52 no-verdict rows removed), 0.70 refusals per landed line, **0.48
+interventions per landed line** with a 1h29m median repair, and 150 of 418 original submissions needing an intervention.
+The 25 reds a snapshot carries with no refusal in the window are named; the incidents without a snapshot are `two-lines`
+and their first red sha stays unknown.
+
+## A static step refuses only on a new diagnostic (M3)
+
+A red static step does not by itself mean the line broke it: main may already be red in the same file (26 of the gate
+refusals in the 3-day sample were lint, 8 fmt, 5 typecheck, 5 features). `static-diff` compares the step's findings on the
+staged tree with the base's set and refuses only on a finding the base does not show.
+
+The key is `(path, rule, normalized message, symbol)`, never a line or column: a diagnostic that moved because the line
+added code above it is the same diagnostic. Each path is rewritten against the checkout root (`<ws>/tooling/x.ts`, so a
+lander's absolute path and the repo-relative one are one finding), line and column numbers leave the message, whitespace
+runs collapse, rows under `node_modules/`, `dist/` and `.tmp/` are not findings, and both sides sort by code point. A
+multiset, so a finding the line repeats twice where the base has it once is one new finding.
+
+| base's set for the step                                               | the step's scan                 | decision     | what the gate does                                  |
+| --------------------------------------------------------------------- | ------------------------------- | ------------ | --------------------------------------------------- |
+| known                                                                 | whole                           | new findings | `refuse`, naming each `path rule message`           |
+| known                                                                 | whole                           | none         | `pass`; base-only findings are listed as `resolved` |
+| known                                                                 | incomplete                      | —            | `unknown`                                           |
+| not known (no record, or a record holding no diagnostic for the step) | any                             | —            | `unknown`                                           |
+| any                                                                   | red but names no parsed finding | —            | `unknown`                                           |
+
+`unknown` is never a pass: the caller keeps today's verdict (refuse on the step's red) and the printed `shadow:` line says
+so next to the gate's verdict, which is what a shadow rollout measures before it enforces. Exit codes: `0` pass, `1`
+refuse, `3` unknown (keep today's behaviour), `2` usage.
+
+The base's set comes from the per-sha base-status record (C1, `plugins/integration-queue/src/base-status.ts`) or from a
+captured base output when a preview or a lander kept the base's run. A record that holds no diagnostic for the step never
+proves the step ran on that sha, so the decision is `unknown`, never green — the safe direction. A writer stores what
+`--emit text` prints (one `step<TAB>path<TAB>rule<TAB>message` line each, so a record merged from several steps stays
+attributable); the flat `file rule message` form a writer already holds is read too, its rule token selecting the step.
+
+```sh
+node tooling/land-queue/static-diff-main.ts --step lint --output "$G/lint.log" --base "$main" --state "$LANDQ_STATE" --root "$W"
+node tooling/land-queue/static-diff-main.ts --step typecheck --output "$G/typecheck.log" --base-output "$G/typecheck-base.log" --root "$W" --emit json
+node tooling/land-queue/static-diff-main.ts --step lint --output "$O/static/lint.log" --root "$W" --findings  # the writer's side
+```
+
+The parsers read what the steps print: oxlint's human and `--format=json` findings (antislop rules are oxlint rules), the
+knip `over cap:` blocks of `lint`, `tsrs`/`tsc` `path(line,col): error TSxxxx: message`, `oxfmt --check`'s file list,
+`regen --check`'s `stale:` list, the feature map's `✗ <kind>:` findings and `features:check`'s `✗ broken|cap` rows. The
+gate's result-cache wrapper (`{task, key, ok, detail}`) is unwrapped; `detail: "stored"` keeps its findings in the result
+store, so it is `unknown`. The tested fixture set is `tooling/land-queue/test/fixtures/static-diff/` (one real capture per
+step, then a base/line pair per falsifiable case), driven by `test/static-diff.test.ts`.
+
+**Who writes the record.** main-check runs the gate's own six commands on main after a complete run
+(`tooling/land-queue/static-steps.sh`, in parallel and below a gate's test steps), lists their findings with
+`static-diff-main.ts --findings` (one `step<TAB>path<TAB>rule<TAB>message` line each) and writes them three places: the
+queue state's record for the hold (`base-status-main.ts write --source main-check --diagnostics`, on the queue host) and
+the record beside every candidate lander's known reds (`<folder of LANDER_KNOWN_REDS>/base-status/<sha>.json`). The gate
+runs on a lander, which has no copy of the queue host's state, so that copy is the one its comparison reads. A step
+that could not run, or whose parser could not read its log, stores nothing for itself: the next gate answers `unknown`
+for it, never green. The queue state's record keeps a diagnostic another writer stored for the same sha
+(`BaseStatusRules.merge`), because main-check's known-reds seed and its static writer describe one tree a tick apart.
+
+**The gate's shadow.** `land-git.sh` asks the comparison for every static step it saw red, after the derived repair so it
+reads the logs the verdict reads, and logs the first line beside the step's refusal
+(`…; static-diff lint: pass — 0 new, 3 resolved, 0 same`), the whole report in `<gate>/static-shadow.log`, and one
+`m3 …` line in `<gate>/select.note`. The gate is not changed yet: `pass` is a note, `refuse` agrees with it, and `unknown`
+keeps today's behaviour, so the day's refusals can be counted for flips before the decision is enforced
+(`test/static-shadow-stub.sh`).
+
+## Why a landing stays near three minutes
+
+The owner asked for a batch of four to land in 3–6 minutes, not 6–20. What closed the gap, by seconds saved per hour
+of work: the selector fills a recorded-seconds budget (`LAND_TEST_BUDGET`, default 900 s, about 75–130 s wall) in tier
+order — changed test files, tree guards, same-package tests, files whose source imports a changed module, then the
+rest shortest first — and defers the rest to main-check, which names a deferred red within about 15 minutes; a
+whole-project refusal spends the same budget; long poles move to the system project; known reds come from
+main-check's results for the tip instead of a reinstall and rerun; typecheck, lint and regen run below the test steps
+(`LAND_STATIC_NICE`), since their p90 was contention for the same cores. Taken from Ataraxy Labs' land: `repro` and
+the failing tail in every refusal, `untested` and the test lock, `advise` (`test-select --advise`). Not taken: signed
+per-landing attestations and `land verify` (no third party to convince inside one owner's fleet), kept build
+outputs, SDKs and GitHub integrations.
+
 ## What a verdict says about test coverage
 
-Every verdict carries two more clauses, both advice and never a refusal (2026-12-08,
-[docs/research/land-parity-2026-12-08.md](../../docs/research/land-parity-2026-12-08.md) #5):
+Every verdict carries two more clauses, both advice and never a refusal (after land's `untested` and
+`removed_tests` / `tests_changed`):
 
 - `untested N (<paths>)`: the changed files no selected unit file read, from main-check's traced-reader record
   (`reads.json`). It names the escape that landed `notre fleet drain` with no recorded edge to
@@ -203,3 +468,13 @@ Every verdict carries two more clauses, both advice and never a refusal (2026-12
 `verdict-notes.ts` computes both (the gate's `selected.files` against `LANDER_TEST_MAP/reads.json` and the stack's diff
 against `LAND_BASE`), writes `$G/verdict-notes.json`, and `land-git.sh` appends its clause to the READY and refusal
 verdicts. `test/verdict-notes-stub.sh` drives it against a scratch repository and the real `land()` lines.
+
+The queue requeues the refusals a line did not cause (`plugins/integration-queue/src/landing-guard.ts`; 28 of 81 refusals on
+2026-12-13). A line the lander left without a verdict (a batch killed after one line's verdict) or READY but never pushed
+is requeued at most twice (`LANDQ_INFRA_RETRIES`), and that lander gets no batch until a forced probe passes. A static or
+test refusal whose first red line, timings and cache keys stripped, already refused another branch in another batch within
+two hours (`LANDQ_EXCUSE_TTL`) is held until main@origin moves, then gates again, and the first refusal of the pair is held
+with it. It is never excused when the line changes the file that red line names, or when its files cannot be read, and
+at most twice per entry (`LANDQ_EXCUSE_MAX`). A hold that outlives the TTL is refused with the red line. Every requeue
+carries `key=<branch>@<main sha>`, and one key never requeues an entry twice. Conflicts are never excused, and
+`LANDQ_GUARD=0` turns all of it off. `plugins/integration-queue/test/fleet-guard.test.ts` proves each guard.

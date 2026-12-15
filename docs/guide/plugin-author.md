@@ -32,15 +32,15 @@ Read [PRINCIPLES.md](../../PRINCIPLES.md) once: the rules below follow from it.
 1. `id` is lower-case and becomes the first segment of every operation (`hello.*`) and the `notre hello …` command group.
    A third-party plugin generates commands only under its own group.
 2. `entry` is the module whose default export is the plugin; `config` names the export holding its config Schema.
-3. `capabilities.operations` lists what it serves; `requires.plugins` and `requires.operations` what it needs (the manager refuses to enable it without them, with the command that fixes each), and `requires.notrecode` pins the plugin API it is written against (`pluginApiVersion`). A dependency may pin a range (`{ "id": "hello-dependency", "version": "^1.2" }`), and `requires.resources` asks for binaries on the `PATH`, environment variables and `memoryMb`; one `PluginRequirementsMissing` reports every unmet item with its `fix` before anything is written. Ranges are an npm subset (`1.2.3`, `1.2`, `^1.2`, `~1.2`, `>=1 <2`, `^1 || ^2`), no hyphen ranges. `placement` (`local` default) is recorded and shown; a non-local one runs locally with a diagnostic until a loader exists.
+3. `capabilities.operations` lists what it serves; `requires.plugins` and `requires.operations` what it needs (the manager refuses to enable it without them, with the command that fixes each), and `requires.notrecode` pins the plugin API it is written against (`pluginApiVersion`). `after` names plugins it boots after when they are on, without needing them; the distribution's built-ins boot in `requires` and `after` order. A dependency may pin a range (`{ "id": "hello-dependency", "version": "^1.2" }`), and `requires.resources` asks for binaries on the `PATH`, environment variables and `memoryMb`; one `PluginRequirementsMissing` reports every unmet item with its `fix` before anything is written. Ranges are an npm subset (`1.2.3`, `1.2`, `^1.2`, `~1.2`, `>=1 <2`, `^1 || ^2`), no hyphen ranges. `placement` (`local` default) is recorded and shown; a non-local one runs locally with a diagnostic until a loader exists.
 4. `onboarding` (not needed here) adds guided setup steps: see the greeter example in the manager's README.
 
 The `package.json` beside it holds nothing NOTREcode-specific: NOTREcode, Effect and the kernel are peers the installation
 provides. A plugin imports these, and the installation answers each with the copy it runs, so services and schemas are
-the host's own: `effect`, `effect/encoding`, `effect/process`, `effect/sql`, `@effect/platform-node/NodeSocket`, `@notrecode/kernel`,
+the host's own: `effect`, `effect/encoding`, `effect/process`, `effect/sql`, `@effect/platform-node/NodeSocket`, every `@notrecode/kernel/*` subpath (`operation`, `contribution`, `plugin`, …; there is no root),
 `@notrecode/runtime`, `@notrecode/mcp`, `@notrecode/mcp/contracts`, `@notrecode/storage`, `@notrecode/tools-core/workspace`,
-`@notrecode/docklayout/contracts`, `@notrecode/docklayout/serve-ui` and `@notrecode/runtime-contracts/` `ui`, `http-streams`, `page-commands`,
-`redacted-string`, `secrets` (`packages/runtime/src/plugin-api-modules.ts`). Anything else the plugin bundles or installs
+`@notrecode/docklayout/contracts` and `@notrecode/runtime-contracts/` `exposure`, `ui`, `ui-host`, `http-streams`, `page-commands`,
+`redacted-string`, `secrets`, `services` (`packages/runtime/src/plugin-api-modules.ts`). Anything else the plugin bundles or installs
 beside itself.
 
 <!-- include: hello-plugin/package.json -->
@@ -104,12 +104,15 @@ change: it lists the declarations (`ui.contributions`), loads each body the firs
 `ui.module` operation, so it also works over the relay) and draws it. The worked example is [`hello-panel/`](hello-panel/),
 two Effect UI bodies, proved by
 [hello-panel/test/ui.test.ts](hello-panel/test/ui.test.ts) and, in a real browser,
-[apps/web/test/workbench.system.test.ts](../../apps/web/test/workbench.system.test.ts):
+[apps/web/test/workbench.system.test.ts](../../apps/web/test/workbench.system.test.ts). It is also a plugin you can
+install (`notre plugins add docs/guide/hello-panel`): its manifest names the `ui.*` operations it contributes to and its
+entry exports them as `contracts`, because an installed plugin runs isolated and an isolated plugin's `whenLoaded`
+contributions match only the operations its entry exports.
 
 ```ts
-import { serveUiFolder } from '@notrecode/docklayout/serve-ui'
-import { definePlugin } from '@notrecode/kernel'
-import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { serveUiFolder } from '@notrecode/runtime-contracts/ui-host'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { contributeUi, uiContributions, uiModule } from '@notrecode/runtime-contracts/ui'
 import { Effect, Path } from 'effect'
 
 /**
@@ -118,6 +121,9 @@ import { Effect, Path } from 'effect'
  * served from this folder by `serveUiFolder`; the web app needs no change to show them. Each body draws an Effect UI
  * component through the plugin UI API, and the page mounts it as an island.
  */
+// An isolated install matches only the operations the entry exports; the manifest declares the same two.
+export const contracts = [uiContributions, uiModule]
+
 export default definePlugin({
   id: 'scratchpad',
   version: '1.0.0',
@@ -178,14 +184,14 @@ export default definePlugin({
      work that calls the kernel.
    - `api.kit.Popover` (`@effect/ui-kit`'s): a list that opens from a chip is this Popover, the
      page's one popover: a press outside or Escape closes it and the focus goes back to the chip
-     (`plugins/server-clients/ui/clients-chip.js`).
+     (`plugins/server-clients/src/ui/clients-chip.ts`).
    - `api.Schema`, `api.Effect`, `api.Option`, `api.invoke(operationId, input)`, `api.toast(...)`: the page's own Effect, so a call is
      the same kernel call as any client's, checked and granted the same way.
    - `api.stream(operationId, input)` and `api.Stream` (`map`, `filter`, `mapEffect`, `catch`, `unwrap`, `make`, `empty`):
      a subscription followed on the page's own stream channel (resumed across reconnects, shared with identical
      followers), each element as JSON. Follow it from the component's
      `subscriptions` (`api.ui.Subscription.make('changes', api.stream(...).pipe(api.Stream.mapEffect(decode), …))`) and
-     decode each element with your Schema; `plugins/presence/ui/watching.js` follows `presence.changed` this way. A page
+     decode each element with your Schema; `plugins/presence/src/ui/watching.ts` follows `presence.changed` this way. A page
      that cannot stream fails it with `StreamUnavailable`.
    - `api.dialog.confirm({ title, body, confirmLabel, tone })` and `api.dialog.ask(request)`: a question a person answers
      in the page's one dialog, asked in your plugin's name (the page sets `plugin`; a module cannot ask as another). It
@@ -245,7 +251,7 @@ export default definePlugin({
    }
    ```
 
-A body that reads data writes the read as a Command, as `plugins/presence/ui/watching.js` does: `class Load extends
+A body that reads data writes the read as a Command, as `plugins/presence/src/ui/watching.ts` does: `class Load extends
 api.ui.Command.Service()('scratchpad/Load', { args: {}, success: Message }) {}`, a `Load.toLayer(...)` whose function
 calls `api.invoke` or `api.params`, and `Component.provide([…])` on the component the factory returns.
 
@@ -335,6 +341,14 @@ The members settings tab (`plugins/members/ui/scenes.ts`) is the worked example.
     answer; the first template that fills wins) and the page command a press runs. The web status bar, the TUI status
     line and `notre status` all draw it from that one declaration; while `field` counts zero, or the query fails, it draws
     nothing.
+14. **A panel's header actions are data**: `PanelKind.actions` (title, icon, page command, input, `primary`), as VS Code's
+    view `menus`. The frame draws them where the panel sits now: the view's own title row in the main area and on a phone
+    (Linear), the sidebar's title bar in a sidebar; `primary` actions show inline in declared order up to the bar's
+    budget, the rest fold into `⋯`. They are always visible, never on hover only, and a disabled one stays in place dimmed
+    with its reason in the tip.
+15. **A row kind names its actions**: `RowKind.rowActions`, at most eight operation ids in order. With the row focused,
+    ⌘K lists them above everything else, the first two answer Enter and Mod+Enter, and each reads as its verb under the
+    row's heading (`Thread: Fix login` › `Archive`), as Raycast's action panel does.
 
 Try it in the dev app: `NOTRECODE_WEB_PLUGINS=docs/guide/hello-panel/src/plugin.ts pnpm --filter @notrecode/web run dev`
 (`NOTRECODE_WEB_ENABLE=members` also turns on a built-in that is off by default).

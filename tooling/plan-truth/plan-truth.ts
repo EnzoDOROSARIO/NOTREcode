@@ -132,6 +132,7 @@ const check = Effect.fn('PlanTruth.check')(function* (root: string) {
     ),
   )
   const generated = yield* fs.readFileString(path.join(root, operationsTable)).pipe(Effect.orElseSucceed(() => ''))
+
   return {
     suspects: suspectsOf({ rows: rows.flat(), fileExists: name => present.has(name), operations: operationsOf(generated) }),
     duplicates: texts.flatMap(duplicateIds),

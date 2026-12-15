@@ -4,7 +4,7 @@ import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { computeAdapterCreate, computeAdapterDestroy, computeAdapterStart, computePlugin, computeProviders } from '@notrecode/compute'
 import { fleetEnroll, fleetPlugin, fleetRun } from '@notrecode/fleet'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Layer, Option, Path, Redacted } from 'effect'
 import { cloudIsolation, MicrovmCloudCli, microvmCloudPlugin, type MicrovmCloudPluginOptions } from '../src/index.ts'
@@ -47,6 +47,7 @@ const scratch = Effect.gen(function* () {
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })
   yield* fs.writeFileString(path.join(workspace, 'scratch.txt'), 'hello from the workspace\n')
+
   return { root, workspace, db: path.join(root, 'compute.sqlite'), state: path.join(root, 'msb-state'), log: path.join(root, 'msb-argv.log') }
 })
 type Scratch = Effect.Success<typeof scratch>
@@ -148,6 +149,7 @@ const msbFixture = (dir: Scratch) =>
       ].join('\n'),
     )
     yield* fs.chmod(msb, 0o755)
+
     const read = fs.readFileString(dir.log).pipe(Effect.orElseSucceed(() => ''))
     const sandboxes = fs.readDirectory(dir.state).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
     return { msb, shim, bin, readLog: read, sandboxes }
@@ -181,6 +183,7 @@ const boot = Effect.fn('cloud adapter boot')(function* (input: {
     microvmCloudPlugin(input.cloud(coordinator.url)),
   ]).pipe(Effect.provideContext(storage))
   yield* Effect.annotateCurrentSpan({ db: path.basename(input.dir.db) })
+
   return { kernel, coordinator }
 })
 

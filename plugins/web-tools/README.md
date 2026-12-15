@@ -11,10 +11,10 @@ notre web search "effect typescript layers" --limit 5
 notre web providers                                  # which providers exist, which are configured, how to set one up
 ```
 
-Recorded output: [web-fetch](../../apps/cli/artifacts/web-fetch.txt),
-[web-search](../../apps/cli/artifacts/web-search.txt), [web-providers](../../apps/cli/artifacts/web-providers.txt),
-[web-fetch-blocked](../../apps/cli/artifacts/web-fetch-blocked.txt),
-[web-search-unconfigured](../../apps/cli/artifacts/web-search-unconfigured.txt).
+Recorded output: [web-fetch](../../plugins/web-tools/artifacts/web-fetch.txt),
+[web-search](../../plugins/web-tools/artifacts/web-search.txt), [web-providers](../../apps/cli/artifacts/web-providers.txt),
+[web-fetch-blocked](../../plugins/web-tools/artifacts/web-fetch-blocked.txt),
+[web-search-unconfigured](../../plugins/web-tools/artifacts/web-search-unconfigured.txt).
 
 ## Operations
 

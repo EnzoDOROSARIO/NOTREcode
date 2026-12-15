@@ -15,7 +15,7 @@ that crosses into another plugin's files instead of the specifier its package pu
 ### What counts
 
 1. `unexported-subpath`: `import { x } from '@notrecode/observability/src/usage-store.ts'`, when that package's
-   `exports` publishes `@notrecode/observability` and `@notrecode/observability/contracts` but not that subpath.
+   `exports` publishes `@notrecode/observability` and `@notrecode/observability/usage` but not that subpath.
 2. `relative-into-another-plugin`: `import { x } from '../../observability/src/usage-store.ts'`, a relative path whose
    target lands inside another plugin's directory.
 
@@ -28,7 +28,7 @@ the way in. Test files are skipped on purpose: a test drives another plugin's re
 matches that exact pair, so an edited path or specifier stops matching and the crossing fails again.
 
 It is empty: no plugin source reaches into another plugin's internals today. The crossings that exist are test files
-(`plugins/web-app/test/guests.test.ts` imports `../../members/src/plugin.ts`, and its neighbours), which the check skips
+(`plugins/web-auth/test/guests.test.ts` imports `../../members/src/plugin.ts`, and its neighbours), which the check skips
 by design.
 
 ## 2. CLI command modules

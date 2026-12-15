@@ -1,7 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentsGet, agentTools } from '@notrecode/agent-loop/contracts'
-import { contribute, definePlugin, Kernel, layer, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { layer } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Layer } from 'effect'
@@ -36,7 +40,7 @@ const agentToolset = definePlugin({
 const asAgent = withInvocation(agent('agent:coder', { correlationId: 'allowlist-test' }))
 
 describe('code mode allowlist for an agent that defers tools', () => {
-  it.effect('a program may call the deferred catalog, while code.api declares only the tools in the model call', () =>
+  it.effect('a program may call the deferred catalog, while codemode.api declares only the tools in the model call', () =>
     Effect.gen(function* () {
       const ledger = yield* makeLedger
       const kernelLayer = layer([codemode(), fixtures(ledger), agentToolset], { approvalIssuer: approvals, approvalIssuers: ['codemode'] }).pipe(

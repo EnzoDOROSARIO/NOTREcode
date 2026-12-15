@@ -1,4 +1,4 @@
-import { CurrentInvocation, type Invocation } from '@notrecode/kernel'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { Clock, Effect, type FileSystem, Option } from 'effect'
 
 /** What a file said on disk: a later stat compares it with this to detect someone else's change. */
@@ -70,6 +70,7 @@ export const makeReadLedger = (options: { readonly readAt?: boolean; readonly st
       if (kept !== undefined && sameVersion(kept, current)) return undefined
       // A stale receipt here may be newer in the store: another process resumed this thread and wrote the file since.
       const stored = store === undefined ? undefined : yield* store.receipt(owner, absolute)
+
       const receipt = stored ?? kept
       if (receipt === undefined) return 'never-read' as const
       return sameVersion(receipt, current) ? undefined : ('changed-since-read' as const)
@@ -85,6 +86,7 @@ export const makeReadLedger = (options: { readonly readAt?: boolean; readonly st
     Effect.gen(function* () {
       const merged = new Map<string, ReadReceipt>(owners.get(owner) ?? [])
       for (const [absolute, receipt] of store === undefined ? [] : yield* store.all(owner)) merged.set(absolute, receipt)
+
       return Array.from(merged)
     })
 

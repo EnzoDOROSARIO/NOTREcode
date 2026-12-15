@@ -1,10 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
-import { local } from '@notrecode/runtime'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { local, distributionBuiltins } from '@notrecode/runtime'
 import { pluginsDisable, pluginsEnable } from '@notrecode/runtime/plugin-switch-contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { webBuiltins } from '../src/server/profile.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /** What the threads list, Settings and Discover read: each must answer whatever single built-in was just switched on. */
 const surfaces = ['threads.list', 'config.schema', 'secrets.list', 'plugins.catalog', 'ui.contributions', 'plugins.list'] as const
@@ -47,6 +50,7 @@ const brokenSurfaces = (among: ReadonlyArray<string>) =>
         ),
       { concurrency: 'unbounded' },
     )
+
     return results.flatMap(result => (Option.isSome(result) ? [result.value] : []))
   })
 
@@ -71,7 +75,7 @@ describe('every built-in, switched on alone, leaves the others serving', () => {
             plugins: { builtin: { 'secret-stores': { config: { writeTo: 'file' } } } },
           }),
         )
-        const builtins = webBuiltins({ scriptedTurns: undefined, project })
+        const builtins = webBuiltins({ scriptedTurns: undefined, project })(builtinPlugins)
         yield* Effect.gen(function* () {
           const kernel = yield* Kernel
           yield* kernel.invokeEncoded('secrets.set', { alias: 'SCRATCH_TOKEN', value: 'scratch-token-value' })
@@ -94,7 +98,7 @@ describe('every built-in, switched on alone, leaves the others serving', () => {
         }).pipe(
           Effect.scoped,
           Effect.provide(
-            local({ project, pluginLoad: 'off', builtins }).pipe(
+            local({ project, pluginLoad: 'off', builtins: () => builtins }).pipe(
               Layer.provide(
                 Layer.mergeAll(
                   NodeServices.layer,

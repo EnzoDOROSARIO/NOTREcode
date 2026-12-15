@@ -1,6 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, Kernel, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { layerStaticTokens, makeConnectionRegistry, type SessionRecord, serve } from '@notrecode/transport'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, PlatformError, Schema, Stream } from 'effect'
 import { FetchHttpClient } from 'effect/http'
@@ -38,6 +42,7 @@ const served = Effect.gen(function* () {
     Effect.provideService(Kernel, kernel),
     Effect.provide(layerStaticTokens(new Map([[token, { participant: { id: 'me', kind: 'human' }, scope: {} }]]))),
   )
+
   return { registry, url: server.url }
 })
 
@@ -72,6 +77,7 @@ const machineName = Effect.scoped(
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const child = yield* spawner.spawn(ChildProcess.make('uname', ['-n'], { stdin: 'ignore', stderr: 'ignore' }))
     const first = yield* child.stdout.pipe(Stream.decodeText, Stream.splitLines, Stream.runHead)
+
     return Option.map(first, line => line.trim())
   }),
 )

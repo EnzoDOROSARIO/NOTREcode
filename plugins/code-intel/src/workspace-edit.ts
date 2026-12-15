@@ -216,150 +216,152 @@ const locatedOf = (planning: Planning, uri: string): LocatedResult => {
 
 type EntryResult = { readonly _tag: 'Entry'; readonly entry: Entry } | { readonly _tag: 'Directory' } | { readonly _tag: 'TooLarge' }
 
-const entryOf = (planning: Planning, absolute: string): Effect.Effect<EntryResult> =>
-  Effect.gen(function* () {
-    const cached = planning.virtual.get(absolute)
-    if (cached !== undefined) return { _tag: 'Entry', entry: cached }
-    const read = yield* planning.read(absolute)
-    if (read._tag === 'Directory') return { _tag: 'Directory' }
-    if (read._tag === 'TooLarge') return { _tag: 'TooLarge' }
-    if (read._tag === 'Missing') {
-      const entry: Entry = { content: null, origin: undefined }
-      planning.virtual.set(absolute, entry)
-      return { _tag: 'Entry', entry }
-    }
-    planning.disk.set(absolute, read.text)
-    const entry: Entry = { content: read.text, origin: absolute }
+const entryOf = Effect.fn('entry of')(function* (planning: Planning, absolute: string): Effect.fn.Return<EntryResult> {
+  const cached = planning.virtual.get(absolute)
+  if (cached !== undefined) return { _tag: 'Entry', entry: cached }
+  const read = yield* planning.read(absolute)
+
+  if (read._tag === 'Directory') return { _tag: 'Directory' }
+  if (read._tag === 'TooLarge') return { _tag: 'TooLarge' }
+  if (read._tag === 'Missing') {
+    const entry: Entry = { content: null, origin: undefined }
     planning.virtual.set(absolute, entry)
     return { _tag: 'Entry', entry }
-  })
+  }
+  planning.disk.set(absolute, read.text)
+  const entry: Entry = { content: read.text, origin: absolute }
+  planning.virtual.set(absolute, entry)
+  return { _tag: 'Entry', entry }
+})
 
 const relativeOf = (planning: Planning, absolute: string): string =>
   WorkspacePaths.locate({ root: planning.root, path: planning.path, file: absolute })?.relative ?? absolute
 
 const tooLarge = 'the file is over 1 MiB, so notrecode will not edit it'
 
-const planText = (
+const planText = Effect.fn('plan text')(function* (
   planning: Planning,
   operation: { readonly uri: string; readonly version: number | null | undefined; readonly edits: ReadonlyArray<typeof TextEdit.Type> },
-) =>
-  Effect.gen(function* () {
-    const located = locatedOf(planning, operation.uri)
-    if (!located.ok) {
-      planning.refused.push({ path: null, reason: located.reason })
+) {
+  const located = locatedOf(planning, operation.uri)
+  if (!located.ok) {
+    planning.refused.push({ path: null, reason: located.reason })
+    return
+  }
+  const { absolute, relative } = located.located
+  const loaded = yield* entryOf(planning, absolute)
+  if (loaded._tag !== 'Entry') {
+    planning.refused.push({ path: relative, reason: loaded._tag === 'Directory' ? 'the server edited a directory' : tooLarge })
+    return
+  }
+  if (typeof operation.version === 'number') {
+    const sent = planning.versions(operation.uri)
+    if (sent !== undefined && sent !== operation.version) {
+      planning.refused.push({ path: relative, reason: `the server answered for version ${operation.version}, notrecode sent ${sent}` })
       return
     }
-    const { absolute, relative } = located.located
-    const loaded = yield* entryOf(planning, absolute)
-    if (loaded._tag !== 'Entry') {
-      planning.refused.push({ path: relative, reason: loaded._tag === 'Directory' ? 'the server edited a directory' : tooLarge })
-      return
-    }
-    if (typeof operation.version === 'number') {
-      const sent = planning.versions(operation.uri)
-      if (sent !== undefined && sent !== operation.version) {
-        planning.refused.push({ path: relative, reason: `the server answered for version ${operation.version}, notrecode sent ${sent}` })
-        return
-      }
-    }
-    if (loaded.entry.content === null) {
-      planning.refused.push({ path: relative, reason: 'edits a file that does not exist' })
-      return
-    }
-    const applied = WorkspaceEdits.applyTextEdits(loaded.entry.content, operation.edits)
-    if (!applied.ok) {
-      planning.refused.push({ path: relative, reason: applied.reason })
-      return
-    }
-    loaded.entry.content = applied.text
-  })
+  }
+  if (loaded.entry.content === null) {
+    planning.refused.push({ path: relative, reason: 'edits a file that does not exist' })
+    return
+  }
+  const applied = WorkspaceEdits.applyTextEdits(loaded.entry.content, operation.edits)
+  if (!applied.ok) {
+    planning.refused.push({ path: relative, reason: applied.reason })
+    return
+  }
+  loaded.entry.content = applied.text
+})
 
-const planCreate = (planning: Planning, operation: { readonly uri: string; readonly overwrite: boolean; readonly ignoreIfExists: boolean }) =>
-  Effect.gen(function* () {
-    const located = locatedOf(planning, operation.uri)
-    if (!located.ok) {
-      planning.refused.push({ path: null, reason: located.reason })
+const planCreate = Effect.fn('plan create')(function* (
+  planning: Planning,
+  operation: { readonly uri: string; readonly overwrite: boolean; readonly ignoreIfExists: boolean },
+) {
+  const located = locatedOf(planning, operation.uri)
+  if (!located.ok) {
+    planning.refused.push({ path: null, reason: located.reason })
+    return
+  }
+  const { absolute, relative } = located.located
+  const loaded = yield* entryOf(planning, absolute)
+  if (loaded._tag !== 'Entry') {
+    planning.refused.push({ path: relative, reason: loaded._tag === 'Directory' ? 'the server created a directory' : tooLarge })
+    return
+  }
+  if (loaded.entry.content !== null) {
+    if (operation.ignoreIfExists) return
+    if (!operation.overwrite) {
+      planning.refused.push({ path: relative, reason: 'the server created a file that already exists' })
       return
     }
-    const { absolute, relative } = located.located
-    const loaded = yield* entryOf(planning, absolute)
-    if (loaded._tag !== 'Entry') {
-      planning.refused.push({ path: relative, reason: loaded._tag === 'Directory' ? 'the server created a directory' : tooLarge })
-      return
-    }
-    if (loaded.entry.content !== null) {
-      if (operation.ignoreIfExists) return
-      if (!operation.overwrite) {
-        planning.refused.push({ path: relative, reason: 'the server created a file that already exists' })
-        return
-      }
-    }
-    loaded.entry.content = ''
-  })
+  }
+  loaded.entry.content = ''
+})
 
-const planRename = (planning: Planning, operation: { readonly oldUri: string; readonly newUri: string; readonly ignoreIfExists: boolean }) =>
-  Effect.gen(function* () {
-    const source = locatedOf(planning, operation.oldUri)
-    if (!source.ok) {
-      planning.refused.push({ path: null, reason: source.reason })
-      return
-    }
-    const destination = locatedOf(planning, operation.newUri)
-    if (!destination.ok) {
-      planning.refused.push({ path: null, reason: destination.reason })
-      return
-    }
-    const loaded = yield* entryOf(planning, source.located.absolute)
-    if (loaded._tag !== 'Entry') {
-      planning.refused.push({ path: source.located.relative, reason: loaded._tag === 'Directory' ? 'the server renamed a directory' : tooLarge })
-      return
-    }
-    if (loaded.entry.content === null) {
-      planning.refused.push({ path: source.located.relative, reason: 'the file the server renamed does not exist' })
-      return
-    }
-    const target = yield* entryOf(planning, destination.located.absolute)
-    if (target._tag !== 'Entry') {
-      planning.refused.push({
-        path: destination.located.relative,
-        reason: target._tag === 'Directory' ? 'renaming onto a directory is not supported' : tooLarge,
-      })
-      return
-    }
-    if (target.entry.content !== null) {
-      if (operation.ignoreIfExists) return
-      planning.refused.push({ path: destination.located.relative, reason: 'renaming onto an existing file is not supported' })
-      return
-    }
-    target.entry.content = loaded.entry.content
-    target.entry.origin = loaded.entry.origin
-    loaded.entry.content = null
-  })
+const planRename = Effect.fn('plan rename')(function* (
+  planning: Planning,
+  operation: { readonly oldUri: string; readonly newUri: string; readonly ignoreIfExists: boolean },
+) {
+  const source = locatedOf(planning, operation.oldUri)
+  if (!source.ok) {
+    planning.refused.push({ path: null, reason: source.reason })
+    return
+  }
+  const destination = locatedOf(planning, operation.newUri)
+  if (!destination.ok) {
+    planning.refused.push({ path: null, reason: destination.reason })
+    return
+  }
+  const loaded = yield* entryOf(planning, source.located.absolute)
+  if (loaded._tag !== 'Entry') {
+    planning.refused.push({ path: source.located.relative, reason: loaded._tag === 'Directory' ? 'the server renamed a directory' : tooLarge })
+    return
+  }
+  if (loaded.entry.content === null) {
+    planning.refused.push({ path: source.located.relative, reason: 'the file the server renamed does not exist' })
+    return
+  }
+  const target = yield* entryOf(planning, destination.located.absolute)
+  if (target._tag !== 'Entry') {
+    planning.refused.push({
+      path: destination.located.relative,
+      reason: target._tag === 'Directory' ? 'renaming onto a directory is not supported' : tooLarge,
+    })
+    return
+  }
+  if (target.entry.content !== null) {
+    if (operation.ignoreIfExists) return
+    planning.refused.push({ path: destination.located.relative, reason: 'renaming onto an existing file is not supported' })
+    return
+  }
+  target.entry.content = loaded.entry.content
+  target.entry.origin = loaded.entry.origin
+  loaded.entry.content = null
+})
 
-const planDelete = (planning: Planning, operation: { readonly uri: string; readonly ignoreIfNotExists: boolean }) =>
-  Effect.gen(function* () {
-    const located = locatedOf(planning, operation.uri)
-    if (!located.ok) {
-      planning.refused.push({ path: null, reason: located.reason })
-      return
-    }
-    const { absolute, relative } = located.located
-    const loaded = yield* entryOf(planning, absolute)
-    if (loaded._tag === 'Directory') {
-      planning.refused.push({ path: relative, reason: 'deleting directories is not supported' })
-      return
-    }
-    if (loaded._tag === 'TooLarge') {
-      planning.refused.push({ path: relative, reason: tooLarge })
-      return
-    }
-    if (loaded.entry.content === null) {
-      if (operation.ignoreIfNotExists) return
-      planning.refused.push({ path: relative, reason: 'the server deleted a file that does not exist' })
-      return
-    }
-    loaded.entry.content = null
-  })
+const planDelete = Effect.fn('plan delete')(function* (planning: Planning, operation: { readonly uri: string; readonly ignoreIfNotExists: boolean }) {
+  const located = locatedOf(planning, operation.uri)
+  if (!located.ok) {
+    planning.refused.push({ path: null, reason: located.reason })
+    return
+  }
+  const { absolute, relative } = located.located
+  const loaded = yield* entryOf(planning, absolute)
+  if (loaded._tag === 'Directory') {
+    planning.refused.push({ path: relative, reason: 'deleting directories is not supported' })
+    return
+  }
+  if (loaded._tag === 'TooLarge') {
+    planning.refused.push({ path: relative, reason: tooLarge })
+    return
+  }
+  if (loaded.entry.content === null) {
+    if (operation.ignoreIfNotExists) return
+    planning.refused.push({ path: relative, reason: 'the server deleted a file that does not exist' })
+    return
+  }
+  loaded.entry.content = null
+})
 
 const planOperation = (planning: Planning, operation: Operation): Effect.Effect<void> => {
   if (operation._tag === 'Text') return planText(planning, operation)
@@ -510,6 +512,7 @@ export class WorkspaceEdits {
         refused: [],
       }
       yield* Effect.forEach(operationsOf(input.edit), operation => planOperation(planning, operation), { concurrency: 1, discard: true })
+
       return { changes: finalize(planning), refused: planning.refused }
     })
   }

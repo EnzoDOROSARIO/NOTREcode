@@ -4,6 +4,7 @@ import { Digest, Mac, SecureRandom } from 'effect/crypto'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { sameToken } from '@notrecode/runtime-contracts/tokens'
 import { presign, verifyPresigned } from '../../plugins/artifacts/src/sigv4.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Uploads on a Worker, without a multipart body and without a filesystem: `POST /uploads` answers a short-lived
@@ -156,7 +157,7 @@ const routeOf = (pathname: string): Route | null => {
   return complete === 'complete' ? { kind: 'complete', participant, id } : null
 }
 
-const randomId = () => crypto.randomUUID().replace(/-/gu, '')
+const randomId = () => WallClock.randomId().replace(/-/gu, '')
 
 /**
  * The routes' whole behaviour, as one function of its options: mount it with `HttpRouter.add` before the transport's
@@ -207,6 +208,7 @@ export const makeUploadsHandler = (options: UploadsOptions) => {
   const bodyOf = <A>(request: HttpServerRequest.HttpServerRequest, decode: (text: string) => Option.Option<A>) =>
     Effect.gen(function* () {
       const text = yield* request.text.pipe(Effect.orElseSucceed(() => ''))
+
       if (utf8.encode(text).byteLength > maxRequestBytes) return null
       return Option.getOrNull(decode(text))
     })
@@ -229,6 +231,7 @@ export const makeUploadsHandler = (options: UploadsOptions) => {
       const id = randomId()
       const contentType = declared.mediaType
       const url = yield* signed('PUT', targetOf(request, options.participant, id), { 'content-type': contentType })
+
       return json(200, {
         key: keyOf(options.participant, id),
         url: url.url,
@@ -258,6 +261,7 @@ export const makeUploadsHandler = (options: UploadsOptions) => {
         try: () => options.bucket.put(key, bytes, { httpMetadata: { contentType: request.headers['content-type'] ?? 'application/octet-stream' } }),
         catch: error => messageOf(error),
       }).pipe(Effect.option)
+
       if (Option.isNone(stored))
         return refused(502, 'the bucket refused the bytes', 'Retry the PUT; if it keeps failing, check the bucket binding and its lifecycle rules.')
       return json(200, { key, size: bytes.byteLength })
@@ -273,6 +277,7 @@ export const makeUploadsHandler = (options: UploadsOptions) => {
       const body = object.value
       if (body === null) return refused(404, `no bytes at this upload yet`, 'PUT the file to the URL POST /uploads answered, then complete it.')
       const bytes = new Uint8Array(yield* Effect.promise(() => body.arrayBuffer()))
+
       return HttpServerResponse.uint8Array(bytes, {
         headers: { 'content-type': body.httpMetadata?.contentType ?? 'application/octet-stream', 'cache-control': 'private, max-age=300' },
       })
@@ -320,6 +325,7 @@ export const makeUploadsHandler = (options: UploadsOptions) => {
         artifact = recorded.value
       }
       const url = yield* signed('GET', targetOf(request, route.participant, route.id))
+
       return json(200, { upload, artifact, read: { url: url.url, expiresAt: url.expiresAt } })
     })
 
@@ -359,6 +365,7 @@ export const makeUploadsHandler = (options: UploadsOptions) => {
         if (request.method === 'PUT') return yield* store(request, route)
         if (request.method === 'GET') return yield* read(request, route)
       }
+
       return refused(
         405,
         `${request.method} is not how an upload works`,

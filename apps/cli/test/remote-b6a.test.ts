@@ -62,6 +62,7 @@ const recorder = (dirs: Scratch, env: Readonly<Record<string, string>> = {}) =>
     )
     const directory = path.resolve(import.meta.dirname, '..', 'artifacts', 'render-parity')
     yield* fs.makeDirectory(directory, { recursive: true })
+
     const mismatches: Array<string> = []
     const check = (
       name: string,
@@ -93,6 +94,7 @@ const recorder = (dirs: Scratch, env: Readonly<Record<string, string>> = {}) =>
           const baseline = yield* fs.readFileString(file)
           if (baseline !== text) mismatches.push(`${name}\n--- baseline\n${baseline}\n--- now\n${text}`)
         }
+
         return result
       })
     return { check, mismatches }
@@ -113,6 +115,7 @@ const parkedTurn = (dirs: Scratch, env: Readonly<Record<string, string>>, prompt
     const parked = yield* notre(dirs, ['chat', 'new', prompt], env)
     assert.isFalse(parked.success, `the turn parks on the edit approval: ${parked.output}`)
     const runs = yield* Schema.decodeUnknownEffect(JsonArray)((yield* notre(dirs, ['runs', 'list', '--json', '--state', 'waitingApproval'], env)).stdout)
+
     const run = runs[0]
     assert.isDefined(run, 'the scripted turn parked on its edit approval')
     return { threadId: run?.threadId ?? '<none>', runId: run?.runId ?? '<none>' }

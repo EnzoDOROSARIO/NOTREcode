@@ -1,11 +1,16 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { approvalsPlugin } from '@notrecode/tools-core'
 import { Effect, Schema } from 'effect'
 import { McpProtocol, type McpSchema, McpTest } from 'effect/ai'
 import { toolsSearch } from '../src/contracts.ts'
-import { exposeTools, mcpPlugin, mcpRegistrations } from '../src/index.ts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { mcpPlugin, mcpRegistrations } from '../src/index.ts'
 import { services } from './harness.ts'
 
 const local = { id: 'alice', kind: 'human' as const }

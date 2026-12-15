@@ -17,6 +17,7 @@ const profiles = Effect.gen(function* () {
   const to = path.join(root, 'claude-b')
   yield* fs.makeDirectory(path.join(from, 'projects', project, 'sess-1', 'subagents'), { recursive: true })
   yield* fs.writeFileString(path.join(from, 'projects', project, 'sess-1', 'subagents', 'agent-1.jsonl'), '{"sub":1}\n')
+
   return { fs, path, from, to, sessionId: 'sess-1', target: path.join(to, 'projects', project, 'sess-1.jsonl') }
 })
 

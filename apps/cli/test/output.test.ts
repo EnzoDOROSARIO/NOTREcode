@@ -23,6 +23,7 @@ const rendered = (args: ReadonlyArray<string>, result: Effect.Effect<void, never
     const buffered = yield* bufferedOutput
     const settings = settingsFromArgs(args, piped)
     const exit = yield* Effect.exit(result.pipe(Effect.provide(buffered.layer), Effect.provideService(CliSettings, settings)))
+
     assert.isTrue(Exit.isSuccess(exit))
     return { stdout: yield* buffered.stdout, stderr: yield* buffered.stderr, text: yield* buffered.text }
   })
@@ -59,6 +60,7 @@ const captureStdio = (terminals: { readonly stdout: boolean; readonly stderr: bo
   Effect.gen(function* () {
     const out = yield* Ref.make('')
     const err = yield* Ref.make('')
+
     const collect = (sink: Ref.Ref<string>) => () =>
       Sink.make<string | Uint8Array>()(input =>
         Stream.runForEach(input, chunk => Ref.update(sink, text => text + (typeof chunk === 'string' ? chunk : new TextDecoder().decode(chunk)))),

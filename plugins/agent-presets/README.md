@@ -127,12 +127,20 @@ the thread's current one and calls `set`; `picker: false` removes it. Proven in 
 ## Use
 
 ```ts
-import { builtinPlugins } from '@notrecode/runtime'
+import { distributionBuiltins } from '@notrecode/runtime'
 
-const entry = builtinPlugins.find(candidate => candidate.id === 'agent-presets') // on by default
+const entry = (yield * distributionBuiltins()).find(candidate => candidate.id === 'agent-presets') // on by default
 ```
 
 Config (all optional): `{ preset?: '<id>', presets?: AgentPreset[], picker?: boolean }`.
+
+## Design: Settings › Tool presets
+
+Each row is a name, a state chip (Built in, Edited, Hidden) and counts on one line, its description on the next, as
+Raycast's and VS Code's lists read; Hide and Reset sit on the row (Enable when hidden) and a hidden built-in keeps its
+row. Editing a built-in saves a copy and Reset brings the default back (Raycast's duplicate); the editor holds the allow
+and never lists (Cursor's form). The row says how narrow a preset is by counts, never by printing its patterns, and
+hiding works for a built-in nobody copied.
 
 ## Tests
 
@@ -170,7 +178,7 @@ Recorded: [`artifacts/presets-cli.txt`](artifacts/presets-cli.txt) (`notre prese
    cache invalidated (`apps/cli/src/exposed/manifest.ts` format 5).
 3. Browser proof: [`apps/web/test/agent-presets.system.test.ts`](../../apps/web/test/agent-presets.system.test.ts) (the
    default is `inherit`, the built-in presets are offered, a pick is stored server-side and survives a reload), screenshots
-   [`presets-desktop-01-picker.png`](../../apps/web/artifacts/presets-desktop-01-picker.png),
+   [`presets-desktop-01-picker.png`](../../plugins/agent-presets/artifacts/presets-desktop-01-picker.png),
    [`presets-desktop-02-chosen.png`](../../apps/web/artifacts/presets-desktop-02-chosen.png),
-   [`presets-phone-01-picker.png`](../../apps/web/artifacts/presets-phone-01-picker.png),
+   [`presets-phone-01-picker.png`](../../plugins/agent-presets/artifacts/presets-phone-01-picker.png),
    [`presets-phone-02-chosen.png`](../../apps/web/artifacts/presets-phone-02-chosen.png).

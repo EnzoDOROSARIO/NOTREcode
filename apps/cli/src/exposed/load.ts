@@ -1,4 +1,4 @@
-import type { Kernel } from '@notrecode/kernel'
+import type { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Runtime, Secrets } from '@notrecode/runtime'
 import { Deferred, Effect, Exit, Fiber, Ref } from 'effect'
 import { commandGroups, commandTable } from '../command-table.ts'
@@ -103,54 +103,55 @@ interface Booted {
  * missing), the full runtime boots once to rebuild it (`tools.list`), then the command runs as usual. `placed` asks for
  * the flagless plan the root help reads (`helpTiers`): paths, aliases and summaries, no input schema compiled.
  */
-const load = (options: {
+const load = Effect.fn('cli load')(function* (options: {
   readonly current: boolean
   readonly group?: string | undefined
   readonly inspected?: ManifestInspection | undefined
   readonly placed?: boolean | undefined
-}) =>
-  Effect.gen(function* () {
-    const { exposedManifest } = yield* Effect.promise(() => import('./manifest.ts'))
-    const { exposedPlan } = yield* Effect.promise(() => import('./plan.ts'))
-    const booted = yield* Ref.make<Booted | undefined>(undefined)
-    const operations = yield* exposedManifest.load({
-      mode: options.current ? 'fresh' : 'cached',
-      inspected: options.inspected,
-      /**
-       * One boot for both jobs: the runtime that rewrites a stale manifest stays open and serves the command that needed
-       * the rewrite (two boots of the full profile were 2 643 ms + 11 ms of `plugin resolution` from sources). It answers
-       * as `SharedRuntime`, so the command's own `withCliRuntime`/`withCoreRuntime` reuse this kernel instead of booting a
-       * second one, and this invocation's scope — opened by `runCli` around the command — closes it.
-       */
-      boot: refresh =>
-        Effect.gen(function* () {
-          const { withCliRuntime } = yield* Effect.promise(() => import('../runtime.ts'))
-          const ready = yield* Deferred.make<Booted, CliFailure>()
-          const fiber = yield* Effect.forkScoped(
-            withCliRuntime(({ kernel, runtime, project }) =>
-              Effect.gen(function* () {
-                const written = yield* refresh(kernel)
-                const context = yield* Effect.context<Kernel | Runtime | Secrets>()
-                yield* Deferred.succeed(ready, { shared: { services: { kernel, runtime, project }, context }, operations: written })
-                // The runtime outlives the boot: it runs the command, and the command's scope closes it.
-                return yield* Effect.never
-              }),
-            ),
-          )
-          // A boot that fails before it is ready fails here: awaiting a runtime that never arrives would hang the command.
-          const shared = yield* Effect.raceFirst(
-            Deferred.await(ready),
-            Effect.flatMap(Fiber.await(fiber), exit => (Exit.isFailure(exit) ? Effect.failCause(exit.cause) : Effect.never)),
-          )
-          yield* Ref.set(booted, shared)
-          return shared.operations
-        }),
-    })
-    const runtime = (yield* Ref.get(booted))?.shared
-    if (options.placed === true) return { commands: exposedPlan.placed({ operations }), runtime } satisfies Generated
-    const grouped = options.group === undefined ? [] : exposedPlan.commands({ operations, group: options.group })
-    return { commands: grouped.length > 0 ? grouped : exposedPlan.commands({ operations }), runtime } satisfies Generated
+}) {
+  const { exposedManifest } = yield* Effect.promise(() => import('./manifest.ts'))
+  const { exposedPlan } = yield* Effect.promise(() => import('./plan.ts'))
+  const booted = yield* Ref.make<Booted | undefined>(undefined)
+  const operations = yield* exposedManifest.load({
+    mode: options.current ? 'fresh' : 'cached',
+    inspected: options.inspected,
+    /**
+     * One boot for both jobs: the runtime that rewrites a stale manifest stays open and serves the command that needed
+     * the rewrite (two boots of the full profile were 2 643 ms + 11 ms of `plugin resolution` from sources). It answers
+     * as `SharedRuntime`, so the command's own `withCliRuntime`/`withCoreRuntime` reuse this kernel instead of booting a
+     * second one, and this invocation's scope — opened by `runCli` around the command — closes it.
+     */
+    boot: refresh =>
+      Effect.gen(function* () {
+        const { withCliRuntime } = yield* Effect.promise(() => import('../runtime.ts'))
+        const ready = yield* Deferred.make<Booted, CliFailure>()
+        const fiber = yield* Effect.forkScoped(
+          withCliRuntime(({ kernel, runtime, project }) =>
+            Effect.gen(function* () {
+              const written = yield* refresh(kernel)
+              const context = yield* Effect.context<Kernel | Runtime | Secrets>()
+              yield* Deferred.succeed(ready, { shared: { services: { kernel, runtime, project }, context }, operations: written })
+              // The runtime outlives the boot: it runs the command, and the command's scope closes it.
+              return yield* Effect.never
+            }),
+          ),
+        )
+        // A boot that fails before it is ready fails here: awaiting a runtime that never arrives would hang the command.
+        const shared = yield* Effect.raceFirst(
+          Deferred.await(ready),
+          Effect.flatMap(Fiber.await(fiber), exit => (Exit.isFailure(exit) ? Effect.failCause(exit.cause) : Effect.never)),
+        )
+        yield* Ref.set(booted, shared)
+
+        return shared.operations
+      }),
   })
+  const runtime = (yield* Ref.get(booted))?.shared
+
+  if (options.placed === true) return { commands: exposedPlan.placed({ operations }), runtime } satisfies Generated
+  const grouped = options.group === undefined ? [] : exposedPlan.commands({ operations, group: options.group })
+  return { commands: grouped.length > 0 ? grouped : exposedPlan.commands({ operations }), runtime } satisfies Generated
+})
 
 /**
  * The first command word, the only group `runCli` builds when generated commands live under it (`op` is `ops`). With

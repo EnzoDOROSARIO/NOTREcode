@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Path, PlatformError, Schedule, Schema } from 'effect'
+import { Clock, Duration, Effect, FileSystem, Option, Path, PlatformError, Schedule, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { Plugin } from 'rolldown'
@@ -54,6 +54,7 @@ const readWebAssets = (options: { readonly directory: string }): Effect.Effect<W
       gzipBytes += compressed.byteLength
       assets[key] = Base64.encode(compressed)
     }
+
     return { assets, files: files.length, gzipBytes }
   })
 
@@ -68,6 +69,37 @@ const catchLock = (error: PlatformError.PlatformError): WebAssetsFailure =>
       })
     : readFailure(error)
 
+/** A build ends well inside this; an ownerless lock older than it was left by a build killed before it wrote its pid. */
+const ownerlessLockAge = Duration.minutes(15)
+
+const ownerAlive = (pid: number): boolean => {
+  try {
+    globalThis.process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error instanceof Error && 'code' in error && error.code === 'EPERM'
+  }
+}
+
+/** A killed build (a gate timeout, a Ctrl-C) never runs its release: its lock would hold every later build of the checkout. */
+const removeIfStale = (options: { readonly lock: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const owner = yield* fs.readFileString(path.join(options.lock, 'owner')).pipe(Effect.option)
+    const stale = yield* Option.match(owner, {
+      onSome: pid => Effect.succeed(!ownerAlive(Number.parseInt(pid, 10))),
+      onNone: () =>
+        Effect.gen(function* () {
+          const info = yield* fs.stat(options.lock)
+          const now = yield* Clock.currentTimeMillis
+
+          return Option.exists(info.mtime, mtime => now - mtime.getTime() > Duration.toMillis(ownerlessLockAge))
+        }),
+    })
+    if (stale) yield* fs.remove(options.lock, { recursive: true, force: true })
+  }).pipe(Effect.ignore)
+
 const withWebBuildLock = <A, E, R>(options: {
   readonly root: string
   readonly body: Effect.Effect<A, E, R>
@@ -80,13 +112,15 @@ const withWebBuildLock = <A, E, R>(options: {
     yield* fs.makeDirectory(parent, { recursive: true }).pipe(Effect.mapError(catchLock))
     yield* fs.makeDirectory(lock).pipe(
       // `mkdir` without `recursive` fails when the directory exists: that is the atomic claim, on every platform.
+      Effect.tapError(error => (error.reason._tag === 'AlreadyExists' ? removeIfStale({ lock }) : Effect.void)),
       Effect.retry({
         while: error => error.reason._tag === 'AlreadyExists',
         schedule: Schedule.spaced('250 millis'),
-        times: 240,
+        times: 1200,
       }),
       Effect.mapError(catchLock),
     )
+    yield* fs.writeFileString(path.join(lock, 'owner'), String(globalThis.process.pid)).pipe(Effect.mapError(catchLock))
     return yield* options.body.pipe(Effect.ensuring(fs.remove(lock, { recursive: true, force: true }).pipe(Effect.ignore)))
   })
 

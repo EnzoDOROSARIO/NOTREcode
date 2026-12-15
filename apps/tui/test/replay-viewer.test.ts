@@ -2,8 +2,10 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, FileSystem, Path } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { openTuiReplay, viewerControls } from '../src/replay/viewer.ts'
+import { openTuiReplay, viewerControls } from '@notrecode/replay-plugin/tui/viewer'
+import { tuiReplayOperations } from '@notrecode/replay-plugin/tui-scene'
 import { makeTestTerminal } from './harness.ts'
+import { tuiLoop } from '../src/loop-host.ts'
 
 /**
  * The TUI player a person opens: the committed archive drawn into a terminal through `space`, the arrows, `home`/`end`
@@ -24,7 +26,9 @@ describe('the TUI replay player', () => {
         const archive = yield* archiveOf
         const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
         const fiber = yield* Effect.forkScoped(
-          openTuiReplay({ archive, name: 'tui-session.notrereplay', color: '256' }).pipe(Effect.provideService(Terminal.Terminal, term.terminal)),
+          openTuiReplay({ loop: tuiLoop, archive, name: 'tui-session.notrereplay', color: '256', operations: tuiReplayOperations }).pipe(
+            Effect.provideService(Terminal.Terminal, term.terminal),
+          ),
         )
         // The first frame is the 80x24 TUI the recording started from.
         yield* term.press(viewerControls.quit)
@@ -42,7 +46,9 @@ describe('the TUI replay player', () => {
         const archive = yield* archiveOf
         const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
         const fiber = yield* Effect.forkScoped(
-          openTuiReplay({ archive, name: 'tui-session.notrereplay', color: '256' }).pipe(Effect.provideService(Terminal.Terminal, term.terminal)),
+          openTuiReplay({ loop: tuiLoop, archive, name: 'tui-session.notrereplay', color: '256', operations: tuiReplayOperations }).pipe(
+            Effect.provideService(Terminal.Terminal, term.terminal),
+          ),
         )
         yield* term.press(viewerControls.last, viewerControls.first, viewerControls.next, viewerControls.quit)
         const viewer = yield* Fiber.join(fiber)

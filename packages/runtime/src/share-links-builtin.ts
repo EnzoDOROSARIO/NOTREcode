@@ -1,9 +1,9 @@
+import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { ShareLinksOptions } from '@notrecode/share-links/contracts'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { RuntimeConfig } from './config.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /**
  * Read-only public links to a thread (`shareLinks.*`). Off by default: publishing a thread outside the installation is

@@ -88,6 +88,7 @@ const tmuxClient = (mux: Multiplexer, args: ReadonlyArray<string>) =>
       [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
       { concurrency: 'unbounded' },
     )
+
     return { stdout, stderr, exited: Number(exited) }
   })
 
@@ -96,6 +97,7 @@ const tmux = (mux: Multiplexer, args: ReadonlyArray<string>, what: string) =>
   Effect.gen(function* () {
     const result = yield* tmuxClient(mux, args)
     if (result.exited !== 0) return yield* Effect.die(new Error(`${what}: tmux ${args.join(' ')} exited ${result.exited}: ${result.stderr.trim()}`))
+
     return result.stdout
   })
 
@@ -227,6 +229,7 @@ const installation = (root: string, name: string) =>
     )
     const scripted = path.join(directory, 'scripted.json')
     yield* fs.writeFileString(scripted, JSON.stringify([{ text: [reply] }]))
+
     return {
       home,
       project,

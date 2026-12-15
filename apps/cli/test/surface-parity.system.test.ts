@@ -29,8 +29,10 @@ const fixtureFiles = {
     entry: 'src/surface.ts',
     capabilities: { operations: [...fixture] },
   }),
-  'src/surface.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp'
+  'src/surface.ts': `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Schema } from 'effect'
 const alpha = defineOperation({ id: '${fixture[0]}', kind: 'query', description: 'Answers the first fixture value.', input: Schema.Struct({}), output: Schema.String })
 const beta = defineOperation({ id: '${fixture[1]}', kind: 'query', description: 'Answers the second fixture value.', input: Schema.Struct({}), output: Schema.String })
@@ -108,10 +110,12 @@ const mcpSession = (options: { readonly node: string; readonly root: string; rea
           Effect.catchTag('TimeoutError', () => Effect.die(new Error(`notre mcp serve did not answer ${method} in 60 s`))),
         )
         if (response.error !== undefined) return yield* Effect.die(new Error(`${method}: ${JSON.stringify(response.error)}`))
+
         return response.result ?? null
       })
     yield* request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: options.client, version: '1.0.0' } })
     yield* Queue.offer(requests, JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }))
+
     const listTools = Effect.flatMap(request('tools/list', {}), Schema.decodeUnknownEffect(ToolsList))
     return { listTools }
   })

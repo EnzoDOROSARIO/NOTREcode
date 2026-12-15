@@ -2,7 +2,7 @@
 
 Configuring how operations compose is itself an operation (plan 01 §Product consequences 3, plan 08 floor 6): enable or disable a contribution, move it (band, `before`, `after`), change an implementation's strength, `overrides` or scope, and set per-operation options, all as data validated against the live registry. Compositions are versioned (history, diff, rollback), can be written as JSON/YAML files, and agents propose them for a person to approve.
 
-Recorded CLI sessions: [`compositions-configure.txt`](../../apps/cli/artifacts/compositions-configure.txt), [`compositions-configure-invalid.txt`](../../apps/cli/artifacts/compositions-configure-invalid.txt), [`compositions-history.txt`](../../apps/cli/artifacts/compositions-history.txt), [`compositions-diff.txt`](../../apps/cli/artifacts/compositions-diff.txt), [`compositions-resolve.txt`](../../apps/cli/artifacts/compositions-resolve.txt), [`compositions-proposals.txt`](../../apps/cli/artifacts/compositions-proposals.txt), [`compositions-approve.txt`](../../apps/cli/artifacts/compositions-approve.txt), [`compositions-rollback.txt`](../../apps/cli/artifacts/compositions-rollback.txt).
+Recorded CLI sessions: [`compositions-configure.txt`](../../plugins/compositions/artifacts/compositions-configure.txt), [`compositions-configure-invalid.txt`](../../plugins/compositions/artifacts/compositions-configure-invalid.txt), [`compositions-history.txt`](../../plugins/compositions/artifacts/compositions-history.txt), [`compositions-diff.txt`](../../plugins/compositions/artifacts/compositions-diff.txt), [`compositions-resolve.txt`](../../plugins/compositions/artifacts/compositions-resolve.txt), [`compositions-proposals.txt`](../../plugins/compositions/artifacts/compositions-proposals.txt), [`compositions-approve.txt`](../../plugins/compositions/artifacts/compositions-approve.txt), [`compositions-rollback.txt`](../../plugins/compositions/artifacts/compositions-rollback.txt).
 
 ```console
 $ notre operations configure --changes '[{"contribution":"reviews/review-comments","band":"policy"},{"contribution":"inbox/mentions","enabled":false,"reason":"quiet week"}]'
@@ -76,6 +76,15 @@ Every one is exposed (`exposeTools`, applied only when the mcp plugin's `tools.e
 5. **Guards accumulate.** A project layer cannot disable an `admit` contribution and cannot set `strength: force` (the warning says so); only installation layers can.
 6. **Files never break a boot.** A file that does not decode is listed as not loaded with the reason; the rest applies.
 
+## Design: the operations graph
+
+An operation's plan as columns in call order, one card per contribution, only phases that have one (GitHub Actions'
+run graph). The guard column carries its combine rule (`Deny > Ask > Defer > Allow`) under its header; the winner has an
+accent border and `wins`, shadowed contributions fold behind `+N shadowed`, struck through with why they lost (Chrome
+DevTools' Styles); wrappers are numbered outermost first, as a trace waterfall draws them. One tab stop with arrow keys,
+a vertical flow below 520 px of panel width, and a card opens its plugin. The Table or Graph choice is per operation in
+the frame, which has no address bar of its own.
+
 ## Tests
 
 `pnpm exec vitest run plugins/compositions` (real kernel, real SQLite): configure reorders and disables with `placedBy`/`skipped` provenance, dry run changes nothing; history, diff and rollback (to v1 and to the empty composition); registry validation (unknown id, band on a guard, a cycle that stores nothing and keeps serving); an agent's configure asks, its self-approval is denied, a person's approval applies; YAML installation file + trust-gated project file + a `compositions/deny` block with per-value provenance and the guard-accumulation rule; a broken file skipped with its reason. `packages/kernel/test/arrangement.test.ts` covers the kernel seam; `plugins/external-hooks/test` covers the `external-hooks/command` block; `apps/cli/test/compositions.test.ts` records the CLI sessions above across process restarts.
@@ -84,16 +93,12 @@ Every one is exposed (`exposeTools`, applied only when the mcp plugin's `tools.e
 
 The Operations panel, opened from the group menu (`page.layout.open`, the agent's own path) at 1280 and 390:
 
-| ![](../../apps/web/artifacts/compositions-desktop-01-operations.png) | ![](../../apps/web/artifacts/compositions-phone-01-operations.png) |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| ![](../../plugins/compositions/artifacts/compositions-desktop-01-operations.png) | ![](../../plugins/compositions/artifacts/compositions-phone-01-operations.png) |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 
-The panel's sandboxed frame reads the live registry: `272 operations` listed with each one's kind, winning implementation
-and contribution count, and a click on a row calls `operations.explain` (`agent.children · generation 2 · direct`, winning
-implementation `delegation/threads`). Both calls need a grant the plugin does not serve itself, so
-`packages/runtime/src/compositions-builtin.ts` declares them under `capabilities.access.operations`; `plugins.list`
-reports them as `calls` and the shell grants a frame what its plugin serves plus calls (`PluginUi.grantTable`). Before
-that (2026-11-26, wave 5) the frame loaded and was refused with `operations.list is not granted to this view`. No
-horizontal overflow at 390.
+The panel is an Effect UI island (`src/ui/operations.ts`) that reads the live registry through `operations.list` and,
+when a row opens, `operations.explain`; what it lists and how a plan becomes lanes is `src/operations-view.ts`. Its
+scenes are in `ui/scenes.ts`. The screenshots above predate the island (they show the former sandboxed frame).
 
 ## Open
 

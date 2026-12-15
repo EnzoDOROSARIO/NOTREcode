@@ -1,7 +1,7 @@
 import { RelayOptions } from '@notrecode/relay/config'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { adminOperations, exposureOf } from './exposure.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { exposureOf } from './exposure.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /**
  * Phone and helper access through an end-to-end encrypted relay (`devices.*`, `relay.*`, and the pairing protocol's
@@ -43,8 +43,10 @@ export const relayBuiltin = (): BuiltinPlugin =>
         },
       ],
     },
+    // A served installation keeps its outbound relay connection while it serves.
+    serves: [{ operation: 'relay.serve', hint: 'the relay connection stopped; check plugins.builtin.relay.config.url, then restart notre serve' }],
     load: async config => [
-      (await loadPlugin('@notrecode/relay')).relayPlugin({ ...config, expandExposure: exposureOf, adminExposure: adminOperations }),
+      (await loadPlugin('@notrecode/relay')).relayPlugin({ ...config, expandExposure: exposureOf }),
       (await loadPlugin('@notrecode/pairing')).pairingPlugin(),
     ],
   })

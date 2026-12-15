@@ -1,0 +1,2 @@
+apps/web/src/web/views/palette-rows.ts(3,12): error TS2307: Cannot find module './mention-templates.ts' or its corresponding type declarations.
+tooling/land-queue/probe.ts(1,18): error TS2322: Type 'string' is not assignable to type 'number'.

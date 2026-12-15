@@ -66,6 +66,7 @@ const fixture = Effect.gen(function* () {
     ([file, text]) => fs.writeFileString(file, text),
     { discard: true },
   )
+
   return { root, hot, path, fs }
 })
 

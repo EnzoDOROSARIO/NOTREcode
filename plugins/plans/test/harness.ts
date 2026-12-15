@@ -1,9 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentRun } from '@notrecode/agent-loop/contracts'
-import { contribute, CurrentInvocation, definePlugin, type Invocation, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { type CheckDefinition, ProjectChecksOptions } from '@notrecode/project-checks/contracts'
 import { projectChecksPlugin } from '@notrecode/project-checks'
-import { builtin, builtinPlugins, local } from '@notrecode/runtime'
+import { builtin, local } from '@notrecode/runtime'
 import { runsWatch } from '@notrecode/runs'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, Layer, Ref, Result, Schema, type Scope, Stream } from 'effect'
@@ -87,8 +90,8 @@ export const session = <A, E>(input: {
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [
-      ...builtinPlugins.filter(
+    builtins: distribution => [
+      ...distribution.filter(
         entry =>
           !['plans', 'goals', 'decide', 'triggers', 'delegation', 'advisor', 'project-checks'].includes(entry.id) &&
           !(agent !== undefined && entry.id === 'agent-loop'),
@@ -116,7 +119,7 @@ export const session = <A, E>(input: {
               plugins: () => [projectChecksPlugin({ checks: [...(input.checks?.definitions ?? [])] })],
             }),
             // `checks.run` spawns in the thread's workspace, which a thread of a project-less home has none of: this
-            // fixture says where it works, the way tools-core or workspace-jj does in an installation.
+            // fixture says where it works, the way tools-core or workspace does in an installation.
             builtin({
               id: 'plans-test-workspace',
               description: 'A scratch workspace for the checks a scenario declares.',

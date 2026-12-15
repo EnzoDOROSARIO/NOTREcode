@@ -1,20 +1,21 @@
 import { assert, describe, it } from '@effect/vitest'
 import { computeFork, computeGet, computeList, computeProviders, computeProvision, computeRelease } from '@notrecode/compute/contracts'
-import { Kernel } from '@notrecode/kernel'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Layer } from 'effect'
 import { fleetEnroll, fleetRun, fleetWorkers, testsPlan, testsRun } from '@notrecode/fleet/contracts'
 import { pairingAccept } from '@notrecode/pairing/contracts'
 import { relayPair } from '@notrecode/relay/contracts'
-import { adminOperations, exposureOf, operationsList, server, toolsExposure } from '../src/index.ts'
+import { operationsList, server, toolsExposure } from '../src/index.ts'
 import { grantOf } from '../src/server.ts'
 import { environment, platform, scratch } from './harness.ts'
+import { expand } from './distributed-operations.ts'
 
 /**
  * Running commands on this machine, spending money or machine time, and deciding whom this installation pairs with.
  * Each one is a `Tool` entry in no static group — `fleet.run`/`fleet.enroll`/`tests.run` (plugins/fleet/src/plugin.ts),
  * `compute.provision`/`compute.release`/`compute.fork` (plugins/compute/src/exposures.ts), `processes.shutdown`
- * (plugins/mcp/src/harness-exposures.ts), `relay.pair` (plugins/relay/src/plugin.ts) and `pairing.accept`
+ * (plugins/processes/src/exposures.ts), `relay.pair` (plugins/relay/src/plugin.ts) and `pairing.accept`
  * (plugins/pairing/src/plugin.ts) — so a `@tools` token reached them, and until T1 did so through a device grant too.
  * `checks.run` and `processes.start` are the precedent: work that runs here is the owner's.
  */
@@ -35,13 +36,13 @@ const reads: ReadonlyArray<string> = [fleetWorkers.id, testsPlan.id, computeList
 
 describe('running, spending and pairing this installation away', () => {
   it('is @admin, never a group a default, UI or guest credential carries', () => {
-    const admin = new Set(adminOperations)
+    const admin = new Set(expand(['@admin']))
     assert.deepStrictEqual(
       ownerOnly.filter(operation => !admin.has(operation)),
       [],
-      'these run a command here, spend money or decide whom this machine trusts: add each to adminOperations',
+      'these run a command here, spend money or decide whom this machine trusts: add each to the admin audience (exposure on its contract)',
     )
-    const groups = ['@default', '@ui', '@guest'].flatMap(group => exposureOf(['@default', group]))
+    const groups = ['@default', '@ui', '@guest'].flatMap(group => expand(['@default', group]))
     assert.deepStrictEqual(
       ownerOnly.filter(operation => groups.includes(operation)),
       [],
@@ -50,25 +51,35 @@ describe('running, spending and pairing this installation away', () => {
   })
 
   it('is never handed to a token that serves @default and @tools, which is how a paired client reaches it', () => {
-    const grant = grantOf({ expose: new Set(exposureOf(['@default', toolsExposure])), tools: true, exposedTools: new Set(ownerOnly) })
+    const grant = grantOf({
+      expose: new Set(expand(['@default', toolsExposure])),
+      tools: true,
+      exposedTools: new Set(ownerOnly),
+      admin: new Set(expand(['@admin'])),
+    })
     assert.deepStrictEqual(
       ownerOnly.filter(operation => grant.has(operation)),
       [],
-      'each of these reached a @tools token: adminOperations must subtract it from every exposed tool',
+      'each of these reached a @tools token: the admin audience must subtract it from every exposed tool',
     )
   })
 
   it('leaves the reads beside them on @tools: listing workers, planning tests, machines and processes stay served', () => {
-    const grant = grantOf({ expose: new Set(exposureOf(['@default', toolsExposure])), tools: true, exposedTools: new Set([...ownerOnly, ...reads]) })
+    const grant = grantOf({
+      expose: new Set(expand(['@default', toolsExposure])),
+      tools: true,
+      exposedTools: new Set([...ownerOnly, ...reads]),
+      admin: new Set(expand(['@admin'])),
+    })
     for (const operation of reads) {
-      assert.notInclude(adminOperations, operation, `${operation} reads, so it stays out of adminOperations`)
+      assert.notInclude(expand(['@admin']), operation, `${operation} reads, so it stays out of the admin audience`)
       assert.isTrue(grant.has(operation), `a @tools token reached ${operation} before this change and still must`)
     }
   })
 
   /**
    * The list above is hand-kept; this reads the generation instead, so the next Tool that spends money fails here. Only
-   * the server profile with `fleet.compute` loads the coordinator and compute, so that is the boot this sweep reads.
+   * the server profile with the `fleet` and `compute` built-ins on loads the coordinator and compute, so that is the boot this sweep reads.
    */
   it.live(
     'holds every loaded Tool whose operation says it spends money, compute and fleet included',
@@ -77,13 +88,14 @@ describe('running, spending and pairing this installation away', () => {
         const dirs = yield* scratch
         yield* dirs.writeJson(dirs.installationFile, {
           server: { port: 0, tokens: [{ token: 'secret:OWNER', participant: { id: 'owner', kind: 'human' } }] },
-          fleet: { enabled: true, listen: { port: 0 }, compute: { enabled: true } },
+          plugins: { builtin: { fleet: { enabled: true, config: { listen: { port: 0 } } }, compute: { enabled: true } } },
         })
         const spending = yield* Effect.gen(function* () {
           const kernel = yield* Kernel
           const exposed = yield* kernel.invoke(toolsExposed, {})
           const tools = new Set(exposed.flatMap(entry => (entry._tag === 'Tool' ? [entry.operation] : [])))
           const listed = yield* kernel.invoke(operationsList, {})
+
           return listed.operations.filter(row => tools.has(row.id) && row.description.includes('Spends money')).map(row => row.id)
         }).pipe(
           Effect.provide(
@@ -94,9 +106,9 @@ describe('running, spending and pairing this installation away', () => {
         )
         assert.include(spending, computeProvision.id, 'compute is loaded, so this sweep reads its tools and is not vacuous')
         assert.deepStrictEqual(
-          spending.filter(operation => !adminOperations.includes(operation)),
+          spending.filter(operation => !expand(['@admin']).includes(operation)),
           [],
-          'a Tool that spends money reached a @tools token: add it to adminOperations',
+          'a Tool that spends money reached a @tools token: add it to the admin audience (exposure on its contract)',
         )
       }).pipe(Effect.scoped, Effect.provide(platform)),
     // It boots the server profile with the fleet coordinator and compute hosted, the only profile that loads them.

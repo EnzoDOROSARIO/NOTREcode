@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { activity, awaitEvent, runKind } from '@notrecode/runs/authoring'
 import { type RunSummary, runsStart } from '@notrecode/runs/contracts'
 import runsScreen from '@notrecode/runs/tui/runs'
@@ -90,6 +90,7 @@ const of = (calls: ReadonlyArray<Call>, operation: string) => calls.filter(call 
 const sentUntil: (sent: Queue.Queue<Call>, operation: string) => Effect.Effect<Call> = (sent, operation) =>
   Effect.gen(function* () {
     const call = yield* Queue.take(sent)
+
     return call.operation === operation ? call : yield* sentUntil(sent, operation)
   }).pipe(
     Effect.timeoutOption('10 seconds'),
@@ -122,6 +123,7 @@ const fixture = (signals: { readonly gate: Deferred.Deferred<void>; readonly ent
             yield* activity('ship', () => Effect.fail(new Error('exit status 3: the compiler rejected line 3')), {
               output: Schema.Struct({ shipped: Schema.Boolean }),
             })
+
             return { shipped: true }
           }),
       }),
@@ -140,6 +142,7 @@ const fixture = (signals: { readonly gate: Deferred.Deferred<void>; readonly ent
               },
             )
             yield* activity('finish', () => Effect.succeed({ done: true }), { output: Schema.Struct({ done: Schema.Boolean }) })
+
             return { done: true }
           }),
       }),

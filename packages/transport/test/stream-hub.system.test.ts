@@ -1,6 +1,7 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Deferred, Effect, Layer, PubSub, Queue, Ref, Stream } from 'effect'
 import { connect, type TransportClient } from '../src/client.ts'
 import { type Authenticated, type Exposure, layerStaticTokens, serve } from '../src/index.ts'
@@ -17,6 +18,7 @@ const start = () =>
     const server = yield* serve({ expose: exposed, port: 0 }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(tokens)))
     const first = yield* connect(server.wsUrl, { token: 'alice-token' })
     const second = yield* connect(server.wsUrl, { token: 'alice-token' })
+
     return { ...fixtures, server, first, second }
   })
 
@@ -34,6 +36,7 @@ const untilLate = (options: { readonly bus: PubSub.PubSub<number>; readonly late
       // The subscribers deliver on their own fibers: let them run before offering again.
       yield* Effect.yieldNow
     }
+
     return next
   })
 

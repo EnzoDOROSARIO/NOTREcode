@@ -1,5 +1,5 @@
 import { Host } from '@notrecode/host'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { registerSecretBackend } from '@notrecode/runtime-contracts/secret-backends'
 import { type Duration, Effect } from 'effect'
 import type { SecretVaultsOptions } from './settings.ts'
@@ -42,6 +42,7 @@ export const secretVaultsPlugin = (options: SecretVaultsPluginOptions = {}) =>
           order: settings?.order,
         }))
       })
+
       return backends.flatMap(({ backend, order }) => registerSecretBackend(order === undefined ? backend : { ...backend, order }))
     }),
   })

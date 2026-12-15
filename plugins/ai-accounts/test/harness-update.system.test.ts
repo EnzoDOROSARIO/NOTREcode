@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, type OperationDef, type UnaryKind } from '@notrecode/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
 import { Effect, Exit, Fiber, FileSystem, Path } from 'effect'
 import { harnessVersions } from '../src/version-contract.ts'
 import { harnessUpdate, harnessUpdateNow, harnessUpdatePlan } from '../src/version-update-contract.ts'

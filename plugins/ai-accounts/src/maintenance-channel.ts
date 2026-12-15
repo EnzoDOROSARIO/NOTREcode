@@ -1,6 +1,6 @@
 import { Secrets } from '@notrecode/models'
 import { type ClientError, connect } from '@notrecode/transport/client'
-import type { WireError } from '@notrecode/kernel'
+import type { WireError } from '@notrecode/kernel/errors'
 import { Effect, Layer, Option, Redacted, Schedule, Schema, type Scope } from 'effect'
 import { Socket } from 'effect/socket'
 import type { MaintenancePeer } from './maintenance-contract.ts'

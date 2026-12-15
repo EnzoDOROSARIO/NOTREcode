@@ -15,7 +15,7 @@ export const copyUrlCommand = {
   authority: 'human',
   readOnly: true,
   run: { _tag: 'Copy', operation: 'runtime.info', input: {}, field: 'server.url' },
-  palette: [{ label: 'Copy the NOTREcode URL', keywords: 'link address share agents server', input: {} }],
+  palette: [{ label: 'Copy the NOTREcode URL', icon: 'link', keywords: 'link address share agents server', input: {} }],
 } satisfies UiContribution
 
 /**

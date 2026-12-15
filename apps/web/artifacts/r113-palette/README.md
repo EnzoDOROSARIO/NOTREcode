@@ -1,7 +1,7 @@
 # Every panel kind's page, and its width handle, come from the shell (r113)
 
 The width handle landed (r87) on the pages the shell draws itself. A plugin's panel never reached that code: its kind
-carries a `body` (`packages/docklayout/src/ui/sources.ts`), which the layout draws in a hosted body, so
+carries a `body` (`plugins/docklayout/src/ui/sources.ts`), which the layout draws in a hosted body, so
 `shell-view.panelView` — where r87's `DocumentColumn` lived — is never called for it. The Work panel, and every other
 plugin page, drew no hairline.
 
@@ -10,7 +10,7 @@ Two pieces fix it, both data:
 1. `PanelKind.pageColumn` (`packages/runtime-contracts/src/ui.ts`): `page` (the default), `lane`, or `false` for a view
    that fills its pane. Terminal, Preview, Annotations, Files, Threads, Side chat and Board declare `false` next to
    their operations.
-2. `LayoutViewInputs.panelFrame` (`packages/docklayout/src/ui/view.ts`): the layout hands every kind's hosted body to the
+2. `LayoutViewInputs.panelFrame` (`plugins/docklayout/src/ui/view.ts`): the layout hands every kind's hosted body to the
    host, and `apps/web/src/web/shell/panel-page.ts` draws the shell's page column and the one width handle around it
    (golden rule 16: the kind declares the page, the shell draws the generic case). A view that still brings its own page
    class keeps it — the handle paints that column, and the shell's column stops constraining it.

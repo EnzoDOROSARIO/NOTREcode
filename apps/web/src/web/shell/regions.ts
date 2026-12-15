@@ -8,13 +8,13 @@ import type { SlotItem } from '@notrecode/docklayout/ui/body'
 import type { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { makeLayoutView } from '@notrecode/docklayout/ui/view'
 import type { Schema } from 'effect'
-import { css } from '../design/css.ts'
+import { css } from '@notrecode/design/css'
 import type { KernelClient } from '../kernel-client.ts'
 import type { CommandItem } from './chrome.ts'
 import type { ShellBodyRequirements, ShellRegistry } from './shell-layout.ts'
 import { type RegionLayout, ShellMessage, type ShellModel } from './shell-model.ts'
 import { StatusItems } from './status-items.ts'
-import { type composerPopoverSlot, threadCoreItems, type ThreadRegionName } from './thread/thread-regions.ts'
+import { type composerPopoverSlot, threadCoreItems, type ThreadRegionName } from '@notrecode/threads/web/thread-regions'
 
 /**
  * The shell's regions as slots (golden rule 1, VISION 1.30 and 10.56): every place the shell draws for itself is a
@@ -78,16 +78,18 @@ type ShellRegionName = ShellRegions[keyof ShellRegions]
 /** A region this view draws: one of the shell's, one of the thread panel's (`thread/thread-regions.ts`), the composer's popover or the status bar's items. */
 type RegionName = ShellRegionName | ThreadRegionName | typeof composerPopoverSlot | typeof StatusItems.slot
 
-type ShellSlotItem = Extract<UiContribution, { readonly _tag: 'SlotItem' }>
+/**
+ * One core item: the shell's own content in a region, as a slot item with no source (the region draws it by id), so a
+ * plugin item orders against it or replaces it.
+ */
+type ShellSlotItem = Omit<Extract<UiContribution, { readonly _tag: 'SlotItem' }>, 'source'>
 
-/** One core item: the shell's own content in a region, declared as data so the TUI, the palette and an agent read it. */
 const coreItem = (slot: ShellRegionName, id: string, rank: number): ShellSlotItem => ({
   _tag: 'SlotItem',
   plugin: 'core',
   slot,
   id,
   rank,
-  source: { _tag: 'Builtin', id: `${slot}/${id}` },
 })
 
 /**

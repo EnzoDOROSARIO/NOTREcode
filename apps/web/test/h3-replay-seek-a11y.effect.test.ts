@@ -4,8 +4,8 @@ import { Locator } from '@effect/ui/testing'
 import { it } from '@effect/vitest'
 import type { ReplayMarker } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
-import { ScrubberEvents } from '../src/web/replay/scrub.ts'
-import { Scrubber } from '../src/web/replay/scrubber.ts'
+import { ScrubberEvents } from '@notrecode/threads/web/scrub'
+import { Scrubber } from '@notrecode/threads/web/scrubber'
 
 const waypoint = (label: string, index: number): ReplayMarker => ({
   id: String(index),

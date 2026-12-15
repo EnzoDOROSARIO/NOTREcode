@@ -1,2 +1,0 @@
-$ mao references attach docs --thread t1
-attached to t1: docs

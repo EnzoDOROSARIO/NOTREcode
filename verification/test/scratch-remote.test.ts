@@ -14,6 +14,7 @@ import { parse } from '../src/scratch/usage.ts'
 const usage = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const result = yield* Effect.result(parse(args))
+
     if (result._tag === 'Success') throw new Error(`expected ${args.join(' ')} to be refused`)
     if (result.failure._tag !== 'UsageError') throw new Error(`expected a UsageError, got ${result.failure._tag}`)
     return result.failure

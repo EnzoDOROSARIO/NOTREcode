@@ -6,7 +6,11 @@ import { makeInboxPlugin } from '@notrecode/inbox'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate, threadsGet, threadsRename } from '@notrecode/threads/contracts'
-import { contribute, defineOperation, definePlugin, type Invocation, Kernel, type KernelShape, Verdict, withInvocation } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import {
   clientsDisconnect,
   clientsRename,
@@ -21,7 +25,7 @@ import { serverClientNotificationKinds } from '@notrecode/server-clients/notific
 import { notifyPublish, PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { ClientFrame, ServerFrame, layerStaticTokens, makeConnectionRegistry, serveSocket } from '@notrecode/transport'
-import type { Participant } from '@notrecode/kernel'
+import type { Participant } from '@notrecode/kernel/invocation'
 import { Cause, Clock, Deferred, Duration, Effect, Fiber, Layer, Option, Queue, Schedule, Schema, Stream } from 'effect'
 import type { NonEmptyReadonlyArray } from 'effect/Array'
 import { Socket } from 'effect/socket'
@@ -85,6 +89,7 @@ const tokens = new Map([['root-token', { participant: person('root'), scope: {} 
 const socketPair = Effect.gen(function* () {
   const toServer = yield* Queue.unbounded<string, Cause.Done>()
   const toClient = yield* Queue.unbounded<string, Cause.Done>()
+
   const closed = new Socket.SocketError({ reason: new Socket.SocketCloseError({ code: 1000 }) })
   const upgrade = () => Effect.fail(new Socket.SocketError({ reason: new Socket.SocketUpgradeError({}) }))
   const reader = (inbox: Queue.Queue<string, Cause.Done>) =>
@@ -127,6 +132,7 @@ const servePair = (options: { readonly exposure: ReadonlyArray<string>; readonly
     )
     yield* pair.send({ _tag: 'Hello', token: 'root-token' })
     assert.strictEqual((yield* pair.read())._tag, 'Welcome')
+
     return pair
   })
 
@@ -436,15 +442,16 @@ describe('server clients', () => {
     Effect.gen(function* () {
       const registry = yield* makeConnectionRegistry()
       const kernel = yield* makeKernelWithBus([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, registry))
+      const operations = yield* kernel.operations
 
-      const refused = yield* servePair({ exposure: exposureOf(['@default', '@ui']), kernel })
+      const refused = yield* servePair({ exposure: exposureOf({ expose: ['@default', '@ui'], operations }), kernel })
       for (const [index, operation] of ['server.clients', 'server.history', 'server.activity'].entries()) {
         const answer = yield* call(refused, `r${index}`, operation)
         assert.strictEqual(answer._tag, 'Failure', `${operation} must not answer a @default token`)
         if (answer._tag === 'Failure') assert.strictEqual(answer.error._tag, 'OperationDenied', `${operation} is admin-only`)
       }
 
-      const served = yield* servePair({ exposure: exposureOf(['@admin']), kernel })
+      const served = yield* servePair({ exposure: exposureOf({ expose: ['@admin'], operations }), kernel })
       const answer = yield* call(served, 'ok', 'server.clients')
       assert.strictEqual(answer._tag, 'Result')
       if (answer._tag === 'Result') assert.deepInclude(answer.output, { serving: true, hint: null, remote: 0, activeTurns: 0 })

@@ -26,39 +26,41 @@ const deadline = (key: string, compute: Effect.Effect<number>) =>
  * runs plugin's timer wakes it, in this process or after a restart. `at` is epoch millis; `duration` counts from the
  * first time the body reached this call.
  */
-export const awaitTimer = (
+export const awaitTimer = Effect.fn('timer await')(function* (
   when: { readonly duration: Duration.Input } | { readonly at: number },
   options?: AwaitOptions,
-): Effect.Effect<{ readonly firedAt: number }, RunControl, RunScope> =>
-  Effect.gen(function* () {
-    const scope = yield* RunScope
-    const key = yield* waitKey(options)
-    const until = yield* deadline(
-      key,
-      'at' in when ? Effect.succeed(when.at) : Effect.map(Clock.currentTimeMillis, now => now + Duration.toMillis(Duration.fromInputUnsafe(when.duration))),
-    )
-    const outcome = yield* scope.wait(
-      key,
-      options?.reason === undefined ? { kind: 'timer', until, event: null } : { kind: 'timer', until, event: null, reason: options.reason },
-    )
-    return { firedAt: outcome.at }
-  })
+): Effect.fn.Return<{ readonly firedAt: number }, RunControl, RunScope> {
+  const scope = yield* RunScope
+  const key = yield* waitKey(options)
+  const until = yield* deadline(
+    key,
+    'at' in when ? Effect.succeed(when.at) : Effect.map(Clock.currentTimeMillis, now => now + Duration.toMillis(Duration.fromInputUnsafe(when.duration))),
+  )
+  const outcome = yield* scope.wait(
+    key,
+    options?.reason === undefined ? { kind: 'timer', until, event: null } : { kind: 'timer', until, event: null, reason: options.reason },
+  )
+
+  return { firedAt: outcome.at }
+})
 
 /**
  * Waits for the named event, delivered by `runs.signal { event }` from any process (a trigger, a webhook, another run).
  * With `timeout`, the wait ends as `TimedOut` once it passes. The outcome is journaled: a replay returns it.
  */
-export const awaitEvent = (event: string, options?: AwaitOptions & { readonly timeout?: Duration.Input }): Effect.Effect<WaitOutcome, RunControl, RunScope> =>
-  Effect.gen(function* () {
-    const scope = yield* RunScope
-    const key = yield* waitKey(options)
-    const timeout = options?.timeout
-    const until =
-      timeout === undefined
-        ? null
-        : yield* deadline(
-            key,
-            Effect.map(Clock.currentTimeMillis, now => now + Duration.toMillis(Duration.fromInputUnsafe(timeout))),
-          )
-    return yield* scope.wait(key, options?.reason === undefined ? { kind: 'event', until, event } : { kind: 'event', until, event, reason: options.reason })
-  })
+export const awaitEvent = Effect.fn('event await')(function* (
+  event: string,
+  options?: AwaitOptions & { readonly timeout?: Duration.Input },
+): Effect.fn.Return<WaitOutcome, RunControl, RunScope> {
+  const scope = yield* RunScope
+  const key = yield* waitKey(options)
+  const timeout = options?.timeout
+  const until =
+    timeout === undefined
+      ? null
+      : yield* deadline(
+          key,
+          Effect.map(Clock.currentTimeMillis, now => now + Duration.toMillis(Duration.fromInputUnsafe(timeout))),
+        )
+  return yield* scope.wait(key, options?.reason === undefined ? { kind: 'event', until, event } : { kind: 'event', until, event, reason: options.reason })
+})

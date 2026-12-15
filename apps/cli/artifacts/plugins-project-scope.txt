@@ -1,5 +1,5 @@
-$ mao plugins disable trophy --project
+$ notre plugins disable trophy --project
 disabled trophy for this project
-  <root>/project/.maocode/config.json: plugins.installed.trophy.enabled = false
+  <root>/project/.notrecode/config.json: plugins.installed.trophy.enabled = false
   generation 3: -trophy
-If the next command still shows the old value, run mao trust status, then mao trust in this project to review and load the changed config.
+If the next command still shows the old value, run notre trust status, then notre trust in this project to review and load the changed config.

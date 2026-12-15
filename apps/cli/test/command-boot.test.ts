@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape } from '@notrecode/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { runtimeInfo } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, Stdio, Stream, Terminal } from 'effect'
 import { commandBuiltins, invokedCommand } from '../src/exposed/command-boot.ts'
@@ -82,6 +82,29 @@ describe('the boot set a hand-written command derives', () => {
     }),
   )
 
+  it.effect('the workstream history command boots its own plan, and a read that fans out over seams still boots everything', () =>
+    Effect.gen(function* () {
+      // The 6.5 s `notre workstream history` of 2026-12-12 was its read, not its boot: the command's boot set is its plan,
+      // and a row that widens it (an unbounded entry, no recorded set) makes the boot pay for 66-80 plugins again. The
+      // tracker seam (`workstream.backend.apply`) is a `seam`, so it cannot widen a read: a query never reaches one.
+      const { builtinOperations } = yield* Effect.promise(() => import('../src/exposed/builtin-operations.gen.ts'))
+      const row = builtinOperations.find(each => each.operation === 'workstream.history')
+      assert.isDefined(row, 'workstream.history is exposed')
+      assert.deepStrictEqual([...(row.builtins ?? [])].toSorted(), ['plugin-manager', 'runs', 'workstream'])
+      // A read that reports `kinds it could not read` fans out over the seam implementations other plugins register: a
+      // narrowed boot would report every contributor it left out as unavailable, so it never narrows.
+      for (const operation of ['leftovers.list', 'activity.list']) {
+        const fanned = builtinOperations.find(each => each.operation === operation)
+        assert.isDefined(fanned, `${operation} is exposed`)
+        assert.isUndefined(fanned.builtins, `${operation} fans out over seams and must not narrow`)
+      }
+      // A write into a keyed store still boots everything: only a read pays nothing for a seam.
+      const write = builtinOperations.find(each => each.operation === 'secrets.set')
+      assert.isDefined(write, 'secrets.set is exposed')
+      assert.isUndefined(write.builtins, 'a write through a seam backend keeps booting every entry')
+    }),
+  )
+
   it('reads the command from argv, and never from a flag or its value', () => {
     assert.deepStrictEqual(invokedCommand(['config', 'get', '--json']), ['config', 'get'])
     assert.deepStrictEqual(invokedCommand(['status', '--remote']), ['status'])
@@ -98,6 +121,7 @@ const scratch = Effect.gen(function* () {
   const dirs = { home: path.join(root, 'home'), project: path.join(root, 'project') }
   yield* fs.makeDirectory(dirs.home, { recursive: true })
   yield* fs.makeDirectory(dirs.project, { recursive: true })
+
   return dirs
 })
 
@@ -138,6 +162,7 @@ interface Case {
 const compared = (options: Case) =>
   Effect.gen(function* () {
     const only = Option.getOrThrow(yield* commandBuiltins({ command: options.command, bundled: true }))
+
     const capabilities = options.capabilities
     const call = ({ kernel }: { readonly kernel: KernelShape }) => kernel.invokeEncoded(options.operation, {})
     const ids = ({ kernel }: { readonly kernel: KernelShape }) => Effect.map(kernel.invoke(runtimeInfo, {}), info => info.plugins.builtin)

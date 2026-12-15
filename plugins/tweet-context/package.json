@@ -13,7 +13,7 @@
   "dependencies": {
     "@notrecode/artifacts": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "effect": "catalog:"
   },

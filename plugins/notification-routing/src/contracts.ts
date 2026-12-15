@@ -1,6 +1,12 @@
-import { defineOperation, Kernel } from '@notrecode/kernel'
-import { NotificationAudienceUnsupported, NotificationRecipient, NotificationSeverity, RouteRequest } from '@notrecode/runtime-contracts/notifications'
-import { Cause, Effect, Option, Schema } from 'effect'
+import { defineOperation } from '@notrecode/kernel/operation'
+import {
+  NotificationAudienceUnsupported,
+  NotificationRecipient,
+  NotificationSeverity,
+  RouteReason,
+  RouteRequest,
+} from '@notrecode/runtime-contracts/notifications'
+import { Schema } from 'effect'
 
 /**
  * The routing policy contract: who a notification event reaches and which channels each recipient actually gets, after
@@ -53,12 +59,6 @@ export class QuietHoursZoneUnknown extends Schema.TaggedError<QuietHoursZoneUnkn
   hint: Schema.String,
 }) {}
 
-/**
- * The in-app record is not an interruption channel: it is the row a person reads later, so no rule can switch it off and
- * a mute never hides it.
- */
-export const inAppChannel = 'in-app'
-
 /** What one recipient's rule decides for one channel of one kind. */
 export const PreferenceDecision = Schema.Literals(['enabled', 'muted', 'unavailable'])
 export type PreferenceDecision = typeof PreferenceDecision.Type
@@ -90,89 +90,8 @@ export class NotificationSelectors {
   }
 }
 
-/** Why one channel got its decision, so a surface can explain a silent notification instead of guessing. */
-const routeReasons = ['default', 'preference', 'mute', 'quiet-hours', 'breakthrough', 'advice', 'permission'] as const
-export const RouteReason = Schema.Literals(routeReasons)
-export type RouteReason = typeof RouteReason.Type
-
-/** One channel's answer for one recipient: deliver now, or hold it back and say why. */
-export const RouteChannelDecision = Schema.Struct({
-  channel: BoundedId,
-  decision: Schema.Literals(['deliver', 'suppress']),
-  reason: RouteReason,
-})
-export type RouteChannelDecision = typeof RouteChannelDecision.Type
-
-/**
- * What a judge answered about one notification's urgency, recorded on the route decision when the installation opted
- * into asking (`notificationRouting.urgencyAdvice: 'decide'`). It is an opinion, never an authorization: it orders the
- * in-app row first and may break a quiet window only where the person allowed it, and it changes nothing a mute or a
- * channel preference already decided.
- */
-export const UrgencyAdvice = Schema.Struct({
-  /** `urgent` means the person should hear it before the window closes; `routine` means it can wait. */
-  urgency: Schema.Literals(['urgent', 'routine']),
-  /** Why, in the judge's own words, so a surface can show the reason beside the row it ordered. */
-  reason: Schema.String,
-  /** The implementation that answered (`decide/judge-turn`, or the adapter a plugin contributed), so an advice is traceable. */
-  decidedBy: Schema.String,
-})
-export type UrgencyAdvice = typeof UrgencyAdvice.Type
-
-/** One authorized recipient and the effective decision per channel. */
-const RouteRecipient = Schema.Struct({
-  participant: NotificationRecipient,
-  channels: Schema.Array(RouteChannelDecision),
-  /** The judge's urgency advice for this notification, present only when the installation asked for one. */
-  advice: Schema.optionalKey(UrgencyAdvice),
-})
-
-/**
- * What routing answered. `Routed` is the only form a dispatcher delivers from; `Unsupported` is a typed refusal to guess
- * an audience, `Denied` a refusal to route on behalf of a transport caller, and `Failed` a receiver that threw.
- * `NoAdapter` is what the helper returns when nothing implements routing: never a fabricated empty delivery.
- */
-export const RouteOutcome = Schema.Union([
-  Schema.TaggedStruct('Routed', { recipients: Schema.Array(RouteRecipient) }),
-  Schema.TaggedStruct('Unsupported', { audience: BoundedId, message: Schema.String, hint: Schema.String }),
-  Schema.TaggedStruct('Denied', { message: Schema.String, hint: Schema.String }),
-  Schema.TaggedStruct('NoAdapter', {}),
-  Schema.TaggedStruct('Failed', { message: Schema.String }),
-])
-export type RouteOutcome = typeof RouteOutcome.Type
-
 /** The neutral audience vocabulary the router answers, re-exported so a reader of this entry needs one import. */
 export { NotificationAudienceUnsupported, NotificationRecipient, RouteRequest }
-
-export const notifyRoute = defineOperation({
-  id: 'notify.route',
-  kind: 'query',
-  version: '1',
-  description:
-    'Resolve who receives one notification event and which channels each recipient actually gets, after their preferences, mutes, device permissions and quiet hours. Internal: a delivery coordinator calls it in-process.',
-  input: RouteRequest,
-  output: RouteOutcome,
-})
-
-const failed = (message: string): RouteOutcome => ({ _tag: 'Failed', message })
-
-/**
- * Ask the selected router for one event, the way a producer asks the neutral receiver to publish: absent, the answer is
- * `NoAdapter` and no work happens, and a router that throws is reported as `Failed` instead of a fabricated delivery.
- */
-export const routeNotification = (input: RouteRequest): Effect.Effect<RouteOutcome, never, Kernel> =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const registered = yield* Effect.option(kernel.operation(notifyRoute.id))
-    if (Option.isNone(registered)) return { _tag: 'NoAdapter' } satisfies RouteOutcome
-    return yield* kernel.invoke(notifyRoute, input).pipe(
-      // One tag, one answer: an unexpected failure stays visible instead of turning into "nobody to notify".
-      Effect.catchTag('ResolutionError', error => Effect.succeed(failed(`${error.kind}: ${error.message}`))),
-      Effect.catchTag('InvalidInput', error => Effect.succeed(failed(`InvalidInput: ${error.message}`))),
-      Effect.catchTag('PlanDrift', error => Effect.succeed(failed(`PlanDrift: ${error.message}`))),
-      Effect.catchCause(cause => Effect.succeed(failed(Cause.pretty(cause).split('\n')[0] ?? 'unknown cause'))),
-    )
-  })
 
 /**
  * One stored rule as the settings surface reads it back: the selectors it covers, what it decides, and whether it is

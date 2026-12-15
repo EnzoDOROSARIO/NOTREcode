@@ -1,8 +1,8 @@
-$ mao host targets (one scratch home, this Mac: no paired host, no fleet)
-$ mao host targets
+$ notre host targets (one scratch home, this Mac: no paired host, no fleet)
+$ notre host targets
 Local   This machine
-next: mao host metrics --host <host>
-$ mao host targets --json
+next: notre host metrics --host <host>
+$ notre host targets --json
 {
   "targets": [
     {

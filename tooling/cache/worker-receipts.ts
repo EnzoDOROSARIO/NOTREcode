@@ -259,28 +259,27 @@ it. Receipts live next to the rollout plan (plans/work/cache-worker-rollout.md);
 
 class ReceiptInvalid extends Schema.TaggedError<ReceiptInvalid>()('ReceiptInvalid', { message: Schema.String, hint: Schema.String }) {}
 
-const readReceipt = (file: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const text = yield* fs.readFileString(file).pipe(
-      Effect.mapError(
-        () =>
-          new ReceiptInvalid({
-            message: `cannot read the receipt ${file}`,
-            hint: 'Save the receipt JSON a worker printed to a file on this machine, then pass that path; the file is JSON, one object per worker.',
-          }),
-      ),
-    )
-    return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(WorkerReceipt))(text).pipe(
-      Effect.mapError(
-        error =>
-          new ReceiptInvalid({
-            message: `the receipt ${file} is not a worker receipt: ${error.message}`,
-            hint: 'Record the receipt from the fields the plan names (worker home hash, signer, base, remote, wire, gates, unit); a hand-edited receipt is refused here rather than trusted later.',
-          }),
-      ),
-    )
-  })
+const readReceipt = Effect.fn('receipt read')(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem
+  const text = yield* fs.readFileString(file).pipe(
+    Effect.mapError(
+      () =>
+        new ReceiptInvalid({
+          message: `cannot read the receipt ${file}`,
+          hint: 'Save the receipt JSON a worker printed to a file on this machine, then pass that path; the file is JSON, one object per worker.',
+        }),
+    ),
+  )
+  return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(WorkerReceipt))(text).pipe(
+    Effect.mapError(
+      error =>
+        new ReceiptInvalid({
+          message: `the receipt ${file} is not a worker receipt: ${error.message}`,
+          hint: 'Record the receipt from the fields the plan names (worker home hash, signer, base, remote, wire, gates, unit); a hand-edited receipt is refused here rather than trusted later.',
+        }),
+    ),
+  )
+})
 
 const flag = (args: ReadonlyArray<string>, name: string) => {
   const at = args.indexOf(name)

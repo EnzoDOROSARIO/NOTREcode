@@ -1,10 +1,13 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { serveUiFolder } from '@notrecode/docklayout/serve-ui'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { Host } from '@notrecode/host'
-import { contribute, CurrentInvocation, definePlugin, Kernel, type Participant, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
-import { Clock, Effect, Option, Path, Ref, Schema, Stream } from 'effect'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { Clock, Effect, Option, Ref, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   type AgentFace,
@@ -25,6 +28,7 @@ import {
 } from './contracts.ts'
 import { PresenceOptions, type PresenceSettings, settingsOf } from './settings.ts'
 import { type LeaseRow, type LeaseStore, makeLeaseStore } from './store.ts'
+import { watchingChip } from './ui-metadata.ts'
 
 /**
  * Presence leases over SQLite. Nothing happens at setup but resolving the bus: the table is created by the first
@@ -185,12 +189,6 @@ const exposures = exposeTools({
   ],
 })
 
-/** The `ui/` folder next to `src/`, served to the page through `ui.module`. */
-const uiRoot = Effect.gen(function* () {
-  const path = yield* Path.Path
-  return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
-})
-
 const leaseWatcher = (row: LeaseRow, options: { readonly now: number; readonly staleAfterMillis: number }): Watcher => {
   const ageMillis = Math.max(0, options.now - row.seen_at)
   return {
@@ -332,12 +330,13 @@ const makePresence = (options: {
    * people in the thread, so the chip and every caret label read the name here instead of showing a credential. The read
    * decorates a lease that already exists: a server without the participants plugin, or a caller that may not read
    * profiles, keeps the raw id on the watcher and drops the origin's owner — the same fallback a caret has without a
-   * profile (`apps/web/src/web/views/cursor-overlay.ts`). Presence itself never fails over a name.
+   * profile (`plugins/drafts/src/ui/cursor-overlay.ts`). Presence itself never fails over a name.
    */
   const withNames = (watchers: ReadonlyArray<Watcher>, people: ReadonlyArray<string>) =>
     Effect.gen(function* () {
       const ids = [...new Set([...watchers.flatMap(watcher => (watcher.name === null ? [watcher.participant] : [])), ...people])]
       const names = yield* profilesOf(ids)
+
       return {
         names,
         watchers: watchers.map(watcher => {
@@ -359,6 +358,7 @@ const makePresence = (options: {
           onSuccess: answer => Option.some(answer.profiles),
         }),
       )
+
       return Option.isNone(decoded) ? new Map<string, string>() : new Map(decoded.value.map(profile => [profile.participant, profile.name] as const))
     })
 
@@ -371,13 +371,17 @@ const makePresence = (options: {
       const kernel = yield* Effect.service(Kernel)
       const facts = yield* kernel.invokeEncoded('runs.get', { runId }).pipe(
         Effect.map(answer =>
-          Option.match(decodeRunRecord(answer), {
-            onNone: (): RunFacts => null,
-            onSome: run => ({ agent: run.input.agent ?? null, owner: run.input.user?.id ?? null, worker: run.input.execution?.workerId ?? null }),
-          }),
+          Option.getOrNull(
+            Option.map(decodeRunRecord(answer), run => ({
+              agent: run.input.agent ?? null,
+              owner: run.input.user?.id ?? null,
+              worker: run.input.execution?.workerId ?? null,
+            })),
+          ),
         ),
         Effect.catch(() => Effect.succeed<RunFacts>(null)),
       )
+
       if (factsOfRun.size >= rememberedRuns) factsOfRun.clear()
       factsOfRun.set(runId, facts)
       return facts
@@ -429,6 +433,7 @@ const makePresence = (options: {
       const distinctIds = [...new Set(ids.filter(id => id !== null))]
       if (distinctIds.length === 0) return watchers
       const faces = new Map(yield* Effect.forEach(distinctIds, id => Effect.map(faceOf(id), face => [id, face] as const), { concurrency: 'unbounded' }))
+
       return watchers.map((watcher, index) => {
         const id = ids[index]
         const face = id === null || id === undefined ? undefined : faces.get(id)
@@ -531,6 +536,7 @@ const makePresence = (options: {
       })
       // Hiding where is per participant and per server, and it never hides who: the lease and its kind stay listed.
       const hidden = yield* store.hidden([...new Set(all.map(watcher => watcher.participant))])
+
       // Hiding where also hides whom one follows: following someone is where one is.
       const masked = all.map(watcher =>
         hidden.has(watcher.participant) && (watcher.focus !== null || watcher.following !== null) ? { ...watcher, focus: null, following: null } : watcher,
@@ -581,6 +587,7 @@ const makePresence = (options: {
       })
       // A join and a move are presence changes; a plain renewal is not.
       if (joined.joined || joined.focusChanged) yield* announce(thread)
+
       return { ...(yield* read(thread, now, threadsLoaded)), joined: joined.joined, self: { participant: participant.id, session } }
     })
 
@@ -591,6 +598,7 @@ const makePresence = (options: {
       const participant = (yield* CurrentInvocation).participant
       const left = yield* store.leave({ thread, participant: participant.id, session: input.session ?? defaultSession })
       if (left) yield* announce(thread)
+
       return { thread, left }
     })
 
@@ -598,6 +606,7 @@ const makePresence = (options: {
   const visibility = () =>
     Effect.gen(function* () {
       const participant = (yield* CurrentInvocation).participant
+
       return { where: yield* store.sharesWhere(participant.id) }
     })
 
@@ -605,6 +614,7 @@ const makePresence = (options: {
     Effect.gen(function* () {
       const participant = (yield* CurrentInvocation).participant
       yield* store.setSharesWhere({ participant: participant.id, where: input.where })
+
       return { where: input.where }
     })
 
@@ -618,6 +628,7 @@ const makePresence = (options: {
       Effect.gen(function* () {
         yield* guard(thread)
         const notices = yield* bus.subscribe(presenceTopic)
+
         const first = Stream.fromEffect(list(thread))
         const updates = notices.pipe(
           Stream.filter(delivery => delivery._tag === 'Lagged' || delivery.value.thread === thread),
@@ -659,6 +670,7 @@ const makePresence = (options: {
         Effect.catch(() => Effect.succeed(Option.none<string>())),
       )
       if (Option.isNone(thread) || !(yield* readable(thread.value))) return nowhere
+
       return { participant, thread: thread.value, focus: null }
     })
 
@@ -694,6 +706,7 @@ const makePresence = (options: {
     Stream.unwrap(
       Effect.gen(function* () {
         const notices = yield* bus.subscribe(presenceTopic)
+
         const moves = Stream.concat(Stream.fromEffect(whereIs(participant)), notices.pipe(Stream.mapEffect(() => whereIs(participant))))
         return Stream.merge(moves, toolCalls(participant)).pipe(Stream.changesWith(sameWhere))
       }),
@@ -715,26 +728,7 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
       const bus = yield* EventBus
       const presence = makePresence({ settings, store, bus, lastSweep: yield* Ref.make(Number.NEGATIVE_INFINITY) })
 
-      const ui = settings.panel
-        ? [
-            yield* serveUiFolder({ plugin: 'presence', root: yield* uiRoot }),
-            contributeUi({
-              plugin: 'presence',
-              entries: [
-                {
-                  _tag: 'SlotItem',
-                  plugin: 'presence',
-                  slot: 'thread.header.actions',
-                  id: 'presence.watching',
-                  title: 'Watching',
-                  // Drawn, it renews this page's watch: a phone's header keeps it out of the ⋯.
-                  pinned: true,
-                  source: { _tag: 'Module', path: 'ui/watching.js' },
-                },
-              ],
-            }),
-          ]
-        : []
+      const ui = settings.panel ? [contributeUi({ plugin: 'presence', entries: [watchingChip] })] : []
 
       return [
         contribute(presenceWatch).impl({ name: 'sqlite', strength: 'default', run: presence.watch }),

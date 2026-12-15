@@ -25,7 +25,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * The Watchtower panel, rebuilt after Feedly / Readwise Reader, GitHub's releases feed and Renovate's dependency dashboard
- * (docs/research/panels-r29b-2026-12-05.md): what is new leads, as one feed of commits and newly detected features
+ * (plugins/watchtower/README.md): what is new leads, as one feed of commits and newly detected features
  * grouped by day, newest first, each named by its project, with a chip per project that narrows it (`watchtower.diff`);
  * a short attention strip says what needs a person (projects never scanned, folded into one line; scans older than 30
  * days) like Renovate's dashboard; the “they have, we don’t” gaps follow (`watchtower.featuremap`); the watched sources
@@ -96,6 +96,7 @@ export class LoadOverview extends Command.Service<LoadOverview>()('watchtower-is
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       const settled = <A, E>(read: Effect.Effect<A, E>) => read.pipe(Effect.result)
       return () =>
         Effect.gen(function* () {
@@ -103,6 +104,7 @@ export class LoadOverview extends Command.Service<LoadOverview>()('watchtower-is
             [settled(client.invoke(watchtowerSources, {})), settled(client.invoke(watchtowerFeaturemap, {})), settled(client.invoke(watchtowerDiff, {}))],
             { concurrency: 'unbounded' },
           )
+
           const failures = [sources, map, diff].flatMap(value => (value._tag === 'Failure' ? [describeError(value.failure)] : []))
           return WatchtowerMessage.Loaded({
             rows: sources._tag === 'Success' ? [...sources.success] : [],
@@ -125,6 +127,7 @@ export class ScanNow extends Command.Service<ScanNow>()('watchtower-island/ScanN
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(watchtowerScan, {}).pipe(
           Effect.match({

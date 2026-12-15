@@ -1,13 +1,13 @@
-$ mao inbox act missing approve --event-id missing
+$ notre inbox act missing approve --event-id missing
 error: InboxItemNotFound (ids missing)
-hint: Run `mao inbox --status all` for the ids in your inbox; an id from another participant is not yours to read.
+hint: Run `notre inbox --status all` for the ids in your inbox; an id from another participant is not yours to read.
 [exit 4]
 
-$ mao inbox act --help
+$ notre inbox act --help
 DESCRIPTION
   Run an offered action on your current inbox item. Runs only when the user asked; refresh the item to get its eventId.
 
 Calls inbox.act (changes state).
 
 USAGE
-  mao inbox act [flags] [<id>] [<action>]
+  notre inbox act [flags] [<id>] [<action>]

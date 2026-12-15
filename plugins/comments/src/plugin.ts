@@ -1,4 +1,5 @@
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { Effect, PubSub } from 'effect'
@@ -25,6 +26,7 @@ export const commentsPlugin = () =>
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'comments', migrations })
       const changes = yield* PubSub.unbounded<string>()
+
       const comments = makeComments({ store: makeStore(sql), changes })
       return [
         contribute(commentsList).impl({ name: 'sqlite', strength: 'default', run: comments.list }),

@@ -11,3 +11,7 @@ has no code for either.
    instance state) and `apps/web/test/workbench.system.test.ts` (the real app in Chromium; screenshots under
    `apps/web/artifacts/workbench/` with `NOTRECODE_SCREENSHOTS=1`).
 4. Run it: `NOTRECODE_WEB_PLUGINS=docs/guide/hello-panel/src/plugin.ts pnpm --filter @notrecode/web run dev`.
+5. Install it: `notre plugins add docs/guide/hello-panel` (or from the default registry, where its release is the seed). The
+   manifest declares the two operations it contributes to, and `src/plugin.ts` exports them as `contracts`: an installed
+   plugin runs isolated by default, and an isolated plugin's `whenLoaded` contributions match only the operations its
+   entry exports. Both are what a copied example needs to work as a real plugin.

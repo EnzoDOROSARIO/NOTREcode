@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsInvoke } from '@notrecode/models/contracts'
 import { Effect, Exit, Schema, Stream } from 'effect'
 import type { PatternKind, PatternObservation } from './contracts.ts'
@@ -88,6 +88,7 @@ export class SignalAdvice {
           adviceTimeout,
         ),
       )
+
       if (Exit.isFailure(answer)) return input.classified
       return SignalAdvice.demote({ classified: input.classified, verdict: parseVerdict(answer.value) })
     })
@@ -109,6 +110,7 @@ export class SignalAdvice {
             maxOutputTokens: input.maxOutputTokens ?? defaultAdviceTokens,
           }),
         )
+
         return Array.from(parts)
           .flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : []))
           .join('')

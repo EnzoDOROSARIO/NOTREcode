@@ -71,7 +71,7 @@ duplicated in the left dock:
    not;
 2. the duplicate thread: load `?thread=<id>&panel=<the dock copy's id>` — the dock copy is focused, not the tree copy.
 
-A `MAOCODE_SCREENSHOTS=1` run of `apps/web/test/url-restore.system.test.ts` (which already writes `url-state-*`
+A `NOTRECODE_SCREENSHOTS=1` run of `apps/web/test/url-restore.system.test.ts` (which already writes `url-state-*`
 frames and drives thread/panel/settings links through a reload and Back/Forward) is the walk that reaches them.
 
 ## Checks run here

@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /**
@@ -112,7 +112,7 @@ export type Shape = typeof Shape.Type
 
 const boardHint = 'list the boards with `notre whiteboard list` (or the whiteboard_list tool) and pick an existing id'
 
-export class BoardNotFound extends Schema.TaggedError<BoardNotFound>()('BoardNotFound', { message: Schema.String, hint: Schema.String }) {}
+class BoardNotFound extends Schema.TaggedError<BoardNotFound>()('BoardNotFound', { message: Schema.String, hint: Schema.String }) {}
 export class BoardDeleted extends Schema.TaggedError<BoardDeleted>()('BoardDeleted', { message: Schema.String, hint: Schema.String }) {}
 export class StaleBoardRevision extends Schema.TaggedError<StaleBoardRevision>()('StaleBoardRevision', {
   currentRevision: Revision,
@@ -139,6 +139,7 @@ const writeNote = 'Runs only when the user asked for this whiteboard change.'
 export const whiteboardList = defineOperation({
   id: 'whiteboard.list',
   kind: 'query',
+  exposure: ['default'],
   description:
     "List whiteboards, newest edit first: id, title, project, thread, revision and live element count. `project` and `thread` filter; with neither, a caller inside a thread or project sees that thread's boards and its project's boards, and anyone else sees every board. `includeDeleted` adds boards in Recently deleted. Read-only.",
   input: Schema.Struct({
@@ -153,6 +154,7 @@ export const whiteboardList = defineOperation({
 export const whiteboardRead = defineOperation({
   id: 'whiteboard.read',
   kind: 'query',
+  exposure: ['default'],
   description: 'Read one whiteboard: its summary, the Excalidraw scene (elements, appState, files) as JSON, and the text of every text element. Read-only.',
   input: Schema.Struct({ boardId: BoardId }),
   output: Board,
@@ -162,6 +164,7 @@ export const whiteboardRead = defineOperation({
 export const whiteboardCreate = defineOperation({
   id: 'whiteboard.create',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Create a whiteboard. It belongs to \`thread\` and/or \`project\`; omitted, both come from the caller's thread and project. \`shapes\` draws the first shapes (see whiteboard.draw); \`elements\` starts from full Excalidraw element JSON instead. ${writeNote}`,
   input: Schema.Struct({
     title: BoardTitle,
@@ -177,6 +180,7 @@ export const whiteboardCreate = defineOperation({
 export const whiteboardUpdate = defineOperation({
   id: 'whiteboard.update',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Rename a whiteboard or replace its scene. Needs the \`expectedRevision\` from whiteboard.read or the previous write; a stale revision is refused (StaleBoardRevision with the current one) rather than overwriting newer edits. \`elements\`, \`appState\` and \`files\` each replace that part of the scene (read, modify, write back); the scene, images included, must stay under the size limit (900 KiB by default). ${writeNote}`,
   input: Schema.Struct({
     boardId: BoardId,
@@ -193,6 +197,7 @@ export const whiteboardUpdate = defineOperation({
 export const whiteboardDraw = defineOperation({
   id: 'whiteboard.draw',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Add shapes to a whiteboard without writing Excalidraw JSON: boxes (\`rectangle\`, \`ellipse\`, \`diamond\` with an optional centred \`text\` label), \`text\`, and connectors (\`arrow\`, \`line\`) whose \`from\`/\`to\` is a point {x,y} or the id of a shape (one from this call or already on the board); a connector bound to a shape follows it when the shape is moved. Boxes without x/y line up left to right below the existing drawing. Pass \`expectedRevision\` to refuse the change when the board moved on. Returns the summary and the ids of the shapes added. ${writeNote}`,
   input: Schema.Struct({
     boardId: BoardId,
@@ -208,6 +213,7 @@ const ExportFormat = Schema.Literals(['svg', 'png'])
 export const whiteboardExport = defineOperation({
   id: 'whiteboard.export',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Render a whiteboard as an image: `svg` returns the SVG text, `png` returns base64 PNG data (`scale` 1–4, default 2). Shapes are drawn with clean strokes rather than the hand-drawn look. Read-only.',
   input: Schema.Struct({
@@ -229,6 +235,7 @@ export const whiteboardExport = defineOperation({
 export const whiteboardRemove = defineOperation({
   id: 'whiteboard.remove',
   kind: 'mutation',
+  exposure: ['admin'],
   description: `Move a whiteboard to Recently deleted. Requires \`confirm: true\`. The scene is kept: whiteboard.restore brings it back and whiteboard.list with includeDeleted shows it. ${writeNote}`,
   input: Schema.Struct({ boardId: BoardId, confirm: Schema.Literal(true) }),
   output: BoardSummary,
@@ -238,6 +245,7 @@ export const whiteboardRemove = defineOperation({
 export const whiteboardRestore = defineOperation({
   id: 'whiteboard.restore',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Bring a whiteboard back from Recently deleted, with its scene unchanged. ${writeNote}`,
   input: Schema.Struct({ boardId: BoardId }),
   output: BoardSummary,
@@ -254,3 +262,11 @@ export const whiteboardOperations = [
   whiteboardRemove,
   whiteboardRestore,
 ] as const
+
+/** The plugin configuration (`plugins.builtin.whiteboard.config`). */
+export const WhiteboardOptions = Schema.Struct({
+  maxSceneBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 64 * 1024, maximum: 64 * 1024 * 1024 }))).annotate({
+    description: 'Largest serialized scene (elements, images, background) one board stores, in bytes. Default 921 600 (900 KiB).',
+  }),
+})
+export type WhiteboardOptions = typeof WhiteboardOptions.Type

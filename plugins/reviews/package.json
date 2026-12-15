@@ -16,7 +16,8 @@
     "./diff-colors": "./src/ui/diff-colors.ts",
     "./ui/diff-stat": "./src/ui/diff-stat.ts",
     "./ui/pending": "./src/ui/pending.ts",
-    "./ui/review": "./src/ui/review.ts"
+    "./ui/review": "./src/ui/review.ts",
+    "./ui/review-card": "./src/ui/review-card.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
@@ -25,14 +26,13 @@
     "@notrecode/design": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
-    "@notrecode/workspace-jj": "workspace:*",
+    "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {
@@ -88,6 +88,20 @@
         "replaces": [
           "envelopes.list"
         ]
+      }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "review"
+        ],
+        "summary": "Review gates: agent work held for your decision (diff, commands, summary); accept, request changes with line comments, or reject."
+      },
+      {
+        "path": [
+          "envelopes"
+        ],
+        "summary": "Approval envelopes: approve a scope once for a thread or run; asking calls inside it run, the rest still ask."
       }
     ],
     "tui": [

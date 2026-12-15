@@ -2,12 +2,12 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { type ThreadDiff, reviewsThreadDiff } from '@notrecode/reviews/thread-diff'
 import reviewScreen from '@notrecode/reviews/tui/review'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { localConnection } from '@notrecode/sdk'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { ShellJobs, Workspace, toolsCorePlugin } from '@notrecode/tools-core'
-import { workspaceJjPlugin } from '@notrecode/workspace-jj'
-import { workspacesCreate } from '@notrecode/workspace-jj/contracts'
+import { workspacePlugin } from '@notrecode/workspace'
+import { workspacesCreate } from '@notrecode/workspace/contracts'
 import { Effect, Fiber, FileSystem, Layer, Path, Schema, type Scope, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import * as Terminal from 'effect/Terminal'
@@ -16,7 +16,7 @@ import { view } from '../src/app/view.ts'
 import { Paint } from '../src/render/paint.ts'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
-import { frameMatching } from './screen-frames.ts'
+import { frameMatching, settledFrame } from './screen-frames.ts'
 
 /**
  * An empty Review screen says which empty it is. `reviews.threadDiff` answers `files: []` for two different facts — the
@@ -26,7 +26,7 @@ import { frameMatching } from './screen-frames.ts'
  *
  * The three cases are asserted through the screen's own row projector and its `d` read, then the first two again end to
  * end: a real jj repository, its real workspace, the real `reviews.threadDiff`, and one file large enough that `clipPatch`
- * (`plugins/workspace-jj/src/workspaces.ts`) drops it whole and answers `patch: ''` with `truncated: true`.
+ * (`plugins/workspace/src/workspaces.ts`) drops it whole and answers `patch: ''` with `truncated: true`.
  */
 
 const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
@@ -37,6 +37,7 @@ const jj = (cwd: string, args: ReadonlyArray<string>) =>
       const handle = yield* ChildProcess.make('jj', args, { cwd, env: jjEnvironment, extendEnv: true, stdin: 'ignore' })
       const [exitCode, stdout] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
       if (Number(exitCode) !== 0) return yield* Effect.die(`jj ${args.join(' ')} exited ${exitCode}`)
+
       return stdout
     }),
   )
@@ -53,6 +54,7 @@ const initRepo = Effect.gen(function* () {
   yield* jj(root, ['describe', '-m', 'base'])
   yield* jj(root, ['bookmark', 'create', 'main', '-r', '@'])
   yield* jj(root, ['new'])
+
   return root
 })
 
@@ -61,8 +63,8 @@ const hugeFile = Array.from({ length: 3_000 }, (_, line) => `line ${line} ${'x'.
 
 /**
  * The file and shell tools with a root of their own: the SDK's connection carries neither `Workspace` nor `ShellJobs`,
- * which `@notrecode/capability-builtins` provides at the CLI's entry point, and a test has no project to resolve. The
- * workspace-jj plugin then answers `workspace.root` for the thread's own workspace, as `notre` boots it.
+ * which the `tools` entry provides at setup (`plugins/tools-core/src/tools-entry.ts`), and a test has no project to resolve. The
+ * workspace plugin then answers `workspace.root` for the thread's own workspace, as `notre` boots it.
  */
 const toolsIn = (root: string) => {
   const tools = toolsCorePlugin()
@@ -74,14 +76,14 @@ const toolsIn = (root: string) => {
   })
 }
 
-/** The connection a thread with a real JJ workspace needs: tools-core, workspace-jj, and the real reviews plugin. */
+/** The connection a thread with a real JJ workspace needs: tools-core, workspace, and the real reviews plugin. */
 const connect = (options: { readonly home: string; readonly root: string }) =>
   localConnection({
     home: options.home,
     project: null,
     capabilities: ['models', 'agent-loop'],
     scripted: [{ text: ['Ready.'] }],
-    plugins: [toolsIn(options.root), workspaceJjPlugin({ environment: jjEnvironment })],
+    plugins: [toolsIn(options.root), workspacePlugin({ environment: jjEnvironment })],
   })
 
 /** What `reviews.threadDiff` answers, with the fields one case changes. */
@@ -251,7 +253,7 @@ describe('the Review screen on a real workspace', () => {
 
         yield* term.type('/review')
         yield* term.press('return')
-        const clean = yield* frameMatching(frames, seen => seen.text.includes('○ no changed files'), 'the clean row')
+        const clean = yield* settledFrame(frames, seen => seen.text.includes('○ no changed files'), 'the clean row')
         assert.notInclude(clean.text, 'nothing yet', 'the generic empty line is gone')
         yield* record('review-clean', clean)
         yield* snapshot('review-empty-clean', clean)
@@ -261,14 +263,14 @@ describe('the Review screen on a real workspace', () => {
         yield* term.press('escape')
         yield* term.type('/review')
         yield* term.press('return')
-        const omitted = yield* frameMatching(frames, seen => seen.text.includes('○ patch omitted'), 'the omitted patch row')
+        const omitted = yield* settledFrame(frames, seen => seen.text.includes('○ patch omitted'), 'the omitted patch row')
         assert.notInclude(omitted.text, 'no changed files', 'an omitted patch is never shown as a clean tree')
         yield* record('review-omitted', omitted)
         yield* snapshot('review-empty-omitted', omitted)
 
         // `d` reads the same fact again: a pager wraps, so there the command is readable in full.
         yield* term.type('d')
-        const read = yield* frameMatching(frames, seen => seen.model.overlay._tag === 'OpResult' && seen.text.includes('omitted'), 'the d read')
+        const read = yield* settledFrame(frames, seen => seen.model.overlay._tag === 'OpResult' && seen.text.includes('omitted'), 'the d read')
         assert.include(oneLine(read.text), `notre threads changes ${thread.id} --max-bytes <bytes>`, 'the read names the inspection path')
         assert.notInclude(read.text, '+++', 'and prints no patch it does not have')
         yield* record('review-omitted-read', read)
@@ -282,7 +284,7 @@ describe('the Review screen on a real workspace', () => {
         yield* frameMatching(frames, seen => seen.model.width === 120 && settled(seen), 'the wide terminal')
         yield* term.type('/review')
         yield* term.press('return')
-        const wide = yield* frameMatching(frames, seen => seen.model.width === 120 && seen.text.includes('○ patch omitted'), 'the wide omitted row')
+        const wide = yield* settledFrame(frames, seen => seen.model.width === 120 && seen.text.includes('○ patch omitted'), 'the wide omitted row')
         // A row is one clipped line at either width: it carries the command and the start of this thread's id, and the pager
         // above is where the whole id is readable.
         assert.include(wide.text, `notre threads changes ${thread.id.slice(0, 8)}`, 'at 120 columns the row names the inspection path and this thread')

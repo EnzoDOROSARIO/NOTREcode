@@ -8,6 +8,7 @@ import KitIsland, { CopySnippet, Kit, KitMessage, KitNoDeps, kitUrl, LoadCatalog
 
 const loadedCatalog = Effect.gen(function* () {
   const loaded = yield* KitCatalogs.load()
+
   registerExamples(loaded)
   return KitCatalogs.of(loaded)
 })

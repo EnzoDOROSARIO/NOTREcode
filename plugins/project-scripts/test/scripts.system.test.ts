@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { processesList, processesShutdown } from '@notrecode/processes/contracts'
 import { processesPlugin, processesSupervisorPlugin } from '@notrecode/processes'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'

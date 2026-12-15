@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 import { Count, ModelRoute } from './contracts.ts'
 
@@ -57,6 +57,7 @@ export type RoutePlan = typeof RoutePlan.Type
 export const modelsRoutes = defineOperation({
   id: 'models.routes',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'Plans which model and account each call of a route list tries right now, in order, and which accounts it skips and why (not on this installation, signed out, spent). Reads account state only; spends no tokens.',
   input: Schema.Struct({ routes: Schema.Array(ModelRoute) }),

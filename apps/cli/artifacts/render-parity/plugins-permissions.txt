@@ -1,3 +1,3 @@
-$ mao plugins permissions
-no installed plugins or plugin files; built-ins run in-process (mao plugins permissions <id>)
+$ notre plugins permissions
+no installed plugins or plugin files; built-ins run in-process (notre plugins permissions <id>)
 

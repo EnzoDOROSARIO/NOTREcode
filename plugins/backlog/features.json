@@ -289,6 +289,13 @@
       "title": "GitHub and Linear stay in sync",
       "summary": "backlog.sync mirrors GitHub issues through `gh` and Linear team issues through a server-side secret onto the board both ways, and never marks an item done from a tracker alone.",
       "surfaces": ["cli", "server"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/backlog-sync.txt"]
+        }
+      },
       "operations": ["backlog.sync", "backlog.sources", "backlog.tracker.fetch", "backlog.tracker.push"],
       "settings": ["backlog.sources"],
       "vision": ["8.2"],

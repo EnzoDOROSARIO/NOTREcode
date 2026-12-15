@@ -375,6 +375,7 @@ const run = (input: { readonly args: ReadonlyArray<string>; readonly env: Record
       [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
       { concurrency: 'unbounded' },
     )
+
     return { code: Number(code), stdout, stderr }
   })
 
@@ -386,6 +387,7 @@ const git = (input: { readonly cwd: string; readonly args: ReadonlyArray<string>
       [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
       { concurrency: 'unbounded' },
     )
+
     if (Number(code) !== 0) throw new Error(`git ${input.args.join(' ')} failed: ${stderr}`)
     return stdout
   })
@@ -417,6 +419,7 @@ const checkout = () =>
     yield* git({ cwd: work, args: ['remote', 'add', 'origin', origin], env })
     yield* git({ cwd: work, args: ['push', '--quiet', 'origin', 'HEAD:main'], env })
     const main = (yield* git({ cwd: work, args: ['rev-parse', 'HEAD'], env })).trim()
+
     return { dir, home, work, main, env, stateFile: path.join(dir, 'state.json') }
   })
 

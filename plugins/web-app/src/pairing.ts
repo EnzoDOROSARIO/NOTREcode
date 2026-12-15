@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { secretsSet } from '@notrecode/runtime-contracts/secret-backends'
 import { ServerList, serversConfigKey, WebServer, WebUrl } from '@notrecode/runtime-contracts/servers'
 import { Effect, Option, Redacted, Schema } from 'effect'
@@ -84,6 +84,7 @@ export const checkServer = (input: typeof serversCheck.input.Type) =>
         `${url.origin} answered, but not as a NOTREcode server (HTTP ${String(response.status)})`,
         'Check the port: `notre serve` prints the address it listens on, and `notre doctor --remote-url <url>` says what answers there.',
       )
+
     return { url: url.origin, code: link.code !== undefined, name: nameFrom(url) }
   }).pipe(Effect.withSpan('server check'))
 
@@ -118,6 +119,7 @@ const redeem = Effect.fn('server redeem')(function* (options: { readonly url: UR
       ),
     ),
   )
+
   return Redacted.make(redeemed.token)
 })
 
@@ -176,5 +178,6 @@ export const addServer = (input: typeof serversAdd.input.Type) =>
           failure(`the server list could not be written: ${error.message}`, 'Run `notre doctor` to see why the config cannot be written.'),
         ),
       )
+
     return { name, url: url.origin, reference: stored.reference }
   }).pipe(Effect.withSpan('server add'))

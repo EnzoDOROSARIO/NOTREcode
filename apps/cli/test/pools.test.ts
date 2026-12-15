@@ -27,6 +27,7 @@ describe('notre pools', () => {
         const notre = (args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
             const result: CliResult = yield* runCliIn({ home: dirs.home, project: dirs.project, args, env: scriptFile })
+
             const rendered = result.failure === undefined ? result.output : `${result.output}error: ${result.failure.message}\nhint: ${result.failure.hint}\n`
             transcript.push(`$ notre ${args.map(arg => (arg.includes(' ') || arg.includes('{') ? `'${arg}'` : arg)).join(' ')}\n${rendered}`)
             return result

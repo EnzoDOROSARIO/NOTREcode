@@ -1,4 +1,4 @@
-import type { Notice, NoticesShape } from '@notrecode/kernel'
+import type { Notice, NoticesShape } from '@notrecode/kernel/notices'
 import { runtimePaths } from '@notrecode/runtime'
 import { Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import { Output, sinkRenderContext } from './output.ts'
@@ -32,6 +32,7 @@ export const noticeSink = Effect.gen(function* () {
   // Within one process the same notice is the same line twice: the file remembers across commands, this across the
   // generations of one boot, where writing the file again would be pure cost.
   const raised = yield* Ref.make<ReadonlySet<string>>(new Set())
+
   const shown: Effect.Effect<Readonly<Record<string, string>>> =
     file === undefined
       ? Effect.succeed({})

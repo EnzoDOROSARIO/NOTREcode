@@ -90,6 +90,7 @@ export const spawnPty = (options: {
         Stream.runForEach(text => Ref.update(output, current => current + text)),
         Effect.forkScoped,
       )
+
     const text = () => Ref.get(output)
     const type = (input: string) => Queue.offer(keys, encoder.encode(input))
     const waitFor = (needle: string, what: string, timeout: Duration.Input = '60 seconds') =>
@@ -102,6 +103,7 @@ export const spawnPty = (options: {
           const seen = yield* Ref.get(output)
           return yield* Effect.fail(new Error(`${what}: the terminal never printed ${JSON.stringify(needle)}; saw: ${seen.slice(-2000)}`))
         }
+
         return found.value
       })
     const readPid = fs.readFileString(options.pidFile).pipe(
@@ -114,6 +116,7 @@ export const spawnPty = (options: {
     const nodePid = Effect.gen(function* () {
       const pid = yield* readPid.pipe(Effect.retry({ schedule: Schedule.spaced('50 millis') }), Effect.timeoutOption('30 seconds'))
       if (Option.isNone(pid)) return yield* Effect.fail(new Error(`the shell line never wrote a pid to ${options.pidFile}`))
+
       return pid.value
     })
     const exitWithin = (limit: Duration.Input) => handle.exitCode.pipe(Effect.timeoutOption(limit))

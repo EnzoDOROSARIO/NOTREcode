@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import { ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
+import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import { localConnection } from '@notrecode/sdk'
 import type { Message, Thread } from '@notrecode/threads/contracts'
 import { installationHomeOf, readFileSettings } from '@notrecode/runtime-contracts/cli-settings'
@@ -67,10 +68,47 @@ const tools: ReadonlyArray<ToolDescriptor> = [
   tool('team.feed', 'The threads of every teammate this installation may see.'),
 ]
 
+/** The `/tree`, `/status` and `/doctor` rows as threads, runtime and doctor declare them (`ComposerCommand`). */
+const composerCommands = ComposerCommands.read([
+  {
+    _tag: 'ComposerCommand',
+    plugin: 'threads',
+    id: 'threads.tree',
+    slash: 'tree',
+    title: 'Branches',
+    section: 'thread',
+    run: { _tag: 'Operation', operation: 'threads.tree', input: { threadId: '{threadId}' } },
+    needsThread: true,
+  },
+  {
+    _tag: 'ComposerCommand',
+    plugin: 'runtime',
+    id: 'runtime.status',
+    slash: 'status',
+    title: 'Status',
+    section: 'commands',
+    run: { _tag: 'Operation', operation: 'runtime.info', input: {} },
+  },
+  {
+    _tag: 'ComposerCommand',
+    plugin: 'doctor',
+    id: 'doctor.run',
+    slash: 'doctor',
+    title: 'Doctor',
+    section: 'commands',
+    run: { _tag: 'Operation', operation: 'installation.doctor', input: {} },
+  },
+])
+
+/** The `Invoke` commands a drive emitted for one operation, without the contributed row they came from. */
+const invokesOf = (commands: ReadonlyArray<Command>, operation: string) =>
+  commands.flatMap(command => (command._tag === 'Invoke' && command.operation === operation ? [{ input: command.input, render: command.render }] : []))
+
 const base = (change: Partial<Model> = {}): Model => ({
   ...TuiModel.initial({ width: 80, height: 24, channel: 'local' }),
   connection: 'ready',
   me: 'local',
+  composerCommands,
   threads: [thread('t1', 'Fix the flaky watcher test', 5), thread('t2', 'Port the inbox to the TUI', 4)],
   selected: 't1',
   messages: [message(1, 'human', 'Why does the watcher test flake?'), message(2, 'agent', 'It races its first event with the ready line.')],
@@ -131,7 +169,6 @@ describe('escape closes what is on top', () => {
   const opened: ReadonlyArray<readonly [string, (tui: ReturnType<typeof drive>) => void, Model['overlay']['_tag'] | 'Slash' | 'Search']> = [
     ['the palette (ctrl+p)', tui => tui.press('ctrl+p'), 'Palette'],
     ['the agent and model picker (ctrl+o)', tui => tui.press('ctrl+o'), 'Picker'],
-    ['the inbox (ctrl+t)', tui => tui.press('ctrl+t'), 'Inbox'],
     ['the keys (f1)', tui => tui.press('f1'), 'Help'],
     ['an operation form', tui => (tui.press('ctrl+p'), tui.type('memory.search'), tui.press('return')), 'OpForm'],
     ['an operation result', tui => tui.send({ _tag: 'Invoked', operation: 'threads.list', text: 'nothing', isError: false, screen: '', at: null }), 'OpResult'],
@@ -236,11 +273,11 @@ describe('slash commands in the composer', () => {
     assert.strictEqual(names(), second, 'tab moves like down')
   })
 
-  it('an operation alias runs on the open thread; a typed command with its argument runs on enter', () => {
+  it('a contributed command runs on the open thread; a typed command with its argument runs on enter', () => {
     const tui = drive(base())
     tui.type('/tree')
     tui.press('return')
-    assert.deepInclude(tui.commands, { _tag: 'Invoke', operation: 'threads.tree', input: '{"threadId":"t1"}', render: undefined })
+    assert.deepInclude(invokesOf(tui.commands, 'threads.tree'), { input: '{"threadId":"t1"}', render: undefined })
 
     tui.type('/model scripted/default')
     tui.press('return')
@@ -252,15 +289,15 @@ describe('slash commands in the composer', () => {
     assert.strictEqual(tui.model.overlay._tag === 'OpForm' ? tui.model.overlay.tool.operation : '', 'memory.search')
   })
 
-  it('runs doctor from the short slash alias', () => {
+  it('runs doctor from the command the doctor contributes', () => {
     const doctor = tool('installation.doctor', 'Checks the health of this installation and says how to fix each problem. Reads only.')
     const tui = drive(base({ tools: [...tools, doctor] }))
     tui.type('/doc')
     assert.include(tui.screen, '› /doctor ', '/doc offers the short doctor alias')
     tui.press('return')
-    const invokes = tui.commands.filter(command => command._tag === 'Invoke' && command.operation === 'installation.doctor')
-    assert.strictEqual(invokes.length, 1, 'the alias reads the doctor once, and writes nothing')
-    assert.deepInclude(invokes[0], { input: '{}', render: undefined })
+    const invokes = invokesOf(tui.commands, 'installation.doctor')
+    assert.strictEqual(invokes.length, 1, 'the command reads the doctor once, and writes nothing')
+    assert.deepStrictEqual(invokes[0], { input: '{}', render: undefined })
     assert.strictEqual(tui.model.composer.text, '', 'the run clears the composer')
 
     // A connection that does not expose installation.doctor has no row to run: the alias never invokes it blind.
@@ -300,6 +337,23 @@ describe('slash commands in the composer', () => {
 })
 
 describe('mouse (SGR 1006 reports)', () => {
+  it('three wheel notches up move the transcript back nine rows from the tail', () => {
+    // The tmux system test's own shape: one agent reply of 120 numbered rows, read from the tail at 80x24.
+    const reply = Array.from({ length: 120 }, (_, index) => `line ${String(index + 1).padStart(3, '0')} of the transcript`).join('\n')
+    const tui = drive(base({ messages: [message(1, 'human', 'hello from tmux'), message(2, 'agent', reply)] }))
+    const topRow = () => {
+      const match = /line (\d{3}) of the transcript/u.exec(tui.screen)
+      return match === null ? undefined : Number(match[1])
+    }
+    const before = topRow()
+    assert.isDefined(before, `the reply drew no numbered row:\n${tui.screen}`)
+    const cell = tui.find(`line ${String(Number(before) + 3).padStart(3, '0')} of the transcript`)
+    for (let notch = 1; notch <= 3; notch++) {
+      tui.mouse(64, cell.x, cell.y)
+      assert.strictEqual(topRow(), Number(before) - notch * 3, `wheel notch ${notch} of three did not move the transcript back ${notch * 3} rows`)
+    }
+  })
+
   it('wheel scrolls the timeline; a click on an item selects it; a sidebar click opens a thread', () => {
     const tui = drive(
       base({ messages: Array.from({ length: 30 }, (_, index) => message(index + 1, index % 2 === 0 ? 'human' : 'agent', `line ${index + 1}`)) }),
@@ -339,7 +393,7 @@ describe('mouse (SGR 1006 reports)', () => {
     tui.type('/st')
     const row = tui.find('/status')
     tui.mouse(0, row.x, row.y)
-    assert.deepInclude(tui.commands, { _tag: 'Invoke', operation: 'runtime.info', input: '{}', render: undefined })
+    assert.deepInclude(invokesOf(tui.commands, 'runtime.info'), { input: '{}', render: undefined })
     assert.strictEqual(tui.model.composer.text, '')
   })
 

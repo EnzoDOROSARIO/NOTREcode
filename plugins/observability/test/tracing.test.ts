@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, Stream, Tracer } from 'effect'
-import { memoryUsageStore, tracingPlugin, usagePlugin, usageReport } from '../src/index.ts'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
+import { memoryUsageStore, tracingPlugin, usagePlugin } from '../src/index.ts'
 import { asBuilder, chatInvoke, chatPlugin, chatStream, recordingTracer } from './fixtures.ts'
 
 describe('tracingPlugin', () => {

@@ -9,8 +9,8 @@ describe('participant defaults', () => {
     assert.strictEqual(ProfileDefaults.kindOf({ id: 'run:9', kind: 'agent' }), 'agent')
     assert.strictEqual(ProfileDefaults.defaultNameOf({ participant: { id: 'did:key:z6Mkabcdef', kind: 'human' } }), 'device ·abcdef')
     assert.strictEqual(ProfileDefaults.kindOf({ id: 'did:key:z6Mkabcdef', kind: 'human' }), 'device')
-    assert.strictEqual(ProfileDefaults.defaultNameOf({ participant: { id: 'alex', kind: 'human', installation: 'did:key:z6Mk123456' } }), 'alex@123456')
-    assert.strictEqual(ProfileDefaults.kindOf({ id: 'alex', kind: 'human', installation: 'did:key:z6Mk123456' }), 'peer')
+    assert.strictEqual(ProfileDefaults.defaultNameOf({ participant: { id: 'mine', kind: 'human', installation: 'did:key:z6Mk123456' } }), 'mine@123456')
+    assert.strictEqual(ProfileDefaults.kindOf({ id: 'mine', kind: 'human', installation: 'did:key:z6Mk123456' }), 'peer')
   })
 
   it('names the local person after $USER, and falls back to the id when no name is known', () => {

@@ -39,6 +39,7 @@ const workspacePackageNames = (root: string) =>
         names.push((yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeUnknownEffect(WorkspaceManifest)))).name)
       }
     }
+
     return new Set(names)
   })
 

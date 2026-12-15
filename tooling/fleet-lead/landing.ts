@@ -15,6 +15,7 @@ export const bisectLanding = <Member, Error, Requirements>(options: {
     const half = Math.floor(members.length / 2)
     const left = yield* land(members.slice(0, half))
     const right = yield* land(members.slice(half))
+
     return [...left, ...right]
   })
   return land(options.members)

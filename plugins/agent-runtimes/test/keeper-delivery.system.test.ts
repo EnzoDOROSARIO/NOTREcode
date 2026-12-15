@@ -2,13 +2,16 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
 import { Host } from '@notrecode/host'
-import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsGet, runsRecover, runsResume, runsRetry } from '@notrecode/runs'
 import { messagesSend, threadsCreate, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { Effect, Fiber, FileSystem, Path, Ref, Schedule, type Scope } from 'effect'
 import { KeeperClient } from '../src/keeper/client.ts'
 import { KeeperTurns } from '../src/keeper/turns.ts'
 import { gone, keeperOf, messagesOf, scratch, session, textOf, type Scratch } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Turn-end delivery across a server that dies mid-turn, with the real keeper and the fake Claude CLI. A server applies a
@@ -57,6 +60,7 @@ const startFailedTurn = (threadTitle: string) =>
     const thread = yield* kernel.invoke(threadsCreate, { title: threadTitle })
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'read the readme' }] })
     const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+
     return { threadId: thread.id, runId: run.runId, state: (yield* kernel.invoke(runsGet, { runId: run.runId })).state }
   })
 
@@ -76,6 +80,7 @@ describe('turn-end delivery under a keeper', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const run = yield* kernel.invoke(runsRetry, { runId: failed.runId, rePin: true })
+
           return { run, messages: yield* messagesOf(failed.threadId) }
         }),
       )
@@ -102,6 +107,7 @@ describe('turn-end delivery under a keeper', () => {
           // The keeper holds the CLI's end until a server says Done: it dies here instead.
           yield* host.signal({ pid: record.pid, signal: 'SIGKILL' })
           yield* gone(record.pid)
+
           return started
         }),
       )
@@ -114,6 +120,7 @@ describe('turn-end delivery under a keeper', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const run = yield* kernel.invoke(runsRetry, { runId: failed.runId, rePin: true })
+
           return { run, messages: yield* messagesOf(failed.threadId) }
         }),
       )
@@ -127,7 +134,7 @@ describe('turn-end delivery under a keeper', () => {
     Effect.gen(function* () {
       const dirs = yield* scratch
       const host = yield* Host
-      const runId = crypto.randomUUID()
+      const runId = WallClock.randomId()
       yield* lifetime(
         dirs,
         'hang',

@@ -31,6 +31,7 @@ export const runtimeSocket = (raw: RawSocket) =>
   Effect.gen(function* () {
     // audit-justified unbounded-queue: the runtime delivers frames as they arrive and the transport's reader drains them; a bound here would drop protocol frames
     const frames = yield* Queue.unbounded<Frame>()
+
     const closed = (code: number, reason: string) => new Socket.SocketError({ reason: new Socket.SocketCloseError({ code, closeReason: reason }) })
     const reader: Socket.Reader<string> = {
       // One batch per pull, waiting for the first frame: `Queue.takeAll` returns as soon as anything is queued and

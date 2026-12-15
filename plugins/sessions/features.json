@@ -46,20 +46,20 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/sessions-sources.txt"
+          "recording": "plugins/sessions/artifacts/sessions-sources.txt"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/sessions-search.txt"
+          "recording": "plugins/sessions/artifacts/sessions-search.txt"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/sessions-show.txt"
+          "recording": "plugins/sessions/artifacts/sessions-show.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/past-sessions-02-hits-desktop.png",
-          "phone": "apps/web/artifacts/past-sessions-02-hits-phone.png"
+          "desktop": "plugins/sessions/artifacts/past-sessions-02-hits-desktop.png",
+          "phone": "plugins/sessions/artifacts/past-sessions-02-hits-phone.png"
         }
       ]
     },
@@ -92,12 +92,12 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/sessions-import.txt"
+          "recording": "plugins/sessions/artifacts/sessions-import.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/past-sessions-05-imported-desktop.png",
-          "phone": "apps/web/artifacts/past-sessions-05-imported-phone.png"
+          "desktop": "plugins/sessions/artifacts/past-sessions-05-imported-desktop.png",
+          "phone": "plugins/sessions/artifacts/past-sessions-05-imported-phone.png"
         }
       ]
     },
@@ -133,7 +133,7 @@
     {
       "id": "dsh-live",
       "title": "Follow DSH sessions live as read-only threads",
-      "summary": "With `sessions.dshLive` on, the thread list gains a DSH group (DSH's threads newest first, working state, folder, age) and opening one draws its prompts, answers and tool calls through the normal timeline from DSH's own event log, with new steps appearing as DSH writes them (file events, coalesced, never polled). The composer's place says it is a read-only DSH session and links to it in DSH (`sessions.dshGuiUrl`); the meter shows DSH's own turns and steps. Nothing under ~/.dsh is written. Run `notre sessions dsh-list` or `notre sessions dsh-get dsh:<id>`.",
+      "summary": "With `sessions.dshLive` on, the thread list gains a DSH group (DSH's threads newest first, working state, folder, age) and opening one draws its prompts, answers and tool calls through the normal timeline from DSH's own event log, with new steps appearing as DSH writes them (file events, coalesced, never polled). The composer's place says it is a read-only DSH session and links to it in DSH (`sessions.dshGuiUrl`); the meter shows DSH's own turns and steps. Nothing under DSH's home is written. Run `notre sessions dsh-list` or `notre sessions dsh-get dsh:<id>`.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["sessions.dshList", "sessions.dshGet"],
       "settings": ["sessions.dshLive", "sessions.dshGuiUrl"],
@@ -155,38 +155,38 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/r68-dsh/after-1280.png",
-          "phone": "apps/web/artifacts/r68-dsh/after-390.png"
+          "desktop": "plugins/sessions/artifacts/after-1280.png",
+          "phone": "plugins/sessions/artifacts/after-390.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/r68-dsh/after-list-1280.png",
-          "phone": "apps/web/artifacts/r68-dsh/after-list-390.png"
+          "desktop": "plugins/sessions/artifacts/after-list-1280.png",
+          "phone": "plugins/sessions/artifacts/after-list-390.png"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/sessions-dsh-list.txt"
+          "recording": "plugins/sessions/artifacts/sessions-dsh-list.txt"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/sessions-dsh-get.txt"
+          "recording": "plugins/sessions/artifacts/sessions-dsh-get.txt"
         }
       ],
       "evidence": {
         "web": {
           "scenes": ["sessions-dsh-populated", "sessions-dsh-phone"],
           "screenshots": [
-            "apps/web/artifacts/r68-dsh/after-1280.png",
-            "apps/web/artifacts/r68-dsh/after-390.png",
-            "apps/web/artifacts/r68-dsh/after-list-1280.png",
-            "apps/web/artifacts/r68-dsh/after-list-390.png"
+            "plugins/sessions/artifacts/after-1280.png",
+            "plugins/sessions/artifacts/after-390.png",
+            "plugins/sessions/artifacts/after-list-1280.png",
+            "plugins/sessions/artifacts/after-list-390.png"
           ],
           "recordings": []
         },
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/sessions-dsh-list.txt", "apps/cli/artifacts/sessions-dsh-get.txt"]
+          "recordings": ["plugins/sessions/artifacts/sessions-dsh-list.txt", "plugins/sessions/artifacts/sessions-dsh-get.txt"]
         }
       }
     }

@@ -1,4 +1,4 @@
-$ mao plugins info greeter
+$ notre plugins info greeter
 ● Greeter (greeter) 1.0.0
 Greets people.
 kind      installed
@@ -8,6 +8,6 @@ integrity sha256-04e04b7c3081844492e25a9ab9420d7ff4c914038776ccc9148667e13cc480d
 exposes   greet.say
 installation config: enabled true, config {"greeting":"hey"}
 project config: enabled default
-config    {"greeting":"hey"}; schema: mao plugins info greeter --json
+config    {"greeting":"hey"}; schema: notre plugins info greeter --json
 ✓ Choose a greeting
 

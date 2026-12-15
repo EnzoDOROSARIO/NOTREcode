@@ -1,6 +1,10 @@
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, invoke, makeKernel, Verdict } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { invoke } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { activity, runKind, runsPlugin, runsStart } from '@notrecode/runs'
 import { Duration, Effect, Layer, Ref, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -88,6 +92,7 @@ describe('runs.inspect', () => {
         Effect.gen(function* () {
           const kernel = yield* makeKernel(suite)
           const run = yield* kernel.invoke(runsStart, { kind: 'inspect.chat', input: { prompt: 'hello' }, threadId: 'th-1' }).pipe(asBuilder)
+
           return run.runId
         }),
       )
@@ -136,6 +141,7 @@ describe('runs.inspect', () => {
         Effect.gen(function* () {
           const kernel = yield* makeKernel(suite)
           const run = yield* kernel.invoke(runsStart, { kind: 'inspect.chat', input: { prompt: 'hello' }, threadId: 'th-1' }).pipe(asBuilder)
+
           return run.runId
         }),
       )
@@ -179,6 +185,7 @@ describe('runs.inspect', () => {
         Effect.gen(function* () {
           const later = yield* makeKernel(suite)
           const run = yield* later.invoke(runsStart, { kind: 'inspect.chat', input: { prompt: 'again' }, threadId: 'th-1' }).pipe(asBuilder)
+
           return run.runId
         }),
       )
@@ -198,6 +205,7 @@ describe('runs.inspect', () => {
         Effect.gen(function* () {
           const kernel = yield* makeKernel(plugins)
           const run = yield* kernel.invoke(runsStart, { kind: 'inspect.chat', input: { prompt: 'hello' }, threadId: 'th-1' }).pipe(asBuilder)
+
           return run.runId
         }),
       )

@@ -1,0 +1,4 @@
+$ notre compute microvm probe
+host  via  reachable  os             kvm  engine  isolation  fork
+pi    ssh  yes        Linux aarch64  yes  refuse  -          no
+vps   ssh  yes        Linux x86_64   no   refuse  -          no

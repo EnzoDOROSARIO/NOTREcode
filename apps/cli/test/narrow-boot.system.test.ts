@@ -43,6 +43,7 @@ describe('narrowed query boot from the bundle', () => {
               const reports = yield* Effect.forEach(files, file =>
                 Effect.flatMap(fs.readFileString(path.join(coverage, file)), Schema.decodeUnknownEffect(Coverage)),
               )
+
               const chunks = new Set(
                 reports
                   .flatMap(report => report.result.map(script => script.url))

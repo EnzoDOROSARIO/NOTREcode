@@ -25,6 +25,7 @@ const makeDirectory = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped()
+
   return { fs, path, root, directory: path.join(root, '.jj') }
 })
 

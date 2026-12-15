@@ -6,30 +6,36 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts.ts",
-    "./worker-main": "./src/worker-main.ts",
-    "./move-exposures": "./src/move-exposures.ts",
+    "./builtin": "./src/builtin.ts",
+    "./builtin-plugin": "./src/builtin-plugin.ts",
+    "./cli/drain": "./src/cli/drain.ts",
     "./cli/fleet": "./src/cli/fleet.ts",
     "./cli/run": "./src/cli/run.ts",
     "./cli/tests": "./src/cli/tests.ts",
     "./cli/worker": "./src/cli/worker.ts",
-    "./cli/drain": "./src/cli/drain.ts",
+    "./contracts": "./src/contracts.ts",
+    "./move-exposures": "./src/move-exposures.ts",
+    "./settings": "./src/settings.ts",
+    "./testing": "./src/testing.ts",
     "./tui/fleet": "./src/tui/fleet.ts",
-    "./testing": "./src/testing.ts"
+    "./ui/fleet-chip": "./src/ui/fleet-chip.ts",
+    "./ui/hosts-panel": "./src/ui/hosts-panel.ts",
+    "./worker-main": "./src/worker-main.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
     "@notrecode/cli-plugin": "workspace:*",
-    "@notrecode/docklayout": "workspace:*",
+    "@notrecode/design": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/keep-awake": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/leftovers": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/triggers": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {
@@ -176,6 +182,39 @@
         "remote": {
           "url": "placement compares this workspace's snapshot against the workers the coordinator leased, and a lost shard comes back to the server that planned it"
         }
+      }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "fleet"
+        ],
+        "summary": "This installation's fleet coordinator (`notre config set fleet.enabled true`, hosted by `notre serve`)."
+      },
+      {
+        "path": [
+          "worker"
+        ],
+        "summary": "Fleet workers: dial out to a coordinator and serve its work."
+      },
+      {
+        "path": [
+          "worker",
+          "cache"
+        ],
+        "summary": "The blobs a worker downloaded and the snapshots it materialized: the disk a machine holds after it drains, cleared by the machine that served it."
+      },
+      {
+        "path": [
+          "tests"
+        ],
+        "summary": "Run test files through the fleet: planned here or sharded across workers."
+      }
+    ],
+    "cliGuide": [
+      {
+        "chapter": "fleet",
+        "text": "fleet.enabled turns `notre serve` into a coordinator. `notre fleet enroll` prints a `notre worker join` line for\nanother machine; `notre tests run <files…>` shards test files across workers."
       }
     ]
   }

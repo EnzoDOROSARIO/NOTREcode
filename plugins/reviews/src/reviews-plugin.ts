@@ -1,13 +1,18 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { contribute, CurrentInvocation, definePlugin, type Invocation, Kernel, withInvocation, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { configResolve, type ResolvedSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { runsSignal, runsWatch } from '@notrecode/runs'
 import { type MessagePart, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { workspacesIntegrate } from '@notrecode/workspace-jj/contracts'
+import { workspacesIntegrate } from '@notrecode/workspace/contracts'
 import { Clock, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { RunChanges } from './changes.ts'
+import { catalogEntries as catalogRows } from './exposures.ts'
 import { ReviewGuidelines } from './guidelines.ts'
 import { Humans } from './guards.ts'
 import {
@@ -37,6 +42,7 @@ import {
   type ReviewStatus,
   reviewsSubmit,
   type ReviewSummary,
+  reviewsWaiting,
 } from './contracts.ts'
 import { reviewsMarkViewed, reviewsThreadDiff, threadDiffOperations, type ThreadDiff } from './thread-diff.ts'
 import { reviewExposures } from './exposures.ts'
@@ -44,7 +50,8 @@ import { ReviewNotices } from './notification.ts'
 import { anchorExists } from './diff.ts'
 import { resolveMode, type ReviewsSettings } from './settings.ts'
 import { makeReviewStore, type ReviewListFilter } from './store.ts'
-import { diffStatChip, pendingReviewsPanel, reviewPanel } from './ui-metadata.ts'
+import { diffStatChip, pendingReviewsPanel, reviewCard, reviewCardItem, reviewPageCommands, reviewPanel } from './ui-metadata.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** `ReviewListFilter` with writable fields, so a narrowing is added only when the caller asked for it. */
 type ReviewFilterFields = { -readonly [Key in keyof ReviewListFilter]: ReviewListFilter[Key] }
@@ -94,6 +101,7 @@ const commentsPart = (deliveries: ReadonlyArray<{ readonly reviewId: string; rea
 
 const Deliveries = Schema.Struct({ deliveries: Schema.Array(Schema.Struct({ reviewId: Schema.String, ids: Schema.Array(Schema.String) })) })
 const decodeDeliveries = Schema.decodeUnknownOption(Deliveries)
+const decodeStartedRun = Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.String }))
 
 const reviewerPrompt = (review: Review, guidelines: string) =>
   [
@@ -122,18 +130,18 @@ export interface ReviewsPluginOptions extends ReviewsSettings {
  * of that plugin is a setting that cannot be read, so it is warned and answered `None` too; a defect is a bug in it and
  * stays a defect, because a gate that quietly falls back to the default mode reviews with rules the user did not pick.
  */
-export const configThreadMode = (threadId: string) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const resolved: Option.Option<ResolvedSetting> = yield* Effect.matchEffect(kernel.invoke(configResolve, { key: 'reviews.mode', threadId }), {
-      onFailure: error =>
-        error._tag === 'ResolutionError' && error.kind === 'UnknownOperation'
-          ? Effect.succeed(Option.none())
-          : Effect.as(Effect.logWarning(`reviews: config.resolve reviews.mode failed (${error._tag}); using the plugin's own rules`, error), Option.none()),
-      onSuccess: setting => Effect.succeed(Option.some(setting)),
-    })
-    return Option.flatMap(resolved, setting => (setting.source === 'thread' ? decodeMode(setting.value) : Option.none()))
+export const configThreadMode = Effect.fn('config thread mode')(function* (threadId: string) {
+  const kernel = yield* Kernel
+  const resolved: Option.Option<ResolvedSetting> = yield* Effect.matchEffect(kernel.invoke(configResolve, { key: 'reviews.mode', threadId }), {
+    onFailure: error =>
+      error._tag === 'ResolutionError' && error.kind === 'UnknownOperation'
+        ? Effect.succeed(Option.none())
+        : Effect.as(Effect.logWarning(`reviews: config.resolve reviews.mode failed (${error._tag}); using the plugin's own rules`, error), Option.none()),
+    onSuccess: setting => Effect.succeed(Option.some(setting)),
   })
+
+  return Option.flatMap(resolved, setting => (setting.source === 'thread' ? decodeMode(setting.value) : Option.none()))
+})
 
 /**
  * Review gates: a run body calls `reviews.open` when its agent stops; unless the resolved mode is `off`, the review
@@ -197,6 +205,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
                   : Effect.void,
               ),
             )
+
           return updated.value
         })
 
@@ -235,8 +244,9 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           const kernel = yield* Kernel
           if (!integrate) return null
           if (Option.isNone(yield* Effect.option(kernel.operation(workspacesIntegrate.id))))
-            return { baseAdvanced: false, upToDate: false, conflicts: 0, note: 'workspace-jj is not loaded; nothing was integrated.' }
+            return { baseAdvanced: false, upToDate: false, conflicts: 0, note: 'workspace is not loaded; nothing was integrated.' }
           const result = yield* Effect.result(kernel.invoke(workspacesIntegrate, { thread: review.threadId }))
+
           if (result._tag === 'Failure')
             return {
               baseAdvanced: false,
@@ -332,7 +342,8 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             parts: [{ _tag: 'Text', text: reviewerPrompt(review, ReviewGuidelines.render(guidelines.flat())) }],
           })
           const started = yield* kernel.invokeEncoded('agent.run', { threadId: thread.id, agent: reviewer })
-          const runId = Option.getOrNull(Option.map(Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.String }))(started), value => value.runId))
+
+          const runId = Option.getOrNull(Option.map(decodeStartedRun(started), value => value.runId))
           return { agent: reviewer, threadId: thread.id, runId }
         }).pipe(
           Effect.catch(error =>
@@ -444,6 +455,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           yield* store.save(draft)
           yield* announce(draft, input.startedBy)
           if (draft.mode !== 'human') yield* Effect.forkIn(beginReview(draft), forkScope)
+
           return { _tag: 'Gated', reviewId: id, event: reviewEvent(id) } satisfies GateOutcome
         }).pipe(
           Effect.catch(error =>
@@ -510,7 +522,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           const now = yield* Clock.currentTimeMillis
           const side = input.side ?? 'new'
           const added: ReviewComment = {
-            id: crypto.randomUUID(),
+            id: WallClock.randomId(),
             file: input.file,
             line: input.line,
             side,
@@ -528,6 +540,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           )
           if (Option.isNone(updated))
             return yield* new ReviewNotFound({ reviewId: input.reviewId, hint: 'List reviews with reviews.list (`notre review list`).' })
+
           return added
         })
 
@@ -559,7 +572,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
               hint: 'Each quote must be copied exactly from the file it cites. Read the file with fs_read, fix or drop those comments, then call reviews_submit again.',
             })
           const comments: ReadonlyArray<ReviewComment> = cited.map(entry => ({
-            id: crypto.randomUUID(),
+            id: WallClock.randomId(),
             file: entry.file,
             line: entry.line,
             side: 'new',
@@ -611,6 +624,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
         Effect.gen(function* () {
           const changes = yield* RunChanges.thread({ threadId: input.threadId, maxBytes: input.maxBytes ?? maxPatchBytes })
           const viewed = yield* store.viewedFiles(input.threadId)
+
           const value: ThreadDiff = {
             threadId: input.threadId,
             base: changes.base,
@@ -633,6 +647,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           const by = yield* decidedBy
           const at = yield* Clock.currentTimeMillis
           yield* store.markViewed({ threadId: input.threadId, files: input.files, viewed: input.viewed, by, at })
+
           return input.files.map(file => ({ path: file.path, fingerprint: file.fingerprint, viewed: input.viewed }))
         })
 
@@ -643,6 +658,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           if (invocation.participant.kind === 'agent' || invocation.participant.id === 'service:reviews') return input
           if (input.parts.some(part => part._tag === 'Extension' && part.kind === reviewCommentsPartKind)) return input
           const reviews = yield* store.withUndelivered(input.thread).pipe(Effect.orElseSucceed(() => []))
+
           if (reviews.length === 0) return input
           const deliveries = reviews.map(review => ({ review, pending: review.comments.filter(entry => !entry.delivered) }))
           const texts = deliveries.map(delivery => formatComments(delivery.review.id, delivery.pending))
@@ -663,10 +679,12 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             if (Option.isNone(parsed)) continue
             for (const delivery of parsed.value.deliveries) yield* markDelivered(delivery.reviewId, new Set(delivery.ids))
           }
+
           return message
         }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('review comments were sent but not marked delivered', cause), message)))
 
       return [
+        whenLoaded(exposeTools({ name: 'reviews-catalog', defaults: true, entries: catalogRows })),
         contribute(reviewsOpen).impl({ name: 'gate', run: open }),
         contribute(reviewsMode).impl({
           name: 'rules',
@@ -704,6 +722,14 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             return Effect.map(store.list(filter), reviews => reviews.map(summarize))
           },
         }),
+        contribute(reviewsWaiting).impl({
+          name: 'store',
+          run: input =>
+            Effect.map(store.list({ status: 'pending', threadId: input.threadId, limit: 1 }), reviews => {
+              const first = reviews[0]
+              return { review: first === undefined ? null : summarize(first) }
+            }),
+        }),
         contribute(reviewsGet).impl({ name: 'store', run: input => load(input.reviewId) }),
         contribute(reviewsAccept).impl({ name: 'store', run: accept }),
         contribute(reviewsRequestChanges).impl({ name: 'store', run: requestChanges }),
@@ -725,6 +751,9 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             pendingReviewsPanel,
             reviewPanel,
             diffStatChip,
+            reviewCardItem,
+            reviewCard,
+            ...reviewPageCommands,
             // DSH's `/diffs`: this thread's changes, in the review panel.
             {
               _tag: 'ComposerCommand',

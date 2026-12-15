@@ -1,7 +1,7 @@
-$ mao presets catalog
+$ notre presets catalog
 essentials · 1.0.0 · builtin — The smallest recipe: the agent loop, with no optional plugin switched on.
     plugins: agent-loop
-daily · 1.0.0 · builtin — Day-to-day coding: the agent loop, as essentials leaves it; add a model account, tools and a workspace with `mao setup`.
+daily · 1.0.0 · builtin — Day-to-day coding: the agent loop, as essentials leaves it; add a model account, tools and a workspace with `notre setup`.
     plugins: agent-loop
 team · 1.0.0 · builtin — A shared installation: the agent loop, plus threads, durable runs and the attention inbox.
     plugins: agent-loop, threads, runs, inbox

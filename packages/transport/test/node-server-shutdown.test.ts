@@ -23,6 +23,7 @@ describe('a Node server stopping with a request in flight', () => {
           yield* Deferred.succeed(arrived, undefined)
           yield* Deferred.await(release)
         }
+
         return HttpServerResponse.text('answered')
       })
       yield* server.serve(app).pipe(Scope.provide(scope))

@@ -1,8 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { agent as agentCaller } from '@notrecode/kernel-test/invocation'
-import { builtinPlugins, local, runtimeInfo } from '@notrecode/runtime'
+import { local, runtimeInfo, distributionBuiltins } from '@notrecode/runtime'
 import * as RuntimeSchemas from '@notrecode/runtime/schemas'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Queue, Schema, Stream } from 'effect'
 import { withConfigBuiltin } from '../src/builtin.ts'
@@ -22,6 +23,9 @@ import {
   SettingsCatalog,
   DiffEntry,
 } from '../src/index.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 const builtins = withConfigBuiltin(builtinPlugins)
 const registry = SettingsCatalog.make({ builtins })
@@ -63,6 +67,7 @@ const setup = (fixture: Fixture = {}) =>
       history: yield* ConfigHistory.file(path.join(home, 'data', 'config-history.json')),
       home,
     })
+
     const readJson = (file: string) => Effect.flatMap(fs.readFileString(file), text => Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(text))
     return {
       service,
@@ -224,11 +229,22 @@ describe('set and unset', () => {
       const unknown = yield* Effect.flip(fixture.service.set({ key: 'sever.port', value: 1 }))
       assert.strictEqual(unknown._tag, 'ConfigKeyUnknown')
       assert.include(unknown.hint, 'server.port')
-      // A field of an object setting (`fleet.listen.host` of `fleet.listen`) names the setting that holds it, never a
-      // namesake elsewhere (dogfood 2026-12-05 evening: `fleet.listen.host` suggested `server.host`).
-      const field = yield* Effect.flip(fixture.service.set({ key: 'participant.id', value: 'me' }))
-      assert.strictEqual(field._tag, 'ConfigKeyUnknown')
-      assert.strictEqual(field._tag === 'ConfigKeyUnknown' ? field.suggestions[0] : undefined, 'participant')
+      // A field of an object setting is set inside it, merged into the value in effect and validated whole (quality
+      // session 2026-12-13: `config set web.theme dark` and `web.theme.mode dark` both failed, the hint was a JSON edit).
+      yield* fixture.service.set({ key: 'participant', value: { id: 'first', kind: 'human' } })
+      const field = yield* fixture.service.set({ key: 'participant.id', value: 'me' })
+      assert.deepInclude(field, { key: 'participant', value: { id: 'me', kind: 'human' } })
+      const mode = yield* fixture.service.set({ key: 'web.theme.mode', value: 'dark' })
+      assert.deepInclude(mode, { key: 'web.theme', previous: null, value: { mode: 'dark', name: 'default' } })
+      const badMode = yield* Effect.flip(fixture.service.set({ key: 'web.theme.mode', value: 'purple' }))
+      assert.strictEqual(badMode._tag, 'ConfigValueInvalid')
+      // A mistyped field names the setting's real fields, never a namesake elsewhere (dogfood 2026-12-05 evening:
+      // `fleet.listen.host` suggested `server.host`).
+      const typo = yield* Effect.flip(fixture.service.set({ key: 'web.theme.mdoe', value: 'dark' }))
+      assert.strictEqual(typo._tag, 'ConfigKeyUnknown')
+      assert.includeMembers(typo._tag === 'ConfigKeyUnknown' ? [...typo.suggestions] : [], ['web.theme.mode', 'web.theme.name'])
+      yield* fixture.service.unset({ key: 'web.theme' })
+      yield* fixture.service.unset({ key: 'participant' })
 
       const unset = yield* fixture.service.unset({ key: 'runs.pollIntervalMillis' })
       assert.deepInclude(unset, { previous: 250, value: null })
@@ -250,8 +266,8 @@ describe('set and unset', () => {
         installedPlugins: Effect.succeed(null),
       })
       assert.deepInclude(one((yield* service.get({ key: 'server.port' })).settings), { value: 9000, source: 'installation' })
-      yield* service.set({ key: 'fleet.enabled', value: true })
-      assert.deepStrictEqual(Option.getOrNull(yield* store.read({ scope: 'installation' })), { server: { port: 9000 }, fleet: { enabled: true } })
+      yield* service.set({ key: 'server.host', value: '127.0.0.2' })
+      assert.deepStrictEqual(Option.getOrNull(yield* store.read({ scope: 'installation' })), { server: { port: 9000, host: '127.0.0.2' } })
     }),
   )
 })
@@ -624,7 +640,7 @@ describe('config plugin in a runtime', () => {
           }
           const encoded = yield* kernel.invokeEncoded('config.diff', {})
           assert.include(JSON.stringify(encoded), 'tracing.enabled')
-        }).pipe(Effect.provide(local({ project: null, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
+        }).pipe(Effect.provide(local({ project: null, builtins: () => builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
       }),
     // Boots a local runtime with the built-in registry; measured ~1 s idle, over the 2 s default on a loaded machine.
     15_000,

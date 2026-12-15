@@ -86,6 +86,7 @@ const writesServer = Effect.gen(function* () {
     yield* HttpServer.serveEffect(Effect.succeed(HttpServerResponse.text(writesAnswer, { contentType: 'text/event-stream' })))
     return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
   }).pipe(Effect.provideContext(context))
+
   return { baseUrl }
 })
 
@@ -98,11 +99,13 @@ const responsesServer = Effect.gen(function* () {
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
         received.push(yield* request.json)
+
         return HttpServerResponse.text(responsesAnswer, { contentType: 'text/event-stream' })
       }),
     )
     return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
   }).pipe(Effect.provideContext(context))
+
   return { baseUrl, received }
 })
 
@@ -115,11 +118,13 @@ const messagesServer = Effect.gen(function* () {
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
         received.push(yield* request.json)
+
         return HttpServerResponse.text(answer, { contentType: 'text/event-stream' })
       }),
     )
     return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
   }).pipe(Effect.provideContext(context))
+
   return { baseUrl, received }
 })
 

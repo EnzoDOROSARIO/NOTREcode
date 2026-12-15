@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { pluginsAsset, pluginsCatalog, pluginsList } from '../src/contracts.ts'
@@ -92,6 +92,7 @@ describe('marketplace updated dates', () => {
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(ChildProcess.make('git', [...args], { cwd, env, extendEnv: true, stdin: 'ignore' }))
         const [exitCode, stdout] = yield* Effect.all([handle.exitCode, Stream.decodeText(handle.stdout).pipe(Stream.mkString)], { concurrency: 'unbounded' })
+
         assert.strictEqual(Number(exitCode), 0, `git ${args.join(' ')}: ${stdout}`)
         return stdout
       }),

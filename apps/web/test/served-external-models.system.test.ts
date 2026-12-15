@@ -2,15 +2,17 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { accountsAdd, aiAccountsPlugin } from '@notrecode/ai-accounts'
 import { type AgentInfo, agentLoopPlugin, agentRun, agentsList } from '@notrecode/agent-loop'
-import { contribute, definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { runsGet } from '@notrecode/runs'
-import { builtin, builtinPlugins, local, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
 import { codexRuntime } from '../../../plugins/agent-runtimes/src/index.ts'
 import { ModelId } from '@notrecode/models/contracts'
-import { Picker } from '../src/web/views/picker.ts'
+import { Picker } from '@notrecode/models/picker-rows'
 
 /**
  * The external model choices the picker actually reads (quality-web finding 6): the shell opens its picker with
@@ -110,7 +112,7 @@ const served = <A, E>(use: (installed: Served) => Effect.Effect<A, E, Kernel | F
         cli: { claude: { binary: missing }, codex: catalog, opencode: { binary: missing }, copilot: { binary: missing }, vibe: { binary: missing } },
       }),
     ]
-    const runtime = local({ project: null, pluginLoad: 'off', builtins: [...builtinPlugins, agentLoop], plugins })
+    const runtime = local({ project: null, pluginLoad: 'off', builtins: distribution => [...distribution, agentLoop], plugins })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: home, NOTRECODE_HOME: home } })))
     return yield* use({ home, record }).pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
   })
@@ -125,6 +127,7 @@ const starts = (record: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     if (!(yield* fs.exists(record))) return []
+
     return (yield* fs.readFileString(record)).split('\n').filter(line => line !== '')
   })
 
@@ -135,6 +138,7 @@ const answersOf = (threadId: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const page = yield* kernel.invoke(messagesList, { thread: threadId, limit: 200 })
+
     return page.messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : []))).join('\n')
   })
 

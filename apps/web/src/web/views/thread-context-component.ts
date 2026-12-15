@@ -5,15 +5,15 @@ import { agentEvents, isAgentProgress } from '@notrecode/agent-loop/contracts'
 import { agentContext } from '@notrecode/agent-loop/context'
 import { agentMode, agentPlanApprove } from '@notrecode/agent-loop/modes'
 import { Effect, Schema, Stream } from 'effect'
-import { classes, inlineError, phoneTargets } from '../design/common.ts'
-import { css } from '../design/css.ts'
+import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
 import { describeError } from '../errors.ts'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
-import { makePanelChannels } from '../effect-ui/panel-channel.ts'
-import { buttonClasses } from '../ui/button-classes.ts'
-import { composerRequest, composerRequests } from './composer-requests.ts'
-import { headerId, ThreadHeaderFacts, threadHeaderChannels } from './thread-header-facts.ts'
+import { makePanelChannels } from '@notrecode/web-plugin/panel-channel'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { composerRequest, composerRequests } from '@notrecode/web-plugin/composer-requests'
+import { headerId, ThreadHeaderFacts, threadHeaderChannels } from '@notrecode/web-plugin/thread-header-channels'
 
 /**
  * The thread's context as an Effect UI component (`agent.context`, `agent.mode`, `agent.plan.approve`), drawn twice per
@@ -121,6 +121,7 @@ class LoadContext extends Command.Service<LoadContext>()('thread-context/LoadCon
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId }) => load(client, threadId)
     }),
   )
@@ -133,6 +134,7 @@ class SetAgentMode extends Command.Service<SetAgentMode>()('thread-context/SetAg
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId, mode }) => client.invoke(agentMode, { threadId, mode }).pipe(Effect.andThen(load(client, threadId)), Effect.catch(failed))
     }),
   )
@@ -145,6 +147,7 @@ class ApprovePlan extends Command.Service<ApprovePlan>()('thread-context/Approve
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId }) =>
         client.invoke(agentPlanApprove, { threadId }).pipe(
           Effect.map(approved => ThreadContextMessage.Approved({ runId: approved.runId })),
@@ -584,7 +587,7 @@ const ThreadContextNoDeps = ThreadContextDef.make({
           .attr('data-tip', 'Approve the plan and build it')
           .class(classes(buttonClasses.ghostSm, styles.approve, phoneTargets))
           .children(h.span.class(iconMasks.check).attr('aria-hidden', 'true'), 'Approve'),
-        model.error === '' || model.open ? false : h.span.attr('id', id('mode-error')).class(inlineError).attr('role', 'alert').children(model.error),
+        !(model.error === '' || model.open) && h.span.attr('id', id('mode-error')).class(inlineError).attr('role', 'alert').children(model.error),
       )
   },
 })

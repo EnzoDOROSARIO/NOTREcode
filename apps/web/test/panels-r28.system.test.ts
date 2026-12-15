@@ -1,11 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Schema } from 'effect'
 import { Created, jjIdentity, makeProject, panelsOf, stateOf } from './all-kinds-session.ts'
-import { openSession, platform, seeAttached, type Viewport, webmcpBrowser } from './dev-session.ts'
-import { pairedTools } from './paired-page.ts'
+import { openSession, pairedTools, platform, seeAttached, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
 
 /**
- * The panels the round-28 audit redesigned (docs/research/panel-audit-2026-12-05.md), on the real dev app at 1280 and
+ * The panels the round-28 audit redesigned, on the real dev app at 1280 and
  * 390 px: Operations as an API reference (a namespace unfolded, one plan open inline, the frame filling its pane),
  * Running elsewhere grouped by place with a server that does not answer, and Problems bound to a thread or saying there
  * is none in view. `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/panels-r28/<view>-<viewport>.png`, the pictures
@@ -44,9 +43,10 @@ describe('web: the round-28 panels', () => {
             // A paired server that does not answer: Running elsewhere has a place to report as unreachable.
             yield* request('config.set', {
               key: 'web-app.servers',
-              value: [{ name: 'cachyos', url: 'http://127.0.0.1:9', token: 'secret:CACHYOS_TOKEN' }],
+              value: [{ name: 'build-box', url: 'http://127.0.0.1:9', token: 'secret:BuildBox_TOKEN' }],
             })
             yield* Effect.promise(() => page.close())
+
             return id
           })
           for (const viewport of viewports) {
@@ -62,16 +62,17 @@ describe('web: the round-28 panels', () => {
                 assert.isDefined(panel)
                 yield* call('page.layout.activate', { panel: panel?.id ?? '' })
                 yield* seeAttached(page, `[data-wb-body="${panel?.id ?? ''}"]`)
+
                 return panel?.id ?? ''
               })
             const close = (panel: string) => call('page.layout.close', { panel })
 
             // Operations: the threads namespace unfolded and one plan open under its line.
             const operations = yield* openKind('compositions.operations', {})
-            const frame = page.frameLocator(`[data-wb-body="${operations}"] iframe`)
-            yield* Effect.promise(() => frame.locator('[data-namespace="threads"] .group-head').click({ timeout: 30_000 }))
-            yield* Effect.promise(() => frame.locator('[data-operation="threads.create"] .op').click())
-            yield* Effect.promise(() => frame.locator('[data-operation="threads.create"] .plan table').waitFor({ timeout: 30_000 }))
+            const panel = page.locator(`[data-wb-body="${operations}"] #operations-panel`)
+            yield* Effect.promise(() => panel.locator('[data-namespace="threads"] > button').click({ timeout: 30_000 }))
+            yield* Effect.promise(() => panel.locator('[data-operation="threads.create"] > button').click())
+            yield* Effect.promise(() => panel.locator('[data-operation="threads.create"] [data-plan-table]').waitFor({ timeout: 30_000 }))
             yield* paths.shoot(page, `panels-r28/operations-${viewport.name}.png`)
             yield* close(operations)
 

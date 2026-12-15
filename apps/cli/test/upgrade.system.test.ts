@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
@@ -24,6 +24,7 @@ const build = (options: { readonly project: string; readonly dist: string }) =>
       const [stderr, exitCode] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode, Stream.runDrain(child.stdout)], {
         concurrency: 'unbounded',
       })
+
       return { stderr, exitCode: Number(exitCode) }
     }),
   )

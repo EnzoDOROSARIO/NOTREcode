@@ -1,26 +1,32 @@
+import { TrustError } from '@notrecode/runtime-contracts/services'
 import { assert, beforeAll, describe, it } from '@effect/vitest'
-import { Kernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
-import { local, type ProfileOptions, Runtime, runtimeInfo, TrustError, trustGrant, trustRevoke, trustStatus } from '../src/index.ts'
+import { local, type ProfileOptions, Runtime, runtimeInfo, trustGrant, trustRevoke, trustStatus } from '../src/index.ts'
 import { environment, platform } from './harness.ts'
 
 /** The project lives inside this package so its plugin files resolve `@notrecode/kernel` from `node_modules`. */
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  const runtimeDirectory = path.join(import.meta.dirname, '..', '.runtime')
+  yield* fs.makeDirectory(runtimeDirectory, { recursive: true })
+  const root = yield* fs.makeTempDirectoryScoped({ directory: runtimeDirectory })
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
   const pluginDirectory = path.join(project, '.notrecode', 'plugins')
   const pluginFile = path.join(pluginDirectory, 'hello.plugin.ts')
   yield* fs.makeDirectory(pluginDirectory, { recursive: true })
-  yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
+
   const writeJson = (file: string, value: Schema.Json) =>
     Effect.andThen(fs.makeDirectory(path.dirname(file), { recursive: true }), fs.writeFileString(file, JSON.stringify(value)))
   const plugin = (greeting: string) =>
     fs.writeFileString(
       pluginFile,
-      `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+      `import { contribute } from '@notrecode/kernel/contribution'
+      import { defineOperation } from '@notrecode/kernel/operation'
+      import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 const say = defineOperation({ id: 'hello.say', kind: 'query', description: 'Says hello.', input: Schema.Struct({}), output: Schema.String })
 export default definePlugin({ id: 'hello', version: '1.0.0', operations: [say], setup: Effect.succeed([contribute(say).impl({ name: 'hi', run: () => Effect.succeed('${greeting}') })]) })
@@ -276,7 +282,7 @@ describe('project trust', () => {
 
   // `notre` run in `$HOME`: `~/.notrecode` is the installation home, with its database, caches and CLI profiles, and is not a
   // project. Reading all of it to fingerprint it exhausted the heap (6 symlinks to a 240 MB codex binary, 2026-11-26);
-  // and on 2026-12-02 `ssh cachyos '~/fleet/bin/notre-live web login --remote-url …'` ran from `~` and died on the
+  // and on 2026-12-02 `ssh build-box '~/fleet/bin/notre-live web login --remote-url …'` ran from `~` and died on the
   // 513-file trust limit, for a command that needs no project at all. Discovery stops at the installation home.
   it.live('a .notrecode/ that is the installation home is never the project, so a command run from HOME has none', () =>
     Effect.gen(function* () {

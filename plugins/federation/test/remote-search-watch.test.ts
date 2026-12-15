@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CurrentInvocation, type Invocation, type InvokeError } from '@notrecode/kernel'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { messagesSend, ThreadsStorageFailure, threadsCreate, threadsSearch, threadsWatch, type ThreadsEvent } from '@notrecode/threads/contracts'
 import { type Cause, Effect, Exit, FileSystem, Path, Queue, Scope, Stream } from 'effect'
 import { Invitation, capabilitiesAccept, capabilitiesGrant } from '../src/contracts.ts'
@@ -13,6 +14,7 @@ const temporaryDirectory = (prefix: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const directory = yield* fs.makeTempDirectoryScoped({ prefix })
+
     return { directory, path, databasePath: (name: string) => path.join(directory, `${name}.sqlite`) }
   })
 
@@ -25,6 +27,7 @@ const startOwnerPeer = (options: { readonly remoteThreads?: { readonly ttlMs?: n
     const peer: InstallationOptions =
       options.remoteThreads === undefined ? { databasePath } : { databasePath, federation: { remoteThreads: options.remoteThreads } }
     const a = yield* startInstallation(peer)
+
     return { a, b }
   })
 
@@ -45,6 +48,7 @@ const shareThread = (options: {
       operations: ['messages.list', 'messages.send', 'messages.watch'],
       ttlMs: 60_000,
     })
+
     return { thread, resource, invitation }
   })
 
@@ -68,10 +72,12 @@ const openThreadWatch = (installation: Installation, invocation: Invocation): Ef
       Effect.catch(error => Queue.fail(queue, error)),
       Effect.forkScoped,
     )
+
     const until = (predicate: (event: ThreadsEvent) => boolean) =>
       Effect.gen(function* () {
         let seen: ThreadsEvent | undefined
         while (seen === undefined || !predicate(seen)) seen = yield* Queue.take(queue)
+
         return seen
       })
     return { until }

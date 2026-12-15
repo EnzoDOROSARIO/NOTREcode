@@ -4,17 +4,19 @@ import { Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
 import { LayoutMessage } from '@notrecode/docklayout'
 import { contributeUi, uiContributions } from '@notrecode/runtime-contracts/ui'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { PluginUi } from '@notrecode/docklayout/sources'
 import type { Body } from '@notrecode/docklayout/ui/body'
-import { definePlugin, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { Deferred, Effect, FileSystem, Layer, Path, Schema } from 'effect'
-import { pluginEffectUi } from '../src/web/effect-ui/plugin-module.ts'
+import { loadPluginModuleEffectUi } from '@notrecode/web-plugin/module'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
-import { ThreadPanelMessage } from '../src/web/shell/thread/thread-panel-part.ts'
-import { ThreadViewMessage } from '../src/web/shell/thread/thread-view-part.ts'
+import { ThreadPanelMessage } from '@notrecode/threads/web/thread-panel-part'
+import { ThreadViewMessage } from '@notrecode/threads/web/thread-view-part'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { appeared } from './fixtures/appeared.ts'
 import { bootShell, commandMessages, shellRegistry, until } from './fixtures/shell-root.ts'
@@ -70,10 +72,12 @@ describe('the shell as an Effect UI root', () => {
       assert.isTrue(page.model().settingsShown)
       assert.isNotNull(page.element.querySelector('[data-settings-dialog]'), 'the frame unmounted on close, taking the focus with it')
 
+      // The picker is the models plugin's model seat's own: the command asks the focused thread's seat to open it.
+      const asked = composerSeat.requests.current().count
       for (const message of commandMessages('picker.open')) page.root.send(message)
-      yield* appeared(page.element, '#model-picker-layer #picker-search')
-      assert.isTrue(page.model().picker.open)
-      page.root.send(ShellMessage.ClosedPicker())
+      yield* until(page.element, () => composerSeat.requests.current().count === asked + 1)
+      assert.isTrue(composerSeat.requests.current().open)
+      assert.strictEqual(page.model().composerPopover, '')
 
       page.root.send(ShellMessage.RequestedThreadPanel({ request: { threadId: 'tA', title: 'Fix login', newTab: false, panel: '' } }))
       yield* appeared(page.element, '[data-thread-panel="tA"]')
@@ -166,15 +170,14 @@ describe('the shell as an Effect UI root', () => {
           }),
         ]),
       })
-      const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { legacy: folder } }), legacy])
+      const kernel = yield* makeKernel([uiHostPlugin({ folders: { legacy: path.join(folder, 'ui') } }), legacy])
       const registry = shellRegistry()
       // What the page does with `ui.contributions` (`shell/plugin-contributions.ts`), with the page's own plugin UI half.
       PluginUi.registerContributions({
         registry,
         entries: yield* kernel.invoke(uiContributions, {}),
-        builtins: {},
         invoke: kernel.invoke,
-        effectUi: pluginEffectUi,
+        effectUi: { load: loadPluginModuleEffectUi },
       })
       const page = yield* bootShell({ registry })
       yield* appeared(page.element, '#thread-title')
@@ -193,8 +196,8 @@ const ProbeMessage = UiSchema.TaggedEnum({ Drew: {} })
 
 /** A panel body that draws one fixed text, as a plugin's module does. */
 const labelBody = (text: string): Body<ShellBodyRequirements> => ({
-  component: Html.component({ name: 'Probe', model: Schema.Struct({}), message: ProbeMessage, events: IslandEvents }).make({
-    init: () => ({}),
+  component: Html.component({ name: 'Probe', model: Schema.Null, message: ProbeMessage, events: IslandEvents }).make({
+    init: () => null,
     update: { Drew: $ => $ },
     view: h => h.p.attr('data-probe', '').children(text),
   }),

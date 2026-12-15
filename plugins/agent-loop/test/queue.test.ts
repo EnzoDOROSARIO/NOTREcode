@@ -1,6 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { runKind, runsGet, runsList, runsStart, runsWatch } from '@notrecode/runs'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, Option, Ref, Schedule, Schema, type Scope, Stream } from 'effect'
@@ -66,6 +69,7 @@ const externalRuntime = (
             if ((yield* Ref.getAndUpdate(turns, count => count + 1)) > 0) return yield* Deferred.succeed(gates.followed, undefined).pipe(Effect.as({}))
             yield* Deferred.succeed(gates.reached, undefined)
             yield* Deferred.await(gates.release)
+
             return {}
           }),
       }),
@@ -80,6 +84,7 @@ const externalRuntime = (
             if (run.kind !== kind || run.threadId === null) return yield* next(input)
             const message = yield* kernel.invoke(messagesSend, { thread: run.threadId, parts: [{ _tag: 'Text', text: input.text }] })
             const started = yield* start(run.threadId)
+
             return { runId: started.runId, messageSeq: message.seq, delivered: 'new-run' as const }
           }),
       }),
@@ -109,6 +114,7 @@ const wakeRuntime = (gates: { readonly reached: Deferred.Deferred<void>; readonl
             if (input.wake !== undefined) return yield* Ref.update(wakes, count => count + 1).pipe(Effect.as({}))
             yield* Deferred.succeed(gates.reached, undefined)
             yield* Deferred.await(gates.release)
+
             return {}
           }),
       }),
@@ -135,7 +141,56 @@ const wakeRuntime = (gates: { readonly reached: Deferred.Deferred<void>; readonl
             yield* kernel
               .invoke(runsStart, { kind, input: { threadId: run.threadId, wake: { keeperId: 'k1' } }, threadId: run.threadId })
               .pipe(Effect.forkDetach)
+
             return { runId: 'pending', messageSeq: message.seq, delivered: 'new-run' as const }
+          }),
+      }),
+    ]),
+  })
+}
+
+/**
+ * A runtime whose wake run never ends (owner 2026-12-14: an orphaned `wake-…` run stayed `running` for 20 hours after the
+ * turn completed, and every queued message waited behind it). Its turns complete at once; a steer posts the text.
+ */
+const stuckWakeRuntime = (hold: Deferred.Deferred<void>) => {
+  const kind = 'fixture.stuckwake.turn'
+  return definePlugin({
+    id: 'fixture-stuck-wake-runtime',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      ...runKind({
+        kind,
+        description: 'A fixture turn whose wake run never ends.',
+        input: Schema.Struct({ threadId: Schema.String, wake: Schema.optionalKey(Schema.Struct({ keeperId: Schema.String })) }),
+        output: Schema.Struct({}),
+        startOperation: agentRun.id,
+        run: input => (input.wake === undefined ? Effect.succeed({}) : Effect.as(Deferred.await(hold), {})),
+      }),
+      contribute(agentRun).impl({
+        name: 'sw',
+        strength: 'normal',
+        match: { keys: ['sw'] },
+        run: input =>
+          Effect.flatMap(Effect.service(Kernel), kernel =>
+            Effect.map(kernel.invoke(runsStart, { kind, input: { threadId: input.threadId }, threadId: input.threadId }).pipe(Effect.orDie), started => ({
+              runId: started.runId,
+              started: true,
+              state: 'queued' as const,
+            })),
+          ),
+      }),
+      contribute(agentSteer).around({
+        name: 'sw',
+        band: 'policy',
+        wrap: next => input =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const run = yield* kernel.invoke(runsGet, { runId: input.runId }).pipe(Effect.orDie)
+            if (run.kind !== kind || run.threadId === null) return yield* next(input)
+            const message = yield* kernel.invoke(messagesSend, { thread: run.threadId, parts: [{ _tag: 'Text', text: input.text }] })
+
+            return { runId: input.runId, messageSeq: message.seq, delivered: 'new-run' as const }
           }),
       }),
     ]),
@@ -191,12 +246,50 @@ const queuedBehindAGate = (options: { readonly home: string; readonly workspace:
         assert.isNull((yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })).sent)
         yield* Deferred.succeed(gates.release, undefined)
         yield* Deferred.await(hit)
+
         return thread.id
       }),
     )
   })
 
 describe('the message queue', () => {
+  // Owner 2026-12-14: a queued message waited 20 hours behind a wake run that hung `running` after its turn completed.
+  live('sends a queued message once the turn completed, even while a wake run of the thread still runs', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const hold = yield* Deferred.make<void>()
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, agentLoop: { agents: [{ id: 'default', model }] }, plugins: [stuckWakeRuntime(hold)], turns: [] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'stuck wake' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          const completed = yield* nextCompleted('')
+          yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'sw' })
+          yield* Fiber.join(completed)
+          yield* kernel
+            .invoke(runsStart, {
+              kind: 'fixture.stuckwake.turn',
+              runId: 'wake-k1-1',
+              input: { threadId: thread.id, wake: { keeperId: 'k1' } },
+              threadId: thread.id,
+            })
+            .pipe(Effect.forkDetach)
+          yield* kernel
+            .invoke(runsList, { kind: 'fixture.stuckwake.turn', threadId: thread.id, states: ['running'] })
+            .pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: runs => runs.length > 0 }), Effect.timeout('5 seconds'))
+          yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })
+          yield* messagesOf(thread.id).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: texts => texts.includes('human:second') }),
+            Effect.timeout('5 seconds'),
+          )
+          assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages, [], 'nothing waits behind the wake run')
+          yield* Deferred.succeed(hold, undefined)
+        }),
+      )
+    }),
+  )
+
   // Owner 2026-12-12: the whole queue went out when a turn ended. A wake run that completes without having read the
   // queued message it overlapped is not the turn that answered it: the next queued message waits.
   live('sends one queued message per answering turn: a wake run that never read the last one sends nothing more', () =>

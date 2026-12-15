@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, localParticipant, makeKernel, withInvocation } from '@notrecode/kernel'
+import { localParticipant, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { fsApplyPatch } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
@@ -28,6 +30,7 @@ const declaredPaths = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const manifest = yield* decodeManifest(yield* fs.readFileString(yield* path.fromFileUrl(new URL('../package.json', import.meta.url))))
+
   return manifest.notrecode.cli.map(row => row.path)
 })
 
@@ -69,6 +72,7 @@ const placedCluster = Effect.gen(function* () {
   const source = yield* makeWorkspace([])
   const snapshot = yield* takeSnapshot(source.root)
   yield* placements.place({ workspaceId: 'ws-a', workerId: 'worker-1', epoch: 1, snapshot, thread: 'thread-a' })
+
   return { kernel }
 })
 

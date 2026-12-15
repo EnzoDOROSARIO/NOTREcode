@@ -1,78 +1,62 @@
-import {
-  agentEventsTopic,
-  type AgentInfo,
-  AgentLoopFailure,
-  AgentNotFound,
-  agentInterrupt,
-  agentRun,
-  agentsGet,
-  agentSteer,
-  agentsList,
-  NothingToRun,
-  SteerUnsupported,
-} from '@notrecode/agent-loop'
+import { agentEventsTopic, type AgentInfo, AgentLoopFailure, AgentNotFound, agentRun, agentsGet, agentsList, NothingToRun } from '@notrecode/agent-loop'
 import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { EventBus } from '@notrecode/events-bus'
 import { Host } from '@notrecode/host'
-import { contribute, CurrentInvocation, definePlugin, Kernel, Verdict, whenLoaded, withInvocation } from '@notrecode/kernel'
-import {
-  awaitEvent,
-  makeApprovalGrants,
-  RunStateConflict,
-  runKind,
-  runsCancel,
-  runsGet,
-  runsList,
-  runsRecord,
-  runsRecover,
-  runsRetry,
-  runsSignal,
-  runsStart,
-  type RunSummary,
-} from '@notrecode/runs'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { awaitEvent, makeApprovalGrants, runKind, runsGet, runsList, runsRecord, runsSignal, runsStart, type RunSummary } from '@notrecode/runs'
 import { messagesList, messagesSend, ThreadArchived, threadsGet } from '@notrecode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
-import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { Config, Deferred, Duration, Effect, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
-import {
-  type ExternalAgentDefinition,
-  ExternalAgentDefinition as ExternalAgentDefinitionSchema,
-  type ExternalProtocol,
-  agentExternalModels,
-  claudeCodeProtocolId,
-  codexProtocolId,
-  externalTurnKindOf,
-  type ExternalModelCatalog,
-  ExternalReasoningEffort,
-  ExternalTurnInput,
-  ExternalTurnOutput,
-  harnessProcesses,
-  harnessVersionTargets,
-  protocolRegistry,
-  UnknownProtocol,
-  vibeProtocolId,
-} from '@notrecode/agent-runtime-contracts'
+import { Config, Deferred, Duration, Effect, Exit, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
+import { agentExternalCli, type ExternalCli } from '@notrecode/agent-runtime-contracts/cli'
+import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
+import { claudeCodeProtocolId, codexProtocolId, externalTurnKindOf, vibeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
+import { type ExternalProtocol, protocolRegistry, UnknownProtocol } from '@notrecode/agent-runtime-contracts/protocol'
+import { type ExternalAgentDefinition, ExternalAgentDefinition as ExternalAgentDefinitionSchema } from '@notrecode/agent-runtime-contracts/runtime-options'
+import { ExternalReasoningEffort, ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
 import { ExternalThreadHistory, steeredPartKind } from './history.ts'
 import { cliModel, codexAppServerProtocol, Protocols } from './protocols.ts'
 import { McpGateway, PlainChatRoot } from './mcp-gateway.ts'
-import { cliQuestionApprovalView, cliToolViews } from './tool-views.ts'
-import { externalTurnBody } from './turn.ts'
-import { ExternalReceipt, intentStep, launchStep, warmStep } from './external-receipt.ts'
+import { externalTurnBody, type TurnDeps } from './turn.ts'
+import { ExternalReceipt, warmStep } from './external-receipt.ts'
 import { cliInstalled } from './cli-installed.ts'
 import { CliLedger, makeCliLedger } from './cli-ledger.ts'
 import { KeeperClient } from './keeper/client.ts'
 import { RunStates } from '@notrecode/runs/contracts'
 import { ClaudeSessions, type WarmTurn } from './claude-session.ts'
 import { agentExternalSessionsUnposted, agentExternalSessionsWake, WarmSpool } from './warm-unposted.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { agentRunDomain } from './contributions/agent-run.ts'
+import { agentsDomain } from './contributions/agents.ts'
+import { inventoryDomain } from './contributions/inventory.ts'
+import { activeStates, runErrorTags, runsFailure } from './contributions/run-common.ts'
+import { backgroundEventOf, backgroundRunIdOf, runKindsDomain } from './contributions/run-kinds.ts'
+import { runsControlDomain } from './contributions/runs-control.ts'
+import type { ContributionDomain, RuntimeSources } from './contributions/sources.ts'
+import { steeringDomain } from './contributions/steering.ts'
+import { viewsDomain } from './contributions/views.ts'
+import { warmDomain } from './contributions/warm.ts'
 
-const activeStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused'] as const
-const runErrorTags = ['RunNotFound', 'UnknownRunKind', 'RunStateConflict', 'JournalError', 'StaleEpoch'] as const
-
-const runsFailure = (error: { readonly _tag: string }) =>
-  new AgentLoopFailure({ message: `runs failed: ${error._tag}`, hint: 'Inspect the run with runs.get or runs.list, then retry.' })
+/**
+ * The domain modules under `contributions/`, one coherent group of this runtime's contributions each: a new
+ * contribution joins its domain's file instead of the one shared tail every feature used to edit. The composed order is
+ * this list by `order`, and a test proves it is the registration this plugin had before the split.
+ */
+export const runtimeContributionDomains: ReadonlyArray<ContributionDomain> = [
+  viewsDomain,
+  inventoryDomain,
+  runKindsDomain,
+  agentRunDomain,
+  agentsDomain,
+  steeringDomain,
+  runsControlDomain,
+  warmDomain,
+]
 
 const decodeTurnInput = Schema.decodeUnknownOption(ExternalTurnInput)
 
@@ -82,24 +66,28 @@ const decodeTurnInput = Schema.decodeUnknownOption(ExternalTurnInput)
  * work ended, so the thread reads as working meanwhile (owner 2026-12-11: a session still running tasks looked idle).
  * Its own kind, so `activeRun` never joins it and a new message still starts a turn.
  */
-const BackgroundWork = Schema.Struct({ threadId: Schema.String, keeperId: Schema.String, after: Schema.Int, tasks: Schema.Int })
-const backgroundEventOf = (work: { readonly keeperId: string; readonly after: number }) => `agent.background:${work.keeperId}:${String(work.after)}`
-const backgroundRunIdOf = (work: { readonly keeperId: string; readonly after: number }) => `background-${work.keeperId}-${String(work.after)}`
-
 const PendingWake = Schema.Struct({ turn: ExternalTurnInput, keeperId: Schema.String, after: Schema.Int, taskIds: Schema.Array(Schema.String) })
 type PendingWake = typeof PendingWake.Type
 const encodePendingWake = Schema.encodeSync(Schema.fromJsonString(PendingWake))
 const decodePendingWake = Schema.decodeUnknownOption(Schema.fromJsonString(PendingWake))
 
-/** A warm session's line after its turn that means background work reported: a task's end or the CLI's own next result. */
+/** A warm session's line after its turn that may mean background work reported: a task's end or the CLI's own next result. */
 const decodeLateLine = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Union([
-      Schema.Struct({ type: Schema.Literal('system'), subtype: Schema.Literal('task_notification') }),
+      Schema.Struct({ type: Schema.Literal('system'), subtype: Schema.Literal('task_notification'), task_id: Schema.optionalKey(Schema.String) }),
       Schema.Struct({ type: Schema.Literal('result') }),
     ]),
   ),
 )
+
+/**
+ * Whether a late line wakes the session's thread: the CLI's own next result, or the end of a task the settled turn left
+ * running. A task a subagent started for itself ends inside that subagent, and the CLI starts no turn for it, so a wake
+ * on it waited for an answer that never came (owner 2026-12-14: "Working · Thinking" for minutes).
+ */
+const wakesOn = (taskIds: ReadonlyArray<string>) => (text: string) =>
+  Option.exists(decodeLateLine(text), line => line.type === 'result' || line.task_id === undefined || taskIds.includes(line.task_id))
 
 /** How many idle warm Claude Code sessions this machine keeps by default (`ClaudeSessions.idleCapFor`, D1.6). */
 const warmIdleDefault = Effect.map(
@@ -138,20 +126,20 @@ const freshCauseOf = (input: { readonly neverResumes: boolean; readonly asked: b
   return undefined
 }
 
-const activeRun = (threadId: string, agent: string) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const runs = yield* kernel
-      .invoke(runsList, { kind: externalTurnKindOf(agent), threadId, states: [...activeStates], limit: 10 })
-      .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
-    for (const run of runs) {
-      const detail = yield* kernel.invoke(runsGet, { runId: run.runId }).pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
-      const input = decodeTurnInput(detail.input)
-      if (input._tag === 'Some' && input.value.agent === agent)
-        return { runId: run.runId, state: run.state, execution: input.value.execution } satisfies JoinedTurn
-    }
-    return null
-  })
+const activeRun = Effect.fn('active run')(function* (threadId: string, agent: string) {
+  const kernel = yield* Kernel
+  const runs = yield* kernel
+    .invoke(runsList, { kind: externalTurnKindOf(agent), threadId, states: [...activeStates], limit: 10 })
+    .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
+  for (const run of runs) {
+    const detail = yield* kernel.invoke(runsGet, { runId: run.runId }).pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
+    const input = decodeTurnInput(detail.input)
+    if (input._tag === 'Some' && input.value.agent === agent)
+      return { runId: run.runId, state: run.state, execution: input.value.execution } satisfies JoinedTurn
+  }
+
+  return null
+})
 
 /**
  * Whether a caller naming `asked` joins `recorded`: the same worker, the same account and the same requested model. An
@@ -216,6 +204,7 @@ const DefaultAgentView = Schema.Struct({ settings: Schema.Array(Schema.Struct({ 
 const selectedDefaultAgent = Effect.gen(function* () {
   const kernel = yield* Kernel
   const read = yield* Effect.option(kernel.invokeEncoded('config.get', { key: 'agent-loop.defaultAgent' }))
+
   const value = Option.flatMap(read, Schema.decodeUnknownOption(DefaultAgentView)).pipe(
     Option.flatMap(decoded => Option.fromNullishOr(decoded.settings[0]?.value)),
   )
@@ -253,26 +242,43 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           hint: `Set this runtime's protocol to one of the loaded ids (${registry.known().join(', ')}), or pass the protocol that speaks this CLI.`,
         })
       const protocol = resolved.value
-      const binary = definition.binary ?? protocol.binary
-      const args = definition.args ?? []
+      const ownCli: ExternalCli = { binary: definition.binary ?? protocol.binary, args: definition.args ?? [] }
+      /**
+       * The CLI this runtime runs, read at each use so a changed setting applies without a restart: its own `binary` when
+       * its definition names one, else the one the account plugin was configured with (`ai-accounts.cli.<kind>.binary`,
+       * through `agent.external.cli`), else its protocol's name on `PATH`. The availability check and every spawn read it,
+       * so the agents list and a turn never disagree on which CLI this machine has.
+       */
+      const currentCli = Effect.gen(function* () {
+        if (definition.binary !== undefined) return ownCli
+        const kernel = yield* Kernel
+        if (Option.isNone(yield* Effect.option(kernel.operation(agentExternalCli.id)))) return ownCli
+        const configured = yield* kernel.invoke(agentExternalCli, { agent: definition.id }).pipe(Effect.orElseSucceed(() => null))
+
+        return configured === null ? ownCli : { binary: configured.binary, args: [...configured.args, ...ownCli.args] }
+      })
       /**
        * A steer on a warm session's running turn: posted to the thread, then written to the CLI's stdin named by the
        * message id (`next` joins the turn at its next tool boundary or becomes the next one; `now` interrupts first). The
        * turn waits for its answer too. SteerDelivery events say when the CLI started it (`delivered`) and answered it
-       * (`applied`).
+       * (`applied`). None when the turn settled before the steer joined it: nothing was posted or written.
        */
       const steerLive = (input: { readonly runId: string; readonly warm: WarmTurn; readonly text: string; readonly mode: 'next-step' | 'now' }) =>
         Effect.gen(function* () {
+          const reservation = yield* input.warm.reserve
+          if (Option.isNone(reservation)) return Option.none()
           const kernel = yield* Kernel
-          const message = yield* kernel.invoke(messagesSend, {
-            thread: input.warm.threadId,
-            parts: [
-              { _tag: 'Text', text: input.text },
-              { _tag: 'Extension', kind: steeredPartKind, data: { runId: input.runId } },
-            ],
-          })
-          const progress = yield* input.warm.expect(message.id)
-          const requestId = `req_${globalThis.crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`
+          const message = yield* kernel
+            .invoke(messagesSend, {
+              thread: input.warm.threadId,
+              parts: [
+                { _tag: 'Text', text: input.text },
+                { _tag: 'Extension', kind: steeredPartKind, data: { runId: input.runId } },
+              ],
+            })
+            .pipe(Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : reservation.value.release)))
+          const progress = yield* reservation.value.expect(message.id)
+          const requestId = `req_${WallClock.randomId().replaceAll('-', '').slice(0, 12)}`
           yield* input.warm.write(ClaudeSessions.steerInput({ text: input.text, uuid: message.id, mode: input.mode, requestId }))
           const event = (state: 'queued' | 'delivered' | 'applied') =>
             bus.publish(agentEventsTopic, {
@@ -292,7 +298,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             Effect.andThen(event('applied')),
             Effect.forkIn(forkScope),
           )
-          return { runId: input.runId, messageSeq: message.seq, messageId: message.id, mode: input.mode, delivered: 'next-step' as const }
+
+          return Option.some({ runId: input.runId, messageSeq: message.seq, messageId: message.id, mode: input.mode, delivered: 'next-step' as const })
         })
       /** Where a pending wake waits on disk, so a server that restarts while the task runs follows it again. */
       const wakeFile = (wake: { readonly keeperId: string; readonly after: number }) =>
@@ -306,7 +313,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        * wake (its turn, the session line and the running task ids) is written down first and removed once the wake run
        * exists, and the wake run's id is fixed by the session line, so a restart re-arms it and never starts it twice.
        */
-      const watchBackground = (wake: PendingWake) =>
+      const watchBackground = (wake: PendingWake, armedBy?: string) =>
         Effect.gen(function* () {
           const file = wakeFile(wake)
           if (keeperHome === null || file === null) return
@@ -328,9 +335,11 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 authorize: Effect.void,
                 launch: { input: null, end: false },
                 after: wake.after,
+                // A watcher only reads: it never takes stdin control from a live turn of the session.
+                control: false,
                 onAttached: () => Effect.void,
                 onLine: () => Effect.void,
-                until: text => Effect.succeed(Option.isSome(decodeLateLine(text))),
+                until: text => Effect.succeed(wakesOn(wake.taskIds)(text)),
               }).pipe(
                 Effect.scoped,
                 Effect.timeoutOption(Duration.millis(definition.claudeBackgroundPinMs ?? 14_400_000)),
@@ -339,13 +348,20 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               )
           yield* settled
           if (Option.isSome(reported)) {
-            yield* kernel.invoke(runsStart, {
-              kind,
-              runId: WarmSpool.wakeRunIdOf(wake),
-              input: { ...wake.turn, wake: { keeperId: wake.keeperId, after: wake.after } },
-              threadId: wake.turn.threadId,
-            })
-            yield* followUp({ threadId: wake.turn.threadId, through: wake.turn.through })
+            // A live turn of the thread already reads this session: the wake folds into it instead of attaching over it.
+            if (!ClaudeSessions.liveBusy(wake.keeperId, armedBy)) {
+              const wakeInput = {
+                ...wake.turn,
+                wake: armedBy === undefined ? { keeperId: wake.keeperId, after: wake.after } : { keeperId: wake.keeperId, after: wake.after, armedBy },
+              }
+              yield* kernel.invoke(runsStart, {
+                kind,
+                runId: WarmSpool.wakeRunIdOf(wake),
+                input: wakeInput,
+                threadId: wake.turn.threadId,
+              })
+              yield* followUp({ threadId: wake.turn.threadId, through: wake.turn.through })
+            }
           }
           yield* fileSystem.remove(file).pipe(Effect.ignore)
         }).pipe(
@@ -373,6 +389,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             .map(name => name.slice(0, -'.spool.jsonl'.length))
             .filter(id => keeperId === undefined || id === keeperId)
           const spools = yield* Effect.forEach(ids, id => KeeperClient.readSpool({ home: keeperHome, runId: id }).pipe(Effect.map(spool => ({ id, spool }))))
+
           return spools.flatMap(each => (Option.isSome(each.spool) ? [{ keeperId: each.id, spool: each.spool.value }] : []))
         }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem), Effect.provideService(Path.Path, path))
       /**
@@ -444,6 +461,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                     yield* kernel
                       .invoke(messagesSend, { thread: input.threadId, parts: [{ _tag: 'Text', text: answer.text }] })
                       .pipe(withInvocation({ ...as, correlationId: key }))
+
                     return true
                   }),
                 )
@@ -455,6 +473,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 input: { ...turn, wake: { keeperId, after } },
                 threadId: input.threadId,
               })
+
               return { mode, runId, after, unposted, started: true, recovered: 0, reason: null }
             }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem), Effect.provideService(Path.Path, path), Effect.orDie),
         }),
@@ -474,7 +493,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         )
         yield* Effect.forEach(
           pending.flatMap(each => (Option.isSome(each) ? [each.value] : [])),
-          watchBackground,
+          wake => watchBackground(wake),
           { discard: true },
         )
       }).pipe(Effect.catchCause(cause => Effect.logWarning('the pending wakes of warm Claude Code sessions were not re-armed', { cause })))
@@ -509,13 +528,22 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const namespace = input.model.split('/', 1)[0] ?? ''
           const kernel = yield* Kernel
           const agents = yield* kernel.invoke(agentsList, {}).pipe(Effect.orElseSucceed(() => []))
+
           const elsewhere = agents.some(agent => agent.id === namespace)
             ? ` That id names the ${namespace} runtime: notre ops run agent.run '{"threadId":"${input.threadId}","agent":"${namespace}","model":"${input.model}","wait":true}' (or leave the agent out, and the model picks it).`
             : ` Pick a ${definition.id} model instead (notre models list shows the ones this installation can reach).`
           return Verdict.deny(`${definition.id} cannot run ${input.model}: it is another provider's model id, so no turn was started.${elsewhere}`)
         })
-      // Probed at most once a minute: a CLI installed while notrecode runs shows up without a restart.
-      const installed = yield* Effect.cachedWithTTL(cliInstalled({ fs: fileSystem, path })(binary), '1 minute')
+      // Each binary is probed at most once a minute: a CLI installed while notrecode runs shows up without a restart, and
+      // a newly configured one at once.
+      const probes = new Map<string, Effect.Effect<boolean>>()
+      const installed = Effect.gen(function* () {
+        const { binary } = yield* currentCli
+        const probe = probes.get(binary) ?? (yield* Effect.cachedWithTTL(cliInstalled({ fs: fileSystem, path })(binary), '1 minute'))
+        probes.set(binary, probe)
+
+        return yield* probe
+      })
       const kind = externalTurnKindOf(definition.id)
       const backgroundKind = `${kind}.background`
       const keeperHome = (yield* CliLedger).home
@@ -550,9 +578,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       )
       // Before any turn of this boot: groups a killed server left running are stopped, and every new one is written down.
       const ledger = yield* makeCliLedger({ fs: fileSystem, path, runtime: definition.id, scope: forkScope })
-      const body = externalTurnBody({
-        binary,
-        args,
+      const turnDeps: Omit<TurnDeps, 'binary' | 'args'> = {
         protocol,
         model: definition.model,
         accountAttempts: definition.accountAttempts ?? 3,
@@ -565,7 +591,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         remoteStallMs: definition.remoteStallMs ?? 60_000,
         /** Two minutes: a keeper on a loaded host (load 27 seen) took longer than 10 s to listen. */
         keeperAttachTimeoutMs: definition.keeperAttachTimeoutMs ?? 120_000,
-        onBackground: wake => watchBackground({ turn: wake.turn, keeperId: wake.keeperId, after: wake.after, taskIds: [...wake.taskIds] }),
+        onBackground: wake => watchBackground({ turn: wake.turn, keeperId: wake.keeperId, after: wake.after, taskIds: [...wake.taskIds] }, wake.runId),
         warmSessions:
           definition.claudeSessions === true && protocol.id === claudeCodeProtocolId
             ? {
@@ -598,7 +624,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           kills.delete(runId)
           cliProcesses.delete(runId)
         },
-      })
+      }
+      const body = (input: ExternalTurnInput) => Effect.flatMap(currentCli, cli => externalTurnBody({ ...turnDeps, ...cli })(input))
 
       /**
        * Once a turn of `threadId` settled, a person's message it never read starts the next one: a message that arrived
@@ -632,7 +659,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           if (Option.isNone(yield* Effect.option(kernel.operation(workspaceRoot.id))))
             return yield* new AgentLoopFailure({
               message: 'workspace.root is not registered, so there is no directory to run the external agent in',
-              hint: 'Load a workspace plugin (workspace-jj or tools-core) before calling agent.run.',
+              hint: 'Load a workspace plugin (workspace or tools-core) before calling agent.run.',
             })
           const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })
           if (thread.archivedAt !== null)
@@ -667,10 +694,13 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               // The claim under this lock is read before the journal: a caller that arrives while the first one is waiting
               // for `runs.start` to record its row finds no run yet, and must join that claim instead of claiming again.
               const pending = claims.get(thread.id)
+              // A claim outlives its run by the moment `runs.start` takes to return: a caller that arrives once the run
+              // settled (the queue sends on `completed`) would join a turn that reads nothing more (incident 2026-12-14).
+              const pendingState = pending === undefined ? undefined : yield* claimedState(pending.runId)
               const running: JoinedTurn | null =
-                pending === undefined
+                pending === undefined || pendingState === undefined || RunStates.isTerminal(pendingState)
                   ? yield* activeRun(thread.id, definition.id)
-                  : { runId: pending.runId, state: yield* claimedState(pending.runId), execution: pending.execution }
+                  : { runId: pending.runId, state: pendingState, execution: pending.execution }
               if (running !== null && input.execution !== undefined && !sameExecution(input.execution, running.execution))
                 return yield* joinRefusal(running.runId, input.execution, running.execution)
               const posted = input.message === undefined ? {} : yield* post(input.message)
@@ -714,6 +744,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                   ? (input.reasoningEffort ??
                     Option.getOrUndefined(yield* resolveSetting({ key: 'agent-loop.reasoningEffort', threadId: thread.id, schema: ExternalReasoningEffort })))
                   : (route.effort ?? undefined)
+
               const stored = definition.resume === false || input.freshSession === true ? null : ExternalThreadHistory.session(messages, definition.id)
               // A CLI that takes a model only when it opens a session (Vibe) keeps running the one that session started
               // with: a different requested model starts a fresh session instead of running the previous model unasked.
@@ -725,7 +756,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 asked: input.freshSession === true,
                 dropped: stored !== null && session === null,
               })
-              const runId = input.runId ?? crypto.randomUUID()
+              const runId = input.runId ?? WallClock.randomId()
               // The claim is recorded before the lock is released, with the binding it runs as, so the next caller joins
               // this run id and this executor rather than the empty journal.
               claims.set(thread.id, { runId, execution: input.execution })
@@ -790,272 +821,46 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             return { runId: claimed.runId, started: true, state: 'queued' as const, ...claimed.posted }
           }
           const run: RunSummary = yield* startRun
+
           return { runId: run.runId, started: true, state: run.state, ...claimed.posted }
         })
 
-      // The CLI's own tools read like notrecode's in the timeline: this runtime declares its protocol's rows.
-      // A runtime whose turns ask questions also says how a run waiting on one is answered.
-      const views = [
-        ...cliToolViews(`agent-runtimes-${options.id}`, protocol),
-        ...(protocol.asksQuestions === true ? [cliQuestionApprovalView(`agent-runtimes-${options.id}`)] : []),
-      ]
-      return [
-        ...(views.length === 0 ? [] : [contributeUi({ plugin: `agent-runtimes-${options.id}`, entries: views })]),
-        whenLoaded(
-          contribute(harnessProcesses).finalize({
-            name: definition.id,
-            map: recorded => Effect.sync(() => [...recorded, ...cliProcesses.values()]),
-          }),
-        ),
-        whenLoaded(
-          contribute(harnessVersionTargets).finalize({
-            name: definition.id,
-            map: targets => {
-              const target = { agent: definition.id, protocol: definition.protocol, binary, args }
-              return Effect.succeed([...targets, protocol.testedVersions === undefined ? target : { ...target, tested: protocol.testedVersions }])
-            },
-          }),
-        ),
-        ...runKind({
-          kind,
-          description: 'One external agent CLI turn on a thread: spawn the CLI in the workspace, post its output, record its usage.',
-          input: ExternalTurnInput,
-          output: ExternalTurnOutput,
-          startOperation: agentRun.id,
-          // The CLI runs on the owner's subscription login: only a caller rooted at the owner starts it, never a grant.
-          ownerOnly: true,
-          run: body,
-        }),
-        ...runKind({
-          kind: backgroundKind,
-          description: "A warm CLI session's background work after its turn settled: waits until the session reports it ended.",
-          input: BackgroundWork,
-          output: Schema.Struct({}),
-          // Spends nothing: it only waits for the session this runtime already runs.
-          startOperation: null,
-          ownerOnly: true,
-          run: work =>
-            awaitEvent(backgroundEventOf(work), {
-              key: 'background',
-              timeout: Duration.millis(definition.claudeBackgroundPinMs ?? 14_400_000),
-              reason: {
-                label: work.tasks === 1 ? 'A background task is still running' : `${String(work.tasks)} background tasks are still running`,
-                detail: `${definition.id} reports their end on this thread`,
-                hint: null,
-                attempt: null,
-                attempts: null,
-                retryNow: null,
-              },
-            }).pipe(Effect.as({})),
-        }),
-        contribute(agentRun).impl({
-          name: definition.id,
-          strength: 'normal',
-          match: { keys: [definition.id] },
-          run: start,
-        }),
-        // A model id names its runtime: this runtime asked for another runtime's model is refused at the call, before a
-        // run exists, with the call that runs it there (a run that started only to fail at once told nobody how).
-        contribute(agentRun).admit({
-          name: `${definition.id}-model`,
-          guard: input =>
-            input.agent === definition.id
-              ? modelVerdict({ threadId: input.threadId, model: input.route?.model ?? input.model })
-              : Effect.succeed(Verdict.allow),
-        }),
-        contribute(runsStart).admit({
-          name: `${definition.id}-model`,
-          guard: input =>
-            input.kind !== kind
-              ? Effect.succeed(Verdict.allow)
-              : Option.match(decodeTurnInput(input.input), {
-                  onNone: () => Effect.succeed(Verdict.allow),
-                  onSome: turn => modelVerdict({ threadId: turn.threadId, model: turn.model }),
-                }),
-        }),
-        /**
-         * This runtime's row, and — when the caller asked (`includeModels: true`) — this CLI's own model ids on it, read
-         * through the account plugin's seam: a picker then offers a (agent, model) pair the CLI can run, instead of a name
-         * it may refuse. The read decorates the row this finalize publishes, so it runs after the list exists and never
-         * on a plain list, whichever plugin put the row there and whatever an installation without an account plugin
-         * answers.
-         */
-        contribute(agentsList).finalize({
-          name: definition.id,
-          map: (agents, input) =>
-            Effect.gen(function* () {
-              // `agent-loop.defaultAgent` selects this runtime's agent by id: add its entry and mark it the default where
-              // the caller reads it, leaving every other entry as its own plugin described it.
-              const selected = yield* selectedDefaultAgent
-              const listed = agents.some(agent => agent.id === definition.id) ? agents : [...agents, { ...info, isDefault: selected === definition.id }]
-              const available = yield* installed
-              const marked = listed.map(agent => {
-                const isDefault = selected === definition.id ? agent.id === definition.id : agent.isDefault
-                return agent.id === definition.id ? { ...agent, isDefault, available } : isDefault === agent.isDefault ? agent : { ...agent, isDefault }
-              })
-              if (input.includeModels !== true) return marked
-              const kernel = yield* Kernel
-              const knows = Option.isSome(yield* Effect.option(kernel.operation(agentExternalModels.id)))
-              if (!knows) return marked
-              const catalog = yield* kernel
-                .invoke(agentExternalModels, { agent: definition.id, read: input.readModels === true })
-                .pipe(Effect.orElseSucceed((): ExternalModelCatalog => ({ choices: [], state: 'unavailable', detail: 'the catalog read failed' })))
-              return marked.map(row =>
-                row.id === definition.id ? { ...row, modelChoices: catalog.choices, modelCatalog: { state: catalog.state, detail: catalog.detail } } : row,
-              )
-            }),
-        }),
-        contribute(agentsGet).around({
-          name: definition.id,
-          band: 'policy',
-          wrap: next => input =>
-            input.id === definition.id ? Effect.map(selectedDefaultAgent, selected => ({ ...info, isDefault: selected === definition.id })) : next(input),
-        }),
-        /**
-         * A CLI turn reads its prompt once, at spawn (stdin is closed after it), so its next safe point is the end of the
-         * turn: while it runs, the message goes into the thread's queue (`agent.queue.add`, stored before this answers)
-         * and is sent as the next turn, resuming the same CLI session, once this one completes, also after a restart. A
-         * turn that already ended gets its new turn at once. `now` would need the CLI to accept input mid-turn, which
-         * `claude -p` and `codex exec` do not here (plans/work/claude-runtime.md D1).
-         */
-        contribute(agentSteer).around({
-          name: definition.id,
-          band: 'policy',
-          wrap: next => input =>
-            Effect.gen(function* () {
-              const kernel = yield* Kernel
-              const detail = yield* kernel
-                .invoke(runsGet, { runId: input.runId })
-                .pipe(Effect.catchTag(runErrorTags, error => (error._tag === 'RunNotFound' ? Effect.succeed(null) : Effect.fail(runsFailure(error)))))
-              if (detail === null || detail.kind !== kind) return yield* next(input)
-              // Codex cannot take a new prompt mid-turn here; accept it with the same durable queue as plain steering.
-              const queuesNow = definition.protocol === codexProtocolId || definition.protocol === codexAppServerProtocol.id
-              const mode = queuesNow ? 'next-step' : (input.mode ?? 'next-step')
-              // A warm session's running turn reads the message on its live stdin (plans/work/claude-runtime.md S9).
-              const warm = activeStates.some(state => state === detail.state) ? ClaudeSessions.turnOf(input.runId) : undefined
-              if (warm !== undefined) return yield* steerLive({ runId: input.runId, warm, text: input.text, mode })
-              if (mode === 'now')
-                return yield* new SteerUnsupported({
-                  runId: input.runId,
-                  mode,
-                  hint: `${definition.id} reads its prompt only when it starts; steer with mode "next-step" (the message starts the next turn), or agent.interrupt the run and send it.`,
-                })
-              const turn = decodeTurnInput(detail.input)
-              if (turn._tag === 'None') return yield* next(input)
-              const threadId = turn.value.threadId
-              /** The turn that answers the steering message: it keeps the explicit model the journaled turn was asked for. */
-              const nextTurn = (thread: string, model: string | undefined): typeof agentRun.input.Type =>
-                model === undefined ? { threadId: thread, agent: definition.id } : { threadId: thread, agent: definition.id, model }
-              if (activeStates.some(state => state === detail.state)) {
-                const queued = yield* kernel.invoke(agentQueueAdd, { threadId, text: input.text }).pipe(
-                  Effect.mapError(
-                    error =>
-                      new AgentLoopFailure({
-                        message: `the message could not be stored for the next turn: ${error._tag}`,
-                        hint: 'Send it again once the turn ends, or check the agent-loop plugin with notre plugins list.',
-                      }),
-                  ),
-                )
-                if (queued.sent !== null) return { runId: queued.sent.runId, mode, delivered: 'new-run' as const }
-                return queued.queued === null
-                  ? { runId: input.runId, mode, delivered: 'queued' as const }
-                  : { runId: input.runId, queuedId: queued.queued.id, mode, delivered: 'queued' as const }
-              }
-              const message = yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: input.text }] })
-              const started = yield* start(nextTurn(threadId, turn.value.model))
-              return { runId: started.runId, messageSeq: message.seq, messageId: message.id, mode, delivered: 'new-run' as const }
-            }),
-        }),
-        /**
-         * Retrying a turn whose CLI provably never started (its dispatch went through a keeper and no launch was
-         * committed) starts the turn again as a new run on the same thread and session: re-driving the failed run would
-         * refuse on its own dispatch forever, and nothing ran, so nothing repeats. Like a re-drive, it answers once the new
-         * run settled. Any other failed run retries as usual.
-         */
-        contribute(runsRetry).around({
-          name: definition.id,
-          band: 'policy',
-          wrap: next => input =>
-            Effect.gen(function* () {
-              const kernel = yield* Kernel
-              const detail = yield* kernel.invoke(runsGet, { runId: input.runId })
-              if (detail.kind !== kind || detail.state !== 'failed') return yield* next(input)
-              const record = yield* kernel.invoke(runsRecord, { runId: input.runId })
-              const entry = (name: string) => Option.fromNullishOr(record.entries.find(each => each.name === name))
-              const intent = Option.flatMap(entry(intentStep), each => ExternalReceipt.readIntent(each.data))
-              const launch = Option.flatMap(entry(launchStep), each => ExternalReceipt.readLaunch(each.data))
-              const turn = decodeTurnInput(detail.input)
-              if (Option.isNone(intent) || Option.isNone(turn) || ExternalReceipt.mayHaveRun({ intent: intent.value, launch })) return yield* next(input)
-              // A turn that ran with no session (a fresh one, as the failure hints print) starts with none again: its message
-              // may be one an earlier turn answered, which only a fresh session sends again.
-              const resumed: typeof agentRun.input.Type = { threadId: turn.value.threadId, agent: definition.id, wait: true }
-              const plain: typeof agentRun.input.Type = turn.value.sessionId === null ? { ...resumed, freshSession: true } : resumed
-              const again: typeof agentRun.input.Type = turn.value.model === undefined ? plain : { ...plain, model: turn.value.model }
-              const started = yield* start(again).pipe(
-                Effect.mapError(
-                  error =>
-                    new RunStateConflict({
-                      runId: input.runId,
-                      state: 'failed',
-                      // `NothingToRun` carries no message of its own: the reason is never left empty.
-                      message: `the turn's CLI never started, and starting it again as a new run failed: ${error.message !== '' ? error.message : error._tag === 'NothingToRun' ? 'no message on the thread is waiting for an answer' : error._tag}`,
-                      hint:
-                        error.hint ??
-                        `Start it yourself: notre ops run agent.run '{"threadId":"${turn.value.threadId}","agent":"${definition.id}","wait":true}'.`,
-                    }),
-                ),
-              )
-              return yield* kernel.invoke(runsGet, { runId: started.runId })
-            }),
-        }),
-        /**
-         * `runs.cancel` journals a signal the drive reads at its next boundary, which a CLI turn reaches only when its CLI
-         * ends: so the CLI of a cancelled turn is stopped here, through the connection this server follows it on, or
-         * through its keeper when no drive here follows it (a run cancelled after a restart).
-         */
-        contribute(runsCancel).finalize({
-          name: definition.id,
-          map: output =>
-            Effect.gen(function* () {
-              if (output.run.kind !== kind) return output
-              const kill = kills.get(output.run.runId)
-              if (kill !== undefined) {
-                yield* kill
-                return output
-              }
-              if (keeperHome === null) return output
-              const kept = yield* KeeperClient.find({ home: keeperHome, runId: output.run.runId })
-              if (Option.isSome(kept)) yield* KeeperClient.stop(kept.value).pipe(Effect.timeout('15 seconds'), Effect.ignore)
-              return output
-            }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem), Effect.provideService(Path.Path, path)),
-        }),
-        contribute(runsRecover).observe({
-          name: `${definition.id}-keeper-spools`,
-          tap: event => (event._tag === 'Succeeded' ? Effect.andThen(sweepSpools, rearmWakes) : Effect.void),
-        }),
-        // The native interrupt expects an `agent.turn`; this one handles external turns without replacing it.
-        contribute(agentInterrupt).around({
-          name: definition.id,
-          band: 'policy',
-          wrap: next => input =>
-            Effect.gen(function* () {
-              const kernel = yield* Kernel
-              const detail = yield* kernel
-                .invoke(runsGet, { runId: input.runId })
-                .pipe(Effect.catchTag(runErrorTags, error => (error._tag === 'RunNotFound' ? Effect.succeed(null) : Effect.fail(runsFailure(error)))))
-              // Only this agent's runs: another external runtime (or the native loop) handles its own.
-              if (detail === null || detail.kind !== kind) return yield* next(input)
-              // Record the cancel first: a CLI killed before the signal is journaled could reach the settle boundary
-              // and complete the run before the cancel is seen.
-              const cancelled = yield* kernel
-                .invoke(runsCancel, input.reason === undefined ? { runId: input.runId } : { runId: input.runId, reason: input.reason })
-                .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
-              const kill = kills.get(input.runId)
-              if (kill !== undefined) yield* kill
-              return { runId: input.runId, state: cancelled.run.state }
-            }),
-        }),
-        ...(options.protocol === claudeCodeProtocolId ? warmRecovery : []),
-      ]
+      /**
+       * What the domain modules under `contributions/` read: the runtime this boot resolved and the bookkeeping the
+       * domains share. `start`, `body` and the model guard stay here, because they are what this plugin wires, not one
+       * domain's own business.
+       */
+      const sources: RuntimeSources = {
+        pluginId: `agent-runtimes-${options.id}`,
+        definition,
+        protocol,
+        kind,
+        backgroundKind,
+        agentRunId: agentRun.id,
+        info,
+        installed,
+        selectedDefaultAgent,
+        currentCli,
+        cliProcesses,
+        modelVerdict,
+        decodeTurnInput,
+        runKind,
+        awaitEvent,
+        queueAdd: agentQueueAdd,
+        start,
+        body,
+        steerLive,
+        queuesSteering: definition.protocol === codexProtocolId || definition.protocol === codexAppServerProtocol.id,
+        kills,
+        keeperHome,
+        fileSystem,
+        path,
+        sweepSpools,
+        rearmWakes,
+        recoverWarmSessions: warmRecovery,
+        isClaudeCode: options.protocol === claudeCodeProtocolId,
+      }
+
+      return runtimeContributionDomains.toSorted((left, right) => left.order - right.order).flatMap(domain => domain.build(sources))
     }),
   })

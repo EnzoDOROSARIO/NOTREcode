@@ -41,6 +41,7 @@ const runScratch = (options: { readonly args: ReadonlyArray<string>; readonly en
       [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
       { concurrency: 'unbounded' },
     )
+
     return { code: Number(code), stdout, stderr }
   })
 
@@ -94,7 +95,7 @@ describe('shot by selector and role', () => {
         expect(neverShown.stderr).not.toContain('never showed the settled, connected app')
         expect(neverShown.stderr).not.toContain('http://')
         expect(yield* fs.exists(path.join(instance.evidence, 'expect-missing-desktop-failed.png'))).toBe(true)
-        expect(yield* fs.exists(path.join(instance.evidence, 'expect-missing-desktop.png'))).toBe(false)
+        expect(yield* fs.exists(path.join(instance.evidence, 'expect-missing-desktop.webp'))).toBe(false)
 
         // The ordered steps reach Settings › Usage on both viewports. The desktop pair then waits for the Usage
         // island's own words: reaching the panel is one claim, drawing its report is another, and a phone draws the
@@ -117,8 +118,8 @@ describe('shot by selector and role', () => {
           ],
         })
         expect(shot.code, shot.stderr).toBe(0)
-        const desktop = path.join(instance.evidence, 'settings-usage-desktop.png')
-        const phone = path.join(instance.evidence, 'settings-usage-phone.png')
+        const desktop = path.join(instance.evidence, 'settings-usage-desktop.webp')
+        const phone = path.join(instance.evidence, 'settings-usage-phone.webp')
         expect(shot.stdout).toContain(desktop)
         expect(shot.stdout).toContain(phone)
         for (const file of [desktop, phone]) expect((yield* fs.stat(file)).size).toBeGreaterThan(5_000)
@@ -142,7 +143,7 @@ describe('shot by selector and role', () => {
           ],
         })
         expect(content.code, content.stderr).toBe(0)
-        expect((yield* fs.stat(path.join(instance.evidence, 'settings-usage-content-desktop.png'))).size).toBeGreaterThan(5_000)
+        expect((yield* fs.stat(path.join(instance.evidence, 'settings-usage-content-desktop.webp'))).size).toBeGreaterThan(5_000)
 
         // The teardown is the proof: the process group is stopped, the scratch dir is gone, and nothing names it.
         const down = yield* runScratch({ args: ['down', '--dir', instance.dir] })

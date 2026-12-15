@@ -1,6 +1,6 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Message, messagesList } from '@notrecode/threads/contracts'
-import { workspacesDiff } from '@notrecode/workspace-jj/contracts'
+import { workspacesDiff } from '@notrecode/workspace/contracts'
 import { Effect, Hash, Option, Schema } from 'effect'
 import type { ChangeSet, CommandRun, DiffFile } from './contracts.ts'
 import type { ThreadDiff } from './thread-diff.ts'
@@ -18,19 +18,19 @@ const readOnlyTools = new Set(['fs.read', 'fs.glob', 'fs.grep', 'workspace.root'
 const testCommand = /\b(vitest|jest|pytest|mocha|playwright|ava|tap)\b|\b(cargo|go|deno|bun|npm|pnpm|yarn|mix|dotnet|mvn|gradle)\b[^|;&]*\btest\b|\btest:/
 
 /** The messages one run of the agent loop posted: each carries an `agent.step` part with its run id. */
-const runMessages = (threadId: string, runId: string) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 500 })
-    return page.messages
-      .filter(message =>
-        message.parts.some(
-          part =>
-            part._tag === 'Extension' && part.kind === 'agent.step' && Option.isSome(decodeStep(part.data).pipe(Option.filter(step => step.runId === runId))),
-        ),
-      )
-      .toReversed()
-  })
+const runMessages = Effect.fn('messages run')(function* (threadId: string, runId: string) {
+  const kernel = yield* Kernel
+  const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 500 })
+
+  return page.messages
+    .filter(message =>
+      message.parts.some(
+        part =>
+          part._tag === 'Extension' && part.kind === 'agent.step' && Option.isSome(decodeStep(part.data).pipe(Option.filter(step => step.runId === runId))),
+      ),
+    )
+    .toReversed()
+})
 
 /** Shell commands the run ran, with their exit codes, in order. */
 const commandsOf = (messages: ReadonlyArray<Message>): ReadonlyArray<CommandRun> => {
@@ -65,35 +65,35 @@ const touchedFiles = (messages: ReadonlyArray<Message>): ReadonlyArray<DiffFile>
 }
 
 /** The default `reviews.changes`: the JJ workspace diff when the thread has one, else the files the run's tool calls wrote. */
-const defaultChanges = (input: { readonly threadId: string; readonly runId: string; readonly maxBytes: number }) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const hasJj = Option.isSome(yield* Effect.option(kernel.operation(workspacesDiff.id)))
-    if (hasJj) {
-      const diff = yield* kernel.invoke(workspacesDiff, { thread: input.threadId, maxBytes: input.maxBytes }).pipe(
-        Effect.map(Option.some),
-        Effect.catchTag('WorkspaceNotFound', () => Effect.succeedNone),
-      )
-      if (Option.isSome(diff)) {
-        // A multi-repo workspace reports one patch per repository: its files are prefixed with the repository name, which
-        // is also their path under the thread workspace root, so line comments and quote checks still resolve.
-        const value = diff.value
-        const files =
-          value.repos.length > 0
-            ? value.repos.flatMap(repo =>
-                parseGitPatch(repo.patch).map(file => ({
-                  ...file,
-                  path: `${repo.name}/${file.path}`,
-                  oldPath: file.oldPath === null ? null : `${repo.name}/${file.oldPath}`,
-                })),
-              )
-            : parseGitPatch(value.patch)
-        return { source: 'jj', files, truncated: value.truncated } satisfies ChangeSet
-      }
+const defaultChanges = Effect.fn('default changes')(function* (input: { readonly threadId: string; readonly runId: string; readonly maxBytes: number }) {
+  const kernel = yield* Kernel
+  const hasJj = Option.isSome(yield* Effect.option(kernel.operation(workspacesDiff.id)))
+  if (hasJj) {
+    const diff = yield* kernel.invoke(workspacesDiff, { thread: input.threadId, maxBytes: input.maxBytes }).pipe(
+      Effect.map(Option.some),
+      Effect.catchTag('WorkspaceNotFound', () => Effect.succeedNone),
+    )
+    if (Option.isSome(diff)) {
+      // A multi-repo workspace reports one patch per repository: its files are prefixed with the repository name, which
+      // is also their path under the thread workspace root, so line comments and quote checks still resolve.
+      const value = diff.value
+      const files =
+        value.repos.length > 0
+          ? value.repos.flatMap(repo =>
+              parseGitPatch(repo.patch).map(file => ({
+                ...file,
+                path: `${repo.name}/${file.path}`,
+                oldPath: file.oldPath === null ? null : `${repo.name}/${file.oldPath}`,
+              })),
+            )
+          : parseGitPatch(value.patch)
+      return { source: 'jj', files, truncated: value.truncated } satisfies ChangeSet
     }
-    const files = touchedFiles(yield* runMessages(input.threadId, input.runId))
-    return { source: files.length === 0 ? 'none' : 'tool-calls', files, truncated: false } satisfies ChangeSet
-  })
+  }
+  const files = touchedFiles(yield* runMessages(input.threadId, input.runId))
+
+  return { source: files.length === 0 ? 'none' : 'tool-calls', files, truncated: false } satisfies ChangeSet
+})
 
 /** What a workspace says about a thread's change set, before the comments and Viewed marks are added to it. */
 type ThreadChanges = Omit<ThreadDiff, 'threadId' | 'comments' | 'files'> & { readonly files: ReadonlyArray<DiffFile> }
@@ -112,47 +112,47 @@ const statsOf = (files: ReadonlyArray<DiffFile>): ThreadDiff['stats'] => ({
  * The whole change set of a thread's workspace against the base it branched from, with no run to narrow it: the files
  * grouped by path, their hunks, renames, binary markers and totals. `source: 'none'` carries what to do about it.
  */
-const threadChanges = (input: { readonly threadId: string; readonly maxBytes: number }) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const empty = { base: '', files: [], stats: noFiles, repos: [], truncated: false } as const
-    if (Option.isNone(yield* Effect.option(kernel.operation(workspacesDiff.id))))
+const threadChanges = Effect.fn('thread changes')(function* (input: { readonly threadId: string; readonly maxBytes: number }) {
+  const kernel = yield* Kernel
+  const empty = { base: '', files: [], stats: noFiles, repos: [], truncated: false } as const
+  if (Option.isNone(yield* Effect.option(kernel.operation(workspacesDiff.id))))
+    return {
+      ...empty,
+      source: 'none',
+      note: 'workspace is not loaded: a thread needs its own workspace, so its change set cannot be read.',
+    } satisfies ThreadChanges
+  const outcome = yield* Effect.result(kernel.invoke(workspacesDiff, { thread: input.threadId, maxBytes: input.maxBytes }))
+  if (outcome._tag === 'Failure') {
+    if (outcome.failure._tag === 'WorkspaceNotFound')
       return {
         ...empty,
         source: 'none',
-        note: 'workspace-jj is not loaded: a thread needs its own workspace, so its change set cannot be read.',
+        note: 'This thread has no workspace yet: create one with `notre workspaces create --thread <thread> --project <path>` (or let the agent create one) and its change set appears here.',
       } satisfies ThreadChanges
-    const outcome = yield* Effect.result(kernel.invoke(workspacesDiff, { thread: input.threadId, maxBytes: input.maxBytes }))
-    if (outcome._tag === 'Failure') {
-      if (outcome.failure._tag === 'WorkspaceNotFound')
-        return {
-          ...empty,
-          source: 'none',
-          note: 'This thread has no workspace yet: create one with `notre workspaces create --thread <thread> --project <path>` (or let the agent create one) and its change set appears here.',
-        } satisfies ThreadChanges
-      return yield* Effect.fail(
-        new ReviewsFailure({
-          message: `reading the thread's change set failed: ${outcome.failure._tag}`,
-          hint: 'Check the thread workspace (`notre workspaces status --thread <thread>`), then retry.',
-        }),
-      )
-    }
-    const value = outcome.success
-    // A multi-repo workspace reports one patch per repository: its files are prefixed with the repository name, which is
-    // also their path under the thread workspace root, so line comments and quote checks still resolve.
-    const files =
-      value.repos.length > 0
-        ? value.repos.flatMap(repo =>
-            parseGitPatch(repo.patch).map(file => ({
-              ...file,
-              path: `${repo.name}/${file.path}`,
-              oldPath: file.oldPath === null ? null : `${repo.name}/${file.oldPath}`,
-            })),
-          )
-        : parseGitPatch(value.patch)
-    const repos: ThreadDiff['repos'] = value.repos.map(repo => ({ name: repo.name, base: repo.base }))
-    return { base: value.base, source: 'jj', files, stats: statsOf(files), repos, truncated: value.truncated, note: null } satisfies ThreadChanges
-  })
+    return yield* Effect.fail(
+      new ReviewsFailure({
+        message: `reading the thread's change set failed: ${outcome.failure._tag}`,
+        hint: 'Check the thread workspace (`notre workspaces status --thread <thread>`), then retry.',
+      }),
+    )
+  }
+
+  const value = outcome.success
+  // A multi-repo workspace reports one patch per repository: its files are prefixed with the repository name, which is
+  // also their path under the thread workspace root, so line comments and quote checks still resolve.
+  const files =
+    value.repos.length > 0
+      ? value.repos.flatMap(repo =>
+          parseGitPatch(repo.patch).map(file => ({
+            ...file,
+            path: `${repo.name}/${file.path}`,
+            oldPath: file.oldPath === null ? null : `${repo.name}/${file.oldPath}`,
+          })),
+        )
+      : parseGitPatch(value.patch)
+  const repos: ThreadDiff['repos'] = value.repos.map(repo => ({ name: repo.name, base: repo.base }))
+  return { base: value.base, source: 'jj', files, stats: statsOf(files), repos, truncated: value.truncated, note: null } satisfies ThreadChanges
+})
 
 /**
  * The version of one file's change: its path, status and every hunk line, hashed with its length. A Viewed mark names it,

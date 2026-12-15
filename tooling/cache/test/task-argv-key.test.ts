@@ -33,6 +33,7 @@ const checkout = Effect.gen(function* () {
   yield* sh(root, ['init', '-q'])
   yield* sh(root, ['add', '.'])
   yield* sh(root, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'])
+
   const context: CacheContext = {
     cwd: root,
     stores: [],

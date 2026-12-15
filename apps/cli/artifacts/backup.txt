@@ -1,25 +1,25 @@
-$ mao backup create --out <tmp>/backup.tar.gz … (one session: create, preview, refused restore, restore, list in the restored home)
+$ notre backup create --out <tmp>/backup.tar.gz … (one session: create, preview, refused restore, restore, list in the restored home)
 wrote <tmp>/backup.tar.gz	<n> bytes	sha256 <sha256>
 database <n> bytes (32 migrations) · 1 files
 not included: secret values: config keeps `secret:ALIAS` references and env var names only; export the variables on the restored machine
-not included: ai-accounts: official CLI logins hold credentials; log in again with `mao accounts`
+not included: ai-accounts: official CLI logins hold credentials; log in again with `notre accounts`
 not included: lkg, cache, backups, processes, logs: rebuilt or machine-local
 
-$ mao backup preview <tmp>/backup.tar.gz --home <tmp>/fresh
+$ notre backup preview <tmp>/backup.tar.gz --home <tmp>/fresh
 restore <tmp>/backup.tar.gz (from <tmp>/home, <time>) into <tmp>/fresh (fresh home) · checksums verified
-database add	<tmp>/fresh/data/maocode.sqlite
+database add	<tmp>/fresh/data/notrecode.sqlite
 add	<tmp>/fresh/data/plugin-history/history.json
-Run installation.restore with confirm: true (`mao backup restore <tmp>/backup.tar.gz --home <tmp>/fresh --yes`) to apply it.
+Run installation.restore with confirm: true (`notre backup restore <tmp>/backup.tar.gz --home <tmp>/fresh --yes`) to apply it.
 
-$ mao backup restore <tmp>/backup.tar.gz --home <tmp>/fresh
-error: mao backup restore is destructive and needs a confirmation
-hint: Re-run with --yes once you are sure: `mao backup restore … --yes`.
+$ notre backup restore <tmp>/backup.tar.gz --home <tmp>/fresh
+error: notre backup restore is destructive and needs a confirmation
+hint: Re-run with --yes once you are sure: `notre backup restore … --yes`.
 [exit 1]
-$ mao backup restore <tmp>/backup.tar.gz --home <tmp>/fresh --yes
+$ notre backup restore <tmp>/backup.tar.gz --home <tmp>/fresh --yes
 restored <tmp>/backup.tar.gz into <tmp>/fresh
-database add	<tmp>/fresh/data/maocode.sqlite
+database add	<tmp>/fresh/data/notrecode.sqlite
 add	<tmp>/fresh/data/plugin-history/history.json
-Restored. Use it with MAOCODE_HOME=<tmp>/fresh mao status; export the secret variables the config references, then run `mao plugins sync` if plugins had dependencies.
+Restored. Use it with NOTRECODE_HOME=<tmp>/fresh notre status; export the secret variables the config references, then run `notre plugins sync` if plugins had dependencies.
 
-$ MAOCODE_HOME=<tmp>/fresh mao threads list
+$ NOTRECODE_HOME=<tmp>/fresh notre threads list
 <thread>	<time>	kept by the backup

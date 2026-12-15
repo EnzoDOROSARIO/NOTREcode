@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /**
@@ -53,8 +53,8 @@ export type PromptLibrary = typeof PromptLibrary.Type
  * A write's outcome. `conflict`: the stored prompt revision is not the one the caller saw. `limit`: the library bound
  * would be exceeded. Both change nothing, and return the current library so the caller can re-render it.
  */
-export const PromptMutationKind = Schema.Literals(['applied', 'conflict', 'limit'])
-export type PromptMutationKind = typeof PromptMutationKind.Type
+const PromptMutationKind = Schema.Literals(['applied', 'conflict', 'limit'])
+type PromptMutationKind = typeof PromptMutationKind.Type
 
 export const PromptMutation = Schema.Struct({
   kind: PromptMutationKind,
@@ -120,3 +120,19 @@ export const promptsRemove = defineOperation({
 
 /** The prompt operations a CLI may call, in one list: what `notre ops list` shows for this plugin. */
 export const operations = [promptsList, promptsSave, promptsRemove] as const
+
+/**
+ * The plugin configuration (`plugins.builtin.prompt-stash.config` once a runtime lists it). Both bounds default to the
+ * values the DSH plugin shipped, so installing the plugin changes nothing until a configuration narrows them.
+ */
+export const PromptStashOptions = Schema.Struct({
+  /** Rows the library keeps; a write past it returns `limit` and changes nothing. Default 50. */
+  maxPrompts: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))).annotate({
+    description: 'Rows the library keeps; a write past it returns `limit` and changes nothing. Default 50.',
+  }),
+  /** Total title + body characters the library keeps; a write past it returns `limit` and changes nothing. Default 450 000. */
+  maxLibraryCharacters: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 10_000_000 }))).annotate({
+    description: 'Total title + body characters the library keeps; a write past it returns `limit` and changes nothing. Default 450 000.',
+  }),
+})
+export type PromptStashOptions = typeof PromptStashOptions.Type

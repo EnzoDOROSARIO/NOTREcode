@@ -1,7 +1,9 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { threadsPlugin } from '@notrecode/threads'
@@ -22,7 +24,7 @@ import {
 import { questionContributions } from '../src/questions.ts'
 
 /**
- * The reverse of a question's link (`docs/research/thread-questions-2026-12-08.md` §8.1, decision 1): a work item names
+ * The reverse of a question's link (`plugins/agent-loop/README.md`): a work item names
  * the questions it waits on, derived on every board read from the Questions plugin's own records. Nothing is stored on
  * the item and nothing is imported between the plugins: the workstream reads `questions.list` through the kernel, so the
  * link stays the single source of truth and an answered or unlinked question drops out without a write.
@@ -48,6 +50,7 @@ const repository = Effect.gen(function* () {
     path.join(root, 'plans', 'work', 'files.md'),
     ['---', 'work: plan', 'id: pnqt0001', 'workstream: wsqt0001', '---', '# Files panel', '- [ ] Highlight the lines ^aaaa0001'].join('\n'),
   )
+
   return root
 })
 
@@ -71,12 +74,14 @@ const asked = (kernel: KernelShape, thread: string, question: string, runId: str
       const listed = yield* kernel.invoke(questionsList, { status: 'open' }).pipe(withInvocation(alice))
       found = listed.find(each => each.question === question)
     }
+
     return { asking, question: found }
   })
 
 const itemIn = (kernel: KernelShape, root: string) =>
   Effect.gen(function* () {
     const board = yield* kernel.invoke(workstreamBoard, { roots: [root], now: 1_000 }).pipe(withInvocation(alice))
+
     const item = board.rows.find(row => row.id === 'aaaa0001')
     assert.ok(item !== undefined, 'the plan holds the item the board reads')
     return item.waitingQuestions

@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /** A step id: what `dependsOn` and `{{steps.<id>.answer}}` name. Letters, digits, `_` and `-`, so the placeholder parses. */
@@ -19,8 +19,8 @@ export const WorkflowStep = Schema.Struct({
 export type WorkflowStep = typeof WorkflowStep.Type
 
 /** `done`: the subagent completed; `failed`: its run ended any other way; `skipped`: a step it depends on did not finish. */
-export const WorkflowStepState = Schema.Literals(['done', 'failed', 'skipped'])
-export type WorkflowStepState = typeof WorkflowStepState.Type
+const WorkflowStepState = Schema.Literals(['done', 'failed', 'skipped'])
+type WorkflowStepState = typeof WorkflowStepState.Type
 
 export const WorkflowStepResult = Schema.Struct({
   id: Schema.String,
@@ -46,8 +46,8 @@ export const WorkflowRunInput = Schema.Struct({
 })
 export type WorkflowRunInput = typeof WorkflowRunInput.Type
 
-export const WorkflowRunOutput = Schema.Struct({ steps: Schema.Array(WorkflowStepResult) })
-export type WorkflowRunOutput = typeof WorkflowRunOutput.Type
+const WorkflowRunOutput = Schema.Struct({ steps: Schema.Array(WorkflowStepResult) })
+type WorkflowRunOutput = typeof WorkflowRunOutput.Type
 
 /** The steps do not describe a runnable workflow: a repeated id, a dependency that is not a step, a cycle, or a prompt
  * that reads an answer it does not wait for. `message` names the offending step and `hint` the edit that fixes it. */
@@ -67,3 +67,14 @@ export const workflowsRun = defineOperation({
 })
 
 export const operations = [workflowsRun]
+
+/** What `plugins.builtin.workflows.config` holds. */
+export const WorkflowsConfig = Schema.Struct({
+  stepWindowMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 86_400_000 }))).annotate({
+    description: 'How long one step’s subagent may run before the workflow reads its state as it stands. Default 1800000.',
+  }),
+  concurrency: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8 }))).annotate({
+    description: 'How many steps of one layer run at once when a workflows.run call names none. Default 4; spend is limited by the budgets plugin.',
+  }),
+})
+export type WorkflowsConfig = typeof WorkflowsConfig.Type

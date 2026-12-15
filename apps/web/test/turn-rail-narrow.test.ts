@@ -14,7 +14,7 @@ describe('the turn rail on a narrow pane', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const source = yield* fs.readFileString(path.join(import.meta.dirname, '../src/web/shell/thread/thread-panel-part.ts'))
+        const source = yield* fs.readFileString(path.join(import.meta.dirname, '../../../plugins/threads/src/ui/thread-panel-part.ts'))
         const start = source.indexOf('  rail: css.class({')
         assert.isAtLeast(start, 0, 'thread-panel-part.ts styles the rail as styles.rail')
         const declaration = source.slice(start, source.indexOf('\n  }),', start))

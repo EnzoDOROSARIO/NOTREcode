@@ -17,6 +17,7 @@ const sourceRoots = (root: string): Effect.Effect<ReadonlyArray<string>> =>
         ),
       )
     const [packages, plugins] = yield* Effect.all([under('packages'), under('plugins')], { concurrency: 2 })
+
     return [path.join(root, 'apps/cli/src'), ...packages, ...plugins]
   })
 

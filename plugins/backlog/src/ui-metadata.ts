@@ -1,6 +1,7 @@
 import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
+import type { Column } from './contracts.ts'
 
 /**
  * The Ready work panel: what an agent can start now, and why every other item waits. An island, so the page loads the
@@ -122,25 +123,54 @@ export const backlogItemRowKind = {
   rowActions: ['backlog.get', 'backlog.claim', 'backlog.start', 'backlog.done', 'backlog.move', 'backlog.comment', 'backlog.update', 'backlog.release'],
 } satisfies UiContribution
 
-/** The palette's Backlog tab (`b:`): board items by title, their column beside them; a pick opens the board on that item. */
-export const backlogPaletteScope = {
-  _tag: 'PaletteScope',
-  plugin: 'backlog',
-  id: 'backlog.items',
-  title: 'Backlog',
-  prefix: 'b',
-  rank: 40,
-  icon: 'kanban',
-  search: {
-    operation: 'backlog.list',
-    input: { search: '{query}', limit: '{limit}' },
-    list: 'items',
-    target: 'id',
-    label: ['{title}'],
-    detail: ['b:{id}', '{status|words}', '{updatedAt|ago}'],
-  },
-  open: { command: 'page.panel.open', input: { kind: 'backlog.board', params: { item: '{target}' } } },
-} satisfies UiContribution
+/**
+ * The quick add's columns as the non-empty list the contract takes: a board always has one (`defaultColumns`, and the
+ * settings check refuses a board without its category columns).
+ */
+const statusesOf = (
+  columns: ReadonlyArray<Column>,
+): readonly [{ readonly value: string; readonly label: string }, ...ReadonlyArray<{ readonly value: string; readonly label: string }>] => {
+  const [head = { id: 'inbox', name: 'Inbox' }, ...tail] = columns
+  return [{ value: head.id, label: head.name }, ...tail.map(column => ({ value: column.id, label: column.name }))]
+}
+
+/**
+ * The palette's Backlog tab (`b:`): board items by title, their column beside them; a pick opens the board on that item.
+ * `capture` is the feed's quick add from the palette (`ui/board.ts` `composer`): the typed text goes to `backlog.capture`, whose
+ * own grammar reads `bug:`, `!1` and `#tag`, and `New backlog item` opens its columns inside the palette, one row each.
+ */
+export const backlogPaletteScope = (columns: ReadonlyArray<Column>) =>
+  ({
+    _tag: 'PaletteScope',
+    plugin: 'backlog',
+    id: 'backlog.items',
+    title: 'Backlog',
+    prefix: 'b',
+    rank: 40,
+    icon: 'kanban',
+    // Council r3: a backlog row wears its own noun and plate, and its capture row ("Add … to backlog") the same.
+    kind: 'Backlog',
+    tone: 'backlog',
+    rowKind: 'backlog-item',
+    search: {
+      operation: 'backlog.list',
+      input: { search: '{query}', limit: '{limit}' },
+      list: 'items',
+      target: 'id',
+      label: ['{title}'],
+      detail: ['b:{id}', '{status|words}', '{updatedAt|ago}'],
+    },
+    open: { command: 'page.panel.open', input: { kind: 'backlog.board', params: { item: '{target}' } } },
+    capture: {
+      operation: 'backlog.capture',
+      input: {},
+      label: ['Add “{query}” to backlog'],
+      title: 'New backlog item',
+      statuses: statusesOf(columns),
+      hint: 'Type a title, then pick a column.',
+      made: { label: ['Added “{title}”'], detail: ['b:{id}', '{status|words}'] },
+    },
+  }) satisfies UiContribution
 
 /**
  * Add to backlog: one item from a title and a body, a person's call (an agent creates items through `backlog.create`,
@@ -155,6 +185,18 @@ export const addCommand = {
   input: PageCommands.input(Schema.Struct({ title: Schema.NonEmptyString, body: Schema.optionalKey(Schema.String) })),
   authority: 'human',
   run: { _tag: 'Operation', operation: 'backlog.create', input: { title: '{input.title}', body: '{input.body}' } },
+  // At rest in Commands (council 2026-12-14): the plate wears the backlog's own tone, and with nothing typed the row opens
+  // the title form, as Raycast fills the arguments of a command it cannot run yet.
+  palette: [
+    {
+      label: 'Add to backlog',
+      icon: 'kanban',
+      tone: 'backlog',
+      keywords: 'add create new backlog item task todo inbox board',
+      input: {},
+      form: 'backlog.create',
+    },
+  ],
 } satisfies UiContribution
 
 /**

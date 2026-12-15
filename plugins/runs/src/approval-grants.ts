@@ -55,6 +55,7 @@ export const makeApprovalGrants = Effect.gen(function* () {
       Effect.as(Effect.logWarning('approval grants are not stored: "Allow for this thread" will ask again after a restart', { cause }), false),
     ),
   )
+
   if (!ready) return inProcess()
   const find: ApprovalGrantsShape['find'] = key =>
     sql<{ readonly approved_by: string }>`SELECT approved_by FROM approval_grants WHERE grant_key = ${key}`.pipe(

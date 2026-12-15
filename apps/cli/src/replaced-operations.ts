@@ -15,4 +15,5 @@ export const replacedOperations: ReadonlyMap<string, string> = new Map<string, s
   // the row it read last and the table places its hand-written rows before the generated ones.
   ['runtime.info', 'status'],
   ['serve.restart', 'serve'],
+  ['tools.list', 'tools'],
 ])

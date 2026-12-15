@@ -9,6 +9,7 @@ import { webAppRoute } from '../src/route.ts'
 const counting = Effect.gen(function* () {
   const reads = yield* Ref.make(0)
   const real = yield* FileSystem.FileSystem
+
   const counted: FileSystem.FileSystem = {
     ...real,
     exists: path =>
@@ -26,6 +27,7 @@ const answer = (route: Effect.Effect<HttpServerResponse.HttpServerResponse, unkn
     const request = HttpServerRequest.fromWeb(new Request(url))
     const response = yield* route.pipe(Effect.provideService(HttpServerRequest.HttpServerRequest, request))
     const body = yield* Effect.promise(() => HttpServerResponse.toWeb(response).text())
+
     return { status: response.status, body }
   })
 

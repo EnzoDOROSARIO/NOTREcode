@@ -30,57 +30,57 @@ interface Arguments {
   project: string | undefined
 }
 
-const parse = (args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const result: Arguments = {
-      out: undefined,
-      augment: false,
-      check: false,
-      only: [],
-      url: undefined,
-      tokenEnv: 'NOTRECODE_TOKEN',
-      home: undefined,
-      project: undefined,
+const parse = Effect.fn('sdk parse')(function* (args: ReadonlyArray<string>) {
+  const result: Arguments = {
+    out: undefined,
+    augment: false,
+    check: false,
+    only: [],
+    url: undefined,
+    tokenEnv: 'NOTRECODE_TOKEN',
+    home: undefined,
+    project: undefined,
+  }
+  for (let index = 0; index < args.length; index++) {
+    const flag = args[index]
+    const value = () => {
+      const next = args[++index]
+      return next === undefined ? Effect.fail(new UsageError({ message: `${flag} needs a value`, hint: usage })) : Effect.succeed(next)
     }
-    for (let index = 0; index < args.length; index++) {
-      const flag = args[index]
-      const value = () => {
-        const next = args[++index]
-        return next === undefined ? Effect.fail(new UsageError({ message: `${flag} needs a value`, hint: usage })) : Effect.succeed(next)
-      }
-      switch (flag) {
-        case '--':
-          break
-        case '--augment':
-          result.augment = true
-          break
-        case '--check':
-          result.check = true
-          break
-        case '--out':
-          result.out = yield* value()
-          break
-        case '--only':
-          result.only.push(yield* value())
-          break
-        case '--url':
-          result.url = yield* value()
-          break
-        case '--token-env':
-          result.tokenEnv = yield* value()
-          break
-        case '--home':
-          result.home = yield* value()
-          break
-        case '--project':
-          result.project = yield* value()
-          break
-        default:
-          return yield* new UsageError({ message: `unknown argument ${flag}`, hint: usage })
-      }
+    switch (flag) {
+      case '--':
+        break
+      case '--augment':
+        result.augment = true
+        break
+      case '--check':
+        result.check = true
+        break
+      case '--out':
+        result.out = yield* value()
+        break
+      case '--only':
+        result.only.push(yield* value())
+        break
+      case '--url':
+        result.url = yield* value()
+        break
+      case '--token-env':
+        result.tokenEnv = yield* value()
+        break
+      case '--home':
+        result.home = yield* value()
+        break
+      case '--project':
+        result.project = yield* value()
+        break
+      default:
+        return yield* new UsageError({ message: `unknown argument ${flag}`, hint: usage })
     }
-    return result
-  })
+  }
+
+  return result
+})
 
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -109,6 +109,7 @@ const program = Effect.gen(function* () {
     }
     if (args.home === undefined && args.project === undefined)
       return connectLocal(firstPartyOptions(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-sdk-gen-' })))
+
     return connectLocal({ ...(args.home === undefined ? {} : { home: args.home }), project: args.project ?? null })
   })
   const client = yield* Effect.acquireRelease(open, opened => Effect.promise(() => opened.close()))

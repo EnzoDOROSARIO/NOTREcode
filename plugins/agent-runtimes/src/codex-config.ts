@@ -1,4 +1,5 @@
-import type { ExternalReasoningEffort, McpGatewayServer } from '@notrecode/agent-runtime-contracts'
+import type { McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
+import type { ExternalReasoningEffort } from '@notrecode/agent-runtime-contracts/turn'
 
 /** A TOML key or a TOML basic string: a JSON string literal is both, quoting only what needs it. */
 const tomlKey = (key: string) => (/^[A-Za-z0-9_-]+$/u.test(key) ? key : JSON.stringify(key))

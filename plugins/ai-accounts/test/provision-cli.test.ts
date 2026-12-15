@@ -15,7 +15,11 @@ import {
   Server,
   type ServerShape,
 } from '@notrecode/cli-plugin'
-import { contribute, definePlugin, type Invocation, type KernelShape, WireError, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { WireError } from '@notrecode/kernel/errors'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { devicesList } from '@notrecode/relay/contracts'
 import { Config, Effect, FileSystem, Path, Ref, Schema, Stream } from 'effect'
 import { accountsAdd } from '../src/contracts.ts'
@@ -69,6 +73,7 @@ const pairingRegistry = definePlugin({
 const provisionKernel = Effect.gen(function* () {
   const built = yield* accountsKernel({ plugins: [pairingRegistry] })
   const account = yield* built.kernel.invoke(accountsAdd, { kind: 'api', provider: 'mistral', secret: 'secret:PROVISION_TEST_KEY' })
+
   return { kernel: built.kernel, account: account.id }
 })
 
@@ -101,6 +106,7 @@ const callerFor = (kernel: KernelShape, who: Invocation): CallerShape => ({
 /** stdout as a test collects it: status and diagnostics carry the same `!` marker the other recorded commands use. */
 const capture = Effect.gen(function* () {
   const lines = yield* Ref.make<ReadonlyArray<string>>([])
+
   const push = (text: string) => Ref.update(lines, current => [...current, text])
   const shape: OutputShape = {
     write: text => push(text),

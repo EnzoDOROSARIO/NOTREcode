@@ -32,7 +32,7 @@ describe('repoKey', () => {
     assert.isUndefined(repoKey(''))
     assert.isUndefined(repoKey('  '))
     assert.isUndefined(repoKey('https://github.com'))
-    assert.isUndefined(repoKey('/Users/astahmer/dev/app'))
+    assert.isUndefined(repoKey('/Users/someone/dev/app'))
   })
 
   it('reads the remotes jj and git print, in their order', () => {

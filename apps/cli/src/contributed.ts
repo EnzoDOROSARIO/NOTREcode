@@ -1,6 +1,6 @@
 import { Effect, Option, Schema } from 'effect'
 import { Command } from 'effect/cli'
-import { missingPackageOf } from '@notrecode/runtime/not-installed'
+import { missingPackageOf } from '@notrecode/runtime-contracts/not-installed'
 import { contributedRoots } from './contributed-index.ts'
 import { contributedIndex } from './contributed.gen.ts'
 import type { parserFor } from './contributed-parser.ts'
@@ -37,54 +37,67 @@ const offPlugin = Effect.fn('cli plugin off check')(function* (entry: Declaratio
   if (answersWhileOff(entry.plugin)) return undefined
   const { pluginState } = yield* Effect.promise(() => import('./exposed/plugin-state.ts'))
   const state = yield* pluginState(entry.plugin)
+
   if (state !== 'disabled' && state !== 'builtin-off') return undefined
-  return { id: entry.plugin, command: `notre ${route.split(' ')[0] ?? route}`, state } satisfies OffPlugin
+  const off = { id: entry.plugin, command: `notre ${route.split(' ')[0] ?? route}`, state } satisfies OffPlugin
+  if (entry.whenOff === undefined) return off
+  // A command that declares its own refusal while off answers with the plugin's words, not the guard's generic line.
+  const { locate } = yield* Effect.promise(() => import('./exposed/plugin-state.ts'))
+  const where = yield* Effect.option(locate)
+  if (Option.isNone(where)) return off
+
+  return {
+    ...off,
+    whenOff: {
+      message: entry.whenOff.message.replaceAll('{home}', where.value.home),
+      hint: entry.whenOff.hint.replaceAll('{home}', where.value.home),
+    },
+  } satisfies OffPlugin
 })
 
-const invoke = (options: {
+const invoke = Effect.fn('cli invoke')(function* (options: {
   readonly entry: Declaration
   readonly parser: Parser
   readonly values: Parameters<Parser['input']>[0]
   readonly target: RemoteTarget
   /** Its work is the named server's alone, so the command boots here and every call it makes goes through `Server`. */
   readonly serverBound?: boolean
-}) =>
-  Effect.gen(function* () {
-    const route = options.entry.path.join(' ')
-    const usage = `notre ${route}`
-    const off = options.target._tag === 'Local' && options.serverBound !== true ? yield* offPlugin(options.entry, route) : undefined
-    const input = yield* options.parser.input(options.values, usage)
-    const loaders = yield* Effect.promise(() => import('./contributed-loaders.gen.ts'))
-    const load = loaders.contributedLoaders.get(route)
-    if (load === undefined) return yield* cliErrors.failure(`no plugin module for ${usage}`, 'Rebuild the CLI with `node --run regen`.', 'not_found')
-    const command = yield* Effect.tryPromise({
-      try: load,
-      catch: error =>
-        Option.match(missingPackageOf(error), {
-          // A build that does not ship the plugin (a core-only binary, plans/work/cli-core-split.md C1) names it.
-          onSome: packageName =>
-            cliErrors.failure(
-              `the ${options.entry.plugin} plugin is not installed in this build of notre (${packageName} is missing), so ${usage} cannot run`,
-              'Install a build that ships it (the release binary with its standard pack, or `node apps/cli/build.ts` in a checkout); `notre plugins list` shows what this one serves.',
-              'not_found',
-            ),
-          onNone: () =>
-            cliErrors.failure(
-              `could not load the ${options.entry.plugin} command ${usage}: ${error instanceof Error ? error.message : String(error)}`,
-              'Reinstall this build of `notre`, then try again.',
-            ),
-        }),
-    })
-    const { runContribution, runWhileOff } = yield* Effect.promise(() => import('./contributed-runtime.ts'))
-    if (off !== undefined) return yield* runWhileOff({ command, input: { ...input, usage }, off })
-    return yield* runContribution({
-      command,
-      input: { ...input, usage },
-      target: options.target,
-      serverBound: options.serverBound === true,
-      entry: options.entry,
-    })
+}) {
+  const route = options.entry.path.join(' ')
+  const usage = `notre ${route}`
+  const off = options.target._tag === 'Local' && options.serverBound !== true ? yield* offPlugin(options.entry, route) : undefined
+  const input = yield* options.parser.input(options.values, usage)
+  const loaders = yield* Effect.promise(() => import('./contributed-loaders.gen.ts'))
+  const load = loaders.contributedLoaders.get(route)
+  if (load === undefined) return yield* cliErrors.failure(`no plugin module for ${usage}`, 'Rebuild the CLI with `node --run regen`.', 'not_found')
+  const command = yield* Effect.tryPromise({
+    try: load,
+    catch: error =>
+      Option.match(missingPackageOf(error), {
+        // A build that does not ship the plugin (a core-only binary, plans/work/cli-core-split.md C1) names it.
+        onSome: packageName =>
+          cliErrors.failure(
+            `the ${options.entry.plugin} plugin is not installed in this build of notre (${packageName} is missing), so ${usage} cannot run`,
+            'Install a build that ships it (the release binary with its standard pack, or `node apps/cli/build.ts` in a checkout); `notre plugins list` shows what this one serves.',
+            'not_found',
+          ),
+        onNone: () =>
+          cliErrors.failure(
+            `could not load the ${options.entry.plugin} command ${usage}: ${error instanceof Error ? error.message : String(error)}`,
+            'Reinstall this build of `notre`, then try again.',
+          ),
+      }),
   })
+  const { runContribution, runWhileOff } = yield* Effect.promise(() => import('./contributed-runtime.ts'))
+  if (off !== undefined) return yield* runWhileOff({ command, input: { ...input, usage }, off })
+  return yield* runContribution({
+    command,
+    input: { ...input, usage },
+    target: options.target,
+    serverBound: options.serverBound === true,
+    entry: options.entry,
+  })
+})
 
 const describe = (entry: Declaration) => `${entry.summary}\n\n--json: ${entry.json}`
 
@@ -180,6 +193,7 @@ export const contributedTree = {
     return Effect.gen(function* () {
       const { contributedSyntax } = yield* Effect.promise(() => import('./contributed-syntax.gen.ts'))
       const { parserFor } = yield* Effect.promise(() => import('./contributed-parser.ts'))
+
       return new Map(
         [...contributedSyntax].filter(([route]) => route === word || route.startsWith(`${word} `)).map(([route, syntax]) => [route, parserFor(syntax)]),
       )

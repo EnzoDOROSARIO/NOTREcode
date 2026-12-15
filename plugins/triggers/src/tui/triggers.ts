@@ -1,6 +1,7 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs, type ScreenRowsContext } from '@notrecode/cli-plugin/tui'
 import { Schema } from 'effect'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The Triggers screen: `/triggers` lists every trigger with the source it watches and when it last fired, Enter shows
@@ -50,7 +51,7 @@ const firesText = (fires: number, lastFiredAt: number | null, now: number): stri
     ? 'never fired'
     : `${TextKit.plural({ count: fires, one: 'fire' })} · last ${TextKit.age({ now, at: lastFiredAt, style: 'detail' })}`
 
-const rows = (output: Schema.Json, _also?: Schema.Json, context: ScreenRowsContext = { now: Date.now() }): ReadonlyArray<ScreenRow> => {
+const rows = (output: Schema.Json, _also?: Schema.Json, context: ScreenRowsContext = { now: WallClock.currentTimeMillis() }): ReadonlyArray<ScreenRow> => {
   const listed = ScreenSpecs.decode(Schema.Array(Listed), output)
   // No trigger at all: one row names both ways to make one, instead of an empty screen.
   if (listed.length === 0)
@@ -85,7 +86,10 @@ const historyText = (output: Schema.Json): string => {
   const fires = ScreenSpecs.decode(Schema.Array(Fired), output)
   if (fires.length === 0) return 'nothing fired yet: press f to fire it now — left alone, it fires when its source emits an event that the where filter admits'
   return fires
-    .map(fire => `${fire.outcome} · ${TextKit.age({ now: Date.now(), at: fire.at, style: 'detail' })} · ${fire.reason}\n  ${fire.event.summary}`)
+    .map(
+      fire =>
+        `${fire.outcome} · ${TextKit.age({ now: WallClock.currentTimeMillis(), at: fire.at, style: 'detail' })} · ${fire.reason}\n  ${fire.event.summary}`,
+    )
     .join('\n')
 }
 

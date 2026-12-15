@@ -76,60 +76,60 @@ export interface PortalAttachOptions {
 }
 
 /** Opens one portal channel as this installation: `Resume { channel: 'portal', portal }`, then raw records. */
-const openPortalChannel = (options: {
+const openPortalChannel = Effect.fn('portal channel open')(function* (options: {
   readonly target: NonNullable<ReturnType<typeof PeerUrls.parse>>
   readonly identity: KeyIdentity
   readonly portal: string
   readonly reaches: ReadonlyArray<DirectReach>
   readonly carriers: ReadonlyArray<DirectCarrier>
   readonly headStarts?: HeadStarts | undefined
-}) =>
-  Effect.gen(function* () {
-    const channel = yield* openChannel({
-      // The owner listed the addresses it answers on: the attach races them and keeps the relay behind, so two
-      // installations on one network forward the portal over the LAN with this same channel.
-      carrier: yield* dialInstallation({
-        relay: options.target.via,
-        rendezvous: options.target.rendezvous,
-        installation: options.target.installation,
-        identity: options.identity,
-        reaches: options.reaches,
-        carriers: options.carriers,
-        headStarts: options.headStarts,
-      }).pipe(
-        Effect.mapError(error =>
-          refused(
-            'invalid',
-            `the channel to the owner installation could not open: ${error.message}`,
-            `Check that ${options.target.via} is reachable from here (and that this installation has the owner's carrier enabled for a direct path), then retry.`,
-          ),
-        ),
-      ),
+}) {
+  const channel = yield* openChannel({
+    // The owner listed the addresses it answers on: the attach races them and keeps the relay behind, so two
+    // installations on one network forward the portal over the LAN with this same channel.
+    carrier: yield* dialInstallation({
+      relay: options.target.via,
       rendezvous: options.target.rendezvous,
       installation: options.target.installation,
-      mode: 'resume',
-    })
-    yield* channel.send(
-      ChannelMessages.encode(ClientAuth, {
-        _tag: 'Resume',
-        device: options.identity.did,
-        sig: yield* options.identity.sign(ChannelMessages.devicePayload(channel.session.transcriptHash)),
-        channel: 'portal',
-        portal: options.portal,
-      }),
-    )
-    const answer = yield* Effect.flatMap(channel.next, ChannelMessages.decode(HostAuth)).pipe(
-      Effect.mapError(error => refused('invalid', `the owner installation did not answer the portal request: ${error.message}`, attachHint)),
-    )
-    if (answer._tag === 'Refused')
-      return yield* refused(
-        'forbidden',
-        `the owner installation refused this portal channel: ${answer.reason}`,
-        'Ask the portal’s thread manager to grant this installation read on the thread, or pair this installation again if the owner revoked it.',
-      )
-    if (answer._tag !== 'Resumed') return yield* refused('invalid', 'the owner installation answered something other than a portal channel', attachHint)
-    return { send: channel.send, receive: channel.next, path: channel.path }
+      identity: options.identity,
+      reaches: options.reaches,
+      carriers: options.carriers,
+      headStarts: options.headStarts,
+    }).pipe(
+      Effect.mapError(error =>
+        refused(
+          'invalid',
+          `the channel to the owner installation could not open: ${error.message}`,
+          `Check that ${options.target.via} is reachable from here (and that this installation has the owner's carrier enabled for a direct path), then retry.`,
+        ),
+      ),
+    ),
+    rendezvous: options.target.rendezvous,
+    installation: options.target.installation,
+    mode: 'resume',
   })
+  yield* channel.send(
+    ChannelMessages.encode(ClientAuth, {
+      _tag: 'Resume',
+      device: options.identity.did,
+      sig: yield* options.identity.sign(ChannelMessages.devicePayload(channel.session.transcriptHash)),
+      channel: 'portal',
+      portal: options.portal,
+    }),
+  )
+  const answer = yield* Effect.flatMap(channel.next, ChannelMessages.decode(HostAuth)).pipe(
+    Effect.mapError(error => refused('invalid', `the owner installation did not answer the portal request: ${error.message}`, attachHint)),
+  )
+  if (answer._tag === 'Refused')
+    return yield* refused(
+      'forbidden',
+      `the owner installation refused this portal channel: ${answer.reason}`,
+      'Ask the portal’s thread manager to grant this installation read on the thread, or pair this installation again if the owner revoked it.',
+    )
+  if (answer._tag !== 'Resumed') return yield* refused('invalid', 'the owner installation answered something other than a portal channel', attachHint)
+
+  return { send: channel.send, receive: channel.next, path: channel.path }
+})
 
 interface PortalAttachResult {
   /** The distinct origin a browser opens: `http://<id>.portal.localhost:<port>`. */
@@ -177,11 +177,13 @@ export const attachPortal = (options: PortalAttachOptions) => (input: { readonly
           const conversation = yield* Effect.result(
             client.request({ method: request.method, path: request.url, headers: request.headers, body: request.stream }),
           )
+
           if (conversation._tag === 'Failure')
             return PortalBrowserResponses.refusal({ status: 502, title: 'The portal is not reachable', reason: conversation.failure.message, hint })
           return PortalBrowserResponses.of(conversation.success)
         }),
       )
+
       return Stream.concat(
         Stream.make({ url: `http://${link.value.portal}.portal.localhost:${port}`, address: origin }),
         Stream.never,

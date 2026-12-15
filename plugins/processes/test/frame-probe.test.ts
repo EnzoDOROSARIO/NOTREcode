@@ -45,6 +45,7 @@ const devServer = Effect.gen(function* () {
     yield* HttpServer.serveEffect(
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
+
         if (request.url.startsWith('/deny')) return HttpServerResponse.text('no', { headers: { 'x-frame-options': 'DENY' } })
         if (request.url.startsWith('/none')) return HttpServerResponse.text('no', { headers: { 'content-security-policy': "frame-ancestors 'none'" } })
         return HttpServerResponse.text('<!doctype html><title>app</title>', { contentType: 'text/html' })

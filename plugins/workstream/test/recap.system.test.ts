@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -35,6 +37,7 @@ const scratchRepository = Effect.gen(function* () {
           concurrency: 2,
         })
         assert.strictEqual(Number(yield* handle.exitCode), 0, `jj ${args.join(' ')}`)
+
         return stdout.trim()
       }),
     )
@@ -62,6 +65,7 @@ const scratchRepository = Effect.gen(function* () {
   const tidy = yield* jj('log', '--no-graph', '-r', 'main', '-T', 'commit_id')
   const highlight = yield* jj('log', '--no-graph', '-r', 'main--', '-T', 'commit_id')
   yield* jj('commit', '-m', 'feat: not landed\n\nWork-Item: zzzz0009')
+
   return { root, database: path.join(yield* fs.makeTempDirectoryScoped(), 'workstream.db'), linked, tidy, highlight }
 })
 

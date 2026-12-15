@@ -30,7 +30,7 @@ write path, its history row and the live apply are all exercised. Alternating A/
 
 ## Provenance
 
-cachyos-x8664-alex (Ryzen, 12 cores, Linux 6.18), Node v24.21.0, commit `28b277e0`, `--no-binaries` bundle, a scratch
+a 12-thread CI host (Ryzen, 12 cores, Linux 6.18), Node v24.21.0, commit `28b277e0`, `--no-binaries` bundle, a scratch
 home and a scratch `notre serve --port 0`. The host also ran fleet CI: load average 12–17 during the runs, so read the
 pairs as variance and compare the boot-trace rows rather than single samples.
 

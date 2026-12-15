@@ -1,26 +1,26 @@
 $ # the machine under test: a temp npm global prefix on PATH with claude 2.1.314, plus a fixture npm that rewrites
 $ # the package's version file and prints the argv it was handed. Nothing here touches a real install.
-$ mao harness plan --target-version 2.1.400
+$ notre harness plan --target-version 2.1.400
 claude	ready	2.1.314 → 2.1.400	npm
 codex	missing	- → -	manual
 opencode	missing	- → -	manual
 copilot	missing	- → -	manual
 vibe	missing	- → -	manual
   claude: Runs `/var/folders/_p/mx79mqqn6ss8755q205k8_340000gn/T/tmp.OTXW7Z06cp/fakebin/npm install --global --ignore-scripts @anthropic-ai/claude-code@2.1.400`, then re-reads claude to prove the version changed.
-plan d4e665d4e37fe83b (expires 2026-11-28T08:56:52.572Z): `mao harness update --plan-id d4e665d4e37fe83b --yes` runs the ready rows; --json shows the exact argv, its effects, how to undo it and what a manual row needs instead.
+plan d4e665d4e37fe83b (expires 2026-11-28T08:56:52.572Z): `notre harness update --plan-id d4e665d4e37fe83b --yes` runs the ready rows; --json shows the exact argv, its effects, how to undo it and what a manual row needs instead.
 
-$ mao harness update 0000000000000000 --yes
+$ notre harness update 0000000000000000 --yes
 error: No plan with that id is pending: it expired, or this installation never printed it.
-hint: Run `mao harness plan` again and approve the plan it prints: nothing was changed.
+hint: Run `notre harness plan` again and approve the plan it prints: nothing was changed.
 
-$ mao harness update d4e665d4e37fe83b --yes
+$ notre harness update d4e665d4e37fe83b --yes
 claude	updated	2.1.314 → 2.1.400	verified 2.1.400
 codex	missing	- → -	verified -
 opencode	missing	- → -	verified -
 copilot	missing	- → -	verified -
 vibe	missing	- → -	verified -
 
-$ mao harness versions
+$ notre harness versions
 CLI       INSTALLED            OWNER   LATEST                              PATH
 claude    2.1.400 (installed)  npm     - (offline, same-registry-package)  /var/folders/_p/mx79mqqn6ss8755q205k8_340000gn/T/tmp.OTXW7Z06cp/fakebin/claude
 codex     - (missing)          manual  - (unsupported, reference-only)     -

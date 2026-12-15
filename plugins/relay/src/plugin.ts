@@ -1,6 +1,12 @@
 import { FederationEvents, KeyIdentities, loadInstallationIdentity, LocalInstallation, makeFederationApp } from '@notrecode/federation'
-import { callerRootedAtOwner, contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, raiseNotice, Verdict, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { raiseNotice } from '@notrecode/kernel/notices'
+import type { AnyOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
 import { PairingFailure, pairingOffer } from '@notrecode/pairing/contracts'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
@@ -27,6 +33,7 @@ import {
   relayServe,
   relayStatus,
 } from './contracts.ts'
+import { entries as catalogRows } from './exposures.ts'
 import { installationAddress, listenDirect, runRelayHost } from './host.ts'
 import { deviceExposure } from './device-exposure.ts'
 import { PairingLinks } from './link.ts'
@@ -38,13 +45,14 @@ import { deviceRefusal, makeDeviceStore, migrations } from './store.ts'
 import { devicesSettingsSection } from './ui-metadata.ts'
 
 export interface RelayPluginOptions extends RelayOptions {
-  /** Expands exposure entries (`@default`, `@admin`) into operation ids; the runtime passes its `exposureOf`. */
-  readonly expandExposure?: ((entries: ReadonlyArray<string>) => ReadonlyArray<string>) | undefined
   /**
-   * The ids the runtime treats as `@admin` (`adminOperations`); the runtime passes them beside `expandExposure`. A
-   * device's `@tools` expansion drops them, the same rule the transport's own `grantOf` applies.
+   * Expands exposure entries (`@default`, `@admin`) into operation ids over the loaded operations, each of which declares
+   * its audiences; the runtime passes its `exposureOf`. A device's `@tools` expansion drops what `@admin` expands to, the
+   * same rule the transport's own `grantOf` applies.
    */
-  readonly adminExposure?: ReadonlyArray<string> | undefined
+  readonly expandExposure?:
+    | ((options: { readonly expose: ReadonlyArray<string>; readonly operations: ReadonlyArray<AnyOperation> }) => ReadonlyArray<string>)
+    | undefined
   /** How often a parked `code` joiner re-reads its request for the owner's decision, made in this or another process. */
   readonly requestDecisionCheck?: Duration.Input | undefined
   /** How often `pairing.watch` re-reads its offer. Default 1 s. */
@@ -124,7 +132,7 @@ const decodeAsk = Schema.decodeUnknownOption(PairingAsk)
  * installation's default), its approval capability, its lifetime (absent: it never expires) and whether the link is for
  * another installation. `None` when the input does not decode, which the ceiling refuses rather than reading as no ask.
  */
-const pairingAsk = (input: unknown) =>
+const decodePairingAsk = (input: unknown) =>
   Option.map(decodeAsk(input), ask => ({
     expose: ask.grant?.expose ?? ask.expose ?? [],
     approve: ask.grant?.approve ?? ask.approve ?? false,
@@ -161,24 +169,30 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
       /** Carrier plugins (`carrier-iroh`) register here; absent in a kernel that composes the relay alone, which then serves the relay path only. */
       const carriers = yield* Effect.serviceOption(RelayCarriers)
       const currentCarriers = Option.match(carriers, { onNone: () => Effect.succeed([]), onSome: registry => registry.current })
-      const expand = options.expandExposure ?? (entries => entries)
-      /** The ids `@admin` stands for: what `@tools` may never add to a pairing that did not name that group itself. */
-      const admin = new Set(options.adminExposure ?? [])
+      const expandOver = (expose: ReadonlyArray<string>, over: ReadonlyArray<AnyOperation>) =>
+        options.expandExposure === undefined ? expose : options.expandExposure({ expose, operations: over })
+      /**
+       * The operations of the current generation, whose declared audiences the groups expand to. `[]` until `relay.serve`
+       * reads them: a device's group grants nothing before, never more.
+       */
+      let loaded: ReadonlyArray<AnyOperation> = []
+      const expand = (entries: ReadonlyArray<string>) => expandOver(entries, loaded)
       /**
        * The operations `tools.list` offers in the current generation, for a device whose pairing asked for `@tools`. `[]`
        * until `relay.serve` resolves them: a device asking for tools it cannot be given yet is refused those calls, never
        * waved through.
        */
       let tools: ReadonlySet<string> = new Set()
-      const exposureOf = (device: Device) => deviceExposure({ entries: device.expose, expand, tools, admin })
+      /** What `@admin` stands for is what `@tools` may never add to a pairing that did not name that group itself. */
+      const deviceGrant = (entries: ReadonlyArray<string>) => deviceExposure({ entries, expand, tools, admin: new Set(expand(['@admin'])) })
+      const exposureOf = (device: Device) => deviceGrant(device.expose)
       /**
        * The refusal a device earns when its own pairing call asks for more than its row holds. Minting a link is how the
        * owner lets a device in, so a device may pass on what it was given and nothing else: without this, one paired
        * `@admin` without `--approve` mints a link carrying `approve` and answers through it the approvals this
        * installation refuses it, and one holding `@default` mints `@admin` or `shell.run` and opens the door wider.
        */
-      const widening = (device: Device, input: unknown, now: number): Verdict | undefined => {
-        const decoded = pairingAsk(input)
+      const widening = (device: Device, decoded: ReturnType<typeof decodePairingAsk>, now: number): Verdict | undefined => {
         if (Option.isNone(decoded))
           return Verdict.deny('this pairing request could not be read: only the owner pairs it, with `notre devices pair` on the installation')
         const ask = decoded.value
@@ -186,7 +200,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
         // An empty list is the installation's default, which is what the paired device will actually be granted.
         const asked = ask.expose.length === 0 ? ['@default'] : ask.expose
         const held = exposureOf(device)
-        const wider = asked.filter(entry => ![...deviceExposure({ entries: [entry], expand, tools, admin })].every(id => held.has(id)))
+        const wider = asked.filter(entry => ![...deviceGrant([entry])].every(id => held.has(id)))
         if (wider.length > 0)
           return Verdict.deny(
             `this device holds nothing of ${wider.join(', ')}: only the owner widens a grant, with \`notre devices pair --expose ${wider.join(',')}\` on the installation`,
@@ -211,7 +225,9 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
        * selection: the relay host's `Authenticate.recheck` re-reads the device row before every call on its session, so a
        * device revoked or expired by any process is refused on its next call wherever this guard is absent.
        */
-      const reachableByDevice = new Set([...expand(['@default', '@ui', '@admin']), ...operations.map(operation => operation.id)])
+      const own = new Set(operations.map(operation => operation.id))
+      const reachableByDevice = (operation: AnyOperation) =>
+        own.has(operation.id) || expandOver(['@default', '@ui', '@admin'], [operation]).includes(operation.id)
       const withCrypto = Effect.provide(relayCryptoLayer)
       /**
        * Every call from a paired device to a device-reachable operation re-reads its row. That enforces the pairing's
@@ -223,8 +239,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
       const devicePolicy = contributeEach({
         // The two doors onto a pairing grant keep the guard whether or not the runtime's groups reached the device: a device
         // that never held `@admin` must still not widen its own grant.
-        select: operation =>
-          operation.approval === true || operation.id === devicesPair.id || operation.id === pairingOffer.id || reachableByDevice.has(operation.id),
+        select: operation => operation.approval === true || operation.id === devicesPair.id || operation.id === pairingOffer.id || reachableByDevice(operation),
         build: operation => ({
           phase: 'admit',
           name: 'paired-device',
@@ -239,6 +254,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               const device = lookup.success
               if (device === undefined) return Verdict.allow
               const now = yield* Clock.currentTimeMillis
+
               const refusal = deviceRefusal(device, now)
               if (refusal === 'revoked') return Verdict.deny('this device was revoked; pair it again with notre pair')
               if (refusal === 'expired')
@@ -251,7 +267,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               // because the owner at the installation could do the same. Its owner-only calls are still the transport's to admit.
               if (device.owner) return Verdict.allow
               if (operation.id === devicesPair.id || operation.id === pairingOffer.id) {
-                const refusal = widening(device, input, now)
+                const refusal = widening(device, decodePairingAsk(input), now)
                 if (refusal !== undefined) return refusal
               }
               if (operation.approval !== true || device.approve) return Verdict.allow
@@ -305,6 +321,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
           const pending = yield* store
             .createPairing({ expose, ttlMs: ttlSeconds * 1_000, deviceTtlMs: deviceTtl === undefined ? null : deviceTtl * 1_000, approve, confirm })
             .pipe(withCrypto)
+
           const link = PairingLinks.format(appUrl, {
             relay: options.url,
             rendezvous: address.rendezvous,
@@ -349,6 +366,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 }),
             ),
           )
+
           return {
             installation: paired.installation,
             url: PeerUrls.format({ relay: link.value.relay, rendezvous: link.value.rendezvous, installation: paired.installation }),
@@ -407,10 +425,14 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 Effect.logDebug('the relay could not list the exposed tools; a device granted @tools calls none until the next generation', cause),
               ),
             )
+            const resolveOperations = Effect.map(kernel.operations, current => {
+              loaded = current
+            })
+            yield* resolveOperations
             yield* resolveTools
             yield* kernel.generations.pipe(
               Stream.drop(1),
-              Stream.runForEach(() => resolveTools),
+              Stream.runForEach(() => Effect.andThen(resolveOperations, resolveTools)),
               Effect.forkScoped,
             )
             const hostOptions = {
@@ -451,11 +473,13 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               Effect.ensuring(Ref.set(connection, null)),
               Effect.forkScoped,
             )
+
             return Stream.fromQueue(events)
           }),
         )
 
       return [
+        whenLoaded(exposeTools({ name: 'relay-catalog', defaults: true, entries: catalogRows })),
         contribute(devicesPair).impl({ name: 'sqlite', strength: 'default', run: pair }),
         contribute(devicesList).impl({
           name: 'sqlite',
@@ -510,6 +534,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               yield* store.revoke(input.id)
               yield* PubSub.publish(revoked, input.id)
               const after = yield* store.byId(input.id)
+
               return after ?? before
             }),
         }),
@@ -549,6 +574,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 device: before.id,
                 by: caller,
               })
+
               return after ?? before
             }),
         }),
@@ -569,6 +595,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               yield* store.revoke(device.id)
               // The calling session is the one that closes: give this answer a moment to reach the device first.
               yield* Effect.forkDetach(Effect.andThen(Effect.sleep(selfRevokeGrace), PubSub.publish(revoked, device.id)))
+
               return (yield* store.byId(device.id)) ?? device
             }),
         }),
@@ -592,6 +619,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 pendingPairings: counts.pairings,
                 callerOwner: yield* callerRootedAtOwner,
               }
+
               return status
             }),
         }),

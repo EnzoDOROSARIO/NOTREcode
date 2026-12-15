@@ -1,6 +1,10 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { contribute, CurrentInvocation, definePlugin, Kernel, Verdict, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { Effect, Clock, FileSystem, Option, Path, Schema, type Types } from 'effect'
 import { fileFor, loadCatalog, type PresetLocations } from './catalog.ts'
@@ -27,10 +31,10 @@ import { AgentPresetsOptions } from './plugin-options.ts'
 import { PresetPolicy } from './policy.ts'
 
 /** The setting a thread's preset and the installation default are stored in, read through `config.resolve`. */
-export const presetSetting = 'agent-presets.preset'
+const presetSetting = 'agent-presets.preset'
 
 /** The setting that hides presets: the `agentPresets.disable|enable` operations write it, so it exports with the profile. */
-export const disabledSetting = 'agent-presets.disabled'
+const disabledSetting = 'agent-presets.disabled'
 
 /**
  * How long after a preset file's mtime its stamp may be trusted: an edit landing in the same mtime tick as the read
@@ -56,6 +60,7 @@ const runtimeLocations = Effect.gen(function* () {
   if (!(yield* registered('runtime.info'))) return { home: null, project: null, projectTrusted: false } satisfies PresetLocations
   const kernel = yield* Kernel
   const info = decodeRuntimeWhere(yield* kernel.invokeEncoded('runtime.info', {}))
+
   if (Option.isNone(info)) return { home: null, project: null, projectTrusted: false } satisfies PresetLocations
   return { home: info.value.home, project: info.value.project, projectTrusted: info.value.trust?.status === 'trusted' } satisfies PresetLocations
 }).pipe(Effect.orElseSucceed((): PresetLocations => ({ home: null, project: null, projectTrusted: false })))
@@ -152,6 +157,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
         if (!(yield* registered(configResolve.id))) return settings.disabled ?? []
         const kernel = yield* Kernel
         const resolved = yield* kernel.invoke(configResolve, { key: disabledSetting }).pipe(Effect.orElseSucceed(() => ({ value: undefined })))
+
         return decodeDisabled(resolved.value)
       })
       const configDisabled = dependencies.disabled ?? hidden
@@ -174,6 +180,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
               return yield* Effect.forEach(files, file => Effect.map(fs.stat(file).pipe(Effect.option), info => ({ file, info })))
             }),
           )
+
           const stamps = infos
             .flat()
             .flatMap(({ file, info }) =>
@@ -211,6 +218,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
           ...(yield* loadCatalog({ fs, path, locations, config: settings.presets ?? [], disabled: yield* configDisabled })),
         }
         cached = { key, stamp: (yield* stampOf(loaded.directories)).stamp, readAt, loaded }
+
         return loaded
       }).pipe(Effect.withSpan('agent presets load'))
 
@@ -264,6 +272,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
           if (!(yield* registered(configResolve.id))) return bindingOf(settings.preset, false)
           const kernel = yield* Kernel
           const resolved = yield* kernel.invoke(configResolve, threadId === undefined ? { key: presetSetting } : { key: presetSetting, threadId })
+
           return bindingOf(Option.getOrUndefined(decodeChoice(resolved.value)), resolved.source === 'thread')
         })
 
@@ -294,6 +303,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
                 }),
             ),
           )
+
           return {
             threadId: threadId ?? null,
             preset: PresetPolicy.overlayOf(found),
@@ -324,6 +334,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
               writeFailed(input.preset.id, `writing ${target.file} failed: ${error.message}`, 'Check that the directory is writable, then retry.'),
             ),
           )
+
           return target.file
         })
 
@@ -387,6 +398,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
               looser: why ?? null,
             }),
           )
+
           return why === undefined
             ? Verdict.allow
             : Verdict.ask(`agent ${invocation.participant.id} wants to switch this thread to preset ${input.preset}, which ${why}; a person must approve`)
@@ -427,6 +439,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
             Effect.gen(function* () {
               const loaded = yield* catalog
               const bound = yield* binding(undefined).pipe(Effect.orElseSucceed(() => ({ id: null })))
+
               const tag = input.tag
               return {
                 presets: tag === undefined ? loaded.presets : loaded.presets.filter(preset => preset.tags?.includes(tag) === true),
@@ -511,6 +524,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
                 )
               yield* invalidate
               const after = yield* catalog
+
               return { id: input.id, confirmed: true, file, now: after.presets.find(preset => preset.id === input.id)?.source ?? null }
             }),
         }),
@@ -540,6 +554,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
               yield* writeBinding({ threadId: input.threadId, preset: input.preset })
               const scope = input.threadId === undefined ? ('installation' as const) : ('thread' as const)
               yield* invalidate
+
               return {
                 threadId: input.threadId ?? null,
                 preset: input.preset,

@@ -1,7 +1,10 @@
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { artifactsPlugin } from '@notrecode/artifacts'
-import { contribute, definePlugin, makeKernel, type Participant, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, Exit, FileSystem, Layer, Path } from 'effect'
@@ -15,6 +18,7 @@ export const scratch = Effect.gen(function* () {
   const path = yield* Path.Path
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tweet-context-test-' })
   yield* fs.makeDirectory(path.join(dir, 'workspace'))
+
   return { dir, file: (...parts: ReadonlyArray<string>) => path.join(dir, ...parts) }
 })
 export type Scratch = Effect.Success<typeof scratch>
@@ -39,6 +43,7 @@ export const mediaHosts = (respond: (input: { readonly host: string; readonly pa
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     /** The platform fetch client, every request sent to the stub instead of the public host it names. */
     const http = Layer.effect(
       HttpClient.HttpClient,

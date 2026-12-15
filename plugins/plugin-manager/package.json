@@ -12,20 +12,29 @@
     "./cli/plugins": "./src/cli/plugins.ts",
     "./cli/setup-walk": "./src/cli/setup-walk.ts",
     "./contracts": "./src/contracts.ts",
+    "./discover/builder": "./src/ui/discover/builder.ts",
+    "./tui/plugins": "./src/tui/plugins.ts",
     "./tui/setup": "./src/tui/setup.ts",
+    "./page/setup": "./src/ui/setup-route.ts",
     "./plugin-versions": "./src/plugin-versions.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/discover": "./src/ui/discover/discover.ts",
     "./ui/packs": "./src/ui/packs.ts",
+    "./ui/manager": "./src/ui/manager.ts",
+    "./ui/setup-section": "./src/ui/setup-section.ts",
     "./ui/plugin": "./src/ui/plugin.ts",
     "./ui/update": "./src/ui/update.ts",
     "./ui/update-chip": "./src/ui/update-chip.ts",
     "./ui/whats-new": "./src/ui/whats-new.ts",
-    "./market-match": "./src/market-match.ts"
+    "./market-match": "./src/market-match.ts",
+    "./web/onboarding": "./src/ui/onboarding.ts",
+    "./web/setup-first-visit": "./src/ui/setup-first-visit.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
+    "@notrecode/ai-accounts": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/conformance": "workspace:*",
     "@notrecode/design": "workspace:*",
@@ -38,13 +47,17 @@
     "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/skills": "workspace:*",
+    "@notrecode/themes": "workspace:*",
+    "@notrecode/threads": "workspace:*",
     "@notrecode/triggers": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
+    "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@notrecode/agent-loop": "workspace:*",
-    "@notrecode/transport": "workspace:*"
+    "@notrecode/transport": "workspace:*",
+    "happy-dom": "catalog:"
   },
   "notrecode": {
     "id": "plugin-manager",
@@ -271,7 +284,28 @@
         "json": "PackDocument {format, schema, name, description, plugins, agents, skills, triggers, mcpServers, prompts}"
       }
     ],
+    "cliGroups": [
+      {
+        "path": [
+          "packs"
+        ],
+        "summary": "Packs: plugins and config presets, agents, skills, triggers, MCP servers and prompts installed (and removed) in one step; Claude Code plugins too."
+      }
+    ],
     "tui": [
+      {
+        "screen": "plugins",
+        "title": "Plugins",
+        "slash": "plugins",
+        "module": "./tui/plugins",
+        "operations": [
+          "plugins.list",
+          "plugins.info",
+          "plugins.enable",
+          "plugins.disable",
+          "plugins.configure"
+        ]
+      },
       {
         "screen": "setup",
         "title": "Setup",

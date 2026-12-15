@@ -1,9 +1,10 @@
 $ notre config diff
 runtime
   server.port = 8081  [installation]  default 7340
+threads
+  threads.autoArchive = false  [installation]  default true
+federation
   federation.enabled = true  [installation]  default false
   federation.publicUrl = http://127.0.0.1:7340  [installation]
     default (plugin default)
-threads
-  threads.autoArchive = false  [installation]  default true
 

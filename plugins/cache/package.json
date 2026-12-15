@@ -7,13 +7,23 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
+    "./http-mount": "./src/http-mount.ts",
     "./settings": "./src/settings.ts"
   },
   "dependencies": {
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "cache",
+    "mounts": [
+      {
+        "prefix": "/v8/artifacts/",
+        "module": "./http-mount"
+      }
+    ]
   }
 }

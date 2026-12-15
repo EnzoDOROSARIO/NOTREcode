@@ -1,19 +1,12 @@
 import { agentStopCheck } from '@notrecode/agent-loop/seams'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import {
-  contribute,
-  contributeEach,
-  CurrentInvocation,
-  definePlugin,
-  type Invocation,
-  Kernel,
-  minIdPrefix,
-  resolveIdPrefix,
-  Verdict,
-  whenLoaded,
-  withInvocation,
-} from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
 import { messagesList } from '@notrecode/threads/contracts'
 import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
@@ -44,6 +37,7 @@ import { defaultTimeoutMs, runCheck } from './runner.ts'
 import { select } from './test-select.ts'
 import { makeRunStore, migrations } from './store.ts'
 import { checksCard, checksResultsCard } from './ui-metadata.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const resultLine =
   '  {status|map:passed=✓,failed=✗,timed-out=⏱,error=!} {label}[[ (exit {exitCode|unless:0})]] {durationMs}ms[[ · tests {tests.tests.passed}/{tests.tests.total} passed]]'
@@ -156,7 +150,7 @@ const integrationCorrelationPrefix = 'integration:'
 /**
  * Declared project checks with receipts over SQLite. Setup needs the entry point's `SqlClient`, `Path` and
  * `ChildProcessSpawner`; it uses `workspace.root` (tools-core) for where checks run and `workspaces.revision`
- * (workspace-jj) when loaded, to say whether a receipt is still current.
+ * (workspace) when loaded, to say whether a receipt is still current.
  */
 export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
   definePlugin({
@@ -220,6 +214,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
           if (threadId === null) return null
           const kernel = yield* Kernel
           const output = yield* kernel.invokeEncoded('workspaces.revision', { thread: threadId })
+
           return Option.getOrNull(Option.map(decodeRevision(output), revision => revision.commitId))
         }).pipe(Effect.orElseSucceed(() => null))
 
@@ -292,7 +287,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
             )
           })
           const receipt: CheckRun = {
-            id: crypto.randomUUID(),
+            id: WallClock.randomId(),
             threadId,
             root,
             revision,
@@ -307,6 +302,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
           }
           yield* store.save(receipt)
           yield* Effect.annotateCurrentSpan({ trigger: recorded })
+
           return receipt
         }).pipe(Effect.withSpan('checks run', { attributes: { checks: input.checks?.length ?? declared.length } }))
 
@@ -317,6 +313,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
           const threadId = yield* threadOf(input)
           const newest = yield* latest(threadId)
           const current = Option.isSome(newest) ? yield* revisionOf(threadId) : null
+
           return ChecksModel.done({ declared, run: Option.getOrNull(newest), currentRevision: current, threadId })
         })
 
@@ -325,6 +322,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
           if (threadId === null) return Option.none<string>()
           const kernel = yield* Kernel
           const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 200 })
+
           for (const message of page.messages)
             for (const part of message.parts)
               if (part._tag === 'ToolResult' && part.callId === callId) return Option.map(decodeReceiptRef(part.output), ref => ref.id)
@@ -356,6 +354,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
               message: `no check receipt ${resolution.prefix}`,
               hint: 'List receipts with `notre checks runs --thread <id>`; a pruned receipt is gone (historyLimit).',
             })
+
           return resolution.id
         })
 
@@ -376,6 +375,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
         Effect.gen(function* () {
           const threadId = yield* threadOf(input)
           const newest = Option.getOrNull(yield* latest(threadId))
+
           return {
             afterTurn,
             checks: declared.map(check => {
@@ -419,6 +419,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
                           kernel.invokeEncoded('workspaces.landReady', { thread: input.threadId, checkedCommit: receipt.revision }),
                         ),
                       )
+
                     return output
                   }).pipe(
                     Effect.catchCause(cause =>
@@ -447,6 +448,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
                       const threadId = field?.threadId ?? field?.thread ?? invocation.scope.thread
                       if (threadId === undefined) return Verdict.allow
                       const verdict: DoneVerdict = yield* done({ threadId })
+
                       return verdict.done ? Verdict.allow : Verdict.deny(`${operation.id} needs passing project checks: ${verdict.reason}`)
                     }).pipe(
                       Effect.orElseSucceed(() =>

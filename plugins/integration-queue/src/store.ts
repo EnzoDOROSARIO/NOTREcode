@@ -140,37 +140,38 @@ const Row = Schema.Struct({
 type Row = typeof Row.Type
 
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
+const decodeStrings = Schema.decodeUnknownEffect(Schema.Array(Schema.String))
 
 /** `requested_by`, `conflicts`, `failed_checks` and `phases` are JSON text so a row stays readable; all decode through their Schemas. */
-const toEntry = (row: Row) =>
-  Effect.gen(function* () {
-    const requestedBy = yield* decodeJson(row.requested_by).pipe(Effect.flatMap(Schema.decodeUnknownEffect(ParticipantRef)))
-    const conflicts = yield* decodeJson(row.conflicts).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.String))))
-    const failedChecks = yield* decodeJson(row.failed_checks).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.String))))
-    const phases = yield* decodeJson(row.phases).pipe(Effect.flatMap(Schema.decodeUnknownEffect(IntegrationPhases)))
-    return {
-      id: row.id,
-      thread: row.thread,
-      project: row.project,
-      base: row.base,
-      target: row.target,
-      status: row.status,
-      attempts: row.attempts,
-      runId: row.run_id,
-      description: row.description,
-      requestedBy,
-      enqueuedAt: row.enqueued_at,
-      startedAt: row.started_at,
-      settledAt: row.settled_at,
-      checkRunId: row.check_run_id,
-      conflicts: [...conflicts],
-      failedChecks: [...failedChecks],
-      note: row.note,
-      phases,
-      expectedSourceCommit: row.expected_source_commit,
-      order: row.queue_order ?? row.enqueued_at,
-    } satisfies IntegrationEntry
-  })
+const toEntry = Effect.fn('to entry')(function* (row: Row) {
+  const requestedBy = yield* decodeJson(row.requested_by).pipe(Effect.flatMap(Schema.decodeUnknownEffect(ParticipantRef)))
+  const conflicts = yield* decodeJson(row.conflicts).pipe(Effect.flatMap(decodeStrings))
+  const failedChecks = yield* decodeJson(row.failed_checks).pipe(Effect.flatMap(decodeStrings))
+  const phases = yield* decodeJson(row.phases).pipe(Effect.flatMap(Schema.decodeUnknownEffect(IntegrationPhases)))
+
+  return {
+    id: row.id,
+    thread: row.thread,
+    project: row.project,
+    base: row.base,
+    target: row.target,
+    status: row.status,
+    attempts: row.attempts,
+    runId: row.run_id,
+    description: row.description,
+    requestedBy,
+    enqueuedAt: row.enqueued_at,
+    startedAt: row.started_at,
+    settledAt: row.settled_at,
+    checkRunId: row.check_run_id,
+    conflicts: [...conflicts],
+    failedChecks: [...failedChecks],
+    note: row.note,
+    phases,
+    expectedSourceCommit: row.expected_source_commit,
+    order: row.queue_order ?? row.enqueued_at,
+  } satisfies IntegrationEntry
+})
 
 export interface EntryFilter {
   readonly thread?: string | undefined
@@ -283,6 +284,7 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
             sql`UPDATE integration_entries SET status = 'running', started_at = ${now}, attempts = attempts + 1
               WHERE ${sql.in('id', selected)} RETURNING *`,
           )
+
           const byId = new Map(updated.map(row => [row.id, row]))
           return selected.flatMap(id => {
             const row = byId.get(id)

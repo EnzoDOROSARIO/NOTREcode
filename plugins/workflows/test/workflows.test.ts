@@ -2,15 +2,18 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin } from '@notrecode/agent-loop'
 import { delegationPlugin } from '@notrecode/delegation'
-import { CurrentInvocation, Kernel, type Plugin } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { builtin, builtinPlugins, local, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { threadsList } from '@notrecode/threads/contracts'
 import { triggersPlugin } from '@notrecode/triggers'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Schema, type Scope } from 'effect'
-import { workflowsPlugin, workflowsRun } from '../src/index.ts'
+import { workflowsRun } from '../src/contracts.ts'
+import { workflowsPlugin } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -45,8 +48,8 @@ const session = <A, E>(options: { readonly home: string; readonly turns: Readonl
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [
-      ...builtinPlugins.filter(each => each.id !== 'triggers' && each.id !== 'delegation' && each.id !== 'workflows'),
+    builtins: distribution => [
+      ...distribution.filter(each => each.id !== 'triggers' && each.id !== 'delegation' && each.id !== 'workflows'),
       entry('models', () => [modelsPlugin(), scriptedModels({ turns: options.turns })]),
       entry('agent-loop', () => [
         agentLoopPlugin({ defaultModel: 'scripted/default', agents: [{ id: 'worker', systemPrompt: 'WORKER: do the task and answer briefly.', tools: [] }] }),

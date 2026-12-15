@@ -1,15 +1,10 @@
-import {
-  contribute,
-  contributeEach,
-  CurrentInvocation,
-  definePlugin,
-  isUnaryOperation,
-  Kernel,
-  type Participant,
-  withInvocation,
-  whenLoaded,
-} from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { isUnaryOperation } from '@notrecode/kernel/operation-kind'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi, type UiContribution } from '@notrecode/runtime-contracts/ui'
 import { modelsInvoke } from '@notrecode/models/contracts'
 import { runsList } from '@notrecode/runs/contracts'
@@ -31,6 +26,7 @@ import {
   threadsHandoff,
 } from './contracts.ts'
 import { handoffExposures } from './exposures.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface HandoffOptions {
   /** Default byte budget of a brief. Default 16000. */
@@ -266,6 +262,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
               Stream.runCollect,
               Effect.mapError(failure(`models.invoke ${model}`, 'Check the model with `notre models list`, or hand off without modelSummary.')),
             )
+
           return parts.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join('')
         }).pipe(Effect.withSpan('handoff summarize', { attributes: { model: input.model ?? options.modelSummary?.model ?? null } }))
 
@@ -312,6 +309,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
       }) =>
         Effect.gen(function* () {
           const invocation = yield* CurrentInvocation
+
           return Brief.build({
             thread: input.thread,
             messages: input.messages,
@@ -340,7 +338,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
           const to: AgentRef = { agent: input.to.agent ?? null, model: input.to.model ?? null }
           const at = yield* Clock.currentTimeMillis
           const throughSeq = messages.at(-1)?.seq ?? 0
-          const id = crypto.randomUUID()
+          const id = WallClock.randomId()
           const marker = {
             _tag: 'Extension' as const,
             kind: 'handoff',
@@ -411,6 +409,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
           yield* record(handoff)
           const message = yield* post(target.id, [{ _tag: 'Text', text: brief.brief }, marker], source.id)
           const run = input.run === false ? null : yield* startRun(target.id, to)
+
           return {
             handoff,
             messageSeq: message.seq,
@@ -473,6 +472,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
           run: input =>
             Effect.gen(function* () {
               yield* threadOf(input.threadId)
+
               return { owner: Option.getOrNull(yield* ownerOf(input.threadId)), handoffs: yield* rowsWhere(input.threadId) }
             }),
         }),

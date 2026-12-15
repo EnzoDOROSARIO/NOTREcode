@@ -1,0 +1,78 @@
+import type { Exposure } from '@notrecode/runtime-contracts/exposure'
+
+const processLine = '{name}\t{status}\t{pid|default:-}\t{updatedAt|time}\t{command}[[\t{note}]]'
+
+/** The harness catalog’s processes rows, moved next to the plugin that owns them (composition wave 6c). */
+export const entries: ReadonlyArray<Exposure> = [
+  {
+    _tag: 'Tool',
+    operation: 'processes.list',
+    cli: { capabilities: ['tools', 'processes'], aliases: [['ps']] },
+    render: {
+      _tag: 'Text',
+      lines: [{ each: '', lines: [processLine], empty: 'no processes yet; `notre processes start <name> "<command>"` starts one.' }],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'processes.count',
+    cli: { capabilities: ['tools', 'processes'] },
+    render: { _tag: 'Text', lines: ['running  {running}', 'failed   {failed}'] },
+  },
+
+  { _tag: 'Tool', operation: 'processes.logs' },
+
+  {
+    _tag: 'Tool',
+    operation: 'processes.probe',
+    cli: { capabilities: ['tools', 'processes'], positional: ['url'] },
+    render: { _tag: 'Text', lines: ['{verdict}  {url}', { status: '{detail}' }] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'processes.start',
+    cli: { capabilities: ['tools', 'processes'], positional: ['name', 'command'] },
+    render: {
+      _tag: 'Text',
+      lines: [processLine, { status: 'logs: notre processes logs {name} -f' }],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'processes.stop',
+    cli: { capabilities: ['tools', 'processes'], positional: ['name'] },
+    render: { _tag: 'Text', lines: [processLine] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'processes.restart',
+    cli: { capabilities: ['tools', 'processes'], positional: ['name'] },
+    render: { _tag: 'Text', lines: [processLine] },
+  },
+
+  { _tag: 'Tool', operation: 'processes.shutdown', destructive: true },
+
+  {
+    _tag: 'Tool',
+    operation: 'processes.input',
+    cli: { capabilities: ['tools', 'processes'], positional: ['name', 'data'] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'processes.resize',
+    cli: { capabilities: ['tools', 'processes'], positional: ['name'] },
+  },
+
+  { _tag: 'Internal', operation: 'processes.follow', reason: 'subscription: `notre processes logs --follow` streams it; processes.logs is the exposed read' },
+
+  {
+    _tag: 'Internal',
+    operation: 'processes.statusLines',
+    reason: 'status rows: `notre status` reads them through ui.statusItems; processes.list is the exposed read',
+  },
+]

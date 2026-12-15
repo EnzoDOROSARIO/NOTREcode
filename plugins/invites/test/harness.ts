@@ -1,5 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
-import { type Invocation, type KernelShape, type Plugin, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { makeMembersPlugin } from '@notrecode/members'
 import { makeParticipantsPlugin } from '@notrecode/participants'

@@ -1,25 +1,11 @@
-import {
-  CallerGrant,
-  callerRootedAtOwner,
-  contribute,
-  contributeEach,
-  CurrentInvocation,
-  definePlugin,
-  type InvokeError,
-  Kernel,
-  KernelHandle,
-  type KernelShape,
-  minIdPrefix,
-  OperationDenied,
-  type Pin,
-  type PinRef,
-  resolveIdPrefix,
-  Verdict,
-  withInvocation,
-} from '@notrecode/kernel'
+import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { type InvokeError, OperationDenied } from '@notrecode/kernel/errors'
+import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
+import { CallerGrant, callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, KernelHandle, type KernelShape, type Pin, type PinRef } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { migrate } from '@notrecode/storage'
-import { threadsGet } from '@notrecode/threads/contracts'
-import { Cause, Clock, Duration, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
+import { Cause, Clock, Deferred, Duration, Effect, Match, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ApprovalDecision, type ApprovalRemember } from './approval.ts'
 import { approvalDigest } from './approval-digest.ts'
@@ -41,6 +27,8 @@ import {
   runsCancel,
   runsDrive,
   runsGet,
+  runsFence,
+  runsLease,
   runsKinds,
   runsList,
   runsPause,
@@ -65,6 +53,8 @@ import {
   runsPrune,
   runsStorage,
   runsElsewhere,
+  runsElsewhereLines,
+  runsStatusLines,
   type ElsewhereProbes,
   type RunForked,
   type RunTreeEntry,
@@ -81,7 +71,6 @@ import { elsewhereChecked } from './elsewhere.ts'
 import type { ElsewhereProbeBudgets } from './elsewhere-probe.ts'
 import { runLeftovers } from './leftovers.ts'
 import { Housekeeping, type RunsRetention, type RunsStorageWarning } from './housekeeping.ts'
-import { replayApprovals } from './replay-approvals.ts'
 import { buildTimeline } from './timeline.ts'
 import { RunRecords } from './records.ts'
 import { journalOrder, replayRun } from './replay.ts'
@@ -90,7 +79,9 @@ import { type LifecycleView, type MachineEvent, RunLifecycle } from './run-machi
 import { parkedStates } from './run-schemas.ts'
 import { type ChildStatus, CurrentRunScope, type RunScopeShape } from './run-scope.ts'
 import { runsSimulate, simulateRuns } from './simulate.ts'
-import { elsewherePanel, runRowKind, runsPanel } from './ui-metadata.ts'
+import { statusLines } from './status-lines.ts'
+import { elsewherePanel, elsewhereStatusItem, runRowKind, runsPanel, runsStatusItem } from './ui-metadata.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** A decision lives in the journal under its wait key. `{ value }` is the pre-decision envelope, kept so an older run can resume after rePin. */
 const StoredApproval = Schema.Union([Schema.Struct({ decision: ApprovalDecision }), Schema.Struct({ value: Schema.String })])
@@ -290,6 +281,8 @@ interface ProcessDrivers {
   readonly awaitingRecovery: Map<string, { readonly settleAfter: number; readonly rearmed: boolean }>
   /** Recovery passes in flight: a pass that drives long runs reaches a lease after its deadline, and still takes it. */
   recoveryPasses: number
+  /** The drive of each run this process drives now, ended by a force stop that took the run from it (`runs.cancel` `force`). */
+  readonly forceStops: Map<string, Deferred.Deferred<void>>
 }
 
 /** How long the recovery watch has, after a lease's deadline, to start the pass that takes the run. */
@@ -300,11 +293,12 @@ const driversOf = (sql: SqlClient.SqlClient) => {
   if (existing !== undefined) return existing
   const created: ProcessDrivers = {
     locks: new Map(),
-    owner: crypto.randomUUID(),
+    owner: WallClock.randomId(),
     handingOver: false,
     bootedAt: undefined,
     awaitingRecovery: new Map(),
     recoveryPasses: 0,
+    forceStops: new Map(),
   }
   driverLocks.set(sql, created)
   return created
@@ -386,6 +380,7 @@ const makeEngine = (options: {
         const step = RunLifecycle.apply(snapshot, event)
         if (!step.accepted) return false
         yield* journal.saveSnapshot({ runId, epoch, snapshot: step.persisted, event: lifecycleEvent(step.view, answered), output })
+
         snapshot = step.persisted
         return true
       })
@@ -490,8 +485,27 @@ const makeEngine = (options: {
       )
       const activityEvent = (name: string, idempotencyKey: string, status: 'started' | 'failed', error: string | null, attempt: number) =>
         journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey, status, error, attempt })
+      const stopRequested =
+        mode !== 'forward'
+          ? Effect.never
+          : Effect.scoped(
+              Effect.gen(function* () {
+                const subscription = yield* PubSub.subscribe(wake)
+                while (true) {
+                  const signals = yield* journal
+                    .pendingSignals(runId)
+                    .pipe(
+                      Effect.catch(error => Effect.logWarning(`run ${runId} could not read pending signals; waiting for a wake`, error).pipe(Effect.as([]))),
+                    )
+                  if (signals.some(signal => signal.kind === 'cancel')) return
+
+                  yield* Effect.raceFirst(PubSub.take(subscription), Effect.sleep(pollInterval))
+                }
+              }),
+            )
       return {
         runId,
+        epoch,
         mode,
         recording: options.records,
         progress: event => {
@@ -511,6 +525,7 @@ const makeEngine = (options: {
         verify: () => Effect.void,
         lookup: name => journal.findActivity(runId, name),
         boundary,
+        stopRequested,
         started: (name, idempotencyKey, attempt) => activityEvent(name, idempotencyKey, 'started', null, attempt),
         failed: (name, idempotencyKey, error, attempt) => activityEvent(name, idempotencyKey, 'failed', error, attempt),
         commit: (name, idempotencyKey, result, compensable) => journal.commitActivity({ runId, epoch, name, idempotencyKey, result, compensable }),
@@ -623,7 +638,7 @@ const makeEngine = (options: {
         awaitChild: childRunId =>
           Effect.gen(function* () {
             // A fresh key per wait: the child may park again after a retry, and each wait takes one wake.
-            const key = `child-wait:${childRunId.slice(runId.length + 1)}:${crypto.randomUUID().slice(0, 8)}`
+            const key = `child-wait:${childRunId.slice(runId.length + 1)}:${WallClock.randomId().slice(0, 8)}`
             const event = childEvent(childRunId)
             yield* journal.recordWait({ runId, key, kind: 'child', until: null, event })
             yield* transition({ type: 'waitRequested', key, kind: 'child', until: null, event, reason: null })
@@ -689,6 +704,7 @@ const makeEngine = (options: {
       if (Option.isNone(result)) return {}
       yield* cursor.drain
       if (cursor.view().state === 'running') yield* cursor.transition({ type: 'finish' }, result.value)
+
       return {}
     }).pipe(Effect.withSpan('run drive', { attributes: { runId: input.runId, epoch: input.epoch, mode: input.mode ?? 'forward' } }))
 
@@ -735,6 +751,7 @@ const makeEngine = (options: {
         yield* journal.commitActivity({ runId, epoch, name, idempotencyKey, result: compensationResult })
       }
       yield* journal.setCompensation({ runId, epoch, state: 'done', steps: steps.length, error: null })
+
       return {}
     })
 
@@ -786,6 +803,7 @@ const makeEngine = (options: {
       const foreign = row.owner !== null && row.owner !== owner && (row.lease_until ?? 0) > (yield* Clock.currentTimeMillis)
       if (foreign) return summary(row)
       const taken = yield* exclusiveIfFree(runId, advance(runId, { rePin: false, steal: true }))
+
       return Option.getOrElse(taken, () => summary(row))
     })
 
@@ -837,6 +855,7 @@ const makeEngine = (options: {
       const run = yield* exclusiveAdvance(spec.childRunId, { rePin: false, steal: false })
       const row = yield* load(run.runId)
       const compensable = (yield* journal.compensableCount(row.run_id)) > 0
+
       const status: ChildStatus = { state: run.state, reason: run.reason, output: row.output, compensable }
       return status
     }).pipe(
@@ -896,6 +915,7 @@ const makeEngine = (options: {
       const kernel = yield* Kernel
       const row = yield* load(runId)
       const state = RunLifecycle.read(row.snapshot).state
+      const handedOver = row.handed_over === 1
       if (request.event === 'retry' && state !== 'failed') return yield* conflict(runId, state, `run ${runId} is ${state}; only a failed run can be retried`)
       if (request.event === 'retry' && row.compensation !== null)
         return yield* conflict(runId, state, `run ${runId} was compensated (${row.compensation}); start a new run instead of retrying it`)
@@ -918,9 +938,21 @@ const makeEngine = (options: {
       yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
       yield* Effect.forkScoped(heartbeat(runId, epoch))
       const cursor = makeCursor(row, epoch, kernel)
+      // A parked pass woken while a newer pass of its key is driven yields to it: driving both would break the
+      // one-pass-per-key rule (and the unique index), so the older one ends cancelled, with the newer one named.
+      if (row.exclusive_key !== null && !RunLifecycle.isFinal(cursor.view().state)) {
+        const holder = yield* journal.liveExclusive(row.exclusive_key)
+        if (Option.isSome(holder) && holder.value !== runId) {
+          yield* cursor.transition({ type: 'cancel', reason: `superseded by ${holder.value}, a newer run of ${row.exclusive_key}`, stoppedBy: null })
+          const yielded = yield* load(runId)
+          yield* afterSettled(yielded, epoch, pinOf(row))
+          yield* settlePin(yielded)
+          return advanced(summary(yielded))
+        }
+      }
       // A recovery drive counts against the run's cap before it does any work: past it the run fails here, with the
       // reason `runs.get` shows and the command that starts it again, instead of being driven on every restart.
-      if (request.redrive === true) {
+      if (request.redrive === true && !handedOver) {
         const redrives = yield* journal.countRedrive({ runId, epoch })
         if (redrives > maxRedrives) {
           // A stranded run is `queued` or `running`; from `queued` the machine needs `start` before it can `fail`.
@@ -954,11 +986,14 @@ const makeEngine = (options: {
       const pinRef = { identity: pin.identity, plugins: pin.plugins }
       // A parked run takes the new pin too: its approval is refused on drifted plugins, so rePin is how it moves.
       if (pin.identity !== row.pin_identity) yield* journal.repin({ runId, epoch, pin })
-      if (cursor.view().state === 'running') yield* kernel.invoke(runsDrive, { runId, epoch }, { pin: pinRef })
+      if (cursor.view().state === 'running') yield* Effect.raceFirst(kernel.invoke(runsDrive, { runId, epoch }, { pin: pinRef }), forceStopped(runId))
       const settled = yield* load(runId)
+      // A newer claim took the run (a force stop, or a resume elsewhere): settling it is that claim's work.
+      if (settled.epoch !== epoch) return advanced(summary(settled))
       yield* afterSettled(settled, epoch, pinRef)
       const after = yield* load(runId)
       yield* settlePin(after)
+
       return advanced(summary(after))
     }).pipe(Effect.scoped)
 
@@ -992,6 +1027,43 @@ const makeEngine = (options: {
   const exclusiveAdvance = (runId: string, request: { readonly event?: 'resume' | 'retry' | 'reask'; readonly rePin: boolean; readonly steal: boolean }) =>
     Effect.tap(exclusive(runId, advance(runId, request)), notifyParent)
 
+  /** Ends once a force stop took the run from this process's drive, which then stops instead of holding the run's lock. */
+  const forceStopped = (runId: string) =>
+    Effect.acquireUseRelease(
+      Effect.tap(Deferred.make<void>(), stop => Effect.sync(() => options.drivers.forceStops.set(runId, stop))),
+      Deferred.await,
+      stop =>
+        Effect.sync(() => {
+          if (options.drivers.forceStops.get(runId) === stop) options.drivers.forceStops.delete(runId)
+        }),
+    )
+
+  /**
+   * `runs.cancel` with `force`: a running run whose drive never reaches an activity boundary (a hung turn) is claimed
+   * past the drive's lease. The new epoch refuses the old drive's lease renewals and writes; a drive in this process is
+   * ended at once. The recorded cancel is applied as on a driverless run. Anything but a running run takes `kick`.
+   */
+  const forceStop = (runId: string): Effect.Effect<RunSummary, EngineError, Kernel> =>
+    Effect.gen(function* () {
+      const row = yield* load(runId)
+      if (RunLifecycle.read(row.snapshot).state !== 'running') return yield* kick(runId)
+      const kernel = yield* Kernel
+      const claimed = yield* journal.claim({ runId, owner, leaseMillis, respectLease: false })
+      if (Option.isNone(claimed)) return yield* kick(runId)
+      const epoch = claimed.value
+      yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
+      const drive = options.drivers.forceStops.get(runId)
+      if (drive !== undefined) yield* Deferred.succeed(drive, undefined)
+      const taken = yield* load(runId)
+      const cursor = makeCursor(taken, epoch, kernel)
+      yield* cursor.drain
+      const settled = yield* load(runId)
+      yield* afterSettled(settled, epoch, pinOf(taken))
+      yield* settlePin(settled)
+
+      return summary(yield* load(runId))
+    }).pipe(Effect.scoped, Effect.tap(notifyParent), Effect.withSpan('run force stop', { attributes: { runId } }))
+
   /** After a signal: applies it at once to a parked run; a running run applies it at its next activity boundary. */
   const kick = (runId: string): Effect.Effect<RunSummary, EngineError, Kernel> =>
     Effect.gen(function* () {
@@ -1001,7 +1073,10 @@ const makeEngine = (options: {
       if (view.state === 'running') {
         // A live drive applies the signal at its next activity boundary; a run whose drive is gone has none, so the
         // signal is applied here or a cancel would be recorded and never seen.
-        if (row.lease_until !== null && row.lease_until > (yield* Clock.currentTimeMillis)) return summary(row)
+        if (row.lease_until !== null && row.lease_until > (yield* Clock.currentTimeMillis)) {
+          yield* PubSub.publish(wake, undefined)
+          return summary(row)
+        }
         return Option.getOrElse(yield* settleDriverless(runId, { failRunning: false }), () => summary(row))
       }
       if (view.state === 'waitingApproval' && view.pendingApproval?.live === true) {
@@ -1037,6 +1112,7 @@ const makeEngine = (options: {
         const settled = yield* load(runId)
         yield* afterSettled(settled, epoch, pinOf(row))
         yield* settlePin(settled)
+
         return Option.some(summary(yield* load(runId)))
       }).pipe(Effect.scoped),
     ).pipe(
@@ -1070,6 +1146,7 @@ const makeEngine = (options: {
         if (pin.identity !== row.pin_identity) yield* journal.repin({ runId, epoch, pin })
         if (row.compensation === null) yield* journal.setCompensation({ runId, epoch, state: 'pending', steps: 0, error: null })
         yield* kernel.invoke(runsDrive, { runId, epoch, mode: 'compensate' }, { pin: { identity: pin.identity, plugins: pin.plugins } })
+
         return summary(yield* load(runId))
       }).pipe(Effect.scoped),
     ).pipe(Effect.withSpan('run compensate', { attributes: { runId } }))
@@ -1093,7 +1170,7 @@ const makeEngine = (options: {
             return yield* conflict(input.runId, state, `activity ${input.activity} of run ${input.runId} did not fail; runs.timeline lists its failed activity`)
           yield* journal.recordSignal({
             runId: input.runId,
-            signalId: `skip:${input.activity}:${crypto.randomUUID()}`,
+            signalId: `skip:${input.activity}:${WallClock.randomId()}`,
             kind: 'skip',
             payload: { key: input.activity, by: yield* caller, data: input.value },
           })
@@ -1104,6 +1181,7 @@ const makeEngine = (options: {
       const marker = `runs.skip value for ${input.activity}`
       if (run.state === 'failed' && run.reason !== null && run.reason.includes(marker))
         return yield* new SkipRejected({ runId: input.runId, activity: input.activity, message: run.reason })
+
       return run
     }).pipe(Effect.withSpan('run skip', { attributes: { runId: input.runId, activity: input.activity } }))
 
@@ -1126,6 +1204,7 @@ const makeEngine = (options: {
           )
         })
       yield* visit(runId, 1)
+
       return tree
     })
 
@@ -1138,6 +1217,7 @@ const makeEngine = (options: {
         journal.runSignals(runId),
         journal.children(runId),
       ])
+
       return buildTimeline({ run: summary(row), events, waits, signals, children: children.map(summary), now: yield* Clock.currentTimeMillis })
     })
 
@@ -1215,6 +1295,7 @@ const makeEngine = (options: {
       })
       if (recorded) return { recorded, run: yield* kick(input.runId), decision: { kind: input.kind, by, at: yield* Clock.currentTimeMillis } }
       const decision = yield* answerDecision(input.runId, key, view.approvalRequests)
+
       return { recorded, run: yield* kick(input.runId), decision }
     })
 
@@ -1249,9 +1330,11 @@ const makeEngine = (options: {
             }
             // Writes from this process wake at once; writes from other processes are picked up by the poll.
             yield* Effect.raceFirst(PubSub.take(subscription), Effect.sleep(pollInterval))
+
             return [[], Option.some(after)] as const
           })
         const start = input.after ?? (input.fromNow === true ? yield* journal.latestSeq : 0)
+
         return Stream.paginate(start, page)
       }),
     )
@@ -1266,6 +1349,7 @@ const makeEngine = (options: {
         listed.run_id,
         Effect.gen(function* () {
           const row = yield* load(listed.run_id)
+
           const state = RunLifecycle.read(row.snapshot).state
           if (row.epoch !== listed.epoch || (state !== 'queued' && state !== 'running')) return Option.none<Advanced>()
           return Option.some(yield* advanceOrLeased(listed.run_id, { event: 'resume', rePin: false, steal: true, respectLease: true, redrive: true }))
@@ -1299,6 +1383,7 @@ const makeEngine = (options: {
           const epoch = claimed.value
           yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
           yield* afterSettled(row, epoch, pinOf(row))
+
           return Option.some(advanced(summary(yield* load(runId))))
         }).pipe(Effect.scoped),
       ),
@@ -1345,6 +1430,23 @@ const makeEngine = (options: {
    * this project adopts through their thread. A runtime with no project scope recovers every run, as before; a legacy
    * run whose thread belongs elsewhere is reported parked instead of being resumed here.
    */
+
+  /** A wire failure's own tag: an operation's typed error sits encoded inside `OperationFailed`. */
+  const TaggedFailure = Schema.Struct({ _tag: Schema.String })
+  const taggedFailure = Schema.decodeUnknownOption(TaggedFailure)
+  const ThreadProject = Schema.Struct({ project: Schema.NullOr(Schema.String) })
+  /** The project a thread records, from the encoded answer of `threads.get`; `undefined` when the answer is not one. */
+  const threadProjectOf = (value: Schema.Json): string | null | undefined =>
+    Option.getOrUndefined(Option.map(Schema.decodeUnknownOption(ThreadProject)(value), decoded => decoded.project))
+
+  const failureTagOf = (failure: { readonly _tag: string; readonly error?: unknown }): string =>
+    failure._tag === 'OperationFailed'
+      ? Option.getOrElse(
+          Option.map(taggedFailure(failure.error), tagged => tagged._tag),
+          () => failure._tag,
+        )
+      : failure._tag
+
   const recoveryScope: Effect.Effect<
     { readonly scope: ProjectScope | undefined; readonly parked: ReadonlyArray<RecoveryReport['parked'][number]> },
     JournalError,
@@ -1369,23 +1471,29 @@ const makeEngine = (options: {
                 hint: `run ${row.run_id} records no project and no thread, so no project runtime adopts it: resume it with runs.resume from the runtime of its project`,
               },
             }
-          const thread = yield* Effect.result(kernel.invoke(threadsGet, { thread: row.thread_id }))
-          if (thread._tag === 'Failure')
+          // Read by id: `@notrecode/runs` may not import `@notrecode/threads` (a workspace cycle), and the encoded
+          // failure keeps the operation's own tag inside `OperationFailed`.
+          const thread = yield* Effect.result(kernel.invokeEncoded('threads.get', { thread: row.thread_id }))
+          const threadProject = thread._tag === 'Failure' ? undefined : threadProjectOf(thread.success)
+
+          if (thread._tag === 'Failure' || threadProject === undefined)
             return {
               row,
               adopted: undefined,
               parked: {
                 runId: row.run_id,
                 project: null,
-                hint: `run ${row.run_id} records no project and its thread cannot be read (${thread.failure._tag}): install the threads plugin, or resume it with runs.resume from the runtime of its project`,
+                hint: `run ${row.run_id} records no project and its thread cannot be read (${
+                  thread._tag === 'Failure' ? failureTagOf(thread.failure) : 'InvalidInput'
+                }): install the threads plugin, or resume it with runs.resume from the runtime of its project`,
               },
             }
-          if (thread.success.project === project) return { row, adopted: row.run_id, parked: undefined }
+          if (threadProject === project) return { row, adopted: row.run_id, parked: undefined }
           return {
             row,
             adopted: undefined,
             parked:
-              thread.success.project === null
+              threadProject === null
                 ? {
                     runId: row.run_id,
                     project: null,
@@ -1393,13 +1501,14 @@ const makeEngine = (options: {
                   }
                 : {
                     runId: row.run_id,
-                    project: thread.success.project,
-                    hint: `run ${row.run_id} belongs to ${thread.success.project}: that project's runtime resumes it`,
+                    project: threadProject,
+                    hint: `run ${row.run_id} belongs to ${threadProject}: that project's runtime resumes it`,
                   },
           }
         }),
       { concurrency: 4 },
     )
+
     return {
       scope: { project, inherited: resolved.flatMap(entry => (entry.adopted === undefined ? [] : [entry.adopted])) },
       parked: resolved.flatMap(entry => (entry.parked === undefined || !resumableState.has(entry.row.state) ? [] : [entry.parked])),
@@ -1487,6 +1596,7 @@ const makeEngine = (options: {
           ),
         { discard: true },
       )
+
       const report: RecoveryReport = {
         resumed: results.flatMap(result => (result._tag === 'resumed' ? [result.run] : [])),
         drifted: results.flatMap(result => (result._tag === 'drifted' ? [result.drift] : [])),
@@ -1503,17 +1613,20 @@ const makeEngine = (options: {
    * The runs this runtime drives at this instant: a live lease it owns. A project the daemon hosts may be unloaded only
    * when this is empty, so a turn waiting on a question (still `running`) keeps it loaded (opencode `:1177`).
    */
-  const driving = () =>
-    Effect.flatMap(Clock.currentTimeMillis, at => Effect.map(journal.drivenBy({ owner, at }), rows => ({ runIds: rows.map(row => row.run_id) })))
+  const driving = () => Effect.map(journal.drivenBy({ owner }), rows => ({ runIds: rows.map(row => row.run_id) }))
 
   /** `runs.handover`: the runs driven now, each to stop at its next step boundary (see `boundary`). */
   const handover = () =>
-    Effect.andThen(
-      Effect.sync(() => {
-        options.drivers.handingOver = true
-      }),
-      driving(),
-    )
+    Effect.gen(function* () {
+      // Read the driven runs before stopping new work: a drive that reaches its boundary while this query runs releases
+      // its lease, and the runs handed over are the ones this process drove at this moment.
+      const rows = yield* journal.drivenBy({ owner })
+      options.drivers.handingOver = true
+      const runIds = rows.map(row => row.run_id)
+      yield* Effect.forEach(runIds, runId => journal.markHandedOver({ runId }), { discard: true })
+
+      return { runIds }
+    })
 
   const start = (input: typeof runsStart.input.Type) => startSeeded(input, Effect.void)
 
@@ -1542,7 +1655,7 @@ const makeEngine = (options: {
           message: `no plugin registers run kind ${input.kind}; use one of [${known.join(', ')}] or install the plugin that provides it`,
         })
       }
-      const runId = input.runId ?? crypto.randomUUID()
+      const runId = input.runId ?? WallClock.randomId()
       const pin = yield* kernel.pin
       const initial = RunLifecycle.initial(runId)
       const timeoutMillis = input.timeoutMillis ?? kinds.find(entry => entry.kind === input.kind)?.timeoutMillis
@@ -1561,6 +1674,7 @@ const makeEngine = (options: {
             pin: { identity: pin.identity, plugins: pin.plugins },
             timeoutMillis,
             project,
+            exclusiveKey: input.exclusiveKey,
           }
           if (input.parentRunId !== undefined) spec.parentRunId = input.parentRunId
           const created = yield* journal.createRun(spec)
@@ -1573,22 +1687,44 @@ const makeEngine = (options: {
           // A deferred start journals the row and answers; the caller's fork drives it by starting the same id again
           // (that call finds the row, and `kick` advances it). Recovery drives one left queued by a crash.
           if (input.deferDrive === true) return Option.some(summary(yield* load(runId)))
+
           parkedPins.set(runId, pin)
           // `advance` keeps the pin when the run parks and releases it otherwise; a failed or interrupted start releases it here.
           return Option.some(yield* advance(runId, { rePin: false, steal: true }))
         }).pipe(Effect.onError(() => releasePin(runId))),
       )
-      const settled = Option.isSome(started) ? started.value : yield* Effect.andThen(pin.release, kick(runId))
+      if (Option.isSome(started)) {
+        yield* notifyParent(started.value)
+        return started.value
+      }
+      yield* pin.release
+      // Not created: this id already exists (idempotent start), or another run holds the exclusive key and answers.
+      const holder =
+        input.exclusiveKey === undefined || Option.isSome(yield* journal.loadRun(runId))
+          ? Option.none<string>()
+          : yield* journal.liveExclusive(input.exclusiveKey)
       // A run started as a child (`parentRunId`) can settle on this very drive, and its parent parks on a `child` wait:
       // this is the one settle path outside `exclusiveAdvance`, so it notifies the parent here, after the child's lock.
+      const settled = yield* kick(Option.getOrElse(holder, () => runId))
       yield* notifyParent(settled)
+
       return settled
     }).pipe(Effect.withSpan('run start', { attributes: { kind: input.kind } }))
+
+  const fence = (input: { readonly runId: string; readonly epoch: number }) =>
+    Effect.andThen(
+      load(input.runId),
+      Effect.map(journal.fence(input), held => ({ held })),
+    )
+
+  const lease = (runId: string) =>
+    Effect.map(load(runId), row => ({ runId: row.run_id, state: row.state, epoch: row.epoch, owner: row.owner, leaseUntil: row.lease_until }))
 
   const get = (runId: string) =>
     Effect.gen(function* () {
       const row = yield* load(runId)
       const activities = yield* journal.activities(runId)
+
       const detail: RunDetail = {
         ...summary(row),
         input: row.input,
@@ -1616,6 +1752,7 @@ const makeEngine = (options: {
             : { key: wait.key, by: payload.by, reason: payload.reason, data: payload.data },
       })
       const run = yield* kick(wait.runId)
+
       const delivery: SignalDelivery = { runId: wait.runId, key: wait.key, recorded, state: run.state }
       return delivery
     })
@@ -1651,6 +1788,7 @@ const makeEngine = (options: {
       const delivered = yield* Effect.forEach(waits, wait =>
         wakeWait({ runId: wait.run_id, key: wait.key }, input.data === undefined ? { by, reason: 'event' } : { by, reason: 'event', data: input.data }),
       )
+
       return { delivered }
     }).pipe(Effect.withSpan('runs signal', { attributes: { event: input.event } }))
 
@@ -1743,6 +1881,7 @@ const makeEngine = (options: {
   const recordOf = (runId: string) =>
     Effect.gen(function* () {
       const row = yield* load(runId)
+
       return RunRecords.build({
         runId: row.run_id,
         kind: row.kind,
@@ -1786,7 +1925,7 @@ const makeEngine = (options: {
             error.kind === 'MissingImpl' ? Effect.succeed({ input: row.input, threadId: row.thread_id }) : Effect.fail(error),
           ),
         )
-      const runId = crypto.randomUUID()
+      const runId = WallClock.randomId()
       const seed = Effect.andThen(
         journal.copySteps({ from: row.run_id, to: runId, names: kept.map(step => step.name) }),
         journal.putRecord({ runId, name: 'run:fork', data: { from: row.run_id, through: input.through } }),
@@ -1794,6 +1933,7 @@ const makeEngine = (options: {
       const startInput: StartInput = { kind: row.kind, input: forked.input, runId }
       if (forked.threadId !== null) startInput.threadId = forked.threadId
       const run = yield* startSeeded(startInput, seed, row.project)
+
       const result: RunForked = { run, from: row.run_id, through: input.through, threadId: forked.threadId }
       return result
     }).pipe(Effect.withSpan('run fork', { attributes: { runId: input.runId, through: input.through } }))
@@ -1806,6 +1946,7 @@ const makeEngine = (options: {
       const children = yield* journal.children(runId)
       const removed = (yield* Effect.forEach(children, child => deleteTree(child.run_id))).flat()
       yield* exclusive(runId, journal.deleteRun(runId))
+
       return [...removed, runId]
     })
 
@@ -1829,6 +1970,7 @@ const makeEngine = (options: {
           )
       }
       const pruned = (yield* Effect.forEach(rows, row => deleteTree(row.run_id))).flat()
+
       return { pruned }
     }).pipe(Effect.withSpan('runs prune'))
 
@@ -1862,6 +2004,7 @@ const makeEngine = (options: {
       const state = RunLifecycle.read(row.snapshot).state
       if (RunLifecycle.isFinal(state)) return { _tag: 'settled' as const, run: summary(row) }
       const result = yield* resumeStranded(row)
+
       if (Option.isNone(result)) return { _tag: 'leased' as const, runId: row.run_id, owner: row.owner ?? 'this process', until: row.lease_until ?? 0 }
       const advanced = result.value
       if (advanced._tag === 'Advanced') return { _tag: 'resumed' as const, run: advanced.run }
@@ -1873,6 +2016,7 @@ const makeEngine = (options: {
     drive,
     exclusiveAdvance,
     kick,
+    forceStop,
     answer,
     boundTo,
     watch,
@@ -1882,6 +2026,8 @@ const makeEngine = (options: {
     handover,
     start,
     get,
+    lease,
+    fence,
     load,
     caller,
     stopper,
@@ -1962,6 +2108,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsApprove,
       runsReject,
       runsGet,
+      runsLease,
+      runsFence,
       runsList,
       runsWatch,
       runsKinds,
@@ -1983,6 +2131,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsStorage,
       runsSimulate,
       runsElsewhere,
+      runsStatusLines,
+      runsElsewhereLines,
       runsDrive,
       runsBody,
     ],
@@ -2009,6 +2159,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           if (grant === undefined && owner) return undefined
           const kernel = yield* Kernel
           const listed = yield* Effect.result(kernel.invoke(runsKinds, {}))
+
           // Not every gated operation repeats this lookup in its implementation: an unreadable registry is a refusal.
           if (listed._tag === 'Failure')
             return {
@@ -2043,6 +2194,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           if (Option.isNone(loaded.success)) return undefined
           const kind = loaded.success.value.kind
           const refusal = yield* startRefusal(kind)
+
           return refusal === undefined ? undefined : { kind, refusal }
         })
       /**
@@ -2072,34 +2224,33 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           const direct = yield* journal.loadRun(raw)
           if (Option.isSome(direct)) return direct.value.run_id
           const resolution = yield* resolveIdPrefix({ raw, candidates: prefix => journal.matchingRunIds(prefix) })
-          switch (resolution._tag) {
-            case 'Found':
-              return resolution.id
-            case 'TooShort':
-              return yield* Effect.fail(
+          return yield* Match.valueTags(resolution, {
+            Found: found => Effect.succeed(found.id),
+            TooShort: short =>
+              Effect.fail(
                 new RunNotFound({
-                  runId: resolution.prefix,
-                  message: `run id ${resolution.prefix} is shorter than ${minIdPrefix} characters`,
+                  runId: short.prefix,
+                  message: `run id ${short.prefix} is shorter than ${minIdPrefix} characters`,
                   hint: 'Pass at least the first 8 characters `notre runs list` prints, or the whole run id.',
                 }),
-              )
-            case 'Ambiguous':
-              return yield* Effect.fail(
+              ),
+            Ambiguous: ambiguous =>
+              Effect.fail(
                 new RunStateConflict({
-                  runId: resolution.prefix,
+                  runId: ambiguous.prefix,
                   state: 'waitingApproval',
-                  message: `${resolution.candidates.length} runs start with ${resolution.prefix}: ${resolution.candidates.slice(0, 3).join(', ')}`,
+                  message: `${ambiguous.candidates.length} runs start with ${ambiguous.prefix}: ${ambiguous.candidates.slice(0, 3).join(', ')}`,
                   hint: 'Pass more characters of the run id you meant.',
                 }),
-              )
-            case 'None':
-              return yield* Effect.fail(
+              ),
+            None: none =>
+              Effect.fail(
                 new RunNotFound({
-                  runId: resolution.prefix,
-                  message: `no run ${resolution.prefix}; \`notre runs list\` shows the runs this installation holds`,
+                  runId: none.prefix,
+                  message: `no run ${none.prefix}; \`notre runs list\` shows the runs this installation holds`,
                 }),
-              )
-          }
+              ),
+          })
         })
       /** `runs approve` without a run id: the one run waiting for approval, when exactly one is. */
       const oneWaitingApproval: Effect.Effect<string, RunNotFound | RunStateConflict | JournalError> = Effect.gen(function* () {
@@ -2122,6 +2273,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
               hint: `Name one of them: \`notre runs approve ${first.run_id}\` (\`notre inbox\` lists them all).`,
             }),
           )
+
         return first.run_id
       })
       /** Runs `use` on the full id a caller typed, so the prefix a list prints works everywhere a run id is taken. */
@@ -2155,6 +2307,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         ...(options.storageWarning === false ? [] : [Housekeeping.storageCheckLoop({ warning: options.storageWarning ?? {}, retention: options.retention })]),
       ]
       for (const loop of housekeeping) yield* Effect.forkScoped(Effect.flatMap(handle.ready, kernel => Effect.provideService(loop, Kernel, kernel)))
+
       const kindGranted = (input: typeof runsStart.input.Type) =>
         Effect.map(startRefusal(input.kind), refusal =>
           refusal === undefined ? Verdict.allow : Verdict.deny(startRefusalText(`starting run kind ${input.kind}`, refusal).reason),
@@ -2197,10 +2350,11 @@ export const runsPlugin = (options: RunsOptions = {}) => {
                 if (state !== 'running') return yield* conflict(runId, state, `run ${runId} is ${state}; only a running run can be paused`)
                 const recorded = yield* journal.recordSignal({
                   runId,
-                  signalId: `pause:${crypto.randomUUID()}`,
+                  signalId: `pause:${WallClock.randomId()}`,
                   kind: 'pause',
                   payload: { key: null, ...(yield* engine.stopper), reason: 'paused' },
                 })
+
                 return { recorded, run: summary(row) }
               }),
             ),
@@ -2218,7 +2372,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
                   kind: 'cancel',
                   payload: { key: null, ...(yield* engine.stopper), reason: input.reason ?? 'cancelled' },
                 })
-                return { recorded, run: yield* engine.kick(runId) }
+
+                return { recorded, run: input.force === true ? yield* engine.forceStop(runId) : yield* engine.kick(runId) }
               }),
             ),
         }),
@@ -2237,7 +2392,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           run: input => withRunId(input.runId, runId => engine.answer({ ...input, runId, kind: 'reject' })),
         }),
         contribute(runsGet).impl({ name: 'journal', run: input => withRunId(input.runId, engine.get) }),
-        replayApprovals,
+        contribute(runsLease).impl({ name: 'journal', run: input => withRunId(input.runId, engine.lease) }),
+        contribute(runsFence).impl({ name: 'journal', run: input => withRunId(input.runId, runId => engine.fence({ runId, epoch: input.epoch })) }),
         contribute(runsList).impl({
           name: 'journal',
           run: input =>
@@ -2250,6 +2406,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
                 threadId,
                 project: input.project,
               })
+
               return rows.map(summary)
             }),
         }),
@@ -2284,6 +2441,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           name: 'elsewhere',
           run: input => elsewhereChecked(input, { probes: options.probes, budgets: options.elsewhereProbe }),
         }),
+        // The rows `notre status` prints under Activity and Elsewhere, through `runs.list` and `runs.elsewhere`.
+        ...statusLines,
         // Its leftover kind: contributed only when the leftovers plugin is in the generation too.
         ...runLeftovers,
         // Its activity kind: contributed only when the activity plugin is in the generation too.
@@ -2299,7 +2458,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
             phase: 'finalize',
             name: 'ui-runs',
             map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
-              Effect.succeed(input.slot === undefined ? [...entries, runsPanel, elsewherePanel, runRowKind] : entries),
+              Effect.succeed(input.slot === undefined ? [...entries, runsPanel, elsewherePanel, runRowKind, runsStatusItem, elsewhereStatusItem] : entries),
           }),
         }),
       ]

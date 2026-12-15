@@ -1,0 +1,3 @@
+$ notre sessions import codex:codex-1
+imported codex:codex-1 as thread <thread>: Add rate limiting to the login endpoint
+continue it with `notre repl --resume <thread>`

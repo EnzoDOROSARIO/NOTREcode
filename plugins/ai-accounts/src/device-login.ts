@@ -1,11 +1,11 @@
-import { Duration, Effect, Option, PlatformError, Ref, Schema, Stream } from 'effect'
+import { Duration, Effect, Option, PlatformError, Record, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { AccountKind } from './contracts.ts'
 import { drivers, profileEnvironment, type CliOutput, type ProfileEnvironment } from './drivers.ts'
 
 /**
  * Signing one provider in on the target's own official CLI through the device-authorization grant it documents
- * (`plans/work/fleet-accounts-research.md` §7(c)): `codex login --device-auth` under `CODEX_HOME`, `copilot login
+ * (`plugins/ai-accounts/README.md`): `codex login --device-auth` under `CODEX_HOME`, `copilot login
  * --device-code` under `COPILOT_HOME`. No credential crosses a machine, no provider auth endpoint is polled from here and
  * no refresh or token material is read: the CLI writes its own login where it always does, and this adapter answers with a
  * typed challenge and a typed record of whether the login happened.
@@ -66,7 +66,7 @@ export const deviceLoginShapes = {
     prompt: /one-time code[:：]?/iu,
     code: codeGrammar,
   },
-} as const satisfies Record<DeviceLoginProvider, DeviceLoginShape>
+} as const satisfies Record.ReadonlyRecord<DeviceLoginProvider, DeviceLoginShape>
 
 /** Credentials that authenticate the CLI another way than the grant this login is about to make. */
 const scrubbedCredentials = {
@@ -290,6 +290,7 @@ const readLines = Effect.fn('provider device login read')(function* (
   )
   const leftover = yield* Ref.get(state)
   if (leftover.pending.length > 0) yield* emit(decoder.decode(leftover.pending).replace(/\r$/u, ''))
+
   return (yield* Ref.get(state)).kept
 })
 
@@ -312,9 +313,7 @@ const exchange = (
 ): Effect.Effect<Exchange, DeviceLoginFailed> =>
   Effect.scoped(
     Effect.gen(function* () {
-      const environment = Object.fromEntries(
-        Object.entries(deviceLoginEnvironment(provider, options.profileDir)).map(([name, value]) => [name, value ?? undefined]),
-      )
+      const environment = Record.map(deviceLoginEnvironment(provider, options.profileDir), value => value ?? undefined)
       const handle = yield* options.spawner
         .spawn(
           ChildProcess.make(options.binary, [...args], {
@@ -346,6 +345,7 @@ const exchange = (
         ],
         { concurrency: 'unbounded' },
       )
+
       return { stdout, stderr, exitCode: code === null ? null : Number(code) }
     }),
   )
@@ -442,6 +442,7 @@ const runLogin = Effect.fn('provider device login run')(function* (options: Devi
       `${driver.binary} does not report a signed-in ${provider} account after the device code was accepted (${reading.state})`,
       terminalStep(options, 'The device grant says the owner approved it; the CLI’s own status read is what this adapter trusts.'),
     )
+
   return { provider, challenge: challenge.value, confirmed: 'status' as const, method: reading.method, detail: reading.detail }
 })
 

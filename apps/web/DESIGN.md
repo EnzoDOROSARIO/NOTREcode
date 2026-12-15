@@ -8,7 +8,7 @@ these rules: `unslop` (passes, signs of slop), `emil-design-eng` and `review-ani
 
 Provenance of the page, pane and state rules: [dshfiles PR 271](https://github.com/astahmer/dshfiles/pull/271) (pinned
 head `5a2e93e31d7c`), adapted to the tokens here. The values are DSH's own (owner, round 4): the default theme paints
-dshfiles' neutral tones, indigo accent, status trios, radii, elevation and density text sizes
+dshfiles' neutral tones, indigo accent, status trios, elevation and density text sizes
 (`plugins/@dshfiles/ui-styles/src/theme.generated.css`, `plugins/@dshfiles/plugin-ui/src/styles.css`), and Settings
 keeps its geometry (see "Panels").
 
@@ -48,7 +48,7 @@ keeps its geometry (see "Panels").
     most one primary action; its destructive action comes last and separated by a divider, never beside Send. The same
     holds for every fact: a step, a count, a folder or a search field appears once per surface. Showing a fact twice was
     the visual councils' most frequent fix (the plan step and "2 to land" twice, Workspace repeating Folder, two search
-    fields on one phone page; `docs/research/council-and-design-lessons-2026-12-08.md`).
+    fields on one phone page).
 11. **Unknown is not empty.** Four states, four sentences: not read yet, reading, read-and-nothing, failed. A blank
     box means nothing and no one can tell which of the four it was. The mapping is in "Components" and every one of
     the four offers one recovery. Stale is not failed: a read the server refuses for this person, or one that is only
@@ -72,8 +72,7 @@ keeps its geometry (see "Panels").
 ## Type
 
 Interface family Geist, mono Geist Mono for code, ids and counts: DSH's pair, self-hosted (`src/web/fonts`, 29 + 23 KB
-latin variable woff2, Geist preloaded, `font-display: optional` so the text never reflows; council 2026-12-06,
-[docs/research/base-controls-2026-12-06.md](../../docs/research/base-controls-2026-12-06.md)). Other scripts fall back to
+latin variable woff2, Geist preloaded, `font-display: optional` so the text never reflows; council 2026-12-06). Other scripts fall back to
 the system face. Form controls inherit the page's face (preset globals), never the browser's 13.33 px system font.
 
 | Token (`--notre-text-*`) | Size | Use                                              |
@@ -88,6 +87,11 @@ the system face. Form controls inherit the page's face (preset globals), never t
 
 Line heights `none 1`, `snug 1.35` (titles), `tight 1.5` (rows), `code 1.55`, `base 1.6` (prose). Tracking
 `normal` everywhere under 16 px; `display -0.02em` only from 22 px. Numbers that change use `tabular-nums`.
+
+A chat reply follows DSH's prose, measured from its stylesheets: bold at 600, not the browser's 700; headings 24 px
+above and 8 px below so they group with what follows; lists indented 1.25 em with 4 px between items and muted
+markers; inline code 0.9 em with 4 px of side padding, no border, and `box-decoration-break: clone` across a line end;
+links in the accent at 500, no underline, a dotted one on hover. A phone reads prose at no less than 15 px.
 
 ## Spacing and density
 
@@ -123,21 +127,23 @@ Semantic tokens only (`--notre-color-*`). Light is the base; dark follows `prefe
 scheme (`data-scheme` on `<html>`), and a built-in theme (`data-theme`: `warm`, `contrast`) repaints the same tokens in
 both schemes. The table is the default theme (DSH's tones, `--dshx-tone-N` as sRGB); the others are in "Themes".
 
-| Token                                                 | Light                       | Dark                        | Use                                              |
-| ----------------------------------------------------- | --------------------------- | --------------------------- | ------------------------------------------------ |
-| `bg`                                                  | #fefcfa                     | #15120f                     | page                                             |
-| `bg-sidebar`                                          | #f4f2f0                     | #1e1b19                     | sidebar (DSH's nav tone)                         |
-| `bg-raised`                                           | #fefcfa                     | #23201d                     | cards, popovers, dialog                          |
-| `bg-muted`                                            | #ebe9e7                     | #292623                     | inputs, chips, user bubble                       |
-| `bg-code`                                             | #f4f2f0                     | #1b1815                     | code and diff blocks                             |
-| `bg-hover` / `bg-active`                              | ink 6 / 8 %                 | ink 7 / 10 %                | row hover / pressed or selected                  |
-| `bg-inverse` / `fg-inverse`                           | #312d29 / #fefcfa           | #dad7d3 / #15120f           | primary button                                   |
-| `border` / `border-strong`                            | #dedcda / #d6d4d2           | #2f2c29 / #393633           | hairlines / control outlines                     |
-| `fg` / `fg-muted` / `fg-subtle`                       | #1b1a19 / #646362 / #6a6967 | #eae7e4 / #a7a4a1 / #94928f | three text roles                                 |
-| `accent` (+`-fg`, `-subtle`, `-ink`)                  | #3b5bd4                     | #839ffc                     | focus, selection, unread, links                  |
-| `success` / `warning` / `danger` (+`-subtle`, `-ink`) | #00792f / #805400 / #a83634 | #65c67d / #dca331 / #fa8880 | status                                           |
-| `info` (+`-subtle`, `-ink`)                           | #0a6a82                     | #5cc4dc                     | a note, a hint: neither selection nor an outcome |
-| `focus`                                               | accent                      | accent                      | focus ring                                       |
+| Token                                                                                     | Light                                 | Dark                                  | Use                                              |
+| ----------------------------------------------------------------------------------------- | ------------------------------------- | ------------------------------------- | ------------------------------------------------ |
+| `bg`                                                                                      | #fefcfa                               | #15120f                               | page                                             |
+| `bg-sidebar`                                                                              | #f4f2f0                               | #1e1b19                               | sidebar (DSH's nav tone)                         |
+| `bg-raised`                                                                               | #fefcfa                               | #23201d                               | cards, popovers, dialog                          |
+| `bg-muted`                                                                                | #ebe9e7                               | #292623                               | inputs, chips, user bubble                       |
+| `bg-code`                                                                                 | #f4f2f0                               | #1b1815                               | code and diff blocks                             |
+| `bg-hover` / `bg-active`                                                                  | ink 6 / 8 %                           | ink 7 / 10 %                          | row hover / pressed or selected                  |
+| `bg-inverse` / `fg-inverse`                                                               | #312d29 / #fefcfa                     | #dad7d3 / #15120f                     | primary button                                   |
+| `border` / `border-strong`                                                                | #dedcda / #d6d4d2                     | #2f2c29 / #393633                     | hairlines / control outlines                     |
+| `fg` / `fg-muted` / `fg-subtle`                                                           | #1b1a19 / #646362 / #6a6967           | #eae7e4 / #a7a4a1 / #94928f           | three text roles                                 |
+| `accent` (+`-fg`, `-subtle`, `-ink`)                                                      | #3b5bd4                               | #839ffc                               | focus, selection, unread, links                  |
+| `success` / `warning` / `danger` (+`-subtle`, `-ink`)                                     | #00792f / #805400 / #a83634           | #65c67d / #dca331 / #fa8880           | status                                           |
+| `info` (+`-subtle`, `-ink`)                                                               | #0a6a82                               | #5cc4dc                               | a note, a hint: neither selection nor an outcome |
+| `kind-thread` / `kind-message` / `kind-backlog` / `kind-file`                             | #006384 / #664787 / #834510 / #5c5c00 | #7acae9 / #cbafed / #ebaf86 / #c1c37e | a palette row's glyph, one per object kind       |
+| `kind-thread-subtle` / `kind-message-subtle` / `kind-backlog-subtle` / `kind-file-subtle` | #c2dfeb / #ded4ec / #ecd4c4 / #dadcc1 | #143643 / #372c44 / #432b1b / #333417 | the plate under that glyph                       |
+| `focus`                                                                                   | accent                                | accent                                | focus ring                                       |
 
 In light a card or popover is the page's own tone, as in DSH: its hairline and elevation separate it. In dark DSH lifts
 the popover to tone 2, and `bg-muted` takes tone 3 so a chip inside a popover still shows.
@@ -152,12 +158,12 @@ against its painted background, in both schemes.
 Four jobs, one owner each. Accent is not a fifth job: it belongs to focus, selection and "primary next", so it never
 reports an outcome and never marks attention.
 
-| Job       | Shown by                                                                            | Never                                                  |
-| --------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| attention | `warning` glyph + word for a run parked on you, a degraded resource, a stale read   | accent, or a tint alone                                |
-| result    | `success` for done, `danger` for failed, `fg-subtle` for cancelled                  | a status the run has not reached yet                   |
-| identity  | a thread's own mark where a view shows one (its initial); no identity hue ships yet | the status color of an unrelated run                   |
-| data      | `fg` / `fg-muted` figures in mono with `tabular-nums`; `bg-code` for a diff         | `success` / `danger` for a number that is not a result |
+| Job       | Shown by                                                                                                                                                                           | Never                                                   |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| attention | `warning` glyph + word for a run parked on you, a degraded resource, a stale read                                                                                                  | accent, or a tint alone                                 |
+| result    | `success` for done, `danger` for failed, `fg-subtle` for cancelled                                                                                                                 | a status the run has not reached yet                    |
+| identity  | the plate of a palette row's glyph, one hue per object kind (`kind-thread`, `kind-message`, `kind-backlog`, `kind-file`); a thread's own mark where a view shows one (its initial) | the status color of an unrelated run, an `agent-*` slot |
+| data      | `fg` / `fg-muted` figures in mono with `tabular-nums`; `bg-code` for a diff                                                                                                        | `success` / `danger` for a number that is not a result  |
 
 `warning` is attention, not selection: a selected row is a wash and an accent edge, never amber, and "needs you" is the
 diamond beside it. `success` / `danger` are outcomes and appear where something ended (a run, a step, a check), not on
@@ -203,7 +209,7 @@ dialog), `control` (none: a bordered control at rest has no shadow). On dark eac
    never width/height/top/left.
 2. Press: a fill or colour shift on `:active`, no transform, as Linear does: every button and `role="button"` lays the
    `bg-active` wash over its own fill, one step darker on a ghost or raised control and a filled one's fill one step
-   deeper; 32 px × 0.98 moved 0.6 px and read as nothing (lead, 2026-12-06, `docs/research/base-controls-2026-12-06.md`).
+   deeper; 32 px × 0.98 moved 0.6 px and read as nothing (lead, 2026-12-06).
    Enter: opacity + 4 px rise from `scale(0.98)`, never `scale(0)`. Exit faster than enter.
 3. No animation on the palette, picker or anything opened by a key. Live state (a running tool, the streaming caret)
    may pulse opacity; nothing else loops.
@@ -217,7 +223,7 @@ needs color gets a status dot, not a colored icon.
 
 ## Components
 
-The primitives live in [`src/web/ui/`](src/web/ui) and render on the gallery page (`/?gallery`). Each has these
+The primitives live in [`packages/web-plugin/src/parts.ts`](../../packages/web-plugin/src/parts.ts) and render on the gallery page (`/?gallery`). Each has these
 states; a view that needs another variant adds it there, not inline.
 
 | Component               | Variants                                                                                                                                                                                                                                                                                                          | States                                                                                                                                                  |
@@ -258,6 +264,30 @@ Sample: `runs.list` failing draws a `PanelParts.error` in `danger-subtle` readin
 recovery "Check the kernel is running, then Retry" and one `Retry` button; the pane keeps its header and title, and the
 same read retried from the palette shows the same sentence, so the surface is never a dead end.
 
+## Timeline
+
+A thread's timeline sits as close as dshfiles' chat: 12 px around a reply and between flow items, 28 px above a
+person's message so each turn starts visibly, tool and thought rows at a 24 px line pitch, and the live "Working for"
+line in `xs`. An earlier reply's hover-only actions take no height on a wide pointer screen; on touch they stay visible
+with 44 px targets. dshfiles' 4 px between rows was not copied: our timeline mixes chips, receipts and cards that need
+more air.
+
+A burst of commands never flashes rows in and out: a running call joins its burst's group from the first call (same
+group key until the last settles), and the group's head names the current step ("Run <command> · Ran 2 commands") with
+a pulsing icon. A command's tip holds at most 3 lines or 240 characters. `test/timeline-burst.system.test.ts` drives
+the real page through a burst. Not built yet: a minimum time a label stays (about 400 ms) and a "+N lines" label for a
+heredoc.
+
+## Small add-flows
+
+A short task tied to one control (at most three steps, reversible, nothing destructive) opens in a popover anchored on
+that control, never a centred modal; a modal only pauses the app for a decision, and never sits over typed input. Add
+a machine and Clone a repository follow it: a ← in their header returns to the picker they came from with the draft
+kept, Escape and a press outside keep the draft too, and Connect runs in the background while the picker's chip reads
+"Connecting box…", then picks the machine or reads "Retry box". A newly paired computer that cannot open the
+composer's folder clears it and offers Choose folder. On a phone the popover is a bottom sheet whose action stays
+reachable with the keyboard open.
+
 ## Panels
 
 1. **The tab names the panel.** On a wide screen a panel's header does not repeat its tab's title (the `h1` stays for
@@ -281,7 +311,7 @@ same read retried from the palette shows the same sentence, so the surface is ne
 8. **A sheet holds the scroll.** A view's own sheet (a confirm card, a filters sheet) scrolls inside itself, caps its
    height in viewport units (`min(90dvh, …)`: a percentage measures the page it sits in — as tall as the list — and caps
    nothing) and sets `overscroll-behavior: contain`; while it decides something it marks itself `data-scroll-lock`, which
-   stops the pane behind it (`packages/docklayout`, dock body and phone body) from scrolling at all.
+   stops the pane behind it (`plugins/docklayout`, dock body and phone body) from scrolling at all.
 
 Sample: on a 1280 px viewport, a 360 px thread-list pane would take the desktop inset and 14 px rows under a viewport
 rule, truncating each status word to a dot and letting the row menu overlap the title; measuring the pane, it takes the

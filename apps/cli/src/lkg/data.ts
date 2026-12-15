@@ -10,35 +10,34 @@ const withDatabase = <A, E>(options: { readonly filename: string; readonly use: 
 const noMigrations: ReadonlyArray<MigrationRef> = []
 
 const Row = Schema.Struct({ plugin: Schema.String, id: Schema.String })
+const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 
 /** The `_migrations` rows of a database, opened read-only. A missing file or table is an empty list. */
-const readMigrations = (filename: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    if (!(yield* fs.exists(filename))) return noMigrations
-    return yield* withDatabase({
-      filename,
-      use: sql =>
-        Effect.gen(function* () {
-          const tables = yield* sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name = '_migrations'`
-          if (tables.length === 0) return noMigrations
-          const rows = yield* sql`SELECT plugin, id FROM _migrations ORDER BY plugin, id`
-          return yield* Schema.decodeUnknownEffect(Schema.Array(Row))(rows)
-        }),
-    })
+const readMigrations = Effect.fn('migrations read')(function* (filename: string) {
+  const fs = yield* FileSystem.FileSystem
+  if (!(yield* fs.exists(filename))) return noMigrations
+  return yield* withDatabase({
+    filename,
+    use: sql =>
+      Effect.gen(function* () {
+        const tables = yield* sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name = '_migrations'`
+        if (tables.length === 0) return noMigrations
+        const rows = yield* sql`SELECT plugin, id FROM _migrations ORDER BY plugin, id`
+        return yield* decodeRows(rows)
+      }),
   })
+})
 
 /**
  * Copies a live database through SQLite itself (`VACUUM INTO` on a read-only connection): a consistent snapshot even
  * while another `notre` writes, and the live file is never opened for writing.
  */
-const snapshotDatabase = (options: { readonly from: string; readonly to: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    yield* fs.makeDirectory(path.dirname(options.to), { recursive: true })
-    yield* withDatabase({ filename: options.from, use: sql => sql.unsafe(`VACUUM INTO '${options.to.replaceAll("'", "''")}'`) })
-  })
+const snapshotDatabase = Effect.fn('snapshot database')(function* (options: { readonly from: string; readonly to: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  yield* fs.makeDirectory(path.dirname(options.to), { recursive: true })
+  yield* withDatabase({ filename: options.from, use: sql => sql.unsafe(`VACUUM INTO '${options.to.replaceAll("'", "''")}'`) })
+})
 
 /**
  * Migrations in the data that a build does not know, for the plugins the build does know. Migrations are forward-only:
@@ -52,16 +51,15 @@ const migrationsNewerThan = (options: { readonly data: ReadonlyArray<MigrationRe
 }
 
 /** Where the installation keeps its database: the runtime's own config resolution, else the default location. */
-const liveDatabase = (home: string) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const fallback = path.join(home, 'data', 'notrecode.sqlite')
-    const runtime = yield* Effect.promise(() => import('@notrecode/runtime'))
-    return yield* runtime.loadConfig({ project: null }).pipe(
-      Effect.map(config => config.sqlite),
-      Effect.orElseSucceed(() => fallback),
-    )
-  })
+const liveDatabase = Effect.fn('live database')(function* (home: string) {
+  const path = yield* Path.Path
+  const fallback = path.join(home, 'data', 'notrecode.sqlite')
+  const runtime = yield* Effect.promise(() => import('@notrecode/runtime'))
+  return yield* runtime.loadConfig({ project: null }).pipe(
+    Effect.map(config => config.sqlite),
+    Effect.orElseSucceed(() => fallback),
+  )
+})
 
 /**
  * The warning a stored build prints when the installation's data moved past it, with the way out. Empty when compatible.

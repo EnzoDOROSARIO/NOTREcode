@@ -35,6 +35,7 @@ const handshake = (
       pairingSecret: () => Effect.succeed(options.hostSecret ?? new Uint8Array(32).fill(7)),
     })
     const session = yield* client.finish(host.reply)
+
     return { installation, client: session, host: host.session, reply: host.reply, start: client }
   })
 
@@ -42,6 +43,7 @@ const send = (session: SecureSession, text: string) =>
   Effect.gen(function* () {
     const out = wire()
     yield* session.send(Bytes.fromText(text), out.write)
+
     const [record] = out.records
     if (record === undefined) throw new Error('no record written')
     return record

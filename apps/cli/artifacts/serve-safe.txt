@@ -1,4 +1,4 @@
-$ mao serve --safe --port 0
-safe mode: core plugins only, no profile or project plugins (no profile settings, no project config, no plugin files). Drop --safe or unset MAOCODE_SAFE to boot normally.
+$ notre serve --safe --port 0
+safe mode: core plugins only, no profile or project plugins (no profile settings, no project config, no plugin files). Drop --safe or unset NOTRECODE_SAFE to boot normally.
 <address>
-# <tmp>/home/servers/served.json: {"safe":true,"safeHint":"Restart without --safe or unset MAOCODE_SAFE to boot with this installation's profile, project config and plugin files."}
+# <tmp>/home/servers/served.json: {"safe":true,"safeHint":"Restart without --safe or unset NOTRECODE_SAFE to boot with this installation's profile, project config and plugin files."}

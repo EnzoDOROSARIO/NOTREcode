@@ -1,7 +1,7 @@
-$ mao threads show <thread>
+$ notre threads show <thread>
 <id>	first
 created <time> · updated <time> · project <project>
-model scripted/fast · 1 change(s): mao threads model <id>
+model scripted/fast · 1 change(s): notre threads model <id>
 1	human:local	first
 2	agent:default	[Model scripted/default] One.
 3	human:local	second

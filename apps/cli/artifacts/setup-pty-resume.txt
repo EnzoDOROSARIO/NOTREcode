@@ -1,4 +1,4 @@
-$ mao setup --skip ai-accounts/import-dsh  # the same scratch home, after Skip, Later and a quit
+$ notre setup --skip ai-accounts/import-dsh  # the same scratch home, after Skip, Later and a quit
 Picking up where you left off: Recommended plugins
 ✓ Trust this project
 ✓ Bring your accounts over from DSH
@@ -12,4 +12,4 @@ Picking up where you left off: Recommended plugins
   Skip (stop asking) 
   Later 
   Later, and the remaining optional steps error: setup stopped
-hint: Run `mao setup` again to continue where you left off.
+hint: Run `notre setup` again to continue where you left off.

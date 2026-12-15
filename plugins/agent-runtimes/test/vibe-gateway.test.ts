@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Schema } from 'effect'
-import { vibeProtocol, type ExternalEvent } from '../src/index.ts'
+import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
+import { vibeProtocol } from '../src/index.ts'
 
 /**
  * Shape-locked from the 2026-12-01 dogfood: a Mistral gateway failure reaches Vibe's HTTP client as an error object whose

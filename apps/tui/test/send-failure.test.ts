@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { localConnection } from '@notrecode/sdk'
 import { messagesList, messagesSend, type Thread, threadsCreate, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
@@ -85,6 +86,7 @@ const deliver = (connection: Local, tui: Driven, commands: ReadonlyArray<Paramet
   Effect.gen(function* () {
     const answered: Array<Msg> = []
     for (const command of commands) yield* runCommand(connection, command, msg => Effect.sync(() => void answered.push(msg)))
+
     for (const msg of answered) tui.send(msg)
     return answered
   })

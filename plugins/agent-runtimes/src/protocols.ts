@@ -1,20 +1,22 @@
 import { Context, Effect, Layer, Option, Schema } from 'effect'
+import type { ExternalRateLimitWindow } from '@notrecode/agent-runtime-contracts/accounts'
+import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
 import {
   claudeCodeAgentId,
   claudeCodeProtocolId,
   codexAgentId,
   codexProtocolId,
   copilotAgentId,
-  type ExternalEvent,
-  type ExternalProtocol,
-  type ExternalImage,
-  type ExternalPermissionPrompt,
-  type ExternalProtocolArgs,
-  type ExternalRateLimitWindow,
-  type McpGatewayServer,
   opencodeAgentId,
   vibeAgentId,
-} from '@notrecode/agent-runtime-contracts'
+} from '@notrecode/agent-runtime-contracts/ids'
+import type {
+  ExternalImage,
+  ExternalPermissionPrompt,
+  ExternalProtocol,
+  ExternalProtocolArgs,
+  McpGatewayServer,
+} from '@notrecode/agent-runtime-contracts/protocol'
 import { codexAppServerProtocol } from './protocol-codex-app-server.ts'
 import { codexConfigArgs } from './codex-config.ts'
 import { copilotProtocol } from './protocol-copilot.ts'
@@ -72,6 +74,25 @@ const ClaudeModelUsage = Schema.Struct({
   costUSD: Schema.optionalKey(Schema.Number),
 })
 
+/** A message another session sent this one, as Claude Code hands it to the model: `<cross-session-message from="…">…`. */
+const crossSessionPattern = /^\s*<cross-session-message\b[^>]*>([\s\S]*?)(?:<\/cross-session-message>\s*)?$/u
+
+/** The text of a user line that is another session's message; undefined for the person's own words or a tool result. */
+const crossSessionText = (content: string | ReadonlyArray<Schema.Json>): string | undefined => {
+  const texts =
+    typeof content === 'string'
+      ? [content]
+      : content.flatMap(raw => {
+          const block = decodeClaudeBlock(raw)
+          return Option.isSome(block) && block.value.type === 'text' ? [block.value.text] : []
+        })
+  for (const text of texts) {
+    const match = crossSessionPattern.exec(text)
+    if (match !== null) return (match[1] ?? '').trim()
+  }
+  return undefined
+}
+
 const ClaudeLine = Schema.Union([
   Schema.Struct({ type: Schema.Literal('rate_limit_event'), rate_limit_info: ClaudeRateLimitInfo }),
   // A background subagent finished: its outcome is the answer of the `Agent` call that started it.
@@ -87,6 +108,7 @@ const ClaudeLine = Schema.Union([
     type: Schema.Literal('system'),
     subtype: Schema.Literal('task_started'),
     tool_use_id: Schema.String,
+    task_id: Schema.optionalKey(Schema.String),
     task_type: Schema.Literal('local_agent'),
     is_backgrounded: Schema.optionalKey(Schema.Boolean),
   }),
@@ -253,7 +275,14 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
         activity:
           value.task_type === 'local_bash'
             ? { _tag: 'Backgrounded' }
-            : { _tag: 'Started', background: value.is_backgrounded ?? false, name: null, task: null, model: null },
+            : {
+                _tag: 'Started',
+                background: value.is_backgrounded ?? false,
+                name: null,
+                task: null,
+                model: null,
+                ...('task_id' in value && value.task_id !== undefined ? { agentId: value.task_id } : {}),
+              },
       },
     ])
   if (value.type === 'system' && 'tool_use_id' in value)
@@ -264,6 +293,8 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
         output: { status: value.status, summary: value.summary ?? null },
         isError: value.status !== 'completed',
       },
+      // A warm session's next turn starts from this report when it arrives after the turn that launched the task.
+      ...(value.subtype === 'task_notification' ? [{ _tag: 'Trigger' as const, source: 'task' as const, text: value.summary ?? value.status }] : []),
     ])
   if (value.type === 'system') {
     const events: Array<ExternalEvent> = [{ _tag: 'Session', sessionId: value.session_id }]
@@ -298,6 +329,8 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
     return Option.some(events)
   }
   if (value.type === 'user') {
+    const sent = crossSessionText(value.message.content)
+    if (sent !== undefined) return Option.some([{ _tag: 'Trigger', source: 'agent', text: sent }])
     if (typeof value.message.content === 'string') return Option.some([])
     const parent = value.parent_tool_use_id ?? null
     // A background subagent's launch answers its `Agent` call with metadata the CLI asks never to quote; the call's real
@@ -652,6 +685,8 @@ export const claudeCodeProtocol: ExternalProtocol = {
   images: true,
   parseLine: claudeEvents,
   permissionPrompt: claudePermissionPrompt,
+  // A result is the line that reports a turn's answer, whether or not a background subagent of the same CLI still runs.
+  resultLine: line => Option.exists(Option.flatMap(jsonOf(line), decodeClaudeTurnLine), decoded => decoded.type === 'result'),
   // Claude Code's tool names and inputs (claude 2.1.314).
   toolViews: [
     { tool: 'Read', label: 'Read', summary: ['{input.file_path}'], activity: cliActivity.read },
@@ -664,8 +699,10 @@ export const claudeCodeProtocol: ExternalProtocol = {
     { tool: 'Grep', label: 'Grep', summary: ['{input.pattern} in {input.path}', '{input.pattern}'], activity: cliActivity.searched },
     { tool: 'WebFetch', label: 'Fetch', summary: ['{input.url}'] },
     { tool: 'WebSearch', label: 'Search the web', summary: ['{input.query}'], activity: cliActivity.searched },
-    { tool: 'Agent', label: 'Subagent', summary: ['{input.description}'], result: ['{output.status}'] },
-    { tool: 'Task', label: 'Subagent', summary: ['{input.description}'] },
+    // dshfiles' subagent rows: a launch reads as its task, the delegation plugin's meta says its model and how it ended.
+    { tool: 'Agent', label: 'Subagent', icon: 'bot', summary: ['{input.description}'], title: 'summary', outcome: 'meta', activity: cliActivity.coordinated },
+    { tool: 'Task', label: 'Subagent', icon: 'bot', summary: ['{input.description}'], title: 'summary', outcome: 'meta', activity: cliActivity.coordinated },
+    { tool: 'SendMessage', label: 'Send message', icon: 'users', outcome: 'meta', activity: cliActivity.coordinated },
     { tool: 'TodoWrite', label: 'Plan' },
   ],
   // A headless claude whose stdin closed stops its background agents and commands 10 min after its last result and exits
@@ -717,6 +754,8 @@ export const codexProtocol: ExternalProtocol = {
   stdin: () => null,
   images: true,
   parseLine: codexEvents,
+  // A turn's answer is its `turn.completed` line: a CLI that exits cleanly before it lost the turn.
+  resultLine: line => Option.exists(Option.flatMap(jsonOf(line), decodeCodexLine), decoded => decoded.type === 'turn.completed'),
   toolViews: codexToolViews,
   // An ask-mode turn of this runtime runs on the app-server, which asks its questions on the thread.
   asksQuestions: true,
@@ -764,6 +803,7 @@ export const withProtocols = (extra: ReadonlyArray<ExternalProtocol>): Layer.Lay
     Protocols,
     Effect.gen(function* () {
       const protocols = yield* Protocols
+
       return [...protocols, ...extra]
     }),
   )

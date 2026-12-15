@@ -1,3 +1,3 @@
-$ mao chat new look --attach nope.png
+$ notre chat new look --attach nope.png
 error: --attach names no readable file: nope.png
 hint: Check the path (relative to the project) and retry; nothing was posted.

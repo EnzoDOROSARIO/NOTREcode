@@ -32,12 +32,14 @@ import { carrierLanPlugin } from '../src/plugin.ts'
 /** Only a reach that works can win: the relay starts 30 s behind here, so a connection that comes back inside the test's budget came back over the LAN. */
 const lanFirst: HeadStarts = { lan: Duration.zero, iroh: Duration.zero, relay: Duration.seconds(30) }
 
-const expandExposure = (entries: ReadonlyArray<string>) => entries.flatMap(entry => (entry === '@default' ? ['threads.list', 'devices.self'] : [entry]))
+const expandExposure = (options: { readonly expose: ReadonlyArray<string> }) =>
+  options.expose.flatMap(entry => (entry === '@default' ? ['threads.list', 'devices.self'] : [entry]))
 
 const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'reconnect.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -91,6 +93,7 @@ const installation = (options: { readonly relayUrl: string; readonly headStarts:
       Effect.forkScoped,
     )
     yield* Deferred.await(connected)
+
     return { kernel, peers: lan.peers }
   })
 
@@ -100,6 +103,7 @@ type Kernel = Effect.Success<ReturnType<typeof installation>>['kernel']
 const offerOn = (kernel: Kernel) =>
   Effect.gen(function* () {
     const offer = yield* kernel.invoke(pairingOffer, { method: 'code', grant: { expose: ['@default'] }, ttlSeconds: 600 })
+
     return { offer, code: offer.present.find(present => present.kind === 'code')?.value ?? '' }
   })
 
@@ -125,6 +129,7 @@ const pairOverLan = (serving: Kernel) =>
     const decided = yield* approveNext(serving, offer.id)
     const paired = yield* Fiber.join(joining)
     if (decided.deviceId === null) return yield* Effect.die(new Error('the approval registered no device'))
+
     return { paired, deviceId: decided.deviceId, dialer }
   })
 
@@ -174,6 +179,7 @@ describe('a LAN channel that drops', () => {
               Stream.runForEach(status => (status === 'reconnecting' ? Deferred.succeed(noticed, undefined) : Effect.void)),
               Effect.forkChild,
             )
+
             return noticed
           })
         for (const attempt of [1, 2, 3]) {

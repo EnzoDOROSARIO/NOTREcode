@@ -84,15 +84,15 @@ type Kernel = Context.Service.Shape<typeof KernelClient>
 const failed = (error: unknown) => Effect.succeed(ProfilesMessage.Failed({ message: describeError(error) }))
 
 /** `profiles.list`, then the active profile's `theme` and `layout` (`profiles.get`). */
-const readProfiles = (client: Kernel) =>
-  Effect.gen(function* () {
-    const list = yield* Effect.flatMap(client.invokeById('profiles.list', {}, { readOnly: true }), Schema.decodeUnknownEffect(ProfileList))
-    const active = list.active
-    // No profile applies (or the chosen one is gone): there is no document to read, and the defaults' look is `minimal`'s.
-    if (active === null || active.source === 'missing') return { list, look: noLook }
-    const detail = yield* Effect.flatMap(client.invokeById('profiles.get', { name: active.name }), Schema.decodeUnknownEffect(ProfileDocument))
-    return { list, look: { profile: active.name, theme: detail.document.theme ?? null, layout: detail.document.layout ?? null } }
-  })
+const readProfiles = Effect.fn('profiles read')(function* (client: Kernel) {
+  const list = yield* Effect.flatMap(client.invokeById('profiles.list', {}, { readOnly: true }), Schema.decodeUnknownEffect(ProfileList))
+  const active = list.active
+  // No profile applies (or the chosen one is gone): there is no document to read, and the defaults' look is `minimal`'s.
+  if (active === null || active.source === 'missing') return { list, look: noLook }
+  const detail = yield* Effect.flatMap(client.invokeById('profiles.get', { name: active.name }), Schema.decodeUnknownEffect(ProfileDocument))
+
+  return { list, look: { profile: active.name, theme: detail.document.theme ?? null, layout: detail.document.layout ?? null } }
+})
 
 export const ProfilesMessage = UiSchema.TaggedEnum({
   Loaded: { list: ProfileList, look: ProfileLook },
@@ -141,6 +141,7 @@ export class CompareProfile extends Command.Service<CompareProfile>()('profiles-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name, against }: { readonly name: string; readonly against: string | null }) =>
         client.invokeById('profiles.diff', against === null ? { name } : { name, against }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(ProfileComparison)),
@@ -160,6 +161,7 @@ export class LoadProfiles extends Command.Service<LoadProfiles>()('profiles-isla
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         readProfiles(client).pipe(
           Effect.map(({ list, look }) => ProfilesMessage.Loaded({ list, look })),
@@ -177,6 +179,7 @@ export class UseProfile extends Command.Service<UseProfile>()('profiles-island/U
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name }: { readonly name: string | null }) =>
         client.invokeById('profiles.use', name === null ? { clear: true } : { name }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(UseResult)),
@@ -198,6 +201,7 @@ export class CreateProfile extends Command.Service<CreateProfile>()('profiles-is
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name, description, fromCurrent }: { readonly name: string; readonly description: string; readonly fromCurrent: boolean }) => {
         // A description left empty is one the person did not give: the operation writes the document it is handed.
         const named = description === '' ? { name } : { name, description }
@@ -252,6 +256,7 @@ export class SaveProfile extends Command.Service<SaveProfile>()('profiles-island
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: {
         readonly name: string
         readonly rename: string | null
@@ -487,7 +492,7 @@ const rowView = (h: H, model: ProfilesModel, row: ProfileRow) => {
         .class(styles.text)
         .children(
           h.span.class(styles.name).children(row.name),
-          row.description === '' ? null : h.span.class(styles.meta).children(row.description),
+          row.description !== '' && h.span.class(styles.meta).children(row.description),
           h.span.class(styles.meta).children(sourceText(row)),
         ),
       h.div.class(styles.rowActions).children(
@@ -502,21 +507,19 @@ const rowView = (h: H, model: ProfilesModel, row: ProfileRow) => {
               .attr('aria-label', `Use the ${row.name} profile`)
               .class(buttonClasses.secondarySm)
               .children(model.busy === row.name ? 'Switching…' : 'Use'),
-        !editable(row) || model.editing === row.name
-          ? null
-          : Button(h, { props: { type: 'button' }, onPress: ProfilesMessage.EditAsked({ name: row.name }) })
-              .attr('id', `profile-edit-${row.name}`)
-              .attr('aria-label', `Edit the ${row.name} profile`)
-              .class(buttonClasses.ghostSm)
-              .children('Edit'),
-        current
-          ? null
-          : Button(h, { props: { type: 'button' }, onPress: ProfilesMessage.CompareAsked({ name: row.name }) })
-              .attr('id', `profile-compare-${row.name}`)
-              .attr('aria-label', `Compare ${row.name} with the active profile`)
-              .attr('aria-expanded', String(model.comparing === row.name))
-              .class(buttonClasses.ghostSm)
-              .children('Compare'),
+        !(!editable(row) || model.editing === row.name) &&
+          Button(h, { props: { type: 'button' }, onPress: ProfilesMessage.EditAsked({ name: row.name }) })
+            .attr('id', `profile-edit-${row.name}`)
+            .attr('aria-label', `Edit the ${row.name} profile`)
+            .class(buttonClasses.ghostSm)
+            .children('Edit'),
+        !current &&
+          Button(h, { props: { type: 'button' }, onPress: ProfilesMessage.CompareAsked({ name: row.name }) })
+            .attr('id', `profile-compare-${row.name}`)
+            .attr('aria-label', `Compare ${row.name} with the active profile`)
+            .attr('aria-expanded', String(model.comparing === row.name))
+            .class(buttonClasses.ghostSm)
+            .children('Compare'),
       ),
     )
 }
@@ -729,7 +732,7 @@ const createView = ProfilesDef.fragment((h, model: ProfilesModel) => {
           .class(buttonClasses.primarySm)
           .children(model.creating ? 'Creating…' : 'Create'),
       ),
-    model.notice === '' ? null : h.p.attr('id', 'profile-create-notice').attr('role', 'status').class(settingsNote).children(model.notice),
+    model.notice !== '' && h.p.attr('id', 'profile-create-notice').attr('role', 'status').class(settingsNote).children(model.notice),
   )
 })
 
@@ -833,7 +836,7 @@ export const ProfilesNoDeps = ProfilesDef.make({
           .class(styles.head)
           .attr('data-active-profile', active?.name ?? '')
           .children(summaryOf(model, active)),
-        model.look.theme === null && model.look.layout === null ? null : h.p.class(settingsNote).children(lookText(model.look)),
+        !(model.look.theme === null && model.look.layout === null) && h.p.class(settingsNote).children(lookText(model.look)),
         model.list === null
           ? model.error === ''
             ? h.p.attr('aria-busy', 'true').class(settingsNote).children('Reading profiles…')
@@ -847,19 +850,18 @@ export const ProfilesNoDeps = ProfilesDef.make({
                   model.comparing === row.name && model.comparison !== null && !row.shadowed ? diffView(h, model, row.name, model.comparison) : null,
                 ]),
               ),
-        active === null
-          ? null
-          : Button(h, {
-              props: { type: 'button', disabled: model.busy !== '' },
-              onPress: ProfilesMessage.ClearAsked(),
-            })
-              .attr('id', 'profile-clear')
-              .class(buttonClasses.ghostSm)
-              .children('Back to the defaults'),
-        model.notice === '' ? null : h.p.attr('role', 'status').class(settingsNote).children(model.notice),
-        model.error === '' ? null : h.p.attr('role', 'alert').class(inlineError).children(model.error),
+        active !== null &&
+          Button(h, {
+            props: { type: 'button', disabled: model.busy !== '' },
+            onPress: ProfilesMessage.ClearAsked(),
+          })
+            .attr('id', 'profile-clear')
+            .class(buttonClasses.ghostSm)
+            .children('Back to the defaults'),
+        model.notice !== '' && h.p.attr('role', 'status').class(settingsNote).children(model.notice),
+        model.error !== '' && h.p.attr('role', 'alert').class(inlineError).children(model.error),
         // Nothing is created out of a list that could not be read: the form would offer a name that may already exist.
-        model.list === null ? null : createView(h, model),
+        model.list !== null && createView(h, model),
       )
   },
 })

@@ -39,7 +39,7 @@ const checkpoint = (input: {
   runId: `run_${input.id}`,
   kind: input.kind,
   project: input.kind === 'blobs' ? null : 'notrecode',
-  workspacePath: input.kind === 'blobs' ? null : '/home/emi/dev/notrecode',
+  workspacePath: input.kind === 'blobs' ? null : '/home/someone/dev/notrecode',
   jjOperationId: input.kind === 'jj' ? 'op_9f2c1a' : null,
   jjChangeId: input.kind === 'jj' ? 'kqzvwxyz1234567890abcdef' : null,
   jjCommitId: input.kind === 'jj' ? '3c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d' : null,
@@ -63,7 +63,7 @@ const rows: ReadonlyArray<Checkpoint> = [
       {
         name: 'web',
         project: 'notrecode',
-        workspacePath: '/home/emi/dev/notrecode/apps/web',
+        workspacePath: '/home/someone/dev/notrecode/apps/web',
         vcs: 'jj',
         operationId: 'op_1f4d2b',
         changeId: 'qwerty1234567890',
@@ -72,7 +72,7 @@ const rows: ReadonlyArray<Checkpoint> = [
       {
         name: 'kernel',
         project: 'notrecode',
-        workspacePath: '/home/emi/dev/notrecode/packages/kernel',
+        workspacePath: '/home/someone/dev/notrecode/packages/kernel',
         vcs: 'git',
         operationId: null,
         changeId: 'zxcvbn0987654321',

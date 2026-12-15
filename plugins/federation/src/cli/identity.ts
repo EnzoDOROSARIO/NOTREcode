@@ -37,7 +37,7 @@ const sourceOf = (source: string): string => {
 
 /**
  * The federation side of the answer, or `null` when federation is off here. With the switch off this installation hosts
- * no federation plugin, so `installation.info` is not registered: an absence, not a failure — the identity line says
+ * no federation plugin, so `federation.installation.info` is not registered: an absence, not a failure — the identity line says
  * federation is off and names the command that turns it on. A wiring mistake raises anything else, and that surfaces.
  */
 const installationOf = (caller: CallerShape) =>
@@ -50,54 +50,53 @@ const installationOf = (caller: CallerShape) =>
 
 /**
  * Who local calls run as: the configured participant, this installation's federation did:key when federation is on,
- * and whether the project is trusted. Read-only apart from `installation.info` creating the installation key on first
+ * and whether the project is trusted. Read-only apart from `federation.installation.info` creating the installation key on first
  * use (the same as `notre federation id`).
  */
-const show = () =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const info = yield* caller
-      .invokeEncoded('runtime.info', {})
-      .pipe(
-        Effect.flatMap(output =>
-          Schema.decodeUnknownEffect(RuntimeIdentity)(output).pipe(
-            Effect.mapError(() =>
-              failure('runtime.info answered a shape this command does not know', 'Update the CLI so its contracts match the runtime, then retry.'),
-            ),
+const show = Effect.fn('federation show')(function* () {
+  const caller = yield* Caller
+  const out = yield* Output
+  const info = yield* caller
+    .invokeEncoded('runtime.info', {})
+    .pipe(
+      Effect.flatMap(output =>
+        Schema.decodeUnknownEffect(RuntimeIdentity)(output).pipe(
+          Effect.mapError(() =>
+            failure('runtime.info answered a shape this command does not know', 'Update the CLI so its contracts match the runtime, then retry.'),
           ),
         ),
-      )
-    const installation = yield* installationOf(caller)
-    yield* render(
-      {
-        participant: info.participant,
-        federation: { enabled: installation !== null, did: installation?.did ?? null, url: installation?.url ?? null },
-        project: info.project,
-        trust: info.trust,
-      },
-      Effect.gen(function* () {
-        // The project's trust in the reader's words: the state as a word with the glyph that repeats it, and where
-        // it comes from (`nothing to load` is why a project nobody granted is still trusted).
-        const trust = info.trust
-        const rows: Array<KeyValue> = [
-          { key: 'participant', value: `${info.participant.id} (${info.participant.kind})` },
-          {
-            key: 'federation',
-            value: installation === null ? 'off · `notre config set federation.enabled true` to get a did:key' : `${installation.did} · ${installation.url}`,
-          },
-          { key: 'project', value: info.project ?? '(none)' },
-          {
-            key: 'trust',
-            value: trust === null ? null : `${presentation.statusLabel(roleOf(trust.status), { word: trust.status })} · ${sourceOf(trust.source)}`,
-          },
-        ]
-        // The one command that changes it, on the line under the value it belongs to.
-        if (trust !== null && trust.hint !== null) rows.push({ key: '', value: `next: ${trust.hint}` })
-        yield* Effect.forEach(presentation.keyValues(rows), text => out.line(text), { discard: true })
-      }),
+      ),
     )
-  })
+  const installation = yield* installationOf(caller)
+  yield* render(
+    {
+      participant: info.participant,
+      federation: { enabled: installation !== null, did: installation?.did ?? null, url: installation?.url ?? null },
+      project: info.project,
+      trust: info.trust,
+    },
+    Effect.gen(function* () {
+      // The project's trust in the reader's words: the state as a word with the glyph that repeats it, and where
+      // it comes from (`nothing to load` is why a project nobody granted is still trusted).
+      const trust = info.trust
+      const rows: Array<KeyValue> = [
+        { key: 'participant', value: `${info.participant.id} (${info.participant.kind})` },
+        {
+          key: 'federation',
+          value: installation === null ? 'off · `notre plugins enable federation` to get a did:key' : `${installation.did} · ${installation.url}`,
+        },
+        { key: 'project', value: info.project ?? '(none)' },
+        {
+          key: 'trust',
+          value: trust === null ? null : `${presentation.statusLabel(roleOf(trust.status), { word: trust.status })} · ${sourceOf(trust.source)}`,
+        },
+      ]
+      // The one command that changes it, on the line under the value it belongs to.
+      if (trust !== null && trust.hint !== null) rows.push({ key: '', value: `next: ${trust.hint}` })
+      yield* Effect.forEach(presentation.keyValues(rows), text => out.line(text), { discard: true })
+    }),
+  )
+})
 
 export const identityCommand = defineCliCommand({
   args: Schema.Struct({}),

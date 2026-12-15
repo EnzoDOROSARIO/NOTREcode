@@ -51,27 +51,25 @@ export const islandDevtools = (): Effect.Effect<Layer.Layer<never>> => {
  * `onEvent`. A component has no outward channel of its own (its events stop at `onEmit`), so the mount wraps it in a
  * one-message host whose update runs a Command that calls `onEvent`.
  */
-export const mountIsland = <Props, Events, R>(options: MountIslandOptions<Props, Events, R>): Effect.Effect<void, never, Scope.Scope> =>
-  Effect.gen(function* () {
-    const devtools = yield* islandDevtools()
-    const IslandMessage = UiSchema.TaggedEnum({ Emitted: { event: options.events } })
-    const ForwardEvent = Command.make('ForwardIslandEvent', { args: { event: options.events } }, ({ event }) =>
-      Effect.sync(() => options.onEvent(event)).pipe(Effect.as(Component.noop)),
-    )
-    const Island = Html.component({
-      name: 'Island',
-      model: Schema.Struct({}),
-      message: IslandMessage,
-    }).make({
-      init: () => ({}),
-      update: { Emitted: ($, { event }) => $.run(ForwardEvent.make({ event })) },
-      view: h => options.component(h, { props: options.props, onEmit: event => IslandMessage.Emitted({ event }) }),
-    })
-    return yield* BrowserHost.mountEffect(Island, {}, options.element, { head: false }).pipe(
-      Effect.provide(Layer.merge(options.layer, devtools)),
-      Effect.asVoid,
-    )
+export const mountIsland = Effect.fn('mount island')(function* <Props, Events, R>(
+  options: MountIslandOptions<Props, Events, R>,
+): Effect.fn.Return<void, never, Scope.Scope> {
+  const devtools = yield* islandDevtools()
+  const IslandMessage = UiSchema.TaggedEnum({ Emitted: { event: options.events } })
+  const ForwardEvent = Command.make('ForwardIslandEvent', { args: { event: options.events } }, ({ event }) =>
+    Effect.sync(() => options.onEvent(event)).pipe(Effect.as(Component.noop)),
+  )
+  const Island = Html.component({
+    name: 'Island',
+    model: Schema.Null,
+    message: IslandMessage,
+  }).make({
+    init: () => null,
+    update: { Emitted: ($, { event }) => $.run(ForwardEvent.make({ event })) },
+    view: h => options.component(h, { props: options.props, onEmit: event => IslandMessage.Emitted({ event }) }),
   })
+  return yield* BrowserHost.mountEffect(Island, {}, options.element, { head: false }).pipe(Effect.provide(Layer.merge(options.layer, devtools)), Effect.asVoid)
+})
 
 /** What a component module exports for its island: the component and its events schema, side by side. */
 export interface IslandModule<Events, R = KernelClient, Props = {}> {

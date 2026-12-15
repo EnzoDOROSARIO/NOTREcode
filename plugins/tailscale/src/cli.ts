@@ -60,6 +60,7 @@ export const makeTailscaleCli = (options: { readonly binary: string }) => {
           const [exitCode, stdout, stderr] = yield* Effect.all([handle.exitCode, boundedStdout.capture(handle.stdout), boundedStderr.capture(handle.stderr)], {
             concurrency: 'unbounded',
           })
+
           return { exitCode: Number(exitCode), stdout, stderr }
         }),
       ).pipe(
@@ -77,6 +78,7 @@ export const makeTailscaleCli = (options: { readonly binary: string }) => {
               ),
         ),
       )
+
       return collected
     }).pipe(
       Effect.withSpan(`tailscale ${call.label}`),

@@ -1,3 +1,3 @@
-$ mao serve --host 0.0.0.0 (web-auth off)
+$ notre serve --host 0.0.0.0 (web-auth off)
 error: web-auth is off, so binding 0.0.0.0 would let every machine that reaches it use this installation without signing in
-hint: Turn sign-in on with `mao plugins enable web-auth`, or serve this machine only with `mao config set server.host 127.0.0.1`.
+hint: Turn sign-in on with `notre plugins enable web-auth`, or serve this machine only with `notre config set server.host 127.0.0.1`.

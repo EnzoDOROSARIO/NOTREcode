@@ -157,7 +157,7 @@
         },
         {
           "kind": "unit",
-          "file": "packages/runtime/test/drop-exposure.test.ts",
+          "file": "plugins/drop/test/drop-exposure.test.ts",
           "test": "gives a paired client target discovery, decline and revoke, but not secret import or installation audit"
         }
       ]
@@ -220,14 +220,14 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-drop-send-sheet.png",
-          "phone": "apps/web/artifacts/phone-drop-send-sheet.png"
+          "desktop": "plugins/drop/artifacts/desktop-drop-send-sheet.png",
+          "phone": "plugins/drop/artifacts/phone-drop-send-sheet.png"
         }
       ],
       "evidence": {
         "web": {
           "scenes": ["drop-populated", "drop-phone"],
-          "screenshots": ["apps/web/artifacts/desktop-drop-send-sheet.png", "apps/web/artifacts/phone-drop-send-sheet.png"],
+          "screenshots": ["plugins/drop/artifacts/desktop-drop-send-sheet.png", "plugins/drop/artifacts/phone-drop-send-sheet.png"],
           "recordings": []
         }
       },

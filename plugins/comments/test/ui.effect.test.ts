@@ -36,6 +36,7 @@ const field = Locator.attr('data-comments', 'field')
 
 const scene = Effect.gen(function* () {
   const s = yield* HtmlScene.make(commentsComponent, {})
+
   s.expectHas(Configure.make())
   s.resolve(Configure, CommentsMessage.Configured({ threadId: 't1', messageId: 'm1', excerpt: 'Use a queue for the retries' }))
   return s

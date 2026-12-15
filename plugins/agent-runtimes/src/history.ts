@@ -1,7 +1,8 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { interruptPartKind, type Message, messagesList, Quotes } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
-import { ExternalSpent, sessionMarkerKind, sessionSpentKind } from '@notrecode/agent-runtime-contracts'
+import { sessionMarkerKind, sessionSpentKind } from '@notrecode/agent-runtime-contracts/ids'
+import { ExternalSpent } from '@notrecode/agent-runtime-contracts/turn'
 
 const Page = 500
 const participantIdOf = (agent: string) => `agent:${agent}`
@@ -25,13 +26,27 @@ const decodeSpent = Schema.decodeUnknownOption(SpentData)
 const StepRead = Schema.Struct({ promptThrough: Schema.Number })
 const decodeStepRead = Schema.decodeUnknownOption(StepRead)
 
-/**
- * The extension a steer written into a live warm session carries (`plugin.ts`): the running turn read that message on
- * its stdin, past the prompt it started with, so it is answered input and never sent again.
- */
+/** The extension a steer written into a live warm session carries (`plugin.ts`): the running turn read that message on
+ * its stdin, past the prompt it started with, so it is answered input and never sent again. */
 export const steeredPartKind = 'agent.steered'
 
+const SteeredData = Schema.Struct({ runId: Schema.String })
+const decodeSteered = Schema.decodeUnknownOption(SteeredData)
+
 const isSteered = (message: Message) => message.parts.some(part => part._tag === 'Extension' && part.kind === steeredPartKind)
+
+/**
+ * The steers one run read while it ran: messages posted into its warm session's stdin after it started. The run's journal
+ * records the messages it started with, not these, so a drive resumed after a restart derives them from the thread.
+ */
+const steeredFor = (messages: ReadonlyArray<Message>, runId: string): ReadonlyArray<string> =>
+  messages.flatMap(message =>
+    message.parts.some(
+      part => part._tag === 'Extension' && part.kind === steeredPartKind && Option.exists(decodeSteered(part.data), data => data.runId === runId),
+    )
+      ? [message.id]
+      : [],
+  )
 
 /**
  * How far a message of the agent answered the thread: the prompt its turn read (its step stamp), else its own seq. A
@@ -88,6 +103,8 @@ const isImage = (part: Attachment) => part.mediaType.startsWith('image/')
 
 /** A picture the artifact store holds: the only kind a turn can read back and hand to a CLI. */
 const isStoredImage = (part: Attachment) => isImage(part) && part.uri.startsWith('artifact:')
+
+const storedImagesOf = (message: Message) => message.parts.filter((part): part is Attachment => part._tag === 'AttachmentRef' && isStoredImage(part))
 
 /**
  * What the CLI is told about one attachment. A picture this turn hands the CLI is only named; one it cannot take is
@@ -237,13 +254,17 @@ export class ExternalThreadHistory {
 
   /**
    * The pending messages one by one, each with its id: a warm session takes each as its own stream-json line named by
-   * that id, so its result says which messages it answered and a resumed session skips one it already had.
+   * that id, so its result says which messages it answered and a resumed session skips one it already had. Each line
+   * names its own pictures (`imagesOf`), so the picture its text names travels on that line.
    */
   static readonly linesOf = (messages: ReadonlyArray<Message>, input: { readonly after: number; readonly through: number; readonly agent: string }) =>
     ExternalThreadHistory.pending(messages, input).flatMap(message => {
       const text = promptLine(message, true).join('\n\n')
-      return text === '' ? [] : [{ uuid: message.id, text }]
+      return text === '' ? [] : [{ uuid: message.id, text, pictures: storedImagesOf(message) }]
     })
+
+  /** The steers one running turn read (`steeredFor`): the messages a drive resumed from its keeper also waits to answer. */
+  static readonly steeredFor = steeredFor
 
   /**
    * What a fresh CLI session is told about the thread it continues, or null when the agent never answered in it. A
@@ -339,7 +360,5 @@ export class ExternalThreadHistory {
 
   /** The pictures the pending messages carry, in order: what a CLI that takes images receives beside the prompt. */
   static readonly imagesOf = (messages: ReadonlyArray<Message>, input: { readonly after: number; readonly through: number; readonly agent: string }) =>
-    ExternalThreadHistory.pending(messages, input).flatMap(message =>
-      message.parts.filter((part): part is Attachment => part._tag === 'AttachmentRef' && isStoredImage(part)),
-    )
+    ExternalThreadHistory.pending(messages, input).flatMap(storedImagesOf)
 }

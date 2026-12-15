@@ -4,6 +4,7 @@ import { runChild } from '@notrecode/kernel-test/child'
 import { ConfigProvider, Deferred, Effect, FileSystem, Option, Path, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { exposedManifest } from '../src/exposed/manifest.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const main = new URL('../src/main.ts', import.meta.url)
 
@@ -14,8 +15,10 @@ const Stamp = Schema.fromJsonString(Schema.Struct({ format: Schema.Number, key: 
  * A hot-added exposed operation, as a plugin file writes one: a query marked as a tool, so `tools.list` names it and the
  * generated-command manifest carries it.
  */
-const greeter = `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+const greeter = `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Schema } from 'effect'
 const greet = defineOperation({
   id: 'greeter.greet',
@@ -51,7 +54,7 @@ describe('a hot-added operation reaches another process without a boot', () => {
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const entry = yield* path.fromFileUrl(main)
         // Inside the package, so the plugin file's bare imports resolve from this package's node_modules.
-        const home = path.join(import.meta.dirname, '..', '.runtime', `manifest-${Math.random().toString(36).slice(2)}`)
+        const home = path.join(import.meta.dirname, '..', '.runtime', `manifest-${WallClock.randomFloat().toString(36).slice(2)}`)
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
         yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })
         yield* fs.writeFileString(
@@ -67,6 +70,7 @@ describe('a hot-added operation reaches another process without a boot', () => {
         // What the next `notre` will read: a manifest whose key matches this installation now, listing the new operation.
         const current = Effect.gen(function* () {
           const inspected = yield* exposedManifest.inspect
+
           return inspected.fresh && inspected.operations.some(operation => operation.operation === 'greeter.greet')
         }).pipe(Effect.orElseSucceed(() => false))
 

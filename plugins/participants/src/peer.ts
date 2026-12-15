@@ -1,5 +1,7 @@
 import { allowPeerOperations, capabilitiesAccept, capabilitiesList, type HeldCapability } from '@notrecode/federation/contracts'
-import { contribute, type EachContribution, Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute, type EachContribution } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect, Exit } from 'effect'
 import { type Profile, participantsAnnounce, participantsAvatar, participantsGet, participantsSet } from './contracts.ts'
 
@@ -46,22 +48,22 @@ const heldTargets = Effect.gen(function* () {
       error._tag === 'ResolutionError' && error.kind === 'UnknownOperation' ? Effect.succeed<ReadonlyArray<HeldCapability>>([]) : Effect.fail(error),
     ),
   )
+
   const unique = new Map(held.map(entry => [entry.resource, entry] as const))
   return [...unique.values()].slice(0, maxAnnounceHosts)
 })
 
 /** After an edit, the new profile reaches every host that granted this installation a capability. */
-const announceHeld = (profile: Profile) =>
-  Effect.gen(function* () {
-    const targets = yield* Effect.exit(heldTargets)
-    if (Exit.isFailure(targets)) {
-      yield* Effect.annotateCurrentSpan({ host: 'capabilities.list', outcome: 'failed' }).pipe(Effect.withSpan('participants announce'))
-      return
-    }
-    yield* Effect.forEach(targets.value, target => announce({ resource: target.resource, host: target.host, profile: Effect.succeed(profile) }), {
-      concurrency: 1,
-    })
+const announceHeld = Effect.fn('announce held')(function* (profile: Profile) {
+  const targets = yield* Effect.exit(heldTargets)
+  if (Exit.isFailure(targets)) {
+    yield* Effect.annotateCurrentSpan({ host: 'capabilities.list', outcome: 'failed' }).pipe(Effect.withSpan('participants announce'))
+    return
+  }
+  yield* Effect.forEach(targets.value, target => announce({ resource: target.resource, host: target.host, profile: Effect.succeed(profile) }), {
+    concurrency: 1,
   })
+})
 
 /** The peer side of participant profiles: the allowlist entry its hosts check, and the two announcements that feed it. */
 export const participantsPeer: ReadonlyArray<EachContribution> = [

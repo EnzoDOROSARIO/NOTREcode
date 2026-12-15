@@ -1,6 +1,6 @@
 import { SettingsCategory } from '@notrecode/runtime-contracts/settings-category'
 import { Schema } from 'effect'
-import { makePanelChannels } from '../effect-ui/panel-channel.ts'
+import { makePanelChannels } from '@notrecode/web-plugin/panel-channel'
 import { SettingsOrigin } from '../url-state.ts'
 
 /**

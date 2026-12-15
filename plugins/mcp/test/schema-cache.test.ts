@@ -1,15 +1,16 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Schema } from 'effect'
 import { jsonSchemaOf } from '../src/catalog.ts'
-import { toolsList } from '../src/contracts.ts'
+import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { mcpPlugin } from '../src/index.ts'
 import { notesAdd, notesPlugin } from './fixtures/notes.ts'
 import { services } from './harness.ts'
 
 /**
  * The schema documents of a generation's operations are fixed, and one `tools.list` builds one per exposed operation:
- * a fully enabled installation exposed 533 of them, which cost 18.7 ms per call to rebuild (`bench/perf-hunt/tool-schemas.ts`).
+ * a fully enabled installation exposed 533 of them, which cost 18.7 ms per call to rebuild (`verification/bench/perf-hunt/tool-schemas.ts`).
  * A cached document must stay the document the raw path gives, so this asserts identity and value together.
  */
 /** What a JSON Schema document says, as the text a caller compares: a `Schema.Json` value, whichever shape it has. */

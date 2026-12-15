@@ -3,7 +3,7 @@ import { it } from '@effect/vitest'
 import { Effect, Path, Schema } from 'effect'
 import { expect } from 'vitest'
 import { Gates } from '../../land/gates.ts'
-import { LintRatchet } from '../../lint-ratchet/ratchet.ts'
+import { OxlintReport } from '../../oxlint-report/report.ts'
 
 /**
  * `notrecode/no-inline-schema-decode` keeps a `Schema.X(…)` handed to `Schema.decode*`, `Schema.encode*` or `Schema.is`
@@ -19,7 +19,7 @@ const findings = (root: string, targets: ReadonlyArray<string>) =>
       cwd: root,
       timeout: '20 seconds',
     })
-    const report = yield* Schema.decodeUnknownEffect(LintRatchet.reportFromJson)(result.stdout)
+    const report = yield* Schema.decodeUnknownEffect(OxlintReport.fromJson)(result.stdout)
     return report.diagnostics.filter(entry => entry.code === 'notrecode(no-inline-schema-decode)')
   })
 

@@ -27,6 +27,7 @@ const snapshot = (directory: string): Effect.Effect<ReadonlyArray<string>, unkno
           },
           { concurrency: 'unbounded' },
         )
+
         return parts.flat()
       })
     return yield* walk(directory)
@@ -154,6 +155,18 @@ describe('notre --help wording', () => {
         'without an id, pick from this project’s recent threads, or continue the most recent one when there is no terminal to pick from.',
       )
       assert.notInclude(helped.stdout, 'off a terminal')
+    }),
+  )
+
+  live('serve --help says how to stop the server and the process supervisor that outlives it', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const helped = yield* notre(dirs, ['serve', '--help'])
+      assert.isTrue(helped.success, helped.output)
+      // The bug this covers (quality session 2026-12-13): with `serve stop` gone, nothing in the help said how to stop
+      // the server, and the detached `notre supervisor` kept running after it.
+      assert.include(helped.stdout, 'Ctrl-C')
+      assert.include(helped.stdout, 'notre processes shutdown')
     }),
   )
 })

@@ -47,6 +47,7 @@ esac
       )
       yield* fs.chmod(path.join(bin, 'gh'), 0o755)
     }
+
     return {
       artifact,
       env: { HOME: root, PATH: options.gh === 'missing' ? '/usr/bin:/bin' : `${bin}:/usr/bin:/bin`, TMPDIR: root },
@@ -66,6 +67,7 @@ describe('release trust', () => {
         const work = yield* releaseDirectory({ digest: 'f'.repeat(64), gh: 'accept' })
         const { kernel } = yield* accountsKernel()
         const trust = yield* kernel.invoke(releasesVerify, { artifact: work.artifact, version: '0.0.1' }).pipe(withEnv(work.env))
+
         return { trust, gh: yield* work.ghLines() }
       }).pipe(Effect.provide(NodeServices.layer))
       return verify.pipe(

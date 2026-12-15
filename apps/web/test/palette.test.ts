@@ -3,7 +3,8 @@ import { profileSettingsSection } from '@notrecode/config/ui-metadata'
 import { profileSection } from '@notrecode/participants/ui-metadata'
 import type { PaletteScope } from '@notrecode/runtime-contracts/ui'
 import { copyFolderCommand } from '@notrecode/host-open/ui-metadata'
-import { landCommand } from '@notrecode/workspace-jj/ui-metadata'
+import { landCommand } from '@notrecode/workspace/ui-metadata'
+import { pluginsSettingsSection } from '@notrecode/plugin-manager/ui-metadata'
 import { pageActions, shellActions } from '../src/web/shell-actions.ts'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
 import type { PaletteContext } from '../src/web/views/palette.ts'
@@ -20,6 +21,10 @@ const threadsScope: PaletteScope = {
   title: 'Threads',
   prefix: 't',
   rank: 10,
+  icon: 'chat',
+  kind: 'Thread',
+  tone: 'thread',
+  rowKind: 'thread',
   search: { operation: 'threads.search', input: { query: '{query}' }, list: 'hits', target: 'thread.id', label: ['{thread.title}'] },
   recent: { title: 'Recent threads', operation: 'threads.list', input: {}, list: 'threads', target: 'id', label: ['{title}'] },
   open: { command: 'page.thread.open', input: { threadId: '{target}' } },
@@ -38,7 +43,6 @@ const context: PaletteContext = {
   busy: true,
   runFailed: false,
   pendingApproval: { runId: 'run-1', approval: 'approval-1' },
-  pendingReview: null,
   composerOpen: true,
   canSend: false,
   canAttach: false,
@@ -46,8 +50,43 @@ const context: PaletteContext = {
   pluginsLoaded: false,
 }
 
+/** A plugin's command row that wears a tone and opens a form, as the backlog's Add to backlog does. */
+const addToBacklogCommand = {
+  _tag: 'PageCommand' as const,
+  plugin: 'backlog',
+  id: 'page.backlog.add',
+  title: 'Add to backlog',
+  description: 'Add a backlog item with this title and body to the first column.',
+  input: { type: 'object' as const, properties: { title: { type: 'string' as const } }, required: ['title'] },
+  authority: 'human' as const,
+  run: { _tag: 'Operation' as const, operation: 'backlog.create', input: { title: '{input.title}' } },
+  palette: [
+    {
+      label: 'Add to backlog',
+      icon: 'kanban' as const,
+      tone: 'backlog',
+      keywords: 'add create new backlog item task todo inbox board',
+      input: {},
+      form: 'backlog.create',
+    },
+  ],
+}
+
 /** The palette's rows with the shell actions loaded, as the page has them from right after boot. */
 const rowsOf = (input: Omit<Parameters<typeof PaletteRows.rows>[0], 'actions'>) => PaletteRows.rows({ ...input, actions: shellActions })
+
+/** A command whose label only starts the word a thread's title names: the loose hit a title keeps its place above. */
+const plannerCommand = {
+  _tag: 'PageCommand' as const,
+  plugin: 'fixture',
+  id: 'page.fixture.planner',
+  title: 'Planner',
+  description: 'Opens the planner.',
+  input: { type: 'object' as const, properties: {}, required: [] },
+  authority: 'any' as const,
+  run: { _tag: 'OpenPanel' as const, kind: 'fixture.planner', params: {} },
+  palette: [{ label: 'Planner', keywords: 'planner week schedule', input: {} }],
+}
 
 describe('command palette rows', () => {
   it('lists the page actions at rest, adding the pending and running ones', () => {
@@ -56,14 +95,14 @@ describe('command palette rows', () => {
     assert.deepStrictEqual(
       rows.map(row => [row.group, row.key]),
       [
+        // At rest the scopes' recent rows lead under Recent, then every verb under Commands (council 2026-12-14).
+        ['Recent', 'scope:threads.threads:t2'],
         ['This thread', 'action:approval.approve'],
         ['This thread', 'action:approval.remember'],
         ['This thread', 'action:approval.reject'],
         ['This thread', 'action:run.interrupt'],
-        ['Recent threads', 'scope:threads.threads:t2'],
         ['Actions', 'action:thread.new'],
         ['Actions', 'action:picker.open'],
-        ['Actions', 'action:picker.effort:page'],
         ['Actions', 'action:settings.open'],
         ['Actions', 'action:thread.replay'],
         ['Actions', 'action:thread.find'],
@@ -72,9 +111,7 @@ describe('command palette rows', () => {
         // Two ways into the theme quick pick share one page (owner round 41): Change theme… and Appearance.
         ['Actions', 'action:theme.choose:page:pick'],
         ['Actions', 'action:theme.choose:page:appearance'],
-        ['Actions', 'action:thread.holds'],
         ['Actions', 'action:shortcuts.open'],
-        ['Actions', 'action:island.discover'],
       ],
     )
     assert.deepStrictEqual(rows[5]?.action, { _tag: 'Page', name: 'thread.new', input: {} })
@@ -159,12 +196,28 @@ describe('command palette rows', () => {
   // keywords say “workspace”) above “Open Work”, because the This thread group was listed whole above the Actions one.
   // Raycast and Linear rank by how well a row matches, across groups: an exact label word beats a keyword prefix, and a
   // group heading never outranks a better match under it.
+  it('ranks a thread title that starts the query above a command that only holds it inside a word (council r4)', () => {
+    // The council typed “plan”: “Open Plans” and commands whose keywords hold it led the thread “Plan the palette
+    // redesign”, because a scope's rows were listed after every command without being ranked (council 2026-12-14).
+    const removeKind = pageRegistry.registerPageCommand(plannerCommand)
+    try {
+      const labels = PaletteRows.rows({ query: 'plan', context, actions: pageActions(), scoped: threadRow('th-1', 'Plan the palette redesign') }).map(
+        row => row.label,
+      )
+      assert.strictEqual(labels[0], 'Plan the palette redesign', 'the title whose word is the query leads')
+      // The command whose label only starts the word keeps its place under the exact title hit, not above it.
+      assert.isAbove(labels.indexOf('Planner'), 0, 'the prefix command follows the exact title hit')
+    } finally {
+      removeKind()
+    }
+  })
+
   it('ranks an exact label word above a keyword match in another group (owner 2026-12-08)', () => {
     const removes = [
       pageRegistry.registerPageCommand(landCommand),
       pageRegistry.registerPageCommand(copyFolderCommand),
       pageRegistry.registerKind({ id: 'workstream.work', title: 'Work', plugin: 'workstream', keywords: 'workstream asks changelog landed queued board' }),
-      pageRegistry.registerKind({ id: 'workspaces', title: 'Workspaces', plugin: 'workspace-jj' }),
+      pageRegistry.registerKind({ id: 'workspaces', title: 'Workspaces', plugin: 'workspace' }),
     ]
     try {
       const top = (query: string) => PaletteRows.rows({ query, context, actions: pageActions() }).map(row => row.label)[0]
@@ -213,7 +266,22 @@ describe('command palette rows', () => {
       remove()
     }
     // A view the core always answers carries no plugin, so the switch never hides it.
-    assert.include(labels('Settings: Health', { pluginsLoaded: true, enabledPlugins: [] }), 'Settings: Health')
+    assert.include(labels('Settings: General', { pluginsLoaded: true, enabledPlugins: [] }), 'Settings: General')
+  })
+
+  it('wears the tone a command declares, and opens the form it names when its input is not filled (council r4)', () => {
+    const remove = pageRegistry.registerPageCommand(addToBacklogCommand)
+    try {
+      const rows = PaletteRows.rows({ query: '', context, actions: pageActions() })
+      const row = rows.find(candidate => candidate.label === 'Add to backlog')
+      assert.isDefined(row, 'listed at rest, among the commands')
+      assert.strictEqual(row?.tone, 'backlog', 'the plate takes the backlog tone, on desktop and phone alike')
+      assert.deepStrictEqual(row?.action, { _tag: 'OpenTool', operation: 'backlog.create' }, 'an unfilled row opens the title form')
+      // Its words find it too, so it is searchable and not only visible.
+      assert.isTrue(PaletteRows.rows({ query: 'add backlog', context, actions: pageActions() }).some(candidate => candidate.label === 'Add to backlog'))
+    } finally {
+      remove()
+    }
   })
 
   it('lists nothing before the shell actions arrive, and every row runs a declared page action', () => {
@@ -233,25 +301,6 @@ describe('command palette rows', () => {
     assert.notInclude(keys({ canAttach: true }), 'action:composer.pickfiles', 'attaching is listed for a query only')
     assert.include(keys({ canAttach: true }, 'attach'), 'action:composer.pickfiles')
     assert.notInclude(keys({ canAttach: false }, 'attach'), 'action:composer.pickfiles')
-  })
-
-  it('offers the pending review decision, and nothing on a new thread', () => {
-    const rows = rowsOf({
-      query: '',
-      context: { ...context, busy: false, pendingApproval: null, pendingReview: { reviewId: 'review-1' } },
-    })
-    assert.deepStrictEqual(
-      rows.slice(0, 3).map(row => [row.key, row.label, row.action]),
-      [
-        ['action:review.accept', 'Accept review', { _tag: 'Page', name: 'review.accept', input: {} }],
-        ['action:review.requestchanges', 'Request changes', { _tag: 'Page', name: 'review.requestchanges', input: {} }],
-        ['action:review.reject', 'Reject review', { _tag: 'Page', name: 'review.reject', input: { confirm: true } }],
-      ],
-    )
-    assert.deepStrictEqual(
-      rows.slice(-3).map(row => row.key),
-      ['action:thread.holds', 'action:shortcuts.open', 'action:island.discover'],
-    )
   })
 
   it('leaves out approval and interrupt when no run waits on them', () => {
@@ -282,19 +331,7 @@ describe('command palette rows', () => {
     const settings = rowsOf({ query: 'sett', context })
     assert.deepStrictEqual(
       settings.map(row => row.key),
-      [
-        'action:settings.open',
-        'action:settings.section:setup',
-        'action:island.health',
-        'action:settings.section:general',
-        'action:settings.section:plugins',
-        'action:settings.tab',
-      ],
-    )
-    // A registered Settings island is listed for a query naming it, and never at rest: the strip has enough tabs.
-    assert.include(
-      rowsOf({ query: 'health', context }).map(row => row.key),
-      'action:island.health',
+      ['action:settings.open', 'action:settings.section:general', 'action:settings.tab'],
     )
     assert.deepStrictEqual(rowsOf({ query: 'dark', context }).map(row => row.key)[0], 'action:theme.choose:dark')
   })
@@ -304,6 +341,15 @@ describe('command palette rows', () => {
   describe('ranking scenarios', () => {
     const on = { ...context, pluginsLoaded: true, enabledPlugins: ['plugin-manager', 'members', 'ai-accounts', 'usage', 'backup'] }
     const first = (query: string) => rowsOf({ query, context: on }).find(row => row.group !== 'This thread')?.label
+    // Settings › Plugins is the plugin manager's own section now, contributed as its metadata declares it.
+    const registerPlugins = () =>
+      pageRegistry.registerSettingsSection({
+        plugin: pluginsSettingsSection.plugin,
+        id: pluginsSettingsSection.id,
+        title: pluginsSettingsSection.title,
+        group: pluginsSettingsSection.group,
+        keywords: pluginsSettingsSection.keywords,
+      })
     const scenarios: ReadonlyArray<readonly [query: string, label: string]> = [
       ['plugin', 'Settings: Plugins'],
       ['plugins', 'Settings: Plugins'],
@@ -314,7 +360,6 @@ describe('command palette rows', () => {
       ['marketplace', 'Settings: Plugins'],
       ['install', 'Settings: Plugins'],
       ['general', 'Settings: General'],
-      ['health', 'Settings: Health'],
       ['backup', 'Settings: Backup'],
       ['members', 'Settings: Members'],
       ['invite', 'Settings: Members'],
@@ -327,6 +372,7 @@ describe('command palette rows', () => {
     for (const [query, label] of scenarios)
       it(`“${query}” puts ${label} first`, () => {
         const removes = [
+          registerPlugins(),
           pageRegistry.registerSettingsSection({ plugin: 'members', id: 'members', title: 'Members', group: 'harness', keywords: 'roles invite' }),
           // The backup plugin's own section, as `plugins/backup` contributes it.
           pageRegistry.registerSettingsSection({
@@ -352,16 +398,21 @@ describe('command palette rows', () => {
         }
       })
 
-    it('lists the shell’s own Settings sections for a query only, never at rest', () => {
-      assert.notInclude(
-        rowsOf({ query: '', context: on }).map(row => row.label),
-        'Settings: Plugins',
-      )
-      assert.deepStrictEqual(rowsOf({ query: 'plugin', context: on }).find(row => row.label === 'Settings: Plugins')?.action, {
-        _tag: 'Page',
-        name: 'settings.section',
-        input: { section: 'plugins' },
-      })
+    it('lists Settings: Plugins for a query only, never at rest', () => {
+      const remove = registerPlugins()
+      try {
+        assert.notInclude(
+          rowsOf({ query: '', context: on }).map(row => row.label),
+          'Settings: Plugins',
+        )
+        assert.deepStrictEqual(rowsOf({ query: 'plugin', context: on }).find(row => row.label === 'Settings: Plugins')?.action, {
+          _tag: 'Page',
+          name: 'settings.section',
+          input: { section: 'plugin:plugins' },
+        })
+      } finally {
+        remove()
+      }
     })
   })
 
@@ -395,6 +446,35 @@ describe('command palette rows', () => {
     assert.deepStrictEqual(rows[0]?.action, { _tag: 'Page', name: 'thread.open', input: { threadId: 't2' } })
   })
 
+  // Council 2026-12-14: the row's noun, glyph and plate tone are the contributing scope's, and a command's are the command's
+  // own; the page draws them without knowing which plugin is which.
+  it('draws each row with the identity its contributor declares: a scope’s noun, glyph and tone, a command’s neutral plate', () => {
+    const scoped = rowsOf({ query: 'other thread', scoped: threadRow('t2', 'Other thread'), context })
+    const thread = scoped.find(row => row.key === 'scope:threads.threads:t2')
+    assert.deepStrictEqual([thread?.kind, thread?.icon, thread?.tone], ['Thread', 'chat', 'thread'])
+    const command = rowsOf({ query: '', context }).find(row => row.key === 'action:thread.new')
+    assert.deepStrictEqual([command?.kind, command?.icon, command?.tone], ['Command', 'pen', ''], 'a verb has no identity, but it names its glyph')
+    // A page command that declares its own glyph and noun reaches the row with them.
+    const remove = pageRegistry.registerPageCommand({
+      _tag: 'PageCommand',
+      plugin: 'threads',
+      id: 'page.threads.checkpoint',
+      title: 'Checkpoint',
+      description: 'Records a checkpoint of the focused thread.',
+      input: { type: 'object', properties: {} },
+      authority: 'any',
+      needsThread: true,
+      run: { _tag: 'OpenPanel', kind: 'threads.holds', params: { threadId: '{threadId}' } },
+      palette: [{ label: 'Checkpoint', keywords: 'checkpoint save', input: {}, icon: 'bookmark', kind: 'Setting' }],
+    })
+    try {
+      const declared = PaletteRows.rows({ query: 'checkpoint', context, actions: pageActions() }).find(row => row.label === 'Checkpoint')
+      assert.deepStrictEqual([declared?.kind, declared?.icon], ['Setting', 'bookmark'])
+    } finally {
+      remove()
+    }
+  })
+
   it('puts the row a pasted id or link names first, as Linear’s ⌘K jumps to a pasted issue (watchtower gap 8)', () => {
     // An id that also spells Approve pending tool call: the named thread still leads, ready for Enter.
     const byId = rowsOf({ query: 'approve', scoped: threadRow('approve', 'Fix login'), context })
@@ -421,10 +501,12 @@ describe('command palette rows', () => {
       byLink.filter(row => row.key.startsWith('scope:')).map(row => row.key),
       ['scope:threads.threads:t2', 'scope:threads.messages:t3'],
     )
-    assert.notStrictEqual(
+    // A title that starts the typed word now leads (council 2026-12-14, the council r4 verdict): a text match used to
+    // keep its place under every action, so a thread named by the query fell below commands that only held it.
+    assert.strictEqual(
       rowsOf({ query: 'approve', scoped: threadRow('t2', 'approve the plan'), context })[0]?.key,
       'scope:threads.threads:t2',
-      'a text match keeps its place after the actions',
+      'a word-start title hit leads the actions',
     )
   })
 
@@ -502,10 +584,9 @@ describe('command palette rows', () => {
     const rows = rowsOf({ query: '', context: { ...context, busy: false, pendingApproval: null } })
     assert.strictEqual(PaletteRows.nextKey(rows, '', 1), 'action:thread.new')
     assert.strictEqual(PaletteRows.nextKey(rows, 'action:thread.new', 1), 'action:picker.open')
-    assert.strictEqual(PaletteRows.nextKey(rows, 'action:thread.holds', 1), 'action:shortcuts.open')
-    assert.strictEqual(PaletteRows.nextKey(rows, 'action:shortcuts.open', 1), 'action:island.discover')
-    assert.strictEqual(PaletteRows.nextKey(rows, 'action:island.discover', 1), 'action:thread.new')
-    assert.strictEqual(PaletteRows.nextKey(rows, 'action:thread.new', -1), 'action:island.discover')
+    assert.strictEqual(PaletteRows.nextKey(rows, 'action:theme.choose:page:appearance', 1), 'action:shortcuts.open')
+    assert.strictEqual(PaletteRows.nextKey(rows, 'action:shortcuts.open', 1), 'action:thread.new')
+    assert.strictEqual(PaletteRows.nextKey(rows, 'action:thread.new', -1), 'action:shortcuts.open')
   })
 })
 
@@ -518,6 +599,16 @@ const tool = (operation: string, inputSchema: PaletteTool['inputSchema'], extra:
   inputSchema,
   outputSchema: {},
   ...extra,
+})
+
+describe('the words a row reads as', () => {
+  it('reads an operation id as a person’s verb: sentence case, an acronym kept (council r4)', () => {
+    // The council's actions page read "Set Project", a title where a verb belongs.
+    assert.strictEqual(ToolCatalog.verb('threads.setProject'), 'Set project')
+    assert.strictEqual(ToolCatalog.verb('threads.archive'), 'Archive')
+    assert.strictEqual(ToolCatalog.verb('threads.copyID'), 'Copy ID')
+    assert.strictEqual(ToolCatalog.verb('backlog.dispatchOrder'), 'Dispatch order')
+  })
 })
 
 describe('generated palette actions', () => {
@@ -537,20 +628,17 @@ describe('generated palette actions', () => {
     tool('notes.remove', { type: 'object', required: ['id', 'confirm'], properties: { id: { type: 'string' }, confirm: { type: 'boolean', enum: [true] } } }),
   ]
 
-  it('Everything opens no operation form: a query naming operations gets one row that opens them under `>` (owner round 28 #14)', () => {
+  it('Everything opens no operation form and no count row: the `>` prefix lists them (owner round 28 #14, council r3)', () => {
     const notes = rowsOf({ query: 'notes', scoped: threadRow('t9', 'notes'), context, tools })
     assert.deepStrictEqual(
       notes.filter(row => !row.key.startsWith('action:')).map(row => [row.key, row.label]),
-      [
-        ['scope:threads.threads:t9', 'notes'],
-        ['operations', '2 operations match “notes”'],
-      ],
+      [['scope:threads.threads:t9', 'notes']],
     )
-    assert.strictEqual(notes.at(-1)?.fills, '>notes', 'a pick types the commands prefix before the query')
+    // The count was a selectable row that ran nothing: a query naming operations lists none of them in Everything.
     assert.notInclude(
-      rowsOf({ query: 'zzz', context, tools }).map(row => row.key),
+      notes.map(row => row.key),
       'operations',
-      'no row when no operation matches',
+      'no count row, even when operations match',
     )
     const commands = rowsOf({ query: 'notes', context, tools, scope: commandsOnly })
     assert.deepStrictEqual(

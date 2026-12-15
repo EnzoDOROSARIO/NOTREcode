@@ -10,7 +10,7 @@ const twoDigits = (value: number): string => String(value).padStart(2, '0')
 
 /**
  * One locale formatter per shape, built on first use: `Date#toLocaleTimeString(undefined, options)` builds an ICU
- * formatter on every call, which a timeline drawing 80 stamps paid 80 times (`bench/web-frame`).
+ * formatter on every call, which a timeline drawing 80 stamps paid 80 times (`verification/bench/web-frame`).
  */
 const formatter = (options: Intl.DateTimeFormatOptions) => {
   let made: Intl.DateTimeFormat | undefined
@@ -52,6 +52,18 @@ export class TextKit {
     const date = new Date(options.at)
     const year = date.getUTCFullYear() === new Date(options.now).getUTCFullYear() ? '' : `, ${date.getUTCFullYear()}`
     return `${months[date.getUTCMonth()]} ${date.getUTCDate()}${year}`
+  }
+
+  /**
+   * The heading of one day in a timeline: `Today`, `Yesterday`, else the date (`Dec 12`, with the year when it is not
+   * this year's), in the reader's own day.
+   */
+  static readonly day = (options: { readonly at: number; readonly now: number }): string => {
+    const date = new Date(options.at)
+    const today = new Date(options.now)
+    if (date.toDateString() === today.toDateString()) return 'Today'
+    if (date.toDateString() === new Date(options.now - 86_400_000).toDateString()) return 'Yesterday'
+    return (date.getFullYear() === today.getFullYear() ? monthDay() : monthDayYear()).format(date)
   }
 
   /** An age within the last day (`now`, `5m`, `3h`), the date past it (`Nov 27`): a row that never says `3d`. */
@@ -148,6 +160,19 @@ export class TextKit {
     }
     return unit === 0 ? `${scaled} B` : `${scaled.toFixed(1)} ${byteUnits[unit]}`
   }
+
+  /**
+   * A tool's name for a person when its exposure declares none: its description's first sentence, cut to a title's
+   * length (`List threads, newest first.` → `List threads, newest first`). The tool catalogue's titles and the settings
+   * form's chips both read it, so one rule names a tool everywhere it is picked.
+   */
+  static readonly toolName = (text: string): string => {
+    // Already a name (a free-typed client, `gemini-cli`): no sentence to cut, and the id itself is what it is.
+    if (!/\s/u.test(text.trim())) return text.trim()
+    const [first = ''] = text.split(/(?<=[.!?])\s/u)
+    const cut = first.trim().replace(/[.!?]$/u, '')
+    return cut.length <= 80 ? cut : `${cut.slice(0, 77).trimEnd()}…`
+  }
 }
 
 /**
@@ -164,7 +189,74 @@ export const wallSeconds: Stream.Stream<number> = Stream.concat(
       const now = yield* Clock.currentTimeMillis
       const next = now - (now % 1_000) + 1_000
       yield* Effect.sleep(next - now)
+
       return next
     }),
   ),
 )
+
+/**
+ * Ported from `@dshfiles/optmem-core` (`src/redaction.ts`): the same credential shapes, bearer prefix and
+ * `key=value` assignment rule, so a note, a search snippet and a digest never carry a secret the prototype caught.
+ * Labels stay stable because a stored note records them (`[REDACTED:api-key]`).
+ */
+const secretPatterns: ReadonlyArray<{ readonly label: string; readonly pattern: RegExp }> = [
+  { label: 'private-key', pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g },
+  { label: 'jwt', pattern: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
+  { label: 'api-key', pattern: /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}/g },
+  { label: 'github-token', pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g },
+  { label: 'slack-token', pattern: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g },
+  { label: 'aws-key', pattern: /\bAKIA[0-9A-Z]{16}\b/g },
+  { label: 'google-key', pattern: /\bAIza[0-9A-Za-z_-]{35}/g },
+  { label: 'gitlab-token', pattern: /\bglpat-[A-Za-z0-9_-]{20,}/g },
+  { label: 'npm-token', pattern: /\bnpm_[A-Za-z0-9]{36}\b/g },
+]
+
+const bearerPattern = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}/g
+const assignmentPattern =
+  /\b((?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|client[_-]?secret)["']?\s*[:=]\s*)(["']?)([^\s"',;]{4,})\2/gi
+
+/** Tokenized URLs (`?token=…`, `&key=…`) would otherwise survive as a query string. */
+const tokenizedUrlPattern = /([?&#](?:token|access_token|key|api_key|auth|sig|signature)=)[^\s&#"')]+/gi
+
+const escapeRegExp = (literal: string): string => literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+export interface RedactionResult {
+  readonly text: string
+  readonly count: number
+}
+
+/** Literals shorter than this would redact ordinary words. */
+const minRedactionLiteralLength = 6
+
+/**
+ * Redacts caller-supplied literals, known credential shapes, bearer tokens, `key=value` assignments and tokenized
+ * URLs, and reports how many matches it replaced. Counts are kept so a stored note can say it was redacted.
+ */
+export const redactText = (text: string, literals: readonly string[] = []): RedactionResult => {
+  let count = 0
+  const replace = (label: string) => (): string => {
+    count++
+    return `[REDACTED:${label}]`
+  }
+  let result = text
+  for (const literal of literals) {
+    if (literal.length < minRedactionLiteralLength) continue
+    result = result.replace(new RegExp(escapeRegExp(literal), 'g'), replace('secret'))
+  }
+  for (const { label, pattern } of secretPatterns) result = result.replace(pattern, replace(label))
+  result = result.replace(bearerPattern, (_match, prefix: string) => {
+    count++
+    return `${prefix}[REDACTED:bearer]`
+  })
+  result = result.replace(assignmentPattern, (match, key: string, quote: string, value: string) => {
+    if (value.startsWith('[REDACTED:')) return match
+    count++
+    return `${key}${quote}[REDACTED:secret]${quote}`
+  })
+  result = result.replace(tokenizedUrlPattern, (_match, prefix: string) => {
+    count++
+    return `${prefix}[REDACTED]`
+  })
+  return { text: result, count }
+}

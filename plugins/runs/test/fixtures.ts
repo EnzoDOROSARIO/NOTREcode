@@ -1,9 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { contribute, defineOperation, definePlugin, invoke, type KernelShape, makeKernel, type Plugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { invoke, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Clock, Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
-import { activity, type ApprovalDecision, awaitApproval, runKind, runsPlugin } from '../src/index.ts'
+import { activity, awaitApproval, runKind } from '../src/authoring.ts'
+import { type ApprovalDecision, runsPlugin } from '../src/index.ts'
 
 const AppendResult = Schema.Struct({ idempotencyKey: Schema.String, outcome: Schema.Literals(['appended', 'reconciled']) })
 
@@ -27,6 +32,7 @@ const appendOnce = (fs: FileSystem.FileSystem) => (input: typeof fixtureAppend.i
       (yield* fs.exists(input.path)) && (yield* fs.readFileString(input.path)).split('\n').some(line => line.startsWith(`${input.idempotencyKey}\t`))
     if (already) return { idempotencyKey: input.idempotencyKey, outcome: 'reconciled' as const }
     yield* fs.writeFileString(input.path, `${input.idempotencyKey}\t${input.line}\n`, { flag: 'a' })
+
     return { idempotencyKey: input.idempotencyKey, outcome: 'appended' as const }
   }).pipe(Effect.orDie)
 
@@ -53,6 +59,7 @@ export const linesPlugin = (options: { readonly version?: string } = {}) =>
               })
               if (result.outcome === 'appended') appended++
             }
+
             return { appended }
           }),
       }),
@@ -86,6 +93,7 @@ export const approvalPlugin = (options: { readonly failAfterRejection?: number }
     version: '1.0.0',
     setup: Effect.gen(function* () {
       const failures = yield* Ref.make(options.failAfterRejection ?? 0)
+
       return [
         ...runKind({
           kind: 'fixture.approval',
@@ -104,6 +112,7 @@ export const approvalPlugin = (options: { readonly failAfterRejection?: number }
               const decision = yield* awaitApproval('soft approval', { onReject: 'return' })
               const left = yield* Ref.getAndUpdate(failures, count => Math.max(0, count - 1))
               if (left > 0) yield* Effect.die('failed after the rejection')
+
               return decisionOutput(decision)
             }),
         }),
@@ -138,6 +147,7 @@ export const crashPoints = (options: { readonly emit: Emit; readonly pauseBefore
               yield* options.emit({ type: 'paused', key: input.line })
               return yield* hang
             }
+
             return result
           }),
       }),
@@ -181,6 +191,7 @@ export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-runs-' })
+
   return { db: path.join(dir, 'runs.sqlite'), file: path.join(dir, 'out.txt') }
 })
 
@@ -188,6 +199,7 @@ export const fileLines = (path: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     if (!(yield* fs.exists(path))) return []
+
     return (yield* fs.readFileString(path)).split('\n').filter(line => line.length > 0)
   })
 

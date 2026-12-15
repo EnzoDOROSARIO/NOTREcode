@@ -284,12 +284,12 @@ describe('the Agents panel', () => {
   )
 
   it('labels and edits an account choice: one id is a pin, nothing checked is any, the defaults stay out of the file', () => {
-    const nameOf = (id: string) => ({ a: 'Mathias', b: 'Alex' })[id] ?? id
+    const nameOf = (id: string) => ({ a: 'Mathias', b: 'Mine' })[id] ?? id
     assert.strictEqual(accountLabel(null, nameOf), 'Any account')
     assert.strictEqual(accountLabel('a', nameOf), 'Mathias only')
     assert.strictEqual(accountLabel({ ids: ['a'], rest: 'any' }, nameOf), 'Mathias, then any')
-    assert.strictEqual(accountLabel({ ids: ['a', 'b'] }, nameOf), 'Mathias → Alex')
-    assert.strictEqual(accountLabel({ ids: ['a', 'b'], order: 'best' }, nameOf), 'Mathias or Alex')
+    assert.strictEqual(accountLabel({ ids: ['a', 'b'] }, nameOf), 'Mathias → Mine')
+    assert.strictEqual(accountLabel({ ids: ['a', 'b'], order: 'best' }, nameOf), 'Mathias or Mine')
     assert.deepStrictEqual(editedChoice(null, 'toggle', 'a'), 'a')
     assert.deepStrictEqual(editedChoice('a', 'rest', ''), { ids: ['a'], rest: 'any' })
     assert.deepStrictEqual(editedChoice({ ids: ['a'], rest: 'any' }, 'toggle', 'a'), null)
@@ -298,15 +298,15 @@ describe('the Agents panel', () => {
     assert.deepStrictEqual(editedChoice({ ids: ['a', 'b'] }, 'any', ''), null)
     const short = distinctNames([
       { id: 'm', name: 'OpenCode Go Mathias' },
-      { id: 'a', name: 'OpenCode Go Alex' },
+      { id: 'a', name: 'OpenCode Go Mine' },
     ])
-    assert.deepStrictEqual([short.get('m'), short.get('a')], ['Mathias', 'Alex'])
+    assert.deepStrictEqual([short.get('m'), short.get('a')], ['Mathias', 'Mine'])
     assert.strictEqual(distinctNames([{ id: 'm', name: 'OpenCode Go Mathias' }]).get('m'), 'OpenCode Go Mathias')
   })
 
   // Owner round 51: "+ Add a fallback" offered six Mistral ids in one flat list. Every model of every enabled account,
   // grouped by the account that pays (in the main picker's provider order), searchable, and the same model under two
-  // accounts is two routes: OpenCode Go Mathias first, Alex second.
+  // accounts is two routes: OpenCode Go Mathias first, Mine second.
   it('the fallback menu groups every model by the account that pays for it, searchable, one route per account', () => {
     const models = [
       { id: 'opencode-go/kimi-k3', provider: 'opencode-go' },
@@ -317,18 +317,18 @@ describe('the Agents panel', () => {
     const accounts = [
       { id: 'mistral-1', name: 'Mistral 1', provider: 'mistral' },
       { id: 'go-mathias', name: 'OpenCode Go Mathias', provider: 'opencode-go' },
-      { id: 'go-alex', name: 'OpenCode Go Alex', provider: 'opencode-go' },
+      { id: 'go-mine', name: 'OpenCode Go Mine', provider: 'opencode-go' },
     ]
     const shape = (groups: ReturnType<typeof fallbackGroups>) => groups.map(group => [group.title, group.rows.map(row => row.value)])
     assert.deepStrictEqual(shape(fallbackGroups({ models, accounts, routes: [], query: '' })), [
       ['OpenCode Go Mathias', ['go-mathias|opencode-go/kimi-k3', 'go-mathias|opencode-go/glm-5.3']],
-      ['OpenCode Go Alex', ['go-alex|opencode-go/kimi-k3', 'go-alex|opencode-go/glm-5.3']],
+      ['OpenCode Go Mine', ['go-mine|opencode-go/kimi-k3', 'go-mine|opencode-go/glm-5.3']],
       ['Mistral 1', ['mistral-1|mistral/mistral-large-latest']],
       ['scripted', ['|scripted/default']],
     ])
     const routes = [{ model: 'opencode-go/kimi-k3', account: 'go-mathias', enabled: true }]
-    assert.deepStrictEqual(shape(fallbackGroups({ models, accounts, routes, query: 'KIMI' })), [['OpenCode Go Alex', ['go-alex|opencode-go/kimi-k3']]])
-    assert.deepStrictEqual(shape(fallbackGroups({ models, accounts, routes, query: 'alex glm' })), [['OpenCode Go Alex', ['go-alex|opencode-go/glm-5.3']]])
+    assert.deepStrictEqual(shape(fallbackGroups({ models, accounts, routes, query: 'KIMI' })), [['OpenCode Go Mine', ['go-mine|opencode-go/kimi-k3']]])
+    assert.deepStrictEqual(shape(fallbackGroups({ models, accounts, routes, query: 'mine glm' })), [['OpenCode Go Mine', ['go-mine|opencode-go/glm-5.3']]])
   })
 
   // Owner round 51: "Why do we have a default model at all, and why can't I even see it?" The default agent read "The

@@ -1,12 +1,17 @@
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions, uiModule } from '@notrecode/runtime-contracts/ui'
-import { CallerGrant, Kernel, contribute, defineOperation, definePlugin, withInvocation } from '@notrecode/kernel'
-import { toolsList } from '@notrecode/mcp/contracts'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { secretsReveal, secretsSet } from '@notrecode/runtime-contracts/secret-backends'
 import { Clock, Effect, Layer, Redacted, Schema } from 'effect'
-import { exposureOf, local, type ProfileOptions, Runtime, Secrets } from '../src/index.ts'
+import { local, type ProfileOptions, Runtime, Secrets } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
+import { expand } from './distributed-operations.ts'
 
 /** The one value this installation has: it must never appear in `secrets.list`, in any form (not even its length). */
 const value = 'tok-3f9a-very-secret'
@@ -227,7 +232,7 @@ describe('secrets.list', () => {
   )
 
   it.live(
-    'Settings › Secrets is a plugin section whose body lists the aliases and never a value',
+    'Settings › Secrets is the secret-stores section, drawn by its own island',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -240,18 +245,14 @@ describe('secrets.list', () => {
             const entries = yield* kernel.invoke(uiContributions, {})
             const section = entries.find(entry => entry._tag === 'SettingsSection' && entry.id === 'secrets.settings')
             assert.isDefined(section, 'the secrets section is contributed as a Settings section')
+            // `plugins/secret-stores/test/secrets.effect.test.ts` mounts the island with its reads answered.
             assert.deepInclude(section, {
-              plugin: 'secrets',
+              plugin: 'secret-stores',
               group: 'harness',
               title: 'Secrets',
               icon: 'key',
-              source: { _tag: 'Module', path: 'ui/secrets.js' },
+              source: { _tag: 'Island', module: '@notrecode/secret-stores/ui/secrets' },
             })
-            // The page reads the module the runtime serves over `ui.module`; `secrets-ui.test.ts` mounts the island it
-            // answers with its reads answered.
-            const served = yield* kernel.invoke(uiModule, { plugin: 'secrets', path: 'ui/secrets.js' })
-            assert.strictEqual(served.contentType, 'text/javascript')
-            assert.include(served.source, 'export default')
           }),
         })
       }).pipe(Effect.provide(platform)),
@@ -424,6 +425,6 @@ describe('secrets.reveal', () => {
 
   it('is owner-only: no exposure group carries it, so no token, peer or guest reaches it', () => {
     assert.isTrue(secretsReveal.ownerOnly)
-    assert.notInclude(exposureOf(['@default', '@ui', '@admin', '@guest']), 'secrets.reveal')
+    assert.notInclude(expand(['@default', '@ui', '@admin', '@guest']), 'secrets.reveal')
   })
 })

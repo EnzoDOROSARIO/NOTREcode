@@ -12,7 +12,7 @@ import { runCliIn, scratch } from './harness.ts'
  * `secret:ALIAS` to add.
  */
 const accounts = [
-  { id: 'alex', provider: 'opencode-go', apiKey: 'secret:OPENCODE_GO_KEY' },
+  { id: 'mine', provider: 'opencode-go', apiKey: 'secret:OPENCODE_GO_KEY' },
   { id: 'work', provider: 'anthropic', apiKey: 'secret:ANTHROPIC_API_KEY' },
 ]
 
@@ -30,6 +30,7 @@ const rejectingProvider = Effect.gen(function* () {
     )
     return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
   }).pipe(Effect.provideContext(context))
+
   return baseUrl
 })
 
@@ -121,11 +122,11 @@ describe('models from the CLI', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const notre = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
-        const added = yield* notre(['accounts', 'add', '--kind', 'api', '--provider', 'opencode-go', '--secret', 'secret:OPENCODE_GO_KEY', '--id', 'alex'])
+        const added = yield* notre(['accounts', 'add', '--kind', 'api', '--provider', 'opencode-go', '--secret', 'secret:OPENCODE_GO_KEY', '--id', 'mine'])
         assert.isTrue(added.success, added.output)
         const listed = yield* notre(['accounts', 'list'])
         assert.isTrue(listed.success, listed.output)
-        assert.match(listed.stdout, /^alex\s+api\s+local\s+on\s+unchecked\b/mu, 'the ON column shows the enabled state')
+        assert.match(listed.stdout, /^mine\s+api\s+local\s+on\s+unchecked\b/mu, 'the ON column shows the enabled state')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )

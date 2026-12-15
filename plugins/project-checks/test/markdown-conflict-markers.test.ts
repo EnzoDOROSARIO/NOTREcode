@@ -17,6 +17,7 @@ const markdownFiles = Effect.gen(function* () {
   const path = yield* Path.Path
   const root = path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
   const files = yield* fs.glob('**/*.md', { root, exclude: ['**/node_modules', '**/dist', '.jj', '.git', '**/.turbo', '**/coverage'] })
+
   assert.isAbove(files.length, 300, 'the scan reached the plans, the docs and the plugin READMEs')
   return { root, files }
 })

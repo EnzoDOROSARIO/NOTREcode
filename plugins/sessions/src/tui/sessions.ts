@@ -1,6 +1,7 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs, type ScreenRowsContext } from '@notrecode/cli-plugin/tui'
 import { Schema } from 'effect'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The Sessions screen: the archive of other harnesses' sessions. `/sessions` lists every source with whether it is on and
@@ -107,7 +108,7 @@ const detailOf = (status: Schema.Schema.Type<typeof SourceStatus>, now: number):
   ].join(' · ')
 
 /** One row per source, in the order the plugin declares them, with NOTREcode's own threads among them. */
-const sourceRows = (output: Schema.Json, _also?: Schema.Json, context: ScreenRowsContext = { now: Date.now() }): ReadonlyArray<ScreenRow> =>
+const sourceRows = (output: Schema.Json, _also?: Schema.Json, context: ScreenRowsContext = { now: WallClock.currentTimeMillis() }): ReadonlyArray<ScreenRow> =>
   ScreenSpecs.decode(Sources, output).sources.map(status => ({
     key: status.source,
     label: `${status.enabled ? '●' : '○'} ${labelOf(status.source)}`,
@@ -126,7 +127,7 @@ const hitRows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
     detail: [
       labelOf(hit.session.source),
       projectOf(hit.session.cwd),
-      TextKit.age({ now: Date.now(), at: hit.session.updatedAt, style: 'detail' }),
+      TextKit.age({ now: WallClock.currentTimeMillis(), at: hit.session.updatedAt, style: 'detail' }),
       TextKit.plural({ count: hit.matches, one: 'match', many: 'matches' }),
     ].join(' · '),
     data: { kind: 'hit', id: hit.session.id },
@@ -139,7 +140,7 @@ const showText = (output: Schema.Json): string => {
   const session = shown.session
   return [
     `◈ ${session.title}`,
-    `${session.id} · ${labelOf(session.source)} · ${projectOf(session.cwd)} · ${TextKit.plural({ count: session.messages, one: 'message' })} · ${TextKit.age({ now: Date.now(), at: session.updatedAt, style: 'detail' })}`,
+    `${session.id} · ${labelOf(session.source)} · ${projectOf(session.cwd)} · ${TextKit.plural({ count: session.messages, one: 'message' })} · ${TextKit.age({ now: WallClock.currentTimeMillis(), at: session.updatedAt, style: 'detail' })}`,
     '',
     ...shown.messages.map(message => `[${message.seq}] ${message.role}: ${message.text}`),
     ...(shown.next === null ? [] : ['', `next page from ${shown.next}: sessions.show this id with an offset`]),

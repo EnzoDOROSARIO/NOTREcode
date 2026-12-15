@@ -10,7 +10,7 @@
 │                              ││                                                                                      │
 │              ┌─ Plan · Step 2 of 3 · 3 ───────────────────────────────────────────────────────────────┐              │
 │              │ › ✓ read the streaming parser done in 0s                                               │              │
-│              │   ◐ fix the line buffering    running 0s                                               │              │
+│              │   ◐ fix the line buffering    running 1s                                               │              │
 │              │   ○ run the parser tests      not started                                              │              │
 │              │                                                                                        │              │
 │              │ [⏎] Read  [esc] close                                                                  │              │

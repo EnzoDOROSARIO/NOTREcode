@@ -181,6 +181,7 @@ const readProjectFloors = Effect.fn('toolchain read project floors')(function* (
   const file = deps.path.join(deps.project, 'package.json')
   if (!(yield* deps.fs.exists(file).pipe(Effect.orElseSucceed(() => false)))) return Option.none<ProjectFloors>()
   const text = yield* deps.fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
+
   return floorsIn({ file, manifest: Option.getOrUndefined(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))(text)) })
 })
 
@@ -267,6 +268,7 @@ const probe = (spawner: ProcessSpawner, requirement: ToolRequirement, cwd: Optio
       const [exitCode, stdout] = yield* Effect.all([handle.exitCode, out.capture(handle.stdout), out.capture(handle.stderr).pipe(Effect.ignore)], {
         concurrency: 'unbounded',
       })
+
       return { exitCode: Number(exitCode), stdout }
     }),
   ).pipe(Effect.timeoutOption(probeTimeout))
@@ -286,6 +288,7 @@ const runsFromCheckout = Effect.gen(function* () {
   const start = yield* path.value.fromFileUrl(new URL('.', import.meta.url)).pipe(Effect.option)
   if (Option.isNone(start)) return false
   const checkout = yield* checkoutAbove(start.value).pipe(Effect.provideService(FileSystem.FileSystem, fs.value), Effect.provideService(Path.Path, path.value))
+
   return Option.isSome(checkout)
 })
 
@@ -376,6 +379,7 @@ export class Toolchain {
     Effect.gen(function* () {
       const floors = yield* projectFloorsAt(deps.project)
       const checkout = deps.checkout ?? (yield* runsFromCheckout)
+
       const requirements = withProjectFloors(Toolchain.forInstallation({ requirements: deps.requirements ?? Toolchain.requirements, checkout }), floors)
       return { floors, requirements }
     })
@@ -482,6 +486,7 @@ export class Toolchain {
         Effect.gen(function* () {
           const effective = yield* Toolchain.effective(deps)
           const rows = yield* Toolchain.probe({ spawner, requirements: effective.requirements })
+
           return Toolchain.finding(rows, Option.getOrUndefined(effective.floors))
         }),
     })

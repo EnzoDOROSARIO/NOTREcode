@@ -2,7 +2,7 @@ import { layerEnvSecrets, Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Config, ConfigProvider, Effect, FileSystem, Option, Path, Redacted, Schema } from 'effect'
 
 /**
- * A worker-local Claude launch (VISION §9.6, [fleet-accounts-research](../../../plans/work/fleet-accounts-research.md)
+ * A worker-local Claude launch (VISION §9.6, [ai-accounts README](../../ai-accounts/README.md)
  * §7b): the coordinator names an opaque account id, and this machine — never the coordinator — holds both the official
  * CLI's home and the token it signs in with. The binding is a file the machine's owner writes, so a joined host that
  * keeps no registry holds no Claude account and cannot mint one.
@@ -43,6 +43,7 @@ export class WorkerClaudeProfile {
       const value = yield* Effect.option(Config.String(name).parse(provider))
       if (Option.isSome(value)) environment[name] = value.value
     }
+
     return environment
   })
 
@@ -64,6 +65,7 @@ export class WorkerClaudeProfile {
         if ((target.value.mode & 0o111) === 0) continue
         return Option.some(candidate)
       }
+
       return Option.none<string>()
     })
 
@@ -154,7 +156,7 @@ export class WorkerClaudeProfile {
       if (!path.isAbsolute(binding.profileDir) || path.resolve(binding.profileDir) !== binding.profileDir)
         return yield* refuse(
           `the profile directory for ${input.selector} is not an absolute, normalized path`,
-          `Write an absolute path (like /Users/me/.claude-accounts/work) in ${registryFile}: a relative one would resolve against whatever directory the run happens to use.`,
+          `Write an absolute path (like <home>/.claude-accounts/work) in ${registryFile}: a relative one would resolve against whatever directory the run happens to use.`,
         )
       const profileInfo = yield* Effect.option(fs.lstat(binding.profileDir))
       if (Option.isNone(profileInfo))

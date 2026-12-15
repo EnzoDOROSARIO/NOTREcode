@@ -1,15 +1,9 @@
-import {
-  Codecs,
-  contribute,
-  CurrentInvocation,
-  type EachContribution,
-  type InvokeError,
-  OperationDenied,
-  type OperationDef,
-  type UnaryKind,
-  whenLoaded,
-  WireError,
-} from '@notrecode/kernel'
+import { Codecs } from '@notrecode/kernel/codecs'
+import { contribute, type EachContribution } from '@notrecode/kernel/contribution'
+import { type InvokeError, OperationDenied, WireError } from '@notrecode/kernel/errors'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import {
   fsApplyPatch,
   fsEdit,
@@ -113,24 +107,26 @@ const decodeWire = Schema.decodeUnknownOption(Codecs.json(WireError))
  * The operation failed on the worker. Its own error crosses encoded with its error Schema, so it fails here exactly as
  * it would have failed locally; a kernel error crosses as itself.
  */
-const failedOperation = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, error: unknown): Effect.Effect<O, E | InvokeError> =>
-  Effect.gen(function* () {
-    const wire = Option.getOrUndefined(decodeWire(error))
-    if (wire !== undefined && wire._tag !== 'OperationFailed') return yield* Effect.fail(wire)
-    if (wire === undefined || operation.error === undefined)
-      return yield* new OperationDenied({
-        operationId: operation.id,
-        reason: 'the worker could not run it, and it reported no typed error',
-        by: 'fleet workspace placement',
-        hint: `Read the worker log on that machine, then retry; ${operation.id} runs on the worker that holds the workspace.`,
-      })
-    return yield* Schema.decodeUnknownEffect(Codecs.json(operation.error))(wire.error).pipe(
-      Effect.orDie,
-      Effect.flatMap(failure => Effect.fail(failure)),
-    )
-  })
+const failedOperation = Effect.fn('failed operation')(function* <I, O, E>(
+  operation: OperationDef<I, O, E, UnaryKind>,
+  error: unknown,
+): Effect.fn.Return<O, E | InvokeError> {
+  const wire = Option.getOrUndefined(decodeWire(error))
+  if (wire !== undefined && wire._tag !== 'OperationFailed') return yield* Effect.fail(wire)
+  if (wire === undefined || operation.error === undefined)
+    return yield* new OperationDenied({
+      operationId: operation.id,
+      reason: 'the worker could not run it, and it reported no typed error',
+      by: 'fleet workspace placement',
+      hint: `Read the worker log on that machine, then retry; ${operation.id} runs on the worker that holds the workspace.`,
+    })
+  return yield* Schema.decodeUnknownEffect(Codecs.json(operation.error))(wire.error).pipe(
+    Effect.orDie,
+    Effect.flatMap(failure => Effect.fail(failure)),
+  )
+})
 
-const decodedOutput = <O>(schema: Schema.Codec<O, unknown>, output: unknown) =>
+const decodeOutput = <O>(schema: Schema.Codec<O, unknown>, output: unknown) =>
   Schema.decodeUnknownEffect(Codecs.json(schema))(output).pipe(
     Effect.mapError(
       error =>
@@ -153,7 +149,7 @@ const routed = <I, O, E>(placements: WorkspacePlacementsShape, operation: Operat
           const placed = placements.forScope((yield* CurrentInvocation).scope)
           if (Option.isNone(placed)) return yield* next(input)
           const result = yield* placements.run({ placement: placed.value, operation: operation.id, input })
-          if (result._tag === 'Output') return yield* decodedOutput(operation.output, result.output)
+          if (result._tag === 'Output') return yield* decodeOutput(operation.output, result.output)
           return yield* failedOperation(operation, result.error)
         }),
     }),
@@ -276,6 +272,7 @@ export const makeWorkspacePlacements = (options: {
               input: call.input,
             })
             .pipe(Effect.mapError(error => asDenied(call.operation, error)))
+
           return result
         }),
       placements: Effect.sync(() => [...byWorkspace.values()]),
@@ -310,6 +307,7 @@ export const makeWorkspacePlacements = (options: {
           if (placement.thread !== undefined) byThread.set(placement.thread, placement)
           if (previous !== undefined && previous.workerId !== placement.workerId)
             yield* options.coordinator.releaseWorkspace(previous.workerId, input.workspaceId)
+
           return {
             placement,
             root: activated.root,

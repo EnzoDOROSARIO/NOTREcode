@@ -20,7 +20,7 @@ $ node apps/tui/bench/startup.ts 7
   "coldConnectedMs": 1005
 }
 
-# 2026-11-26, after moving the theme onto @maocode/design tokens (load average ~17, same machine).
+# 2026-11-26, after moving the theme onto @notrecode/design tokens (load average ~17, same machine).
 # Baseline measured in a worktree at main@origin 65d861bc, interleaved with the after runs:
 #   bundle, before: firstFrameMs 82 / 134, connectedMs 475 / 948 (two blocks of 7)
 #   bundle, after:  firstFrameMs 100 / 118, connectedMs 450 / 1136

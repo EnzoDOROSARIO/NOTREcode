@@ -9,6 +9,7 @@ Several AI accounts per provider (Claude, Codex, OpenCode, Copilot subscriptions
 
 1. **Use your Claude Max and a work account**: each is a CLI profile; turns rotate or fall back by strategy.
 2. **Never hit a quota wall**: an exhausted account cools down and the next one takes the turn.
+3. **Mix API keys with subscriptions**: an API-key account sits beside the CLI profiles, and `ai-accounts.strategy` decides how a turn picks among the usable ones.
 
 ## Key settings
 

@@ -50,6 +50,7 @@ const scenario = Effect.gen(function* () {
   const marker = path.join(outside, 'runs.txt')
   const pair = yield* generateSigner()
   const store = yield* fs.makeTempDirectoryScoped()
+
   const context: CacheContext = {
     cwd: root,
     stores: [localStore(store)],
@@ -289,7 +290,7 @@ describe('cacheSummary', () => {
       const outcome = (name: string, detail: string) => ({ name, ok: true, millis: 0, detail })
       const mixed = [
         outcome('typecheck', 'cached 0123456789ab from vibe-linux'),
-        outcome('lint', 'cached 0123456789ab from emi-wsl'),
+        outcome('lint', 'cached 0123456789ab from wsl-box'),
         outcome('fmt', ''),
         outcome('tests', '91/91 tests passed'),
       ]

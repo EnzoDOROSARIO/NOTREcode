@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, CurrentInvocation } from '@notrecode/kernel'
+import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Effect, FileSystem, Path } from 'effect'
 import { accountsAdd, accountsDisable, accountsEnable, accountsModels } from '../src/contracts.ts'
 import type { AiAccountsOptions } from '../src/plugin.ts'
@@ -50,6 +50,7 @@ const opencodeFixture = (root: string, listings: Readonly<Record<string, Listing
     const path = yield* Path.Path
     const script = path.join(root, 'fake-opencode.mjs')
     yield* fs.writeFileString(script, fixture)
+
     return missing({ binary: process.execPath, args: [script, '--catalogue', JSON.stringify(listings)] })
   })
 

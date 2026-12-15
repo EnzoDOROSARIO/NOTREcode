@@ -1,4 +1,6 @@
-import { contribute, Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { leftoverFailure, leftoversReap, leftoversScan } from '@notrecode/leftovers/contracts'
 import type { Leftover, Outcome } from '@notrecode/leftovers/contracts'
 import { Clock, Effect } from 'effect'
@@ -22,6 +24,7 @@ const scan = (criteria: Criteria) =>
     const now = yield* Clock.currentTimeMillis
     const cutoff = now - criteria.olderThanDays * dayMillis
     const runs = yield* kernel.invoke(runsList, { states: [...parkedStates], limit: 1000 })
+
     return runs
       .filter(run => run.updatedAt <= cutoff)
       .map((run): Leftover => ({

@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./lease-context": "./src/lease-context.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
@@ -18,7 +19,6 @@
     "@notrecode/design": "workspace:*",
     "@notrecode/federation": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",

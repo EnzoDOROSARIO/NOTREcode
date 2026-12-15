@@ -1,7 +1,8 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelHandleShape, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelHandleShape } from '@notrecode/kernel/kernel-service'
 import { inboxPlugin } from '@notrecode/inbox'
 import { inboxList } from '@notrecode/inbox/contracts'
 import { human } from '@notrecode/kernel-test/invocation'
@@ -98,5 +99,6 @@ const ledgers = (home: string) =>
     const stored = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ entries: Schema.Record(Schema.String, Schema.Unknown) })))(
       yield* fs.readFileString(path.join(home, 'processes', 'attention.json')),
     )
+
     return Object.keys(stored.entries).sort()
   })

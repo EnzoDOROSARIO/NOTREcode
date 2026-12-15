@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type Decision, DecisionLog, makeKernel } from '@notrecode/kernel'
+import { type Decision, DecisionLog } from '@notrecode/kernel/explain'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect } from 'effect'
 import type { McpSchema } from 'effect/ai'
 import { mcpPlugin } from '../src/index.ts'

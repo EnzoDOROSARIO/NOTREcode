@@ -15,6 +15,7 @@ const psField = (options: { readonly field: 'comm' | 'args'; readonly pid: numbe
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const text = yield* spawner.string(ChildProcess.make('ps', ['-o', `${options.field}=`, '-p', String(options.pid)]))
+
     return text.trim()
   })
 
@@ -26,6 +27,7 @@ const eventually = <A, E, R>(read: Effect.Effect<A | undefined, E, R>, message: 
       Effect.timeoutOption('30 seconds'),
     )
     if (Option.isNone(found) || found.value === undefined) return yield* Effect.fail(new Error(message))
+
     return found.value
   })
 

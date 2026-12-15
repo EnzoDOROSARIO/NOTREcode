@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { instructionsPlugin, instructionsResolve } from '@notrecode/instructions'
-import { type Invocation, makeKernel, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { agent } from '@notrecode/kernel-test/invocation'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
@@ -47,6 +48,7 @@ const fixture = Effect.gen(function* () {
   yield* fs.makeDirectory(docs)
   yield* fs.makeDirectory(path.join(project, '.git'), { recursive: true })
   yield* fs.writeFileString(path.join(docs, 'README.md'), '# docs\n')
+
   return { root, docs, project, database: path.join(root, 'references.db'), clones: path.join(root, 'clones') }
 })
 

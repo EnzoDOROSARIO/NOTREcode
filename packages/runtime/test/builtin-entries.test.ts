@@ -1,33 +1,52 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { builtinPlugins, declaredBuiltins, fromDistribution } from '../src/builtins.ts'
+import { Effect } from 'effect'
+import { distributionBuiltins, fromDistribution } from '../src/builtins.ts'
 import { distributionProfile } from '../src/config.ts'
+import { requiredPlugins } from '../src/manifest.ts'
 
-/** The built-in ids the distribution's default profile names, in order: the set a release ships and boots. */
-const releaseIds = Object.keys(distributionProfile.document.config?.plugins?.builtin ?? {})
+/** The built-in ids the distribution's default profile names: the set a release boots by default. */
+const standardIds = Object.keys(distributionProfile.document.config?.plugins?.builtin ?? {})
 
 describe('built-in entries from the distribution', () => {
-  it('a distribution that leaves drop and webmcp out boots without those entries', () => {
-    const without = releaseIds.filter(id => id !== 'drop' && id !== 'webmcp')
-    assert.isBelow(without.length, releaseIds.length, 'the release profile names both entries this proves are optional')
-    // A build without the package cannot load the entry: the profile decides what boots, so leaving an id out drops it.
-    const entries = fromDistribution({ declared: declaredBuiltins, ids: without })
-    assert.deepStrictEqual(
-      entries.map(entry => entry.id),
-      without,
-    )
-  })
+  it.effect('every id the default profile names resolves to an entry, the plugin packages’ found through the plugin index', () =>
+    Effect.gen(function* () {
+      const entries = yield* distributionBuiltins()
+      const ids = entries.map(entry => entry.id)
+      assert.deepStrictEqual(
+        standardIds.filter(id => !ids.includes(id)),
+        [],
+        'an id no runtime entry and no plugin package declares is a broken distribution',
+      )
+      // A package may carry several entries, each under its own id, and its id need not be its package name.
+      assert.includeMembers(ids, ['processes', 'processes-supervisor', 'tools', 'replay', 'drop', 'webmcp'])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 
-  it('an id the profile names that no entry declares is still a broken distribution', () => {
-    assert.throws(() => fromDistribution({ declared: declaredBuiltins, ids: [...releaseIds, 'not-a-plugin'] }), /not-a-plugin is listed but not declared/u)
-  })
+  it.effect('each entry comes after the entries it requires', () =>
+    Effect.gen(function* () {
+      const entries = yield* distributionBuiltins()
+      const position = new Map(entries.map((entry, index) => [entry.id, index]))
+      const late = entries.flatMap(entry =>
+        requiredPlugins(entry.manifest ?? {}).flatMap(required => {
+          const at = position.get(required.id)
+          return at !== undefined && at > (position.get(entry.id) ?? 0) ? [`${entry.id} before ${required.id}`] : []
+        }),
+      )
+      assert.deepStrictEqual(late, [])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 
-  it('the entries a plugin package carries are part of the declared set', () => {
-    const carried = declaredBuiltins.filter(entry => entry.id === 'drop' || entry.id === 'webmcp').map(entry => entry.id)
-    assert.deepStrictEqual(carried, ['drop', 'webmcp'], 'the generated table adds the packages that export ./builtin')
-    assert.deepStrictEqual(
-      builtinPlugins.filter(entry => carried.includes(entry.id)).map(entry => entry.id),
-      ['webmcp', 'drop'],
-      'and the release profile selects them in its own order',
-    )
-  })
+  it.effect('a distribution that leaves drop and webmcp out boots without those entries, and skips an id nothing declares', () =>
+    Effect.gen(function* () {
+      const declared = yield* distributionBuiltins()
+      const without = standardIds.filter(id => id !== 'drop' && id !== 'webmcp')
+      assert.isBelow(without.length, standardIds.length, 'the shipped default profile names both entries this proves are optional')
+      const ids = fromDistribution({ declared, ids: [...without, 'not-a-plugin'] }).map(entry => entry.id)
+      assert.notInclude(ids, 'drop')
+      assert.notInclude(ids, 'webmcp')
+      assert.notInclude(ids, 'not-a-plugin')
+      assert.strictEqual(ids.length, without.length)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 })

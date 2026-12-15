@@ -1,17 +1,10 @@
-import {
-  type AnyOperation,
-  type Contribution,
-  defineOperation,
-  type EachContribution,
-  Kernel,
-  KernelHandle,
-  type KernelShape,
-  type ObserveEvent,
-  OperationDenied,
-  type Plugin,
-  whenLoaded,
-} from '@notrecode/kernel'
-import { Cause, type Context, Deferred, type Duration, Effect, Exit, Option, Queue, Ref, Schema, Scope, Stream } from 'effect'
+import { type Contribution, type EachContribution, type ObserveEvent } from '@notrecode/kernel/contribution'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation, defineOperation } from '@notrecode/kernel/operation'
+import { type Plugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { Cause, type Context, Deferred, type Duration, Effect, Exit, Match, Option, Queue, Ref, Schema, Scope, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { Codec } from './codec.ts'
 import { PluginApiChildModules, type PluginApiChildModule } from '../plugin-api.ts'
@@ -106,27 +99,31 @@ const permissionArgs = (options: { readonly settings: IsolationSettings; readonl
  * The command one isolated child runs: `node` with its permission flags, under the network-deny wrapper unless the
  * grant includes `net`. Fails closed: no wrapper and no explicit `allowUnenforced` means the plugin does not start.
  */
-const commandFor = (options: { readonly settings: IsolationSettings; readonly root: string; readonly grant: IsolationGrant; readonly plugin: string }) =>
-  Effect.gen(function* () {
-    const node = { command: options.settings.node, args: permissionArgs(options), network: options.grant.net ? 'granted' : 'unenforced' }
-    if (options.grant.net) return node
-    const denial = options.settings.network
-    if (denial._tag === 'Wrapped') {
-      const [program, ...prefix] = denial.prefix
-      return { command: program, args: [...prefix, node.command, ...node.args], network: 'denied' }
-    }
-    if (denial.allowUnenforced) {
-      yield* Effect.logWarning(`isolated plugin ${options.plugin} runs with network access it was not granted: ${denial.reason}`)
-      return node
-    }
-    return yield* new IsolatedPluginFault({
-      plugin: options.plugin,
-      reason: `it is not granted network access and this host cannot take it away: ${denial.reason}`,
-      hint:
-        denial.hint ??
-        `Grant it the network (notre plugins enable ${options.plugin} --grant net), install the platform's sandbox (sandbox-exec on macOS, unshare on Linux) or set plugins.isolationNetwork.denyWrapper to a command prefix that denies the network; to run such plugins with the network anyway, set plugins.isolationNetwork.allowUnenforced to true.`,
-    })
+const commandFor = Effect.fn('command for')(function* (options: {
+  readonly settings: IsolationSettings
+  readonly root: string
+  readonly grant: IsolationGrant
+  readonly plugin: string
+}) {
+  const node = { command: options.settings.node, args: permissionArgs(options), network: options.grant.net ? 'granted' : 'unenforced' }
+  if (options.grant.net) return node
+  const denial = options.settings.network
+  if (denial._tag === 'Wrapped') {
+    const [program, ...prefix] = denial.prefix
+    return { command: program, args: [...prefix, node.command, ...node.args], network: 'denied' }
+  }
+  if (denial.allowUnenforced) {
+    yield* Effect.logWarning(`isolated plugin ${options.plugin} runs with network access it was not granted: ${denial.reason}`)
+    return node
+  }
+  return yield* new IsolatedPluginFault({
+    plugin: options.plugin,
+    reason: `it is not granted network access and this host cannot take it away: ${denial.reason}`,
+    hint:
+      denial.hint ??
+      `Grant it the network (notre plugins enable ${options.plugin} --grant net), install the platform's sandbox (sandbox-exec on macOS, unshare on Linux) or set plugins.isolationNetwork.denyWrapper to a command prefix that denies the network; to run such plugins with the network anyway, set plugins.isolationNetwork.allowUnenforced to true.`,
   })
+})
 
 /** Any JSON on the host side, described by the child's real JSON Schema when it sent one (the child validates). */
 const describedJson = (jsonSchema: OperationMeta['inputSchema']) =>
@@ -232,56 +229,60 @@ export const makeIsolatedPlugin = (options: {
           )
         const failure = Cause.findErrorOption(exit.cause)
         if (Option.isSome(failure)) return { _tag: 'Failure', error: yield* Codec.encodeFailure(error, failure.value) } satisfies RemoteExit
+
         return { _tag: 'Defect', message: String(Cause.squash(exit.cause)) } satisfies RemoteExit
       })
 
     const answer = (run: number, request: AskRequest): Effect.Effect<RemoteExit> =>
       Effect.gen(function* () {
         const context = runs.get(run)
-        switch (request._tag) {
-          case 'Invoke': {
-            if (!allowed(request.operationId))
-              return yield* denied({
-                operationId: request.operationId,
-                reason: `${plugin} runs isolated and its grant does not list ${request.operationId}`,
-                hint: `Add "${request.operationId}" to capabilities.access.operations in ${plugin}'s notrecode.plugin.json, then grant it: notre plugins enable ${plugin} --grant operation:${request.operationId}`,
-              })
-            const kernel = context?.kernel ?? Option.getOrUndefined(yield* Effect.option(handleRef.current))
-            if (kernel === undefined)
-              return { _tag: 'Defect', message: 'the kernel is not ready yet; invoke from a contribution, not during setup' } satisfies RemoteExit
-            const call = kernel.invokeEncoded(request.operationId, request.input)
-            const exit = yield* Effect.exit(context === undefined ? call : Effect.provideContext(call, context.context))
-            if (Exit.isSuccess(exit))
-              return { _tag: 'Success', value: yield* Codec.encodeValue(undefined, exit.value).pipe(Effect.orElseSucceed(() => null)) } satisfies RemoteExit
-            const wire = Cause.findErrorOption(exit.cause)
-            if (Option.isNone(wire)) return { _tag: 'Defect', message: String(Cause.squash(exit.cause)) } satisfies RemoteExit
-            // An operation's own failure crosses in its encoded form, as the child's definition decodes it.
-            if (wire.value._tag === 'OperationFailed')
-              return { _tag: 'Failure', error: yield* Codec.encodeFailure(undefined, wire.value.error) } satisfies RemoteExit
-            return { _tag: 'Failure', error: yield* Codec.encodeFailure(undefined, wire.value) } satisfies RemoteExit
-          }
-          case 'Next':
-            return yield* Option.match(
+        return yield* Match.valueTags(request, {
+          Invoke: request =>
+            Effect.gen(function* () {
+              if (!allowed(request.operationId))
+                return yield* denied({
+                  operationId: request.operationId,
+                  reason: `${plugin} runs isolated and its grant does not list ${request.operationId}`,
+                  hint: `Add "${request.operationId}" to capabilities.access.operations in ${plugin}'s notrecode.plugin.json, then grant it: notre plugins enable ${plugin} --grant operation:${request.operationId}`,
+                })
+              const kernel = context?.kernel ?? Option.getOrUndefined(yield* Effect.option(handleRef.current))
+              if (kernel === undefined)
+                return { _tag: 'Defect', message: 'the kernel is not ready yet; invoke from a contribution, not during setup' } satisfies RemoteExit
+              const call = kernel.invokeEncoded(request.operationId, request.input)
+              const exit = yield* Effect.exit(context === undefined ? call : Effect.provideContext(call, context.context))
+              if (Exit.isSuccess(exit))
+                return { _tag: 'Success', value: yield* Codec.encodeValue(undefined, exit.value).pipe(Effect.orElseSucceed(() => null)) } satisfies RemoteExit
+              const wire = Cause.findErrorOption(exit.cause)
+              if (Option.isNone(wire)) return { _tag: 'Defect', message: String(Cause.squash(exit.cause)) } satisfies RemoteExit
+              // An operation's own failure crosses in its encoded form, as the child's definition decodes it.
+              if (wire.value._tag === 'OperationFailed')
+                return { _tag: 'Failure', error: yield* Codec.encodeFailure(undefined, wire.value.error) } satisfies RemoteExit
+
+              return { _tag: 'Failure', error: yield* Codec.encodeFailure(undefined, wire.value) } satisfies RemoteExit
+            }),
+          Next: request =>
+            Option.match(
               Option.flatMap(Option.fromNullishOr(context), each => each.next),
               {
                 onNone: () => Effect.succeed<RemoteExit>({ _tag: 'Defect', message: `run ${run} has no next to call` }),
                 onSome: next => next(request.input),
               },
-            )
-          case 'Secret': {
-            const alias = request.ref.startsWith('secret:') ? request.ref.slice('secret:'.length) : request.ref
-            if (!grant.secrets.includes(alias))
-              return yield* denied({
-                operationId: 'secrets.resolve',
-                reason: `${plugin} runs isolated and its grant does not list the secret ${alias}`,
-                hint: `Add "${alias}" to capabilities.access.secrets in ${plugin}'s notrecode.plugin.json, then grant it: notre plugins enable ${plugin} --grant secret:${alias}`,
-              })
-            const value = yield* Effect.exit(settings.resolveSecret(`secret:${alias}`))
-            return yield* remoteOf(value, text => Effect.succeed(text), undefined)
-          }
-          case 'Settings':
-            return yield* remoteOf(yield* Effect.exit(settings.settingsOf(plugin)), value => Codec.encodeValue(undefined, value ?? null), undefined)
-        }
+            ),
+          Secret: request =>
+            Effect.gen(function* () {
+              const alias = request.ref.startsWith('secret:') ? request.ref.slice('secret:'.length) : request.ref
+              if (!grant.secrets.includes(alias))
+                return yield* denied({
+                  operationId: 'secrets.resolve',
+                  reason: `${plugin} runs isolated and its grant does not list the secret ${alias}`,
+                  hint: `Add "${alias}" to capabilities.access.secrets in ${plugin}'s notrecode.plugin.json, then grant it: notre plugins enable ${plugin} --grant secret:${alias}`,
+                })
+              const value = yield* Effect.exit(settings.resolveSecret(`secret:${alias}`))
+              return yield* remoteOf(value, text => Effect.succeed(text), undefined)
+            }),
+          Settings: () =>
+            Effect.flatMap(Effect.exit(settings.settingsOf(plugin)), exit => remoteOf(exit, value => Codec.encodeValue(undefined, value ?? null), undefined)),
+        })
       }).pipe(Effect.catchCause(cause => Effect.succeed<RemoteExit>({ _tag: 'Defect', message: String(Cause.squash(cause)) })))
 
     const onFrame = (frame: ChildFrame): Effect.Effect<void, never, Scope.Scope> => {
@@ -368,6 +369,7 @@ export const makeIsolatedPlugin = (options: {
           Effect.ensuring(Effect.sync(() => (pending.delete(id), runs.delete(id)))),
           Effect.orDie,
         )
+
         return exit
       })
 
@@ -399,20 +401,15 @@ export const makeIsolatedPlugin = (options: {
     const encodeEvent = (operation: AnyOperation, event: ObserveEvent<unknown, unknown, unknown>) =>
       Effect.gen(function* () {
         const input = yield* Codec.encodeValue(operation.input, event.input)
-        switch (event._tag) {
-          case 'Succeeded':
-          case 'Element':
-            return { _tag: event._tag, input, output: yield* Codec.encodeValue(operation.output, event.output) }
-          case 'Failed':
-            return { _tag: event._tag, input, error: yield* Codec.encodeFailure(operation.error, event.error) }
-          case 'Completed':
-            return { _tag: event._tag, input, elements: event.elements }
-          case 'Denied':
-          case 'Asked':
-            return { _tag: event._tag, input, reason: event.reason, by: event.by }
-          case 'Started':
-            return { _tag: event._tag, input }
-        }
+        // `Denied` and `Asked` share one member, so their tag alone cannot narrow it out of the union.
+        if ('reason' in event) return { _tag: event._tag, input, reason: event.reason, by: event.by }
+        return yield* Match.valueTags(event, {
+          Succeeded: event => Effect.map(Codec.encodeValue(operation.output, event.output), output => ({ _tag: event._tag, input, output })),
+          Element: event => Effect.map(Codec.encodeValue(operation.output, event.output), output => ({ _tag: event._tag, input, output })),
+          Failed: event => Effect.map(Codec.encodeFailure(operation.error, event.error), error => ({ _tag: event._tag, input, error })),
+          Completed: event => Effect.succeed({ _tag: event._tag, input, elements: event.elements }),
+          Started: event => Effect.succeed({ _tag: event._tag, input }),
+        })
       }).pipe(Effect.orDie)
 
     const unary = <A, E>(meta: ContributionMeta, run: (operation: AnyOperation) => Effect.Effect<A, E, Kernel>) =>
@@ -541,6 +538,7 @@ export const makeIsolatedPlugin = (options: {
     const contributions: ReadonlyArray<Contribution | EachContribution> = yield* Effect.forEach(declared.contributions, meta =>
       Effect.map(proxy(meta), contribution => (meta.conditional === true ? whenLoaded(contribution) : contribution)),
     )
+
     operations = declared.operations.map(operationOf)
     return contributions
   })

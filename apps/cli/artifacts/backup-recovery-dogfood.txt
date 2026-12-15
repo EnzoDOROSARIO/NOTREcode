@@ -1,30 +1,30 @@
-$ mao -p "Copy my thread and my setting into the second home, check the preview, then apply it" --yes (one turn: create, preview, restore, reopen)
+$ notre -p "Copy my thread and my setting into the second home, check the preview, then apply it" --yes (one turn: create, preview, restore, reopen)
 # the turn's tools, in order (Scripted model, no tokens spent)
-$ mao backup create --out <tmp>/backup.tar.gz
-$ mao backup preview <tmp>/backup.tar.gz --home <tmp>/recovered; test ! -e <tmp>/recovered && echo "the target is still absent"
-$ mao backup restore <tmp>/backup.tar.gz --home <tmp>/recovered --yes
-$ MAOCODE_HOME=<tmp>/recovered mao threads list --json
+$ notre backup create --out <tmp>/backup.tar.gz
+$ notre backup preview <tmp>/backup.tar.gz --home <tmp>/recovered; test ! -e <tmp>/recovered && echo "the target is still absent"
+$ notre backup restore <tmp>/backup.tar.gz --home <tmp>/recovered --yes
+$ NOTRECODE_HOME=<tmp>/recovered notre threads list --json
 
 ✓ backed up to <tmp>/backup.tar.gz
   size      <n> bytes
   database  <n> bytes, 88 migrations, 2 file(s)
   sha256    <sha256>
   left out  secret values: config keeps `secret:ALIAS` references and env var names only; export the variables on the restored machine
-  left out  ai-accounts: official CLI logins hold credentials; log in again with `mao accounts`
+  left out  ai-accounts: official CLI logins hold credentials; log in again with `notre accounts`
   left out  lkg, cache, backups, processes, logs: rebuilt or machine-local
 
 restore <tmp>/backup.tar.gz (from <tmp>/home, <time>) into <tmp>/recovered (fresh home) · checksums verified
-database add	<tmp>/recovered/data/maocode.sqlite
+database add	<tmp>/recovered/data/notrecode.sqlite
 add	<tmp>/recovered/config.json
 add	<tmp>/recovered/data/plugin-history/history.json
-Run installation.restore with confirm: true (`mao backup restore <tmp>/backup.tar.gz --home <tmp>/recovered` --yes`) to apply it.
+Run installation.restore with confirm: true (`notre backup restore <tmp>/backup.tar.gz --home <tmp>/recovered` --yes`) to apply it.
 the target is still absent
 
 restored <tmp>/backup.tar.gz into <tmp>/recovered
-database add	<tmp>/recovered/data/maocode.sqlite
+database add	<tmp>/recovered/data/notrecode.sqlite
 add	<tmp>/recovered/config.json
 add	<tmp>/recovered/data/plugin-history/history.json
-Restored. Use it with MAOCODE_HOME=<tmp>/recovered mao status; export the secret variables the config references, then run `mao plugins sync` if plugins had dependencies.
+Restored. Use it with NOTRECODE_HOME=<tmp>/recovered notre status; export the secret variables the config references, then run `notre plugins sync` if plugins had dependencies.
 
 {
   "threads": [
@@ -63,7 +63,7 @@ Restored. Use it with MAOCODE_HOME=<tmp>/recovered mao status; export the secret
 }
 
 
-$ MAOCODE_HOME=<tmp>/recovered mao threads list --json
+$ NOTRECODE_HOME=<tmp>/recovered notre threads list --json
 {
   "threads": [
     {
@@ -101,7 +101,7 @@ $ MAOCODE_HOME=<tmp>/recovered mao threads list --json
 }
 
 
-$ MAOCODE_HOME=<tmp>/recovered mao config get secret-stores.writeTo --json
+$ NOTRECODE_HOME=<tmp>/recovered notre config get secret-stores.writeTo --json
 {
   "key": "secret-stores.writeTo",
   "plugin": "secret-stores",
@@ -124,6 +124,6 @@ $ MAOCODE_HOME=<tmp>/recovered mao config get secret-stores.writeTo --json
     "project"
   ],
   "secret": false,
-  "description": "Where `mao secrets set` stores a key: a secret store id, or `auto` (default) for the first ready writable one.",
+  "description": "Where `notre secrets set` stores a key: a secret store id, or `auto` (default) for the first ready writable one.",
   "note": null
 }

@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { type SourceEvent, triggersPlugin, triggersSource } from '../src/index.ts'
@@ -9,7 +10,11 @@ import { type SourceEvent, triggersPlugin, triggersSource } from '../src/index.t
 const database = temporaryDatabase('notrecode.sqlite')
 
 /** One `statusCheckRollup` entry: a CheckRun (`status`/`conclusion`) or a legacy StatusContext (`state`). */
-type RollupEntry = Readonly<Record<string, string>>
+interface RollupEntry {
+  readonly status?: string
+  readonly conclusion?: string
+  readonly state?: string
+}
 
 const completed = (conclusion: string): RollupEntry => ({ status: 'COMPLETED', conclusion })
 const legacy = (state: string): RollupEntry => ({ state })
@@ -49,6 +54,7 @@ const fakeGh = (views: ReadonlyArray<ReturnType<typeof view>>) =>
       ),
     )
     yield* fs.chmod(script, 0o755)
+
     return script
   })
 

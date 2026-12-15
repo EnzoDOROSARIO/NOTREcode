@@ -1,6 +1,7 @@
-import { contribute, definePlugin } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp'
-import { PluginControl } from '@notrecode/runtime'
+import { PluginControl } from '@notrecode/runtime-contracts/services'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Option, Schema } from 'effect'
 import { helloForget, helloGreet, helloMeet, NotMet, operations } from './contracts.ts'
 
@@ -23,6 +24,7 @@ export default definePlugin({
   operations,
   setup: Effect.gen(function* () {
     const config = yield* settings
+
     // Per-generation state lives in setup: a reload builds a fresh set, nothing leaks across generations.
     const met = new Set<string>()
     const list = () => ({ met: [...met].sort() })

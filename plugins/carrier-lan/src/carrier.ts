@@ -60,60 +60,65 @@ const concat = (left: Uint8Array, right: Uint8Array) => {
 }
 
 /** Reads whole JSON lines off a socket's bytes, keeping what followed the last one for the records that come next. */
-const lineReader = (bytes: SocketBytes) =>
-  Effect.gen(function* () {
-    const pull = bytes.pull
-    const empty: Uint8Array = new Uint8Array(0)
-    const pending = yield* Ref.make(empty)
-    const read = Effect.gen(function* () {
-      while (true) {
-        const buffered = yield* Ref.get(pending)
-        const end = buffered.indexOf(0x0a)
-        if (end > prefaceLimit || (end === -1 && buffered.length > prefaceLimit)) return yield* refused('a LAN preface line was too long')
-        if (end !== -1) {
-          yield* Ref.set(pending, buffered.subarray(end + 1))
-          return fromUtf8.decode(buffered.subarray(0, end))
-        }
-        const chunk = yield* pull.pipe(Effect.mapError(() => refused('the LAN peer closed during the preface')))
-        yield* Ref.set(pending, concat(buffered, chunk))
+const lineReader = Effect.fn('line reader')(function* (bytes: SocketBytes) {
+  const pull = bytes.pull
+  const empty: Uint8Array = new Uint8Array(0)
+  const pending = yield* Ref.make(empty)
+
+  const read = Effect.gen(function* () {
+    while (true) {
+      const buffered = yield* Ref.get(pending)
+      const end = buffered.indexOf(0x0a)
+      if (end > prefaceLimit || (end === -1 && buffered.length > prefaceLimit)) return yield* refused('a LAN preface line was too long')
+      if (end !== -1) {
+        yield* Ref.set(pending, buffered.subarray(end + 1))
+        return fromUtf8.decode(buffered.subarray(0, end))
       }
-    })
-    return { read, pending, bytes }
+      const chunk = yield* pull.pipe(Effect.mapError(() => refused('the LAN peer closed during the preface')))
+      yield* Ref.set(pending, concat(buffered, chunk))
+    }
   })
+  return { read, pending, bytes }
+})
 
 /** A `Carrier` over one proven socket: records framed with their 2-byte length, writes serialized, the path both report. */
-const carrierOn = (options: { readonly path: CarrierPath; readonly socket: Socket.Socket; readonly bytes: SocketBytes; readonly pending: Uint8Array }) =>
-  Effect.gen(function* () {
-    const pull = options.bytes.pull
-    const writer = yield* options.socket.writer
-    const remaining: Uint8Array = options.pending
-    const buffer = yield* Ref.make(remaining)
-    const receive = Effect.gen(function* () {
-      while (true) {
-        const buffered = yield* Ref.get(buffer)
-        if (buffered.length >= headerBytes) {
-          const length = framedLength(buffered)
-          if (buffered.length >= headerBytes + length) {
-            yield* Ref.set(buffer, buffered.subarray(headerBytes + length))
-            return buffered.subarray(headerBytes, headerBytes + length)
-          }
+const carrierOn = Effect.fn('carrier on')(function* (options: {
+  readonly path: CarrierPath
+  readonly socket: Socket.Socket
+  readonly bytes: SocketBytes
+  readonly pending: Uint8Array
+}) {
+  const pull = options.bytes.pull
+  const writer = yield* options.socket.writer
+  const remaining: Uint8Array = options.pending
+  const buffer = yield* Ref.make(remaining)
+
+  const receive = Effect.gen(function* () {
+    while (true) {
+      const buffered = yield* Ref.get(buffer)
+      if (buffered.length >= headerBytes) {
+        const length = framedLength(buffered)
+        if (buffered.length >= headerBytes + length) {
+          yield* Ref.set(buffer, buffered.subarray(headerBytes + length))
+          return buffered.subarray(headerBytes, headerBytes + length)
         }
-        const chunk = yield* pull.pipe(Effect.mapError(cause => malformed(`the LAN connection to ${options.path.via} ended: ${describe(cause)}`)))
-        yield* Ref.set(buffer, concat(buffered, chunk))
       }
-    })
-    const send = (record: Uint8Array) =>
-      record.length > maxRecordBytes
-        ? Effect.fail(new CarrierWriteFailed({ message: `a ${record.length}-byte record exceeds the 2-byte frame (${maxRecordBytes} bytes)` }))
-        : writer
-            .write(frameRecord(record))
-            .pipe(
-              Effect.mapError(
-                cause => new CarrierWriteFailed({ message: `the LAN connection to ${options.path.via} did not take the record: ${describe(cause)}` }),
-              ),
-            )
-    return { path: options.path, receive, send } satisfies Carrier
+      const chunk = yield* pull.pipe(Effect.mapError(cause => malformed(`the LAN connection to ${options.path.via} ended: ${describe(cause)}`)))
+      yield* Ref.set(buffer, concat(buffered, chunk))
+    }
   })
+  const send = (record: Uint8Array) =>
+    record.length > maxRecordBytes
+      ? Effect.fail(new CarrierWriteFailed({ message: `a ${record.length}-byte record exceeds the 2-byte frame (${maxRecordBytes} bytes)` }))
+      : writer
+          .write(frameRecord(record))
+          .pipe(
+            Effect.mapError(
+              cause => new CarrierWriteFailed({ message: `the LAN connection to ${options.path.via} did not take the record: ${describe(cause)}` }),
+            ),
+          )
+  return { path: options.path, receive, send } satisfies Carrier
+})
 
 interface LanReach {
   /** `host:port` candidates a peer on this network dials, richest first. */
@@ -248,6 +253,7 @@ const listenOn = (settings: ReturnType<typeof bound>) => (input: ListeningIdenti
         }),
       )
       .pipe(Effect.forkScoped)
+
     return { reach, accept: Queue.take(accepted) }
   })
 
@@ -272,6 +278,7 @@ const acceptPreface = Effect.fn('lan preface accept')(function* (options: {
     bytes,
     pending: yield* Ref.get(lines.pending),
   })
+
   return { carrier, closed: bytes.closed }
 })
 

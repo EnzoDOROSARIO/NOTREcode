@@ -134,6 +134,7 @@ export const makePortalTunnels = Effect.gen(function* () {
             'the tunnel command exited before it printed a public URL',
             'Run `portals.publish.command` yourself: it must print the https URL it exposes and keep running.',
           )
+
         return first.value.url
       }).pipe(
         Scope.provide(scope),
@@ -144,6 +145,7 @@ export const makePortalTunnels = Effect.gen(function* () {
       // A published portal is exposed until it is closed, expired or unpublished: the tunnel never outlives it. The
       // watcher belongs to this generation, so the child scope it closes is never its own.
       yield* input.end.pipe(Effect.andThen(stop(input.portal)), Effect.ignore, Effect.forkScoped, Scope.provide(generation))
+
       return { publicUrl }
     })
 

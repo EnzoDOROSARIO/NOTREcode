@@ -24,25 +24,24 @@ interface Stored {
   readonly mtime: number
 }
 
-const listStored = (directory: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const names = yield* fs.readDirectory(directory)
-    return yield* Effect.forEach(
-      names,
-      name =>
-        Effect.map(fs.stat(path.join(directory, name)), (info): Stored => ({
-          name,
-          size: Number(info.size),
-          mtime: Option.getOrElse(
-            Option.map(info.mtime, date => date.getTime()),
-            () => 0,
-          ),
-        })),
-      { concurrency: 16 },
-    )
-  })
+const listStored = Effect.fn('stored list')(function* (directory: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const names = yield* fs.readDirectory(directory)
+  return yield* Effect.forEach(
+    names,
+    name =>
+      Effect.map(fs.stat(path.join(directory, name)), (info): Stored => ({
+        name,
+        size: Number(info.size),
+        mtime: Option.getOrElse(
+          Option.map(info.mtime, date => date.getTime()),
+          () => 0,
+        ),
+      })),
+    { concurrency: 16 },
+  )
+})
 
 /**
  * Bounds a worker's cache: removes the oldest snapshot directories past `maxRuns` that no caller keeps, then, newest
@@ -88,5 +87,6 @@ export const pruneWorkerCache = Effect.fn('fleet worker cache prune')(function* 
     blobsRemoved: report.blobsRemoved,
     bytesRemoved: report.bytesRemoved,
   })
+
   return report
 })

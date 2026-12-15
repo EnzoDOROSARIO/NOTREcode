@@ -1,8 +1,7 @@
 # @notrecode/disk
 
 What this installation's threads and shared caches cost on disk, what reclaiming them would really free, and a preview a
-person confirms first. Researched in
-[docs/research/disk-usage-2026-12-07.md](../../docs/research/disk-usage-2026-12-07.md): the only honest unit is the
+person confirms first. The only honest unit is the
 bytes that die when a set of holders goes, so the walk counts each inode once, keeps its holders, and the receipt answers
 for the whole selection (Docker's unique/shared, Nix's roots, DaisyDisk's tray).
 
@@ -60,5 +59,5 @@ Every operation is exposed on every channel through the exposure entries: `notre
 - `plugins/disk/test/disk.test.ts` — attribution and roles through a real kernel, the two seams (bytes by path with
   `null` for an unmeasured folder, liveness naming the process that holds one), the store-prune refusal changing
   nothing, the warning crossing, the headroom pre-flight.
-- `bench/disk-walk` — the full walk measured on this Mac's 152 real thread workspaces (numbers in its README).
+- `verification/bench/disk-walk` — the full walk measured on this Mac's 152 real thread workspaces (numbers in its README).
 - The Storage panel's scenes and captures: `plugins/disk/ui/scenes.ts` (see the plugin's `features.json`).

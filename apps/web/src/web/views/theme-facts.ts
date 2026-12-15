@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
-import { makePanelChannels } from '../effect-ui/panel-channel.ts'
-import { themeModes } from '../theme.ts'
+import { makePanelChannels } from '@notrecode/web-plugin/panel-channel'
+import { themeModes } from '@notrecode/web-plugin/theme'
 
 /**
  * What the theme switch draws, as the Theme Bundle publishes it on every draw (`theme.ts`): the Bundle keeps the choice,

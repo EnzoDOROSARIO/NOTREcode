@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type InvokeError, type Invocation, withInvocation } from '@notrecode/kernel'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Effect } from 'effect'
 import {
   membersAdd,
@@ -49,6 +50,7 @@ const acme = Effect.gen(function* () {
   const kernel = yield* membersKernel({ owners: ['local'] })
   yield* kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(local))
   yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'bob', role: 'viewer' }).pipe(withInvocation(local))
+
   return kernel
 })
 

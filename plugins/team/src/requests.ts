@@ -1,6 +1,9 @@
 import { allowPeerOperations, type PeerError, type PeerOperation, peersAsk } from '@notrecode/federation/contracts'
-import { definePlugin, type InvokeError, type KernelShape, OperationFailed, whenLoaded } from '@notrecode/kernel'
-import { Effect, Option, Schema } from 'effect'
+import { type InvokeError, OperationFailed } from '@notrecode/kernel/errors'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { Effect, Match, Option, Schema } from 'effect'
 import { TeamFailure } from './contracts.ts'
 
 /**
@@ -30,51 +33,50 @@ const answered = Schema.Struct({ request: TeamJoinRequest, membership: Schema.Nu
 const failure = (reason: TeamFailure['reason'], message: string, hint: string) => new TeamFailure({ reason, message, hint })
 
 /** The membership plugin's own refusal, when the owner answered with one; otherwise the peer's, with its recovery path. */
-const asTeamFailure = (operation: string, error: PeerError | InvokeError | OperationFailed): TeamFailure => {
-  if (error._tag === 'PeerCallFailed') {
-    const host = Schema.decodeUnknownOption(TeamFailure)(error.error)
-    return Option.match(host, {
-      onNone: () =>
-        failure(
-          'unreachable',
-          `${operation} is not served there: ${JSON.stringify(error.error).slice(0, 300)}`,
-          'That installation must load membership (@notrecode/members) and answer join requests, or ask an admin of the organization to add you (notre members add).',
-        ),
-      onSome: refused => refused,
-    })
-  }
-  switch (error._tag) {
-    case 'HostUnreachable':
-      return failure('unreachable', `${error.url} could not be reached: ${error.reason}`, error.hint)
-    case 'OperationDenied':
-    case 'ApprovalRequired':
-      return failure(
+const asTeamFailure = (operation: string, error: PeerError | InvokeError | OperationFailed): TeamFailure =>
+  Match.value(error).pipe(
+    Match.tag('PeerCallFailed', called =>
+      Option.match(Schema.decodeUnknownOption(TeamFailure)(called.error), {
+        onNone: () =>
+          failure(
+            'unreachable',
+            `${operation} is not served there: ${JSON.stringify(called.error).slice(0, 300)}`,
+            'That installation must load membership (@notrecode/members) and answer join requests, or ask an admin of the organization to add you (notre members add).',
+          ),
+        onSome: refused => refused,
+      }),
+    ),
+    Match.tag('HostUnreachable', unreachable => failure('unreachable', `${unreachable.url} could not be reached: ${unreachable.reason}`, unreachable.hint)),
+    Match.tag('OperationDenied', 'ApprovalRequired', refusal =>
+      failure(
         'forbidden',
-        `${operation} was refused: ${error.reason}`,
-        error.hint ?? 'Only an owner or admin of the organization answers a join request; ask one to run `notre members requests <org>` there.',
-      )
-    case 'InvalidInput':
-      return failure('invalid', error.message, error.hint ?? 'Check the organization id and the owner url, then retry.')
-    case 'ResolutionError':
-      return failure(
+        `${operation} was refused: ${refusal.reason}`,
+        refusal.hint ?? 'Only an owner or admin of the organization answers a join request; ask one to run `notre members requests <org>` there.',
+      ),
+    ),
+    Match.tag('InvalidInput', invalid => failure('invalid', invalid.message, invalid.hint ?? 'Check the organization id and the owner url, then retry.')),
+    Match.tag('ResolutionError', unresolved =>
+      failure(
         'unreachable',
-        `${operation} needs the federation plugin on this installation: ${error.message}`,
-        error.hint ?? 'Enable federation (plugins.builtin.federation.enabled), then retry.',
-      )
-    case 'PlanDrift':
-      return failure(
+        `${operation} needs the federation plugin on this installation: ${unresolved.message}`,
+        unresolved.hint ?? 'Enable federation (plugins.builtin.federation.enabled), then retry.',
+      ),
+    ),
+    Match.tag('PlanDrift', drift =>
+      failure(
         'invalid',
-        `${operation} is pinned to a plan this kernel no longer has (${error.expected} → ${error.actual})`,
+        `${operation} is pinned to a plan this kernel no longer has (${drift.expected} → ${drift.actual})`,
         'Re-run without a pinned plan, then retry.',
-      )
-    default:
-      return failure(
+      ),
+    ),
+    Match.orElse(other =>
+      failure(
         'invalid',
-        `${operation} is not served here: ${JSON.stringify(error).slice(0, 300)}`,
+        `${operation} is not served here: ${JSON.stringify(other).slice(0, 300)}`,
         'Load membership (@notrecode/members) on the installation that hosts the organization, then retry.',
-      )
-  }
-}
+      ),
+    ),
+  )
 
 const decode = <A, I>(schema: Schema.Codec<A, I>, value: unknown, operation: string) =>
   Effect.mapError(Schema.decodeUnknownEffect(schema)(value), () =>

@@ -3,7 +3,7 @@
 The numbers behind `apps/cli/test/repl-prompt-lazy.test.ts`, which proves the boundary: `commands/repl.ts` statically
 imports neither `@notrecode/runtime` nor `../runtime.ts`, and the boot starts from the first prompt (or from the first call a
 resumed session makes ahead of it). See also `plans/03-harness.md` "Performance budgets" and
-`bench/tti/README.md` (startup measured end to end, 2026-11-30).
+`verification/bench/tti/README.md` (startup measured end to end, 2026-11-30).
 
 ## What is measured
 
@@ -24,7 +24,7 @@ project per sample, `NOTRECODE_SHARED_SERVER=off`, a real pty (`python3`'s `pty.
 
 Two builds, `node apps/cli/build.ts --no-binaries --out-dir <dist>`: **before** at `origin/main` `3be31dd6`, **after** at
 this branch's tip. Rows alternate before/after inside one round, five samples each
-(`node bench/tti/cli.ts <dist>/notre.mjs 5`), so drift between rounds cannot land on one side only. The graph accounting
+(`node verification/bench/tti/cli.ts <dist>/notre.mjs 5`), so drift between rounds cannot land on one side only. The graph accounting
 reads the same two dists directly: the chunk holding `commands/repl.ts`, then every chunk it imports statically,
 transitively.
 
@@ -68,7 +68,7 @@ this order's — the order's Own list stops at `commands/repl.ts`.
 
 ## Sources: not separable on this host
 
-`apps/cli/src/main.ts`, five samples per side, `bench/tti/cli.ts`:
+`apps/cli/src/main.ts`, five samples per side, `verification/bench/tti/cli.ts`:
 
 | Side     | `notre repl` prompt   | Load |
 | -------- | --------------------- | ---- |

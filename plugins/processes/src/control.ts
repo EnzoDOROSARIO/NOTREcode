@@ -1,6 +1,7 @@
 import { Clock, Duration, Effect, FileSystem, Option, Schema } from 'effect'
 import { ProcessControlFailure } from './contracts.ts'
 import { type PingInfo, PingInfo as PingInfoSchema, type ProcessPaths, Registration, type WireRequest, WireResponse } from './protocol.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const registrationDecoder = Schema.decodeUnknownOption(Schema.fromJsonString(Registration))
 const lockDecoder = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ pid: Schema.Int })))
@@ -44,13 +45,15 @@ export const supervisorControl = (fs: FileSystem.FileSystem, paths: ProcessPaths
   const registration = Effect.gen(function* () {
     if (!(yield* fs.exists(paths.registration).pipe(Effect.orElseSucceed(() => false)))) return undefined
     const text = yield* fs.readFileString(paths.registration).pipe(Effect.orElseSucceed(() => ''))
+
     return Option.getOrUndefined(registrationDecoder(text))
   })
 
   const lockedPid = Effect.gen(function* () {
     if (!(yield* fs.exists(paths.lock).pipe(Effect.orElseSucceed(() => false)))) return undefined
     const text = yield* fs.readFileString(paths.lock).pipe(Effect.orElseSucceed(() => ''))
-    return Option.match(lockDecoder(text), { onNone: () => undefined, onSome: lock => lock.pid })
+
+    return Option.getOrUndefined(Option.map(lockDecoder(text), lock => lock.pid))
   })
 
   const writeAtomic = (pending: string, target: string, content: string) =>
@@ -61,7 +64,7 @@ export const supervisorControl = (fs: FileSystem.FileSystem, paths: ProcessPaths
 
   const exchange: SupervisorControl['exchange'] = (request, options) =>
     Effect.gen(function* () {
-      const id = crypto.randomUUID()
+      const id = WallClock.randomId()
       const requestPath = paths.request(id)
       const responsePath = paths.response(id)
       const pollMs = options.pollMs ?? 15

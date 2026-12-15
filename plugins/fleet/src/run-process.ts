@@ -3,7 +3,7 @@ import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Duration, Effect } from 'effect'
 import type { TestResult } from './contracts.ts'
 
-export interface ProcessOutcome {
+interface ProcessOutcome {
   readonly status: 'exited' | 'timedOut'
   /** Null when the process died from a signal rather than exiting (a timeout kills its process group). */
   readonly exitCode: number | null
@@ -40,6 +40,7 @@ export const runProcess = Effect.fn('fleet run-process')(function* (input: {
       maxBytes: input.outputLimit,
     }),
   )
+
   const durationMs = performance.now() - startedAt
   if (captured._tag === 'Failure') return { status: 'exited', exitCode: 127, stdout: '', stderr: captured.failure.message, durationMs } satisfies ProcessOutcome
   const run = captured.success
@@ -51,7 +52,7 @@ export const runProcess = Effect.fn('fleet run-process')(function* (input: {
  * `command` is the installation's argv template for that file: every element has `{file}` replaced by `path`, the first
  * is the program and the rest its arguments, with no shell in between.
  */
-export const runTestFile = (input: {
+export const runTestFile = Effect.fn('test file run')(function* (input: {
   readonly directory: string
   readonly path: string
   readonly ranOn: string
@@ -60,23 +61,23 @@ export const runTestFile = (input: {
   readonly execPath?: string | undefined
   /** `["pnpm", "exec", "vitest", "run", "{file}"]`: the program, then its arguments. Unset runs `node <file>`. */
   readonly command?: ReadonlyArray<string> | undefined
-}) =>
-  Effect.gen(function* () {
-    const host = yield* Host
-    const expanded = input.command?.map(part => part.replaceAll('{file}', input.path))
-    const outcome = yield* runProcess({
-      command: expanded?.[0] ?? input.execPath ?? host.execPath,
-      args: expanded === undefined ? [input.path] : expanded.slice(1),
-      directory: input.directory,
-      timeoutMs: input.timeoutMs,
-      outputLimit: testOutputLimit,
-    })
-    const result: TestResult = {
-      path: input.path,
-      exitCode: outcome.exitCode ?? 1,
-      output: `${outcome.stdout}\n${outcome.stderr}`.trim().slice(0, testOutputLimit),
-      durationMs: outcome.durationMs,
-      ranOn: input.ranOn,
-    }
-    return result
+}) {
+  const host = yield* Host
+  const expanded = input.command?.map(part => part.replaceAll('{file}', input.path))
+  const outcome = yield* runProcess({
+    command: expanded?.[0] ?? input.execPath ?? host.execPath,
+    args: expanded === undefined ? [input.path] : expanded.slice(1),
+    directory: input.directory,
+    timeoutMs: input.timeoutMs,
+    outputLimit: testOutputLimit,
   })
+
+  const result: TestResult = {
+    path: input.path,
+    exitCode: outcome.exitCode ?? 1,
+    output: `${outcome.stdout}\n${outcome.stderr}`.trim().slice(0, testOutputLimit),
+    durationMs: outcome.durationMs,
+    ranOn: input.ranOn,
+  }
+  return result
+})

@@ -2,24 +2,24 @@ $ bun --version
 1.4.5
 
 $ node apps/cli/build.ts --no-binaries --out-dir <dist> | tail -3
-dist/mao.mjs	2 KiB	build <build>
+dist/notre.mjs	2 KiB	build <build>
 dist/isolation/	isolate-runner.mjs, plugin-api.mjs	isolated plugin child
 dist/.source-commit	<hash>	source commit
 
-$ MAOCODE_HOME=<home> MAOCODE_SECRET_T=token bun <dist>/mao.mjs serve --port 0
+$ NOTRECODE_HOME=<home> NOTRECODE_SECRET_T=token bun <dist>/notre.mjs serve --port 0
 http://127.0.0.1:<port>
 ws://127.0.0.1:<port>
 
 $ # From Node, with the token server.tokens names: POST /invoke/threads.list
-HTTP 200 {"threads":[],"next":null}
+HTTP 200 {"threads":[],"next":null,"empty":[]}
 
 $ # From Node, with a token the config never named
 HTTP 401 {"_tag":"Unauthenticated","reason":"unknown token; check the token the client connects with"}
 
-$ MAOCODE_HOME=<home> bun <dist>/mao.mjs threads new 'bun parity' | head -1
+$ NOTRECODE_HOME=<home> bun <dist>/notre.mjs threads new 'bun parity' | head -1
 <thread>
 
-$ MAOCODE_HOME=<home> bun <dist>/mao.mjs threads send <thread> 'from the second bun' | head -1
+$ NOTRECODE_HOME=<home> bun <dist>/notre.mjs threads send <thread> 'from the second bun' | head -1
 1	<message>
 
 $ # From Node, one threads.watch stream open across every write above
@@ -27,6 +27,6 @@ threads.watch: Snapshot 0 threads
 threads.watch: Upserted <thread> (threads new, updatedAt <ms>)
 threads.watch: Upserted <thread> (threads send, updatedAt <ms>)
 
-# Bun 1.4.5 boots dist/mao.mjs and serves the transport Node does: the bearer token accepted, an unknown
+# Bun 1.4.5 boots dist/notre.mjs and serves the transport Node does: the bearer token accepted, an unknown
 # one refused with 401, and a threads.watch woken by a write a second Bun process made. `<port>`, `<thread>`,
-# `<message>` and `<ms>` change every run; refresh with MAOCODE_SCREENSHOTS=1 when Bun or the transport moves.
+# `<message>` and `<ms>` change every run; refresh with NOTRECODE_SCREENSHOTS=1 when Bun or the transport moves.

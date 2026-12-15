@@ -2,7 +2,7 @@ import type { EventBus } from '@notrecode/events-bus'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { type Plugin } from '@notrecode/kernel'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { modelsConfig, modelsPlugin, type ModelsSettings, envSecrets } from '@notrecode/models'
 import { memoryUsageStore, usagePlugin } from '@notrecode/observability'
@@ -23,6 +23,7 @@ export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-artifacts-' })
+
   return { dir, root: path.join(dir, 'artifacts'), database: path.join(dir, 'notre.db'), join: (...parts: ReadonlyArray<string>) => path.join(dir, ...parts) }
 })
 
@@ -78,6 +79,7 @@ export const httpStub = (respond: (request: HttpServerRequest.HttpServerRequest)
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     return { baseUrl, received }
   })
 

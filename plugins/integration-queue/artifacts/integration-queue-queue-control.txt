@@ -1,0 +1,40 @@
+$ notre config set integration-queue.paused true, integrations enqueue|cancel|list (one session)
+$ notre plugins enable integration-queue
+enabled integration-queue
+  <home>/config.json: plugins.builtin.integration-queue.enabled = true
+  generation 3: +integration-queue
+
+$ notre config set integration-queue.paused true
+integration-queue.paused = true  [installation: <home>/config.json]
+A running `notre serve` or web app applies it now, without a restart.
+
+$ notre integrations list
+queue empty; notre integrations enqueue <thread>
+
+$ notre threads new 'hold me'
+<id1>
+hold me
+
+$ notre workspaces create <id1>
+<project>-threads/thread-<id1>
+workspace thread-<id1> from main; `notre workspaces remove <id1> --yes` undoes it.
+
+$ notre workspaces snapshot <id1> --message 'hold me'
+<change>	hold me
+
+$ notre integrations enqueue <id1>
+<entry>	queued	<id1>	<project>#main
+
+$ notre integrations list
+<entry>	queued	<id1>	<project>#main
+
+$ notre integrations cancel <entry>
+<entry>	cancelled	<id1>	<project>#main	cancelled before it started
+
+$ notre integrations list
+<entry>	cancelled	<id1>	<project>#main	cancelled before it started
+
+$ notre integrations cancel <entry>
+
+error: integration <entry> is already cancelled
+hint: A settled entry is final; enqueue the thread again to try once more.

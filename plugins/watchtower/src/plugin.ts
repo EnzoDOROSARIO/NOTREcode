@@ -1,6 +1,10 @@
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { modelsInvoke } from '@notrecode/models/contracts'
 import { migrate } from '@notrecode/storage'
 import { Clock, Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
@@ -23,6 +27,7 @@ import {
   watchtowerScan,
   watchtowerSources,
 } from './contracts.ts'
+import { entries as catalogRows } from './exposures.ts'
 import { Extractors } from './extract.ts'
 import { buildFeatureMap } from './featuremap.ts'
 import { makeGit, makeRunner } from './git.ts'
@@ -31,6 +36,7 @@ import { expandHome, readSource } from './read-source.ts'
 import { Comparison } from './render.ts'
 import { makeStore, migrations, type Snapshot } from './store.ts'
 import { watchtowerPanel, watchtowerStatus } from './ui-metadata.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const summaryPrompt = (source: Source, scan: SourceScan) =>
   [
@@ -85,6 +91,7 @@ export const watchtowerPlugin = (options: WatchtowerOptions = {}) =>
                     }),
                   ),
                 )
+
           if (history.rewritten)
             warnings.push(`the previous head ${previousHead?.slice(0, 10)} is gone (history rewritten); listing the newest ${maxCommits} commits instead`)
           const detected = Extractors.detectedIds(Extractors.detect(catalog, content.signals))
@@ -133,12 +140,13 @@ export const watchtowerPlugin = (options: WatchtowerOptions = {}) =>
             })
           const selected = input.sources === undefined ? sources : sources.filter(source => input.sources?.includes(source.id))
           const at = yield* Clock.currentTimeMillis
-          const id = `scan-${at.toString(36)}-${crypto.randomUUID().slice(0, 8)}`
+          const id = `scan-${at.toString(36)}-${WallClock.randomId().slice(0, 8)}`
           const previous = new Map((yield* store.latestSnapshots()).map(snapshot => [snapshot.sourceId, snapshot]))
           const snapshots = yield* Effect.forEach(selected, source => scanSource(source, previous.get(source.id), input.offline ?? false, { id, at }), {
             concurrency: 4,
           })
           yield* store.saveScan({ id, at, snapshots })
+
           return { scanId: id, at, sources: snapshots.map(snapshot => toSourceScan(snapshot, previous.get(snapshot.sourceId))) } satisfies ScanResult
         }).pipe(Effect.withSpan('watchtower scan'))
 
@@ -157,9 +165,11 @@ export const watchtowerPlugin = (options: WatchtowerOptions = {}) =>
                 ),
               { concurrency: 8 },
             )
+
             return [...Extractors.packageSignals({ names, location: directory }), ...readmes.flat()]
           }),
         )
+
         return groups.flat()
       })
 
@@ -168,6 +178,7 @@ export const watchtowerPlugin = (options: WatchtowerOptions = {}) =>
         const operations = yield* kernel.operations
         const snapshots = yield* store.latestSnapshots()
         const last = yield* store.lastScan()
+
         return buildFeatureMap({
           catalog,
           sources,
@@ -185,13 +196,14 @@ export const watchtowerPlugin = (options: WatchtowerOptions = {}) =>
           const map = yield* featuremap
           const snapshots = yield* store.latestSnapshots()
           const markdown = Comparison.renderReport({ map, snapshots })
-          const id = `report-${map.at.toString(36)}-${crypto.randomUUID().slice(0, 8)}`
+          const id = `report-${map.at.toString(36)}-${WallClock.randomId().slice(0, 8)}`
           const written =
             input.writeTo === undefined
               ? null
               : yield* Effect.gen(function* () {
                   const target = path.resolve(expandHome(input.writeTo ?? '', userHome, path))
                   yield* fs.writeFileString(target, markdown)
+
                   return target
                 }).pipe(
                   Effect.mapError(
@@ -204,12 +216,14 @@ export const watchtowerPlugin = (options: WatchtowerOptions = {}) =>
                   ),
                 )
           yield* store.saveReport({ id, at: map.at, scanId: map.scanId, featuremap: map, markdown })
+
           return { reportId: id, at: map.at, markdown, written }
         }).pipe(Effect.withSpan('watchtower report'))
 
       const diff = Effect.gen(function* () {
         const last = yield* store.lastReport()
         const current = yield* featuremap
+
         const since = last?.at ?? -1
         return Comparison.diffSince({
           report: last,
@@ -255,16 +269,19 @@ export const watchtowerPlugin = (options: WatchtowerOptions = {}) =>
                             }
                           const text = parts.value.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join('')
                           yield* store.setSummary({ scanId: result.scanId, sourceId: sourceScan.sourceId, summary: text })
+
                           return { ...sourceScan, summary: text }
                         }),
                       { concurrency: 2 },
                     )
+
                     return { ...result, sources: summarized }
                   }),
               }),
             ]
 
       return [
+        whenLoaded(exposeTools({ name: 'watchtower-catalog', defaults: true, entries: catalogRows })),
         DecisionCallers.declare({
           plugin: 'watchtower',
           callers: [

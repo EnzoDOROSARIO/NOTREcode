@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, type Scope } from 'effect'
@@ -37,6 +37,7 @@ const turnThenIdle = (agentLoop: AgentLoopSettings) =>
         yield* Deferred.await(pinged)
       }),
     )
+
     return { pinged, requests }
   })
 

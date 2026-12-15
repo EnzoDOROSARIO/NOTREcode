@@ -7,6 +7,7 @@ import { connect } from '@notrecode/transport/client'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { recordOutput, runCliIn } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Proof for live configuration: a running `notre serve` (its own process) applies what a separate one-shot
@@ -20,7 +21,7 @@ describe('notre config against a running notre serve', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-        const home = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+        const home = path.join(import.meta.dirname, '..', '.runtime', `${WallClock.randomId()}`)
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
         yield* fs.makeDirectory(home, { recursive: true })
         yield* fs.writeFileString(
@@ -48,6 +49,7 @@ describe('notre config against a running notre serve', () => {
         const notre = (args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
             const result = yield* runCliIn({ home, project: home, args })
+
             transcript.push(`$ notre ${args.join(' ')}\n${result.output.trimEnd()}`)
             assert.isTrue(result.success, result.output)
             return result
@@ -203,8 +205,8 @@ describe('notre config against a running notre serve', () => {
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-profile-live-' })
         yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
         yield* fs.writeFileString(
-          path.join(home, 'profiles', 'alex.json'),
-          JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'alex', config: { plugins: { builtin: { backlog: { enabled: true } } } } }),
+          path.join(home, 'profiles', 'mine.json'),
+          JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'mine', config: { plugins: { builtin: { backlog: { enabled: true } } } } }),
         )
         yield* fs.writeFileString(
           path.join(home, 'config.json'),
@@ -238,11 +240,11 @@ describe('notre config against a running notre serve', () => {
         yield* client.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'keep me' }] })
         const written = yield* client.invoke(messagesList, { thread: thread.id })
 
-        // The switch is another process writing profile.default, exactly as `notre profile use alex` does.
-        const used = yield* runCliIn({ home, project: home, args: ['profile', 'use', 'alex'] })
+        // The switch is another process writing profile.default, exactly as `notre profile use mine` does.
+        const used = yield* runCliIn({ home, project: home, args: ['profile', 'use', 'mine'] })
         assert.isTrue(used.success, used.output)
-        transcript.push(`$ notre profile use alex\n${used.stdout.trimEnd()}`)
-        assert.include(used.stdout, 'profile.default = alex')
+        transcript.push(`$ notre profile use mine\n${used.stdout.trimEnd()}`)
+        assert.include(used.stdout, 'profile.default = mine')
 
         const applied = yield* client.generations.pipe(
           Stream.filter(info => info.id > baseline),
@@ -265,15 +267,15 @@ describe('notre config against a running notre serve', () => {
           'the open thread kept its messages through the switch',
         )
 
-        // The same installation now names alex, from either channel.
+        // The same installation now names mine, from either channel.
         const listed = yield* runCliIn({ home, project: home, args: ['profile', 'list'] })
         assert.isTrue(listed.success, listed.output)
-        assert.include(listed.stdout, 'active: alex (installation, home)')
+        assert.include(listed.stdout, 'active: mine (installation, home)')
         transcript.push(`$ notre profile list\n${listed.stdout.split('\n').slice(0, 2).join('\n')}`)
 
         yield* recordOutput({
           name: 'profile-switch-live',
-          command: 'notre serve --port 0 (running, a thread open) while another shell runs notre profile use alex',
+          command: 'notre serve --port 0 (running, a thread open) while another shell runs notre profile use mine',
           text: transcript.join('\n'),
           replace: [
             [home, '<home>'],

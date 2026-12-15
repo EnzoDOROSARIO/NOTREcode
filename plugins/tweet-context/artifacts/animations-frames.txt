@@ -1,0 +1,25 @@
+$ ffmpeg -f lavfi -i color=c=white:s=320x180:r=25:d=2 -f lavfi -i color=c=red:s=40x40:r=25:d=2 -filter_complex "[0:v][1:v]overlay=x='if(lt(t,0.5),0,if(lt(t,1.5),(t-0.5)*200,200))':y=60:shortest=1,format=yuv420p" -c:v mpeg4 -q:v 2 slide.mp4
+# a red box rests, slides linearly from 0.5 s to 1.5 s, then rests
+
+$ notre animations frames slide.mp4 --max-frames 5
+<project>/slide.mp4 · 320×180 · 25 fps · 2 s
+analysed 0–2 s at 25 fps, timings ±0.04 s
+still 0–0.48 s
+motion 0.48–1.52 s
+still 1.52–1.96 s
+motion 1: 0.48–1.52 s (1.04 s) · linear
+0.48 s before · artifact:sha256:82f1898bfcd585d403ac4b77f2dfafa17c3ca565ef04139dfd1aa5fc0dcb04a2
+0.76 s during · artifact:sha256:1067ebe285aa89dc63493919f746a1de123c61e078440faf7c060205f427ef3c
+1 s during · artifact:sha256:24b4d2fc96123f65fd71649b4cc431eb193e2d5b7b4730b90e425594f7355a13
+1.28 s during · artifact:sha256:518748c1caca099febf7715c8baea3712cc91789c22416a8aee806a7be810321
+1.52 s after · artifact:sha256:58620e5dbdda0af6179269ea9316e59588d0579106ef8474842f3fc05cfe8a66
+
+$ notre animations frames slide.mp4 --start-seconds 5
+error: startSeconds is at or past the end of the clip; the clip lasts 2 s
+hint: Pass startSeconds inside the clip and endSeconds after it, at most 60 seconds apart; leave both out to read the whole clip.
+
+$ notre animations frames missing.gif
+error: no file at "<project>/missing.gif"
+hint: Check the path; a relative path resolves from the workspace.
+
+# Recorded 2026-12-03 with ffmpeg 9.0.2 from Nix; the five key frames are JPEG artifacts (`notre artifacts get <id>`).

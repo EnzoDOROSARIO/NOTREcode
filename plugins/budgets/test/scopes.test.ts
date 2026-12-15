@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { CurrentInvocation, type Invocation, Kernel, withInvocation } from '@notrecode/kernel'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
@@ -81,6 +82,7 @@ describe('budget scopes and windows', () => {
           const refusalOf = (caller: Invocation, prompt: string) =>
             Effect.gen(function* () {
               const attempt = yield* Effect.result(call(caller, prompt))
+
               assert.strictEqual(attempt._tag, 'Failure', `${prompt}: the call is refused, not allowed`)
               const failure = attempt._tag === 'Failure' ? attempt.failure : undefined
               assert.strictEqual(failure?._tag, 'OperationDenied', `${prompt}: a budget denies it`)

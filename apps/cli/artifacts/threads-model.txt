@@ -1,4 +1,4 @@
-$ mao threads model <thread>
+$ notre threads model <thread>
 <id>	scripted/fast · scripted
 <time>	#2	initial	scripted/default	by local
 <time>	#4	selected	scripted/default → scripted/fast	by local

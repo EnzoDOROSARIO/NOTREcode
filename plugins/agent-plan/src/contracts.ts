@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /**
@@ -71,6 +71,7 @@ export const todosWrite = defineOperation({
 export const todosGet = defineOperation({
   id: 'todos.get',
   kind: 'query',
+  exposure: ['ui'],
   description: "A thread's current plan: step N of M, each step's status and how long it took. Read-only.",
   input: Schema.Struct({ threadId: ThreadId }),
   output: PlanView,

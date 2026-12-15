@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, OperationDenied, definePlugin } from '@notrecode/kernel'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { type Invocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { messagesList, messagesSend, threadsArchive, threadsCreate, threadsFork, threadsGet, threadsList } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { SecureRandom } from 'effect/crypto'
@@ -33,6 +35,7 @@ const forkPlugin = definePlugin({
     const client = yield* HttpClient.HttpClient
     const random = yield* SecureRandom.SecureRandom
     const redactor = yield* makeRedactor(undefined)
+
     return remoteThreadFork({
       self: local.identity,
       store,
@@ -53,6 +56,7 @@ const startGroup = (names: ReadonlyArray<string>) =>
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-fork-' })
     const installations: Array<Installation> = []
     for (const name of names) installations.push(yield* startFork(path, directory, name))
+
     return { installations }
   })
 
@@ -86,6 +90,7 @@ const share = (options: {
       })
       .pipe(as(options.as))
     yield* options.to.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, invitation))
+
     return invitation
   })
 

@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { type Installation, startInstallation } from '@notrecode/federation/node'
-import { definePlugin, type Invocation, type Plugin, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { layerEnvSecrets } from '@notrecode/runtime-contracts/secrets'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Path, Schedule } from 'effect'
@@ -43,13 +44,14 @@ const start = (name: string, options: SecretSharingPluginOptions = {}, env: Reco
 const pair = Effect.gen(function* () {
   const store = yield* start('owner', {}, { NOTRECODE_SECRET_DISCORD_TOKEN: sentinel })
   const worker = yield* start('worker', { leaseCheckMs: 50, retryMs: 10, waitMs: 1_000 })
+
   return { store, worker }
 })
 
 const approved = (store: Installation, worker: Installation, scope = 'bridge') =>
   Effect.gen(function* () {
     const proposed = yield* store.kernel
-      .invoke(secretsGrantsPropose, { secret: 'DISCORD_TOKEN', machine: worker.did, machineLabel: 'cachyos', scope })
+      .invoke(secretsGrantsPropose, { secret: 'DISCORD_TOKEN', machine: worker.did, machineLabel: 'build-box', scope })
       .pipe(withInvocation(agent))
     return yield* store.kernel.invoke(secretsGrantsApprove, { id: proposed.grant.id }).pipe(withInvocation(owner))
   })
@@ -62,6 +64,7 @@ const tablesRaw = (installation: Installation) =>
     const sql = yield* SqlClient.SqlClient
     const tables = ['secret_grants', 'secret_leases', 'secret_audit'] as const
     const rows = yield* Effect.forEach(tables, table => sql<ReadonlyArray<unknown>>`SELECT * FROM ${sql.literal(table)}`)
+
     return JSON.stringify(rows)
   }).pipe(Effect.provide(SqlitePlatform.node({ filename: installation.databasePath })))
 

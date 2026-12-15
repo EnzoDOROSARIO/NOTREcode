@@ -20,7 +20,7 @@
     "reason": "the documented shape of the --json failure envelope"
   },
   {
-    "path": "apps/cli/src/commands/headless.ts",
+    "path": "plugins/cli-headless/src/cli/headless.ts",
     "match": "{\"type\":\"object\",\"properties\":",
     "reason": "an example JSON Schema for the structured-output flag, not configuration"
   }

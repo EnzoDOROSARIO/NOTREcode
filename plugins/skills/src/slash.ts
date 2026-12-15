@@ -1,5 +1,6 @@
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
-import { contributeEach, type EachContribution, KernelHandle } from '@notrecode/kernel'
+import { contributeEach, type EachContribution } from '@notrecode/kernel/contribution'
+import { KernelHandle } from '@notrecode/kernel/kernel-service'
 import { messagesList } from '@notrecode/threads/contracts'
 import { Effect, Option } from 'effect'
 import type { SkillDetail } from './contracts.ts'
@@ -45,6 +46,7 @@ export const slashSkills = Effect.fn('skills slash')(function* (get: (input: { r
         ),
       ].slice(0, maxLoaded)
       const skills = yield* Effect.forEach(names, name => Effect.option(get({ name })))
+
       return skills.flatMap((skill): ReadonlyArray<SkillLoaded> =>
         Option.isNone(skill)
           ? []

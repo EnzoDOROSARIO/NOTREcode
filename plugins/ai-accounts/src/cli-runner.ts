@@ -1,5 +1,6 @@
-import { Kernel, type WireError } from '@notrecode/kernel'
-import { Deferred, Duration, Effect, Fiber, Option, PlatformError, Ref, Schema, Stream } from 'effect'
+import { type WireError } from '@notrecode/kernel/errors'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Deferred, Duration, Effect, Fiber, Option, PlatformError, Record, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { CliOutput, ProfileEnvironment } from './drivers.ts'
 import { ShellCommands } from './drivers.ts'
@@ -95,8 +96,8 @@ export interface CliRunner {
   readonly run: (call: CliCall) => Effect.Effect<CliOutput, CliUnavailable, Kernel>
 }
 
-const environmentOf = (environment: ProfileEnvironment): Record<string, string | undefined> =>
-  Object.fromEntries(Object.entries(environment).map(([name, value]) => [name, value ?? undefined]))
+const environmentOf = (environment: ProfileEnvironment): Record.ReadonlyRecord<string, string | undefined> =>
+  Record.map(environment, value => value ?? undefined)
 
 const bounded = (lines: Ref.Ref<ReadonlyArray<string>>, line: string) =>
   Ref.update(lines, current => (current.length >= maxLines ? current : [...current, line]))
@@ -160,6 +161,7 @@ const localRunner = (spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
             hint: `Run the command by hand in the account's profile to see what it waits for (a first-run prompt, an update), or raise the plugin's probeTimeoutMs option.`,
             timedOut: true,
           })
+
         return {
           exitCode: outcome.value._tag === 'Exited' ? Option.getOrNull(outcome.value.code) : null,
           stdout: yield* Ref.get(stdout),
@@ -183,6 +185,7 @@ const interactive = (spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
           stderr: 'inherit',
         }),
       )
+
       return Number(yield* handle.exitCode)
     }),
   ).pipe(
@@ -251,6 +254,7 @@ const fleetStatus = (workerId: string, call: CliCall): Effect.Effect<CliOutput, 
     const decoded = yield* decodeFleetReply(reply).pipe(
       Effect.mapError(() => new CliUnavailable({ message: 'fleet.run answered in an unknown shape', hint: 'Update the fleet plugin.' })),
     )
+
     return { exitCode: decoded.result.exitCode, stdout: capturedLines(decoded.result.stdout), stderr: capturedLines(decoded.result.stderr) }
   }).pipe(Effect.withSpan('account cli remote run', { attributes: { binary: call.binary, worker: workerId } }))
 
@@ -384,6 +388,7 @@ const fleetExchange = (workerId: string, call: CliCall): Effect.Effect<CliOutput
           hint: `Run the command by hand on ${workerId}, in the account's profile, to see what it waits for, or raise the plugin's probeTimeoutMs option.`,
           timedOut: true,
         })
+
       return { exitCode: ended?.exitCode ?? null, stdout: yield* Ref.get(stdout), stderr: yield* Ref.get(stderr) }
     }),
   ).pipe(Effect.withSpan('account cli remote exchange', { attributes: { binary: call.binary, worker: workerId } }))

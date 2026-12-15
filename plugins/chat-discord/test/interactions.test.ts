@@ -29,6 +29,7 @@ const sign = (privateKey: Signature.PrivateKey, body: string, at = timestamp) =>
   Effect.gen(function* () {
     const signature = yield* Signature.Signature
     const signed = yield* signature.sign(privateKey, utf8.encode(`${at}${body}`))
+
     return { signature: Hex.encode(signed), timestamp: at, body }
   })
 
@@ -78,11 +79,13 @@ const followUpSite = Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
         calls.push({ method: request.method, path: new URL(request.url, 'http://fixture').pathname, body: yield* request.json })
         yield* Deferred.succeed(delivered, undefined)
+
         return HttpServerResponse.setHeader(HttpServerResponse.jsonUnsafe({ id: '@original' }), 'connection', 'close')
       }),
     )
     return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
   }).pipe(Effect.provideContext(context))
+
   return { baseUrl, calls, delivered }
 })
 

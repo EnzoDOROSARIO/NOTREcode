@@ -44,6 +44,7 @@ const pythonVerdicts = Effect.runSync(
         ...cases.map(({ operation, values }) => ({ schema: contractOf(operation.id)?.input, values })),
         { schema: contractOf(textSlugify.id)?.output, values: slugOutputs },
       ])
+
       return { inputs: verdicts.slice(0, cases.length), slugOutput: verdicts[cases.length] }
     }).pipe(Effect.provide(platform)),
   ),

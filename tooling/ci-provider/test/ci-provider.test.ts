@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { jqAbsent } from './jq.ts'
 
 /**
  * `.github/ci-provider` picks the CI lane: `auto`, `sengi`, `github` or `circleci`. Both providers run
@@ -76,6 +77,7 @@ const commitWith = (input: { readonly dir: string; readonly message: string }) =
           }),
         )
         const [code, stdout] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
+
         assert.strictEqual(Number(code), 0, `git ${args.join(' ')} must succeed`)
         return stdout
       })
@@ -93,6 +95,7 @@ const commitWith = (input: { readonly dir: string; readonly message: string }) =
       '-m',
       input.message,
     ])
+
     return (yield* run(['rev-parse', 'HEAD'])).trim()
   })
 
@@ -150,6 +153,7 @@ const select = (input: {
           .filter(line => line.includes('='))
           .map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]),
       )
+
       return { code: Number(code), stdout, outputs }
     }),
   ).pipe(Effect.provide(NodeServices.layer))
@@ -158,7 +162,7 @@ const onMain = { GITHUB_REF: 'refs/heads/main' }
 const onGithub = { provider: 'github' }
 const onCircle = { provider: 'circleci' }
 
-describe('ci lane switch', () => {
+describe.skipIf(jqAbsent)('ci lane switch', () => {
   it.effect('a forced lane runs on its own provider only, and an explicit dispatch runs where it was asked', () =>
     Effect.gen(function* () {
       const github = yield* select({ switchValue: 'github', runId: githubRunId, event: 'push' })

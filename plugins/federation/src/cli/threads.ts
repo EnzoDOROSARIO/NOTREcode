@@ -14,34 +14,33 @@ const federationUnavailable = (error: CliFailure) =>
   (error.message.startsWith('capabilities.list was refused by transport') && error.message.includes('is not exposed by this server'))
 
 /** Capabilities other installations granted a participant whose key lives here, with the current host. */
-const remoteList = () =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const held = yield* Effect.result(caller.invoke(capabilitiesList, {}))
-    if (held._tag === 'Failure') {
-      if (!federationUnavailable(held.failure)) return yield* Effect.fail(held.failure)
-      return yield* Effect.fail(federationOff(yield* homeOf(caller)))
-    }
-    yield* render(
-      held.success,
-      held.success.length === 0
-        ? Effect.forEach(
-            presentation.emptyState({
-              subject: 'no remote threads',
-              scope: 'shared with this installation',
-              next: { command: '`notre accept <invitation>`', why: 'an invitation from the installation that owns the thread' },
-            }),
-            line => out.line(line),
-            { discard: true },
-          )
-        : Effect.forEach(
-            held.success,
-            capability => out.line(`${capability.resource}\t${capability.host}\t${capability.operations.join(',')}\t${isoTime(capability.expiresAt)}`),
-            { discard: true },
-          ),
-    )
-  })
+const remoteList = Effect.fn('remote list')(function* () {
+  const caller = yield* Caller
+  const out = yield* Output
+  const held = yield* Effect.result(caller.invoke(capabilitiesList, {}))
+  if (held._tag === 'Failure') {
+    if (!federationUnavailable(held.failure)) return yield* Effect.fail(held.failure)
+    return yield* Effect.fail(federationOff(yield* homeOf(caller)))
+  }
+  yield* render(
+    held.success,
+    held.success.length === 0
+      ? Effect.forEach(
+          presentation.emptyState({
+            subject: 'no remote threads',
+            scope: 'shared with this installation',
+            next: { command: '`notre accept <invitation>`', why: 'an invitation from the installation that owns the thread' },
+          }),
+          line => out.line(line),
+          { discard: true },
+        )
+      : Effect.forEach(
+          held.success,
+          capability => out.line(`${capability.resource}\t${capability.host}\t${capability.operations.join(',')}\t${isoTime(capability.expiresAt)}`),
+          { discard: true },
+        ),
+  )
+})
 
 /** Threads another installation shared with a participant whose key lives here: the capabilities this installation holds. */
 export const listRemoteThreads = defineCliCommand({ args: Schema.Struct({}), flags: Schema.Struct({}), run: remoteList })

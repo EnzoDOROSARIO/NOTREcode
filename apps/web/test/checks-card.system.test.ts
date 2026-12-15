@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openSession, platform, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
+import { openSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The check results card under a `checks.run` tool row, in the real app: the plugin's own Effect UI island
@@ -97,6 +97,7 @@ const notre = (options: {
           [handle.exitCode, handle.stdout.pipe(Stream.decodeText, Stream.mkString), handle.stderr.pipe(Stream.decodeText, Stream.mkString)],
           { concurrency: 'unbounded' },
         )
+
         return { code: Number(code), stdout, stderr }
       }),
     )
@@ -118,6 +119,7 @@ const runChecks = (options: { readonly home: string; readonly project: string; r
     if (result.code !== 0) return yield* Effect.die(new Error(`the agent turn exited ${String(result.code)}: ${result.stderr}`))
     const turn = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Turned))(result.stdout)
     if (turn.state !== 'completed') return yield* Effect.die(new Error(`the agent turn did not complete: ${result.stdout}`))
+
     return turn.threadId
   })
 

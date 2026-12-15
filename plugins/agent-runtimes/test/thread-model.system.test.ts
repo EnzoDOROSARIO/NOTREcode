@@ -1,12 +1,15 @@
 import type * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { contribute, definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import type { RuntimeServices } from '@notrecode/runtime'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { type Message, ModelRef, messagesSend } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
-import { claudeCodeAgentId, claudeCodeProtocol, codexProtocol } from '../src/index.ts'
+import { claudeCodeAgentId } from '@notrecode/agent-runtime-contracts/ids'
+import { claudeCodeProtocol, codexProtocol } from '../src/index.ts'
 import { detailOf, live, messagesOf, type Scratch, scratch, session, spawns, textOf, threadWith, withSession } from './harness.ts'
 
 /**
@@ -286,6 +289,7 @@ describe.concurrent('the Vibe session a model selects', () => {
               yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text }] })
               const asked = model === undefined ? { threadId, agent: 'vibe', wait: true } : { threadId, agent: 'vibe', model, wait: true }
               const run = yield* kernel.invoke(agentRun, asked)
+
               assert.strictEqual(run.state, 'completed')
               return textOf(yield* messagesOf(threadId))
             })

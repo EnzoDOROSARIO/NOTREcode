@@ -184,66 +184,65 @@ const toStoreError = (error: { readonly message: string }) => new TraceStoreErro
  * batches, then applies retention (`maxSpans`, `maxAgeMillis`). Spans are stored only when the tracing plugin runs,
  * so traces are inspectable (`traces.list`, `traces.get`, `runs.inspect`) without an external collector.
  */
-export const makeTraceStore = (options: TraceStoreOptions = {}) =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient
-    yield* migrate({ plugin: 'observability-traces', migrations })
-    const maxSpans = Math.max(1, options.maxSpans ?? 20_000)
-    const maxAgeMillis = Math.max(1, options.maxAgeMillis ?? 7 * 24 * 3_600_000)
-    const pending = yield* Queue.dropping<FinishedSpan>(Math.max(1, options.maxQueue ?? 4_096))
-    const report = options.onOutcome ?? (() => Effect.void)
-    let failing = false
-    let dropped = 0
+export const makeTraceStore = Effect.fn('trace store make')(function* (options: TraceStoreOptions = {}) {
+  const sql = yield* SqlClient.SqlClient
+  yield* migrate({ plugin: 'observability-traces', migrations })
+  const maxSpans = Math.max(1, options.maxSpans ?? 20_000)
+  const maxAgeMillis = Math.max(1, options.maxAgeMillis ?? 7 * 24 * 3_600_000)
+  const pending = yield* Queue.dropping<FinishedSpan>(Math.max(1, options.maxQueue ?? 4_096))
+  const report = options.onOutcome ?? (() => Effect.void)
+  let failing = false
+  let dropped = 0
 
-    const insert = (span: FinishedSpan) =>
-      sql`INSERT OR REPLACE INTO trace_spans (span_id, trace_id, parent_span_id, name, status, start_us, end_us, attributes, operation_id, correlation_id, thread, run_id, plan_identity)
+  const insert = (span: FinishedSpan) =>
+    sql`INSERT OR REPLACE INTO trace_spans (span_id, trace_id, parent_span_id, name, status, start_us, end_us, attributes, operation_id, correlation_id, thread, run_id, plan_identity)
         VALUES (${span.spanId}, ${span.traceId}, ${span.parentSpanId ?? null}, ${span.name}, ${span.status}, ${Number(span.startTimeNanos / 1_000n)}, ${Number(span.endTimeNanos / 1_000n)},
           ${JSON.stringify(boundedAttributes(span.attributes))}, ${attributeOf(span.attributes, 'operation.id')}, ${attributeOf(span.attributes, 'correlation.id')},
           ${attributeOf(span.attributes, 'scope.thread')}, ${attributeOf(span.attributes, 'run.id')}, ${attributeOf(span.attributes, 'plan.identity')})`
 
-    const retain = Effect.gen(function* () {
-      const now = yield* Clock.currentTimeMillis
-      yield* sql`DELETE FROM trace_spans WHERE start_us < ${(now - maxAgeMillis) * 1_000}`
-      yield* sql`DELETE FROM trace_spans WHERE id <= (SELECT MAX(id) FROM trace_spans) - ${maxSpans}`
-    })
+  const retain = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis
+    yield* sql`DELETE FROM trace_spans WHERE start_us < ${(now - maxAgeMillis) * 1_000}`
+    yield* sql`DELETE FROM trace_spans WHERE id <= (SELECT MAX(id) FROM trace_spans) - ${maxSpans}`
+  })
 
-    const write = (spans: ReadonlyArray<FinishedSpan>) =>
-      Effect.gen(function* () {
-        if (dropped > 0) {
-          const reported = report({ _tag: 'Dropped', spans: dropped })
-          dropped = 0
-          yield* reported
-        }
-        if (spans.length === 0) return
-        yield* sql.withTransaction(Effect.andThen(Effect.forEach(spans, insert, { discard: true }), retain)).pipe(
-          Effect.matchCauseEffect({
-            onSuccess: () => {
-              const written = report({ _tag: 'Written', afterFailure: failing })
-              failing = false
-              return written
-            },
-            onFailure: cause => {
-              failing = true
-              return report({ _tag: 'Failed', error: String(cause).slice(0, 500) })
-            },
-          }),
-        )
-      }).pipe(Effect.uninterruptible)
+  const write = (spans: ReadonlyArray<FinishedSpan>) =>
+    Effect.gen(function* () {
+      if (dropped > 0) {
+        const reported = report({ _tag: 'Dropped', spans: dropped })
+        dropped = 0
+        yield* reported
+      }
+      if (spans.length === 0) return
+      yield* sql.withTransaction(Effect.andThen(Effect.forEach(spans, insert, { discard: true }), retain)).pipe(
+        Effect.matchCauseEffect({
+          onSuccess: () => {
+            const written = report({ _tag: 'Written', afterFailure: failing })
+            failing = false
+            return written
+          },
+          onFailure: cause => {
+            failing = true
+            return report({ _tag: 'Failed', error: String(cause).slice(0, 500) })
+          },
+        }),
+      )
+    }).pipe(Effect.uninterruptible)
 
-    // Registered before the writer: finalizers run in reverse, so the writer stops first and this writes the rest.
-    yield* Effect.addFinalizer(() => Effect.flatMap(Queue.clear(pending), write))
-    yield* Effect.forkScoped(Effect.forever(Effect.flatMap(Queue.takeAll(pending), write)))
+  // Registered before the writer: finalizers run in reverse, so the writer stops first and this writes the rest.
+  yield* Effect.addFinalizer(() => Effect.flatMap(Queue.clear(pending), write))
+  yield* Effect.forkScoped(Effect.forever(Effect.flatMap(Queue.takeAll(pending), write)))
 
-    const columns = sql`span_id AS "spanId", trace_id AS "traceId", parent_span_id AS "parentSpanId", name, status, start_us AS "startUs", end_us AS "endUs", attributes`
-    const spansOf = SqlSchema.findAll({
-      Request: Schema.String,
-      Result: SpanRow,
-      execute: traceId => sql`SELECT ${columns} FROM trace_spans WHERE trace_id = ${traceId} ORDER BY start_us`,
-    })
-    const summaries = SqlSchema.findAll({
-      Request: ListQuery,
-      Result: SummaryRow,
-      execute: query => sql`WITH matched AS (
+  const columns = sql`span_id AS "spanId", trace_id AS "traceId", parent_span_id AS "parentSpanId", name, status, start_us AS "startUs", end_us AS "endUs", attributes`
+  const spansOf = SqlSchema.findAll({
+    Request: Schema.String,
+    Result: SpanRow,
+    execute: traceId => sql`SELECT ${columns} FROM trace_spans WHERE trace_id = ${traceId} ORDER BY start_us`,
+  })
+  const summaries = SqlSchema.findAll({
+    Request: ListQuery,
+    Result: SummaryRow,
+    execute: query => sql`WITH matched AS (
           SELECT DISTINCT trace_id FROM trace_spans
           WHERE (${query.runId} IS NULL OR run_id = ${query.runId})
             AND (${query.thread} IS NULL OR thread = ${query.thread})
@@ -266,45 +265,46 @@ export const makeTraceStore = (options: TraceStoreOptions = {}) =>
         FROM totals JOIN heads ON heads.trace_id = totals.trace_id AND heads.position = 1
         WHERE (${query.errors ? 1 : 0} = 0 OR totals.errors > 0)
         ORDER BY totals.start_us DESC LIMIT ${query.limit}`,
-    })
+  })
 
-    const summaryOne = SqlSchema.findAll({
-      Request: Schema.String,
-      Result: SummaryRow,
-      execute:
-        traceId => sql`SELECT trace_id AS "traceId", name, operation_id AS "operationId", MIN(start_us) OVER () AS "startUs", MAX(end_us) OVER () AS "endUs",
+  const summaryOne = SqlSchema.findAll({
+    Request: Schema.String,
+    Result: SummaryRow,
+    execute:
+      traceId => sql`SELECT trace_id AS "traceId", name, operation_id AS "operationId", MIN(start_us) OVER () AS "startUs", MAX(end_us) OVER () AS "endUs",
           COUNT(*) OVER () AS spans, SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) OVER () AS errors, correlation_id AS "correlationId",
           MAX(thread) OVER () AS thread, MAX(run_id) OVER () AS "runId", plan_identity AS "planIdentity"
         FROM trace_spans WHERE trace_id = ${traceId} ORDER BY parent_span_id IS NOT NULL, start_us LIMIT 1`,
+  })
+
+  const list = (query: TraceListQuery) =>
+    summaries({
+      runId: query.runId ?? null,
+      thread: query.thread ?? null,
+      operation: query.operation ?? null,
+      correlationId: query.correlationId ?? null,
+      errors: query.errors ?? false,
+      sinceUs: query.since === undefined ? null : query.since * 1_000,
+      limit: query.limit ?? 50,
+    }).pipe(
+      Effect.map(rows => rows.map(summaryOf)),
+      Effect.mapError(toStoreError),
+    )
+
+  const get = (traceId: string): Effect.Effect<TraceDetail, TraceStoreError | TraceNotFound> =>
+    Effect.gen(function* () {
+      const rows = yield* spansOf(traceId).pipe(Effect.mapError(toStoreError))
+      if (rows.length === 0) return yield* new TraceNotFound({ traceId, message: `no stored trace ${traceId}` })
+      const [summary] = yield* summaryOne(traceId).pipe(Effect.mapError(toStoreError))
+      if (summary === undefined) return yield* new TraceNotFound({ traceId, message: `no stored trace ${traceId}` })
+
+      return { ...summaryOf(summary), tree: treeOf(rows) }
     })
 
-    const list = (query: TraceListQuery) =>
-      summaries({
-        runId: query.runId ?? null,
-        thread: query.thread ?? null,
-        operation: query.operation ?? null,
-        correlationId: query.correlationId ?? null,
-        errors: query.errors ?? false,
-        sinceUs: query.since === undefined ? null : query.since * 1_000,
-        limit: query.limit ?? 50,
-      }).pipe(
-        Effect.map(rows => rows.map(summaryOf)),
-        Effect.mapError(toStoreError),
-      )
-
-    const get = (traceId: string): Effect.Effect<TraceDetail, TraceStoreError | TraceNotFound> =>
-      Effect.gen(function* () {
-        const rows = yield* spansOf(traceId).pipe(Effect.mapError(toStoreError))
-        if (rows.length === 0) return yield* new TraceNotFound({ traceId, message: `no stored trace ${traceId}` })
-        const [summary] = yield* summaryOne(traceId).pipe(Effect.mapError(toStoreError))
-        if (summary === undefined) return yield* new TraceNotFound({ traceId, message: `no stored trace ${traceId}` })
-        return { ...summaryOf(summary), tree: treeOf(rows) }
-      })
-
-    const exporter: SpanExporter = {
-      export: span => {
-        if (!Queue.offerUnsafe(pending, span)) dropped++
-      },
-    }
-    return { exporter, list, get }
-  })
+  const exporter: SpanExporter = {
+    export: span => {
+      if (!Queue.offerUnsafe(pending, span)) dropped++
+    },
+  }
+  return { exporter, list, get }
+})

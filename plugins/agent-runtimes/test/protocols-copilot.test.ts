@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Option, Schema } from 'effect'
-import { copilotProtocol, type ExternalEvent } from '../src/index.ts'
+import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
+import { copilotProtocol } from '../src/index.ts'
 
 /** Recorded line shapes: `copilot -p --output-format json` writes `{ type, data, id, timestamp }`. */
 const eventsOf = (line: typeof Schema.Json.Type) => {

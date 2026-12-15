@@ -71,6 +71,7 @@ export const fakeTailscale = (options: FakeTailscaleOptions = {}) =>
     const binary = path.join(root, 'tailscale')
     yield* fs.writeFileString(binary, script)
     yield* fs.chmod(binary, 0o755)
+
     return {
       binary,
       calls: Effect.map(fs.readFileString(log).pipe(Effect.orElseSucceed(() => '')), text =>

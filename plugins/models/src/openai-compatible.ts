@@ -166,6 +166,7 @@ const listModelsFrom =
       const base = (call.account?.baseUrl ?? options.baseUrl).replace(/\/+$/u, '')
       const request = HttpClientRequest.get(`${base}/models`).pipe(HttpClientRequest.setHeaders(options.headers ?? {}))
       const response = yield* http.execute(call.apiKey === undefined ? request : HttpClientRequest.bearerToken(request, call.apiKey))
+
       return chatModels(yield* HttpClientResponse.schemaBodyJson(ModelList)(response))
     })
 

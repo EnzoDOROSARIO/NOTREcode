@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { openSession, platform, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
+import { openSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The plan's pinned step in the real thread header (`thread.header.actions`, an Effect UI island from
@@ -31,6 +31,7 @@ const door = (page: Page) =>
   Effect.gen(function* () {
     const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
     const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
+
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
@@ -57,6 +58,7 @@ const planned = (call: DoorCall) =>
       threadId: thread,
       todos: [step('Read the rounding bug', 'completed'), step('Fix the rounding bug', 'in_progress'), step('Prove it', 'pending')],
     })
+
     return thread
   })
 
@@ -89,6 +91,7 @@ describe('the plan’s pinned step', () => {
             const first = yield* open(viewports[0]!)
             const created = yield* planned(yield* door(first))
             yield* Effect.promise(() => first.close())
+
             return created
           })
 

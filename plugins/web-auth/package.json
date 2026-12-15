@@ -11,20 +11,20 @@
     "./notification": "./src/notification.ts",
     "./route": "./src/route.ts",
     "./tui/browsers": "./src/tui/browsers.ts",
-    "./login-store": "./src/login-store.ts",
     "./ui/access-requests": "./src/ui/access-requests.ts",
     "./ui/browsers": "./src/ui/browsers.ts",
     "./ui/pair-phone": "./src/ui/pair-phone.ts",
     "./ui/pair-phone-popover": "./src/ui/pair-phone-popover.ts",
-    "./ui/sign-out-timer": "./src/ui/sign-out-timer.ts"
+    "./ui/sign-out-timer": "./src/ui/sign-out-timer.ts",
+    "./page/login": "./src/web/login-route.ts"
   },
   "dependencies": {
+    "@effect/platform-browser": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/transport": "workspace:*",

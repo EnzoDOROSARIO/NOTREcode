@@ -1,8 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 import { ContextCards } from '../src/context-cards.ts'
-import { contextCardsImpl, UiContribution, uiContextCards, uiContributions } from '../src/ui.ts'
+import { contributeUi, UiContribution, uiContextCards } from '../src/ui.ts'
+import { uiHostPlugin } from '../src/ui-host.ts'
 
 /**
  * A card of the thread's context column as data (golden rule 16, owner round 39): a query, when the card has something
@@ -43,7 +47,12 @@ describe('ContextCard', () => {
       ],
     } as const
     assert.strictEqual(decode(card)._tag, 'Success')
-    const view = ContextCards.view({ card, answer: { label: 'notrecode workspace', folder: '/w/notrecode-threads/thread-1', files: 3 }, threadId: 't1' })
+    const view = ContextCards.view({
+      card,
+      answer: { label: 'notrecode workspace', folder: '/w/notrecode-threads/thread-1', files: 3 },
+      threadId: 't1',
+      now: 0,
+    })
     assert.deepStrictEqual(view?.facts, [
       { label: 'Folder', value: 'notrecode workspace', icon: null, tip: '/w/notrecode-threads/thread-1', copy: '/w/notrecode-threads/thread-1', open: null },
       {
@@ -87,8 +96,8 @@ describe('ContextCard', () => {
         { text: 'Rename the package?', detail: 'Withdrawn', link: null },
       ],
     })
-    const one = ContextCards.view({ card, answer: board(1), threadId: 't1' })
-    const two = ContextCards.view({ card, answer: board(2), threadId: 't1' })
+    const one = ContextCards.view({ card, answer: board(1), threadId: 't1', now: 0 })
+    const two = ContextCards.view({ card, answer: board(2), threadId: 't1', now: 0 })
     assert.strictEqual(one?.needs, '1 question waits')
     assert.strictEqual(two?.needs, '2 questions wait')
     assert.deepStrictEqual(one?.rows[0]?.links, [
@@ -122,8 +131,8 @@ describe('ContextCard', () => {
   it('carries settled only while its test holds', () => {
     const card = { ...checks, settled: { field: 'run.status', equals: 'passed', as: 'answered' as const } }
     const run = { status: 'passed', summary: '2 passed' }
-    assert.strictEqual(ContextCards.view({ card, answer: { run }, threadId: 't1' })?.settled, 'answered')
-    assert.strictEqual(ContextCards.view({ card, answer: { run: { ...run, status: 'failed' } }, threadId: 't1' })?.settled, undefined)
+    assert.strictEqual(ContextCards.view({ card, answer: { run }, threadId: 't1', now: 0 })?.settled, 'answered')
+    assert.strictEqual(ContextCards.view({ card, answer: { run: { ...run, status: 'failed' } }, threadId: 't1', now: 0 })?.settled, undefined)
   })
 
   it('shows only with content, says why it needs the person, and fills its rows and actions', () => {
@@ -137,7 +146,7 @@ describe('ContextCard', () => {
         ],
       },
     }
-    const view = ContextCards.view({ card: checks, answer: failed, threadId: 't1' })
+    const view = ContextCards.view({ card: checks, answer: failed, threadId: 't1', now: 0 })
     assert.strictEqual(view?.id, 'project-checks.checks')
     assert.strictEqual(view?.needs, '1 of 2 failed')
     assert.strictEqual(view?.summary, '1 of 2 failed')
@@ -160,6 +169,7 @@ describe('ContextCard', () => {
       },
       answer: { ...failed, branch: 'main', name: 'postplan own workspace', path: '/srv/postplan-threads/thread-t1' },
       threadId: 't1',
+      now: 0,
     })
     // A fact's tooltip carries what its short value leaves out (a folder's full path); none when its template is unfilled.
     assert.deepStrictEqual(
@@ -175,6 +185,7 @@ describe('ContextCard', () => {
         card: { ...checks, actions: [{ id: 'rerun', title: 'Run again', command: 'page.projectchecks.run', input: {}, primary: true }] },
         answer: failed,
         threadId: 't1',
+        now: 0,
       })?.actions.map(action => action.primary),
       [true],
       'an action may say it is the card’s main verb',
@@ -183,9 +194,24 @@ describe('ContextCard', () => {
       view?.actions.map(action => action.id),
       ['rerun'],
     )
-    const passed = ContextCards.view({ card: checks, answer: { run: { ...failed.run, status: 'passed', summary: '2 passed' } }, threadId: 't1' })
+    const passed = ContextCards.view({ card: checks, answer: { run: { ...failed.run, status: 'passed', summary: '2 passed' } }, threadId: 't1', now: 0 })
     assert.strictEqual(passed?.needs, null, 'a passing run needs nobody')
-    assert.strictEqual(ContextCards.view({ card: checks, answer: { run: null }, threadId: 't1' }), null, 'no run: no card')
+    assert.strictEqual(ContextCards.view({ card: checks, answer: { run: null }, threadId: 't1', now: 0 }), null, 'no run: no card')
+  })
+
+  it("fills an action's input from the answer, so a button decides the row the card is about", () => {
+    const view = ContextCards.view({
+      card: {
+        ...checks,
+        actions: [
+          { id: 'rerun', title: 'Run again', command: 'page.projectchecks.run', input: { check: '{run.checkId}', thread: '{threadId}', gone: '{run.none}' } },
+        ],
+      },
+      answer: { run: { checkId: 'c7', status: 'failed', summary: 'failed', threadId: 'not-this-one' }, threadId: 'not-this-one' },
+      threadId: 't1',
+      now: 0,
+    })
+    assert.deepStrictEqual(view?.actions[0]?.input, { check: 'c7', thread: 't1' }, "the column's thread wins over an answer field of that name")
   })
 
   it('draws a rule with a label before a row that opens a group, and dates a since marker', () => {
@@ -219,7 +245,7 @@ describe('ContextCard', () => {
         { text: 'Keep the old API?', cardDetail: '→ no', age: '1h', latestAnswer: true, updatedAt: at + 1_000 },
       ],
     }
-    const view = ContextCards.view({ card: questions, answer, threadId: 't1', since: at - 1 })
+    const view = ContextCards.view({ card: questions, answer, threadId: 't1', now: at + 60_000, since: at - 1 })
     assert.deepStrictEqual(
       view?.rows.map(row => [row.label, row.detail, row.value, row.divider]),
       [
@@ -233,9 +259,9 @@ describe('ContextCard', () => {
       'a row changed after the last look carries the dot',
     )
     assert.match(view?.delta ?? '', /^New since \S/)
-    assert.strictEqual(ContextCards.view({ card: questions, answer, threadId: 't1', since: null })?.delta, null, 'a first visit has no day')
+    assert.strictEqual(ContextCards.view({ card: questions, answer, threadId: 't1', now: 0, since: null })?.delta, null, 'a first visit has no day')
     assert.deepStrictEqual(
-      ContextCards.view({ card: questions, answer, threadId: 't1', since: null })?.rows.map(row => row.new),
+      ContextCards.view({ card: questions, answer, threadId: 't1', now: 0, since: null })?.rows.map(row => row.new),
       [false, false],
       'and no row reads as new',
     )
@@ -249,12 +275,13 @@ describe('ContextCard', () => {
       delta: { list: 'steps', at: 'completedAt', label: ['{count} done since you looked'] },
     } as const
     const answer = { steps: [{ completedAt: 10 }, { completedAt: 30 }, { completedAt: 40 }, { completedAt: null }], run: null }
-    assert.strictEqual(ContextCards.view({ card: plan, answer, threadId: 't1', since: 20 })?.delta, '2 done since you looked')
-    assert.strictEqual(ContextCards.view({ card: plan, answer, threadId: 't1', since: 50 })?.delta, null, 'nothing newer')
-    assert.strictEqual(ContextCards.view({ card: plan, answer, threadId: 't1', since: null })?.delta, null, 'a first visit')
+    assert.strictEqual(ContextCards.view({ card: plan, answer, threadId: 't1', now: 0, since: 20 })?.delta, '2 done since you looked')
+    assert.strictEqual(ContextCards.view({ card: plan, answer, threadId: 't1', now: 0, since: 50 })?.delta, null, 'nothing newer')
+    assert.strictEqual(ContextCards.view({ card: plan, answer, threadId: 't1', now: 0, since: null })?.delta, null, 'a first visit')
     const run = { ...checks, delta: { at: 'run.startedAt', label: ['New run'] } } as const
     assert.strictEqual(
-      ContextCards.view({ card: run, answer: { run: { status: 'passed', summary: 'ok', results: [], startedAt: 30 } }, threadId: 't1', since: 20 })?.delta,
+      ContextCards.view({ card: run, answer: { run: { status: 'passed', summary: 'ok', results: [], startedAt: 30 } }, threadId: 't1', now: 0, since: 20 })
+        ?.delta,
       'New run',
     )
   })
@@ -273,12 +300,12 @@ describe('ContextCard', () => {
       },
     } as const
     const answer = { card: [{ cardNewAt: 30 }, { cardNewAt: 40 }], rows: [{ othersAnsweredAt: 35 }, { othersAnsweredAt: 10 }, { othersAnsweredAt: null }] }
-    assert.strictEqual(ContextCards.view({ card: board, answer, threadId: 't1', since: 20 })?.delta, '2 new · 1 answered')
+    assert.strictEqual(ContextCards.view({ card: board, answer, threadId: 't1', now: 0, since: 20 })?.delta, '2 new · 1 answered')
     const quiet = { card: [{ cardNewAt: 10 }], rows: [{ othersAnsweredAt: 35 }] }
-    const alone = ContextCards.view({ card: board, answer: quiet, threadId: 't1', since: 20 })
+    const alone = ContextCards.view({ card: board, answer: quiet, threadId: 't1', now: 0, since: 20 })
     assert.strictEqual(alone?.delta, '1 answered', 'only the second count moved')
     assert.match(alone?.deltaTip ?? '', /^since \S/u, 'and the anchor still names the baseline')
-    assert.strictEqual(ContextCards.view({ card: board, answer: quiet, threadId: 't1', since: 50 })?.delta, null, 'nothing newer')
+    assert.strictEqual(ContextCards.view({ card: board, answer: quiet, threadId: 't1', now: 0, since: 50 })?.delta, null, 'nothing newer')
   })
 
   it('fills the query input with the thread and the time the viewer last read it', () => {
@@ -326,10 +353,9 @@ describe('reading the context cards', () => {
   const demo = definePlugin({
     id: 'demo',
     version: '1.0.0',
-    operations: [uiContributions, uiContextCards, plan, none],
+    operations: [plan, none],
     setup: Effect.succeed([
-      contextCardsImpl,
-      contribute(uiContributions).impl({ name: 'demo', strength: 'default', run: () => Effect.succeed(cards) }),
+      contributeUi({ plugin: 'demo', entries: cards }),
       contribute(plan).impl({
         name: 'demo',
         strength: 'default',
@@ -338,9 +364,39 @@ describe('reading the context cards', () => {
     ]),
   })
 
+  const crash = defineOperation({
+    id: 'demo.crash',
+    kind: 'query',
+    description: 'A card query that dies.',
+    input: Schema.Struct({ threadId: Schema.String }),
+    output: Schema.String,
+  })
+  const crashing = definePlugin({
+    id: 'demo-crash',
+    version: '1.0.0',
+    operations: [crash],
+    setup: Effect.succeed([
+      contributeUi({
+        plugin: 'demo-crash',
+        entries: [
+          {
+            _tag: 'ContextCard',
+            plugin: 'demo-crash',
+            id: 'crash',
+            title: 'Crash',
+            query: { operation: 'demo.crash', input: { threadId: '{threadId}' } },
+            summary: ['never'],
+          },
+        ],
+      }),
+      // A thread without a workspace is a normal state: `workspace.root` refuses it, and the card layer must not raise it.
+      contribute(crash).impl({ name: 'demo-crash', run: () => Effect.die(new Error('workspace.root: no workspace for this thread')) }),
+    ]),
+  })
+
   it.effect('puts the cards that need the person first, then by rank, and drops an empty answer and a query nobody serves', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([demo])
+      const kernel = yield* makeKernel([uiHostPlugin(), demo])
       const read = yield* kernel.invoke(uiContextCards, { threadId: 't9' })
       assert.deepStrictEqual(
         read.map(card => [card.id, card.needs, card.summary]),
@@ -348,6 +404,50 @@ describe('reading the context cards', () => {
           ['demo.plan', 'Blocked: Step 2 of 3', 'Step 2 of 3'],
           ['demo.where', null, 't9'],
         ],
+      )
+    }).pipe(Effect.scoped),
+  )
+
+  const hang = defineOperation({
+    id: 'demo.hang',
+    kind: 'query',
+    description: 'A card query that never answers.',
+    input: Schema.Struct({}),
+    output: Schema.String,
+  })
+  const hanging = definePlugin({
+    id: 'demo-hang',
+    version: '1.0.0',
+    operations: [hang],
+    setup: Effect.succeed([
+      contributeUi({
+        plugin: 'demo-hang',
+        entries: [{ _tag: 'ContextCard', plugin: 'demo-hang', id: 'hang', title: 'Hang', query: { operation: 'demo.hang' }, summary: ['never'] }],
+      }),
+      contribute(hang).impl({ name: 'demo-hang', run: () => Effect.never }),
+    ]),
+  })
+
+  // Live clock: the budget is the input's, so the read answers within it instead of waiting on the hung card.
+  it.live('leaves out a card whose query never answers, so the column still loads', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([uiHostPlugin(), demo, hanging])
+      const read = yield* kernel.invoke(uiContextCards, { threadId: 't9', timeoutMillis: 50 })
+      assert.deepStrictEqual(
+        read.map(card => card.id),
+        ['demo.plan', 'demo.where'],
+      )
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('drops a card whose query dies instead of failing the whole column', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([uiHostPlugin(), demo, crashing])
+      const read = yield* kernel.invoke(uiContextCards, { threadId: 't9' })
+      assert.deepStrictEqual(
+        read.map(card => card.id),
+        ['demo.plan', 'demo.where'],
+        'the cards that answered are drawn, and the one that died is left out',
       )
     }).pipe(Effect.scoped),
   )

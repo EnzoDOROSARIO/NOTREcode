@@ -1,3 +1,4 @@
 $ notre threads remote list
+no remote threads shared with this installation
+next: `notre accept <invitation>` — an invitation from the installation that owns the thread
 
-[exit 1] federation is not enabled in this installation

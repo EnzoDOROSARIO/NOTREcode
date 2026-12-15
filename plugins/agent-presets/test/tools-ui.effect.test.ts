@@ -5,7 +5,7 @@ import { Locator } from '@effect/ui/testing'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Identity } from '@notrecode/web-plugin/identity'
 import { Effect } from 'effect'
-import { Load, Message, ThreadToolsNoDeps } from '../src/ui/tools.ts'
+import { Load, Message, Retry, ThreadToolsNoDeps } from '../src/ui/tools.ts'
 
 const presets = [
   { id: 'designer', name: 'Designer', tools: { deny: ['vcs.push'], rules: [{ tool: 'shell.run' }, { tool: 'vcs.rebase' }] } },
@@ -75,6 +75,10 @@ describe('the composer agent menu', () => {
         IslandEvents.RunCommand({ command: 'picker.agent', input: { agent: 'reviewer' } }),
       )
       s.expect(trigger).toHaveText('Reviewer')
+      // Back to the default profile: no role of its own, so the thread stores none.
+      s.childEmit(Menu, 'thread-tools', MenuEvents.Picked({ value: 'default' })).emitted(
+        IslandEvents.RunCommand({ command: 'picker.agent', input: { agent: '' } }),
+      )
     }),
   )
 
@@ -97,11 +101,37 @@ describe('the composer agent menu', () => {
       s.expectExact(Load.make()).resolve(Load, Message.Failed({ error: 'The agents could not be read: the server did not answer.' }))
       s.expect(trigger).toHaveAttribute('disabled', false)
       s.expect(trigger).toHaveAttribute('data-tip', 'The agents could not be read: the server did not answer.')
+      s.expectExact(Retry.make({ attempt: 1 }))
       s.childEmit(Menu, 'thread-tools', MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: 'thread-tools' }))
-      s.expectExact(Load.make())
+      s.expectExact(Retry.make({ attempt: 1 }), Load.make())
         .resolve(Load, Message.Loaded({ thread: '', agents, presets, current: 'reviewer' }))
         .emitted(IslandEvents.ThreadSettingDrafted({ key: 'agent-presets.preset', value: null }))
       s.expect(trigger).toHaveText('Reviewer')
+      // The press read them already: the waited read that was still out reads nothing more.
+      s.resolve(Retry, Message.Retried())
+      s.expectNone()
+    }),
+  )
+
+  // Owner 2026-12-14: a red "!" sat beside "Agent" with no word why, long after the server answered again.
+  it.effect('a read that failed names the problem on the chip, reads again by itself, and the mark leaves once one answers', () =>
+    Effect.gen(function* () {
+      const problem = 'The agents could not be read: the server did not answer.'
+      const failed = yield* HtmlScene.make(ThreadToolsNoDeps, {})
+      failed.expectExact(Load.make()).resolve(Load, Message.Failed({ error: problem }))
+      // The mark says what is wrong, to a screen reader and on the chip's tip, and what to do.
+      failed.expect(Locator.attr('id', 'thread-tools')).toHaveAttribute('aria-label', `Agent for this thread: Agent. ${problem}`)
+      failed.expect(Locator.attr('data-part', 'tools-problem')).toHaveAttribute('aria-hidden', 'true')
+      // It reads again by itself, waiting longer each time, and the mark leaves with the first answer.
+      failed.expectExact(Retry.make({ attempt: 1 })).resolve(Retry, Message.Retried())
+      failed.expectExact(Load.make()).resolve(Load, Message.Failed({ error: problem }))
+      failed.expectExact(Retry.make({ attempt: 2 })).resolve(Retry, Message.Retried())
+      failed
+        .expectExact(Load.make())
+        .resolve(Load, Message.Loaded({ thread: '', agents, presets, current: 'reviewer' }))
+        .emitted(IslandEvents.ThreadSettingDrafted({ key: 'agent-presets.preset', value: null }))
+      failed.expect(Locator.attr('data-part', 'tools-problem')).toBeAbsent()
+      failed.expect(Locator.attr('id', 'thread-tools')).toHaveAttribute('aria-label', 'Agent for this thread: Reviewer')
     }),
   )
 })

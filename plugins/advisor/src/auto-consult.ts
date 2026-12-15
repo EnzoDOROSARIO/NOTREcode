@@ -1,4 +1,5 @@
-import { contributeEach, type EachContribution, Kernel, type KernelShape } from '@notrecode/kernel'
+import { contributeEach, type EachContribution } from '@notrecode/kernel/contribution'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Duration, Effect, Option, Schema } from 'effect'
 import { advisorAsk } from './contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -111,26 +112,26 @@ const entryOf = (key: string, advice: string): InjectedEntry => ({
  * no running turn, or the journal cannot be read: a step's context must never fail because of a consult. Both reads go
  * through the kernel by operation id, as every plugin reaches the runs plugin without depending on it.
  */
-const repeatedTurn = (threadId: string) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const peers = yield* Effect.all({
-      list: Effect.option(kernel.operation('runs.list')),
-      journal: Effect.option(kernel.operation('runs.timeline')),
-    })
-    if (Option.isNone(peers.list) || Option.isNone(peers.journal)) return Option.none<RepeatedTurn>()
-    const listed = yield* kernel
-      .invokeEncoded('runs.list', { kind: turnRunKind, threadId, states: ['running'], limit: 1 })
-      .pipe(Effect.map(decodeRuns), Effect.option)
-    const row = Option.flatMap(Option.flatten(listed), rows => Option.fromNullishOr(rows[0]))
-    if (Option.isNone(row)) return Option.none<RepeatedTurn>()
-    const journal = yield* kernel.invokeEncoded('runs.timeline', { runId: row.value.runId }).pipe(Effect.map(decodeTimeline), Effect.option)
-    const failures = Option.match(Option.flatten(journal), {
-      onNone: () => [],
-      onSome: found => found.failures.filter(failure => failure.count >= repeatedCount),
-    })
-    return failures.length === 0 ? Option.none<RepeatedTurn>() : Option.some({ runId: row.value.runId, failures })
+const repeatedTurn = Effect.fn('repeated turn')(function* (threadId: string) {
+  const kernel = yield* Kernel
+  const peers = yield* Effect.all({
+    list: Effect.option(kernel.operation('runs.list')),
+    journal: Effect.option(kernel.operation('runs.timeline')),
   })
+  if (Option.isNone(peers.list) || Option.isNone(peers.journal)) return Option.none<RepeatedTurn>()
+  const listed = yield* kernel
+    .invokeEncoded('runs.list', { kind: turnRunKind, threadId, states: ['running'], limit: 1 })
+    .pipe(Effect.map(decodeRuns), Effect.option)
+  const row = Option.flatMap(Option.flatten(listed), rows => Option.fromNullishOr(rows[0]))
+  if (Option.isNone(row)) return Option.none<RepeatedTurn>()
+  const journal = yield* kernel.invokeEncoded('runs.timeline', { runId: row.value.runId }).pipe(Effect.map(decodeTimeline), Effect.option)
+
+  const failures = Option.match(Option.flatten(journal), {
+    onNone: () => [],
+    onSome: found => found.failures.filter(failure => failure.count >= repeatedCount),
+  })
+  return failures.length === 0 ? Option.none<RepeatedTurn>() : Option.some({ runId: row.value.runId, failures })
+})
 
 /**
  * Appends one `notification` entry per turn whose running run repeated a tool failure: the advisor's answer to what to do
@@ -169,6 +170,7 @@ export const autoConsult = (options: AutoConsultOptions): EachContribution => {
           const key = `advisor:${runId}`
           const known = consulted.get(runId)
           const advice = known === undefined ? yield* consultOf(kernel, input.threadId, failures) : known
+
           if (known === undefined) remember(runId, advice)
           if (Option.isNone(advice)) return output
           return output.some(entry => entry.key === key) ? output : [...output, entryOf(key, advice.value)]

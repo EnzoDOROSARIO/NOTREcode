@@ -33,12 +33,12 @@ describe('the profiles screen', () => {
         const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
         yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
         yield* fs.writeFileString(
-          path.join(home, 'profiles', 'alex.json'),
+          path.join(home, 'profiles', 'mine.json'),
           JSON.stringify({
             format: 'notrecode.profile',
             version: 1,
-            name: 'alex',
-            description: "Alex's setup",
+            name: 'mine',
+            description: "Mine's setup",
             config: { plugins: { builtin: { budgets: { enabled: true } } } },
           }),
         )
@@ -84,22 +84,24 @@ describe('the profiles screen', () => {
         yield* term.press('return')
         const opened = yield* frameMatching(frames, inScreen, 'the profile rows')
         assert.include(opened.text, 'Profiles · 3', 'the built-ins and the one on disk, active one included')
-        assert.include(opened.text, '○ alex')
-        assert.include(opened.text, 'home · Alex', 'a row says where its profile comes from: alex lives in the home')
+        assert.include(opened.text, '○ mine')
+        assert.include(opened.text, 'home · Mine', 'a row says where its profile comes from: mine lives in the home')
         assert.include(opened.text, '○ full')
         assert.include(opened.text, 'builtin')
         assert.include(opened.text, '[u] Use  [d] Defaults  [esc] close')
-        assert.deepStrictEqual(screenRows(opened), ['○ alex', '○ full', '○ minimal'], 'sorted by name, so a switch is one key away')
+        assert.deepStrictEqual(screenRows(opened), ['○ full', '○ mine', '○ minimal'], 'sorted by name, so a switch is one key away')
 
+        // The rows are sorted, so `mine` is the second one: one key away, as the screen says.
+        yield* term.press('down')
         // `u` writes profile.default through `profiles.use`, and the answer names what changed.
         yield* term.type('u')
         const used = yield* frameMatching(
           frames,
-          seen => seen.model.overlay._tag === 'OpResult' && seen.text.includes('profile.default = alex'),
+          seen => seen.model.overlay._tag === 'OpResult' && seen.text.includes('profile.default = mine'),
           'the switch result',
         )
-        assert.include(used.text, 'alex applies from now on')
-        assert.strictEqual(Schema.decodeUnknownSync(ActiveProfile)(yield* connection.invokeEncoded('profiles.list', {})).active?.name, 'alex')
+        assert.include(used.text, 'mine applies from now on')
+        assert.strictEqual(Schema.decodeUnknownSync(ActiveProfile)(yield* connection.invokeEncoded('profiles.list', {})).active?.name, 'mine')
 
         // Live: the generation swapped in the plugin the profile enables, without a restart and without losing the thread.
         const switched = yield* frameMatching(
@@ -113,7 +115,7 @@ describe('the profiles screen', () => {
 
         // Esc goes back to the screen (reloaded: the active marker moved) and a second Esc closes it.
         yield* term.press('escape')
-        const reloaded = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('● alex'), 'the reloaded rows with alex active')
+        const reloaded = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('● mine'), 'the reloaded rows with mine active')
         assert.include(reloaded.text, 'Profiles · 3')
         yield* term.press('escape', 'ctrl+q')
         yield* Fiber.join(tui)

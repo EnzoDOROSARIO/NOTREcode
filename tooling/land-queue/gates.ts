@@ -1,4 +1,4 @@
-import { Option, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 
 /**
  * One record per landing gate: what the gate ran, why, where and for how long. The lander appends one line to its
@@ -21,6 +21,19 @@ type Shard = typeof Shard.Type
 
 const Slow = Schema.Struct({ ratio: Schema.Number, medianSeconds: Schema.Number })
 type Slow = typeof Slow.Type
+
+/**
+ * F1: one test the gate accepted although it failed, because the rerun of its own configuration passed it (or a
+ * quarantine entry covers the exact signature). It is recorded apart from `passed`: a waived flake is a known doubt, and
+ * the escaped-regression metric counts the line if that signature later causes a revert.
+ */
+const Waiver = Schema.Struct({
+  test: Schema.String,
+  /** `plugins/integration-queue/src/flake-signature.ts`'s `FlakeSignature.id`. */
+  signature: Schema.String,
+  evidence: Schema.Literals(['rerun-passed', 'quarantined']),
+})
+type Waiver = typeof Waiver.Type
 
 /** `repro`: the commit and the command that reproduce the red step on a checkout of it (2026-12-08). */
 const Repro = Schema.Struct({ sha: Schema.String, run: Schema.String })
@@ -50,6 +63,8 @@ export const GateRecord = Schema.Struct({
   shardSeconds: Schema.NullOr(Schema.Number),
   cacheHits: Schema.Number,
   flaky: Schema.Number,
+  /** The failed tests F1 waived, with their signatures; absent on records written before F1 (2026-12-14). */
+  waived: Schema.Array(Waiver).pipe(Schema.withDecodingDefaultKey(Effect.succeed<ReadonlyArray<Waiver>>([]))),
   newReds: Schema.Number,
   rerunOn: Schema.NullOr(Schema.String),
   failGate: Schema.NullOr(Schema.String),
@@ -116,6 +131,17 @@ const parseUnit = (note: string) => {
 }
 
 /**
+ * The waivers a verdict line carries (F1): the gate shell appends `waived=<signature>|<test id>` for each failed test its
+ * same-configuration rerun accepted, separated by `;;`, so one test id (spaces and all) stays one token. Nothing is
+ * appended when every check passed, so a line written before F1 reads as no waiver.
+ */
+const parseWaived = (line: string): ReadonlyArray<Waiver> =>
+  line.split(';;').flatMap(part => {
+    const match = /\bwaived=([0-9a-f]{8})\|(.+?)\s*$/u.exec(part)
+    return match === null ? [] : [{ test: (match[2] ?? '').trim(), signature: match[1] ?? '', evidence: 'rerun-passed' as const }]
+  })
+
+/**
  * One `VERDICT agent-imp-<line> <KIND> … gate 3m56s (install 0 typecheck 31 … system 29 s; cache hits 0; unit …)…` line
  * as a record, or `none` for a verdict that carries no gate (a conflict, an older format).
  */
@@ -150,6 +176,7 @@ const parseVerdict = (input: { readonly line: string; readonly at: string; reado
     ...unit,
     cacheHits: Number(/cache hits (\d+)/u.exec(body)?.[1] ?? 0),
     flaky,
+    waived: parseWaived(input.line),
     newReds: Number(/\bnew=(\d+)/u.exec(input.line)?.[1] ?? 0),
     rerunOn: rerunOn ?? null,
     failGate: failGate ?? null,

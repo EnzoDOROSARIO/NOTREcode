@@ -36,6 +36,7 @@ class FeaturesFailed extends Schema.TaggedError<FeaturesFailed>()('FeaturesFaile
 /** The repository root: `verification/src/features/main.ts` is three directories below it. */
 const repoRoot = Effect.gen(function* () {
   const path = yield* Path.Path
+
   return path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
 })
 
@@ -56,51 +57,52 @@ interface ParsingArguments {
   vision: boolean
 }
 
-const parse = (args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const parsed: ParsingArguments = {
-      command: undefined,
-      plugin: undefined,
-      json: false,
-      write: false,
-      vision: false,
+const parse = Effect.fn('src parse')(function* (args: ReadonlyArray<string>) {
+  const parsed: ParsingArguments = {
+    command: undefined,
+    plugin: undefined,
+    json: false,
+    write: false,
+    vision: false,
+  }
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index] ?? ''
+    if (arg === '--plugin') {
+      const value = args[++index]
+      if (value === undefined || value === '') return yield* new UsageError({ message: '--plugin needs a plugin id', hint: usage })
+      parsed.plugin = value
+      continue
     }
-    for (let index = 0; index < args.length; index++) {
-      const arg = args[index] ?? ''
-      if (arg === '--plugin') {
-        const value = args[++index]
-        if (value === undefined || value === '') return yield* new UsageError({ message: '--plugin needs a plugin id', hint: usage })
-        parsed.plugin = value
-        continue
-      }
-      if (arg === '--json') {
-        parsed.json = true
-        continue
-      }
-      if (arg === '--write') {
-        parsed.write = true
-        continue
-      }
-      if (arg === '--vision') {
-        parsed.vision = true
-        continue
-      }
-      if (arg.startsWith('-')) return yield* new UsageError({ message: `unknown argument ${arg}`, hint: usage })
-      // The `features:check` script already passes `check`; a later `report` (or `check`) is the command the user means.
-      if (arg === 'check' || arg === 'report') {
-        parsed.command = arg
-        continue
-      }
-      return yield* new UsageError({ message: `unexpected argument ${arg} after ${parsed.command ?? '(no command)'}`, hint: usage })
+    if (arg === '--json') {
+      parsed.json = true
+      continue
     }
-    if (parsed.command !== 'check' && parsed.command !== 'report')
-      return yield* new UsageError({ message: `unknown command ${parsed.command ?? '(none)'}`, hint: usage })
-    return parsed satisfies Parsed
-  })
+    if (arg === '--write') {
+      parsed.write = true
+      continue
+    }
+    if (arg === '--vision') {
+      parsed.vision = true
+      continue
+    }
+    if (arg.startsWith('-')) return yield* new UsageError({ message: `unknown argument ${arg}`, hint: usage })
+    // The `features:check` script already passes `check`; a later `report` (or `check`) is the command the user means.
+    if (arg === 'check' || arg === 'report') {
+      parsed.command = arg
+      continue
+    }
+    return yield* new UsageError({ message: `unexpected argument ${arg} after ${parsed.command ?? '(no command)'}`, hint: usage })
+  }
+  if (parsed.command !== 'check' && parsed.command !== 'report')
+    return yield* new UsageError({ message: `unknown command ${parsed.command ?? '(none)'}`, hint: usage })
+
+  return parsed satisfies Parsed
+})
 
 const visionOf = Effect.fn('features vision')(function* (root: string) {
   const fs = yield* FileSystem.FileSystem
   const text = yield* fs.readFileString(`${root}/VISION.md`).pipe(Effect.orElseSucceed(() => ''))
+
   return Features.visionLines(text)
 })
 

@@ -1,0 +1,59 @@
+$ NOTRECODE_PROFILE=full notre tools surface mcp
+mcp: progressive (314 tools, ~56463 tokens exceed maxTools 40 or maxTokens 10000)
+lists 11 tools (~1678 tokens), 303 through tools.search/describe/call; flat: ~56463 tokens
+  inbox.list
+  messages.list
+  messages.send
+  runs.get
+  runtime.info
+  threads.create
+  threads.get
+  threads.list
+  tools.call
+  tools.describe
+  tools.search
+
+$ NOTRECODE_PROFILE=full notre tools surface mcp --surface.mode flat | head -4
+mcp: flat (configured flat)
+lists 314 tools (~56463 tokens), 0 through tools.search/describe/call; flat: ~56463 tokens
+  accounts.add
+  accounts.adopt
+
+$ NOTRECODE_PROFILE=full notre tools surface mcp --surface.mode flat | wc -l
+316
+
+$ NOTRECODE_PROFILE=full notre tools surface mcp --client claude-code | head -4
+mcp: flat (claude-code defers tools itself (flatClients))
+lists 314 tools (~56463 tokens), 0 through tools.search/describe/call; flat: ~56463 tokens
+  accounts.add
+  accounts.adopt
+
+$ NOTRECODE_PROFILE=full notre tools surface webmcp
+webmcp: progressive (314 tools, ~56463 tokens exceed maxTools 40 or maxTokens 10000)
+lists 11 tools (~1678 tokens), 303 through tools.search/describe/call; flat: ~56463 tokens
+  inbox.list
+  messages.list
+  messages.send
+  runs.get
+  runtime.info
+  threads.create
+  threads.get
+  threads.list
+  tools.call
+  tools.describe
+  tools.search
+
+$ NOTRECODE_PROFILE=full notre tools surface webmcp --surface.mode flat | head -4
+webmcp: flat (configured flat)
+lists 314 tools (~56463 tokens), 0 through tools.search/describe/call; flat: ~56463 tokens
+  accounts.add
+  accounts.adopt
+
+$ NOTRECODE_PROFILE=full notre tools surface webmcp --surface.mode flat | wc -l
+316
+
+$ notre agent tools | jq -c '{agent, mode, alwaysLoaded: (.alwaysLoaded|length), catalog, offered}'
+{"agent":"default","mode":"deferred","alwaysLoaded":25,"catalog":{"size":247,"estimatedTokens":40623},"offered":{"tools":25,"estimatedTokens":4816}}
+
+# tools.surface has two channels, mcp and webmcp; the agent loop keeps its own catalog (agent.tools): 25 tools are
+# offered eagerly and 247 sit behind tools.search/describe/call in the default agent.

@@ -1,21 +1,21 @@
-$ mao browser screenshot --thread-id <thread> --remote-url <url> --json
-$ mao help shot
+$ notre browser screenshot --thread-id <thread> --remote-url <url> --json
+$ notre help shot
 error: unknown command "shot"
-hint: To send it as a prompt: mao -p "shot" (one headless turn, prints the answer) or mao chat "shot" (a turn on a new thread); mao repl opens a session. Run mao --help for every command; a plugin's own commands appear once its plugin is installed and enabled (mao plugins list).
-$ mao help verify
+hint: To send it as a prompt: notre -p "shot" (one headless turn, prints the answer) or notre chat "shot" (a turn on a new thread); notre repl opens a session. Run notre --help for every command; a plugin's own commands appear once its plugin is installed and enabled (notre plugins list).
+$ notre help verify
 error: unknown command "verify"
-hint: To send it as a prompt: mao -p "verify" (one headless turn, prints the answer) or mao chat "verify" (a turn on a new thread); mao repl opens a session. Run mao --help for every command; a plugin's own commands appear once its plugin is installed and enabled (mao plugins list).
-$ mao browser screenshot --help
+hint: To send it as a prompt: notre -p "verify" (one headless turn, prints the answer) or notre chat "verify" (a turn on a new thread); notre repl opens a session. Run notre --help for every command; a plugin's own commands appear once its plugin is installed and enabled (notre plugins list).
+$ notre browser screenshot --help
   Capture the thread browser page as a PNG.
-  --remote               Call it on this installation's running `mao serve` (server.host:server.port); work it starts keeps running there.
-  --remote-url string    Like --remote, at this `mao serve` address (e.g. after `mao serve --port 0`).
-  --server string        Like --remote, at a server `mao servers add` paired: its address and its own token, never this installation’s first one.
-$ mao threads show <thread>          # this home: the thread the server made is not here
+  --remote               Call it on this installation's running `notre serve` (server.host:server.port); work it starts keeps running there.
+  --remote-url string    Like --remote, at this `notre serve` address (e.g. after `notre serve --port 0`).
+  --server string        Like --remote, at a server `notre servers add` paired: its address and its own token, never this installation’s first one.
+$ notre threads show <thread>          # this home: the thread the server made is not here
 error: ThreadNotFound (thread <thread>)
-$ mao browser navigate <thread> <page> --remote-url <url>
+$ notre browser navigate <thread> <page> --remote-url <url>
 opened <thread>
-$ mao browser snapshot <thread> --remote-url <url>
+$ notre browser snapshot <thread> --remote-url <url>
 <page>/
 g1e1  button  capture me
-$ mao browser screenshot <thread> --remote-url <url> --json
+$ notre browser screenshot <thread> --remote-url <url> --json
 { "base64": "<~14600 base64 characters of PNG, starting iVBORw0KGgo…>" }

@@ -4,13 +4,16 @@ import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { agentInterrupt, agentRun } from '@notrecode/agent-loop'
 import { fleetEnroll, runWorker } from '@notrecode/fleet'
-import { contribute, definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
-import { usageReport } from '@notrecode/observability'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import type { Runtime } from '@notrecode/runtime'
 import { runsGet, runsList, runsWatch } from '@notrecode/runs'
 import { messagesList, messagesSend, messagesWatch, RemoteStalls, remoteStallPartKind, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, type Scope, Stream } from 'effect'
-import { agentExternalAccount, vibeDefaultModel } from '../src/index.ts'
+import { agentExternalAccount } from '@notrecode/agent-runtime-contracts/accounts'
+import { vibeDefaultModel } from '../src/index.ts'
 import { scratch, session, sessionMarkers, type RuntimeMode } from './harness.ts'
 import { hostedTestFleetPlugin } from '@notrecode/fleet/testing'
 
@@ -89,6 +92,7 @@ const joinWorker = (home: string) =>
       ).pipe(Effect.provide(platformLayer)),
     )
     yield* Deferred.await(joined).pipe(Effect.timeout('10 seconds'))
+
     return { workerHome, fiber }
   })
 

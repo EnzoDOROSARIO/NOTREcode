@@ -3,9 +3,11 @@ import { assert, describe, it } from '@effect/vitest'
 import { Codec, ReplayMalformed, type ReplayManifest, replayFormatVersion } from '@notrecode/replay'
 import { Cause, Effect, Exit, Option, Queue, Schema } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { ReplayUnsettled } from '../src/replay/divergence.ts'
-import { startTuiRecording } from '../src/replay/recorder.ts'
-import { openTuiReplay } from '../src/replay/viewer.ts'
+import { ReplayUnsettled } from '@notrecode/replay-plugin/tui/divergence'
+import { startTuiRecording } from '@notrecode/replay-plugin/tui/recorder'
+import { openTuiReplay } from '@notrecode/replay-plugin/tui/viewer'
+import { tuiReplayOperations } from '@notrecode/replay-plugin/tui-scene'
+import { tuiLoop } from '../src/loop-host.ts'
 
 /**
  * An archive nothing can be drawn from, and a recording that never quiesced: both are the person's file or session
@@ -34,6 +36,7 @@ const emptyArchive = Codec.encodeArchive([manifest, { kind: 'footer', status: 'c
 const endedTerminal = Effect.gen(function* () {
   const input = yield* Queue.bounded<Terminal.UserInput, Cause.Done>(1)
   yield* Queue.end(input)
+
   return Terminal.make({
     columns: Effect.succeed(80),
     rows: Effect.succeed(24),
@@ -49,10 +52,13 @@ describe('a replay archive with nothing to draw', () => {
     it.effect('opening it fails with ReplayMalformed, not a defect', () =>
       Effect.gen(function* () {
         const terminal = yield* endedTerminal
-        const exit = yield* openTuiReplay({ archive: emptyArchive, name: 'empty.notrereplay', color: '256' }).pipe(
-          Effect.provideService(Terminal.Terminal, terminal),
-          Effect.exit,
-        )
+        const exit = yield* openTuiReplay({
+          loop: tuiLoop,
+          archive: emptyArchive,
+          name: 'empty.notrereplay',
+          color: '256',
+          operations: tuiReplayOperations,
+        }).pipe(Effect.provideService(Terminal.Terminal, terminal), Effect.exit)
         assert.isTrue(Exit.isFailure(exit), 'an export that captured nothing does not open as a viewer')
         if (Exit.isSuccess(exit)) return
         const error = Cause.findErrorOption(exit.cause)

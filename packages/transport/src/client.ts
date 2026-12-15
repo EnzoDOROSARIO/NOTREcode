@@ -1,20 +1,27 @@
+import { Codecs } from '@notrecode/kernel/codecs'
+import { InvalidInput, type InvokeError, type OperationFailed, type WireError } from '@notrecode/kernel/errors'
+import { errorHints } from '@notrecode/kernel/hints'
+import { type Participant } from '@notrecode/kernel/invocation'
+import { type GenerationInfo, type PinRef } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation, defineOperation, type OperationDef, type StreamKind, type UnaryKind } from '@notrecode/kernel/operation'
 import {
-  type AnyOperation,
-  defineOperation,
-  Codecs,
-  errorHints,
-  type GenerationInfo,
-  InvalidInput,
-  type InvokeError,
-  type OperationDef,
-  type OperationFailed,
-  type Participant,
-  type PinRef,
-  type StreamKind,
-  type UnaryKind,
-  type WireError,
-} from '@notrecode/kernel'
-import { Cause, Clock, Deferred, Duration, Effect, Fiber, Latch, Option, Predicate, Queue, Schedule, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
+  Cause,
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Latch,
+  Match,
+  Option,
+  Predicate,
+  Queue,
+  Schedule,
+  Schema,
+  type Scope,
+  Stream,
+  SubscriptionRef,
+} from 'effect'
 import { Socket } from 'effect/socket'
 import { contractFingerprint } from './contracts.ts'
 import { Disconnected, ProtocolError, Unauthenticated } from './errors.ts'
@@ -399,27 +406,26 @@ export const connect = Effect.fn('client connect')(function* (
     })
 
   const route = (connection: Connection, frame: ServerFrame): Effect.Effect<void> => {
-    switch (frame._tag) {
-      case 'Generation':
+    return Match.valueTags(frame, {
+      Generation: frame => {
         if (frame.contracts !== undefined) connection.contracts = frame.contracts
         return setGeneration(frame.generation)
-      case 'ProtocolError':
-        return Effect.logWarning('the server could not decode a frame', frame.message)
+      },
+      ProtocolError: frame => Effect.logWarning('the server could not decode a frame', frame.message),
       // Any frame proves the server alive (`heartbeat`): the read loop noted it already.
-      case 'Pong':
-        return Effect.void
-      case 'Welcome':
-      case 'Rejected':
-      case 'Incompatible':
-        return Effect.logWarning('unexpected handshake frame on an open connection', frame._tag)
-      case 'Result':
+      Pong: () => Effect.void,
+      Welcome: frame => Effect.logWarning('unexpected handshake frame on an open connection', frame._tag),
+      Rejected: frame => Effect.logWarning('unexpected handshake frame on an open connection', frame._tag),
+      Incompatible: frame => Effect.logWarning('unexpected handshake frame on an open connection', frame._tag),
+      Result: frame => {
         return Effect.sync(() => {
           const reply = connection.pending.get(frame.id)
           if (!reply) return
           // SAFETY: the server encodes every unary result with the operation's JSON codec before it sends the frame.
           Deferred.doneUnsafe(reply, Effect.succeed(frame.output as Schema.Json))
         })
-      case 'Element':
+      },
+      Element: frame => {
         return Effect.suspend(() => {
           const subscription = subscriptions.get(frame.id)
           if (!subscription || subscription.done || subscription.lagged) return Effect.void
@@ -429,20 +435,22 @@ export const connect = Effect.fn('client connect')(function* (
           Queue.offerUnsafe(subscription.queue, { _tag: 'Element', output: frame.output })
           return Effect.void
         })
-      case 'Lagged':
+      },
+      Lagged: frame => {
         return Effect.sync(() => {
           const subscription = subscriptions.get(frame.id)
           if (subscription && !subscription.done && !subscription.lagged) lag(subscription, frame.cursor)
         })
-      case 'Complete':
-        return Effect.sync(() => finish(frame.id, Queue.endUnsafe))
-      case 'Failure':
+      },
+      Complete: frame => Effect.sync(() => finish(frame.id, Queue.endUnsafe)),
+      Failure: frame => {
         return Effect.sync(() => {
           const reply = connection.pending.get(frame.id)
           if (reply) Deferred.doneUnsafe(reply, Effect.fail(frame.error))
           finish(frame.id, queue => Queue.failCauseUnsafe(queue, Cause.fail(frame.error)))
         })
-    }
+      },
+    })
   }
 
   const acquireWebSocket = Effect.flatMap(Effect.service(Socket.WebSocketConstructor), makeWebSocket =>
@@ -556,6 +564,7 @@ export const connect = Effect.fn('client connect')(function* (
         const pressed = SubscriptionRef.changes(retries).pipe(Stream.drop(1), Stream.runHead)
         yield* Effect.raceFirst(Effect.sleep(duration), pressed)
         yield* SubscriptionRef.set(nextAttempt, undefined)
+
         return Duration.zero
       }),
     ),
@@ -691,6 +700,7 @@ export const connect = Effect.fn('client connect')(function* (
             requests.set(key, shared)
             shared.fiber = yield* Effect.forkIn(pump(requests, key, shared, options.source), scope)
           }
+
           return Stream.concat(Stream.fromIterable(missed), Stream.fromQueue(listener))
         }),
       ),
@@ -770,6 +780,7 @@ export const connect = Effect.fn('client connect')(function* (
           }),
         )
         yield* Effect.flatMap(awaitConnection, connection => subscribeOn(connection, subscription))
+
         const resume = (lagged: StreamLag) =>
           Effect.andThen(
             requestOptions?.onLagged?.(lagged) ?? Effect.void,
@@ -791,6 +802,7 @@ export const connect = Effect.fn('client connect')(function* (
     Stream.unwrap(
       Effect.gen(function* () {
         const encoded = yield* Schema.encodeUnknownEffect(Codecs.json(operation.input))(input).pipe(Effect.mapError(invalidInput(operation.id)))
+
         const source = subscribe(operation, encoded, requestOptions)
         const shareable =
           operation.kind === 'subscription' &&

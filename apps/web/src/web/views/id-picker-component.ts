@@ -3,10 +3,10 @@ import { Html } from '@effect/ui/html'
 import { Combobox } from '@effect/ui-kit'
 import { SettingRequirement } from '@notrecode/runtime-contracts/settings'
 import { Effect, Option, Schema } from 'effect'
-import { classes } from '../design/common.ts'
-import { css } from '../design/css.ts'
+import { classes } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
 import { KernelClient } from '../kernel-client.ts'
-import type { SourceItem } from './setting-shape.ts'
+import type { SourceItem } from '@notrecode/web-plugin/settings-form/shape'
 
 /**
  * The picker a setting annotated `x-kind` draws, as a child of the settings form (`setting-controls.ts`): a model or an
@@ -379,6 +379,7 @@ export class LoadPickedIds extends Command.Service<LoadPickedIds>()('id-picker/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       // Each read names its operation literally, so the exposure-groups guard sees which page call needs which group.
       const read = (kind: IdKind) => {
         switch (kind) {

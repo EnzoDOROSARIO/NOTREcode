@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option, Schema } from 'effect'
-import { click, openMenu, openSession, pickOption, platform, pressKey, seeAttached, seeGone, seeVisible, type Viewport } from './dev-session.ts'
+import { click, openMenu, openSession, pickOption, platform, pressKey, seeAttached, seeGone, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * An attributed done on the board ([plans/17](../../../plans/17-verification-debt.md) AM3): a person publishes a task
@@ -45,6 +45,7 @@ const invoke = (server: string, token: string, operation: string, input: Schema.
     if (response.status !== 200) return yield* Effect.die(new Error(`${operation} answered ${response.status}: ${body}`))
     const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(body)
     if (Option.isNone(decoded)) return yield* Effect.die(new Error(`${operation} answered no JSON: ${body}`))
+
     return decoded.value
   })
 
@@ -62,6 +63,7 @@ const attributedDone = (server: string, title: string) =>
     yield* invoke(server, pageToken, 'tasks.claim', { task: id })
     yield* invoke(server, pageToken, 'tasks.contribute', { task: id, summary: 'fixed the login form', ref: 'src/login.ts' })
     yield* invoke(server, pageToken, 'tasks.verify', { task: id })
+
     return id
   })
 

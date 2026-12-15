@@ -1,0 +1,3 @@
+the feature map drifted from the operation registry (2 finding(s)):
+✗ unmapped: `runs.fence` `runs.lease` are registered but the feature map does not list them
+✗ unmapped: `workstream.sync.plan` is registered but the feature map does not list them

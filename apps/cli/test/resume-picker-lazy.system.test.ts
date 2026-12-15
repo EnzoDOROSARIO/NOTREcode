@@ -67,6 +67,7 @@ const spawnBundlePty = (options: {
         Stream.runForEach(text => Ref.update(printed, current => current + text)),
         Effect.forkScoped,
       )
+
     const text = () => Ref.get(printed)
     const type = (input: string) => Queue.offer(keys, encoder.encode(input))
     const waitFor = (needle: string, what: string) =>
@@ -79,6 +80,7 @@ const spawnBundlePty = (options: {
           const printed = yield* text()
           return yield* Effect.fail(new Error(`${what}: the terminal never printed ${JSON.stringify(needle)}; saw: ${printed.slice(-2000)}`))
         }
+
         return found.value
       })
     const exitWithin = (limit: Duration.Input) => handle.exitCode.pipe(Effect.timeoutOption(limit))
@@ -94,6 +96,7 @@ const evaluatedBy = (options: { readonly coverage: string }) =>
     const reports = yield* Effect.forEach(files, file =>
       Effect.flatMap(fs.readFileString(path.join(options.coverage, file)), Schema.decodeUnknownEffect(Coverage)),
     )
+
     const names = new Set<string>()
     for (const report of reports) for (const script of report.result) names.add(path.basename(script.url))
     return names
@@ -149,6 +152,7 @@ describe('the resume picker stays off the ordinary REPL boot', () => {
               assert.strictEqual(created.exitCode, 0, created.stderr)
               const thread = yield* Schema.decodeUnknownEffect(Created)(created.stdout)
               const sent = yield* notre(['op', 'run', 'messages.send', JSON.stringify({ thread: thread.id, parts: [{ _tag: 'Text', text }] })])
+
               assert.strictEqual(sent.exitCode, 0, sent.stderr)
               return { id: thread.id, title }
             })
@@ -164,6 +168,7 @@ describe('the resume picker stays off the ordinary REPL boot', () => {
               const code = yield* terminal.exitWithin('90 seconds')
               assert.isTrue(Option.isSome(code), `notre ${args.join(' ')} stayed on its prompt: ${(yield* terminal.text()).slice(-2000)}`)
               yield* terminal.handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore)
+
               return { printed: yield* terminal.text(), evaluated: yield* evaluatedBy({ coverage }) }
             })
 

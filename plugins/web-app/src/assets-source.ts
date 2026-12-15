@@ -44,51 +44,60 @@ const gzip = (path: string, bytes: Uint8Array): Effect.Effect<Uint8Array, WebAss
   }).pipe(Effect.map(buffer => new Uint8Array(buffer)))
 
 /** Either alphabet, so a producer that emits base64 or base64url still decodes. */
-const decodeEmbedded = (assets: Record<string, string>): Effect.Effect<WebAssets, WebAssetsFailure> =>
-  Effect.gen(function* () {
-    const map = new Map<string, WebAsset>()
-    for (const [path, encoded] of Object.entries(assets)) {
-      const decoded = Base64.decode(encoded.replace(/-/gu, '+').replace(/_/gu, '/'))
-      if (Result.isFailure(decoded)) return yield* corruptAsset(`the embedded web asset ${path} is not base64: ${decoded.failure.message}`)
-      map.set(normalizePath(path), { gz: decoded.success })
-    }
-    return map
-  })
+const decodeEmbedded = Effect.fn('embedded decode')(function* (assets: Record<string, string>): Effect.fn.Return<WebAssets, WebAssetsFailure> {
+  const map = new Map<string, WebAsset>()
+  for (const [path, encoded] of Object.entries(assets)) {
+    const decoded = Base64.decode(encoded.replace(/-/gu, '+').replace(/_/gu, '/'))
+    if (Result.isFailure(decoded)) return yield* corruptAsset(`the embedded web asset ${path} is not base64: ${decoded.failure.message}`)
+    map.set(normalizePath(path), { gz: decoded.success })
+  }
+
+  return map
+})
+
+/** The file `node apps/web/src/build.ts` writes beside a build: the Git commit it was built from. Never served. */
+const sourceStamp = '.source-commit'
 
 /** Every regular file under `directory`, keyed by its `/`-prefixed path; `None` when the directory does not exist. */
-export const loadAssetsFrom = (
+export const loadAssetsFrom = Effect.fn('assets from load')(function* (
   directory: string,
-): Effect.Effect<Option.Option<WebAssets>, PlatformError.PlatformError | WebAssetsFailure, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    if (!(yield* fs.exists(directory))) return Option.none()
-    const map = new Map<string, WebAsset>()
-    const walk = (relative: string): Effect.Effect<void, PlatformError.PlatformError | WebAssetsFailure, FileSystem.FileSystem | Path.Path> =>
-      Effect.gen(function* () {
-        const entries = yield* fs.readDirectory(path.join(directory, relative))
-        for (const entry of entries) {
-          const child = relative === '' ? entry : `${relative}/${entry}`
-          const absolute = path.join(directory, child)
-          const info = yield* fs.stat(absolute)
-          if (info.type === 'Directory') yield* walk(child)
-          else map.set(`/${child}`, { gz: yield* gzip(`/${child}`, yield* fs.readFile(absolute)) })
-        }
-      })
-    yield* walk('')
-    return Option.some(map)
-  })
+): Effect.fn.Return<Option.Option<WebAssets>, PlatformError.PlatformError | WebAssetsFailure, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  if (!(yield* fs.exists(directory))) return Option.none()
+  const map = new Map<string, WebAsset>()
+  const walk = (relative: string): Effect.Effect<void, PlatformError.PlatformError | WebAssetsFailure, FileSystem.FileSystem | Path.Path> =>
+    Effect.gen(function* () {
+      const entries = yield* fs.readDirectory(path.join(directory, relative))
+      for (const entry of entries) {
+        const child = relative === '' ? entry : `${relative}/${entry}`
+        // The build's stamp says which source it came from (`webBuildCommit`); it is not a page file.
+        if (child === sourceStamp) continue
+        const absolute = path.join(directory, child)
+        const info = yield* fs.stat(absolute)
+        if (info.type === 'Directory') yield* walk(child)
+        else map.set(`/${child}`, { gz: yield* gzip(`/${child}`, yield* fs.readFile(absolute)) })
+      }
+    })
+  yield* walk('')
 
-const read = Effect.gen(function* () {
-  if (embeddedAssets !== null) return Option.some(yield* decodeEmbedded(embeddedAssets))
+  return Option.some(map)
+})
+
+/** The build directory read from disk: `NOTRECODE_WEB_DIST`, else this checkout's `apps/web/dist`. */
+const diskDirectory = Effect.gen(function* () {
   const path = yield* Path.Path
   // `NOTRECODE_WEB_DIST` serves a build made with `node apps/web/src/build.ts --out-dir <dir>`: a process that must not read
   // the shared `apps/web/dist`, which any other build in the checkout empties and rewrites while this one reads it.
   const override = yield* Config.option(Config.String('NOTRECODE_WEB_DIST')).pipe(Effect.orDie)
-  if (Option.isSome(override)) return yield* loadAssetsFrom(override.value)
+  if (Option.isSome(override)) return override.value
   // This module's own URL is always a file URL: a platform that says otherwise is a porting defect, not a broken build.
-  const directory = yield* path.fromFileUrl(new URL('../../../apps/web/dist', import.meta.url)).pipe(Effect.orDie)
-  return yield* loadAssetsFrom(directory)
+  return yield* path.fromFileUrl(new URL('../../../apps/web/dist', import.meta.url)).pipe(Effect.orDie)
+})
+
+const read = Effect.gen(function* () {
+  if (embeddedAssets !== null) return Option.some(yield* decodeEmbedded(embeddedAssets))
+  return yield* loadAssetsFrom(yield* diskDirectory)
 })
 
 /**

@@ -1,4 +1,4 @@
-$ mao accounts models claude-default
+$ notre accounts models claude-default
 opus	claude-code
 sonnet	claude-code
 haiku	claude-code
@@ -7,7 +7,7 @@ claude-opus-5-5	claude-code
 claude-sonnet-5-5	claude-code
 claude-haiku-5-5	claude-code
 claude-fable-5-2	claude-code
-$ mao accounts models test-codex
+$ notre accounts models test-codex
 gpt-6.1-terra	codex
 gpt-6.1-sol	codex
 gpt-6-astra	codex

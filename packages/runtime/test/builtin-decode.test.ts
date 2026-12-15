@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Layer, Schema } from 'effect'
 import { builtin, local, type ProfileOptions } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
@@ -53,7 +53,7 @@ describe('built-in config decode', () => {
       })
       yield* session({
         home: dirs.home,
-        profile: { project: dirs.project, pluginLoad: 'off', builtins: entries },
+        profile: { project: dirs.project, pluginLoad: 'off', builtins: () => entries },
         use: Effect.map(Kernel, () => undefined),
       })
       assert.deepStrictEqual(decodes, ['fixture-on'])
@@ -65,7 +65,7 @@ describe('built-in config decode', () => {
       const dirs = yield* scratch
       const decodes: Array<string> = []
       const entry = counted({ id: 'fixture-label', config: Label, decodes })
-      const profile = { project: dirs.project, pluginLoad: 'off', builtins: [entry] } as const
+      const profile = { project: dirs.project, pluginLoad: 'off', builtins: () => [entry] } as const
       yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'fixture-label': { enabled: false, config: { label: 42 } } } } })
       yield* session({ home: dirs.home, profile, use: Effect.map(Kernel, () => undefined) })
       assert.deepStrictEqual(decodes, [], 'a disabled entry decodes nothing')
@@ -90,7 +90,11 @@ describe('built-in config decode', () => {
         counted({ id: 'fixture-leaf', config: NoConfig, decodes, enabledByDefault: true }),
       ]
       yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'fixture-base': { enabled: false } } } })
-      yield* session({ home: dirs.home, profile: { project: dirs.project, pluginLoad: 'off', builtins: entries }, use: Effect.map(Kernel, () => undefined) })
+      yield* session({
+        home: dirs.home,
+        profile: { project: dirs.project, pluginLoad: 'off', builtins: () => entries },
+        use: Effect.map(Kernel, () => undefined),
+      })
       assert.deepStrictEqual(decodes, ['fixture-leaf'])
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )

@@ -1,4 +1,5 @@
 import { addressChanges, urlRestoredEvent } from '@notrecode/web-plugin/address-changes'
+import { pageUrl, type UrlPatch } from '@notrecode/web-plugin/page-url'
 import { Option, Schema, Stream } from 'effect'
 
 /**
@@ -12,36 +13,33 @@ import { Option, Schema, Stream } from 'effect'
  * plugin's own parameters (`@notrecode/web-plugin`'s `PanelUrl` and `urlParams`, namespaced `p.<plugin>.…`) ride along untouched.
  */
 
-/** The flags that pick which page boots, before any view or connection exists; each is present or absent. */
+/**
+ * The flags the shell's own boot paths read, before any view or connection exists; each is present or absent. A plugin's
+ * page (`?gallery`, a pairing link, the sign-in screen, `?setup`) is a `PageRoute` that reads the address itself.
+ */
 const BootSearch = Schema.Struct({
   /** `?replay` asks for an archive file; `?replay=<url>` loads a served one. */
   replay: Schema.optionalKey(Schema.String),
-  /** `?gallery`: the component gallery instead of the app. */
-  gallery: Schema.optionalKey(Schema.String),
   /** `?relay=1`: connect through the relay with the credentials this browser paired with. */
   relay: Schema.optionalKey(Schema.String),
-  /** `?setup`: the first run, as a page of its own on the same connection. */
-  setup: Schema.optionalKey(Schema.String),
 })
 
 /** The boot path a search string asks for: the one place the entry, the replay page and the connection choice read it. */
 export interface BootFlagsState {
   /** `undefined`: no replay; `''`: pick a file; otherwise the archive URL to load. */
   readonly replay: string | undefined
-  readonly gallery: boolean
   readonly relay: boolean
-  readonly setup: boolean
 }
 
 export class BootFlags {
   static readonly read = (search: string): BootFlagsState => {
     const found = Option.getOrElse(Schema.decodeUnknownOption(BootSearch)(Object.fromEntries(new URLSearchParams(search))), (): typeof BootSearch.Type => ({}))
-    return { replay: found.replay, gallery: found.gallery !== undefined, relay: found.relay !== undefined, setup: found.setup !== undefined }
+    return { replay: found.replay, relay: found.relay !== undefined }
   }
 }
 
 /** One parameter's change: a value sets it, `null` removes it, an absent name keeps its place and its value. */
-export type UrlPatch = Readonly<Record<string, string | null>>
+export type { UrlPatch } from '@notrecode/web-plugin/page-url'
 
 /**
  * A Settings section: a shell tab (`general`, `plugins`), an island's own tab (`island:health`), a plugin's page
@@ -57,22 +55,6 @@ const SettingsSection = Schema.String.check(
 export const SettingsOrigin = Schema.Literals(['all', 'harness', 'plugins'])
 export type SettingsOrigin = typeof SettingsOrigin.Type
 
-/** Where a plugin comes from, as Settings › Plugins filters it: shipped with NOTREcode, or installed (a package or a file). */
-export const PluginOrigin = Schema.Literals(['all', 'builtin', 'installed'])
-export type PluginOrigin = typeof PluginOrigin.Type
-
-/** Settings › Plugins' status filter; `attention`: failed, missing a requirement, or with setup left to do. */
-export const PluginStatusFilter = Schema.Literals(['all', 'on', 'off', 'attention'])
-export type PluginStatusFilter = typeof PluginStatusFilter.Type
-
-/** Discover's layout: cards in a grid (the App Store's, Steam's), or one row each (VS Code's Extensions list). */
-export const DiscoverLayout = Schema.Literals(['grid', 'list'])
-export type DiscoverLayout = typeof DiscoverLayout.Type
-
-/** What Discover groups its plugins by: nothing, their category, or their state (VS Code's Installed / Disabled). */
-export const DiscoverGroup = Schema.Literals(['none', 'category', 'state'])
-export type DiscoverGroup = typeof DiscoverGroup.Type
-
 /** The page's URL state with every default filled in: what a view reads, and what a link is written from. */
 export interface PageUrlState {
   readonly thread: string
@@ -84,26 +66,10 @@ export interface PageUrlState {
   readonly settings: string
   /** Settings' origin filter: All, notrecode or Plugins. */
   readonly settingsIn: SettingsOrigin
-  readonly discover: string
-  /** Discover's search; its filters are the panel's own (`discoverUrl`, plugin rule 7). */
-  readonly discoverQ: string
-  /** Discover's layout and grouping. */
-  readonly discoverView: DiscoverLayout
-  readonly discoverGroup: DiscoverGroup
-  readonly pluginsQ: string
-  /** Settings › Plugins' origin segment: every plugin, the built-in ones or the installed ones. */
-  readonly pluginsFrom: PluginOrigin
-  /** Settings › Plugins' status segment: every plugin, the ones on, off, or needing attention. */
-  readonly pluginsStatus: PluginStatusFilter
-  /** Settings › Plugins' tag chip, as the address bar spells it (`''`: every plugin); the Plugins list decodes it. */
-  readonly pluginsTag: string
-  readonly plugin: string
   /** Settings' search, over section titles and every setting's key and description. */
   readonly configQ: string
   /** Settings' Modified filter: only what differs from the defaults. */
   readonly configOnly: boolean
-  /** The full-page setup flow's screen (`?setup`, `views/setup-screens.ts`); `''` with the parameter present is its first. */
-  readonly setup: string
 }
 
 /** The state of a page whose URL names nothing: the new-thread page with the default list. */
@@ -114,18 +80,8 @@ const initial: PageUrlState = {
   view: '',
   settings: '',
   settingsIn: 'all',
-  discover: '',
-  discoverQ: '',
-  discoverView: 'grid',
-  discoverGroup: 'none',
-  pluginsQ: '',
-  pluginsFrom: 'all',
-  pluginsStatus: 'all',
-  pluginsTag: '',
-  plugin: '',
   configQ: '',
   configOnly: false,
-  setup: '',
 }
 
 /** A parameter's raw value, `''` when the URL does not carry it. */
@@ -141,17 +97,8 @@ const where = (): Location | undefined => (typeof globalThis.location === 'undef
 const pageOwned = new Map([
   ['settings', 'settings'],
   ['settingsIn', 'settings'],
-  ['pluginsQ', 'settings'],
-  ['pluginsFrom', 'settings'],
-  ['pluginsStatus', 'settings'],
-  ['pluginsTag', 'settings'],
-  ['plugin', 'settings'],
   ['configQ', 'settings'],
   ['configOnly', 'settings'],
-  ['discover', 'discover'],
-  ['discoverQ', 'discover'],
-  ['discoverView', 'discover'],
-  ['discoverGroup', 'discover'],
 ])
 
 /** The view a parameter belongs to: a page one from the table above, a plugin's `p.<kind>.<name>` to `<kind>`. */
@@ -184,18 +131,8 @@ export class PageUrl {
       view: raw(params, 'view'),
       settings: decoded(SettingsSection, raw(params, 'settings'), ''),
       settingsIn: decoded(SettingsOrigin, raw(params, 'settingsIn'), initial.settingsIn),
-      discover: raw(params, 'discover'),
-      discoverQ: raw(params, 'discoverQ'),
-      discoverView: decoded(DiscoverLayout, raw(params, 'discoverView'), initial.discoverView),
-      discoverGroup: decoded(DiscoverGroup, raw(params, 'discoverGroup'), initial.discoverGroup),
-      pluginsQ: raw(params, 'pluginsQ'),
-      pluginsFrom: decoded(PluginOrigin, raw(params, 'pluginsFrom'), initial.pluginsFrom),
-      pluginsStatus: decoded(PluginStatusFilter, raw(params, 'pluginsStatus'), initial.pluginsStatus),
-      pluginsTag: raw(params, 'pluginsTag'),
-      plugin: raw(params, 'plugin'),
       configQ: raw(params, 'configQ'),
       configOnly: params.get('configOnly') === '1',
-      setup: raw(params, 'setup'),
     }
   }
 
@@ -294,3 +231,14 @@ export class PageUrl {
     return where()?.search ?? ''
   }
 }
+
+// What a plugin's panel reads of the same address bar (`@notrecode/web-plugin/page-url`): the thread it shows and that
+// thread's Replay playhead. The panel moves into `plugins/threads` (`4f-panel`), and the page keeps the URL itself.
+pageUrl.provide({
+  read: () => {
+    const state = PageUrl.read()
+    return { thread: state.thread, at: state.at }
+  },
+  write: (changes, mode) => PageUrl.write(changes, mode),
+  changes: PageUrl.changes,
+})

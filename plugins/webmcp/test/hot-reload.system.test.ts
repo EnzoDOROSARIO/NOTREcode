@@ -1,7 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
-import { openSession, platform, type Viewport, webmcpBrowser } from '../../../apps/web/test/dev-session.ts'
-import { pageCaller, pairedTools, pairingWithdrawn } from '../../../apps/web/test/paired-page.ts'
+import { openSession, pageCaller, pairedTools, pairingWithdrawn, platform, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
 import { polyfillKey, pageToolsOp } from '../src/contracts.ts'
 import { pageTools } from '../src/driver.ts'
 
@@ -43,7 +42,7 @@ describe('webmcp: the tools a page registers follow the plugin generations that 
         Effect.gen(function* () {
           const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), { browserArgs: webmcpBrowser })
           const page = yield* open(desktop)
-          // The page registers a tool only when this browser opted in (`diagnosticContext` in `page-agent.ts`).
+          // The page registers a tool only when this browser opted in (`diagnosticContext` in `src/web/page-agent.ts`).
           yield* Effect.promise(() => page.evaluate(key => localStorage.setItem(key, 'mcp-b'), polyfillKey))
           // The page's own token: what a person's `notre plugins …` and Settings › WebMCP go through on this installation.
           const request = yield* pageCaller(page)

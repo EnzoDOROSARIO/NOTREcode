@@ -1,0 +1,3 @@
+$ notre share-links create <thread>
+/share/msl_<token>
+this link is shown once: copy it now.

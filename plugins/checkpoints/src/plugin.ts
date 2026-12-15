@@ -1,5 +1,6 @@
 import { turnRunKind } from '@notrecode/agent-loop'
-import { contribute, contributeEach, definePlugin } from '@notrecode/kernel'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { checkpointsPanel } from './ui-metadata.ts'
 import { runsStart } from '@notrecode/runs'
 import { migrate } from '@notrecode/storage'
@@ -56,33 +57,33 @@ const limitsOf = (options: CheckpointsOptions['blobs']): BlobLimits => ({
 })
 
 /** Builds the recorder and the rewinder once per generation, on the services the entry point provides. */
-const buildServices = (options: CheckpointsOptions) =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    // The entry point provides no digest service; checkpoints builds its own (WebCrypto SHA-256) and keeps it for the
-    // generation's lifetime, so the content addresses are stable across processes.
-    const digest = Context.get(yield* Layer.build(Digest.layerWebCrypto), Digest.Digest)
-    yield* migrate({ plugin: 'checkpoints', migrations })
-    const jj = yield* makeJj({
-      command: options.jj?.command ?? 'jj',
-      environment: options.jj?.environment ?? {},
-      timeoutMs: options.jj?.timeoutMs ?? 60_000,
-    })
-    const git = yield* makeGit({
-      command: options.git?.command ?? 'git',
-      environment: options.git?.environment ?? {},
-      timeoutMs: options.git?.timeoutMs ?? 60_000,
-    })
-    const store = makeStore(sql, { maxPerThread: options.retention?.maxPerThread ?? defaultMaxPerThread })
-    const blobs = { fs, path, digest, limits: limitsOf(options.blobs) }
-    return {
-      store,
-      recorder: makeRecorder({ store, jj, git, blobs }),
-      rewinder: makeRewinder({ store, jj, git, blobs, forkOperationId: options.forkOperationId ?? 'threads.fork' }),
-    }
+const buildServices = Effect.fn('services build')(function* (options: CheckpointsOptions) {
+  const sql = yield* SqlClient.SqlClient
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  // The entry point provides no digest service; checkpoints builds its own (WebCrypto SHA-256) and keeps it for the
+  // generation's lifetime, so the content addresses are stable across processes.
+  const digest = Context.get(yield* Layer.build(Digest.layerWebCrypto), Digest.Digest)
+  yield* migrate({ plugin: 'checkpoints', migrations })
+  const jj = yield* makeJj({
+    command: options.jj?.command ?? 'jj',
+    environment: options.jj?.environment ?? {},
+    timeoutMs: options.jj?.timeoutMs ?? 60_000,
   })
+  const git = yield* makeGit({
+    command: options.git?.command ?? 'git',
+    environment: options.git?.environment ?? {},
+    timeoutMs: options.git?.timeoutMs ?? 60_000,
+  })
+
+  const store = makeStore(sql, { maxPerThread: options.retention?.maxPerThread ?? defaultMaxPerThread })
+  const blobs = { fs, path, digest, limits: limitsOf(options.blobs) }
+  return {
+    store,
+    recorder: makeRecorder({ store, jj, git, blobs }),
+    rewinder: makeRewinder({ store, jj, git, blobs, forkOperationId: options.forkOperationId ?? 'threads.fork' }),
+  }
+})
 
 /**
  * DSH's "Rewind to an earlier turn…" (owner round 5): the Checkpoints panel on the focused thread, from the ⋯ menu. A
@@ -159,7 +160,7 @@ const turnContribution = (recorder: Recorder) =>
  * `checkpoints.diff` says what changed, and `checkpoints.rewind` restores the files and/or forks the thread.
  *
  * Load it after `runs` (the turn seam is `runs.start`), `threads` (messages, and `threads.fork` for a conversation
- * rewind) and `tools-core` (the fallback `workspace.root`); `workspace-jj` makes the file half cheap and exact.
+ * rewind) and `tools-core` (the fallback `workspace.root`); `workspace` makes the file half cheap and exact.
  */
 export const checkpointsPlugin = (options: CheckpointsOptions = {}) =>
   definePlugin({

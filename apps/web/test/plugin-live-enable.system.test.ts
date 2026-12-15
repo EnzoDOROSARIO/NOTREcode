@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { fill, openSession, platform, pressKey, seeAttached, waitStep, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, pressKey, seeAttached, type Viewport, waitStep } from '@notrecode/web-testing'
 
 /**
  * A plugin enabled while a page is open registers its UI without a server restart (daily-driver report 2026-12-08, H2:
@@ -45,6 +45,7 @@ const notre = (options: { readonly home: string; readonly args: ReadonlyArray<st
       }),
     )
     if (Number(code) !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${Number(code)}: ${stderr}`))
+
     return stdout
   })
 

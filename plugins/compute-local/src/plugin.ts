@@ -3,7 +3,7 @@ import { ComputeFailure, type ComputeSpec, type ProviderInfo } from '@notrecode/
 import { Shell } from '@notrecode/compute/shell'
 import { runWorker } from '@notrecode/fleet'
 import { Host } from '@notrecode/host'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Config, Effect, Exit, FileSystem, Path, Redacted, Scope, Stream } from 'effect'
 import type { PlatformError } from 'effect/PlatformError'
 import type { Digest } from 'effect/crypto'
@@ -73,6 +73,7 @@ const makeLocal = Effect.fn('compute-local setup')(function* (
       Effect.gen(function* () {
         const home = path.join(homeRoot, input.machineId)
         yield* fs.makeDirectory(home, { recursive: true })
+
         return home
       }).pipe(Effect.mapError(failed(input.machineId, 'create its directory'))),
     start: input =>
@@ -114,7 +115,7 @@ export const localComputePlugin = (options: LocalComputeOptions = {}) =>
           notConfigured({
             ...info(options.costMicrosPerHour ?? 0),
             configured: false,
-            hint: `nodePath must be an absolute path, got ${nodePath}; set fleet.compute.local.nodePath (notre config edit).`,
+            hint: `nodePath must be an absolute path, got ${nodePath}; set compute-local.nodePath (notre config edit).`,
           }),
         )
       const tools = options.tools ?? ['node']
@@ -140,6 +141,7 @@ export const localComputePlugin = (options: LocalComputeOptions = {}) =>
           yield* Effect.forkScoped(Stream.run(handle.stderr, fs.sink(path.join(input.home, 'worker.log'))).pipe(Effect.ignore))
         }).pipe(Effect.provideContext(services)),
       )
+
       return registerAdapter(adapter)
     }),
   })
@@ -173,6 +175,7 @@ export const inProcessComputePlugin = (options: Omit<LocalComputeOptions, 'nodeP
           ),
         ),
       )
+
       return registerAdapter(adapter)
     }),
   })

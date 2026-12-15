@@ -16,5 +16,6 @@ export const applyStagedRestore = Effect.fn('installation restore staged')(funct
   yield* Effect.forEach([`${sqlite}-wal`, `${sqlite}-shm`], file => fs.remove(file, { force: true }), { discard: true })
   yield* fs.rename(staged, sqlite)
   yield* Effect.logInfo(`restored database swapped in: ${sqlite}`)
+
   return true
 })

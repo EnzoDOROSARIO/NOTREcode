@@ -1,0 +1,41 @@
+import { Schema } from 'effect'
+
+/** `plugins.builtin.fleet.config`: how workers reach the coordinator the server profile hosts, and how it treats them. */
+export const FleetSettings = Schema.Struct({
+  /** Where the coordinator listens for workers. Default `127.0.0.1` and a free port (`fleet.enroll` reports the url). */
+  listen: Schema.optionalKey(
+    Schema.Struct({
+      host: Schema.optionalKey(Schema.NonEmptyString),
+      port: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 65_535 }))),
+    }),
+  ),
+  /** A worker silent this long loses its lease. Default 10 s. */
+  leaseTtlMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 50, maximum: 3_600_000 }))),
+  /** How often workers heartbeat. Default 1 s; keep it well under the lease. */
+  heartbeatMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 600_000 }))),
+  /**
+   * The default limit of a `fleet.run` or `fleet.exec` command when the caller names none. Default two minutes; a caller
+   * that knows it needs longer (an agent turn on a worker) passes its own.
+   */
+  commandTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 86_400_000 }))),
+  /**
+   * How `tests.run` starts each test file, here and on a worker: the program, then its arguments, where every element's
+   * `{file}` becomes the test path relative to the workspace snapshot root. No shell. Unset runs `node <file>`.
+   */
+  testCommand: Schema.optionalKey(
+    Schema.NonEmptyArray(Schema.String).check(
+      Schema.makeFilter(
+        (command: ReadonlyArray<string>) =>
+          command.some(part => part.includes('{file}')) || 'a test command needs a "{file}" element, for example ["pnpm", "exec", "vitest", "run", "{file}"]',
+      ),
+    ),
+  ),
+  /**
+   * A worker reporting less free disk than this takes no new work. Default 8192 (8 GiB): the snapshot it would receive
+   * must fit on its volume, or the program fails somewhere inside itself instead of at admission. A worker that reports
+   * no reading (an older build, a platform this one cannot measure) is still admitted, and `notre fleet workers` shows a
+   * dash where its reading would be.
+   */
+  minFreeDiskMb: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+})
+export type FleetSettings = typeof FleetSettings.Type

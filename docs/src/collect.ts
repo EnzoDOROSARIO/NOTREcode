@@ -253,6 +253,7 @@ export const collectInstallation = (repo: string) =>
       // Each call has its own home, so they run side by side.
       { concurrency: 'unbounded' },
     )
+
     const registry: Registry = {
       operations: publishedOperations({ staticOperations: on.operations, contracts: on.contracts.operations, all: on.all }),
       exposures: on.exposures,

@@ -68,12 +68,14 @@ const scratchRoot: Effect.Effect<Scratch, PlatformError.PlatformError, FileSyste
     Effect.gen(function* () {
       const where = path.join(root, name)
       yield* fs.makeDirectory(where)
+
       return where
     })
   const homeA = yield* directory('home-a')
   const homeB = yield* directory('home-b')
   const workA = yield* directory('work-a')
   const workB = yield* directory('work-b')
+
   return { homeA, homeB, workA, workB, dsh, hostHome: path.join(root, 'host-home') }
 })
 
@@ -288,6 +290,7 @@ const findOnPath = (command: string) =>
         Effect.orElseSucceed(() => false),
       )
     const present = yield* Effect.forEach(candidates, executable, { concurrency: 'unbounded' })
+
     const found = candidates[present.findIndex(each => each)]
     return found
   })
@@ -306,6 +309,7 @@ const withMessagesEndpoint = <A, E, R>(
     const handled = (request: HttpServerRequest.HttpServerRequest) =>
       Effect.gen(function* () {
         const body = yield* request.json
+
         const decoded = Option.getOrUndefined(Schema.decodeUnknownOption(MessageRequest)(body))
         if (decoded === undefined) return HttpServerResponse.text('{}', { status: 400 })
         calls.push({
@@ -320,6 +324,7 @@ const withMessagesEndpoint = <A, E, R>(
     const url = yield* Effect.gen(function* () {
       yield* HttpServer.serveEffect(Effect.flatMap(HttpServerRequest.HttpServerRequest, handled))
       const formatted = yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
+
       return formatted
     }).pipe(Effect.provideContext(context))
     return yield* use({ url, calls })

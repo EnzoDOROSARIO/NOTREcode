@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { ActiveProfile, ProfileConfig, ProfileName, ProfileOverlayIncomplete, ProfileParts, UserProfileFile } from '@notrecode/runtime'
 import { Schema } from 'effect'
 import { Applied, ConfigConfirmationRequired, ConfigImportInvalid, ConfigScopeRefused, ConfigStoreFailure, ConfigValueInvalid } from './contracts.ts'
@@ -81,6 +81,7 @@ export type ProfileList = typeof ProfileList.Type
 export const profilesList = defineOperation({
   id: 'profiles.list',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'User profiles: the built-in ones (minimal, full), those in the home and those committed in the project, each with the built-ins it turns on, and which one applies here and why (--profile, NOTRECODE_PROFILE, the installation default, the project suggestion).',
   input: Schema.Struct({ project: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
@@ -111,6 +112,7 @@ const NameInput = { name: ProfileName, project: Schema.optionalKey(Schema.NullOr
 export const profilesGet = defineOperation({
   id: 'profiles.get',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'One user profile: its document, where it is stored, what it is composed from (`extends`/`use`), what each composed document contributed, its effective settings and every setting it changes against the defaults.',
   input: Schema.Struct(NameInput),
@@ -185,6 +187,7 @@ export const profilesCreate = defineOperation({
 export const profilesUse = defineOperation({
   id: 'profiles.use',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Make a user profile the default for this installation (`profile.default`), or for this project only (`thisProject`, stored in the installation file, never in the repository); `clear` returns to the defaults. A profile that changes the approval mode is switched only by a person. Applies live. Runs only when the user asked.',
   input: Schema.Struct({

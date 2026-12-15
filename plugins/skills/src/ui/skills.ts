@@ -69,6 +69,7 @@ export class LoadSkills extends Command.Service<LoadSkills>()('skills-island/Loa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(skillsList, {}).pipe(
           Effect.match({
@@ -88,6 +89,7 @@ export class LoadDetail extends Command.Service<LoadDetail>()('skills-island/Loa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name }: { readonly name: string }) =>
         client.invoke(skillsGet, { name }).pipe(
           Effect.match({
@@ -108,6 +110,7 @@ export class LoadImportable extends Command.Service<LoadImportable>()('skills-is
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(skillsImportable, {}).pipe(
           Effect.match({
@@ -119,7 +122,10 @@ export class LoadImportable extends Command.Service<LoadImportable>()('skills-is
   )
 }
 
-/** `skills.import`: copy one other harness's skill into <home>/skills, replacing a differing version only on the row's ask. */
+/**
+ * `skills.import`: copy one other harness's skill into <home>/skills, or link a shared `~/.agents` one (Nix manages
+ * that folder, so a copy would go stale), replacing a differing version only on the row's ask.
+ */
 export class ImportSkill extends Command.Service<ImportSkill>()('skills-island/ImportSkill', {
   args: { source: HarnessSkillSource, name: Schema.String, replace: Schema.Boolean },
   success: SkillsMessage,
@@ -127,8 +133,9 @@ export class ImportSkill extends Command.Service<ImportSkill>()('skills-island/I
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ source, name, replace }: { readonly source: HarnessSkillSource; readonly name: string; readonly replace: boolean }) =>
-        client.invoke(skillsImport, { source, names: [name], mode: 'copy', replace }).pipe(
+        client.invoke(skillsImport, { source, names: [name], mode: source === 'agents' ? 'link' : 'copy', replace }).pipe(
           Effect.match({
             onSuccess: skills => SkillsMessage.Imported({ skills }),
             onFailure: error => SkillsMessage.Failed({ message: describeError(error) }),
@@ -146,6 +153,7 @@ export class AskRemoveSkill extends Command.Service<AskRemoveSkill>()('skills-is
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ name }: { readonly name: string }) =>
         askPerson<typeof SkillsMessage.Type>(dialogs, {
           plugin: 'skills',
@@ -169,6 +177,7 @@ export class RemoveSkill extends Command.Service<RemoveSkill>()('skills-island/R
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name }: { readonly name: string }) =>
         client.invoke(skillsRemove, { name, confirm: true }).pipe(
           Effect.match({
@@ -554,7 +563,7 @@ export const SkillsNoDeps = SkillsDef.make({
               .class(styles.detail)
               .children(
                 model.importable.length === 0
-                  ? h.p.attr('data-importable-empty', '').class(settingsNote).children('No skill found in Claude Code, Codex, opencode or pi.')
+                  ? h.p.attr('data-importable-empty', '').class(settingsNote).children('No skill found in Claude Code, Codex, opencode, pi or ~/.agents.')
                   : h.ul
                       .attr('data-importable-list', '')
                       .class(styles.list)

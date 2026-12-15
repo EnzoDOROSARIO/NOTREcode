@@ -11,7 +11,7 @@ Deny policies: a call that matches a rule is refused, whatever the approval mode
 | `policies.save`   | mutation              | `notre policies save <name> --tool <glob> [--match <regex>] [--reason …] [--enabled]` | Adds or replaces a saved rule. **Only a person**: an agent call fails `PolicyChangeDenied`. A pattern that does not compile is refused. |
 | `policies.remove` | mutation, destructive | `notre policies remove <name> --confirm`                                              | Deletes a saved rule (person only).                                                                                                     |
 
-Each is an agent tool, an MCP tool, a `notre` command and a palette action from one `exposeTools` declaration. Recorded output: [apps/cli/artifacts/policies-*.txt](../../apps/cli/artifacts/) (`dsh-ports-enable`, `policies-save`, `policies-list`, `policies-check`).
+Each is an agent tool, an MCP tool, a `notre` command and a palette action from one `exposeTools` declaration. Recorded output: [plugins/policies/artifacts/policies-check.txt](../../apps/cli/artifacts/) (`dsh-ports-enable`, `policies-save`, `policies-list`, `policies-check`).
 
 ## Rules
 
@@ -70,6 +70,14 @@ The numbers move with the machine: a second run at load average 8.6 measured 2 4
 4. **Cross-process**: saved rules are cached and reloaded when SQLite's `PRAGMA data_version` changes, so a `notre policies save` in another process applies to the running server's next call (tested with two kernels on one file).
 5. Rules name **notrecode** operation ids or tool names; DSH names (`bash`, `apply_patch`) do not exist here: write `shell.run`, `fs.applyPatch`.
 6. Refusal text points at `notre policies list` instead of DSH Settings, and keeps upstream's "no approval or retry can allow this call".
+
+## Design: the panel
+
+A rule reads as a sentence, "When `demo.*` runs · input matches `/push/`", then a Deny or Off chip and its source
+(Cloudflare's custom rules, GitHub's ruleset status). Testing a call picks the operation from a quick-open list grouped
+by namespace (Tailscale's policy preview) and fills its input with the palette's Schema form, never JSON text; the
+deciding rule's row is marked. Rules are not created from the panel: a policy binds the agent only while a person holds
+it, so `policies.save` refuses agents.
 
 ## Tests
 

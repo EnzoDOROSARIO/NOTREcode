@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 export const humansOnly = 'Runs only when the user asked; agents and automations are refused.'
@@ -177,6 +177,7 @@ const ReviewId = Schema.String.annotate({ description: 'A review id from reviews
 export const reviewsList = defineOperation({
   id: 'reviews.list',
   kind: 'query',
+  exposure: ['default'],
   description: 'Reviews of agent work, newest first: what waits for a decision (`status: "pending"`), per thread or run.',
   input: Schema.Struct({
     status: Schema.optionalKey(ReviewStatus),
@@ -188,9 +189,21 @@ export const reviewsList = defineOperation({
   error: ReviewsFailure,
 })
 
+/** The thread's Review card reads this: one object, so the card's templates and actions name `review.<field>`. */
+export const reviewsWaiting = defineOperation({
+  id: 'reviews.waiting',
+  kind: 'query',
+  exposure: ['default'],
+  description: "The thread's newest review waiting for a decision, or `review: null` when none waits. Read-only.",
+  input: Schema.Struct({ threadId: Schema.String }),
+  output: Schema.Struct({ review: Schema.NullOr(ReviewSummary) }),
+  error: ReviewsFailure,
+})
+
 export const reviewsGet = defineOperation({
   id: 'reviews.get',
   kind: 'query',
+  exposure: ['default'],
   description: 'One review: the diff (files, hunks), commands and tests the run ran, the agent summary, line comments and the decision.',
   input: Schema.Struct({ reviewId: ReviewId }),
   output: Review,
@@ -200,6 +213,7 @@ export const reviewsGet = defineOperation({
 export const reviewsAccept = defineOperation({
   id: 'reviews.accept',
   kind: 'mutation',
+  exposure: ['default'],
   approval: true,
   description: `Accepts the reviewed work: the held run completes. With \`integrate: true\` (or the plugin's \`integrateOnAccept\`) the thread workspace is integrated onto its base (workspaces.integrate). ${humansOnly}`,
   input: Schema.Struct({
@@ -213,6 +227,7 @@ export const reviewsAccept = defineOperation({
 export const reviewsRequestChanges = defineOperation({
   id: 'reviews.requestChanges',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Sends the work back: \`text\` and every undelivered line comment are posted to the thread as your message and the held turn continues with them. Needs text or at least one comment. ${humansOnly}`,
   input: Schema.Struct({ reviewId: ReviewId, text: Schema.optionalKey(Schema.String) }),
   output: Review,
@@ -222,6 +237,7 @@ export const reviewsRequestChanges = defineOperation({
 export const reviewsReject = defineOperation({
   id: 'reviews.reject',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Rejects the work: the held turn ends (stop reason \`rejected\`) and nothing is integrated. ${humansOnly}`,
   input: Schema.Struct({ reviewId: ReviewId, reason: Schema.optionalKey(Schema.String) }),
   output: Review,
@@ -231,6 +247,7 @@ export const reviewsReject = defineOperation({
 export const reviewsComment = defineOperation({
   id: 'reviews.comment',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Adds a comment anchored to \`file:line\` of the reviewed diff (\`side: "old"\` for a deleted line). It reaches the agent with the next message to the thread (a request for changes, or any message you send). ${humansOnly}`,
   input: Schema.Struct({
     reviewId: ReviewId,
@@ -322,6 +339,7 @@ export const reviewsMode = defineOperation({
 
 export const reviewOperations = [
   reviewsList,
+  reviewsWaiting,
   reviewsGet,
   reviewsAccept,
   reviewsRequestChanges,
@@ -382,6 +400,7 @@ const EnvelopeError = Schema.Union([EnvelopeNotFound, EnvelopeInvalid, Envelopes
 export const envelopesCreate = defineOperation({
   id: 'envelopes.create',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Approves a scope once for a thread's runs (or one run): calls inside it that would ask for approval are admitted and recorded with the envelope id; calls outside it still ask. Expires after \`maxDuration\` (default 1 hour, at most 24 hours). ${humansOnly}`,
   input: Schema.Struct({
     threadId: Schema.String,
@@ -396,6 +415,7 @@ export const envelopesCreate = defineOperation({
 export const envelopesGet = defineOperation({
   id: 'envelopes.get',
   kind: 'query',
+  exposure: ['default'],
   description: 'One approval envelope: its scope, who approved it, when it expires and every call it admitted.',
   input: Schema.Struct({ envelopeId: Schema.String }),
   output: Envelope,
@@ -405,6 +425,7 @@ export const envelopesGet = defineOperation({
 export const envelopesList = defineOperation({
   id: 'envelopes.list',
   kind: 'query',
+  exposure: ['default'],
   description: 'Approval envelopes, newest first; `active: true` keeps the unexpired, unrevoked ones.',
   input: Schema.Struct({ threadId: Schema.optionalKey(Schema.String), active: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Array(Envelope),
@@ -414,6 +435,7 @@ export const envelopesList = defineOperation({
 export const envelopesRevoke = defineOperation({
   id: 'envelopes.revoke',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Ends an approval envelope now: later calls ask again. ${humansOnly}`,
   input: Schema.Struct({ envelopeId: Schema.String }),
   output: Envelope,

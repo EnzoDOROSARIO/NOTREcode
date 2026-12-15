@@ -1,4 +1,7 @@
-import { Kernel, type KernelShape, type Participant } from '@notrecode/kernel'
+import type { WebAppMountShape } from '@notrecode/runtime-contracts/services'
+import { type Participant } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import type { AnyOperation } from '@notrecode/kernel/operation'
 import {
   Authenticate,
   type Authenticated,
@@ -8,70 +11,30 @@ import {
   type RunningServer,
   Unauthenticated,
 } from '@notrecode/transport'
+import type { MountedApp, MountedRoute } from '@notrecode/transport/http-mount'
 import { Duration, Effect, Exit, Layer, Option, Path, Redacted, Ref, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { artifactsRoute } from './artifacts-mount.ts'
-import { cacheRoute } from './cache-mount.ts'
-import type { CacheTokens } from './cache-tokens.ts'
 import { invalidConfig, type NotrecodeConfig } from './config.ts'
+import { httpMounts } from './http-mounts.gen.ts'
+import { httpStreamsRoute } from './http-streams-mount.ts'
 import { type LocalCredential, type LocalMode, LocalSignIn } from './local-sign-in.ts'
-import { adminOperations, exposureOf, toolsExposure } from './exposure.ts'
-import { mcpEndpoint } from './mcp-endpoint.ts'
+import { adminExposure, exposureOf, toolsExposure } from './exposure.ts'
 import { ownerAuthorityOf, type OwnerAuthority } from './owner-token.ts'
 import { withLocalParticipant } from './participant.ts'
 import { loadPluginEffect } from './plugin-load.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
 import { Secrets } from './secrets.ts'
-import { httpStreamsRoute } from './http-streams-mount.ts'
-import { shareLinksRoute } from './share-links-mount.ts'
-import { TriggersRuntime } from './triggers-builtin.ts'
-import { webhookRoute } from './webhook-mount.ts'
-import type { WebAppMountShape } from './web-mount.ts'
-
-/** A peer-facing HTTP app (federation) mounted beside the transport on the same server. */
-export type MountedApp = Effect.Effect<HttpServerResponse.HttpServerResponse, unknown, HttpServerRequest.HttpServerRequest | Scope.Scope>
-
-export interface MountedRoute {
-  /** Requests whose path starts with this prefix go to `app`; everything else is the transport. */
-  readonly prefix: string
-  readonly app: MountedApp
-}
 
 export interface ServerSettings {
   readonly config: NotrecodeConfig
-  /** Extra apps mounted on the same address (federation), path-split before the transport sees the request. */
+  /** Apps registered at run time (federation), path-split before the plugins' declared mounts and the transport. */
   readonly mounts?: ReadonlyArray<MountedRoute>
-  /** Operation ids a hosted plugin serves (the fleet coordinator), added to `server.expose`. */
+  /** Operation ids the enabled built-in entries serve (`BuiltinPlugin.exposes`), added to `server.expose`. */
   readonly extraExpose?: ReadonlyArray<string>
-  /** Mount the MCP endpoint (`plugins.builtin.mcp.config.http`) at this path, authenticated by the same `server.tokens`. */
-  readonly mcpPath?: `/${string}` | undefined
   /**
    * The web UI the `web-app` built-in registered: its page at `/` and `POST /web/login`, and the browser sessions the
    * transport accepts after `server.tokens` misses. Absent: the transport answers every path, as before.
    */
   readonly web?: WebAppMountShape | undefined
-}
-
-export const routesFor = (options: {
-  readonly config: NotrecodeConfig
-  readonly kernel: KernelShape
-  readonly federation: ReadonlyArray<MountedRoute>
-  /** The resolved cache tokens (`cache-tokens.ts`), or `undefined` when the cache built-in is off: no route is mounted. */
-  readonly cacheTokens?: CacheTokens | undefined
-}) => {
-  const prefix = TriggersRuntime.webhookPrefix(options.config)
-  const tokens = options.cacheTokens
-  return {
-    mounts: [
-      ...options.federation,
-      ...(prefix === undefined ? [] : [webhookRoute({ kernel: options.kernel, prefix })]),
-      artifactsRoute({ kernel: options.kernel }),
-      shareLinksRoute({ kernel: options.kernel }),
-      httpStreamsRoute({ kernel: options.kernel }),
-      ...(tokens === undefined ? [] : [cacheRoute({ kernel: options.kernel, readToken: tokens.readToken, writeToken: tokens.writeToken })]),
-    ],
-    mcpPath: mcpEndpoint(options.config),
-  }
 }
 
 export interface StartServerOptions extends ServerSettings {
@@ -121,34 +84,38 @@ export interface ServerControl {
 }
 
 /** Resolves every `server.tokens` reference; a missing secret or a reused value stops the server from starting. */
-const tokenTable = (config: NotrecodeConfig) =>
-  Effect.gen(function* () {
-    const configFile = (yield* Path.Path).join(config.home, 'config.json')
-    if (config.server.tokens.length === 0)
-      return yield* invalidConfig({
-        file: configFile,
-        problem: 'server.tokens is empty, so nobody could connect',
-        hint: 'Add a token under server.tokens with `notre config edit` and export the secret it references, or run `notre serve` on a loopback bind: it mints secret:SERVER_OWNER itself.',
-      })
-    const secrets = yield* Secrets
-    const resolved = yield* Effect.forEach(config.server.tokens, token => Effect.map(secrets.resolve(token.token), value => ({ token, value })), {
-      concurrency: 'unbounded',
+const tokenTable = Effect.fn('token table')(function* (config: NotrecodeConfig) {
+  const configFile = (yield* Path.Path).join(config.home, 'config.json')
+  if (config.server.tokens.length === 0)
+    return yield* invalidConfig({
+      file: configFile,
+      problem: 'server.tokens is empty, so nobody could connect',
+      hint: 'Add a token under server.tokens with `notre config edit` and export the secret it references, or run `notre serve` on a loopback bind: it mints secret:SERVER_OWNER itself.',
     })
-    const table = new Map<string, Authenticated>(
-      resolved.map(entry => [Redacted.value(entry.value), { participant: entry.token.participant, scope: entry.token.scope ?? {} }]),
-    )
-    if (table.size < resolved.length)
-      return yield* invalidConfig({
-        file: configFile,
-        problem: 'two server tokens resolve to the same secret value',
-        hint: 'Give each participant its own secret, so a connection proves who it is.',
-      })
-    return table
+  const secrets = yield* Secrets
+  const resolved = yield* Effect.forEach(config.server.tokens, token => Effect.map(secrets.resolve(token.token), value => ({ token, value })), {
+    concurrency: 'unbounded',
   })
+  const table = new Map<string, Authenticated>(
+    resolved.map(entry => [Redacted.value(entry.value), { participant: entry.token.participant, scope: entry.token.scope ?? {} }]),
+  )
+  if (table.size < resolved.length)
+    return yield* invalidConfig({
+      file: configFile,
+      problem: 'two server tokens resolve to the same secret value',
+      hint: 'Give each participant its own secret, so a connection proves who it is.',
+    })
+
+  return table
+})
 
 interface Live {
   tokens: ReadonlyMap<string, Authenticated>
+  /** `server.expose` as configured (plus `extraExpose`), re-expanded over the operations of each kernel generation. */
+  entries: ReadonlyArray<string>
   expose: ReadonlySet<string>
+  /** The `admin` audience of the current generation: what `@tools` never adds. */
+  admin: ReadonlySet<string>
   /** `server.expose` lists `@tools`: what `tools.list` offers is served too (admin operations still need `@admin`). */
   tools: boolean
   /** The operations `tools.list` answered in the current generation. */
@@ -213,25 +180,39 @@ const browserAddress = (config: NotrecodeConfig, bound: RunningServer): Option.O
 
 const ToolIds = Schema.Struct({ operations: Schema.Array(Schema.String) })
 
-const admin = new Set(adminOperations)
+const audiencesOf = (options: { readonly entries: ReadonlyArray<string>; readonly operations: ReadonlyArray<AnyOperation> }) => ({
+  expose: new Set(exposureOf({ expose: options.entries, operations: options.operations })),
+  admin: new Set(exposureOf({ expose: [adminExposure], operations: options.operations })),
+})
 
-/** Everything this server serves a caller: the expanded `server.expose`, plus the current generation's tools under `@tools`. */
-export const grantOf = (options: { readonly expose: ReadonlySet<string>; readonly tools: boolean; readonly exposedTools: ReadonlySet<string> }) => {
+/**
+ * Everything this server serves a caller: the expanded `server.expose`, plus the current generation's tools under
+ * `@tools` minus the `admin` audience.
+ */
+export const grantOf = (options: {
+  readonly expose: ReadonlySet<string>
+  readonly tools: boolean
+  readonly exposedTools: ReadonlySet<string>
+  readonly admin: ReadonlySet<string>
+}) => {
   const granted = new Set(options.expose)
-  if (options.tools) for (const id of options.exposedTools) if (!admin.has(id)) granted.add(id)
+  if (options.tools) for (const id of options.exposedTools) if (!options.admin.has(id)) granted.add(id)
   return granted
 }
 
 /**
  * Binds the transport for the server profile; lives as long as the runtime's scope. One `HttpServer` carries the
- * transport and every mount (federation, MCP), so peers, MCP clients and WebSocket clients reach one port.
+ * transport and every mount (federation, the routes plugins declare in `notrecode.mounts`), so peers, MCP clients and
+ * WebSocket clients reach one port.
  */
 export const startServer = Effect.fn('runtime server start')(function* (options: StartServerOptions) {
   const runtimeScope = yield* Scope.Scope
   const services = yield* Effect.context<Path.Path | Secrets>()
   const live: Live = {
     tokens: new Map(),
+    entries: [],
     expose: new Set(),
+    admin: new Set(),
     tools: false,
     exposedTools: new Set(),
     granted: new Set(),
@@ -321,19 +302,35 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
       const page = yield* Ref.get(live.web.app)
       if (Option.isSome(page)) return yield* page.value(options.kernel)
     }
+
     return noPageServed(request, path) ?? (yield* transportApp)
   })
-  /** The MCP app for one path, built once per path: its tokens are the live table, like the transport's. */
-  const mcpApps = new Map<string, MountedApp>()
-  const mcpRoute = (path: `/${string}`, participant: NotrecodeConfig['participant']) =>
-    Effect.gen(function* () {
-      const existing = mcpApps.get(path)
-      if (existing !== undefined) return { prefix: path, app: existing } satisfies MountedRoute
-      const mcp = yield* loadPluginEffect('@notrecode/mcp', () => loadPlugin('@notrecode/mcp'))
-      const built = yield* mcp.makeHttpApp({ kernel: options.kernel, onBehalfOf: participant, path }).pipe(Effect.provide(authenticate))
-      mcpApps.set(path, built)
-      return { prefix: path, app: built } satisfies MountedRoute
-    })
+  const resolveSecret = (reference: string) =>
+    Effect.flatMap(Secrets, secrets => secrets.resolve(reference)).pipe(
+      Effect.map(Redacted.value),
+      Effect.orElseSucceed(() => undefined),
+      Effect.provideContext(services),
+    )
+  /**
+   * The routes the shipped plugins declare (`http-mounts.gen.ts`), built from each plugin's own settings on every apply,
+   * so a rotated secret or a moved path needs no restart. A module that answers nothing serves no route.
+   */
+  const pluginRoutes = (config: NotrecodeConfig) =>
+    Effect.forEach(httpMounts, row =>
+      loadPluginEffect(row.plugin, row.load).pipe(
+        Effect.flatMap(module =>
+          module.httpMount({
+            kernel: options.kernel,
+            prefix: row.prefix,
+            entry: config.plugins.builtin[row.plugin],
+            participant: config.participant,
+            authenticate,
+            resolveSecret,
+          }),
+        ),
+        Effect.catchTag('PluginPackageMissing', error => Effect.as(Effect.logWarning(`${error.message}; ${error.hint}`), undefined)),
+      ),
+    ).pipe(Effect.map(routes => routes.filter(route => route !== undefined)))
 
   const bind = (config: NotrecodeConfig, web: WebAppMountShape | undefined) =>
     Effect.gen(function* () {
@@ -342,6 +339,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
         // Without client tracking the lazily created WebSocketServer closes at once; the transport binds it on upgrade.
         const server = yield* makeNodeHttpServer({ port: config.server.port, host: config.server.host, websocket: { clientTracking: false } })
         yield* server.serve(app)
+
         const url = HttpServer.formatAddress(server.address)
         return { url, wsUrl: url.replace(/^http/, 'ws') } satisfies RunningServer
       }).pipe(
@@ -349,6 +347,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
         Effect.onError(() => Scope.close(scope, Exit.void)),
       )
       if (web !== undefined) yield* Ref.set(web.address, browserAddress(config, bound))
+
       return { scope, address: bound, host: config.server.host, port: config.server.port }
     })
 
@@ -359,18 +358,22 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
       const local = localMode === 'sign-in' ? undefined : { token: localToken, participant: LocalSignIn.participantOf(settings.config) }
       const configured = yield* tokenTable(settings.config)
       const tokens = local === undefined ? configured : new Map([...configured, [local.token, LocalSignIn.authenticated(local)]])
-      const mcp = settings.mcpPath === undefined ? [] : [yield* mcpRoute(settings.mcpPath, settings.config.participant)]
-      const expose = new Set(exposureOf([...settings.config.server.expose, ...(settings.extraExpose ?? [])]))
+      const declared = yield* pluginRoutes(settings.config)
+
+      const entries = [...settings.config.server.expose, ...(settings.extraExpose ?? [])]
       const tools = settings.config.server.expose.includes(toolsExposure)
-      const granted = grantOf({ expose, tools, exposedTools: live.exposedTools })
+      const audiences = audiencesOf({ entries, operations: yield* options.kernel.operations })
+      const granted = grantOf({ expose: audiences.expose, tools, exposedTools: live.exposedTools, admin: audiences.admin })
       const owner = ownerAuthorityOf(settings.config)
+
       return {
         tokens,
-        expose,
+        entries,
+        ...audiences,
         tools,
         granted,
         owner,
-        routes: [...(settings.mounts ?? []), ...mcp],
+        routes: [...(settings.mounts ?? []), httpStreamsRoute({ kernel: options.kernel }), ...declared],
         web: settings.web,
         local,
         localMode,
@@ -385,17 +388,23 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     Effect.tap(ids =>
       Effect.sync(() => {
         live.exposedTools = ids
-        live.granted = grantOf({ expose: live.expose, tools: live.tools, exposedTools: ids })
+        live.granted = grantOf({ expose: live.expose, tools: live.tools, exposedTools: ids, admin: live.admin })
       }),
     ),
     Effect.catchCause(cause => Effect.logDebug('the server could not list the exposed tools; @tools serves none until the next generation', cause)),
   )
 
+  // Each generation re-reads the audiences its operations declare: a plugin enabled, disabled or reloaded changes them.
+  const refreshAudiences = Effect.map(options.kernel.operations, operations => {
+    Object.assign(live, audiencesOf({ entries: live.entries, operations }))
+    live.granted = grantOf({ expose: live.expose, tools: live.tools, exposedTools: live.exposedTools, admin: live.admin })
+  })
+
   const first = yield* prepare(options)
   Object.assign(live, first)
   if (first.tools) yield* refreshTools
   yield* Effect.forkIn(
-    Stream.runForEach(options.kernel.generations, () => (live.tools ? refreshTools : Effect.void)),
+    Stream.runForEach(options.kernel.generations, () => Effect.andThen(refreshAudiences, live.tools ? refreshTools : Effect.void)),
     runtimeScope,
   )
   const handoff = options.handoff
@@ -433,6 +442,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
             yield* Ref.set(current, fresh)
             yield* Effect.forkIn(Scope.close(running.scope, Exit.void), runtimeScope)
           }
+
           return { rebound, address: fresh.address }
         }).pipe(Effect.provideContext(services), Effect.provideService(Scope.Scope, runtimeScope), Effect.withSpan('runtime server update')),
       ),
@@ -446,6 +456,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
           Effect.retry({ while: addressInUse, schedule: Schedule.spaced('10 millis').pipe(Schedule.upTo({ duration: handoffSettle })) }),
         )
         yield* Ref.set(current, { ...fresh, port: released.port })
+
         return fresh.address
       }).pipe(Effect.provideContext(services), Effect.provideService(Scope.Scope, runtimeScope), Effect.withSpan('runtime server rebind')),
     ),

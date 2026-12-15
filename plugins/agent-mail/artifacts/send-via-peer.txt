@@ -1,8 +1,8 @@
-# Two installations on loopback, each its own `mao serve`: A mails the agent B shares with it.
+# Two installations on loopback, each its own `notre serve`: A mails the agent B shares with it.
 
-$ mao agents send mao://<B installation>/agent/default --body hi --via peer --wake false          (A)
-message <mail on A> to mao://<B installation>/agent/default: delivered
+$ notre agents send notre://<B installation>/agent/default --body hi --via peer --wake false          (A)
+message <mail on A> to notre://<B installation>/agent/default: delivered
 thread <mailbox thread on A>
 
-$ mao agents read --box all          (B, the installation that hosts the agent)
+$ notre agents read --box all          (B, the installation that hosts the agent)
 <mail in B’s mailbox>	delivered	<A participant> → agent:default	hi

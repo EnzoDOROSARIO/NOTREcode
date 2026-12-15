@@ -1,12 +1,15 @@
 import { assert, describe } from '@effect/vitest'
 import { agentEvents, agentInterrupt, agentRun, agentsList, isAgentProgress } from '@notrecode/agent-loop'
-import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
-import { usageReport } from '@notrecode/observability'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { runsGet, runsWatch } from '@notrecode/runs'
 import { messagesSend, messagesWatch, type Message } from '@notrecode/threads/contracts'
 import { approvalsPlugin } from '@notrecode/tools-core'
 import { Deferred, Effect, Fiber, FileSystem, Stream } from 'effect'
-import { agentExternalAccountFailed, vibeDefaultModel } from '../src/index.ts'
+import { agentExternalAccountFailed } from '@notrecode/agent-runtime-contracts/accounts'
+import { vibeDefaultModel } from '../src/index.ts'
 import { accountIn, detailOf, findPart, live, messagesOf, partsOf, sessionMarkers, spawns, textOf, threadWith, type Scratch, withSession } from './harness.ts'
 
 /** What ai-accounts registers next to the router: a refusal is recorded, and nothing else is tried here. */
@@ -42,8 +45,8 @@ describe.concurrent('vibe -p --output streaming', () => {
           account: dirs => [
             accountIn({
               runtime: 'vibe',
-              account: 'vibe-alex',
-              profileDir: `${dirs.home}/vibe-alex`,
+              account: 'vibe-mine',
+              profileDir: `${dirs.home}/vibe-mine`,
               environment: dir => ({ VIBE_HOME: dir, MISTRAL_API_KEY: 'synthetic-key', VIBE_CLI_OIDC_ENABLED: '0' }),
             }),
           ],
@@ -110,7 +113,7 @@ describe.concurrent('vibe -p --output streaming', () => {
             assert.include(text, `cwd:${yield* fs.realPath(dirs.workspace)}`)
             assert.include(text, `pwd:${dirs.workspace}`)
             // The account's `VIBE_HOME`, not the server's own login.
-            assert.include(text, `profile:${dirs.home}/vibe-alex`)
+            assert.include(text, `profile:${dirs.home}/vibe-mine`)
             assert.include(text, 'oidc:false inheritedMistralKey:true output:streaming export:true')
             // The default approval mode asks, so Vibe never gets its blanket tool approval.
             assert.include(text, 'autoApprove:false')
@@ -145,8 +148,8 @@ describe.concurrent('vibe -p --output streaming', () => {
           account: dirs => [
             accountIn({
               runtime: 'vibe',
-              account: 'vibe-alex',
-              profileDir: `${dirs.home}/vibe-alex`,
+              account: 'vibe-mine',
+              profileDir: `${dirs.home}/vibe-mine`,
               environment: dir => ({ VIBE_HOME: dir, MISTRAL_API_KEY: 'synthetic-key', VIBE_CLI_OIDC_ENABLED: '0' }),
             }),
           ],
@@ -336,7 +339,7 @@ describe.concurrent('vibe -p --output streaming', () => {
           account: dirs => [
             accountIn({
               runtime: 'vibe',
-              account: 'vibe-alex',
+              account: 'vibe-mine',
               profileDir: `${dirs.home}/exhausted`,
               environment: dir => ({ VIBE_HOME: dir, MISTRAL_API_KEY: 'synthetic-key', VIBE_CLI_OIDC_ENABLED: '0' }),
             }),

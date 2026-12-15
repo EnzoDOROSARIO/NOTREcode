@@ -17,7 +17,7 @@ Hand a thread to another agent, runtime or model (plan 11 G16): **continue** the
 
 Every channel from the one exposure ([src/exposures.ts](src/exposures.ts)): agent tools, MCP tools, `notre threads handoff <thread> --agent <id> [--model <id>] --mode summarize|continue [--note …] [--run false]`, `notre threads brief <thread>`, `notre handoff list <thread>`, the web palette, plus the REPL's `/handoff <agent> [summarize|continue] [note]` and the web header's Branches sheet. Errors: `HandoffRefused` (unknown agent, archived thread in continue mode, a turn still running, a model summary without a model) and `HandoffFailure` (a step failed), each with a `hint`.
 
-Recorded CLI output: [apps/cli/artifacts/threads-tree-handoff.txt](../../apps/cli/artifacts/threads-tree-handoff.txt), [repl-tree-handoff.txt](../../apps/cli/artifacts/repl-tree-handoff.txt). Screenshots: `apps/web/artifacts/{desktop,phone}-branches-*.png`.
+Recorded CLI output: [plugins/handoff/artifacts/threads-tree-handoff.txt](../../plugins/handoff/artifacts/threads-tree-handoff.txt), [repl-tree-handoff.txt](../../plugins/handoff/artifacts/repl-tree-handoff.txt). Screenshots: `apps/web/artifacts/{desktop,phone}-branches-*.png`.
 
 ## Design
 
@@ -31,7 +31,7 @@ Recorded CLI output: [apps/cli/artifacts/threads-tree-handoff.txt](../../apps/cl
 
 ## Configuration
 
-`plugins.builtin.handoff.config` (built-in entry `packages/runtime/src/handoff-builtin.ts`, on by default; it costs one indexed read per `agent.run` without an agent):
+`plugins.builtin.handoff.config` (built-in entry `src/builtin.ts`, on by default; it costs one indexed read per `agent.run` without an agent):
 
 | Field                  | Default | What                                                                 |
 | ---------------------- | ------- | -------------------------------------------------------------------- |

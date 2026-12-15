@@ -1,5 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { loadSharp } from '../../../plugins/artifacts/src/image.ts'
 import { Host } from '@notrecode/host'
 import { Console, Effect, FileSystem, Option, Path, Redacted, Schema, Stdio } from 'effect'
 import { decodeFile } from '../features/schema.ts'
@@ -11,16 +12,16 @@ import { Registry } from './registry.ts'
 import { Remote, type RemoteTarget } from './remote.ts'
 import { parse, type Parsed, splitFeature, UsageError, usage } from './usage.ts'
 
-const dirOf = (parsed: Parsed) =>
-  Effect.gen(function* () {
-    const given = parsed.flags.get('--dir') ?? (yield* (yield* Host).env)['NOTRECODE_VERIFY_DIR']
-    if (given === undefined || given === '')
-      return yield* new UsageError({
-        message: 'which scratch instance? pass --dir',
-        hint: 'Use the --dir that `up` printed, or export NOTRECODE_VERIFY_DIR=<dir>.',
-      })
-    return given
-  })
+const dirOf = Effect.fn('dir of')(function* (parsed: Parsed) {
+  const given = parsed.flags.get('--dir') ?? (yield* (yield* Host).env)['NOTRECODE_VERIFY_DIR']
+  if (given === undefined || given === '')
+    return yield* new UsageError({
+      message: 'which scratch instance? pass --dir',
+      hint: 'Use the --dir that `up` printed, or export NOTRECODE_VERIFY_DIR=<dir>.',
+    })
+
+  return given
+})
 
 const readyTimeoutOf = (parsed: Parsed) => Number.parseInt(parsed.flags.get('--ready-timeout-ms') ?? '180000', 10)
 
@@ -30,12 +31,14 @@ const positiveOf = Effect.fn('scratch positive flag')(function* (parsed: Parsed,
   if (raw === undefined) return undefined
   const value = Number(raw)
   if (!Number.isInteger(value) || value <= 0) return yield* new UsageError({ message: `${name} ${raw} is not a positive whole number`, hint: usage })
+
   return value
 })
 
 /** What `up` hands `Scratch.up` from its flags: the same for `up` and `smoke`. */
 const upOptions = Effect.fn('scratch up options')(function* (parsed: Parsed) {
   const leaseMinutes = yield* positiveOf(parsed, '--lease-minutes')
+
   return {
     evidence: parsed.flags.get('--evidence'),
     readyTimeoutMs: readyTimeoutOf(parsed),
@@ -74,69 +77,68 @@ const runGc = Effect.fn('scratch gc report')(function* (options: {
 const usedState = Effect.fn('scratch used state')(function* (parsed: Parsed) {
   const state = yield* Scratch.readState(yield* dirOf(parsed))
   yield* Scratch.renew({ dir: state.dir })
+
   return state
 })
 
-const viewportsOf = (parsed: Parsed) =>
-  Effect.gen(function* () {
-    const wanted = parsed.flags.get('--viewport') ?? 'both'
-    if (wanted === 'both') return ['desktop', 'phone'] satisfies ReadonlyArray<ViewportName>
-    const known = Object.keys(viewports).find(name => name === wanted)
-    if (known === 'desktop' || known === 'phone') return [known] satisfies ReadonlyArray<ViewportName>
-    return yield* new UsageError({ message: `--viewport ${wanted} is not desktop, phone or both`, hint: usage })
-  })
+const viewportsOf = Effect.fn('viewports of')(function* (parsed: Parsed) {
+  const wanted = parsed.flags.get('--viewport') ?? 'both'
+  if (wanted === 'both') return ['desktop', 'phone'] satisfies ReadonlyArray<ViewportName>
+  const known = Object.keys(viewports).find(name => name === wanted)
+  if (known === 'desktop' || known === 'phone') return [known] satisfies ReadonlyArray<ViewportName>
+  return yield* new UsageError({ message: `--viewport ${wanted} is not desktop, phone or both`, hint: usage })
+})
 /**
  * `map --check` and `map --fix`: the feature map against the registry. `--fix` writes the map's registry columns (the
  * operations cell of every row, plus a TODO row for a namespace nobody mapped) and then checks what it wrote, so a
  * conflicted map is regenerated from source instead of merged by hand.
  */
-const runMap = (parsed: Parsed) =>
-  Effect.gen(function* () {
-    const fix = parsed.switches.has('--fix')
-    if (!fix && !parsed.switches.has('--check')) return yield* new UsageError({ message: 'map needs --check or --fix', hint: usage })
-    const fs = yield* FileSystem.FileSystem
-    const layout = yield* Scratch.layout
-    const file = parsed.flags.get('--map') ?? layout.featureMap
-    const text = yield* fs
-      .readFileString(file)
-      .pipe(Effect.mapError(() => new ScratchFailure({ message: `${file} is missing`, hint: 'Restore the skill reference, or pass --map <file>.' })))
-    const registryFile = parsed.flags.get('--registry')
-    const registryOut = parsed.flags.get('--registry-out')
-    // Cached only on the plain run: a saved listing is the caller's input, and --registry-out writes on every run.
-    const cacheable = registryFile === undefined && registryOut === undefined
-    const operations = cacheable
-      ? yield* Registry.operationsCached({ root: layout.root, noCache: parsed.switches.has('--no-cache') })
-      : registryFile === undefined
-        ? yield* Registry.operations()
-        : yield* Registry.fromFile(registryFile)
-    if (registryOut !== undefined)
-      yield* fs
-        .writeFileString(registryOut, `${JSON.stringify(operations.map(id => ({ id })))}\n`)
-        .pipe(Effect.mapError(error => new ScratchFailure({ message: `could not write ${registryOut}: ${error.message}`, hint: 'Check --registry-out.' })))
-    const fixed = fix ? FeatureMap.fix({ text, operations }) : undefined
-    if (fixed !== undefined && fixed.text !== text)
-      yield* fs
-        .writeFileString(file, fixed.text)
-        .pipe(Effect.mapError(error => new ScratchFailure({ message: `could not write ${file}: ${error.message}`, hint: 'Check --map.' })))
-    if (fixed !== undefined)
-      yield* Console.log(
-        `map --fix: ${fixed.rewritten.length} operations cell(s) from the registry${fixed.rewritten.length > 0 ? ` (${fixed.rewritten.join(', ')})` : ''}, ${fixed.appended.length} staged row(s)${fixed.appended.length > 0 ? ` (${fixed.appended.join(', ')})` : ''}; ${fixed.text === text ? 'no change' : `wrote ${file}`}`,
-      )
-    const current = fixed?.text ?? text
-    const parsedMap = FeatureMap.parse(current)
-    const findings = [
-      ...parsedMap.findings,
-      ...FeatureMap.todo(current),
-      ...FeatureMap.compare({ rows: parsedMap.rows, operations }),
-      ...(yield* FeatureMap.evidence({ rows: parsedMap.rows, repoRoot: layout.root })),
-    ]
-    if (findings.length > 0)
-      return yield* new FeatureMapDrift({
-        message: `the feature map drifted from the operation registry (${findings.length} finding(s)):\n${FeatureMap.render(findings)}`,
-        hint: `Run \`node --run map -- --fix\` to write the registry columns, then fill the cells it leaves as TODO in ${file}.`,
-      })
-    yield* Console.log(`✓ feature map: ${parsedMap.rows.length} features cover all ${operations.length} registered operations; every evidence path resolves`)
-  })
+const runMap = Effect.fn('map run')(function* (parsed: Parsed) {
+  const fix = parsed.switches.has('--fix')
+  if (!fix && !parsed.switches.has('--check')) return yield* new UsageError({ message: 'map needs --check or --fix', hint: usage })
+  const fs = yield* FileSystem.FileSystem
+  const layout = yield* Scratch.layout
+  const file = parsed.flags.get('--map') ?? layout.featureMap
+  const text = yield* fs
+    .readFileString(file)
+    .pipe(Effect.mapError(() => new ScratchFailure({ message: `${file} is missing`, hint: 'Restore the skill reference, or pass --map <file>.' })))
+  const registryFile = parsed.flags.get('--registry')
+  const registryOut = parsed.flags.get('--registry-out')
+  // Cached only on the plain run: a saved listing is the caller's input, and --registry-out writes on every run.
+  const cacheable = registryFile === undefined && registryOut === undefined
+  const operations = cacheable
+    ? yield* Registry.operationsCached({ root: layout.root, noCache: parsed.switches.has('--no-cache') })
+    : registryFile === undefined
+      ? yield* Registry.operations()
+      : yield* Registry.fromFile(registryFile)
+  if (registryOut !== undefined)
+    yield* fs
+      .writeFileString(registryOut, `${JSON.stringify(operations.map(id => ({ id })))}\n`)
+      .pipe(Effect.mapError(error => new ScratchFailure({ message: `could not write ${registryOut}: ${error.message}`, hint: 'Check --registry-out.' })))
+  const fixed = fix ? FeatureMap.fix({ text, operations }) : undefined
+  if (fixed !== undefined && fixed.text !== text)
+    yield* fs
+      .writeFileString(file, fixed.text)
+      .pipe(Effect.mapError(error => new ScratchFailure({ message: `could not write ${file}: ${error.message}`, hint: 'Check --map.' })))
+  if (fixed !== undefined)
+    yield* Console.log(
+      `map --fix: ${fixed.rewritten.length} operations cell(s) from the registry${fixed.rewritten.length > 0 ? ` (${fixed.rewritten.join(', ')})` : ''}, ${fixed.appended.length} staged row(s)${fixed.appended.length > 0 ? ` (${fixed.appended.join(', ')})` : ''}; ${fixed.text === text ? 'no change' : `wrote ${file}`}`,
+    )
+  const current = fixed?.text ?? text
+  const parsedMap = FeatureMap.parse(current)
+  const findings = [
+    ...parsedMap.findings,
+    ...FeatureMap.todo(current),
+    ...FeatureMap.compare({ rows: parsedMap.rows, operations }),
+    ...(yield* FeatureMap.evidence({ rows: parsedMap.rows, repoRoot: layout.root })),
+  ]
+  if (findings.length > 0)
+    return yield* new FeatureMapDrift({
+      message: `the feature map drifted from the operation registry (${findings.length} finding(s)):\n${FeatureMap.render(findings)}`,
+      hint: `Run \`node --run map -- --fix\` to write the registry columns, then fill the cells it leaves as TODO in ${file}.`,
+    })
+  yield* Console.log(`✓ feature map: ${parsedMap.rows.length} features cover all ${operations.length} registered operations; every evidence path resolves`)
+})
 
 const printState = (state: ScratchState, json: boolean) =>
   json
@@ -154,15 +156,15 @@ const printState = (state: ScratchState, json: boolean) =>
         ].join('\n'),
       )
 
-const runDoctor = (dir: string, json: boolean) =>
-  Effect.gen(function* () {
-    const report = yield* Scratch.doctor(dir)
-    if (json) yield* Console.log(JSON.stringify(report.lines))
-    else for (const line of report.lines) yield* Console.log(`${line.ok ? '✓' : '✗'} ${line.what}${line.ok ? '' : `\n  → ${line.fix}`}`)
-    const failed = report.lines.filter(line => !line.ok)
-    if (failed.length > 0) return yield* new ScratchFailure({ message: `doctor: ${failed.length} problem(s)`, hint: failed.map(line => line.fix).join(' ') })
-    return report.state
-  })
+const runDoctor = Effect.fn('doctor run')(function* (dir: string, json: boolean) {
+  const report = yield* Scratch.doctor(dir)
+  if (json) yield* Console.log(JSON.stringify(report.lines))
+  else for (const line of report.lines) yield* Console.log(`${line.ok ? '✓' : '✗'} ${line.what}${line.ok ? '' : `\n  → ${line.fix}`}`)
+  const failed = report.lines.filter(line => !line.ok)
+  if (failed.length > 0) return yield* new ScratchFailure({ message: `doctor: ${failed.length} problem(s)`, hint: failed.map(line => line.fix).join(' ') })
+
+  return report.state
+})
 
 /** What the smoke's finalizer reports: where the evidence went and the teardown verdict. */
 interface SmokeRun {
@@ -187,11 +189,10 @@ const smokeTurns = [
 const smokeFile = { name: 'tool.txt', content: 'written by the scripted tool turn\n' } as const
 
 /** Installs the smoke's own script where the sealed model reads it, before any turn starts. */
-const writeSmokeTurns = (state: Pick<ScratchState, 'scriptFile'>) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    yield* fs.writeFileString(state.scriptFile, `${JSON.stringify(smokeTurns, null, 2)}\n`)
-  })
+const writeSmokeTurns = Effect.fn('smoke turns write')(function* (state: Pick<ScratchState, 'scriptFile'>) {
+  const fs = yield* FileSystem.FileSystem
+  yield* fs.writeFileString(state.scriptFile, `${JSON.stringify(smokeTurns, null, 2)}\n`)
+})
 
 /** The `threadId` a `--json` CLI result carries, whatever the printer's spacing. */
 const threadIdOf = (output: string) => /"threadId": ?"([^"]+)"/u.exec(output)?.[1]
@@ -276,7 +277,7 @@ const smoke = (parsed: Parsed) => {
     yield* Console.log(run.teardown)
     if (run.evidence === undefined) return
     yield* fs.writeFileString(path.join(run.evidence, 'smoke.txt'), `${[...transcript, run.teardown].join('\n')}\n`).pipe(Effect.ignore)
-    yield* Console.log(`\nevidence: ${run.evidence} (smoke.txt, cli.txt, threads-desktop.png, threads-phone.png)`)
+    yield* Console.log(`\nevidence: ${run.evidence} (smoke.txt, cli.txt, threads-desktop.webp, threads-phone.webp)`)
   })
   return body.pipe(
     Effect.scoped,
@@ -326,6 +327,7 @@ const featureFiles = Effect.fn('scratch feature files')(function* (repoRoot: str
       break
     }
   }
+
   return [...found].sort()
 })
 
@@ -417,6 +419,7 @@ export const proofWrites = Effect.fn('scratch feature proof writes')(function* (
       })
     writes.push({ from, to })
   }
+
   return writes
 })
 
@@ -430,7 +433,16 @@ export const copyProofs = Effect.fn('scratch feature update')(function* (options
   for (const write of options.writes) {
     const destination = path.join(options.repoRoot, write.to)
     yield* fs.makeDirectory(path.dirname(destination), { recursive: true })
-    yield* fs.copyFile(write.from, destination).pipe(
+    // --update must refresh the exact path a legacy feature declares, never put WebP bytes in a PNG.
+    const copy =
+      write.from.endsWith('.webp') && destination.endsWith('.png')
+        ? Effect.gen(function* () {
+            const bytes = yield* fs.readFile(write.from)
+            const sharp = yield* loadSharp
+            yield* fs.writeFile(destination, yield* Effect.tryPromise(() => sharp(bytes).png().toBuffer()))
+          })
+        : fs.copyFile(write.from, destination)
+    yield* copy.pipe(
       Effect.mapError(
         error =>
           new ScratchFailure({
@@ -440,6 +452,7 @@ export const copyProofs = Effect.fn('scratch feature update')(function* (options
       ),
     )
   }
+
   return options.writes.map(write => write.to)
 })
 
@@ -470,93 +483,89 @@ const serveRemoteApp = Effect.fn('scratch serve remote app')(function* (options:
   })
 })
 
-const remoteOf = (parsed: Parsed) =>
-  Effect.gen(function* () {
-    const url = parsed.flags.get('--url')
-    if (url === undefined) return yield* new UsageError({ message: 'which remote installation? pass --url', hint: usage })
-    return yield* Remote.resolve({ url, tokenFlag: parsed.flags.get('--token'), env: yield* (yield* Host).env })
-  })
+const remoteOf = Effect.fn('remote of')(function* (parsed: Parsed) {
+  const url = parsed.flags.get('--url')
+  if (url === undefined) return yield* new UsageError({ message: 'which remote installation? pass --url', hint: usage })
+  return yield* Remote.resolve({ url, tokenFlag: parsed.flags.get('--token'), env: yield* (yield* Host).env })
+})
 
 /** `--evidence`, else a fresh directory under verification/results/scratch: a remote capture keeps its files here. */
-const evidenceOf = (parsed: Parsed) =>
-  Effect.gen(function* () {
-    const layout = yield* Scratch.layout
-    const directory = parsed.flags.get('--evidence') ?? (yield* Remote.evidenceDirectory(layout.results))
-    return yield* Remote.prepareEvidence(directory)
-  })
+const evidenceOf = Effect.fn('evidence of')(function* (parsed: Parsed) {
+  const layout = yield* Scratch.layout
+  const directory = parsed.flags.get('--evidence') ?? (yield* Remote.evidenceDirectory(layout.results))
+  return yield* Remote.prepareEvidence(directory)
+})
 
 /** One `shot` against any source (the local instance or a remote installation): name or feature, shots, optional update. */
-const capture = (parsed: Parsed, source: ShootSource) =>
-  Effect.gen(function* () {
-    const layout = yield* Scratch.layout
-    const json = parsed.switches.has('--json')
-    const wanted = parsed.flags.get('--feature')
-    if (wanted !== undefined) {
-      const split = splitFeature(wanted)
-      if (Option.isNone(split)) return yield* new UsageError({ message: `--feature ${wanted} is not <plugin>/<id>`, hint: usage })
-      const [plugin, feature] = split.value
-      const target = yield* resolveFeature({ repoRoot: layout.root, plugin, feature })
-      const viewportsShot = yield* viewportsOf(parsed)
-      const files = yield* shoot({
-        ...source,
-        name: target.name,
-        at: target.at,
-        expect: target.expect,
-        steps: parsed.steps,
-        viewports: viewportsShot,
-        phoneTap: target.phoneTap,
-      })
-      const captures = viewportsShot.flatMap((viewport, index): ReadonlyArray<Capture> => {
-        const file = files[index]
-        return file === undefined ? [] : [{ viewport, file }]
-      })
-      yield* Console.log(json ? JSON.stringify(files) : files.join('\n'))
-      if (!parsed.switches.has('--update')) return
-      const written = yield* copyProofs({ repoRoot: layout.root, writes: yield* proofWrites({ target, captures }) })
-      return yield* Console.log(json ? JSON.stringify({ updated: written }) : `→ updated ${written.join(', ')}`)
-    }
-    const name = parsed.flags.get('--name')
-    if (name === undefined) return yield* new UsageError({ message: 'shot needs --name or --feature <plugin>/<id>', hint: usage })
+const capture = Effect.fn('src capture')(function* (parsed: Parsed, source: ShootSource) {
+  const layout = yield* Scratch.layout
+  const json = parsed.switches.has('--json')
+  const wanted = parsed.flags.get('--feature')
+  if (wanted !== undefined) {
+    const split = splitFeature(wanted)
+    if (Option.isNone(split)) return yield* new UsageError({ message: `--feature ${wanted} is not <plugin>/<id>`, hint: usage })
+    const [plugin, feature] = split.value
+    const target = yield* resolveFeature({ repoRoot: layout.root, plugin, feature })
+    const viewportsShot = yield* viewportsOf(parsed)
     const files = yield* shoot({
       ...source,
-      name,
-      at: parsed.flags.get('--at') ?? '/',
-      expect: parsed.flags.get('--expect'),
+      name: target.name,
+      at: target.at,
+      expect: target.expect,
       steps: parsed.steps,
-      viewports: yield* viewportsOf(parsed),
-      phoneTap: parsed.flags.get('--phone-tap'),
+      viewports: viewportsShot,
+      phoneTap: target.phoneTap,
     })
-    return yield* Console.log(json ? JSON.stringify(files) : files.join('\n'))
+    const captures = viewportsShot.flatMap((viewport, index): ReadonlyArray<Capture> => {
+      const file = files[index]
+      return file === undefined ? [] : [{ viewport, file }]
+    })
+    yield* Console.log(json ? JSON.stringify(files) : files.join('\n'))
+    if (!parsed.switches.has('--update')) return
+    const written = yield* copyProofs({ repoRoot: layout.root, writes: yield* proofWrites({ target, captures }) })
+    return yield* Console.log(json ? JSON.stringify({ updated: written }) : `→ updated ${written.join(', ')}`)
+  }
+  const name = parsed.flags.get('--name')
+  if (name === undefined) return yield* new UsageError({ message: 'shot needs --name or --feature <plugin>/<id>', hint: usage })
+  const files = yield* shoot({
+    ...source,
+    name,
+    at: parsed.flags.get('--at') ?? '/',
+    expect: parsed.flags.get('--expect'),
+    steps: parsed.steps,
+    viewports: yield* viewportsOf(parsed),
+    phoneTap: parsed.flags.get('--phone-tap'),
   })
+  return yield* Console.log(json ? JSON.stringify(files) : files.join('\n'))
+})
 
 /** `shot --url`: the remote page as is, or the repo's web app served locally against a transport-only `notre serve`. */
-const remoteShot = (parsed: Parsed) =>
-  Effect.gen(function* () {
-    const layout = yield* Scratch.layout
-    const target = yield* remoteOf(parsed)
-    const evidence = yield* evidenceOf(parsed)
-    if (target.webUrl !== undefined) {
-      const token = target.token
-      return yield* capture(parsed, {
-        url: target.webUrl,
-        evidence,
-        log: undefined,
-        connection: target.pageConnected ? undefined : Option.isSome(token) ? remotePage({ target, token: token.value }) : undefined,
-      })
-    }
+const remoteShot = Effect.fn('remote shot')(function* (parsed: Parsed) {
+  const layout = yield* Scratch.layout
+  const target = yield* remoteOf(parsed)
+  const evidence = yield* evidenceOf(parsed)
+  if (target.webUrl !== undefined) {
     const token = target.token
-    if (Option.isNone(token))
-      return yield* new UsageError({
-        message: `the remote installation at ${target.url} needs a token`,
-        hint: 'Pass --token secret:ALIAS and export NOTRECODE_SECRET_ALIAS=<a token from that server’s server.tokens>.',
-      })
-    return yield* Effect.scoped(
-      Effect.gen(function* () {
-        const url = yield* serveRemoteApp({ target, token: token.value, webRoot: layout.webDirectory, evidence })
-        return yield* capture(parsed, { url, evidence, log: undefined })
-      }),
-    )
-  })
+    return yield* capture(parsed, {
+      url: target.webUrl,
+      evidence,
+      log: undefined,
+      connection: target.pageConnected ? undefined : Option.isSome(token) ? remotePage({ target, token: token.value }) : undefined,
+    })
+  }
+  const token = target.token
+  if (Option.isNone(token))
+    return yield* new UsageError({
+      message: `the remote installation at ${target.url} needs a token`,
+      hint: 'Pass --token secret:ALIAS and export NOTRECODE_SECRET_ALIAS=<a token from that server’s server.tokens>.',
+    })
+  return yield* Effect.scoped(
+    Effect.gen(function* () {
+      const url = yield* serveRemoteApp({ target, token: token.value, webRoot: layout.webDirectory, evidence })
+      return yield* capture(parsed, { url, evidence, log: undefined })
+    }),
+  )
+})
 
 /** `smoke --url`: the remote installation answers with the token, a real thread reaches the app, nothing local starts. */
 const remoteSmoke = (parsed: Parsed) => {
@@ -632,7 +641,7 @@ const remoteSmoke = (parsed: Parsed) => {
     const path = yield* Path.Path
     if (evidence === undefined) return
     yield* fs.writeFileString(path.join(evidence, 'smoke.txt'), `${transcript.join('\n')}\n`).pipe(Effect.ignore)
-    yield* Console.log(`\nevidence: ${evidence} (smoke.txt, remote-desktop.png, remote-phone.png)`)
+    yield* Console.log(`\nevidence: ${evidence} (smoke.txt, remote-desktop.webp, remote-phone.webp)`)
   })
   return body.pipe(Effect.ensuring(report))
 }

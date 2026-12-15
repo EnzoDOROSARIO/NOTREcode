@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /**
@@ -34,9 +34,42 @@ export type ServeRestarted = typeof ServeRestarted.Type
 export const serveRestart = defineOperation({
   id: 'serve.restart',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Restarts this installation's `notre serve` on the build installed now, interrupting nothing: a new server boots, takes the same port over, and the old one stops accepting, finishes the turns it drives (external CLI turns included, up to its drain cap) and exits, while open pages reconnect and resume their streams. Answers once the new server is started; `notre serve --restart` waits until it serves. Runs only when the user asked.",
   input: Schema.Struct({}),
   output: ServeRestarted,
   error: ServeRestartFailed,
+})
+
+/**
+ * A restart whose next server stopped before it served (owner 2026-12-14: the Update panel kept saying "restart the server
+ * to run it" while the new build had refused the config, and the reason sat in serve.log). Written by whoever saw the
+ * next server die, the old server or `notre serve --restart`, to `<home>/logs/restart-failed.json`; cleared once a
+ * server serves. `error` and `hint` are the lines the next server printed.
+ */
+export const RestartFailure = Schema.Struct({
+  /** When it was seen, epoch milliseconds. */
+  at: Schema.Int,
+  /** The pid of the server that stopped, when known. */
+  nextPid: Schema.NullOr(Schema.Int),
+  /** The build it would have run (`installation.version`'s commit, short), when known. */
+  target: Schema.NullOr(Schema.String),
+  error: Schema.String,
+  hint: Schema.String,
+  /** Where the whole output is. */
+  log: Schema.String,
+})
+export type RestartFailure = typeof RestartFailure.Type
+
+/** The file a failed restart is recorded in, relative to the home. */
+export const restartFailurePath = ['logs', 'restart-failed.json'] as const
+
+export const serveRestartFailure = defineOperation({
+  id: 'serve.restartFailure',
+  kind: 'query',
+  description:
+    "The last restart of this installation's `notre serve` whose next server stopped before it served: when, the build it would have run, the error and hint it printed and its log; null when the last restart served. Changes nothing.",
+  input: Schema.Struct({}),
+  output: Schema.NullOr(RestartFailure),
 })

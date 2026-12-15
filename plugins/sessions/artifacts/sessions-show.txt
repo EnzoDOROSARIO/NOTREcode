@@ -1,0 +1,12 @@
+$ notre sessions show claude:claude-1
+Flaky login
+claude:claude-1 · 3 messages · /work/app · <home>/.claude/projects/-work-app/claude-1.jsonl
+
+[1] user · <time>
+The login test is flaky on CI, find out why
+
+[2] assistant · <time>
+The login test races the session cookie; I will read the test.
+
+[3] tool · <time>
+await login(); expect(cookie) // token=[REDACTED:api-key]

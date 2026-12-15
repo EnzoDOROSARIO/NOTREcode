@@ -69,6 +69,7 @@ export const makeCliLedger = Effect.fn('agent cli ledger open')(function* (optio
           .pipe(Effect.andThen(fs.writeFileString(fileOf(write.pid), encodeEntry({ pid: write.pid, owner: host.pid, runtime, runId: write.runId }))))
       : fs.remove(fileOf(write.pid))
   yield* Effect.forkIn(Effect.forever(Effect.flatMap(Queue.take(writes), write => Effect.ignore(apply(write)))), options.scope)
+
   const writer: CliLedgerWriter = {
     record: (pid, runId) => void Queue.offerUnsafe(writes, { _tag: 'record', pid, runId }),
     forget: pid => void Queue.offerUnsafe(writes, { _tag: 'forget', pid }),

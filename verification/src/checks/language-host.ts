@@ -20,7 +20,7 @@ const reloads = 100
  */
 const boundKib = 256
 
-/** One line of `bench/reload-rss.ts`'s report, read back: what the run measured. */
+/** One line of `verification/bench/reload-rss.ts`'s report, read back: what the run measured. */
 export interface Reading {
   readonly kind: string
   readonly reloads: number
@@ -146,6 +146,7 @@ export const languageHostReloadRss: Check = {
           hint: 'Find what a generation holds after its drain: a module-level registry of retired generations, a parent still holding the child, or a scope that is never closed. Run `node --expose-gc packages/language-host/bench/reload-rss.ts <kind> 100` by hand and compare the two numbers.',
           evidence: lines,
         })
+
       return Checks.passed(
         `${verdicts.length} kind(s) released their generation on drain, worst ${Math.max(...verdicts.map(verdict => verdict.kibPerReload))} KiB per reload against a bound of ${ReloadRss.boundKib} KiB`,
         lines,

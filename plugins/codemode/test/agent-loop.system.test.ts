@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { runsApprove } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
@@ -39,12 +39,12 @@ return 'done'
             home: dirs.home,
             workspace: dirs.workspace,
             approvals: { defaultMode: 'ask' },
-            agentLoop: { agents: [{ id: 'coder', model, tools: ['fs.write', 'code.run'] }] },
+            agentLoop: { agents: [{ id: 'coder', model, tools: ['fs.write', 'codemode.run'] }] },
             codemode: { agents: { coder: 'codemode' } },
             turns: [
               request => {
                 requests.push(request)
-                return { toolCalls: [{ name: 'code_run', params: { code: program } }] }
+                return { toolCalls: [{ name: 'codemode_run', params: { code: program } }] }
               },
               request => {
                 requests.push(request)
@@ -73,7 +73,7 @@ return 'done'
   )
 
   it.live(
-    'a turn offers only code_run with the typed api, the program parks on approval, resumes, and the model gets its value',
+    'a turn offers only codemode_run with the typed api, the program parks on approval, resumes, and the model gets its value',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -85,12 +85,12 @@ return 'done'
             home: dirs.home,
             workspace: dirs.workspace,
             approvals: { defaultMode: 'ask' },
-            agentLoop: { agents: [{ id: 'coder', model, tools: ['fs.read', 'fs.write', 'fs.glob', 'code.run'] }] },
+            agentLoop: { agents: [{ id: 'coder', model, tools: ['fs.read', 'fs.write', 'fs.glob', 'codemode.run'] }] },
             codemode: { agents: { coder: 'codemode' } },
             turns: [
               request => {
                 requests.push(request)
-                return { toolCalls: [{ name: 'code_run', params: { code: program } }] }
+                return { toolCalls: [{ name: 'codemode_run', params: { code: program } }] }
               },
               request => {
                 requests.push(request)
@@ -108,7 +108,7 @@ return 'done'
             const first = requests[0]
             assert.deepStrictEqual(
               first?.tools?.map(tool => tool.name),
-              ['code_run'],
+              ['codemode_run'],
             )
             assert.include(first?.system ?? '', '# Code mode')
             assert.include(first?.system ?? '', 'readonly fs: Operations.fs.Api')

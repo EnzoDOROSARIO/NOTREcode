@@ -1,9 +1,13 @@
 import { Host, titleProcess } from '@notrecode/host'
-import { contribute, CurrentInvocation, definePlugin, type KernelShape, Verdict, whenLoaded, withInvocation } from '@notrecode/kernel'
-import { bootRecovery, type NotrecodeConfig, recoveryConcurrency, type RuntimeShape } from '@notrecode/runtime'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { bootRecovery, type NotrecodeConfig, recoveryConcurrency, RestartFailures, type RuntimeShape } from '@notrecode/runtime'
 import { RecoveryReport, runsStart } from '@notrecode/runs/contracts'
 import { ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
-import { Clock, Config, Deferred, Duration, Effect, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Stream } from 'effect'
+import { Clock, Config, Deferred, Duration, Effect, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import type { OutputShape } from './output.ts'
 import { served } from './served.ts'
@@ -76,12 +80,6 @@ const drainPoll = Schedule.spaced('250 millis')
 
 const DrivingRuns = Schema.Struct({ runIds: Schema.Array(Schema.String) })
 
-/** The part of `runs.recover`'s report a successor reads: the runs a lease still holds. */
-const RecoverReport = Schema.Struct({ leased: Schema.Array(Schema.Struct({ runId: Schema.String })) })
-
-/** How long a successor keeps asking `runs.recover` for runs a gone server still leased: the default 15 s lease, and margin. */
-const recoverWithin = Duration.seconds(30)
-
 /** The runs this process holds a live lease on; none when the runs plugin is off, so nothing is waited for. */
 const driving = (kernel: KernelShape) =>
   kernel.invokeEncoded('runs.driving', {}).pipe(
@@ -93,10 +91,11 @@ const driving = (kernel: KernelShape) =>
 /**
  * Hands the external CLI turns this server follows through a keeper to the successor (`agent.external.handover`): their
  * CLIs keep running under their keepers and the successor re-attaches, so the drain does not wait for them. None when
- * the agent runtimes are off.
+ * the agent runtimes are off. With `warmOnly` (a plain stop, not a take-over), only a warm session's turn is marked: the
+ * keeper keeps that CLI, while a turn's own keeper still stops its CLI when the server leaves.
  */
-const handOver = (kernel: KernelShape) =>
-  kernel.invokeEncoded('agent.external.handover', {}).pipe(
+const handOver = (kernel: KernelShape, options: { readonly warmOnly?: boolean } = {}) =>
+  kernel.invokeEncoded('agent.external.handover', options.warmOnly === true ? { warmOnly: true } : {}).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(DrivingRuns)),
     Effect.map(answer => new Set(answer.runIds)),
     Effect.orElseSucceed(() => new Set<string>()),
@@ -143,6 +142,7 @@ const watchSuccessor = (options: { readonly successor: Option.Option<number>; re
     if (Option.isNone(options.successor) || options.successor.value === host.pid) return { _tag: 'Kept' } satisfies Probation
     const pid = options.successor.value
     const died = yield* host.isAlive(pid).pipe(Effect.repeat({ schedule: drainPoll, while: alive => alive }), Effect.timeoutOption(options.probation))
+
     return Option.isSome(died) ? ({ _tag: 'Died', pid } satisfies Probation) : ({ _tag: 'Kept' } satisfies Probation)
   }).pipe(Effect.withSpan('serve handoff probation'))
 
@@ -241,20 +241,30 @@ const whenHandedOff = (options: {
       // steps, not whole turns.
       yield* options.runtime.stopBackground
       const handed = yield* handOver(options.kernel)
-      yield* options.kernel.invokeEncoded('runs.handover', {}).pipe(Effect.ignore)
-      const own = driving(options.kernel).pipe(Effect.map(ids => ids.filter(id => !handed.has(id))))
-      const runs = yield* own
+      // The runs this server was driving when it handed over, not what a fresh read finds once they released their
+      // leases at the step boundary: that read answered 0 while three turns were mid-step (2026-12-15 11:47).
+      const handover = yield* options.kernel.invokeEncoded('runs.handover', {}).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(DrivingRuns)),
+        Effect.orElseSucceed((): typeof DrivingRuns.Type => ({ runIds: [] })),
+      )
+      const own = handover.runIds.filter(id => !handed.has(id))
       const successorVersion = Option.flatMap(yield* served.recorded(home).pipe(Effect.orElseSucceed(() => Option.none())), record =>
         Option.fromNullishOr(record.version),
       )
       yield* options.out.status(
         restartedLine({ at: yield* Clock.currentTimeMillis, from: options.version, to: Option.getOrUndefined(successorVersion), pid: next }),
       )
+      // A restart that serves forgets the one that failed before it.
+      yield* RestartFailures.clear(home).pipe(Effect.ignore)
       yield* options.out.status(
-        `${next} passed its probation${handed.size === 0 ? '' : ` and re-attaches to ${String(handed.size)} CLI turn(s)`}; finishing the current step of ${String(runs.length)} run(s) before exiting (at most ${Duration.format(cap)})`,
+        `${next} passed its probation${handed.size === 0 ? '' : ` and re-attaches to ${String(handed.size)} CLI turn(s)`}; finishing the current step of ${String(own.length)} run(s) before exiting (at most ${Duration.format(cap)})`,
       )
-      if (runs.length === 0) return
-      const left = yield* own.pipe(Effect.repeat({ schedule: drainPoll, until: ids => ids.length === 0 }), Effect.timeoutOption(cap))
+      if (own.length === 0) return
+      const left = yield* driving(options.kernel).pipe(
+        Effect.map(ids => ids.filter(id => !handed.has(id))),
+        Effect.repeat({ schedule: drainPoll, until: ids => ids.length === 0 }),
+        Effect.timeoutOption(cap),
+      )
       if (Option.isNone(left)) yield* options.out.status(`drain cap reached: interrupting what this server still drives; ${next} resumes it from the journal`)
       return
     }
@@ -274,29 +284,28 @@ const startBackgroundWhenTrusted = (options: { readonly runtime: RuntimeShape; r
   }).pipe(Effect.withSpan('serve takeover background'))
 
 /**
- * The successor's side once it serves: when the replaced pid is gone, recover the runs it interrupted at its cap. A run
- * it finished needs nothing, and one it still leased was skipped by this server's boot recovery.
+ * A serving server's catch-up pass for the runs no project claims: one started over HTTP records no project, so the
+ * project-scoped pass at boot never lists it, and a warm turn's keeper can outlive the server that drove it. After a
+ * take-over it also waits for the replaced pid to leave first: that server's drives still hold their leases until then.
  */
-const recoverWhenGone = (options: { readonly kernel: KernelShape; readonly previous: number }) =>
+const recoverUnclaimed = (options: { readonly kernel: KernelShape; readonly previous: number | undefined; readonly scope: Scope.Scope }) =>
   Effect.gen(function* () {
     const host = yield* Host
-    yield* host.isAlive(options.previous).pipe(Effect.repeat({ schedule: drainPoll, while: alive => alive }))
-    // A process that exited without releasing a lease (its last heartbeat still counts) leaves the run `leased` until the
-    // lease lapses: ask again until nothing is leased, for at most a lease and a half past its pid's exit.
+    if (options.previous !== undefined) yield* host.isAlive(options.previous).pipe(Effect.repeat({ schedule: drainPoll, while: alive => alive }))
     // Every run the previous server drove, whatever project it recorded: one started over HTTP records none, and a
     // project-scoped pass (the boot's) never lists it.
     const invocation = yield* CurrentInvocation
     const { project: _project, ...unscoped } = invocation.scope
-    const recover = options.kernel.invokeEncoded('runs.recover', {}).pipe(
-      withInvocation({ ...invocation, scope: unscoped }),
-      Effect.flatMap(Schema.decodeUnknownEffect(RecoverReport)),
-      Effect.map(report => report.leased.length),
-    )
-    yield* recover.pipe(
-      Effect.repeat({ schedule: Schedule.spaced('1 second'), until: leased => leased === 0 }),
-      Effect.timeoutOption(recoverWithin),
-      Effect.catchCause(cause => Effect.logWarning('serve takeover: runs.recover failed; run `notre runs recover`', cause)),
-    )
+    const recover = options.kernel
+      .invokeEncoded('runs.recover', {})
+      .pipe(withInvocation({ ...invocation, scope: unscoped }), Effect.flatMap(Schema.decodeUnknownEffect(RecoveryReport)))
+    // The pass adopts a run by driving it to its end, and an external turn is minutes or hours: it runs in this server's
+    // scope (bootRecovery forks it, and its lease watch re-passes a run the dead server still leased), never under a
+    // timeout. A pass cut at a fixed cap released the adopted run's lease and left it `running` with no driver, which is
+    // the 2026-12-12 stuck warm turn: the keeper kept the CLI and nothing ever read its answer.
+    // The watch has to outlive this fiber (a pass rides an adopted run to its end), so it is forked into the server's
+    // own scope rather than a scope of ours.
+    yield* bootRecovery({ recover }).pipe(Effect.provideService(Scope.Scope, options.scope))
   }).pipe(Effect.withSpan('serve takeover recover'))
 
 /**
@@ -317,13 +326,26 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>()
   const host = yield* Host
   const scope = yield* Effect.scope
-  /** Once `pid` is gone, waits until this server serves again (it never let go, or rolled back); one it handed to for good never does. */
-  const watchSuccessor = Effect.fn('serve successor watch')(function* (pid: number) {
-    yield* host.isAlive(pid).pipe(Effect.repeat({ schedule: drainPoll, while: alive => alive }))
+  /**
+   * Once `pid` is gone, waits until this server serves again (it never let go, or rolled back), then records why the
+   * successor stopped from what it printed since `offset`, so the Update panel says the restart failed and why (owner
+   * 2026-12-14: it kept saying "restart the server to run it"). One it handed to for good never comes back here.
+   */
+  const watchSuccessor = Effect.fn('serve successor watch')(function* (started: { readonly pid: number; readonly log: string; readonly offset: number }) {
+    yield* host.isAlive(started.pid).pipe(Effect.repeat({ schedule: drainPoll, while: alive => alive }))
     yield* Ref.get(options.draining).pipe(Effect.repeat({ schedule: drainPoll, until: handedOff => !handedOff }))
+    const said = RestartFailures.describe({
+      output: yield* RestartFailures.outputSince(started.log, started.offset),
+      log: started.log,
+      retry: 'press Retry restart in the Update panel, or run `notre serve --restart`',
+    })
+    yield* RestartFailures.write(options.home, { at: yield* Clock.currentTimeMillis, nextPid: started.pid, target: null, ...said, log: started.log }).pipe(
+      Effect.ignore,
+    )
     yield* PubSub.publish(options.servingAgain, undefined)
   })
   const unit = yield* serviceUnit.current
+
   return Effect.gen(function* () {
     // launchd cannot hand an agent's process over: a successor started here would leave the agent unsupervised.
     if (unit !== undefined && host.platform === 'darwin')
@@ -332,10 +354,23 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
         hint: 'Run `notre serve --restart` in a terminal: it restarts the agent, which drains this server and starts the next one.',
       })
     const url = yield* Deferred.await(options.address)
+    const path = yield* Path.Path
+    const offset = yield* RestartFailures.logSize(path.join(options.home, 'logs', 'serve.log'))
     const started = yield* startSuccessor({ home: options.home, url, previousPid: host.pid, ownerPipe: options.ownerPipe, hot: options.hot })
-    yield* Effect.forkIn(watchSuccessor(started.nextPid), scope)
+    yield* Effect.forkIn(watchSuccessor({ pid: started.nextPid, log: started.log, offset }), scope)
+
     return started
   }).pipe(Effect.provideContext(services), Effect.provideService(Host, host))
 })
 
-export const serveHandoff = { handoffTo, whenHandedOff, recoverWhenGone, startBackgroundWhenTrusted, restartWith, drainGate, restartedLine } as const
+export const serveHandoff = {
+  handoffTo,
+  handOver,
+  driving,
+  whenHandedOff,
+  recoverUnclaimed,
+  startBackgroundWhenTrusted,
+  restartWith,
+  drainGate,
+  restartedLine,
+} as const

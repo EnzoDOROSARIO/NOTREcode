@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { eventsRecent } from '@notrecode/mcp/contracts'
 import { Effect, Fiber, Schema } from 'effect'
 import { integrationsEnqueue } from '../src/contracts.ts'
@@ -42,6 +42,7 @@ const refusedEntry = (options: { readonly notify?: boolean | undefined }) =>
     const entry = [...outcome.latest.values()][0]
     assert.strictEqual(entry?.status, 'refused', 'the failing check refused the landing')
     yield* runSettled(kernel, entry?.runId ?? '')
+
     return { kernel, thread, entry }
   })
 

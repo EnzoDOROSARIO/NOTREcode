@@ -1,4 +1,4 @@
-import type { Exposure } from '@notrecode/mcp/contracts'
+import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 import { agentContext } from './context-contracts.ts'
 import { agentContextInject } from './context-injection-contracts.ts'
 import { agentMode, agentPlanApprove } from './mode-contracts.ts'
@@ -66,5 +66,93 @@ export const agentLoopExposures: ReadonlyArray<Exposure> = [
     _tag: 'Internal',
     operation: agentContextInject.id,
     reason: 'only the agent loop invokes it, once per model step; plugins add to it through its finalize phase',
+  },
+]
+
+/** The harness catalog’s agent-loop rows, moved next to the plugin that owns them (composition wave 6c). */
+export const catalogEntries: ReadonlyArray<Exposure> = [
+  {
+    _tag: 'Tool',
+    operation: 'agents.list',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: ['{id}\t{model|default:(no model)}\t{approvalMode}\t{tools|count:available}/{tools|count} tools\t{description}{isDefault|yes:\t(default)}'],
+          empty: 'no agents configured; the default agent is always available.',
+        },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'agents.get',
+    cli: { capabilities: ['agent-loop'], path: ['agents', 'show'], aliases: [['agents', 'get']] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{id}\t{description}{isDefault|yes:\t(default)}',
+        'model     {model|default:(no model)}',
+        // An agent with no configured cap prints no step line (owner decision 2026-12-06: unset means no cap).
+        'approvals {approvalMode}[[ · max {maxSteps} steps]]',
+        'system    {systemPrompt}',
+        { each: 'tools', lines: ['tool      {operationId} ({toolName}){available|no: — not loaded}'] },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'agent.tools',
+    // Reading a tool set is two questions — what every call carries, and what a search can still find — so it answers
+    // as those two lists with their counts, not as the operation's JSON.
+    cli: { flags: { threadId: 'thread' } },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'agent {agent}  ·  {mode|map:none=no tool catalog,eager=the whole catalog in every call,deferred=deferred catalog (tools.search)}',
+        'offers {offered.tools} tools (~{offered.estimatedTokens} tokens per call)',
+        '',
+        'ALWAYS LOADED ({alwaysLoaded|count})',
+        { each: 'alwaysLoaded', lines: ['  {toolName|pad:22}{operationId}'] },
+        { when: '{mode|map:none=1,*=}', lines: ['', 'no catalog: this agent only ever sees the tools above'] },
+        {
+          when: '{mode|map:deferred=1,*=}',
+          lines: [
+            '',
+            'DEFERRED (search with tools.search)',
+            '{catalog.size} more tools (~{catalog.estimatedTokens} tokens), found one search at a time',
+            { each: 'loaded', lines: ['  loaded  {toolName|pad:22}{operationId}'], empty: '  none found on this thread yet' },
+          ],
+        },
+        { when: '{mode|map:eager=1,*=}', lines: ['', 'CATALOG  {catalog.size} tools (~{catalog.estimatedTokens} tokens) in every call'] },
+      ],
+    },
+  },
+
+  { _tag: 'Tool', operation: 'agent.context' },
+
+  { _tag: 'Tool', operation: 'agents.ofThread', render: { _tag: 'Text', lines: ['{id}\t{name|default:(unnamed)}'] } },
+
+  { _tag: 'Tool', operation: 'agent.steer' },
+
+  { _tag: 'Tool', operation: 'agent.interrupt' },
+
+  { _tag: 'Tool', operation: 'context.compact' },
+
+  { _tag: 'Internal', operation: 'agent.events', reason: 'subscription: turn progress the REPL, TUI and web views draw; runs.get is the exposed read' },
+
+  {
+    _tag: 'Internal',
+    operation: 'agent.stopCheck',
+    reason: 'seam: the agent loop asks it before a turn stops; Stop hooks and policies answer it with a finalize',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'agent.run',
+    reason: 'starts a model turn on pending messages: chat, -p, the REPL and the web composer call it after messages.send',
   },
 ]

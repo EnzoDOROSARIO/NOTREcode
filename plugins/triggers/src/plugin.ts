@@ -1,5 +1,10 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, KernelHandle, type KernelShape, raiseNotice, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { raiseNotice } from '@notrecode/kernel/notices'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { threadsGet } from '@notrecode/threads/contracts'
@@ -35,6 +40,7 @@ import {
 } from './contracts.ts'
 import { triggerExposures } from './exposures.ts'
 import { triggerActivity } from './activity.ts'
+import { catalogEntries as catalogRows } from './exposures.ts'
 import { defaultMaxDepth, makePipeline } from './pipeline.ts'
 import { triggerSource } from './source.ts'
 import { commandSources } from './sources/commands.ts'
@@ -42,9 +48,10 @@ import { eventSource, pluginSource, processSource, runSource, threadSource } fro
 import { cronSource, timerSource } from './sources/time.ts'
 import { makeStore, migrations, type StoredTrigger } from './store.ts'
 import { type Json, Template } from './template.ts'
-import { remindCommand, triggersSettingsSection } from './ui-metadata.ts'
+import { remindCommand, threadRemindersItem, triggersSettingsSection } from './ui-metadata.ts'
 import { expandWake } from './wake.ts'
 import { macLayer, verifyDelivery, WebhookConfig } from './webhook.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface TriggersOptions {
   /** Trigger hops one outside event may cause before a fire is refused as a loop. Default 3. */
@@ -270,7 +277,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           yield* validateRest(input)
           const invocation = yield* CurrentInvocation
           const at = yield* Clock.currentTimeMillis
-          const id = input.id ?? `trg_${crypto.randomUUID().slice(0, 8)}`
+          const id = input.id ?? `trg_${WallClock.randomId().slice(0, 8)}`
           const existing = yield* store.get(id)
           const base: Trigger = {
             id,
@@ -289,13 +296,14 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             updatedAt: at,
             summary: described.summary,
             fires: Option.match(existing, { onNone: () => 0, onSome: stored => stored.trigger.fires }),
-            lastFiredAt: Option.match(existing, { onNone: () => null, onSome: stored => stored.trigger.lastFiredAt }),
+            lastFiredAt: Option.getOrNull(Option.map(existing, stored => stored.trigger.lastFiredAt)),
           }
           const creator = Option.match(existing, { onNone: () => invocation.participant, onSome: stored => stored.trigger.creator })
           const trigger: Trigger = creator === undefined ? base : { ...base, creator }
           yield* store.put(trigger)
           yield* watchOperations(described.operations)
           yield* notify
+
           return trigger
         })
 
@@ -304,6 +312,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           yield* load(id)
           yield* store.setEnabled(id, enabled)
           yield* notify
+
           return (yield* load(id)).trigger
         })
 
@@ -376,7 +385,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         Effect.gen(function* () {
           const at = yield* Clock.currentTimeMillis
           const fire: Fire = {
-            id: crypto.randomUUID(),
+            id: WallClock.randomId(),
             triggerId: trigger.id,
             triggerName: trigger.name,
             at,
@@ -546,7 +555,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           )
           if (verdict._tag === 'Rejected') {
             const fire: Fire = {
-              id: crypto.randomUUID(),
+              id: WallClock.randomId(),
               triggerId: trigger.id,
               triggerName: trigger.name,
               at: now,
@@ -573,6 +582,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             },
             mode: 'live',
           })
+
           return Option.match(fired, {
             onNone: () => respond(202, 'filtered: the event did not match the trigger’s where conditions'),
             onSome: fire => respond(webhookStatus[fire.outcome], `${fire.outcome}: ${fire.reason}`, fire),
@@ -580,6 +590,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         })
 
       return [
+        whenLoaded(exposeTools({ name: 'triggers-catalog', defaults: true, entries: catalogRows })),
         ...timerSource,
         ...cronSource,
         ...runSource,
@@ -629,6 +640,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
               const existing = yield* load(input.id)
               yield* store.remove(input.id)
               yield* notify
+
               return existing.trigger
             }),
         }),
@@ -666,6 +678,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
               const expanded = expandWake(input, threadId)
               if (expanded._tag === 'Invalid') return yield* new InvalidTrigger({ message: expanded.message, hint: expanded.hint })
               const trigger = yield* save(expanded.spec, { origin: 'api', file: null })
+
               return { trigger, summary: `${trigger.name}: ${trigger.summary}${trigger.once ? ' (once)' : ''} → wakes ${threadId}` }
             }),
         }),
@@ -696,7 +709,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         // The activity kind: contributed only when the activity plugin is in the generation too.
         ...triggerActivity,
         // The page's "Remind me" rows and command: the shell lists them only while this plugin is on.
-        contributeUi({ plugin: 'triggers', entries: [remindCommand, triggersSettingsSection] }),
+        contributeUi({ plugin: 'triggers', entries: [remindCommand, threadRemindersItem, triggersSettingsSection] }),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         ...[
           exposeTools({

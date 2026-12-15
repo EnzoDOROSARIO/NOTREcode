@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, Fiber } from 'effect'
 import { runsDriving, runsStart } from '../src/index.ts'
 import { fixtureAppend, platform, restart, scratch } from './fixtures.ts'
@@ -11,6 +12,7 @@ const gate = (line: string) =>
   Effect.gen(function* () {
     const reached = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()
+
     const plugin = definePlugin({
       id: 'gate',
       version: '1.0.0',

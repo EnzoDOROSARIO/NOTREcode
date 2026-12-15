@@ -25,7 +25,7 @@ describe('the typed URL state', () => {
   it('decodes every parameter it owns, and the new-thread page from an empty search', () => {
     assert.deepStrictEqual(PageUrl.decode(''), PageUrl.initial)
     assert.deepStrictEqual(
-      PageUrl.decode('?thread=t1&panel=p2&view=usage&settings=island:health&discover=goals&pluginsQ=git&plugin=goals'),
+      PageUrl.decode('?thread=t1&panel=p2&view=usage&settings=island:health&configQ=git'),
       // Spelled from the defaults, so a new parameter states its own case here instead of failing this one.
       {
         ...PageUrl.initial,
@@ -33,9 +33,7 @@ describe('the typed URL state', () => {
         panel: 'p2',
         view: 'usage',
         settings: 'island:health',
-        discover: 'goals',
-        pluginsQ: 'git',
-        plugin: 'goals',
+        configQ: 'git',
       },
     )
   })
@@ -46,8 +44,8 @@ describe('the typed URL state', () => {
 
   it('writes what differs from the default, over a search it does not own', () => {
     const state = stateOf({ thread: 't1', view: 'usage' })
-    assert.strictEqual(PageUrl.patch('?as=alex&relay=1', patchOf(state)), '?as=alex&relay=1&thread=t1&view=usage')
-    assert.strictEqual(PageUrl.patch('?as=alex', patchOf(PageUrl.initial)), '?as=alex', 'a default state writes nothing and drops nothing')
+    assert.strictEqual(PageUrl.patch('?as=mine&relay=1', patchOf(state)), '?as=mine&relay=1&thread=t1&view=usage')
+    assert.strictEqual(PageUrl.patch('?as=mine', patchOf(PageUrl.initial)), '?as=mine', 'a default state writes nothing and drops nothing')
   })
 
   it('round-trips, so a reload or a shared link lands on the same place', () => {
@@ -61,8 +59,8 @@ describe('the typed URL state', () => {
   })
 
   it('patches one parameter without dropping the others or reordering them', () => {
-    assert.strictEqual(PageUrl.patch('?as=alex&thread=t1', { thread: 't2', panel: 'p1' }), '?as=alex&thread=t2&panel=p1')
-    assert.strictEqual(PageUrl.patch('?as=alex&thread=t1&view=usage', { thread: null, view: null }), '?as=alex')
+    assert.strictEqual(PageUrl.patch('?as=mine&thread=t1', { thread: 't2', panel: 'p1' }), '?as=mine&thread=t2&panel=p1')
+    assert.strictEqual(PageUrl.patch('?as=mine&thread=t1&view=usage', { thread: null, view: null }), '?as=mine')
     assert.strictEqual(PageUrl.patch('', { configQ: 'release notes' }), '?configQ=release+notes')
     assert.strictEqual(PageUrl.patch('?view=x', { view: 'x' }), '?view=x', 'an unchanged patch keeps the URL it was given')
   })
@@ -85,13 +83,13 @@ describe('a view takes its parameters with it when it leaves the screen', () => 
 
   it('drops Settings’ parameters once Settings is off screen, the board’s staying while it shows', () => {
     const left = PageUrl.scope({
-      search: '?panel=p198&view=backlog.board&settings=plugins&pluginsQ=git&pluginsTag=ui&p.backlog.board.layout=list',
+      search: '?panel=p198&view=backlog.board&settings=plugins&configQ=git&configOnly=1&p.backlog.board.layout=list',
       owners,
       showing: ['backlog.board'],
       stash: {},
     })
     assert.strictEqual(left.search, '?panel=p198&view=backlog.board&p.backlog.board.layout=list')
-    assert.deepStrictEqual(left.stash, { settings: { settings: 'plugins', pluginsQ: 'git', pluginsTag: 'ui' } })
+    assert.deepStrictEqual(left.stash, { settings: { settings: 'plugins', configQ: 'git', configOnly: '1' } })
   })
 
   it('puts a view’s parameters back when it shows again, without overwriting what the address bar names', () => {
@@ -99,14 +97,14 @@ describe('a view takes its parameters with it when it leaves the screen', () => 
       search: '?view=settings&settings=general',
       owners,
       showing: ['settings'],
-      stash: { settings: { settings: 'plugins', pluginsQ: 'git' }, memory: { 'p.memory.q': 'deploy' } },
+      stash: { settings: { settings: 'plugins', configQ: 'git' }, memory: { 'p.memory.q': 'deploy' } },
     })
-    assert.strictEqual(back.search, '?view=settings&settings=general&pluginsQ=git')
+    assert.strictEqual(back.search, '?view=settings&settings=general&configQ=git')
     assert.deepStrictEqual(back.stash, { memory: { 'p.memory.q': 'deploy' } })
   })
 
   it('keeps what no scoped view owns: the thread list, the participant, a plugin outside the layout', () => {
-    const search = '?as=alex&thread=t1&view=thread&p.threads.q=bug&p.health.tab=usage'
+    const search = '?as=mine&thread=t1&view=thread&p.threads.q=bug&p.health.tab=usage'
     assert.strictEqual(PageUrl.scope({ search, owners, showing: ['thread'], stash: {} }).search, search)
   })
 

@@ -50,6 +50,7 @@ const shellWords = Effect.fnUntraced(function* (options: PtyOptions) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const shell = yield* PortableCommands.resolveWindowsShell({ fs, path })({ ...(yield* host.env), ...options.env })
+
   const env = shell.kind === 'posix' && (options.env['SHELL'] ?? '') === '' ? { ...options.env, SHELL: 'bash' } : options.env
   return { words: PortableCommands.shellInvocation(shell, options.command), env }
 })
@@ -167,6 +168,7 @@ const bunPty = Effect.fn('pty spawn bun')(function* (bun: BunRuntime, options: P
     ),
     Effect.forkScoped,
   )
+
   const opened: Pty = {
     pid: spawned.pid,
     write: data => void terminal.write(data),
@@ -226,6 +228,7 @@ const nodePty = Effect.fn('pty spawn node')(function* (options: PtyOptions, word
         Effect.map(found => (found._tag === 'Some' ? found.value : pty.pid)),
       )
     : pty.pid
+
   const opened: Pty = {
     pid,
     write: data => pty.write(data),

@@ -7,8 +7,8 @@
 │ │ › ○ no organization · membership is off `notre orgs create <id>` turns … │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
-│ │                                                                          │ │
 │ │  ! no organization yet: `notre orgs create <id>` makes one               │ │
+│ │ [⏎] Who is in  [i] Invitations  [esc] close                              │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

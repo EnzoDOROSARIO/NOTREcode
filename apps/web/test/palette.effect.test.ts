@@ -4,11 +4,12 @@ import { HtmlCommand } from '@effect/ui/html'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { OperationDenied } from '@notrecode/kernel'
-import type { PaletteScope } from '@notrecode/runtime-contracts/ui'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import type { PaletteFallback, PaletteScope } from '@notrecode/runtime-contracts/ui'
 import { Effect } from 'effect'
 import {
   FocusFirstField,
+  FocusInput,
   LoadTools,
   PaletteEvents,
   PaletteMessage,
@@ -16,11 +17,14 @@ import {
   type PaletteProps,
   paletteRows,
   ReadPicks,
+  ReadRows,
   ReadScopes,
   RunTool,
 } from '../src/web/views/palette-component.ts'
 import { loadShellActions, type PaletteContext } from '../src/web/views/palette.ts'
 import { loadPaletteTools, type PaletteTool } from '../src/web/views/palette-tools.ts'
+import { pageRegistry } from '../src/web/shell/page-registry.ts'
+import { threadRowKind } from '@notrecode/threads/ui-metadata'
 
 /**
  * The command palette's body as an Effect UI component (`plans/30-effect-ui.md`, phase 3): its query, rows, keys, search
@@ -36,7 +40,6 @@ const context: PaletteContext = {
   busy: false,
   runFailed: false,
   pendingApproval: null,
-  pendingReview: null,
   composerOpen: true,
   canSend: false,
   canAttach: true,
@@ -52,6 +55,7 @@ const props = (seed: Partial<PaletteProps> = {}): PaletteProps => ({
   object: null,
   objectOnly: false,
   sheet: false,
+  capture: null,
   ...seed,
 })
 
@@ -93,11 +97,116 @@ const filesScope: PaletteScope = {
 const found = (query: string, rows: ReadonlyArray<{ readonly target: string; readonly label: string }> = []) =>
   PaletteMessage.ScopesFound({
     query,
-    read: { scopes: [threadsScope], rows: { [threadsScope.id]: rows.map(row => ({ ...row, detail: 'Working · 10m', state: 'working' })) }, error: '' },
+    read: {
+      scopes: [threadsScope],
+      rows: { [threadsScope.id]: rows.map(row => ({ ...row, detail: 'Working · 10m', state: 'working' })) },
+      error: '',
+      failures: {},
+    },
   })
 
+/** The Threads scope as the plugin declares it: its rows' noun, glyph and plate tone. */
+const identified: PaletteScope = { ...threadsScope, kind: 'Thread', icon: 'chat', tone: 'thread', rowKind: 'thread' }
+
+const identifiedRows = (state: string) =>
+  PaletteMessage.ScopesFound({
+    query: '',
+    read: {
+      scopes: [identified],
+      rows: { [identified.id]: [{ target: 'th-1', label: 'Lead roadmap', detail: 'dev/notrecode · 1m', state }] },
+      error: '',
+      failures: {},
+    },
+  })
+
+/** A scope whose rows the page can create, as the backlog's own scope declares it: the row a failed read must not offer. */
+const captureScope: PaletteScope = {
+  _tag: 'PaletteScope',
+  plugin: 'backlog',
+  id: 'backlog.items',
+  title: 'Backlog',
+  rank: 40,
+  search: { operation: 'backlog.list', input: { search: '{query}' }, list: 'items', target: 'id', label: ['{title}'] },
+  open: { command: 'page.panel.open', input: { kind: 'backlog.board', params: { item: '{target}' } } },
+  capture: {
+    operation: 'backlog.capture',
+    input: {},
+    label: ['Add “{query}” to backlog'],
+    title: 'New backlog item',
+    statuses: [{ value: 'inbox', label: 'Inbox' }],
+    hint: 'Type a title, then pick a column.',
+    made: { label: ['Added “{title}”'] },
+  },
+}
+
 /** Two scopes with prefixes, nothing listed: the tabs and prefixes a plugin set contributes. */
-const twoScopes = (query: string) => PaletteMessage.ScopesFound({ query, read: { scopes: [threadsScope, filesScope], rows: {}, error: '' } })
+const twoScopes = (query: string) => PaletteMessage.ScopesFound({ query, read: { scopes: [threadsScope, filesScope], rows: {}, error: '', failures: {} } })
+
+/**
+ * The fallbacks two plugins contribute (council 2026-12-14, Raycast's `Use "…" with…`): a draft in a new thread for any
+ * dead query, and opening what the query spells as a path only when it looks like one.
+ */
+const contributedFallbacks: ReadonlyArray<PaletteFallback> = [
+  {
+    _tag: 'PaletteFallback',
+    plugin: 'threads',
+    id: 'threads.draft',
+    rank: 10,
+    when: 'noMatches',
+    label: ['Draft new thread'],
+    icon: 'plus',
+    tone: 'thread',
+    keywords: 'new thread draft compose write',
+    command: 'page.thread.new',
+    input: { draft: '{query}' },
+  },
+  {
+    _tag: 'PaletteFallback',
+    plugin: 'tools-core',
+    id: 'tools-core.open-path',
+    rank: 50,
+    when: 'path',
+    pattern: '[/\\\\~]|\\.[A-Za-z0-9]+$',
+    label: ['Open {query}'],
+    icon: 'file',
+    tone: 'file',
+    keywords: 'path file open',
+    command: 'page.toolscore.files.open',
+    input: { path: '{query}' },
+  },
+]
+
+/** The files fallback, as tools-core declares it: it acts inside a thread. */
+const threadFallback: PaletteFallback = {
+  _tag: 'PaletteFallback',
+  plugin: 'tools-core',
+  id: 'tools-core.search-files',
+  rank: 40,
+  when: 'noMatches',
+  label: ['Search files'],
+  icon: 'search',
+  tone: 'file',
+  keywords: 'search files',
+  needsThread: true,
+  command: 'page.palette.open',
+  input: { query: 'f:{query}' },
+}
+
+const nothingWithThreadFallback = () =>
+  PaletteMessage.ScopesFound({
+    query: '',
+    read: { scopes: [threadsScope], rows: {}, error: '', failures: {}, fallbacks: [...contributedFallbacks, threadFallback] },
+  })
+
+const nothingScopesWithThreadFallback = (query: string) =>
+  PaletteMessage.ScopesFound({
+    query,
+    read: { scopes: [threadsScope], rows: {}, error: '', failures: {}, fallbacks: [...contributedFallbacks, threadFallback] },
+  })
+
+/** A read that matched nothing, with the fallbacks the plugins on this page contribute. */
+const nothing = (query: string) =>
+  PaletteMessage.ScopesFound({ query, read: { scopes: [threadsScope], rows: {}, error: '', failures: {}, fallbacks: contributedFallbacks } })
 
 const input = Locator.attr('id', 'palette-input')
 
@@ -106,12 +215,16 @@ const restingRows = () =>
   paletteRows(
     {
       prefilled: false,
+      answered: true,
       query: '',
       active: '',
       scope: '',
-      scoped: { scopes: [], rows: {}, error: '' },
+      menu: false,
+      scoped: { scopes: [], rows: {}, error: '', failures: {} },
       scopedQuery: '',
       pageTitle: '',
+      object: null,
+      before: null,
       loading: false,
       error: '',
       tools: [notesAdd],
@@ -122,6 +235,7 @@ const restingRows = () =>
       picks: {},
       result: null,
       running: false,
+      captured: null,
     },
     context,
   )
@@ -132,6 +246,7 @@ const opened = (seed: Partial<PaletteProps> = {}) =>
     yield* loadShellActions
     yield* loadPaletteTools
     const s = yield* HtmlScene.make(PaletteNoDeps, props(seed))
+
     s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [notesAdd] }))
     s.resolve(ReadScopes, found(''))
     return s
@@ -143,8 +258,8 @@ describe('the palette lists and runs', () => {
       yield* loadShellActions
       const s = yield* Story.make(PaletteNoDeps, props())
       s.expectHas(LoadTools)
-        .expectHas(HtmlCommand.Focus)
-        .resolve(HtmlCommand.Focus, { found: true })
+        .expectHas(FocusInput)
+        .resolve(FocusInput, PaletteMessage.Focused())
         .resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [notesAdd] }))
         .resolve(ReadScopes, found(''))
         .check(current => {
@@ -169,7 +284,7 @@ describe('the palette lists and runs', () => {
         .check(current =>
           assert.notInclude(
             current.pending.map(pending => pending.command.name),
-            HtmlCommand.Focus.name,
+            FocusInput.name,
           ),
         )
         .resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [notesAdd] }))
@@ -177,10 +292,75 @@ describe('the palette lists and runs', () => {
     }),
   )
 
+  // A phone has no keyboard caps: its sheet carries Cancel and a tappable Actions for the highlighted row (S7).
+  it.effect('a phone sheet carries its own bar: Cancel, and Actions for the highlighted row', () =>
+    Effect.gen(function* () {
+      const remove = pageRegistry.registerRowKind(threadRowKind)
+      try {
+        yield* loadShellActions
+        yield* loadPaletteTools
+        const s = yield* HtmlScene.make(PaletteNoDeps, props({ sheet: true }))
+        s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [threadTool('threads.archive', 'Archive')] }))
+          .resolve(ReadScopes, identifiedRows('idle'))
+          .expect(Locator.attr('id', 'palette-cancel'))
+          .toHaveText('Cancel')
+          // The highlighted row is the recent thread, which stands for an object: its actions are a tap away.
+          .expect(Locator.attr('id', 'palette-actions'))
+          .toHaveText('Actions')
+          .expect(Locator.attr('id', 'palette-footer'))
+          .toExist()
+      } finally {
+        remove()
+      }
+    }),
+  )
+
+  it.effect('draws skeleton bars, and no Enter or Actions key, until this open’s scopes read answers', () =>
+    Effect.gen(function* () {
+      yield* loadShellActions
+      const s = yield* HtmlScene.make(PaletteNoDeps, props())
+      // Council r4: the resting list drew Commands alone for as long as the Recent objects took to arrive, which read as
+      // "Recent is missing on desktop". The first frame is the loading strip and bars nothing can select.
+      s.expect(Locator.attr('id', 'palette-skeletons')).toExist()
+      s.expect(Locator.attr('data-value', 'action:thread.new')).toBeAbsent()
+      s.expect(Locator.attr('id', 'palette-footer')).toHaveText('EscClose')
+      s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] }))
+      s.resolve(FocusInput, PaletteMessage.Focused())
+      s.resolve(ReadScopes, found('', [{ target: 'th-1', label: 'Lead roadmap' }]))
+      s.expect(Locator.attr('id', 'palette-skeletons')).toBeAbsent()
+      s.expect(Locator.attr('data-value', 'action:thread.new')).toExist()
+      s.expect(Locator.attr('id', 'palette-footer')).toHaveText(/Open/)
+    }),
+  )
+
+  it.effect('a footer names only the ways out when the list has nothing to run', () =>
+    Effect.gen(function* () {
+      const s = yield* openedOn(twoScopes(''))
+      s.click(Locator.attr('id', 'palette-scope'))
+      s.click(Locator.attr('data-value', 'scope-choice:tools-core.files')).resolve(HtmlCommand.Focus, { found: true })
+      // An empty scope draws no row: Enter would run nothing, so the bar does not name it (council r4).
+      s.expect(Locator.attr('id', 'palette-empty')).toExist()
+      s.expect(Locator.attr('id', 'palette-footer')).toHaveText('EscClose')
+    }),
+  )
+
+  it.effect('a phone sheet hides Actions when no row is selectable, rather than disabling it', () =>
+    Effect.gen(function* () {
+      yield* loadShellActions
+      const s = yield* HtmlScene.make(PaletteNoDeps, props({ sheet: true }))
+      // A sheet runs no FocusInput, so the reads resolve without one.
+      s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] }))
+      s.resolve(ReadScopes, PaletteMessage.ScopesFound({ query: '', read: { scopes: [], rows: {}, error: '', failures: {} } }))
+      s.expect(Locator.attr('id', 'palette-cancel')).toHaveText('Cancel')
+      s.expect(Locator.attr('id', 'palette-actions')).toBeAbsent()
+      s.expect(Locator.attr('id', 'palette-footer')).toHaveText('Cancel')
+    }),
+  )
+
   it.effect('ArrowDown then Enter runs the second row as the shell action it stands for', () =>
     Effect.gen(function* () {
       const s = yield* opened()
-      s.resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(FocusInput, PaletteMessage.Focused())
       const rows = restingRows()
       const second = rows[1]
       assert.isDefined(second)
@@ -193,7 +373,7 @@ describe('the palette lists and runs', () => {
   it.effect('ArrowUp from the first row wraps to the last', () =>
     Effect.gen(function* () {
       const s = yield* opened()
-      s.resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(FocusInput, PaletteMessage.Focused())
       const rows = restingRows()
       const last = rows[rows.length - 1]
       s.keydown(input, 'ArrowUp').resolve(RevealListRow, undefined)
@@ -204,10 +384,12 @@ describe('the palette lists and runs', () => {
   it.effect('a query reads the scopes once it rests, and Enter on a thread row opens it', () =>
     Effect.gen(function* () {
       const s = yield* opened()
-      s.resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(FocusInput, PaletteMessage.Focused())
       s.type(input, 'zzz release')
       s.expectExact(ReadScopes.make({ query: 'zzz release', threadId: 't1' }))
-      s.expect(Locator.attr('id', 'palette-empty')).toHaveText('Searching…')
+      // S6: a read in flight shows its strip over the list already read, never a sentence the keys could not act on.
+      s.expect(Locator.attr('id', 'palette-loading')).toExist()
+      s.expect(Locator.attr('id', 'palette-empty')).toBeAbsent()
       s.resolve(ReadScopes, found('zzz release', [{ target: 'th-9', label: 'Release notes' }]))
       s.expect(Locator.attr('data-value', 'scope:threads.threads:th-9')).toExist()
       // ⌘Enter opens a thread in a new tab from the thread list; Enter here opens it in place, so the row prints no key.
@@ -217,25 +399,30 @@ describe('the palette lists and runs', () => {
     }),
   )
 
-  it.effect('opens on the recent threads, which a click on Threads lists alone, and t: opens that tab with the rest typed', () =>
+  it.effect('opens on the recent threads; the scope chip lists one scope alone, and t: picks it with the rest typed', () =>
     Effect.gen(function* () {
       yield* loadShellActions
       const s = yield* HtmlScene.make(PaletteNoDeps, props())
-      s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] })).resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] })).resolve(FocusInput, PaletteMessage.Focused())
       s.resolve(ReadScopes, found('', [{ target: 'th-1', label: 'Lead roadmap' }]))
       s.expect(Locator.attr('data-value', 'scope:threads.threads:th-1')).toExist()
-      s.expect(Locator.attr('id', 'palette-tab-threads-threads')).toHaveAttribute('aria-selected', 'false')
-      s.click(Locator.attr('id', 'palette-tab-threads-threads')).resolve(HtmlCommand.Focus, { found: true })
-      s.expect(Locator.attr('id', 'palette-tab-threads-threads')).toHaveAttribute('aria-selected', 'true')
+      s.expect(Locator.attr('id', 'palette-scope')).toHaveText('Everything')
+      // The chip's menu is the one scope control (council 2026-12-14).
+      s.click(Locator.attr('id', 'palette-scope'))
+      s.expect(Locator.attr('id', 'palette-scope-menu')).toExist()
+      s.expect(Locator.attr('data-value', 'scope-choice:threads.threads')).toHaveText('Threadst:')
+      s.click(Locator.attr('data-value', 'scope-choice:threads.threads')).resolve(HtmlCommand.Focus, { found: true })
+      s.expect(Locator.attr('id', 'palette-scope')).toHaveText('Threads')
+      s.expect(Locator.attr('id', 'palette-scope-menu')).toBeAbsent()
       s.expect(Locator.attr('data-value', 'action:thread.new')).toBeAbsent()
       // Backspace in the empty field goes back to Everything, as Raycast leaves a nested page.
       s.keydown(input, 'Backspace').resolve(HtmlCommand.Focus, { found: true })
-      s.expect(Locator.attr('id', 'palette-tab-everything')).toHaveAttribute('aria-selected', 'true')
+      s.expect(Locator.attr('id', 'palette-scope')).toHaveText('Everything')
       s.type(input, 't')
       s.type(input, 't:')
-      s.expect(Locator.attr('id', 'palette-tab-threads-threads')).toHaveAttribute('aria-selected', 'true')
+      s.expect(Locator.attr('id', 'palette-scope')).toHaveText('Threads')
       s.type(input, 'lead')
-      s.expect(Locator.attr('id', 'palette-tab-threads-threads')).toHaveAttribute('aria-selected', 'true')
+      s.expect(Locator.attr('id', 'palette-scope')).toHaveText('Threads')
       s.expectExact(ReadScopes.make({ query: 'lead', threadId: 't1' }))
       s.resolve(ReadScopes, found('lead', [{ target: 'th-1', label: 'Lead roadmap' }]))
       s.expect(Locator.attr('data-value', 'scope:threads.threads:th-1')).toExist()
@@ -245,7 +432,7 @@ describe('the palette lists and runs', () => {
   it.effect('marks the characters a query matched, and prints a row’s key beside it', () =>
     Effect.gen(function* () {
       const s = yield* opened()
-      s.resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(FocusInput, PaletteMessage.Focused())
       const newThread = Locator.attr('data-value', 'action:thread.new')
       s.expect(Locator.inside(newThread, Locator.attr('aria-label', 'Shortcut G then N'))).toExist()
       s.expect(Locator.inside(newThread, Locator.tag('kbd'))).toHaveCount(2)
@@ -260,7 +447,7 @@ describe('the palette lists and runs', () => {
   it.effect('Tab asks the agent: a new thread with the query in its message box, as DSH’s Ask DSH; the button does the same', () =>
     Effect.gen(function* () {
       const s = yield* opened()
-      s.resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(FocusInput, PaletteMessage.Focused())
       s.type(input, 'plan the palette')
       s.resolve(ReadScopes, found('plan the palette'))
       const asked = PaletteEvents.Ran({ command: { id: 'page.thread.new', input: { draft: 'plan the palette' } } })
@@ -272,11 +459,10 @@ describe('the palette lists and runs', () => {
   it.effect('Change theme… opens its page instead of running, Enter runs a row there, and Backspace comes back', () =>
     Effect.gen(function* () {
       const s = yield* opened()
-      s.resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(FocusInput, PaletteMessage.Focused())
       // Two ways in share one page (owner round 41): Change theme… and Appearance.
       s.click(Locator.attr('data-value', 'action:theme.choose:page:pick')).resolve(HtmlCommand.Focus, { found: true })
-      s.expect(Locator.attr('id', 'palette-tab-page')).toHaveAttribute('aria-selected', 'true')
-      s.expect(Locator.attr('id', 'palette-tab-page')).toHaveText('Change theme…')
+      s.expect(Locator.attr('id', 'palette-scope')).toHaveText('Change theme…')
       s.expect(Locator.attr('data-value', 'action:thread.new')).toBeAbsent()
       s.type(input, 'dark')
       s.resolve(ReadScopes, found('dark'))
@@ -284,15 +470,80 @@ describe('the palette lists and runs', () => {
       s.type(input, '')
       s.resolve(ReadScopes, found(''))
       s.keydown(input, 'Backspace').resolve(HtmlCommand.Focus, { found: true })
-      s.expect(Locator.attr('id', 'palette-tab-page')).toBeAbsent()
+      s.expect(Locator.attr('id', 'palette-scope')).toHaveText('Everything')
       s.expect(Locator.attr('data-value', 'action:thread.new')).toExist()
+    }),
+  )
+
+  it.effect('a query nothing matches lists the plugins’ fallbacks under one heading, the first selected, and Enter drafts', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.resolve(FocusInput, PaletteMessage.Focused())
+      s.type(input, 'zzz')
+      s.resolve(ReadScopes, nothing('zzz'))
+      // One heading over the block, as Raycast's `Use "…" with…`: the rows say what they do, not what was typed again.
+      s.expect(Locator.attr('id', 'palette-section-fallback')).toHaveText('Use "zzz" with…')
+      s.expect(Locator.attr('data-value', 'fallback:threads:threads.draft')).toExist()
+      s.expect(Locator.attr('data-value', 'fallback:threads:threads.draft')).toHaveAttribute('aria-selected', 'true')
+      // A path row waits for a query that looks like a path.
+      s.expect(Locator.attr('data-value', 'fallback:tools-core:tools-core.open-path')).toBeAbsent()
+      // Enter drafts into a new thread's box and never sends.
+      s.keydown(input, 'Enter').emitted(PaletteEvents.Ran({ command: { id: 'page.thread.new', input: { draft: 'zzz' } } }))
+    }),
+  )
+
+  it.effect('a query that spells a path adds the plugin’s path fallback, last, and Enter opens it', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.resolve(FocusInput, PaletteMessage.Focused())
+      s.type(input, 'src/palette.ts')
+      s.resolve(ReadScopes, nothing('src/palette.ts'))
+      s.expect(Locator.attr('id', 'palette-section-fallback')).toHaveText('Use "src/palette.ts" with…')
+      s.expect(Locator.attr('data-value', 'fallback:tools-core:tools-core.open-path')).toExist()
+      s.keydown(input, 'ArrowDown').resolve(RevealListRow, undefined)
+      s.keydown(input, 'Enter').emitted(PaletteEvents.Ran({ command: { id: 'page.toolscore.files.open', input: { path: 'src/palette.ts' } } }))
+    }),
+  )
+
+  // Council r3 + lead: a fallback that acts inside a thread is not offered while none is focused, so no row leads to a
+  // scope the palette itself hides (`tools-core.files` needs a thread).
+  it.effect('a fallback that needs a thread waits for one, and appears with it', () =>
+    Effect.gen(function* () {
+      const threadless = yield* openedOn(nothingWithThreadFallback(), { context: { ...context, threadId: '' } })
+      threadless.type(input, 'zzz')
+      threadless.resolve(ReadScopes, nothingScopesWithThreadFallback('zzz'))
+      threadless.expect(Locator.attr('data-value', 'fallback:threads:threads.draft')).toExist()
+      threadless.expect(Locator.attr('data-value', 'fallback:tools-core:tools-core.search-files')).toBeAbsent()
+    }),
+  )
+
+  it.effect('with a thread the same fallbacks are listed, the files one included', () =>
+    Effect.gen(function* () {
+      const s = yield* openedOn(nothingWithThreadFallback())
+      s.type(input, 'zzz')
+      s.resolve(ReadScopes, nothingScopesWithThreadFallback('zzz'))
+      s.expect(Locator.attr('data-value', 'fallback:threads:threads.draft')).toExist()
+      s.expect(Locator.attr('data-value', 'fallback:tools-core:tools-core.search-files')).toExist()
+    }),
+  )
+
+  it.effect('a pasted text does not wrap the no-match heading: the quoted query keeps both its ends', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.resolve(FocusInput, PaletteMessage.Focused())
+      // The council r4 verdict: the middle goes, so the words at both ends still say what was pasted (the create row
+      // clamps the same way, one helper for both).
+      const pasted = `start-${'x'.repeat(48)}-finish`
+      s.type(input, pasted)
+      s.resolve(ReadScopes, nothing(pasted))
+      s.expect(Locator.attr('id', 'palette-section-fallback')).toHaveText(`Use "${pasted.slice(0, 18)}…${pasted.slice(-18)}" with…`)
     }),
   )
 
   it.effect('Escape closes it', () =>
     Effect.gen(function* () {
       const s = yield* opened()
-      s.resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(FocusInput, PaletteMessage.Focused())
       s.keydown(input, 'Escape').emitted(PaletteEvents.Closed())
     }),
   )
@@ -300,7 +551,7 @@ describe('the palette lists and runs', () => {
   it.effect('a refusal the shell seeded shows as an alert until the person types', () =>
     Effect.gen(function* () {
       const s = yield* opened({ error: 'the run is already finished' })
-      s.resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(FocusInput, PaletteMessage.Focused())
       s.expect(HtmlLocator.role('alert')).toHaveText('the run is already finished')
       s.type(input, 'new')
       s.expectExact(ReadScopes.make({ query: 'new', threadId: 't1' }))
@@ -315,79 +566,286 @@ const openedOn = (read: PaletteMessage, seed: Partial<PaletteProps> = {}) =>
   Effect.gen(function* () {
     yield* loadShellActions
     const s = yield* HtmlScene.make(PaletteNoDeps, props(seed))
-    s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] })).resolve(HtmlCommand.Focus, { found: true })
+
+    s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] })).resolve(FocusInput, PaletteMessage.Focused())
     s.resolve(ReadScopes, read)
     return s
   })
 
-describe("the palette's prefixes, from the scopes plugins contribute", () => {
-  it.effect('each tab shows its prefix, and the empty palette names them all on one line', () =>
+describe("the palette's row anatomy, from the identity each contributor declares", () => {
+  it.effect('draws a row’s glyph plate in its scope’s tone, its noun at the right edge, and no mark for an idle row', () =>
     Effect.gen(function* () {
-      const s = yield* openedOn(twoScopes(''))
-      s.expect(Locator.attr('id', 'palette-tab-threads-threads')).toHaveText('Threadst:')
-      s.expect(Locator.attr('id', 'palette-tab-tools-core-files')).toHaveText('Filesf:')
-      s.expect(Locator.attr('id', 'palette-tab-everything')).toHaveText('Everything')
-      s.expect(Locator.attr('id', 'palette-prefix-hint')).toHaveText('t:Threadsf:Files>Commands')
-      s.type(input, 'lead')
-      s.expect(Locator.attr('id', 'palette-prefix-hint')).toBeAbsent()
-      s.resolve(ReadScopes, twoScopes('lead'))
+      const s = yield* openedOn(identifiedRows('idle'))
+      const row = Locator.attr('data-value', 'scope:threads.threads:th-1')
+      s.expect(Locator.inside(row, Locator.attr('data-tone', 'thread'))).toExist()
+      s.expect(Locator.inside(row, Locator.attr('data-kind', 'Thread'))).toHaveText('Thread')
+      s.expect(Locator.inside(row, Locator.attr('data-state'))).toHaveCount(0)
+      // The command rows beside it stay neutral: a verb has no identity.
+      s.expect(Locator.inside(Locator.attr('data-value', 'action:thread.new'), Locator.attr('data-tone', 'neutral'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-value', 'action:thread.new'), Locator.attr('data-kind', 'Command'))).toHaveText('Command')
     }),
   )
 
-  it.effect('? lists each prefix as a row, a pick opens its tab, and the Prefixes button lists them too', () =>
+  it.effect('marks only a row that is not idle: a working thread draws its ring, a waiting one its diamond', () =>
+    Effect.gen(function* () {
+      const working = yield* openedOn(identifiedRows('working'))
+      working.expect(Locator.inside(Locator.attr('data-value', 'scope:threads.threads:th-1'), Locator.attr('data-state', 'working'))).toExist()
+      const waiting = yield* openedOn(identifiedRows('waiting'))
+      waiting.expect(Locator.inside(Locator.attr('data-value', 'scope:threads.threads:th-1'), Locator.attr('data-state', 'waiting'))).toExist()
+    }),
+  )
+
+  it.effect("names each row's kind in the ordinary list, and omits the column on a scoped list that says it once", () =>
+    Effect.gen(function* () {
+      const s = yield* openedOn(identifiedRows('idle'))
+      s.expect(Locator.attr('data-kind', 'Thread')).toHaveCount(1)
+      s.click(Locator.attr('id', 'palette-scope'))
+      s.click(Locator.attr('data-value', 'scope-choice:threads.threads')).resolve(HtmlCommand.Focus, { found: true })
+      s.expect(Locator.attr('data-value', 'scope:threads.threads:th-1')).toExist()
+      // Council r4 / decision item 4: the scoped list's rows are all one kind, which the chip already names, so the
+      // column goes rather than repeating "Thread" down the panel.
+      s.expect(Locator.attr('id', 'palette-scope')).toHaveText('Threads')
+      s.expect(Locator.attr('data-kind', 'Thread')).toHaveCount(0)
+    }),
+  )
+  it.effect('draws each command with its own neutral glyph, and a scope that names none keeps the generic one', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.resolve(FocusInput, PaletteMessage.Focused())
+      // Council 2026-12-14: New thread is a pen, a theme row a palette; the ⌘ glyph is only the fallback.
+      s.expect(Locator.inside(Locator.attr('data-value', 'action:thread.new'), Locator.attr('data-icon', 'pen'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-value', 'action:theme.choose:page:pick'), Locator.attr('data-icon', 'palette'))).toExist()
+      const unnamed = yield* openedOn(
+        PaletteMessage.ScopesFound({
+          query: '',
+          read: {
+            scopes: [threadsScope],
+            rows: { [threadsScope.id]: [{ target: 'th-1', label: 'Lead roadmap', detail: '', state: 'idle' }] },
+            error: '',
+            failures: {},
+          },
+        }),
+      )
+      unnamed.expect(Locator.inside(Locator.attr('data-value', 'scope:threads.threads:th-1'), Locator.attr('data-icon', 'command'))).toExist()
+    }),
+  )
+
+  it.effect('keeps a slot for the chevron, so the kind column never shifts for a row that opens a page', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.resolve(FocusInput, PaletteMessage.Focused())
+      s.expect(Locator.inside(Locator.attr('data-value', 'action:thread.new'), Locator.attr('data-chevron', 'none'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-value', 'action:theme.choose:page:pick'), Locator.attr('data-chevron', 'page'))).toExist()
+    }),
+  )
+
+  it.effect('marks the word a query names, not letters scattered around it (council 2026-12-14)', () =>
+    Effect.gen(function* () {
+      const s = yield* openedOn(
+        PaletteMessage.ScopesFound({
+          query: 'palette',
+          read: {
+            scopes: [identified],
+            rows: { [identified.id]: [{ target: 'th-1', label: 'Plan the palette redesign', detail: 'dev/notrecode · 1m', state: 'idle' }] },
+            error: '',
+            failures: {},
+          },
+        }),
+      )
+      s.type(input, 'palette')
+      // The theme page's rows are a query-driven read like any command's: this open asked for it, so settle it.
+      s.resolve(ReadRows, PaletteMessage.RowsRead({ name: 'theme.choose', answer: [] }))
+      s.resolve(
+        ReadScopes,
+        PaletteMessage.ScopesFound({
+          query: 'palette',
+          read: {
+            scopes: [identified],
+            rows: { [identified.id]: [{ target: 'th-1', label: 'Plan the palette redesign', detail: 'dev/notrecode · 1m', state: 'idle' }] },
+            error: '',
+            failures: {},
+          },
+        }),
+      )
+      const row = Locator.attr('data-value', 'scope:threads.threads:th-1')
+      // Seven marks, one per letter of the word, and no scatter beyond it.
+      s.expect(Locator.inside(row, Locator.tag('mark'))).toHaveCount(7)
+    }),
+  )
+})
+
+const threadTool = (operation: string, title: string): PaletteTool => ({
+  operation,
+  kind: 'mutation',
+  title,
+  description: `${title}. Runs only when the user asked.`,
+  readOnly: false,
+  destructive: false,
+  inputSchema: { type: 'object', properties: { threadId: { type: 'string' } }, required: ['threadId'] },
+  outputSchema: {},
+})
+
+describe("the palette's action bar and a row's actions page", () => {
+  it.effect('⌘K on a thread row opens its kind’s curated actions with the row’s id, and Back returns to the row', () =>
+    Effect.gen(function* () {
+      const remove = pageRegistry.registerRowKind(threadRowKind)
+      try {
+        yield* loadShellActions
+        yield* loadPaletteTools
+        const s = yield* HtmlScene.make(PaletteNoDeps, props())
+        s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [threadTool('threads.archive', 'Archive'), threadTool('threads.fork', 'Fork')] }))
+          .resolve(FocusInput, PaletteMessage.Focused())
+          .resolve(ReadScopes, identifiedRows('idle'))
+        // The footer names what Enter does and, since this row stands for an object, its actions on ⌘K.
+        s.expect(Locator.attr('id', 'palette-footer'))
+          .toHaveText(/Open/)
+          .expect(Locator.attr('id', 'palette-footer'))
+          .toHaveText(/Actions/)
+        s.keydown(input, 'k', { meta: true })
+        s.expect(Locator.attr('id', 'palette-object')).toExist()
+        s.expect(Locator.attr('id', 'palette-object')).toHaveText('‹Lead roadmapThread')
+        s.expect(Locator.attr('data-value', 'object:threads.archive')).toExist()
+        s.expect(Locator.attr('data-value', 'object:threads.fork')).toExist()
+        // Escape is Back: the row it came from is highlighted again, under Everything.
+        s.resolve(ReadScopes, identifiedRows('idle'))
+        s.keydown(input, 'Escape').resolve(HtmlCommand.Focus, { found: true })
+        s.resolve(ReadScopes, identifiedRows('idle'))
+        s.expect(Locator.attr('id', 'palette-object')).toBeAbsent()
+        s.expect(Locator.attr('data-value', 'scope:threads.threads:th-1')).toHaveAttribute('aria-selected', 'true')
+        s.expect(Locator.attr('id', 'palette-scope')).toHaveText('Everything')
+      } finally {
+        remove()
+      }
+    }),
+  )
+
+  it.effect("a thread's actions page offers Archive or Unarchive by its state, the archived one last under a hairline", () =>
+    Effect.gen(function* () {
+      const remove = pageRegistry.registerRowKind(threadRowKind)
+      try {
+        yield* loadShellActions
+        yield* loadPaletteTools
+        const tools = [threadTool('threads.archive', 'Archive'), threadTool('threads.unarchive', 'Unarchive'), threadTool('threads.fork', 'Fork')]
+        // The scope's `archived` template filled: the row's object sits in the kind's archived state.
+        const rows = (archived: boolean) =>
+          PaletteMessage.ScopesFound({
+            query: '',
+            read: {
+              scopes: [identified],
+              rows: { [identified.id]: [{ target: 'th-1', label: 'Lead roadmap', detail: 'dev/notrecode · 1m', state: 'idle', archived }] },
+              error: '',
+              failures: {},
+            },
+          })
+        const open = (archived: boolean) =>
+          Effect.gen(function* () {
+            const s = yield* HtmlScene.make(PaletteNoDeps, props())
+            s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools })).resolve(FocusInput, PaletteMessage.Focused()).resolve(ReadScopes, rows(archived))
+            s.keydown(input, 'k', { meta: true }).resolve(ReadScopes, rows(archived))
+
+            return s
+          })
+        // An open thread offers Archive only, at the bottom of the page, in the danger ink, under a hairline.
+        const active = yield* open(false)
+        active
+          .expect(Locator.attr('data-value', 'object:threads.unarchive'))
+          .toBeAbsent()
+          .expect(Locator.attr('data-value', 'object:threads.archive'))
+          .toHaveAttribute('data-danger', 'true')
+          .expect(Locator.attr('data-divider', 'true'))
+          .toHaveCount(1)
+        // An archived thread offers the way back, never a second Archive.
+        const archived = yield* open(true)
+        archived
+          .expect(Locator.attr('data-value', 'object:threads.unarchive'))
+          .toExist()
+          .expect(Locator.attr('data-value', 'object:threads.archive'))
+          .toBeAbsent()
+      } finally {
+        remove()
+      }
+    }),
+  )
+
+  it.effect('a failed read draws no "Use … with…" heading, and offers no fallback for the scope that failed', () =>
+    Effect.gen(function* () {
+      // The council typed a query while one scope's read failed: the block promised what the text could be used with,
+      // and offered the failed scope's own create row, over a search that never ran (council r4).
+      const s = yield* openedOn(
+        PaletteMessage.ScopesFound({
+          query: '',
+          read: { scopes: [captureScope], rows: {}, error: '', failures: { Backlog: 'the kernel is not answering' } },
+        }),
+      )
+      s.type(input, 'zzz')
+      s.resolve(
+        ReadScopes,
+        PaletteMessage.ScopesFound({
+          query: 'zzz',
+          read: { scopes: [captureScope], rows: {}, error: '', failures: { Backlog: 'the kernel is not answering' }, fallbacks: contributedFallbacks },
+        }),
+      )
+      s.expect(Locator.attr('id', 'palette-section-fallback')).toHaveText('Not searched')
+      s.expect(Locator.attr('data-value', 'capture:backlog.items')).toBeAbsent()
+      // The plugins that could be read still offer their row: a failed scope costs its own rows, never the others'.
+      s.expect(Locator.attr('data-value', 'fallback:threads:threads.draft')).toExist()
+    }),
+  )
+
+  it.effect('a scope whose read failed lists its own Retry, never a shorter list that reads as zero results', () =>
+    Effect.gen(function* () {
+      const s = yield* openedOn(
+        PaletteMessage.ScopesFound({
+          query: '',
+          read: { scopes: [threadsScope], rows: {}, error: '', failures: { Threads: 'the kernel is not answering' } },
+        }),
+      )
+      s.expect(Locator.attr('id', 'palette-failures')).toExist()
+      s.expect(Locator.text('Could not read Threads')).toExist()
+      // One row, one Retry (council r3), and the arrow keys reach it.
+      s.expect(Locator.attr('id', 'palette-retry')).toHaveText('Retry')
+      s.expect(Locator.attr('id', 'palette-retry')).toHaveAttribute('tabindex', '0')
+      s.click(Locator.attr('id', 'palette-retry'))
+      s.expectExact(ReadScopes.make({ query: '', threadId: 't1' }))
+      s.resolve(ReadScopes, PaletteMessage.ScopesFound({ query: '', read: { scopes: [threadsScope], rows: {}, error: '', failures: {} } }))
+    }),
+  )
+})
+
+describe("the palette's one scope control, from the scopes plugins contribute", () => {
+  it.effect('the chip names the list, and its menu offers every scope with its own prefix', () =>
     Effect.gen(function* () {
       const s = yield* openedOn(twoScopes(''))
-      s.type(input, '?')
-      s.expect(Locator.attr('data-value', 'action:thread.new')).toBeAbsent()
-      s.expect(Locator.attr('data-value', 'prefix:t')).toHaveText('Threadst:')
-      s.expect(Locator.attr('data-value', 'prefix:f')).toHaveText('Filesf:')
-      s.expect(Locator.attr('data-value', 'prefix:>')).toHaveText('Commands>')
-      s.expect(Locator.attr('id', 'palette-prefixes')).toHaveAttribute('aria-expanded', 'true')
-      s.keydown(input, 'ArrowDown').resolve(RevealListRow, undefined)
-      s.keydown(input, 'Enter').resolve(HtmlCommand.Focus, { found: true })
-      s.expect(Locator.attr('id', 'palette-tab-tools-core-files')).toHaveAttribute('aria-selected', 'true')
+      s.expect(Locator.attr('id', 'palette-scope')).toHaveText('Everything')
+      s.click(Locator.attr('id', 'palette-scope'))
+      s.expect(Locator.attr('data-value', 'scope-choice:threads.threads')).toHaveText('Threadst:')
+      s.expect(Locator.attr('data-value', 'scope-choice:tools-core.files')).toHaveText('Filesf:')
+      s.expect(Locator.attr('data-value', 'scope-choice:>')).toHaveText('Commands>')
+      s.click(Locator.attr('data-value', 'scope-choice:>')).resolve(HtmlCommand.Focus, { found: true })
+      s.expect(Locator.attr('id', 'palette-scope')).toHaveText('Commands')
+    }),
+  )
+
+  it.effect('Alt+↓ walks the scopes from the keys alone, and a typed prefix picks its scope without the menu', () =>
+    Effect.gen(function* () {
+      const s = yield* openedOn(twoScopes(''))
+      s.keydown(input, 'ArrowDown', { alt: true }).resolve(HtmlCommand.Focus, { found: true })
+      s.expect(Locator.attr('id', 'palette-scope')).toHaveText('Threads')
+      s.keydown(input, 'ArrowDown', { alt: true }).resolve(HtmlCommand.Focus, { found: true })
+      s.expect(Locator.attr('id', 'palette-scope')).toHaveText('Files')
+      s.keydown(input, 'ArrowUp', { alt: true }).resolve(HtmlCommand.Focus, { found: true })
+      s.expect(Locator.attr('id', 'palette-scope')).toHaveText('Threads')
+      s.type(input, 'f:')
+      s.expect(Locator.attr('id', 'palette-scope')).toHaveText('Files')
       s.expect(input).toHaveValue('')
       s.resolve(ReadScopes, twoScopes(''))
-      s.keydown(input, 'Backspace').resolve(HtmlCommand.Focus, { found: true })
-      s.click(Locator.attr('id', 'palette-prefixes')).resolve(HtmlCommand.Focus, { found: true })
-      s.expect(input).toHaveValue('?')
-      s.expect(Locator.attr('data-value', 'prefix:t')).toExist()
     }),
   )
 
-  it.effect('a prefix row runs page.palette.open with its prefix, and a seeded prefix opens its tab once the scopes are read', () =>
+  it.effect('a prefix seeded before the first read picks its scope once the scopes are known', () =>
     Effect.gen(function* () {
-      const rows = paletteRows(
-        {
-          query: '?',
-          active: '',
-          scope: '',
-          scoped: { scopes: [threadsScope], rows: {}, error: '' },
-          scopedQuery: '?',
-          pageTitle: '',
-          loading: false,
-          error: '',
-          tools: [],
-          actionsReady: true,
-          asked: [],
-          queried: {},
-          form: null,
-          prefilled: false,
-          picks: {},
-          result: null,
-          running: false,
-        },
-        context,
-      )
-      assert.deepStrictEqual(
-        rows.map(row => [row.key, row.command]),
-        [
-          ['prefix:t', { id: 'page.palette.open', input: { query: 't:' } }],
-          ['prefix:>', { id: 'page.palette.open', input: { query: '>' } }],
-        ],
-      )
       const s = yield* openedOn(found('t:'), { query: 't:' })
-      s.expect(Locator.attr('id', 'palette-tab-threads-threads')).toHaveAttribute('aria-selected', 'true')
+      s.expect(Locator.attr('id', 'palette-scope')).toHaveText('Threads')
       s.expect(input).toHaveValue('')
       s.resolve(ReadScopes, found(''))
     }),
@@ -398,7 +856,7 @@ describe("the palette's generated forms", () => {
   it.effect('a tool row asks the shell for page.palette.tool, whose form is what opens; a required field left empty is refused next to it', () =>
     Effect.gen(function* () {
       const listed = yield* opened()
-      listed.resolve(HtmlCommand.Focus, { found: true })
+      listed.resolve(FocusInput, PaletteMessage.Focused())
       // Operation forms live under `>` (owner round 28 #14): Everything only points there.
       listed.type(input, '>notes add')
       listed.resolve(ReadScopes, found('notes add'))

@@ -55,6 +55,7 @@ export class LoadBehind extends Command.Service<LoadBehind>()('update-chip/LoadB
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(installationUpdates, {}).pipe(
           Effect.match({
@@ -71,6 +72,7 @@ export class LoadSummary extends Command.Service<LoadSummary>()('update-chip/Loa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () => UpdateCalls.read(client).pipe(Effect.flatMap(summaryOf), Effect.catch(failed))
     }),
   )
@@ -81,6 +83,7 @@ export class CheckSummary extends Command.Service<CheckSummary>()('update-chip/C
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () => UpdateCalls.check(client).pipe(Effect.flatMap(summaryOf), Effect.catch(failed))
     }),
   )
@@ -94,6 +97,7 @@ export class AskApply extends Command.Service<AskApply>()('update-chip/AskApply'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ behind, branch }: { readonly behind: number; readonly branch: string }) =>
         UpdateCalls.ask<Message>(dialogs, {
           behind,
@@ -111,6 +115,7 @@ export class ApplyFromChip extends Command.Service<ApplyFromChip>()('update-chip
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         UpdateCalls.apply(client).pipe(
           Effect.map(applied => UpdateChipMessage.Applied({ applied })),
@@ -209,6 +214,7 @@ const styles = {
   }),
   id: css.class({ flex: 'none', fontFamily: 'mono', color: 'fg-muted' }),
   subject: css.class({ flex: '1 1 auto', minWidth: 0 }),
+  age: css.class({ flex: 'none', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', cursor: 'default' }),
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
   error: css.class({ margin: 0, color: 'danger-ink', fontSize: 'xs' }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
@@ -286,10 +292,19 @@ export const UpdateChipNoDeps = UpdateChipDef.make({
                 ...status.incoming.slice(0, shownRevisions).map(revision =>
                   h.li
                     .key(revision.commit)
+                    .attr('data-revision', revision.short)
                     .class(styles.row)
                     .children(
                       h.span.class(styles.id).children(revision.short),
                       h.span.class(`${styles.subject} ${truncate}`).attr('data-tip', revision.subject).attr('data-tip-when', 'cut').children(revision.subject),
+                      // The popover's list reads its ages against the answer's clock, the whole local stamp as the tip.
+                      h.time
+                        .attr('datetime', new Date(revision.at).toISOString())
+                        .attr('data-part', 'revision-age')
+                        .attr('data-tip', TextKit.fullDate({ at: revision.at }))
+                        .attr('aria-label', TextKit.fullDate({ at: revision.at }))
+                        .class(styles.age)
+                        .children(TextKit.age({ now: model.now, at: revision.at, style: 'row' })),
                     ),
                 ),
               ),

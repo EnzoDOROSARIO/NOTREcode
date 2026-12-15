@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Option, Schema, Stream } from 'effect'
-import { runKind, runsGet, runsStart, runsWatch, RunStates } from '../src/index.ts'
+import { runKind } from '../src/authoring.ts'
+import { runsGet, runsStart, runsWatch, RunStates } from '../src/index.ts'
 import { RunScope } from '../src/run-scope.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 
@@ -26,6 +27,7 @@ const waiter = definePlugin({
         Effect.gen(function* () {
           const scope = yield* RunScope
           yield* scope.awaitChild('fixture-child-run-1')
+
           return {}
         }),
     }),

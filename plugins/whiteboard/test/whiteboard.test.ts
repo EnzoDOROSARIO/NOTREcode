@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { localParticipant, makeKernel, withInvocation } from '@notrecode/kernel'
+import { localParticipant, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, Exit, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import {

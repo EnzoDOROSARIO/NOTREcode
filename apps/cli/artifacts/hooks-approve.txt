@@ -1,2 +1,0 @@
-$ mao hooks approve <hook> --yes
-approved <hook> · generation 3

@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 const Seq = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -48,6 +48,7 @@ const HandoffError = Schema.Union([HandoffRefused, HandoffFailure])
 export const threadsHandoff = defineOperation({
   id: 'threads.handoff',
   kind: 'mutation',
+  exposure: ['ui'],
   description:
     'Hand a thread to another agent, runtime (claude-code, codex, …) or model. `continue`: the same thread and its history, the target answers from now on (later agent.run calls without an agent go to it). `summarize`: a new linked thread whose first message is a compact brief of this one (deterministic digest; `modelSummary: true` adds a model-written summary). `run` (default true) starts the target agent at once. Reversible: hand off again; a summarize thread can be archived. Runs only when the user asked.',
   input: Schema.Struct({
@@ -105,6 +106,7 @@ export const handoffBrief = defineOperation({
 export const handoffList = defineOperation({
   id: 'handoff.list',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "A thread's handoffs (made from it or into it), newest first, and its current owner: the agent and model later agent.run calls without an agent go to.",
   input: Schema.Struct({ threadId: Schema.String }),

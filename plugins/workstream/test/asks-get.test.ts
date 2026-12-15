@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Exit, FileSystem, Path } from 'effect'
 import { workstreamAsksGet, workstreamLink } from '../src/contracts.ts'
@@ -36,6 +38,7 @@ const scratchRepository = Effect.gen(function* () {
     '- [ ] Popover, again ^a4b5c6d7 state:open dupe:^k7f2m9qa owner:person',
   ]
   yield* fs.writeFileString(path.join(root, 'plans', 'work', 'asks.md'), body.join('\n'))
+
   return { root, database: path.join(yield* fs.makeTempDirectoryScoped(), 'workstream.db') }
 })
 

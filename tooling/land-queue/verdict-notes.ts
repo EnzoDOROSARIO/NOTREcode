@@ -6,7 +6,7 @@ import { Console, Duration, Effect, FileSystem, Option, Path, Schema, Stdio } fr
 /**
  * `node tooling/land-queue/verdict-notes.ts --base <rev> --selected <file> --reads <reads.json> [--line]`: the two facts
  * a landing verdict carries about test coverage, both advice only and never a refusal (2026-12-08,
- * docs/research/land-parity-2026-12-08.md #5):
+ * tooling/land-queue/README.md):
  *
  * - `untested`: the changed files no selected `unit` file read. The read set is main-check's traced-reader record
  *   (`reads.json`, `tooling/vitest/trace-reads.ts`), so a data file a test opens at run time counts as read and a source
@@ -27,6 +27,7 @@ const FileTrace = Schema.Struct({
 })
 
 const TraceFile = Schema.Struct({ version: Schema.Literal(1), files: Schema.Record(Schema.String, FileTrace) })
+type TraceFile = typeof TraceFile.Type
 
 /** What the line did to tests: every path relative to the checkout. */
 const Lock = Schema.Struct({
@@ -36,6 +37,7 @@ const Lock = Schema.Struct({
   /** Added skip/todo markers net of the removed ones; a file with none is absent. */
   skipped: Schema.Array(Schema.Struct({ file: Schema.String, added: Schema.Number, removed: Schema.Number })),
 })
+type Lock = typeof Lock.Type
 
 const Notes = Schema.Struct({
   /** `null` when nothing recorded what the selected files read: the honest answer is unknown, not zero. */
@@ -66,7 +68,8 @@ const flag = (args: ReadonlyArray<string>, name: string) => {
 const readTraces = Effect.fn('verdict notes read traces')(function* (file: string) {
   const fs = yield* FileSystem.FileSystem
   const text = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
-  if (text === '') return Option.none<TraceFile.Type>()
+
+  if (text === '') return Option.none<TraceFile>()
   return Schema.decodeUnknownOption(Schema.fromJsonString(TraceFile))(text)
 })
 
@@ -88,12 +91,14 @@ const run = (input: { readonly cwd: string; readonly args: ReadonlyArray<string>
 
 const changed = Effect.fn('verdict notes changed files')(function* (input: { readonly cwd: string; readonly base: string }) {
   const result = yield* run({ cwd: input.cwd, args: ['diff', '--name-status', '-z', '--no-renames', input.base, 'HEAD'] })
+
   return result.exitCode === 0 ? parseStatus(result.stdout) : []
 })
 
 /** `git diff -U0 <base> HEAD -- <file>`: the skip markers the line added, minus the ones it removed. */
 const skipCount = Effect.fn('verdict notes skip count')(function* (input: { readonly cwd: string; readonly base: string; readonly file: string }) {
   const result = yield* run({ cwd: input.cwd, args: ['diff', '-U0', input.base, 'HEAD', '--', input.file] })
+
   if (result.exitCode !== 0) return { added: 0, removed: 0 }
   let added = 0
   let removed = 0
@@ -107,7 +112,7 @@ const skipCount = Effect.fn('verdict notes skip count')(function* (input: { read
 })
 
 /** What every selected file read, listed or probed, as one membership test for a changed path. */
-const coverage = (input: { readonly selected: ReadonlyArray<string>; readonly traces: TraceFile.Type }) => {
+const coverage = (input: { readonly selected: ReadonlyArray<string>; readonly traces: TraceFile }) => {
   const touched = new Set<string>()
   const folders: Array<string> = []
   for (const file of input.selected) {
@@ -119,7 +124,7 @@ const coverage = (input: { readonly selected: ReadonlyArray<string>; readonly tr
   return (path: string) => touched.has(path) || folders.some(folder => folder === '.' || path === folder || path.startsWith(`${folder}/`))
 }
 
-const lineClause = (input: { readonly untested: ReadonlyArray<string> | null; readonly why: string | undefined; readonly lock: Lock.Type }) => {
+const lineClause = (input: { readonly untested: ReadonlyArray<string> | null; readonly why?: string; readonly lock: Lock }) => {
   const names = (paths: ReadonlyArray<string>) => (paths.length <= 3 ? paths.join(', ') : `${paths.slice(0, 3).join(', ')} +${String(paths.length - 3)} more`)
   const head =
     input.untested === null
@@ -151,7 +156,7 @@ const program = Effect.gen(function* () {
           .map(line => line.trim())
           .filter(line => line !== '')
   const tracesPath = flag(args, 'reads')
-  const traces = tracesPath === undefined ? Option.none<TraceFile.Type>() : yield* readTraces(tracesPath)
+  const traces = tracesPath === undefined ? Option.none<TraceFile>() : yield* readTraces(tracesPath)
   const changes = yield* changed({ cwd, base })
   const tests = changes.filter(change => testFile(change.path))
   const skipCounts = yield* Effect.forEach(
@@ -161,7 +166,7 @@ const program = Effect.gen(function* () {
   const skipped = skipCounts
     .filter(([, count]) => count.added - count.removed > 0)
     .map(([file, count]) => ({ file, added: count.added, removed: count.removed }))
-  const lock: Lock.Type = {
+  const lock: Lock = {
     edited: tests.filter(change => change.status === 'M').map(change => change.path),
     removed: tests.filter(change => change.status === 'D').map(change => change.path),
     added: tests.filter(change => change.status === 'A').map(change => change.path),

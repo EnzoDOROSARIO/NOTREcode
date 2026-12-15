@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Deferred, Effect, Fiber, FileSystem, Latch, Queue, Stream } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Latch, Queue, Random, Stream } from 'effect'
 import { pluginsHistory, pluginsOutcomes } from '../src/index.ts'
 import { born, gates, greet, ticker } from './fixtures.ts'
 import { expectTag, platform, untilOutcome, workspace } from './workspace.ts'
@@ -130,7 +130,7 @@ describe.concurrent('plugin host reload', () => {
   it.live('a history read waits for a reload in progress, so it never misses the entry of a swap', () =>
     Effect.gen(function* () {
       const ws = yield* workspace
-      const name = `lock-${Math.random()}`
+      const name = `lock-${yield* Random.next}`
       const started = yield* Deferred.make<void>()
       const open = yield* Latch.make(false)
       gates.set(name, { started, open })

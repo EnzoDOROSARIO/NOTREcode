@@ -11,6 +11,7 @@ const fakeHome = Effect.gen(function* () {
   const where = yield* scratch
   const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-home-' })
   yield* fs.makeDirectory(path.join(home, '.claude'), { recursive: true })
+
   return { home, fakeCliPath: where.fakeCli }
 }).pipe(Effect.provide(NodeServices.layer))
 

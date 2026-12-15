@@ -5,9 +5,11 @@ packages:
   - packages/*/test
   - plugins/*/test
   - apps/*
+  - apps/*/test
+  - apps/*/test
   - deploy
-  - acceptance
-  - evals
+  - verification/acceptance
+  - verification/evals
   - verification
   - poc/*
   - docs

@@ -1,6 +1,10 @@
-import { type InvokeError, Kernel, type KernelShape, contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { messagesWatch, type ThreadsEvent, threadsWatch } from '@notrecode/threads/contracts'
-import { Context, Effect, Option, Queue, Schema, Stream } from 'effect'
+import { Context, Effect, Match, Option, Queue, Schema, Stream } from 'effect'
 import { FederatedRequest, resourcesResolve } from './contracts.ts'
 import { FederationStorageFailure, HostUnreachable, InvalidRecord, PeerCallFailed, UnknownResource } from './errors.ts'
 import { allowPeerOperations, peersWatch } from './peer-contracts.ts'
@@ -127,16 +131,12 @@ const boundThread = (resource: string) => {
  * one is the watch telling its reader it fell behind, an upsert or removal of this thread is a change, and any other
  * thread's row is dropped rather than forwarded.
  */
-const threadChange = (thread: string, started: boolean, event: ThreadsEvent): ReadonlyArray<SharedChange> => {
-  switch (event._tag) {
-    case 'Snapshot':
-      return [started ? { _tag: 'Resync', reason: 'lag' } : { _tag: 'Snapshot' }]
-    case 'Upserted':
-      return event.thread.id === thread ? [{ _tag: 'Changed' }] : []
-    case 'Removed':
-      return event.thread === thread ? [{ _tag: 'Changed' }] : []
-  }
-}
+const threadChange = (thread: string, started: boolean, event: ThreadsEvent): ReadonlyArray<SharedChange> =>
+  Match.valueTags(event, {
+    Snapshot: (): ReadonlyArray<SharedChange> => [started ? { _tag: 'Resync', reason: 'lag' } : { _tag: 'Snapshot' }],
+    Upserted: (upserted): ReadonlyArray<SharedChange> => (upserted.thread.id === thread ? [{ _tag: 'Changed' }] : []),
+    Removed: (removed): ReadonlyArray<SharedChange> => (removed.thread === thread ? [{ _tag: 'Changed' }] : []),
+  })
 
 /**
  * The `thread` topic: one bare invalidation on subscribe, then one per change of exactly this thread. The source's own
@@ -189,16 +189,14 @@ const messageInvalidations: SharedEventSource = {
 /** The topics every installation serves, before whatever a composition root registered on top of them. */
 const builtinSharedEventSources: ReadonlyArray<SharedEventSource> = [threadInvalidations, messageInvalidations]
 
-const stamped = (resource: string, topic: string, change: SharedChange): SharedEvent => {
-  switch (change._tag) {
-    case 'Snapshot':
-      return change.cursor === undefined ? { _tag: 'Snapshot', resource, topic } : { _tag: 'Snapshot', resource, topic, cursor: change.cursor }
-    case 'Changed':
-      return change.cursor === undefined ? { _tag: 'Changed', resource, topic } : { _tag: 'Changed', resource, topic, cursor: change.cursor }
-    case 'Resync':
-      return { _tag: 'Resync', resource, topic, reason: change.reason }
-  }
-}
+const stamped = (resource: string, topic: string, change: SharedChange): SharedEvent =>
+  Match.valueTags(change, {
+    Snapshot: (snapshot): SharedEvent =>
+      snapshot.cursor === undefined ? { _tag: 'Snapshot', resource, topic } : { _tag: 'Snapshot', resource, topic, cursor: snapshot.cursor },
+    Changed: (changed): SharedEvent =>
+      changed.cursor === undefined ? { _tag: 'Changed', resource, topic } : { _tag: 'Changed', resource, topic, cursor: changed.cursor },
+    Resync: (resync): SharedEvent => ({ _tag: 'Resync', resource, topic, reason: resync.reason }),
+  })
 
 /**
  * The topics a selector binds, resolved before any source opens: an unknown topic, a repeated one, or a topic whose
@@ -294,7 +292,7 @@ const peersEventsWatch = defineOperation({
  * answered from the sources here, never routed back out.
  */
 export const eventsSharedWatch = defineOperation({
-  id: 'events.sharedWatch',
+  id: 'federation.events.watch',
   kind: 'subscription',
   description:
     'Live invalidations for the topics of one shared resource: `Snapshot` on subscribe, `Changed` per change, `Resync` when a reader must re-read. Domain-neutral: each topic names a source registered at setup, and nothing but the resource id, the topic id and an optional cursor travels, so every value is re-read through the read operation that already authorizes it. Local calls watch this installation; a resource hosted elsewhere is watched through the peer holding the same grant.',
@@ -326,6 +324,7 @@ const registeredSources = Effect.fn('shared events register sources')(function* 
     }
     byTopic.set(source.topic, source)
   }
+
   return byTopic
 })
 
@@ -370,6 +369,7 @@ export class SharedEvents {
               ),
             { discard: true },
           )
+
           return Stream.fromQueue(queue)
         }),
       ),
@@ -383,6 +383,7 @@ export class SharedEvents {
   static readonly contributions = Effect.fn('shared events contributions')(function* (options: SharedEventsOptions = {}) {
     const extra = yield* SharedEventSources
     const sources = yield* registeredSources(extra)
+
     const capacity = options.capacity ?? defaultCapacity
     const kinds = [...new Set([...sources.values()].map(source => source.resourceKind))].sort()
     return [
@@ -411,6 +412,7 @@ export class SharedEvents {
                   ),
                 )
               }
+
               return asSharedEventRun(SharedEvents.fanOut({ sources, selector: input, kernel, capacity }))
             }),
           ),
@@ -428,6 +430,7 @@ export class SharedEvents {
               if (servingPeer || (yield* hostedHere(kernel, input.resource))) {
                 return asSharedEventRun(SharedEvents.fanOut({ sources, selector: input, kernel, capacity }))
               }
+
               return asSharedEventRun(
                 kernel.stream(peersWatch, { resource: input.resource, operation: peersEventsWatch.id, input }).pipe(
                   Stream.mapEffect(json =>

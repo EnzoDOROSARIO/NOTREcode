@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Share links on the CLI channel: the generated `share-links` commands of `plugins/share-links`, recorded under
@@ -42,6 +43,7 @@ describe('notre share-links: read-only public links', () => {
             assert.isTrue(result.success, `${args.join(' ')}\n${withoutToken(result.output)}${withoutToken(result.failure?.message ?? '')}`)
             beforeRecord(result)
             yield* record(name, args, result)
+
             return result
           })
 
@@ -93,6 +95,7 @@ describe('notre share-links: read-only public links', () => {
         const step = (args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
             const result: CliResult = yield* notre(...args)
+
             assert.isTrue(result.success, `${args.join(' ')}\n${withoutToken(result.output)}${result.failure?.message ?? ''}`)
             transcript.push(
               `$ notre ${args
@@ -123,8 +126,8 @@ describe('notre share-links: read-only public links', () => {
         assert.isTrue(live?.protected, 'the passphrase link is the protected one')
         assert.strictEqual(snapshot?.protected, false)
         const day = 24 * 60 * 60 * 1000
-        assert.isAtLeast((live?.expiresAt ?? 0) - Date.now(), day - 60_000, 'the 24-hour expiry is in a day')
-        assert.isBelow((snapshot?.expiresAt ?? 0) - Date.now(), day, 'the snapshot expiry is the hour it was given')
+        assert.isAtLeast((live?.expiresAt ?? 0) - WallClock.currentTimeMillis(), day - 60_000, 'the 24-hour expiry is in a day')
+        assert.isBelow((snapshot?.expiresAt ?? 0) - WallClock.currentTimeMillis(), day, 'the snapshot expiry is the hour it was given')
         assert.notInclude(listed.stdout, passphrase)
         assert.notInclude(listed.stdout, 'msl_', 'listing never returns a token')
 

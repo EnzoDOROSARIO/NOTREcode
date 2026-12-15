@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { peersAsk } from '@notrecode/federation/contracts'
 import { startInstallation } from '@notrecode/federation/node'
-import { type Participant, withInvocation } from '@notrecode/kernel'
+import { type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { makeMembersPlugin } from '@notrecode/members'
 import { Effect, Exit, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -21,6 +21,7 @@ const run = (cwd: string, command: string, args: ReadonlyArray<string>) =>
         const handle = yield* spawner.spawn(ChildProcess.make(command, args, { cwd, stdin: 'ignore' }))
         const stdout = yield* Stream.decodeText(handle.stdout).pipe(Stream.mkString)
         const exitCode = yield* handle.exitCode
+
         return { stdout, exitCode: Number(exitCode) }
       }),
     )
@@ -46,6 +47,7 @@ const installations = (prefix: string) =>
     const owner = yield* a.participant('root')
     const bob = yield* b.participant('bob')
     const carol = yield* c.participant('carol')
+
     return { a, b, c, project, owner, bob, carol }
   })
 

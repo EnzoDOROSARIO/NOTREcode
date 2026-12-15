@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { backlogComment, backlogGet, backlogList, backlogMove, backlogSources, backlogSync, type TrackerSource } from '../src/contracts.ts'
 import { scratch, session } from './harness.ts'
@@ -45,6 +45,7 @@ const recorded = await Effect.runPromise(
     const list = yield* path.fromFileUrl(new URL('./fixtures/gh-recorded/issue-list.json', import.meta.url))
     const comment = yield* path.fromFileUrl(new URL('./fixtures/gh-recorded/issue-comment.txt', import.meta.url))
     if (!(yield* fs.exists(list)) || !(yield* fs.exists(comment))) return null
+
     return { list: yield* fs.readFileString(list), comment: yield* fs.readFileString(comment) }
   }).pipe(
     Effect.catch(() => Effect.succeed(null)),
@@ -83,6 +84,7 @@ describe('backlog.sync replays a recorded gh issue list', () => {
             const source: TrackerSource = { id: 'gh', kind: 'github', repo, command: globalThis.process.execPath, args: [script, '--recorded', dir] }
             return { source, calls: path.join(dir, 'calls.jsonl') }
           }
+
           const source: TrackerSource = { id: 'gh', kind: 'github', repo }
           return { source, calls: null }
         })

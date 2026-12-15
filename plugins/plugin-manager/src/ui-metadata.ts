@@ -16,6 +16,56 @@ export const packsPanel = {
 } satisfies UiContribution
 
 /**
+ * Discover, the marketplace (Raycast Store, VS Code's Extensions): every plugin `plugins.catalog` lists, with its pitch,
+ * screenshots and one switch. `plugin` opens it on one plugin's page (the Agent toolkit's owner links); two panels keep
+ * their own search, filters and open plugin in the URL (rule 7).
+ */
+export const discoverPanel = {
+  _tag: 'PanelKind',
+  plugin: 'plugin-manager',
+  id: 'discover',
+  title: 'Discover',
+  description: 'Every plugin this installation has and every plugin its catalogs list, to read about and switch on.',
+  icon: 'search',
+  multiple: true,
+  params: ['plugin'],
+  keywords: 'discover marketplace store plugins catalog install enable',
+  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/discover' },
+} satisfies UiContribution
+
+/**
+ * Settings › Plugins (DSH's and VS Code's extension manager): every plugin with its switch, filters, an info sheet with
+ * its settings and versions, and install. The section belongs to the plugin that owns the operations it calls, so turning
+ * plugin-manager off takes the page with it instead of leaving a section that answers nothing.
+ */
+export const pluginsSettingsSection = {
+  _tag: 'SettingsSection',
+  plugin: 'plugin-manager',
+  id: 'plugins',
+  title: 'Plugins',
+  group: 'harness',
+  category: 'general',
+  icon: 'install',
+  keywords: 'plugin extensions add-ons addons marketplace store install enable disable update revert versions packs',
+  description: 'Install, turn on or off, update and revert plugins.',
+  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/manager' },
+} satisfies UiContribution
+
+/** Settings › Setup: the way back into the first run, whose steps the plugins declare (`onboarding.status`). */
+export const setupSettingsSection = {
+  _tag: 'SettingsSection',
+  plugin: 'plugin-manager',
+  id: 'setup',
+  title: 'Setup',
+  group: 'harness',
+  category: 'general',
+  icon: 'listChecks',
+  keywords: 'onboarding first run welcome accounts project theme recommended plugins',
+  description: 'Walk through the first-run setup again.',
+  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/setup-section' },
+} satisfies UiContribution
+
+/**
  * The What's new panel (Discover G): the change notes of the plugins this installation runs, read through
  * `plugins.whatsNew`, marked read through `plugins.whatsNewAck`. It is a second kind rather than a tab of the packs panel:
  * a person opens it to read news, not to install anything, and it keeps its own presentation state (rule 7).
@@ -83,6 +133,7 @@ export const pluginRowKind = {
   id: 'plugins.plugin',
   kind: 'plugin',
   title: 'Plugin',
+  icon: 'package',
   attribute: 'data-plugin',
   fields: ['id'],
   rowActions: ['plugins.info', 'plugins.disable', 'plugins.enable', 'plugins.configure', 'plugins.remove'],

@@ -1,12 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin } from '@notrecode/agent-loop'
-import { definePlugin, Kernel, type Participant, type Plugin, withInvocation } from '@notrecode/kernel'
+import { type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { instructionsPlugin } from '@notrecode/instructions'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
 import { envelopesPlugin, reviewsPlugin } from '@notrecode/reviews'
-import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
-import { workspaceJjPlugin, type WorkspaceJjOptions } from '@notrecode/workspace-jj'
+import { workspacePlugin, type WorkspaceOptions } from '@notrecode/workspace'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
@@ -29,6 +31,7 @@ export const scratch = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-backlog-' })
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })
+
   return { root, home: path.join(root, 'home'), workspace }
 })
 
@@ -37,8 +40,8 @@ export interface SessionOptions {
   readonly workspace: string
   readonly turns?: ReadonlyArray<ScriptedStep>
   readonly backlog?: BacklogPluginOptions
-  /** Loads workspace-jj (per-thread JJ workspaces) with these options. */
-  readonly workspaces?: WorkspaceJjOptions
+  /** Loads workspace (per-thread JJ workspaces) with these options. */
+  readonly workspaces?: WorkspaceOptions
 }
 
 /** JJ has no identity on a fresh machine: the child processes get one explicitly instead of touching the user's config. */
@@ -63,7 +66,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
       : [
           entry('workspace', () => [
             withSetupServices<SqlClient.SqlClient, NodeServices.NodeServices>(
-              workspaceJjPlugin({ environment: jjEnvironment, ...options.workspaces }),
+              workspacePlugin({ environment: jjEnvironment, ...options.workspaces }),
               NodeServices.layer,
             ),
           ]),
@@ -72,8 +75,8 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [
-      ...builtinPlugins.filter(each => each.id !== 'reviews' && each.id !== 'backlog'),
+    builtins: distribution => [
+      ...distribution.filter(each => each.id !== 'reviews' && each.id !== 'backlog'),
       ...extra,
       builtin({ id: 'backlog', description: 'backlog', enabledByDefault: true, config: NoConfig, plugins: () => [backlogPlugin(options.backlog ?? {})] }),
     ],
@@ -101,7 +104,7 @@ export const untilItem = (id: string, ready: (item: Item) => boolean) =>
     )
   })
 
-/** Runs `jj` in a directory for test setup only (workspace-jj has its own adapter). */
+/** Runs `jj` in a directory for test setup only (workspace has its own adapter). */
 const jj = (args: ReadonlyArray<string>, cwd: string) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -113,6 +116,7 @@ const jj = (args: ReadonlyArray<string>, cwd: string) =>
           { concurrency: 'unbounded' },
         )
         if (exitCode !== 0) return yield* Effect.die(new Error(`jj ${args.join(' ')} failed in ${cwd}: ${stderr}`))
+
         return stdout
       }),
     )
@@ -131,6 +135,7 @@ export const initRepo = (root: string) =>
     yield* jj(['describe', '-m', 'base'], project)
     yield* jj(['bookmark', 'create', 'main', '-r', '@'], project)
     yield* jj(['new'], project)
+
     return project
   })
 

@@ -1,12 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Schema, type Scope } from 'effect'
 import { backlogCreate, backlogList, backlogReorder, backlogUpdate, Item } from '../src/contracts.ts'
 import { scratch, session } from './harness.ts'
 
 /**
- * Linear's issue properties on a backlog item (docs/research/linear-board.md L4, L10, L11): an estimate in points, a
+ * Linear's issue properties on a backlog item (plugins/backlog/README.md L4, L10, L11): an estimate in points, a
  * due day, and the shared manual order a board drag writes through `backlog.reorder`.
  */
 

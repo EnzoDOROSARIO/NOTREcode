@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { ConfigProvider, Effect, Layer } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { usageReport } from '@notrecode/observability'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { deepseekProvider } from '../src/deepseek.ts'
 import { ask, collect, modelsKernel, textOf } from './harness.ts'
 
@@ -36,11 +36,13 @@ const chatServer = Effect.gen(function* () {
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
         received.push({ authorization: request.headers['authorization'], body: yield* request.json })
+
         return HttpServerResponse.text(completion, { contentType: 'text/event-stream' })
       }),
     )
     return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
   }).pipe(Effect.provideContext(context))
+
   return { baseUrl, received }
 })
 

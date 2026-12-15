@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import type { CheckDefinition } from '@notrecode/project-checks/contracts'
 import { runsSignal } from '@notrecode/runs'
 import { checksRuns } from '@notrecode/project-checks/contracts'
@@ -13,7 +14,7 @@ import { alice, session, untilState } from './harness.ts'
 /**
  * The step engine on its own: a round is one attempt, a condition decides it, and a step that cannot go on parks on
  * `plan.extend` instead of failing the plan — never a second state machine, always the run's own journal. What a
- * condition *passes* on is proved end to end on a real installation in `acceptance/test/14-plan-steps.test.ts`, where a
+ * condition *passes* on is proved end to end on a real installation in `verification/acceptance/test/14-plan-steps.test.ts`, where a
  * project has a workspace and a scripted model answers a judge; this suite proves the engine's own decisions.
  */
 
@@ -22,6 +23,7 @@ const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped()
+
   return { root, home: path.join(root, 'plans.db') }
 })
 

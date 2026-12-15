@@ -1,0 +1,5 @@
+$ notre compositions diff --from 0
+v0 → v1
+  contributions.inbox/mentions@*.enabled: null → false
+  contributions.inbox/mentions@*.reason: null → "quiet week"
+  contributions.reviews/review-comments@*.band: null → "policy"

@@ -3,8 +3,7 @@ import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openSession, platform, seeAttached, seeText, seeVisible, type Viewport, webmcpBrowser } from './dev-session.ts'
-import { pairedTools } from './paired-page.ts'
+import { openSession, pairedTools, platform, seeAttached, seeText, seeVisible, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
 
 /**
  * DSH's process and subagent rows in the stack above the composer (owner round 6, r6-img4/5), on the real dev app with
@@ -74,6 +73,7 @@ const door = (page: Page) =>
   Effect.gen(function* () {
     const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
     const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
+
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
@@ -104,6 +104,7 @@ const makeFixture = (page: Page, cwd: string) =>
     )
     const child = delegated.children[0]
     if (child === undefined) return yield* Effect.die(new Error('agent.delegate answered no child'))
+
     return { thread, child, call }
   })
 

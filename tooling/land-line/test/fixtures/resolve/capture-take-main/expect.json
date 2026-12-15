@@ -1,0 +1,6 @@
+{
+  "path": "apps/web/artifacts/scene-agent-browser-error-1280-dark.webp",
+  "exitCode": 0,
+  "rule": "capture",
+  "source": "ledger seq 935 (l-no-user-paths-b, 2026-12-13 06:19): main replaced the picture the line retook, so main's copy wins and the group reads stale."
+}

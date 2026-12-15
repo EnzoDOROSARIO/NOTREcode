@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { PluginOperationFailed } from './contracts.ts'
 import { Effect, Schema } from 'effect'
 
@@ -41,6 +41,7 @@ const explainRepo = (input: { readonly route?: string | undefined; readonly proj
     const isAgent = route !== undefined && (yield* Effect.isSuccess(kernel.invokeEncoded('agents.get', { id: route })))
     const target = route === undefined ? {} : isAgent ? { agent: route } : { model: route }
     const run = yield* call('agent.run', { threadId: thread.id, wait: input.wait === true, ...target }, Started)
+
     return { id: thread.id, title, runId: run.runId }
   }).pipe(Effect.withSpan('onboarding explain-repo'))
 

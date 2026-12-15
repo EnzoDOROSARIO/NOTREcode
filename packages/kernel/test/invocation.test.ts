@@ -19,7 +19,7 @@ describe('the shared invocation fixtures', () => {
   })
 
   it('adds only the keys a caller set, so a compared participant stays the two fields a test wrote', () => {
-    const person = human('alex')
+    const person = human('mine')
     assert.deepStrictEqual(Object.keys(person.participant), ['id', 'kind'], 'no undefined installation or onBehalfOf')
     assert.strictEqual(person.participant.installation, undefined)
   })
@@ -33,10 +33,10 @@ describe('the shared invocation fixtures', () => {
   })
 
   it('keeps a device installation with the person it identifies', () => {
-    assert.deepStrictEqual(agent('did:key:z6Mk-phone', { onBehalfOf: human('alex', { installation: 'did:key:zPair' }).participant }).participant, {
+    assert.deepStrictEqual(agent('did:key:z6Mk-phone', { onBehalfOf: human('mine', { installation: 'did:key:zPair' }).participant }).participant, {
       id: 'did:key:z6Mk-phone',
       kind: 'agent',
-      onBehalfOf: { id: 'alex', kind: 'human', installation: 'did:key:zPair' },
+      onBehalfOf: { id: 'mine', kind: 'human', installation: 'did:key:zPair' },
     })
   })
 })

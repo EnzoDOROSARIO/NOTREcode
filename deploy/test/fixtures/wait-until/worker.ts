@@ -1,5 +1,6 @@
 import type { DurableObjectState } from '@cloudflare/workers-types'
-import { contribute, definePlugin, type Plugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 import type { SqlClient } from 'effect/sql'
 import { makeWorkerApp } from '../../../src/worker-app.ts'

@@ -1,5 +1,6 @@
 import { Config, Effect, FileSystem, Option, Order, Path, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The last-known-good store: pinned, self-contained CLI builds that passed the health gate, outside the working tree.
@@ -110,6 +111,7 @@ const lkgPaths = Effect.fn('lkg paths')(function* () {
         '.notrecode',
       )
   const root = Option.getOrElse(Option.map(yield* variable('NOTRECODE_LKG_ROOT'), path.resolve), () => path.join(home, 'lkg'))
+
   return {
     home,
     root,
@@ -123,24 +125,23 @@ const lkgPaths = Effect.fn('lkg paths')(function* () {
   } satisfies LkgPaths
 })
 
-const readJson = <A, I>(options: { readonly file: string; readonly schema: Schema.Codec<A, I> }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    if (!(yield* fs.exists(options.file))) return Option.none<A>()
-    const text = yield* fs.readFileString(options.file)
-    return Option.some(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(options.schema))(text))
-  })
+const readJson = Effect.fn('json read')(function* <A, I>(options: { readonly file: string; readonly schema: Schema.Codec<A, I> }) {
+  const fs = yield* FileSystem.FileSystem
+  if (!(yield* fs.exists(options.file))) return Option.none<A>()
+  const text = yield* fs.readFileString(options.file)
+
+  return Option.some(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(options.schema))(text))
+})
 
 /** Writes next to the target, then renames: a reader (the shim, another `notre`) never sees half a file. */
-const writeAtomic = (options: { readonly file: string; readonly text: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    yield* fs.makeDirectory(path.dirname(options.file), { recursive: true })
-    const temporary = `${options.file}.${Date.now().toString(36)}.tmp`
-    yield* fs.writeFileString(temporary, options.text)
-    yield* fs.rename(temporary, options.file)
-  })
+const writeAtomic = Effect.fn('atomic write')(function* (options: { readonly file: string; readonly text: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  yield* fs.makeDirectory(path.dirname(options.file), { recursive: true })
+  const temporary = `${options.file}.${WallClock.currentTimeMillis().toString(36)}.tmp`
+  yield* fs.writeFileString(temporary, options.text)
+  yield* fs.rename(temporary, options.file)
+})
 
 const writeJson = <A, I>(options: { readonly file: string; readonly schema: Schema.Codec<A, I>; readonly value: A }) =>
   Effect.flatMap(Schema.encodeEffect(options.schema)(options.value), encoded =>
@@ -160,25 +161,24 @@ const writeSettings = (options: { readonly paths: LkgPaths; readonly settings: L
     value: { autoFallback: options.settings.autoFallback, keep: options.settings.keep, gateTests: options.settings.gateTests },
   })
 
-const readCurrent = (paths: LkgPaths) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    if (!(yield* fs.exists(paths.current))) return Option.none<string>()
-    const id = (yield* fs.readFileString(paths.current)).trim()
-    return id.length === 0 ? Option.none<string>() : Option.some(id)
-  })
+const readCurrent = Effect.fn('current read')(function* (paths: LkgPaths) {
+  const fs = yield* FileSystem.FileSystem
+  if (!(yield* fs.exists(paths.current))) return Option.none<string>()
+  const id = (yield* fs.readFileString(paths.current)).trim()
+
+  return id.length === 0 ? Option.none<string>() : Option.some(id)
+})
 
 const setCurrent = (options: { readonly paths: LkgPaths; readonly id: string }) => writeAtomic({ file: options.paths.current, text: `${options.id}\n` })
 
 const versionDirectory = (options: { readonly paths: LkgPaths; readonly id: string }) =>
   Effect.map(Effect.service(Path.Path), path => path.join(options.paths.versions, options.id))
 
-const readManifest = (options: { readonly paths: LkgPaths; readonly id: string }) =>
-  Effect.gen(function* () {
-    const directory = yield* versionDirectory(options)
-    const path = yield* Path.Path
-    return yield* readJson({ file: path.join(directory, 'manifest.json'), schema: LkgManifest })
-  })
+const readManifest = Effect.fn('manifest read')(function* (options: { readonly paths: LkgPaths; readonly id: string }) {
+  const directory = yield* versionDirectory(options)
+  const path = yield* Path.Path
+  return yield* readJson({ file: path.join(directory, 'manifest.json'), schema: LkgManifest })
+})
 
 const writeManifest = (options: { readonly directory: string; readonly manifest: LkgManifest }) =>
   Effect.flatMap(Effect.service(Path.Path), path =>
@@ -188,16 +188,16 @@ const writeManifest = (options: { readonly directory: string; readonly manifest:
 const newestFirst = Order.flip(Order.mapInput(Order.String, (manifest: LkgManifest) => manifest.promotedAt))
 
 /** Every stored version with a readable manifest, newest promotion first. A directory without one is not a version. */
-const listVersions = (paths: LkgPaths) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    if (!(yield* fs.exists(paths.versions))) return []
-    const ids = yield* fs.readDirectory(paths.versions)
-    const manifests = yield* Effect.forEach(ids, id => readManifest({ paths, id }).pipe(Effect.orElseSucceed(() => Option.none<LkgManifest>())), {
-      concurrency: 8,
-    })
-    return manifests.flatMap(manifest => (Option.isSome(manifest) ? [manifest.value] : [])).sort(newestFirst)
+const listVersions = Effect.fn('versions list')(function* (paths: LkgPaths) {
+  const fs = yield* FileSystem.FileSystem
+  if (!(yield* fs.exists(paths.versions))) return []
+  const ids = yield* fs.readDirectory(paths.versions)
+  const manifests = yield* Effect.forEach(ids, id => readManifest({ paths, id }).pipe(Effect.orElseSucceed(() => Option.none<LkgManifest>())), {
+    concurrency: 8,
   })
+
+  return manifests.flatMap(manifest => (Option.isSome(manifest) ? [manifest.value] : [])).sort(newestFirst)
+})
 
 /** A full id or a unique prefix of one (`notre lkg rollback 0.0.1-ab12`). */
 const findVersion = (options: { readonly versions: ReadonlyArray<LkgManifest>; readonly id: string }) => {
@@ -208,52 +208,51 @@ const findVersion = (options: { readonly versions: ReadonlyArray<LkgManifest>; r
 }
 
 /** Relative paths of every file under `root`, sorted, so the same tree hashes the same anywhere. */
-const listFiles = (root: string): Effect.Effect<ReadonlyArray<string>, unknown, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const walk = (relative: string): Effect.Effect<ReadonlyArray<string>, unknown, FileSystem.FileSystem | Path.Path> =>
-      Effect.flatMap(fs.readDirectoryEntries(path.join(root, relative)), entries =>
-        Effect.map(
-          Effect.forEach(entries, entry => {
-            const child = relative === '' ? entry.name : path.join(relative, entry.name)
-            if (entry.type === 'Directory') return walk(child)
-            return Effect.succeed(entry.type === 'File' ? [child] : [])
-          }),
-          nested => nested.flat(),
-        ),
-      )
-    return [...(yield* walk(''))].sort()
-  })
+const listFiles = Effect.fn('files list')(function* (root: string): Effect.fn.Return<ReadonlyArray<string>, unknown, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+
+  const walk = (relative: string): Effect.Effect<ReadonlyArray<string>, unknown, FileSystem.FileSystem | Path.Path> =>
+    Effect.flatMap(fs.readDirectoryEntries(path.join(root, relative)), entries =>
+      Effect.map(
+        Effect.forEach(entries, entry => {
+          const child = relative === '' ? entry.name : path.join(relative, entry.name)
+          if (entry.type === 'Directory') return walk(child)
+          return Effect.succeed(entry.type === 'File' ? [child] : [])
+        }),
+        nested => nested.flat(),
+      ),
+    )
+  return [...(yield* walk(''))].sort()
+})
 
 const encoder = new TextEncoder()
 
-const hashTree = (root: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const digest = yield* Digest.Digest
-    const lines = yield* Effect.forEach(
-      yield* listFiles(root),
-      file =>
-        Effect.map(
-          Effect.flatMap(fs.readFile(path.join(root, file)), bytes => digest.digestHex(Digest.sha256, bytes)),
-          hash => `${file}\0${hash}`,
-        ),
-      { concurrency: 16 },
-    )
-    return yield* digest.digestHex(Digest.sha256, encoder.encode(lines.join('\n')))
-  })
+const hashTree = Effect.fn('hash tree')(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const digest = yield* Digest.Digest
+  const lines = yield* Effect.forEach(
+    yield* listFiles(root),
+    file =>
+      Effect.map(
+        Effect.flatMap(fs.readFile(path.join(root, file)), bytes => digest.digestHex(Digest.sha256, bytes)),
+        hash => `${file}\0${hash}`,
+      ),
+    { concurrency: 16 },
+  )
+  return yield* digest.digestHex(Digest.sha256, encoder.encode(lines.join('\n')))
+})
 
 /** The Bun binary the build produced, bytecode first (it boots fastest), relative to the dist directory. */
-const bunBinaryOf = (dist: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const candidates = ['notre-bun-bytecode', 'notre-bun']
-    const present = yield* Effect.forEach(candidates, name => fs.exists(path.join(dist, name)))
-    return Option.fromNullishOr(candidates.find((_, index) => present[index] === true))
-  })
+const bunBinaryOf = Effect.fn('bun binary of')(function* (dist: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const candidates = ['notre-bun-bytecode', 'notre-bun']
+  const present = yield* Effect.forEach(candidates, name => fs.exists(path.join(dist, name)))
+
+  return Option.fromNullishOr(candidates.find((_, index) => present[index] === true))
+})
 
 interface Launch {
   readonly command: string
@@ -261,34 +260,34 @@ interface Launch {
 }
 
 /** How to start a stored version: its Bun binary when it has one, else its bundle on the recorded Node (or `node` on PATH). */
-const launchCommand = (options: { readonly paths: LkgPaths; readonly manifest: LkgManifest }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const directory = path.join(options.paths.versions, options.manifest.id)
-    if (options.manifest.entries.bun !== null) {
-      const binary = path.join(directory, options.manifest.entries.bun)
-      if (yield* fs.exists(binary)) {
-        const launch: Launch = { command: binary, args: [] }
-        return launch
-      }
+const launchCommand = Effect.fn('command launch')(function* (options: { readonly paths: LkgPaths; readonly manifest: LkgManifest }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directory = path.join(options.paths.versions, options.manifest.id)
+  if (options.manifest.entries.bun !== null) {
+    const binary = path.join(directory, options.manifest.entries.bun)
+    if (yield* fs.exists(binary)) {
+      const launch: Launch = { command: binary, args: [] }
+      return launch
     }
-    const node = (yield* fs.exists(options.manifest.node)) ? options.manifest.node : 'node'
-    const launch: Launch = { command: node, args: [path.join(directory, options.manifest.entries.node)] }
-    return launch
-  })
+  }
+  const node = (yield* fs.exists(options.manifest.node)) ? options.manifest.node : 'node'
+
+  const launch: Launch = { command: node, args: [path.join(directory, options.manifest.entries.node)] }
+  return launch
+})
 
 /** Keeps the newest `keep` versions; the current one always counts and stays. Returns the removed ids. */
-const prune = (options: { readonly paths: LkgPaths; readonly keep: number; readonly current: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const versions = yield* listVersions(options.paths)
-    const kept = new Set([options.current, ...versions.filter(manifest => manifest.id !== options.current).map(manifest => manifest.id)].slice(0, options.keep))
-    const removed = versions.filter(manifest => !kept.has(manifest.id)).map(manifest => manifest.id)
-    yield* Effect.forEach(removed, id => fs.remove(path.join(options.paths.versions, id), { recursive: true, force: true }), { discard: true })
-    return removed
-  })
+const prune = Effect.fn('cli prune')(function* (options: { readonly paths: LkgPaths; readonly keep: number; readonly current: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const versions = yield* listVersions(options.paths)
+  const kept = new Set([options.current, ...versions.filter(manifest => manifest.id !== options.current).map(manifest => manifest.id)].slice(0, options.keep))
+  const removed = versions.filter(manifest => !kept.has(manifest.id)).map(manifest => manifest.id)
+  yield* Effect.forEach(removed, id => fs.remove(path.join(options.paths.versions, id), { recursive: true, force: true }), { discard: true })
+
+  return removed
+})
 
 /** The store's file operations: paths, settings, the current pointer, manifests, hashing and pruning. */
 export class LkgStore {

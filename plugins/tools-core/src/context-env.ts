@@ -1,5 +1,7 @@
 import { Host, type HostShape } from '@notrecode/host'
-import { contribute, CurrentInvocation, Kernel, KernelHandle } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { Context, Effect, Option, Schema } from 'effect'
 import { shellRun, workspaceRoot } from './contracts.ts'
 
@@ -48,34 +50,34 @@ const installationHome: Effect.Effect<Option.Option<string>> = Effect.flatMap(Ke
  * the runs scope, the workspace root out of `workspace.root`, the home out of `runtime.info`. A kernel that carries none
  * of them (a one-shot `notre` command outside a turn, a plugin test) exports what it has and nothing else.
  */
-export const contextEnv = (options: { readonly project: string }) =>
-  Effect.gen(function* () {
-    const cli = cliCommand(yield* Host)
-    const home = yield* Effect.cached(installationHome)
-    return contribute(shellRun).around({
-      name: 'context-env',
-      band: 'innermost',
-      wrap: next => input =>
-        Effect.gen(function* () {
-          const kernel = yield* Kernel
-          const invocation = yield* CurrentInvocation
-          const run = yield* Effect.serviceOption(RunScope)
-          const root = yield* kernel.invoke(workspaceRoot, {}).pipe(Effect.option)
-          const values: ReadonlyArray<readonly [string, string | undefined]> = [
-            ['NOTRE_THREAD_ID', invocation.scope.thread],
-            ['NOTRE_RUN_ID', Option.getOrUndefined(Option.map(run, scope => scope.runId))],
-            ['NOTRE_PROJECT', invocation.scope.project ?? options.project],
-            ['NOTRE_WORKSPACE', Option.getOrUndefined(Option.map(root, found => found.root))],
-            ['NOTRE_HOME', Option.getOrUndefined(yield* home)],
-            ['NOTRE_CLI', cli],
-          ]
-          const exports = values.flatMap(([name, value]) => (value === undefined ? [] : [`export ${name}=${quote(value)};`]))
-          return yield* next({
-            command: `${exports.join(' ')} ${input.command}`,
-            ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
-            ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
-            ...(input.background === undefined ? {} : { background: input.background }),
-          })
-        }),
-    })
+export const contextEnv = Effect.fn('context env')(function* (options: { readonly project: string }) {
+  const cli = cliCommand(yield* Host)
+  const home = yield* Effect.cached(installationHome)
+
+  return contribute(shellRun).around({
+    name: 'context-env',
+    band: 'innermost',
+    wrap: next => input =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const invocation = yield* CurrentInvocation
+        const run = yield* Effect.serviceOption(RunScope)
+        const root = yield* kernel.invoke(workspaceRoot, {}).pipe(Effect.option)
+        const values: ReadonlyArray<readonly [string, string | undefined]> = [
+          ['NOTRE_THREAD_ID', invocation.scope.thread],
+          ['NOTRE_RUN_ID', Option.getOrUndefined(Option.map(run, scope => scope.runId))],
+          ['NOTRE_PROJECT', invocation.scope.project ?? options.project],
+          ['NOTRE_WORKSPACE', Option.getOrUndefined(Option.map(root, found => found.root))],
+          ['NOTRE_HOME', Option.getOrUndefined(yield* home)],
+          ['NOTRE_CLI', cli],
+        ]
+        const exports = values.flatMap(([name, value]) => (value === undefined ? [] : [`export ${name}=${quote(value)};`]))
+        return yield* next({
+          command: `${exports.join(' ')} ${input.command}`,
+          ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
+          ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
+          ...(input.background === undefined ? {} : { background: input.background }),
+        })
+      }),
   })
+})

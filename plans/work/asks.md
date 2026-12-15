@@ -1,13 +1,20 @@
 ---
-work: workstream
+work: plan
 id: wsasks01
+workstream: rcjhw814
+short: Asks
+audience: internal
 ---
 # Asks
 
-Every ask the 2026-12-07 audit found (outside the repository, `lead-tools/owner-asks-audit-2026-12-07.md` §2): the state the audit gives, the message it came from, and the commit when one exists. Only the person closes or declines.
+A plan of the one repository workstream: every ask the 2026-12-07 audit found (outside the repository,
+`lead-tools/owner-asks-audit-2026-12-07.md` §2), the state the audit gives, the message it came from and the commit when
+one exists. Only the person closes or declines. Re-read 2026-12-13 01:15 on `main@origin` `16360c30`: a `built` ask whose
+commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954da03ac8`; `ask00017`: `82fc651d26`;
+`ask00031`: `8b3781c50e`); its old branch id stays in the history, not in the line.
 
-- [ ] Open-where menu with a chevron beside each panel icon, and the header panel-icon column ^ask00001 state:built seen:#43179 rev:a47efffb592f owner:agent
-- [ ] Review panel TRASH to a GitHub-style view, syntax colour, and status meters off by default ^ask00002 state:built seen:#43179 rev:a47efffb592f owner:agent
+- [ ] Open-where menu with a chevron beside each panel icon, and the header panel-icon column ^ask00001 state:landed seen:#43179 rev:954da03ac8 owner:agent
+- [ ] Review panel TRASH to a GitHub-style view, syntax colour, and status meters off by default ^ask00002 state:landed seen:#43179 rev:954da03ac8 owner:agent
 - [ ] The comment popover idea is loved but its layout feels weird ^ask00003 state:landed seen:#42033 answer:#42067 rev:5676b538 owner:person
 - [ ] Reveal in Finder and open in editor from Files ^ask00004 state:answered seen:#42851 owner:agent
 - [ ] An image link with a brace path hangs on Reading the image ^ask00005 state:answered seen:#42851 owner:agent
@@ -39,7 +46,7 @@ Every ask the 2026-12-07 audit found (outside the repository, `lead-tools/owner-
 - [ ] The status chip focuses the open panel ^ask00014 state:answered owner:agent
 - [ ] Platform line: toolchain as its own built-in, distribution defaults, namespace owners, collision guard ^ask00015 state:answered owner:agent
 - [ ] Landing checks under three minutes with a smarter affected-test selector ^ask00016 state:answered owner:agent
-- [ ] Store every landing time and which checks ran ^ask00017 state:built seen:#46451 rev:7b0f92f3fb00 owner:agent
+- [ ] Store every landing time and which checks ran ^ask00017 state:landed seen:#46451 rev:82fc651d26 owner:agent
 - [ ] Turn learnings into deterministic fixes: lint rules, skills and rules ^ask00018 state:built rev:91969cc65dc4 owner:agent
 - [ ] Config autosave versus draft, undo, and history with Revert ^ask00019 state:answered seen:#41679 owner:agent
 - [ ] Ship less: runtime boots every built-in, web carries every screen, SDK and TUI tables for all operations ^ask00020 state:answered seen:#39298 owner:agent
@@ -52,14 +59,14 @@ Every ask the 2026-12-07 audit found (outside the repository, `lead-tools/owner-
 - [ ] Secret sharing slice 2 with persistent grants ^ask00027 state:answered seen:#35034 owner:agent
 - [ ] WebMCP native registration ^ask00028 state:decided seen:#38737 owner:person
   - question: Should the page register its tools natively on document.modelContext?
-  - option A: No: `mao page` stays the page channel (nothing is registered by default, a native callback cannot authenticate a session, and the stub that registers refuses every call)
+  - option A: No: `notre page` stays the page channel (nothing is registered by default, a native callback cannot authenticate a session, and the stub that registers refuses every call)
   - option B: Register natively as the README describes
   - option C: Both, plus a narrow page-tools-only bridge mode
   - recommended: A
   - decision: A by lead (owner delegation) on 2026-12-08
 - [ ] Iroh as a share route ^ask00029 state:answered seen:#41679 owner:agent
 - [ ] tsrs memory: newer tsrs, shared cache, project references ^ask00030 state:answered seen:#42728 owner:agent
-- [ ] mao serve slow after a reboot, and slow one-shot commands ^ask00031 state:built rev:f079513b4f48 owner:agent
+- [ ] notre serve slow after a reboot, and slow one-shot commands ^ask00031 state:landed rev:8b3781c50e owner:agent
 - [ ] Harnesses view, ordered account fallback, and the executor stopping on spent quota ^ask00032 state:answered seen:#46765 owner:agent
 - [ ] Progressive takeover, several workstream backends, a mocked share, and changelog quality ^ask00033 state:decided seen:#46765 owner:person
   - question: Do we mock a share of the slow tests?

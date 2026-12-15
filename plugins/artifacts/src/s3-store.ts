@@ -104,6 +104,7 @@ export const s3ArtifactStore = (options: S3ArtifactStoreOptions): Layer.Layer<Ar
               const response = yield* send('read', 'GET', key, emptyPayloadHash)
               if (response.status === 404) return Option.none<Uint8Array>()
               if (response.status >= 300) return yield* failure('read', key, `the S3 endpoint ${options.endpoint} answered ${response.status} to a GET`)
+
               return Option.some(new Uint8Array(yield* response.arrayBuffer.pipe(Effect.mapError(error => failure('read', key, messageOf(error))))))
             }),
           ),

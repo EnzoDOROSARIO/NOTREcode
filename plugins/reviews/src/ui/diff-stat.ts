@@ -41,6 +41,7 @@ export class Load extends Command.Service<Load>()('diff-stat/Load', { args: {}, 
     Effect.gen(function* () {
       const client = yield* KernelClient
       const threadId = (yield* IslandParams).threadId ?? ''
+
       return () =>
         threadId === ''
           ? Effect.succeed(Message.Loaded({ thread: '', stat: null }))

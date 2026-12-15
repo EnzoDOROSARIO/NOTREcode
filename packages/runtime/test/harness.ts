@@ -1,5 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { contribute, CurrentInvocation, defineOperation, definePlugin, invoke, type Invocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { invoke } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { activity, runKind } from '@notrecode/runs'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 
@@ -11,6 +15,7 @@ export const scratch = Effect.gen(function* () {
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(project, { recursive: true })
+
   const writeJson = (file: string, value: Schema.Json) =>
     Effect.andThen(fs.makeDirectory(path.dirname(file), { recursive: true }), fs.writeFileString(file, JSON.stringify(value)))
   return {
@@ -98,6 +103,7 @@ export const shoutPlugin = (options: {
             if (input.text === 'hold') yield* options.hold
             yield* options.executed(input.text)
             if (options.capture !== undefined) yield* options.capture(invocation, input.text)
+
             return { text: input.text.toUpperCase() }
           }),
       }),

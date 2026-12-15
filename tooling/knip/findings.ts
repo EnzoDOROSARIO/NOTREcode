@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 /**
  * knip's JSON report turned into ratchet findings: one per unused file, export, type or dependency, keyed
  * `<workspace> <issue type>` so each workspace's count of each kind has its own cap. The findings use oxlint's diagnostic
- * shape, so `LintRatchet` (tooling/lint-ratchet) judges and lowers them exactly as it does lint warnings.
+ * shape, so `KnipCaps` (caps.ts) judges and lowers them, and `OxlintReport.findingsOf` names each one.
  */
 
 const Item = Schema.Struct({ name: Schema.String, line: Schema.optional(Schema.Number) })

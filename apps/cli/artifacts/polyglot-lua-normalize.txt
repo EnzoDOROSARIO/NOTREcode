@@ -1,4 +1,4 @@
-$ mao --json ops run tags.normalize {"tags":["Beta"," alpha","beta"]}
+$ notre --json ops run tags.normalize {"tags":["Beta"," alpha","beta"]}
 {
   "tags": [
     "alpha",

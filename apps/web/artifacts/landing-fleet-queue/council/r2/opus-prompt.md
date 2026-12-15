@@ -9,12 +9,12 @@ it edits nothing. Send its answer back verbatim under `council/r2/out-opus.md`.
 You are a visual design reviewer. Judge the attached screenshots of one panel in a coding-agent web app and score it.
 Answer only; do not edit any file.
 
-**The screen.** A coding-agent harness (maocode) has a web panel, **Fleet landing queue**. It reads a team lead's landing
+**The screen.** A coding-agent harness (notrecode) has a web panel, **Fleet landing queue**. It reads a team lead's landing
 queue from two plain files and shows what runs now, what waits its turn, and what the last attempts did. It is one panel
 inside an app shell, not a whole page.
 
 **The images** (all under
-`~/dev/maocode-threads/agent-web-ux-r124-landq2/apps/web/artifacts/landing-fleet-queue/`):
+`<workspace>/apps/web/artifacts/landing-fleet-queue/`):
 
 1. `landing-fleet-queue-1280.png` — desktop 1280×800, top of the panel.
 2. `landing-fleet-queue-390.png` — phone 390×844, same state.

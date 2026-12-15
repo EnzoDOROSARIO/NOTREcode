@@ -45,14 +45,13 @@ const shareable = new Set(['filter', 'filters', 'sort', 'sortBy', 'query', 'q', 
 const outsideTheUrl: ReadonlyMap<string, string> = new Map([
   ['apps/web/src/web/views/palette.ts', "the command palette's query is a popover: it is gone when it closes"],
   ['apps/web/src/web/views/palette-component.ts', 'the palette island draws that same popover query from `palette.ts`'],
-  ['apps/web/src/web/views/picker.ts', "the agent and model picker's query is a popover over a pending choice"],
-  ['apps/web/src/web/views/picker-component.ts', 'the picker island draws that same popover query from `picker.ts`'],
+  ['plugins/models/src/ui/picker.ts', "the agent and model picker's query is a popover over a pending choice"],
   [
     'apps/web/src/web/views/id-picker-component.ts',
     "the id picker's query is a popover over a pending setting value; it is cleared when the picker opens or a pick closes it",
   ],
   [
-    'apps/web/src/web/views/start-bar-component.ts',
+    'plugins/threads/src/ui/start-bar-component.ts',
     "the start bar's query filters its own where-to-start popover; it is cleared when the popover opens or closes",
   ],
   ['apps/web/src/web/views/shortcuts-component.ts', "the shortcuts sheet's search is a help overlay, closed with it"],
@@ -69,6 +68,14 @@ const outsideTheUrl: ReadonlyMap<string, string> = new Map([
   ['plugins/launcher/src/ui/launcher.ts', "Choose a view's search is a picker over a pending choice: the pick replaces the tab and the query with it"],
   ['plugins/threads/src/ui/project-picker.ts', "the project picker's query is a combobox popover over a pending folder choice"],
   [
+    'plugins/threads/src/ui/thread-replay.ts',
+    "the replay's actor and file filter narrows the scrubber's own marker strip over a recording, and the replay clears it when it closes",
+  ],
+  [
+    'plugins/threads/src/ui/thread-view-part.ts',
+    "the find bar's query is a control over the loaded thread, opened by the find key and gone when the bar closes: it is not one of the thread's filters",
+  ],
+  [
     'plugins/chat-bridge/src/ui/channels.ts',
     "Add channels' query is a combobox popover over a pending pick; it is cleared when the popover opens, closes or adds",
   ],
@@ -79,6 +86,11 @@ const outsideTheUrl: ReadonlyMap<string, string> = new Map([
   [
     'plugins/mcp/src/ui/servers.ts',
     "one component is both Settings › MCP servers and the composer's /mcp-servers popover: its search filters that popover's few servers and goes with it",
+  ],
+  ['plugins/secret-stores/src/ui/secret-picker.ts', "the secret field's query is a combobox popover over a pending alias pick; it goes when the list closes"],
+  [
+    'plugins/secret-stores/src/ui/secrets.ts',
+    'Settings › Secrets is a section of the Settings page, not a panel: it has no panel instance to name URL keys under, and `settingsQ` already opens the section',
   ],
 ])
 
@@ -166,6 +178,7 @@ export class UrlStateCheck {
         for (const entry of entries.filter(name => name.endsWith('.ts') && !name.endsWith('.gen.ts')).toSorted())
           files.push({ path: path.join(directory, entry), text: yield* fs.readFileString(path.join(absolute, entry)) })
       }
+
       return files
     })
   }

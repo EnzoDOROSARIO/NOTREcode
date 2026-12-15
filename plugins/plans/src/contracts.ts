@@ -1,4 +1,5 @@
-import { defineOperation, PlanDrift } from '@notrecode/kernel'
+import { PlanDrift } from '@notrecode/kernel/errors'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { ApprovalChanged, JournalError, RunDetail, RunNotFound, RunEvent, RunStateConflict, StaleEpoch, UnknownRunKind } from '@notrecode/runs/contracts'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { TriggerAction, WhereClause } from '@notrecode/triggers/contracts'

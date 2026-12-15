@@ -1,5 +1,6 @@
-import { defineOperation } from '@notrecode/kernel'
-import { ClientInfo, type ConnectionRegistry } from '@notrecode/transport'
+import { defineOperation } from '@notrecode/kernel/operation'
+import type { ConnectionRegistry } from '@notrecode/transport'
+import { ClientInfo } from '@notrecode/transport/client'
 import { Context, Schema } from 'effect'
 
 /**
@@ -101,28 +102,34 @@ const ThreadTitles = Schema.Record(Text(200), Schema.String)
 /** The hint a process that runs no server gets instead of an empty list: where to go and what to run. */
 export const notServingHint = 'No server runs in this process; start it with notre serve, then run notre server clients --remote-url <address>'
 
+/** What `server.clients` answers and `server.activity` sends on each change: the chip and the Clients panel draw it. */
+export const ClientsView = Schema.Struct({
+  /** This process runs a server profile and tracks its connections; `false` means the other fields are empty. */
+  serving: Schema.Boolean,
+  hint: Schema.NullOr(Schema.String),
+  clients: Schema.Array(ClientSession),
+  /** Sessions whose address is not loopback. */
+  remote: Count,
+  /** In-flight calls in `turnOperations` (`agent.run`, `runs.start`, `runs.resume`). */
+  activeTurns: Count,
+  threadTitles: ThreadTitles,
+})
+export type ClientsView = typeof ClientsView.Type
+
 export const serverClients = defineOperation({
   id: 'server.clients',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Who is connected to this installation’s server right now: each session’s participant, transport, how it proved who it is, the client it says it is, its address and host, when it opened, how many calls it made and which calls run in flight (with the thread each touches), plus how many are remote, how many agent turns are running and the titles of the threads the caller may read. In this process’s server only: a process that runs no server answers `serving: false` with the command that reaches one. @admin only, read-only.',
   input: Schema.Struct({}),
-  output: Schema.Struct({
-    /** This process runs a server profile and tracks its connections; `false` means the other fields are empty. */
-    serving: Schema.Boolean,
-    hint: Schema.NullOr(Schema.String),
-    clients: Schema.Array(ClientSession),
-    /** Sessions whose address is not loopback. */
-    remote: Count,
-    /** In-flight calls in `turnOperations` (`agent.run`, `runs.start`, `runs.resume`). */
-    activeTurns: Count,
-    threadTitles: ThreadTitles,
-  }),
+  output: ClientsView,
 })
 
 export const serverHistory = defineOperation({
   id: 'server.history',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Past client sessions of this installation’s server, newest first: one row per session (never per call) with who connected, how, from which address and host, when it opened and closed and how many calls it made. Answers from the SQLite rows, so a process that runs no server still reads what its server recorded. Keeps `historyDays` (default 30) and prunes older closed rows. @admin only, read-only; `limit` and `participant` narrow the list.',
   input: Schema.Struct({
@@ -136,17 +143,11 @@ export const serverHistory = defineOperation({
 export const serverActivity = defineOperation({
   id: 'server.activity',
   kind: 'subscription',
+  exposure: ['admin'],
   description:
     'Follow the connected clients: the current `server.clients` answer first, then one new answer per change (a session opens or closes, a call starts or ends), at most four per second. In this process only, like `server.clients`. @admin only, read-only.',
   input: Schema.Struct({}),
-  output: Schema.Struct({
-    serving: Schema.Boolean,
-    hint: Schema.NullOr(Schema.String),
-    clients: Schema.Array(ClientSession),
-    remote: Count,
-    activeTurns: Count,
-    threadTitles: ThreadTitles,
-  }),
+  output: ClientsView,
   onGenerationChange: 'restart',
 })
 
@@ -161,6 +162,7 @@ export class ClientActionRefused extends Schema.TaggedError<ClientActionRefused>
 export const clientsDisconnect = defineOperation({
   id: 'clients.disconnect',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'End one connected session of this server from the server side: its socket closes and its calls stop. The client may dial again with the same credential; `clients.revoke` keeps a paired device out. A person only, never an agent; runs only when the user asked. @admin.',
   input: Schema.Struct({ session: Text(200).annotate({ description: 'The session id `server.clients` lists.' }) }),
@@ -171,6 +173,7 @@ export const clientsDisconnect = defineOperation({
 export const clientsRevoke = defineOperation({
   id: 'clients.revoke',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Revoke the credential behind one session, not only its socket: a paired device (`devices.revoke`) or a browser login (`web.revoke`). Its credential is refused from the next call and its open sessions close. Without `confirm: true` it only answers what it would revoke. The browser making this call is refused unless `self: true`. A person only, never an agent; runs only when the user asked. Pair or sign in again to restore access. @admin.',
   input: Schema.Struct({
@@ -198,6 +201,7 @@ export const clientsRevoke = defineOperation({
 export const clientsRename = defineOperation({
   id: 'clients.rename',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Name the browser or device making this call as this server lists it (the clients popover, the Clients panel, notre server clients), instead of what the client reports ("NOTREcode web"). Kept for its browser login or paired device, so other tabs, a reconnect and a server restart keep it; a session on a server token keeps it until it closes (`kept: false`). `null` or an empty name goes back to what the client reports. Runs only when the user asked. @admin.',
   input: Schema.Struct({

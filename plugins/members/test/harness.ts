@@ -1,5 +1,8 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
-import { contribute, CurrentInvocation, definePlugin, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { NotificationAudienceUnsupported, notificationsAudience } from '@notrecode/runtime-contracts/notifications'
 import { threadsPlugin } from '@notrecode/threads'
@@ -59,5 +62,6 @@ export const open = <A, E>(stream: Stream.Stream<A, E>, who: Invocation) =>
       Effect.catch(error => Queue.fail(events, error)),
       Effect.forkScoped,
     )
+
     return { take: Queue.take(events) }
   })

@@ -15,7 +15,7 @@ const truth = (prompt: { readonly system: string; readonly messages: ReadonlyArr
 
 /**
  * `estimateTokens` measures tool specs once each, because a prompt's schemas are about two thirds of its bytes and a step
- * assembles one to three prompts (`bench/perf-hunt/prompt-estimate.ts`: 178 -> 30 us per call at 290 tools). The
+ * assembles one to three prompts (`verification/bench/perf-hunt/prompt-estimate.ts`: 178 -> 30 us per call at 290 tools). The
  * measured path must still answer the definition, including the framing cases a decomposition gets wrong.
  */
 describe('prompt token estimate', () => {

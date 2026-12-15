@@ -2,20 +2,24 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { OperationDenied } from '@notrecode/kernel'
+import { OperationDenied } from '@notrecode/kernel/errors'
 import { Effect, Option } from 'effect'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { unlessNotExposed } from '../src/web/errors.ts'
 import { commentBar } from '@notrecode/comments/ui-metadata'
 import { resolveSlot } from '@notrecode/docklayout/order'
 import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
-import { threadCoreItems } from '../src/web/shell/thread/thread-regions.ts'
-import { ThreadAccess } from '../src/web/shell/thread/thread-rights.ts'
-import { RunControl } from '../src/web/views/run-control-component.ts'
-import { type RunControlFacts, runControlChannels } from '../src/web/views/run-control-facts.ts'
+import { threadCoreItems } from '@notrecode/threads/web/thread-regions'
+import { ThreadAccess } from '@notrecode/threads/web/thread-rights'
+import { RunControl } from '@notrecode/runs/web/run-control-component'
+import { type RunControlFacts, runControlChannels } from '@notrecode/web-plugin/run-control'
+import { beforeAll } from 'vitest'
+import { registerCoreToolViews } from './fixtures/core-tool-views.ts'
+
+beforeAll(registerCoreToolViews)
 
 /**
- * Multiplayer M4, a guest's thread (docs/research/multiplayer-web-2026-12-06.md): the page offers only what the person
+ * Multiplayer M4, a guest's thread (research/multiplayer-web-2026-12-06.md): the page offers only what the person
  * may do. A viewer's page reads its invitation's rights, so it is never handed an Approve the server refuses, and a read
  * its credential may not make draws nothing instead of a red "not exposed" line.
  */

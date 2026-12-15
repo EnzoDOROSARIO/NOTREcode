@@ -1,6 +1,8 @@
-import { contribute, Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { runsGet, runsList } from '@notrecode/runs/contracts'
-import { messagesList, threadsGet } from '@notrecode/threads/contracts'
+import { messagesList, threadsGet, threadsList } from '@notrecode/threads/contracts'
 import { type ThreadFacts, threadsCounts, threadsFacts } from '@notrecode/threads/facts'
 import { Effect, Option, Schema } from 'effect'
 import { turnRunKind } from './contracts.ts'
@@ -16,6 +18,7 @@ const activityOf = (threadId: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 4 })
+
     const answered = new Set(page.messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'ToolResult' ? [part.callId] : []))))
     for (const message of page.messages)
       for (const part of message.parts.toReversed()) if (part._tag === 'ToolCall' && !answered.has(part.callId)) return `Using ${part.tool}`
@@ -34,6 +37,7 @@ const workerOf = (input: typeof Schema.Json.Type) =>
 const personWaits = Effect.gen(function* () {
   const kernel = yield* Kernel
   const parked = yield* kernel.invoke(runsList, { states: ['waitingApproval'], limit: 500 })
+
   return new Map(
     parked.flatMap(run =>
       run.threadId === null || run.pendingApproval === null ? [] : [[run.threadId, run.pendingApproval.request?.tool ?? 'approval'] as const],
@@ -47,17 +51,61 @@ const factsOf = (base: ThreadFacts, waits: ReadonlyMap<string, string>) =>
     const waitingOn = waits.get(base.thread)
     const [last] = yield* kernel.invoke(runsList, { kind: turnRunKind, threadId: base.thread, limit: 1 })
     if (waitingOn !== undefined && (last === undefined || !working.includes(last.state)))
-      return { ...base, state: 'waiting' as const, activity: 'Waiting for you', waitingOn }
-    if (last === undefined) return base
+      return { ...base, empty: false, state: 'waiting' as const, activity: 'Waiting for you', waitingOn }
+    if (last === undefined) {
+      if (!base.empty) return base
+      const [any] = yield* kernel.invoke(runsList, { threadId: base.thread, limit: 1 })
+      return any === undefined ? base : { ...base, empty: false }
+    }
     // The binding is the turn's input, which the summary leaves out: one read of the last turn per row.
     const detail = yield* kernel.invoke(runsGet, { runId: last.runId }).pipe(Effect.option)
-    const facts = { ...base, host: Option.match(detail, { onNone: () => '', onSome: found => workerOf(found.input) }) }
+    const facts = {
+      ...base,
+      empty: false,
+      host: Option.match(detail, { onNone: () => '', onSome: found => workerOf(found.input) }),
+      startedAt: last.createdAt,
+      endedAt: working.includes(last.state) || waiting.includes(last.state) ? null : last.updatedAt,
+      model: last.agent?.model ?? '',
+    }
     if (working.includes(last.state)) return { ...facts, state: 'working' as const, activity: yield* activityOf(facts.thread) }
+
     if (waiting.includes(last.state))
       return { ...facts, state: 'waiting' as const, activity: last.pendingApproval === null ? 'Waiting' : 'Waiting for approval' }
     if (last.state === 'failed') return { ...facts, state: 'failed' as const }
     return facts
   }).pipe(Effect.orElseSucceed(() => base))
+
+/**
+ * A thread's draft mark (`threads.list`): a thread with any run — a turn running, parked or finished without posting a
+ * message — was used, so it is never an empty draft. Reads runs only for the ids a page already marked empty.
+ */
+const hasAnyRun = Effect.fn('threads any run')(function* (threads: ReadonlyArray<string>) {
+  const kernel = yield* Kernel
+
+  return yield* Effect.forEach(
+    threads,
+    thread =>
+      kernel.invoke(runsList, { threadId: thread, limit: 1 }).pipe(
+        Effect.map(runs => runs.length > 0),
+        Effect.orElseSucceed(() => false),
+      ),
+    { concurrency: 8 },
+  )
+})
+
+const threadListEmptyContribution = whenLoaded(
+  contribute(threadsList).finalize({
+    name: 'agent-loop-used',
+    map: output =>
+      Effect.gen(function* () {
+        if (output.empty.length === 0) return output
+        const used = yield* hasAnyRun(output.empty)
+        const empty = output.empty.filter((_, index) => !used[index])
+
+        return empty.length === output.empty.length ? output : { ...output, empty }
+      }),
+  }),
+)
 
 const threadFactsContribution = whenLoaded(
   contribute(threadsFacts).finalize({
@@ -65,6 +113,7 @@ const threadFactsContribution = whenLoaded(
     map: output =>
       Effect.gen(function* () {
         const waits = yield* personWaits
+
         return { facts: yield* Effect.forEach(output.facts, base => factsOf(base, waits), { concurrency: 8 }) }
       }),
   }),
@@ -83,6 +132,7 @@ const inProject = Effect.fn('threads count in project')(function* (threads: Read
       ),
     { concurrency: 8 },
   )
+
   return inside.filter(Boolean).length
 })
 
@@ -125,4 +175,4 @@ const threadCountsContribution = whenLoaded(
   }),
 )
 
-export const threadListContributions = [threadFactsContribution, threadCountsContribution]
+export const threadListContributions = [threadFactsContribution, threadCountsContribution, threadListEmptyContribution]

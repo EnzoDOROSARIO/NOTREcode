@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { localConnection } from '@notrecode/sdk'
 import {
   type Workspace,
@@ -10,7 +11,7 @@ import {
   workspacesList,
   workspacesRemove,
   workspacesStatus,
-} from '@notrecode/workspace-jj/contracts'
+} from '@notrecode/workspace/contracts'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'

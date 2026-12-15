@@ -59,24 +59,26 @@ describe('the generated list', () => {
       'apps/cli/src/command-aliases.gen.ts',
       'apps/cli/src/contract-loaders.gen.ts',
       'apps/cli/src/contributed-entries.gen.ts',
+      'apps/cli/src/contributed-help.gen.ts',
       'apps/cli/src/contributed-loaders.gen.ts',
       'apps/cli/src/contributed-syntax.gen.ts',
       'apps/cli/src/contributed.gen.ts',
       'apps/cli/src/exposed/builtin-operations.gen.ts',
       'apps/cli/src/replaces.gen.ts',
       'apps/tui/src/app/screens.gen.ts',
+      'apps/web/src/web/page-routes.gen.ts',
       'apps/web/src/web/plugin-islands.gen.ts',
       'apps/web/src/web/theme-decorations.gen.ts',
       'docs/reference/commands.md',
       'docs/reference/config.md',
       'docs/reference/operations.md',
-      'docs/research/README.md',
-      'packages/runtime/src/builtin-entries.gen.ts',
+      'packages/runtime/src/http-mounts.gen.ts',
       'packages/runtime/src/plugin-loaders.gen.ts',
       'packages/sdk/src/generated/operations.ts',
       'plugins/plugin-manager/src/marketplace.gen.json',
       'plugins/ui-kit/src/kit-sources.gen.ts',
       'pnpm-lock.yaml',
+      'research/README.md',
     ])
   })
 
@@ -92,7 +94,6 @@ describe('the generated list', () => {
         'cli-exposed',
         'distribution-loaders',
         'plugin-contracts',
-        'builtin-entries',
         'marketplace',
         'research-index',
         'ci-circleci',
@@ -122,17 +123,7 @@ describe('the generated list', () => {
     )
     assert.deepStrictEqual(
       generated.filter(entry => entry.inputs.includes('plugins/*/package.json')).map(entry => entry.name),
-      [
-        'packages/sdk',
-        'docs/reference',
-        'cli-alias-levels',
-        'plugin-islands',
-        'plugin-surfaces',
-        'cli-exposed',
-        'distribution-loaders',
-        'plugin-contracts',
-        'builtin-entries',
-      ],
+      ['packages/sdk', 'docs/reference', 'cli-alias-levels', 'plugin-islands', 'plugin-surfaces', 'cli-exposed', 'distribution-loaders', 'plugin-contracts'],
     )
   })
 

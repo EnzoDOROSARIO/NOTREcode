@@ -1,10 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
-import { CurrentInvocation, type Invocation, Kernel, type KernelShape, type Plugin, withInvocation } from '@notrecode/kernel'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { builtin, builtinPlugins, local, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Path, Queue, Schema, type Scope, Stream } from 'effect'
@@ -61,7 +63,7 @@ export const session = <A, E>(input: SessionInput, use: Effect.Effect<A, E, Kern
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [...builtinPlugins.filter(entry => entry.id !== 'thread-notify'), ...extra],
+    builtins: distribution => [...distribution.filter(entry => entry.id !== 'thread-notify'), ...extra],
     plugins: [threadNotifyPlugin(input.notify), ...(input.plugins ?? [])],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: input.home } })))
@@ -73,6 +75,7 @@ export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-thread-notify-' })
+
   return { home: path.join(root, 'home') }
 }).pipe(Effect.provide(NodeServices.layer))
 
@@ -113,6 +116,7 @@ export const noticeFeed = (kernel: KernelShape, thread: string) =>
       Effect.forkScoped,
     )
     yield* Deferred.await(opened).pipe(Effect.timeout('4 seconds'))
+
     return queue
   })
 

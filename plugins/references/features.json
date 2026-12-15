@@ -14,7 +14,7 @@
           "file": "plugins/references/test/references.test.ts",
           "test": "saves a directory, attaches it to the calling thread, adds it to that thread’s instructions only, and survives a restart"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/references-save.txt" }
+        { "kind": "cli", "recording": "plugins/references/artifacts/references-save.txt" }
       ]
     },
     {
@@ -29,7 +29,7 @@
           "file": "plugins/references/test/references.test.ts",
           "test": "names each attached reference with its path and origin, and nothing when none is attached"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/references-list.txt" }
+        { "kind": "cli", "recording": "plugins/references/artifacts/references-list.txt" }
       ]
     },
     {
@@ -54,7 +54,7 @@
           "file": "plugins/references/test/references.test.ts",
           "test": "keeps every input JSON-Schema encodable, so agents and MCP get the operations as tools"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/references-attach.txt" }
+        { "kind": "cli", "recording": "plugins/references/artifacts/references-attach.txt" }
       ]
     }
   ]

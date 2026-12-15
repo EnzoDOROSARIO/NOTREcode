@@ -1,7 +1,7 @@
 import type { NotificationEvent, ResolveEvent } from '@notrecode/runtime-contracts/notifications'
 import type { Migration } from '@notrecode/storage'
 import { transaction } from '@notrecode/storage'
-import { Effect, Schema } from 'effect'
+import { Effect, Match, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ParticipantRef } from '@notrecode/threads/contracts'
 import {
@@ -18,6 +18,7 @@ import {
 import { CenterModel, Notice } from './center/model.ts'
 import { InboxSnooze, type InboxView } from './center/storage-contract.ts'
 import { NotificationResolution } from '@notrecode/runtime-contracts/notifications'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -161,6 +162,7 @@ const decodeCursor = Schema.decodeUnknownEffect(Schema.Array(CursorRow))
 const decodeClosures = Schema.decodeUnknownEffect(Schema.Array(ClosureRow))
 const encodeParticipant = Schema.encodeEffect(ParticipantJson)
 const encodeSource = Schema.encodeEffect(Schema.NullOr(SourceJson))
+const encodeSnooze = Schema.encodeEffect(Schema.NullOr(SnoozeJson))
 
 const columns = `id, participant, thread, run_id, kind, needs_you, title, body, url, source, status, created_at, updated_at,
   notice, seen_at, archived_at, snooze, expires_at, resolved_at, resolution, source_revision, occurred_at, material, detail, waiting_on`
@@ -335,25 +337,19 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
   const rowFor = (participant: ParticipantRef, id: string) =>
     Effect.flatMap(sql`SELECT ${sql.literal(columns)} FROM inbox_items WHERE id = ${id} AND ${ownedBy(participant)}`, decodeItems)
 
-  const changeClause = (change: RecipientChange, now: number) => {
-    switch (change._tag) {
-      case 'Seen':
-        return Effect.succeed({ set: sql`seen_at = ${now}`, guard: sql`seen_at IS NULL` })
-      case 'Read':
-        return Effect.succeed({ set: sql`status = 'read'`, guard: sql`status = 'unread'` })
-      case 'Unread':
-        return Effect.succeed({ set: sql`status = 'unread'`, guard: sql`status = 'read'` })
-      case 'Archive':
-        return Effect.succeed({ set: sql`archived_at = ${now}`, guard: sql`archived_at IS NULL` })
-      case 'Unarchive':
-        return Effect.succeed({ set: sql`archived_at = NULL`, guard: sql`archived_at IS NOT NULL` })
-      case 'Snooze':
-        return Effect.map(Schema.encodeEffect(Schema.NullOr(SnoozeJson))(change.snooze), snooze => ({
-          set: sql`snooze = ${snooze}, snoozed_until = ${change.snooze?._tag === 'Until' ? change.snooze.at : null}`,
+  const changeClause = (change: RecipientChange, now: number) =>
+    Match.valueTags(change, {
+      Seen: () => Effect.succeed({ set: sql`seen_at = ${now}`, guard: sql`seen_at IS NULL` }),
+      Read: () => Effect.succeed({ set: sql`status = 'read'`, guard: sql`status = 'unread'` }),
+      Unread: () => Effect.succeed({ set: sql`status = 'unread'`, guard: sql`status = 'read'` }),
+      Archive: () => Effect.succeed({ set: sql`archived_at = ${now}`, guard: sql`archived_at IS NULL` }),
+      Unarchive: () => Effect.succeed({ set: sql`archived_at = NULL`, guard: sql`archived_at IS NOT NULL` }),
+      Snooze: snoozed =>
+        Effect.map(encodeSnooze(snoozed.snooze), snooze => ({
+          set: sql`snooze = ${snooze}, snoozed_until = ${snoozed.snooze?._tag === 'Until' ? snoozed.snooze.at : null}`,
           guard: sql`snooze IS NOT ${snooze}`,
-        }))
-    }
-  }
+        })),
+    })
 
   const changeOf = (row: ItemRow, now: number) => Effect.map(nextCursor, cursor => ({ item: toItem(row, now), cursor }))
 
@@ -393,7 +389,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
       const changed = reopening || prior?.detail !== fingerprint.detail
       const notice = yield* Schema.encodeEffect(NoticeJson)(CenterModel.noticeOf(event))
       const kind = CenterModel.attentionFor(event.severity)
-      const id = prior?.id ?? crypto.randomUUID()
+      const id = prior?.id ?? WallClock.randomId()
       const archived = material || reopening ? null : (prior?.archived_at ?? null)
       const resetSnooze = material && prior?.snooze?._tag === 'UntilChange'
       const status = material || reopening ? 'unread' : (prior?.status ?? 'unread')
@@ -411,6 +407,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
       expires_at = ${event.expiresAt ?? null}, resolved_at = NULL, resolution = NULL WHERE id = ${id} RETURNING ${sql.literal(columns)}`,
         decodeItems,
       )
+
       if (row === undefined) return undefined
       const alert =
         changed &&
@@ -430,6 +427,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
         Effect.gen(function* () {
           const cursor = yield* currentCursor
           const items = yield* selectItems(filter)
+
           return { items, cursor }
         }),
       ),
@@ -486,6 +484,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
           RETURNING ${sql.literal(columns)}`,
             decodeItems,
           )
+
           return rows[0] === undefined ? undefined : yield* changeOf(rows[0], now)
         }),
       ),
@@ -501,6 +500,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
           const inserted = yield* appendEvent(input.producerScope, input.event)
           if (inserted.length === 0) return []
           const results = yield* Effect.forEach(input.recipients, participant => project(input.producerScope, { participant, event: input.event }, input.now))
+
           return results.filter(change => change !== undefined)
         }),
       ),
@@ -605,6 +605,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
             body = ${item.body}, url = ${item.url}, status = ${item.status}, updated_at = ${item.updatedAt}, waiting_on = ${item.waitingOn ?? null}
             WHERE id = ${item.id} RETURNING ${sql.literal(columns)}`
           const [row] = yield* decodeItems(rows)
+
           return row === undefined ? undefined : yield* changeOf(row, item.updatedAt)
         }),
       ),
@@ -614,6 +615,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
         Effect.gen(function* () {
           const rows = yield* sql`DELETE FROM inbox_items WHERE id = ${id} RETURNING id`
           const found = yield* decodeIds(rows)
+
           if (found.length === 0) return undefined
           return { id, cursor: yield* nextCursor }
         }),

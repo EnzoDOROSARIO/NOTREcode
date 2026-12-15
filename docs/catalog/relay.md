@@ -1,7 +1,7 @@
 ---
 readme: plugins/relay/README.md
-screenshots: apps/web/artifacts/relay-desktop-01-pair.png, apps/web/artifacts/relay-phone-01-pair.png, apps/web/artifacts/relay-phone-02-paired.png, apps/web/artifacts/relay-phone-03-threads.png
-recordings: apps/cli/artifacts/relay-pair.txt
+screenshots: plugins/relay/artifacts/relay-desktop-01-pair.png, plugins/relay/artifacts/relay-phone-01-pair.png, plugins/relay/artifacts/relay-phone-02-paired.png, plugins/relay/artifacts/relay-phone-03-threads.png
+recordings: plugins/relay/artifacts/relay-pair.txt
 ---
 
 Reach your installation from a phone through an end-to-end encrypted relay: pair with a QR code, list and revoke devices, no open port. Off by default.

@@ -1,4 +1,5 @@
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Effect, FileSystem, Path, Record, Schema } from 'effect'
+import { imageSizeOf } from '../../../plugins/artifacts/src/image-size.ts'
 import { FeatureMap } from '../scratch/feature-map.ts'
 import {
   type Caps,
@@ -80,7 +81,7 @@ interface Report {
 }
 
 /** What `--write` seeds a missing caps file with, and what it lowers an existing one to: never a raise. */
-type CapsInput = Readonly<Record<string, number>>
+type CapsInput = Record.ReadonlyRecord<string, number>
 
 interface Catalog {
   readonly plugin: string
@@ -138,6 +139,7 @@ const catalogs = Effect.fn('features catalogs')(function* (repoRoot: string) {
       const file = path.join(plugins, name, 'features.json')
       if (yield* fs.exists(file)) found.add(file)
     }
+
   return [...found].sort()
 })
 
@@ -178,6 +180,7 @@ const readCaps = Effect.fn('features caps')(function* (repoRoot: string) {
   const file = path.join(repoRoot, ...capsPath)
   if (!(yield* fs.exists(file))) return {} satisfies Caps
   const decoded = yield* Effect.result(decodeCaps(yield* fs.readFileString(file)))
+
   if (decoded._tag === 'Success') return decoded.success
   return {} satisfies Caps
 })
@@ -189,6 +192,7 @@ const readSurfacesCap = Effect.fn('features surfaces cap')(function* (repoRoot: 
   const file = path.join(repoRoot, ...surfacesCapPath)
   if (!(yield* fs.exists(file))) return undefined
   const decoded = yield* Effect.result(GeneratedEvidence.decodeCap(yield* fs.readFileString(file)))
+
   return decoded._tag === 'Success' ? decoded.success.uncovered : undefined
 })
 
@@ -204,12 +208,10 @@ const writeSurfacesCap = Effect.fn('features surfaces cap write')(function* (opt
 /** The caps file after a `--write`: an absent file seeds every plugin at its current count, an existing one only lowers. */
 const lowered = (options: { readonly caps: Caps; readonly plugins: ReadonlyArray<PluginReport>; readonly exists: boolean }): CapsInput => {
   if (!options.exists) return Object.fromEntries(options.plugins.map(plugin => [plugin.plugin, plugin.missing]))
-  return Object.fromEntries(
-    Object.entries(options.caps).map(([plugin, cap]): readonly [string, number] => {
-      const report = options.plugins.find(each => each.plugin === plugin)
-      return [plugin, report === undefined ? cap : Math.min(cap, report.missing)]
-    }),
-  )
+  return Record.map(options.caps, (cap, plugin) => {
+    const report = options.plugins.find(each => each.plugin === plugin)
+    return report === undefined ? cap : Math.min(cap, report.missing)
+  })
 }
 
 /**
@@ -220,29 +222,20 @@ const writeCaps = Effect.fn('features caps write')(function* (options: { readonl
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const file = path.join(options.repoRoot, ...capsPath)
-  const sorted = Object.fromEntries(Object.entries(options.caps).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)))
+  const sortedKeys = Object.keys(options.caps).toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0))
   yield* fs.makeDirectory(path.dirname(file), { recursive: true })
-  yield* fs.writeFileString(file, `${JSON.stringify(sorted, null, 2)}\n`)
+  yield* fs.writeFileString(file, `${JSON.stringify(options.caps, sortedKeys, 2)}\n`)
 })
 
-/**
- * A capture's header, and nothing past it: the 8-byte PNG signature, the IHDR chunk's 4-byte length and 4-byte type, then
- * the 13 bytes of IHDR data whose first 8 are the width and height. A bounded read is the whole of the format check, so
- * a multi-megabyte screenshot costs 29 bytes here.
- */
-const pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const
-const pngHeaderLength = 29
-const ihdrLength = 13
-const ihdr = [0x49, 0x48, 0x44, 0x52] as const
-
-/** A PNG's declared size from its first 29 bytes, or `undefined` when those bytes are not a PNG header. */
-const pngSize = (header: Uint8Array): { readonly width: number; readonly height: number } | undefined => {
-  if (header.length < pngHeaderLength) return undefined
-  if (pngSignature.some((byte, index) => header[index] !== byte)) return undefined
-  if (header[8] !== 0 || header[9] !== 0 || header[10] !== 0 || header[11] !== ihdrLength) return undefined
-  if (ihdr.some((byte, index) => header[12 + index] !== byte)) return undefined
-  const view = new DataView(header.buffer, header.byteOffset, pngHeaderLength)
-  return { width: view.getUint32(16), height: view.getUint32(20) }
+/** The first 30 bytes cover PNG's IHDR and all three WebP dimension headers. */
+const captureSize = (header: Uint8Array, webp: boolean) => {
+  if (webp) {
+    if (header.length < 30 || new TextDecoder().decode(header.subarray(0, 4)) !== 'RIFF') return undefined
+    if (new TextDecoder().decode(header.subarray(12, 16)) === 'VP8L' && header[20] !== 0x2f) return undefined
+    return imageSizeOf(header)
+  }
+  const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]
+  return header.length >= 29 && png.every((byte, index) => header[index] === byte) ? imageSizeOf(header) : undefined
 }
 
 /** A capture the check accepts: the file's real path, so two names for one file collapse into one target. */
@@ -261,8 +254,8 @@ interface Refused {
 const refused = (message: string, fix: string): Refused => ({ ok: false, message, fix })
 
 /**
- * One screenshot a `features.json` names, as a capture: a repository-relative regular `.png` whose resolved path (symlinks
- * followed) stays in the checkout, whose header is a PNG signature and a 13-byte IHDR with a positive width and height.
+ * One screenshot a `features.json` names, as a capture: a repository-relative regular PNG or WebP whose resolved path (symlinks
+ * followed) stays in the checkout, whose matching header declares a positive width and height.
  * The header says the file is a capture, never that it shows the feature: pixels belong to the reviewer and the browser.
  */
 const capture = Effect.fn('features capture')(function* (options: {
@@ -289,24 +282,27 @@ const capture = Effect.fn('features capture')(function* (options: {
       `${options.file} resolves outside the repository`,
       'Commit the capture in the checkout and name that path, never a symlink to a file outside the repository.',
     )
-  if (!options.file.endsWith('.png'))
+  const webp = options.file.endsWith('.webp')
+  if (!webp && !options.file.endsWith('.png'))
     return refused(
-      `${options.file} is not a .png file`,
-      'Re-capture it as a PNG (`shot --feature`, or a system test with NOTRECODE_SCREENSHOTS=1) and name the file it writes.',
+      `${options.file} is not a .png or .webp file`,
+      'Re-capture it as WebP (`shot --feature`, or a system test with NOTRECODE_SCREENSHOTS=1) and name the file it writes.',
     )
   const header = yield* Effect.scoped(
     Effect.gen(function* () {
       const open = yield* Effect.result(fs.open(resolved))
       if (open._tag === 'Failure') return undefined
-      const read = yield* Effect.result(open.success.readAlloc(pngHeaderLength))
+      const read = yield* Effect.result(open.success.readAlloc(30))
+
       return read._tag === 'Success' ? read.success : undefined
     }),
   )
-  const size = header === undefined || header._tag === 'None' ? undefined : pngSize(header.value)
+
+  const size = header === undefined || header._tag === 'None' ? undefined : captureSize(header.value, webp)
   if (size === undefined || size.width <= 0 || size.height <= 0)
     return refused(
-      `${options.file} is not a PNG image`,
-      'Re-capture it as a PNG (`shot --feature`, or a system test with NOTRECODE_SCREENSHOTS=1) and name the file it writes.',
+      `${options.file} is not a ${webp ? 'WebP' : 'PNG'} image`,
+      'Re-capture it as WebP (`shot --feature`, or a system test with NOTRECODE_SCREENSHOTS=1) and name the file it writes.',
     )
   return { ok: true, real: real.success } satisfies Capture
 })
@@ -526,7 +522,7 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
               'Capture the evidence and use its repository-relative file path, never a folder or a path outside the repository.',
             )
         }
-        // A Web capture is a real PNG inside the checkout, and the desktop and the phone are two of them. The TUI's
+        // A Web capture is a real PNG or WebP inside the checkout, and the desktop and the phone are two of them. The TUI's
         // snapshots and the CLI's recordings stay text: the capture rule is the web surface's alone.
         if (surface === 'web')
           yield* captures({
@@ -652,6 +648,7 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
   )
   // The ratchet covers the whole repository: a run narrowed to one plugin reports its counts but never fails on it.
   const surfaces: Surfaces = { ...surfaceCounts, cap: options.plugin === undefined ? yield* readSurfacesCap(options.repoRoot) : undefined }
+
   return { catalogs: paths.length, surfaces, findings, plugins, overCaps, citations } satisfies Report
 })
 

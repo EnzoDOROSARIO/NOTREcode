@@ -146,6 +146,7 @@ export const makeWatchStore = (sql: SqlClient.SqlClient): WatchStore => ({
       const recorded = yield* sql`SELECT muted FROM thread_turn_watches WHERE subscriber_thread = ${input.subscriber} AND target_thread = ${input.target}`.pipe(
         Effect.flatMap(decodeMutes),
       )
+
       return { changed, muted: (recorded[0]?.muted ?? 0) !== 0 }
     }).pipe(Effect.mapError(failure('mute a turn-end subscription'))),
   subscribe: input =>

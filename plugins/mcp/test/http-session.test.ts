@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { layerStaticTokens } from '@notrecode/transport'
 import { Effect, Schema } from 'effect'
 import { HttpEffect } from 'effect/http'
@@ -31,6 +32,7 @@ const serving = (kernel: KernelShape) =>
     const app = yield* makeHttpApp({ kernel, onBehalfOf: { id: 'owner', kind: 'human' }, path: '/mcp' }).pipe(
       Effect.provide(layerStaticTokens(new Map([[token, bob]]))),
     )
+
     const handler = HttpEffect.toWebHandler(app)
     const headers = {
       authorization: `Bearer ${token}`,

@@ -34,6 +34,7 @@ const seededProject = () =>
         yield* client.invoke(messagesSend, { thread: older.id, parts: [{ _tag: 'Text', text: 'older question' }] })
         const newest = yield* client.invoke(threadsCreate, { title: 'newest thread', project })
         yield* client.invoke(messagesSend, { thread: newest.id, parts: [{ _tag: 'Text', text: 'new question' }] })
+
         return { older, newest }
       }),
     )

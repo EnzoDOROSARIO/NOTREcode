@@ -1,0 +1,33 @@
+{
+  "regenerate": "node tooling/composition/guards.ts --write runtime-builtins",
+  "offenders": [
+    "packages/runtime/src/artifacts-builtin.ts",
+    "packages/runtime/src/backlog-builtin.ts",
+    "packages/runtime/src/backup-builtin.ts",
+    "packages/runtime/src/cache-builtin.ts",
+    "packages/runtime/src/chat-bridge-builtin.ts",
+    "packages/runtime/src/compositions-builtin.ts",
+    "packages/runtime/src/discovery-builtin.ts",
+    "packages/runtime/src/doctor-builtin.ts",
+    "packages/runtime/src/drafts-builtin.ts",
+    "packages/runtime/src/dsh-compat-builtin.ts",
+    "packages/runtime/src/dsh-ports-builtins.ts",
+    "packages/runtime/src/external-hooks-builtin.ts",
+    "packages/runtime/src/leftovers-builtin.ts",
+    "packages/runtime/src/members-builtin.ts",
+    "packages/runtime/src/observability-builtin.ts",
+    "packages/runtime/src/os-notifications-builtin.ts",
+    "packages/runtime/src/plans-builtin.ts",
+    "packages/runtime/src/portals-builtin.ts",
+    "packages/runtime/src/relay-builtin.ts",
+    "packages/runtime/src/reviews-builtin.ts",
+    "packages/runtime/src/secrets-builtin.ts",
+    "packages/runtime/src/share-links-builtin.ts",
+    "packages/runtime/src/starters-builtin.ts",
+    "packages/runtime/src/team-builtin.ts",
+    "packages/runtime/src/triggers-builtin.ts",
+    "packages/runtime/src/web-app-builtin.ts",
+    "packages/runtime/src/web-auth-builtin.ts",
+    "packages/runtime/src/web-builtin.ts"
+  ]
+}

@@ -3,8 +3,8 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { platform, type Viewport } from './dev-session.ts'
-import { servedBundle, setupLeft } from './served-app.ts'
+import { openThreads, platform, servedBundle, setupLeft, type Viewport } from '@notrecode/web-testing'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Multiplayer M9 on the real app (plans/work/multiplayer.md §8.5): the shared composer's etiquette between two browsers.
@@ -108,6 +108,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
     )
     if (Option.isNone(line))
       return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
+
     return { child, url: line.value }
   })
 
@@ -122,6 +123,7 @@ const call = (options: { readonly url: string; readonly token: string; readonly 
           body: JSON.stringify(options.body),
         }),
       )
+
       return { status: response.status, body: yield* Effect.tryPromise(() => response.text()) }
     }),
     answered => ({ ...answered, ok: answered.status === 200 }),
@@ -132,6 +134,7 @@ const callOk = (options: { readonly url: string; readonly token: string; readonl
   Effect.gen(function* () {
     const answered = yield* call(options)
     if (!answered.ok) return yield* Effect.die(new Error(`${options.operation} answered ${answered.status}: ${answered.body}`))
+
     return answered.body
   })
 
@@ -144,7 +147,7 @@ const MintedLink = Schema.Struct({ link: Schema.String })
  */
 const openThread = (page: Page, viewport: Viewport, title: string, threadId: string) =>
   Effect.gen(function* () {
-    if (viewport.touch === true) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
+    if (viewport.touch === true) yield* openThreads(page, viewport)
     yield* Effect.promise(async () => {
       const row = page.locator('#threads li[data-thread]', { hasText: title })
       // Nothing was sent in it yet, so the list files it in the closed "Empty drafts" group: one press opens the group.
@@ -191,7 +194,7 @@ describe('web: the shared composer’s etiquette', () => {
           for (const directory of [serveHome, outside]) yield* fs.makeDirectory(directory, { recursive: true })
           // Sam's turn asks for a file write: a mutation, so the run parks on an approval nobody gives and stays running.
           yield* fs.writeFileString(scriptFile, JSON.stringify([{ toolCalls: [{ name: 'fs_write', params: { path: 'notes.txt', content: 'plan\n' } }] }]))
-          const ownerToken = `owner-${crypto.randomUUID()}`
+          const ownerToken = `owner-${WallClock.randomId()}`
           const port = yield* reservePort
           yield* fs.writeFileString(
             path.join(serveHome, 'config.json'),
@@ -207,8 +210,9 @@ describe('web: the shared composer’s etiquette', () => {
                 plugins: {
                   builtin: {
                     'web-auth': { config: { publicUrl: `http://${tailnetHost}:${String(port)}` } },
-                    // A one-second heartbeat, so each page hears the other arrive and binds the shared draft within the waits.
-                    presence: { config: { heartbeatMillis: 1_000 } },
+                    // Off in the shipped profile (fdd717fa76f6), and the shared draft binds only once presence lists both pages;
+                    // a one-second heartbeat, so each page hears the other arrive and binds the shared draft within the waits.
+                    presence: { enabled: true, config: { heartbeatMillis: 1_000 } },
                     drafts: { enabled: true },
                     'agent-loop': { config: { agents: [{ id: 'default', model: 'scripted/default', approvalMode: 'ask' }] } },
                   },
@@ -267,6 +271,7 @@ describe('web: the shared composer’s etiquette', () => {
                 Effect.promise(() => context.newPage()),
                 (current: Page) => Effect.promise(() => current.close()),
               )
+
               page.on('pageerror', error => pageErrors.push(`${label}: ${error.message}`))
               page.setDefaultTimeout(60_000)
               return page

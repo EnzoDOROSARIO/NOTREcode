@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Cause, Effect, Option, Schema } from 'effect'
 import { ApprovalDecision } from './approval.ts'
 import {
@@ -25,36 +25,36 @@ const decodeStoredApproval = Schema.decodeUnknownEffect(Schema.fromJsonString(St
 const decodeWaitOutcome = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ value: WaitOutcome })))
 
 /** The plugins the run started with (its record, else its pin) against the current generation. */
-const planDriftOf = (row: RunRow, recorded: ReadonlyArray<RecordedPlugin>) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const generation = yield* kernel.generation
-    if (generation.identity === row.pin_identity) return null
-    const current = generation.plugins.map(plugin => ({ id: plugin.id, version: plugin.version, hash: plugin.hash ?? '' }))
-    if (recorded.length > 0) {
-      const differences = RunRecords.diffPlugins(recorded, current)
-      const report: PlanDriftReport = {
-        pinned: row.pin_identity,
-        current: generation.identity,
-        added: differences.filter(entry => entry.a === null).map(entry => entry.path.slice('plugins.'.length)),
-        removed: differences.filter(entry => entry.b === null).map(entry => entry.path.slice('plugins.'.length)),
-        changed: differences.filter(entry => entry.a !== null && entry.b !== null).map(entry => entry.explanation),
-      }
-      return report
-    }
-    // Without a record only the pinned `id@version` list is known; guard-only plugins are not in it, so compare those ids.
-    const pinned = new Set(row.pin_plugins)
-    const now = new Set(current.map(plugin => `${plugin.id}@${plugin.version}`))
-    const pinnedIds = new Set(row.pin_plugins.map(entry => entry.slice(0, entry.lastIndexOf('@'))))
+const planDriftOf = Effect.fn('plan drift of')(function* (row: RunRow, recorded: ReadonlyArray<RecordedPlugin>) {
+  const kernel = yield* Kernel
+  const generation = yield* kernel.generation
+
+  if (generation.identity === row.pin_identity) return null
+  const current = generation.plugins.map(plugin => ({ id: plugin.id, version: plugin.version, hash: plugin.hash ?? '' }))
+  if (recorded.length > 0) {
+    const differences = RunRecords.diffPlugins(recorded, current)
     const report: PlanDriftReport = {
       pinned: row.pin_identity,
       current: generation.identity,
-      added: [...now].filter(entry => !pinned.has(entry) && pinnedIds.has(entry.slice(0, entry.lastIndexOf('@')))),
-      removed: [...pinned].filter(entry => !now.has(entry)),
-      changed: [],
+      added: differences.filter(entry => entry.a === null).map(entry => entry.path.slice('plugins.'.length)),
+      removed: differences.filter(entry => entry.b === null).map(entry => entry.path.slice('plugins.'.length)),
+      changed: differences.filter(entry => entry.a !== null && entry.b !== null).map(entry => entry.explanation),
     }
     return report
-  })
+  }
+  // Without a record only the pinned `id@version` list is known; guard-only plugins are not in it, so compare those ids.
+  const pinned = new Set(row.pin_plugins)
+  const now = new Set(current.map(plugin => `${plugin.id}@${plugin.version}`))
+  const pinnedIds = new Set(row.pin_plugins.map(entry => entry.slice(0, entry.lastIndexOf('@'))))
+  const report: PlanDriftReport = {
+    pinned: row.pin_identity,
+    current: generation.identity,
+    added: [...now].filter(entry => !pinned.has(entry) && pinnedIds.has(entry.slice(0, entry.lastIndexOf('@')))),
+    removed: [...pinned].filter(entry => !now.has(entry)),
+    changed: [],
+  }
+  return report
+})
 
 /** The one-line verdict of a replay. */
 const summarize = (input: {
@@ -183,11 +183,14 @@ export const replayRun = (deps: { readonly journal: Journal; readonly load: (run
       )
     const scope: RunScopeShape = {
       runId,
+      // A replay drives nothing, so it holds no claim: a fence on it never holds.
+      epoch: 0,
       mode: 'replay',
       recording: false,
       progress: () => Effect.void,
       lookup: name => Effect.map(consume(name), Option.some),
       boundary: Effect.void,
+      stopRequested: Effect.never,
       started: () => never('starting an activity'),
       failed: () => never('failing an activity'),
       commit: () => never('committing an activity'),
@@ -222,6 +225,7 @@ export const replayRun = (deps: { readonly journal: Journal; readonly load: (run
     }
 
     const exit = yield* kernel.invoke(runsBody, { runId, kind: row.kind, input: row.input }).pipe(Effect.provideService(CurrentRunScope, scope), Effect.exit)
+
     if (state.divergence === undefined && state.stop === undefined) {
       if (exit._tag === 'Success') {
         if (state.position < order.length)

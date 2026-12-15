@@ -356,6 +356,7 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
           })
       }
       if (current !== input) yield* admit(current)
+
       return current
     })
 

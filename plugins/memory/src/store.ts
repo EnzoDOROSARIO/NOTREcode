@@ -193,6 +193,7 @@ export const prepareFullTextSearch = (sql: SqlClient.SqlClient) =>
     if (missing.length > 0)
       yield* sql`INSERT INTO memory_notes_fts (note_id, text, tags)
         SELECT id, text, tags FROM memory_notes WHERE id NOT IN (SELECT note_id FROM memory_notes_fts)`
+
     return true
   }).pipe(Effect.catchTag('SqlError', () => Effect.succeed(false)))
 
@@ -248,6 +249,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         yield* writeIndex(note, tags)
         // The correction lands with the correcting note: an id that turns out to be missing fails the whole transaction.
         if (replaces.length > 0) yield* sql`UPDATE memory_notes SET superseded_by = ${note.id} WHERE ${sql.in('id', replaces)}`
+
         return toNote({
           id: note.id,
           scope: note.scope,
@@ -302,6 +304,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         const proposer = yield* encodeProposer(proposal.proposedBy).pipe(Effect.mapError(storageFailure))
         yield* sql`INSERT INTO memory_proposals (id, title, source, proposed_by, created_at, items)
           VALUES (${proposal.id}, ${proposal.title}, ${proposal.source}, ${proposer}, ${proposal.createdAt}, ${items})`
+
         return proposal
       }).pipe(Effect.catchTag('SqlError', failStorage)),
 
@@ -334,6 +337,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         const encoded = yield* encodeSupersedes(supersedes).pipe(Effect.mapError(storageFailure))
         const [updated] = yield* notes(sql`UPDATE memory_notes SET supersedes = ${encoded} WHERE id = ${id} RETURNING ${noteFields}`)
         if (updated === undefined) return yield* failStorage({ message: `note ${id} vanished while its suggestion was recorded` })
+
         return updated
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
@@ -349,6 +353,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             }),
           )
         if (options.fullTextSearch) yield* sql`DELETE FROM memory_notes_fts WHERE note_id = ${id}`
+
         return { id, forgotten: true }
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 

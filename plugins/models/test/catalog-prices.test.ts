@@ -54,7 +54,7 @@ describe('the catalog prices every model a shipped provider offers', () => {
   it.effect('prices the models the rest of the product ships as its defaults', () =>
     Effect.gen(function* () {
       const kernel = yield* modelsKernel(shipped.map(([, plugin]) => plugin))
-      // `evals/src/main.ts` runs its benchmarks on deepseek/deepseek-flash unless `--model` names another.
+      // `verification/evals/src/main.ts` runs its benchmarks on deepseek/deepseek-flash unless `--model` names another.
       // `plugins/self-improve` and `plugins/watchtower` review and summarize on deepseek/deepseek-chat by default.
       for (const id of ['deepseek/deepseek-flash', 'deepseek/deepseek-chat']) {
         const limits = yield* kernel.invoke(modelsLimits, { model: id })

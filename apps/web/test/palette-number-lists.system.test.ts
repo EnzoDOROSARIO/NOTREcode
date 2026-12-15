@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { expect, type Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, openSession, platform, seeAttached, text, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, seeAttached, text, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The generated form of a repeated numeric field, refused before dispatch: a list is the Settings list editor (owner
@@ -21,8 +21,10 @@ const viewports: ReadonlyArray<Viewport> = [
  * declares a query whose input has an integer list and a number list, and exposes it with the read of its call log.
  */
 const scratchPlugin = `import { Effect, Ref, Schema } from '${import.meta.resolve('effect')}'
-import { contribute, defineOperation, definePlugin } from '${import.meta.resolve('@notrecode/kernel')}'
-import { exposeTools } from '${import.meta.resolve('@notrecode/mcp/contracts')}'
+import { contribute } from '${import.meta.resolve('@notrecode/kernel/contribution')}'
+import { defineOperation } from '${import.meta.resolve('@notrecode/kernel/operation')}'
+import { definePlugin } from '${import.meta.resolve('@notrecode/kernel/plugin')}'
+import { exposeTools } from '${import.meta.resolve('@notrecode/runtime-contracts/exposure')}'
 
 const calls = Ref.makeUnsafe([])
 const measure = defineOperation({
@@ -72,6 +74,7 @@ const writeScratch = (directory: string) =>
     const path = yield* Path.Path
     const file = path.join(directory, 'lab-number-lists.ts')
     yield* fs.writeFileString(file, scratchPlugin)
+
     return file
   })
 
@@ -115,6 +118,7 @@ const callsSoFar = (page: Page) =>
   Effect.gen(function* () {
     yield* runTool(page, 'lab.calls')
     yield* submit(page)
+
     return Schema.decodeUnknownSync(CallLog)(yield* resultOf(page)).calls
   })
 

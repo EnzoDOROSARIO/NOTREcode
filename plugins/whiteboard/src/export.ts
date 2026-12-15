@@ -1,4 +1,3 @@
-import { loadSharp } from '@notrecode/artifacts/image'
 import { Effect } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { BoardExportUnavailable, type Scene } from './contracts.ts'
@@ -145,7 +144,9 @@ const unavailable = (detail: string) =>
 
 /** PNG through the server's image library (`loadSharp`: libvips + librsvg), loaded on the first PNG export. */
 export const renderPng = Effect.fn('whiteboard png render')(function* (input: { readonly svg: string; readonly scale: number }) {
-  const sharp = yield* loadSharp.pipe(Effect.mapError(error => unavailable(error.detail)))
+  // The artifacts image module loads with the first PNG export, so the whiteboard entry does not carry artifacts' runtime.
+  const image = yield* Effect.promise(() => import('@notrecode/artifacts/image'))
+  const sharp = yield* image.loadSharp.pipe(Effect.mapError(error => unavailable(error.detail)))
   const bytes = yield* Effect.tryPromise({
     try: () =>
       sharp(new TextEncoder().encode(input.svg), { density: 72 * input.scale })
@@ -154,5 +155,6 @@ export const renderPng = Effect.fn('whiteboard png render')(function* (input: { 
     catch: cause => unavailable(String(cause)),
   })
   yield* Effect.annotateCurrentSpan({ 'whiteboard.png.bytes': bytes.data.byteLength })
+
   return { data: Base64.encode(bytes.data), width: bytes.info.width, height: bytes.info.height }
 })

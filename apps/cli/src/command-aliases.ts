@@ -280,13 +280,15 @@ const keyLetter = (key: string) => key.slice(key.lastIndexOf('.') + 1)
 /** Where an alias answers: the level its command's own words sit under (`threads list` → `threads`, `status` → ''). */
 const levelOf = (alias: CommandAlias) => parentOf(alias.path)
 
+const decodeAliasConflict = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.Literal('CommandAliasConflict'), message: Schema.String }))
+
 /** The conflict one table would throw on, in the words of the fix; `undefined` when it is sound. */
 const conflictIn = (options: { readonly paths: ReadonlyArray<ReadonlyArray<string>>; readonly declared: ReadonlyArray<CommandAlias> }): string | undefined => {
   try {
     aliasTableOf({ levels: declaredLevels, paths: options.paths, declared: options.declared, derived: [] })
     return undefined
   } catch (error) {
-    const named = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.Literal('CommandAliasConflict'), message: Schema.String }))(error)
+    const named = decodeAliasConflict(error)
     return Option.isSome(named) ? named.value.message : undefined
   }
 }
@@ -464,24 +466,24 @@ const homeEnv = Effect.gen(function* () {
  * the declared letters plus a `problem` the CLI says once, with the command that fixes it. `cli.barePrompt` rides along
  * in the same read, because the refusal it decides happens before any parser or runtime exists.
  */
-const readConfig = (
+const readConfig = Effect.fn('config read')(function* (
   options: { readonly home?: string | undefined } = {},
-): Effect.Effect<AliasConfig, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const read = yield* readFileSettings({ home: installationHomeOf({ env: yield* homeEnv, path, home: options.home }) })
-    if (read.malformed !== undefined)
-      return {
-        configured: undefined,
-        problem: `${read.malformed} has a cli setting of the wrong shape (cli.aliases is a table of letters to command paths or operation ids, such as {"s": "status"}); the declared aliases run instead. Fix it with \`notre config edit\`.`,
-        barePrompt: 'explicit',
-      }
+): Effect.fn.Return<AliasConfig, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> {
+  const path = yield* Path.Path
+  const read = yield* readFileSettings({ home: installationHomeOf({ env: yield* homeEnv, path, home: options.home }) })
+
+  if (read.malformed !== undefined)
     return {
-      configured: read.settings.cli?.aliases,
-      problem: undefined,
-      barePrompt: read.settings.cli?.barePrompt === 'chat' ? 'chat' : 'explicit',
+      configured: undefined,
+      problem: `${read.malformed} has a cli setting of the wrong shape (cli.aliases is a table of letters to command paths or operation ids, such as {"s": "status"}); the declared aliases run instead. Fix it with \`notre config edit\`.`,
+      barePrompt: 'explicit',
     }
-  })
+  return {
+    configured: read.settings.cli?.aliases,
+    problem: undefined,
+    barePrompt: read.settings.cli?.barePrompt === 'chat' ? 'chat' : 'explicit',
+  }
+})
 
 export const commandAliases = {
   declared,

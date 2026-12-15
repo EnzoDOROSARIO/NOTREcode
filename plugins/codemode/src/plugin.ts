@@ -1,4 +1,7 @@
-import { claimApprovalIssuer, contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { claimApprovalIssuer } from '@notrecode/kernel/approval-claim'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Option } from 'effect'
 import { allowedOperations } from './allowlist.ts'
 import { codeApi, codemodeOperations, codeRun, type CodemodeSettings, type ToolMode } from './contracts.ts'
@@ -14,8 +17,8 @@ interface CodemodeOptions {
 }
 
 /**
- * Code mode: `code.run` runs a TypeScript program against the typed API of the caller's operations in a sandboxed
- * Node process and `code.api` returns that API as declarations. Setup needs `SqlClient` (the replay journal),
+ * Code mode: `codemode.run` runs a TypeScript program against the typed API of the caller's operations in a sandboxed
+ * Node process and `codemode.api` returns that API as declarations. Setup needs `SqlClient` (the replay journal),
  * `ChildProcessSpawner` and `Path`.
  */
 export const codemodePlugin = (settings: CodemodeSettings = {}, options: CodemodeOptions = {}) =>
@@ -46,6 +49,7 @@ export const codemodePlugin = (settings: CodemodeSettings = {}, options: Codemod
           Effect.gen(function* () {
             const allowed = yield* allowedOperations(input.operations)
             const generation = (yield* (yield* Kernel).generation).id
+
             const generated = declarationsOf(generation, allowed.declared)
             return { declarations: generated.text, operations: generated.operations, skipped: [...allowed.skipped, ...generated.skipped] }
           }),

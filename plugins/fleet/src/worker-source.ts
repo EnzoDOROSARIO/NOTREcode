@@ -1,4 +1,5 @@
-import { type Contribution, Kernel } from '@notrecode/kernel'
+import { type Contribution } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type SourceEvent, triggerSource } from '@notrecode/triggers'
 import { Duration, Effect, Option, Schema, Stream } from 'effect'
 import { fleetWorkers, type WorkerSummary } from './contracts.ts'
@@ -54,7 +55,7 @@ export const fleetWorkerSource: ReadonlyArray<Contribution> = triggerSource({
     const everyMs = config.everyMs ?? defaultEveryMs
     const wanted = config.on ?? ['joined', 'left']
     const labels = config.labels ?? []
-    const previous = Option.match(decodeCursor(context.cursor), { onNone: () => null, onSome: cursor => cursor.ids })
+    const previous = Option.getOrNull(Option.map(decodeCursor(context.cursor), cursor => cursor.ids))
     return Stream.paginate<State, SourceEvent, never, Kernel>({ ids: previous, first: true }, state =>
       Effect.gen(function* () {
         if (!state.first) yield* Effect.sleep(Duration.millis(everyMs))
@@ -64,6 +65,7 @@ export const fleetWorkerSource: ReadonlyArray<Contribution> = triggerSource({
           yield* Effect.logWarning(`fleet.worker: ${observed.failure._tag}; observed again in ${everyMs} ms`)
           return [[], Option.some({ ids: state.ids, first: false })] as const
         }
+
         const ids = liveIds(observed.success, labels)
         const next = Option.some({ ids, first: false })
         const checkpoint: SourceEvent = { key: null, subject: null, summary: '', data: null, cursor: { ids }, checkpoint: true }

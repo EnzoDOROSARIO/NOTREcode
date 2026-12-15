@@ -1,4 +1,6 @@
-import { Kernel, OperationDenied, type Participant, WireError } from '@notrecode/kernel'
+import { OperationDenied, WireError } from '@notrecode/kernel/errors'
+import { type Participant } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ProtocolRange } from '@notrecode/transport'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { HttpClientRequest, type HttpClientResponse } from 'effect/http'
@@ -10,6 +12,7 @@ import type { PeerError } from './peer-contracts.ts'
 import type { Json } from './redaction.ts'
 import type { FederationDeps } from './remote.ts'
 import { Redirect, RequestWire, StreamLine, FederationProtocol } from './wire.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const maxMoveHops = 3
 
@@ -33,14 +36,17 @@ interface PeerSigner {
  * the key `identities.ensure { name: <its id> }` created for it, and appears on the wire as that key's did, so app-local
  * ids can act across installations without inventing a second identity system.
  */
-const resolveSigner = (deps: FederationDeps, participant: Participant): Effect.Effect<PeerSigner | undefined, FederationStorageFailure> =>
-  Effect.gen(function* () {
-    const own = yield* deps.store.identityByDid(participant.id)
-    if (own !== undefined) return { key: own, wire: ParticipantWire.toWire(participant, deps.identity.did) }
-    const named = yield* deps.store.identityNamed(`participant:${participant.id}`)
-    if (named === undefined) return undefined
-    return { key: named, wire: ParticipantWire.toWire({ ...participant, id: named.did }, deps.identity.did) }
-  })
+const resolveSigner = Effect.fn('signer resolve')(function* (
+  deps: FederationDeps,
+  participant: Participant,
+): Effect.fn.Return<PeerSigner | undefined, FederationStorageFailure> {
+  const own = yield* deps.store.identityByDid(participant.id)
+  if (own !== undefined) return { key: own, wire: ParticipantWire.toWire(participant, deps.identity.did) }
+  const named = yield* deps.store.identityNamed(`participant:${participant.id}`)
+
+  if (named === undefined) return undefined
+  return { key: named, wire: ParticipantWire.toWire({ ...participant, id: named.did }, deps.identity.did) }
+})
 
 const unreachable = (url: string) => (cause: { readonly message: string }) =>
   new HostUnreachable({
@@ -49,7 +55,7 @@ const unreachable = (url: string) => (cause: { readonly message: string }) =>
     hint: 'check that the installation is running at the address in its owner-signed host record and that the network allows the call, then retry',
   })
 
-/** How long one peer request may take before the host counts as unreachable. Default of `federation.peerTimeoutMs`. */
+/** How long one peer request may take before the host counts as unreachable. Default of `plugins.builtin.federation.config.peerTimeoutMs`. */
 export const peerTimeoutDefaultMs = 10_000
 
 /**
@@ -63,7 +69,7 @@ const timedOut = (url: string, budgetMs: number) =>
   new HostUnreachable({
     url,
     reason: `the peer did not answer within ${budgetMs} ms`,
-    hint: `Is ${url} running \`notre serve\`? Raise federation.peerTimeoutMs for slow links.`,
+    hint: `Is ${url} running \`notre serve\`? Raise plugins.builtin.federation.config.peerTimeoutMs for slow links.`,
   })
 
 const decodeDeclaredBudget = Schema.decodeUnknownOption(Schema.Struct({ timeoutMs: Schema.Number }))
@@ -93,22 +99,25 @@ interface SignOptions {
 }
 
 /** Signs one request envelope; the input is redacted first, because it is about to leave this installation. */
-const signEnvelope = (deps: FederationDeps, options: SignOptions): Effect.Effect<SignedBody, OperationDenied | FederationStorageFailure> =>
-  Effect.gen(function* () {
-    const signer = yield* resolveSigner(deps, options.participant)
-    if (signer === undefined) return yield* noKey(options.operation, options.participant)
-    const base = {
-      operation: options.operation,
-      input: deps.redactor.json(options.input),
-      participant: signer.wire,
-      audience: options.audience,
-      correlationId: options.correlationId,
-      nonce: yield* deps.random.uuidV4(),
-      issuedAt: Date.now(),
-    }
-    const payload = RequestWire.encode(options.capability === undefined ? base : { ...base, capability: options.capability })
-    return { payload, signature: yield* signer.key.sign(payload), protocol: FederationProtocol.supported }
-  })
+const signEnvelope = Effect.fn('sign envelope')(function* (
+  deps: FederationDeps,
+  options: SignOptions,
+): Effect.fn.Return<SignedBody, OperationDenied | FederationStorageFailure> {
+  const signer = yield* resolveSigner(deps, options.participant)
+  if (signer === undefined) return yield* noKey(options.operation, options.participant)
+  const base = {
+    operation: options.operation,
+    input: deps.redactor.json(options.input),
+    participant: signer.wire,
+    audience: options.audience,
+    correlationId: options.correlationId,
+    nonce: yield* deps.random.uuidV4(),
+    issuedAt: WallClock.currentTimeMillis(),
+  }
+
+  const payload = RequestWire.encode(options.capability === undefined ? base : { ...base, capability: options.capability })
+  return { payload, signature: yield* signer.key.sign(payload), protocol: FederationProtocol.supported }
+})
 
 /** A signed request as it goes out: the envelope, its signature, and the versions the sender speaks. */
 interface SignedBody {
@@ -192,36 +201,35 @@ interface PeerCallOptions {
   readonly correlationId: string
 }
 
-const prepared = (deps: FederationDeps, options: PeerCallOptions) =>
-  Effect.gen(function* () {
-    const host = yield* knownHost(deps, options.resource)
-    if (host.record.installation === deps.identity.did) {
-      return yield* new UnknownResource({
-        resource: options.resource,
-        reason: 'this installation hosts the resource; a peer call would loop back',
-        hint: 'call the operation locally with the same resource id',
-      })
-    }
-    const signer = yield* resolveSigner(deps, options.participant)
-    if (signer === undefined) return yield* noKey(options.operation, options.participant)
-    const capability = yield* deps.store.heldCapability({ resource: options.resource, grantee: signer.key.did })
-    if (capability === undefined) {
-      return yield* new OperationDenied({
-        operationId: options.operation,
-        reason: `no capability for ${options.resource} held by ${signer.key.did}`,
-        by: 'federation',
-        hint: `Ask the owner of ${options.resource} to share it with ${signer.key.did}, then accept the invitation here.`,
-      })
-    }
-    const body = yield* signEnvelope(deps, { ...options, capability, audience: host.record.installation })
-    return { host, body }
-  })
+const prepared = Effect.fn('federation prepared')(function* (deps: FederationDeps, options: PeerCallOptions) {
+  const host = yield* knownHost(deps, options.resource)
+  if (host.record.installation === deps.identity.did) {
+    return yield* new UnknownResource({
+      resource: options.resource,
+      reason: 'this installation hosts the resource; a peer call would loop back',
+      hint: 'call the operation locally with the same resource id',
+    })
+  }
+  const signer = yield* resolveSigner(deps, options.participant)
+  if (signer === undefined) return yield* noKey(options.operation, options.participant)
+  const capability = yield* deps.store.heldCapability({ resource: options.resource, grantee: signer.key.did })
+  if (capability === undefined) {
+    return yield* new OperationDenied({
+      operationId: options.operation,
+      reason: `no capability for ${options.resource} held by ${signer.key.did}`,
+      by: 'federation',
+      hint: `Ask the owner of ${options.resource} to share it with ${signer.key.did}, then accept the invitation here.`,
+    })
+  }
+  const body = yield* signEnvelope(deps, { ...options, capability, audience: host.record.installation })
 
-const announce = (signed: SignedHostRecord) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    yield* kernel.invoke(resourcesAnnounce, signed).pipe(Effect.ignore)
-  })
+  return { host, body }
+})
+
+const announce = Effect.fn('federation announce')(function* (signed: SignedHostRecord) {
+  const kernel = yield* Kernel
+  yield* kernel.invoke(resourcesAnnounce, signed).pipe(Effect.ignore)
+})
 
 /** What a watch or a unary call is opening, for the move it may have to follow and the error it reports at the cap. */
 interface MoveOptions {
@@ -257,6 +265,7 @@ const followMove = Effect.fn('federation follow move')(function* (deps: Federati
   }
   if (hop >= maxMoveHops) return yield* movedTooOften(options)
   yield* announce(host)
+
   return true
 })
 
@@ -297,6 +306,7 @@ const peerWatch = (deps: FederationDeps, options: PeerCallOptions): Stream.Strea
           return yield* failWire(options.operation, host.record.installation, json)
         })
       const { host, response } = yield* open(0)
+
       return response.stream.pipe(
         Stream.mapError(unreachable(host.record.url)),
         Stream.decodeText,
@@ -355,6 +365,7 @@ const peerAsk = (
     const response = yield* post(deps, `${options.url}/federation/call`, body, budgetOf(options))
     const json = asAnswer(yield* response.json.pipe(Effect.mapError(unreachable(options.url))))
     if (response.status !== 200) return yield* failWire(options.operation, info.did, json)
+
     return { installation: info.did, answer: json }
   }).pipe(Effect.withSpan('federation peer ask', { attributes: { operation: options.operation } }))
 

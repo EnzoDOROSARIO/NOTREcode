@@ -1,0 +1,49 @@
+import { assert, describe, it } from '@effect/vitest'
+import { builtin } from '@notrecode/runtime'
+import { Effect, Schema } from 'effect'
+import { AgentRuntimesConfig, agentRuntimesBuiltin } from '../src/builtin.ts'
+
+describe('the agent-runtimes entry', () => {
+  /**
+   * A Vibe account signs in to its subscription and a turn has to bill the same allowance: with no `auth` in the config
+   * the runtime must force the OIDC login, and only an explicit `cli` keeps the CLI's own environment (an ambient API
+   * key then spends API credit).
+   */
+  it('defaults the Vibe runtime to the subscription OIDC login and keeps an explicit cli', () => {
+    const decode = Schema.decodeUnknownSync(AgentRuntimesConfig)
+    assert.deepStrictEqual(
+      decode({}),
+      { auth: 'oidc', mcpGateway: true, globalInstructions: true, claudeSessions: false },
+      'no auth setting bills the subscription',
+    )
+    assert.deepStrictEqual(
+      decode({ auth: 'cli' }),
+      { auth: 'cli', mcpGateway: true, globalInstructions: true, claudeSessions: false },
+      'an explicit cli stays explicit',
+    )
+    assert.deepStrictEqual(
+      decode({ auth: 'oidc', mcpGateway: false }),
+      { auth: 'oidc', mcpGateway: false, globalInstructions: true, claudeSessions: false },
+      'the MCP gateway turns off',
+    )
+    assert.deepStrictEqual(
+      decode({ globalInstructions: false, claudeSessions: false }),
+      { auth: 'oidc', mcpGateway: true, globalInstructions: false, claudeSessions: false },
+      "a person's global instructions can be left out",
+    )
+  })
+
+  it('stays off until setup turns it on: a turn through it spends a subscription', () => {
+    assert.isFalse(builtin(agentRuntimesBuiltin).enabledByDefault)
+  })
+
+  it.live('loads every supported external runtime when enabled', () =>
+    Effect.gen(function* () {
+      const plugins = yield* builtin(agentRuntimesBuiltin).resolve({})
+      assert.deepStrictEqual(
+        plugins.map(plugin => plugin.id).sort(),
+        ['claude-code', 'codex', 'commandcode', 'copilot', 'keeper', 'opencode', 'pi', 'vibe'].map(id => `agent-runtimes-${id}`).sort(),
+      )
+    }),
+  )
+})

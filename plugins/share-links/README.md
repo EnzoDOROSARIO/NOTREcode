@@ -13,7 +13,7 @@ ever shared automatically.
 1. **Text only.** A message contributes its `Text` parts. `include: 'text-and-tool-names'` (off by default) adds one
    `used tool <name>` line per tool call. Tool **input**, tool **output**, `AttachmentRef` and `Extension` parts are
    dropped before the page is built, not redacted afterwards.
-2. **Best effort redaction** of what text does reach the page: `redactText` from `@notrecode/memory/redaction` (9 credential
+2. **Best effort redaction** of what text does reach the page: `redactText` from `@notrecode/runtime-contracts/text` (9 credential
    shapes, `Bearer …`, `key=value` assignments, tokenized URLs) and then `/Users/<name>` and `/home/<name>` become `~`.
    **Review a thread before sharing it**: redaction misses paraphrased secrets, internal hostnames and anything a model
    wrote down from memory.
@@ -65,9 +65,9 @@ counted as views.
 | `shareLinks.revoke` | mutation | `notre share-links revoke <id> --yes`                                                        | Turns a link off at once for every viewer and deletes its snapshot; needs `confirm: true`. Only the link's creator or the installation owner may revoke it (`forbidden` otherwise). |
 | `shareLinks.open`   | mutation | — (`Internal`)                                                                               | The `/share/` route's seam: renders one page, or the same 404, or a 429. The token is the credential, so it is not a tool.                                                          |
 
-Recorded output: [apps/cli/artifacts/share-links-create.txt](../../apps/cli/artifacts/share-links-create.txt),
-[share-links-list.txt](../../apps/cli/artifacts/share-links-list.txt),
-[share-links-revoke.txt](../../apps/cli/artifacts/share-links-revoke.txt) (the recordings replace real tokens with
+Recorded output: [plugins/share-links/artifacts/share-links-create.txt](../../plugins/share-links/artifacts/share-links-create.txt),
+[share-links-list.txt](../../plugins/share-links/artifacts/share-links-list.txt),
+[share-links-revoke.txt](../../plugins/share-links/artifacts/share-links-revoke.txt) (the recordings replace real tokens with
 `msl_<token>`).
 
 ## Configuration (`plugins.builtin.share-links.config`)
@@ -97,10 +97,18 @@ Tests pass `passphraseIterations: 1_000`: 600 000 rounds per hash is over 100 ms
    shows the dead rows until they are revoked. Deleting them belongs to a cross-plugin observer, which would make this
    plugin depend on the threads plugin's purge operation being present.
 
+## Design: the Share popover
+
+Share hangs under the header's Share button as a popover, nothing dimmed on a desktop, a bottom sheet on a phone; Copy
+link and the QR code sit in its header beside ✕ (Figma's), the name typed survives a reopen, and the invite row stays on
+one line at 390 px. The server keeps each invitation's link, so Share copies it after a reload, and Reset link
+(`invites.reset`) ends the old link's sessions. Decisions D41–D50 are in
+[plans/work/multiplayer.md](../../plans/work/multiplayer.md).
+
 ## Tests
 
 `pnpm exec vitest run plugins/share-links/test` — a live link renders a message sent after creation, a snapshot does not;
-`sk-proj-…`/`/Users/alex` become `[REDACTED:api-key]`/`~/x`, a `ToolResult` and an `AttachmentRef` never appear, a
+`sk-proj-…`/`/Users/someone` become `[REDACTED:api-key]`/`~/x`, a `ToolResult` and an `AttachmentRef` never appear, a
 `<script>` title is escaped; revoke → 404 with the unknown token's exact body and `list` showing `revokedAt`; expiry through
 `TestClock`; passphrase 401/401/303 + grant/200, a grant bound to one link, and the sixth wrong passphrase a 429;
 `views` counting opens but not refreshes; `list` never carrying the token; `revoke` without `confirm` an `InvalidInput`.
@@ -139,9 +147,9 @@ against one throwaway scratch instance (`node verification/src/scratch/main.ts u
 thread with two messages, links made by `notre share-links create`); the token is shown once and never written to the
 repository.
 
-| ![](../../apps/web/artifacts/share-links-desktop-01-page.png)       | ![](../../apps/web/artifacts/share-links-phone-01-page.png)       |
-| ------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| ![](../../apps/web/artifacts/share-links-desktop-02-passphrase.png) | ![](../../apps/web/artifacts/share-links-phone-02-passphrase.png) |
+| ![](../../plugins/share-links/artifacts/share-links-desktop-01-page.png)       | ![](../../plugins/share-links/artifacts/share-links-phone-01-page.png)       |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| ![](../../plugins/share-links/artifacts/share-links-desktop-02-passphrase.png) | ![](../../plugins/share-links/artifacts/share-links-phone-02-passphrase.png) |
 
 At 390 px neither page overflows (`scrollWidth` 390) and the passphrase input and Open button are 44 px tall.
 

@@ -8,7 +8,9 @@ import { Effect, type Schema } from 'effect'
  */
 export const enabledUnderConfig = Effect.fn('builtin condition evaluate')(function* (options: { readonly id: string; readonly config: Schema.Json }) {
   const runtime = yield* Effect.promise(() => import('@notrecode/runtime'))
-  const entry = runtime.builtinPlugins.find(each => each.id === options.id)
+
+  const entry = (yield* runtime.distributionBuiltins()).find(each => each.id === options.id)
   if (entry === undefined) return undefined
+
   return runtime.isBuiltinEnabled(entry, { plugins: { builtin: { [options.id]: { config: options.config } } } })
 })

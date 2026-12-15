@@ -1,2 +1,2 @@
 export * from './contracts.ts'
-export { delegationPlugin, type DelegationOptions } from './plugin.ts'
+export { delegationPlugin } from './plugin.ts'

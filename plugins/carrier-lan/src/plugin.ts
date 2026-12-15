@@ -1,4 +1,4 @@
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { RelayCarriers } from '@notrecode/relay/carrier'
 import { Effect, Option, Schema } from 'effect'
 import { type LanCarriers, makeLanCarrier } from './carrier.ts'
@@ -31,6 +31,7 @@ export const carrierLanPlugin = (options: CarrierLanPluginOptions = {}) =>
       if (Option.isNone(registry))
         return yield* Effect.as(Effect.logDebug('carrier-lan has no RelayCarriers to register in: the relay is not part of this kernel'), [])
       yield* registry.value.register(lanDirectCarrier(carriers))
+
       return []
     }),
   })

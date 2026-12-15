@@ -1,6 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { memoryNote, memorySearch } from '@notrecode/memory/contracts'
 import type { ModelRequest } from '@notrecode/models/contracts'
@@ -161,6 +164,7 @@ live('an own-memory preset turn reads its role notes and no other role', () =>
         // The scribe's own memory search names no role; the loop fills it from the thread's own-memory preset.
         const recall = withInvocation(agent('agent:default', { onBehalfOf: human('local').participant, scope: { thread: thread.id }, correlationId: 'recall' }))
         const found = yield* kernel.invoke(memorySearch, { query: 'role lesson diagram tables' }).pipe(recall)
+
         const own = found.filter(hit => hit.note.scope.startsWith('role:')).map(hit => hit.note.scope)
         assert.isAbove(own.length, 1, 'the search stays global: both role notes are found')
         assert.strictEqual(own[0], 'role:scribe', "the thread preset's role ranks first although the reviewer's note matches better")
@@ -203,6 +207,7 @@ live('a shared-memory preset turn reads neither role note', () =>
         const reviewNote = yield* kernel.invoke(memoryNote, { scope: 'role:reviewer', kind: 'feedback', text: 'Role lesson: rank by impact.' }).pipe(as)
         yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Draw the flow.' }] }).pipe(as)
         yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true }).pipe(as)
+
         return { scribe: scribeNote.id, reviewer: reviewNote.id }
       }),
     )
@@ -247,6 +252,7 @@ live('typed plugin snapshots coalesce, persist across restart, and never count a
         const user = yield* say(thread.id, 'What changed?')
         assert.strictEqual((yield* run(thread.id)).state, 'completed')
         assert.isFalse(yield* hasPending({ threadId: thread.id, seenThrough: user.seq, selfId: 'agent:default' }))
+
         return thread.id
       }),
     )

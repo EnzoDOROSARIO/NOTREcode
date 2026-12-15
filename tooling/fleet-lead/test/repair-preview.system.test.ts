@@ -1,6 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, CurrentInvocation, definePlugin, type Invocation, Kernel, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Result, Schema, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 // The products' own sources: a tooling directory links no workspace package, so the real plugins are reached by path.
@@ -14,7 +17,7 @@ import { plansApprove, plansGet, plansStart } from '../../../plugins/plans/src/c
 import { projectChecksPlugin } from '../../../plugins/project-checks/src/index.ts'
 import { type CheckDefinition, type CheckRun, checksRuns } from '../../../plugins/project-checks/src/contracts.ts'
 import { runsList, runsWatch } from '../../../plugins/runs/src/index.ts'
-import { builtin, builtinPlugins, local } from '../../../packages/runtime/src/index.ts'
+import { builtin, local } from '../../../packages/runtime/src/index.ts'
 import { messagesList, threadsCreate } from '../../../plugins/threads/src/contracts.ts'
 import { workspaceRoot } from '../../../plugins/tools-core/src/contracts.ts'
 import { RepairProposal, RepairRequest, proposalKeyOf } from '../repair-preview.ts'
@@ -64,6 +67,7 @@ const runTool = (input: string, home: string) =>
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode: Number(exitCode) } satisfies Ran
       }),
     )
@@ -166,6 +170,7 @@ const inputFile = (request: RepairRequest) =>
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-repair-input-' })
     const file = path.join(directory, 'reviewed-input.json')
     yield* fs.writeFileString(file, requestText(request))
+
     return file
   })
 
@@ -410,8 +415,10 @@ const boot = (input: { readonly workspace: string; readonly calls: { count: numb
   return local({
     project: null,
     pluginLoad: 'off',
-    builtins: [
-      ...builtinPlugins.filter(entry => !['plans', 'goals', 'decide', 'triggers', 'delegation', 'advisor', 'project-checks', 'budgets'].includes(entry.id)),
+    // Submit-only: the real queue records what it is given and pumps nothing on its own.
+    submitOnly: true,
+    builtins: distribution => [
+      ...distribution.filter(entry => !['plans', 'goals', 'decide', 'triggers', 'delegation', 'advisor', 'project-checks', 'budgets'].includes(entry.id)),
       builtin({
         id: 'models',
         description: 'Scripted models: one counted turn per repair round.',
@@ -472,7 +479,7 @@ const boot = (input: { readonly workspace: string; readonly calls: { count: numb
       }),
     ],
     // The real queue, paused and submit-only: readable, and it lands nothing on its own.
-    plugins: [integrationQueuePlugin({ paused: true }, { submitOnly: true })],
+    plugins: [integrationQueuePlugin({ paused: true })],
   })
 }
 

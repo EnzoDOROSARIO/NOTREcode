@@ -1,7 +1,9 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { mcpPlugin } from '@notrecode/mcp/plugin'
 import { runsPlugin } from '@notrecode/runs'
 import { layerEnvSecrets } from '@notrecode/runtime'
@@ -58,6 +60,7 @@ const fixturePlugin = definePlugin({
           const attempt = yield* Ref.updateAndGet(attempts, previous => previous + 1)
           yield* Ref.update(ran, previous => [...previous, 'flaky'])
           if (attempt === 1) return yield* new FlakyStepFailed({ message: 'the flaky step failed once' })
+
           return { key: input.key, attempt }
         }),
     }),

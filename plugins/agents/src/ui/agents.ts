@@ -34,7 +34,7 @@ import {
   AgentThread,
   builtInHandle,
 } from '../contracts.ts'
-import { AgentTones, chromeMasks } from './agent-glyphs.ts'
+import { AgentTones, chromeMasks } from '@notrecode/web-plugin/agent-glyphs'
 import { agentTile } from '@notrecode/web-plugin/agent-tile'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
@@ -473,6 +473,7 @@ export class LoadDirectory extends Command.Service<LoadDirectory>()('agents-pane
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.all(
           [
@@ -527,6 +528,7 @@ export class SaveAgent extends Command.Service<SaveAgent>()('agents-panel/SaveAg
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ draft, creating }) => {
         const agent = saveInputOf(draft, creating)
         return client.invoke(agentsSave, creating ? { agent, create: true } : { agent }).pipe(
@@ -547,6 +549,7 @@ export class SetEnabled extends Command.Service<SetEnabled>()('agents-panel/SetE
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ handle, enabled }) =>
         client.invoke(agentsEnable, { handle, enabled }).pipe(
           Effect.match({
@@ -567,6 +570,7 @@ export class LoadUsage extends Command.Service<LoadUsage>()('agents-panel/LoadUs
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ handle }) =>
         client.invoke(agentsThreads, { handle }).pipe(
           Effect.match({
@@ -586,6 +590,7 @@ export class LoadEvents extends Command.Service<LoadEvents>()('agents-panel/Load
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ handle }) =>
         client.invoke(agentsEvents, { handle }).pipe(
           Effect.match({
@@ -605,6 +610,7 @@ export class AskRemove extends Command.Service<AskRemove>()('agents-panel/AskRem
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ handle, threads }) =>
         askPerson<AgentsMessage>(dialogs, {
           plugin: 'agents',
@@ -628,6 +634,7 @@ export class AskDiscard extends Command.Service<AskDiscard>()('agents-panel/AskD
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ current, handle, creating }) =>
         askPerson<AgentsMessage>(dialogs, {
           plugin: 'agents',
@@ -647,6 +654,7 @@ export class RemoveAgent extends Command.Service<RemoveAgent>()('agents-panel/Re
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ handle }) =>
         client.invoke(agentsRemove, { handle, confirm: true }).pipe(
           Effect.match({
@@ -670,6 +678,7 @@ export class PlanRoutes extends Command.Service<PlanRoutes>()('agents-panel/Plan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ routes }) =>
         client
           .invoke(modelsRoutes, { routes })
@@ -686,6 +695,7 @@ export class SavePreset extends Command.Service<SavePreset>()('agents-panel/Save
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({
         id,
         creating,
@@ -715,6 +725,7 @@ export class ResetPreset extends Command.Service<ResetPreset>()('agents-panel/Re
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(agentPresetsRemove, { id, confirm: true }).pipe(
           Effect.map(removal =>
@@ -736,6 +747,7 @@ export class SetPresetActive extends Command.Service<SetPresetActive>()('agents-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, active }: { readonly id: string; readonly active: boolean }) =>
         (active ? client.invoke(agentPresetsEnable, { id }) : client.invoke(agentPresetsDisable, { id, confirm: true })).pipe(
           Effect.map(visibility =>
@@ -1552,10 +1564,13 @@ const harnessesRow = AgentsDef.fragment((h, model: AgentsModel) =>
         ),
 )
 
-const problemLine = AgentsDef.fragment((h, field: string, problem: string | undefined, revealed: boolean) =>
-  problem !== undefined && revealed
-    ? h.p.attr('id', `agent-${field}-problem`).attr('data-agent-problem', field).attr('role', 'alert').class(inlineError).children(problem)
-    : null,
+const problemLine = AgentsDef.fragment(
+  (h, field: string, problem: string | undefined, revealed: boolean) =>
+    // A fragment's result is content or null, never `false`: the `&&` chain falls back to null.
+    (problem !== undefined &&
+      revealed &&
+      h.p.attr('id', `agent-${field}-problem`).attr('data-agent-problem', field).attr('role', 'alert').class(inlineError).children(problem)) ||
+    null,
 )
 
 /** One settings line (Linear's settings rows): its label on the left, the controls on the right; stacked on a phone. */
@@ -1908,15 +1923,14 @@ const planLine = AgentsDef.fragment((h, model: AgentsModel) => {
       .class(styles.planLine)
       .on('click', AgentsMessage.ToggledPlan())
       .children(h.span.children(summary), note === '' ? [] : h.span.children(`· ${note}`)),
-    model.planOpen
-      ? h.ol
-          .attr('data-agent-plan-list', '')
-          .class(styles.planList)
-          .children(
-            ...plan.attempts.map(attempt => h.li.children(via(attempt))),
-            ...skipped.map(skip => h.li.attr('data-agent-plan-skip', skip.account).children(`${nameOf(skip.account)}: ${whyText(skip)}`)),
-          )
-      : null,
+    model.planOpen &&
+      h.ol
+        .attr('data-agent-plan-list', '')
+        .class(styles.planList)
+        .children(
+          ...plan.attempts.map(attempt => h.li.children(via(attempt))),
+          ...skipped.map(skip => h.li.attr('data-agent-plan-skip', skip.account).children(`${nameOf(skip.account)}: ${whyText(skip)}`)),
+        ),
   )
 })
 
@@ -1993,7 +2007,7 @@ const routesRow = AgentsDef.fragment((h, model: AgentsModel) => {
                   ),
                 ]),
               ),
-              offered.length === 0 ? h.p.class(styles.quiet).attr('data-agent-add-empty', '').children('No model matches.') : null,
+              offered.length === 0 && h.p.class(styles.quiet).attr('data-agent-add-empty', '').children('No model matches.'),
             ),
         ),
       ),
@@ -2285,12 +2299,11 @@ const presetRowView = AgentsDef.fragment((h, model: AgentsModel, preset: PresetR
               .attr('data-tip', 'Hide it from every choice without deleting it')
               .class(buttonClasses.ghostSm)
               .children('Hide'),
-        edited
-          ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AgentsMessage.ClickedResetPreset({ id: preset.id }) })
-              .attr('data-preset-action', `reset-${preset.id}`)
-              .class(buttonClasses.ghostSm)
-              .children('Reset')
-          : null,
+        edited &&
+          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AgentsMessage.ClickedResetPreset({ id: preset.id }) })
+            .attr('data-preset-action', `reset-${preset.id}`)
+            .class(buttonClasses.ghostSm)
+            .children('Reset'),
       ),
     )
 })
@@ -2354,19 +2367,17 @@ const presetsView = AgentsDef.fragment((h, model: AgentsModel) => {
         h.p.attr('data-agent-facts', '').class(styles.facts).children(where),
       ),
       h.div.class(styles.headActions).children(
-        editing === undefined
-          ? null
-          : Button(h, { props: { type: 'button' }, onPress: AgentsMessage.ClickedDuplicatePreset({ id: editing.id }) })
-              .attr('data-preset-action', 'duplicate')
-              .class(buttonClasses.secondarySm)
-              .children('Duplicate'),
-        copied
-          ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AgentsMessage.ClickedResetPreset({ id: editing.id }) })
-              .attr('data-preset-action', 'reset')
-              .attr('data-tip', 'Delete this copy: the built-in comes back')
-              .class(buttonClasses.ghostSm)
-              .children('Reset')
-          : null,
+        editing !== undefined &&
+          Button(h, { props: { type: 'button' }, onPress: AgentsMessage.ClickedDuplicatePreset({ id: editing.id }) })
+            .attr('data-preset-action', 'duplicate')
+            .class(buttonClasses.secondarySm)
+            .children('Duplicate'),
+        copied &&
+          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AgentsMessage.ClickedResetPreset({ id: editing.id }) })
+            .attr('data-preset-action', 'reset')
+            .attr('data-tip', 'Delete this copy: the built-in comes back')
+            .class(buttonClasses.ghostSm)
+            .children('Reset'),
       ),
     ),
     h.div.class(styles.form).children(
@@ -2423,12 +2434,11 @@ const presetsView = AgentsDef.fragment((h, model: AgentsModel) => {
         .attr('data-preset-action', 'save')
         .class(buttonClasses.primarySm)
         .children(model.presetCreating ? 'Create preset' : 'Save'),
-      copied
-        ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AgentsMessage.ClickedDeletePreset({ id: editing.id }) })
-            .attr('data-preset-action', 'delete')
-            .class(buttonClasses.ghostSm)
-            .children('Delete')
-        : null,
+      copied &&
+        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AgentsMessage.ClickedDeletePreset({ id: editing.id }) })
+          .attr('data-preset-action', 'delete')
+          .class(buttonClasses.ghostSm)
+          .children('Delete'),
     ),
   )
 })

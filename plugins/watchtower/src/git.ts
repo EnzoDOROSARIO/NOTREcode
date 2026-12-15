@@ -37,46 +37,50 @@ export interface Runner {
   readonly text: (command: string, args: ReadonlyArray<string>, cwd?: string) => Effect.Effect<string, CommandFailed>
 }
 
-export const makeRunner = (options: { readonly timeoutMs: number; readonly environment?: Readonly<Record<string, string | undefined>> }) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    // A git that waits on a credential prompt would hang a scheduled scan until the timeout. `extendEnv` merges these over
-    // the inherited environment, so no adapter reads the host's variables here.
-    const env = { GIT_TERMINAL_PROMPT: '0', ...options.environment }
-    const run = (command: string, args: ReadonlyArray<string>, cwd?: string): Effect.Effect<CommandResult, CommandFailed> => {
-      const line = [command, ...args].join(' ')
-      return Effect.scoped(
-        Effect.gen(function* () {
-          const handle = yield* spawner.spawn(ChildProcess.make(command, args, { cwd, env, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }))
-          const [exitCode, stdout, stderr] = yield* Effect.all([handle.exitCode, collect(handle.stdout), collect(handle.stderr)], { concurrency: 'unbounded' })
-          return { stdout, stderr, exitCode: Number(exitCode) }
+export const makeRunner = Effect.fn('runner make')(function* (options: {
+  readonly timeoutMs: number
+  readonly environment?: Readonly<Record<string, string | undefined>>
+}) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+
+  // A git that waits on a credential prompt would hang a scheduled scan until the timeout. `extendEnv` merges these over
+  // the inherited environment, so no adapter reads the host's variables here.
+  const env = { GIT_TERMINAL_PROMPT: '0', ...options.environment }
+  const run = (command: string, args: ReadonlyArray<string>, cwd?: string): Effect.Effect<CommandResult, CommandFailed> => {
+    const line = [command, ...args].join(' ')
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* spawner.spawn(ChildProcess.make(command, args, { cwd, env, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }))
+        const [exitCode, stdout, stderr] = yield* Effect.all([handle.exitCode, collect(handle.stdout), collect(handle.stderr)], { concurrency: 'unbounded' })
+
+        return { stdout, stderr, exitCode: Number(exitCode) }
+      }),
+    ).pipe(
+      Effect.mapError(error => new CommandFailed({ command: line, exitCode: -1, message: error.message })),
+      Effect.timeoutOption(Duration.millis(options.timeoutMs)),
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.fail(new CommandFailed({ command: line, exitCode: -1, message: `did not finish within ${options.timeoutMs} ms` })),
+          onSome: Effect.succeed,
         }),
-      ).pipe(
-        Effect.mapError(error => new CommandFailed({ command: line, exitCode: -1, message: error.message })),
-        Effect.timeoutOption(Duration.millis(options.timeoutMs)),
-        Effect.flatMap(
-          Option.match({
-            onNone: () => Effect.fail(new CommandFailed({ command: line, exitCode: -1, message: `did not finish within ${options.timeoutMs} ms` })),
-            onSome: Effect.succeed,
-          }),
-        ),
-      )
-    }
-    const text = (command: string, args: ReadonlyArray<string>, cwd?: string) =>
-      Effect.flatMap(run(command, args, cwd), result =>
-        result.exitCode === 0
-          ? Effect.succeed(result.stdout)
-          : Effect.fail(
-              new CommandFailed({
-                command: [command, ...args].join(' '),
-                exitCode: result.exitCode,
-                message: result.stderr.replace(/\s+/g, ' ').trim().slice(0, 300),
-              }),
-            ),
-      )
-    const runner: Runner = { run, text }
-    return runner
-  })
+      ),
+    )
+  }
+  const text = (command: string, args: ReadonlyArray<string>, cwd?: string) =>
+    Effect.flatMap(run(command, args, cwd), result =>
+      result.exitCode === 0
+        ? Effect.succeed(result.stdout)
+        : Effect.fail(
+            new CommandFailed({
+              command: [command, ...args].join(' '),
+              exitCode: result.exitCode,
+              message: result.stderr.replace(/\s+/g, ' ').trim().slice(0, 300),
+            }),
+          ),
+    )
+  const runner: Runner = { run, text }
+  return runner
+})
 
 const field = '\u001f'
 const record = '\u001e'
@@ -145,6 +149,7 @@ export const makeGit = (runner: Runner) => {
       const known = options.from !== null && (yield* hasCommit(options.directory, options.from))
       const range = known && options.from !== null ? [`${options.from}..${options.to}`] : [options.to]
       const output = yield* git(['log', `--max-count=${options.max}`, `--format=%H${field}%cI${field}%an${field}%s${record}`, ...range], options.directory)
+
       return { commits: parseLog(output), rewritten: options.from !== null && !known }
     })
 

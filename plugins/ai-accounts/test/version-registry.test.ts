@@ -12,10 +12,12 @@ const recordingClient = (bodies: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const requests = yield* Ref.make<ReadonlyArray<HttpClientRequest.HttpClientRequest>>([])
     const underlying = yield* HttpClient.HttpClient
+
     const client = underlying.pipe(
       HttpClient.mapRequestEffect(request =>
         Effect.gen(function* () {
           const seen = yield* Ref.updateAndGet(requests, all => [...all, request])
+
           const body = bodies[Math.min(seen.length - 1, bodies.length - 1)] ?? bodies[0] ?? ''
           return HttpClientRequest.setUrl(request, `data:application/json,${encodeURIComponent(body)}`)
         }),

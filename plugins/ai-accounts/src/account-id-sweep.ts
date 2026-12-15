@@ -106,6 +106,7 @@ const jsonFilesIn = Effect.fn('ai accounts config files')(function* (options: {
   )
   if (!isDirectory) return (yield* options.fs.exists(options.target).pipe(Effect.orElseSucceed(() => false))) ? [options.target] : []
   const names = yield* options.fs.readDirectory(options.target).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+
   return names.filter(name => name.endsWith('.json')).map(name => options.path.join(options.target, name))
 })
 
@@ -120,6 +121,7 @@ const rewriteFile = Effect.fn('ai accounts rewrite account file')(function* (opt
   const next = options.renames.reduce((current, rename) => current.replaceAll(JSON.stringify(rename.oldId), JSON.stringify(rename.newId)), text.value)
   if (next === text.value) return false
   yield* options.fs.writeFileString(options.file, next)
+
   return true
 })
 
@@ -151,5 +153,6 @@ export const rewriteAccountIdReferences = Effect.fn('ai accounts rewrite account
     for (const file of yield* jsonFilesIn({ fs, path, target: place })) if (yield* rewriteFile({ fs, file, renames })) files += 1
   yield* sql`DELETE FROM ai_account_ids`
   yield* Effect.annotateCurrentSpan({ renames: renames.length, files })
+
   return { files }
 })

@@ -1,8 +1,11 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { sideChatPanel } from './ui-metadata.ts'
 import { agentRun } from '@notrecode/agent-loop/contracts'
-import { contribute, definePlugin, Kernel, type KernelShape, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type Message, messagesList, messagesSend, type Thread, threadsCreate, threadsGet, threadsLink, threadsPurge } from '@notrecode/threads/contracts'
 import { Clock, Effect, Semaphore } from 'effect'
@@ -63,14 +66,14 @@ const migrations: ReadonlyArray<Migration> = [
 /** One side chat per parent means one opener at a time: the read-then-create must not race inside this process. */
 const locks = new WeakMap<SqlClient.SqlClient, Semaphore.Semaphore>()
 
-const lockFor = (sql: SqlClient.SqlClient) =>
-  Effect.gen(function* () {
-    const existing = locks.get(sql)
-    if (existing !== undefined) return existing
-    const created = yield* Semaphore.make(1)
-    locks.set(sql, created)
-    return created
-  })
+const lockFor = Effect.fn('lock for')(function* (sql: SqlClient.SqlClient) {
+  const existing = locks.get(sql)
+  if (existing !== undefined) return existing
+  const created = yield* Semaphore.make(1)
+
+  locks.set(sql, created)
+  return created
+})
 
 /** The side chat's own title keeps the parent's words, so a thread list shows what it is about. */
 const sideChatTitle = (parentTitle: string): string => `Side chat · ${parentTitle.slice(0, 180)}`
@@ -147,6 +150,7 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
             Effect.catchTag('ThreadLinkCycle', () => Effect.logDebug(`side chat ${thread.id}: the link cycled, so the side chat hangs under no parent`)),
             Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
           )
+
           return { threadId: thread.id, parentThreadId: parent.id, title: thread.title, created: true, parentSeq: 0 } satisfies SideChat
         }).pipe(Semaphore.withPermit(lock))
 
@@ -165,6 +169,7 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
               ),
               Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
             )
+
             return { sideChat, messages: [...page.messages].reverse() }
           }),
       })
@@ -238,6 +243,7 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
               Effect.catchTag('AgentLoopFailure', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
               Effect.catchTag('MessageAttachmentFailed', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
             )
+
             return {
               sideChat: { ...sideChat, parentSeq: Math.max(sideChat.parentSeq, parentSeq) },
               messageId: message.id,
@@ -329,6 +335,7 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
                 Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
                 Effect.catchTag('MessageAttachmentFailed', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
               )
+
             const sideChat: SideChat = {
               threadId: record.sideThread,
               parentThreadId: parent.id,

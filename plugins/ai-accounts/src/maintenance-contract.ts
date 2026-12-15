@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 import { VersionProvider } from './version-contract.ts'
 import { HarnessUpdateOutcome, HarnessUpdateTarget } from './harness-update-schema.ts'
@@ -166,6 +166,7 @@ const Confirm = Schema.Literal(true).annotate({
 export const harnessGrants = defineOperation({
   id: 'harness.grants',
   kind: 'query',
+  exposure: ['admin'],
   description:
     "This installation's maintenance consent, read as plain rows: the machine id a grant is valid on, and every grant another machine's owner issued here, revoked ones included. A peer reads it to see whether its request is covered; nothing is updated by reading.",
   input: Schema.Struct({}),
@@ -176,6 +177,7 @@ export const harnessGrants = defineOperation({
 export const harnessGrant = defineOperation({
   id: 'harness.grant',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Owner only: let one other machine ask this installation to preview and update its harness CLIs. The grant names the recipient principal, expires on its own, may cover only some CLIs, and is revocable at any time (harness.grantRevoke). Runs only when the user asked: it needs confirm:true.',
   input: Schema.Struct({
@@ -196,6 +198,7 @@ export const harnessGrant = defineOperation({
 export const harnessGrantRevoke = defineOperation({
   id: 'harness.grantRevoke',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Owner only: revoke a maintenance grant at once, so a queued or in-flight remote update is refused from its next check. Runs only when the user asked: it needs confirm:true.',
   input: Schema.Struct({
@@ -209,6 +212,7 @@ export const harnessGrantRevoke = defineOperation({
 export const harnessReceipts = defineOperation({
   id: 'harness.receipts',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'What each machine did for each fleet update batch, newest first: the peer, the state, the versions it moved and the batch it belongs to. A durable record read after a restart or a dropped connection, so an unknown outcome is reconciled instead of replayed.',
   input: Schema.Struct({
@@ -221,6 +225,7 @@ export const harnessReceipts = defineOperation({
 export const harnessPeers = defineOperation({
   id: 'harness.peers',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'The machines this installation may coordinate: each enrolled fleet worker or paired server, who answers there, and the machine id that enrollment named. Being enrolled is not a permission: the update still needs a grant on that machine.',
   input: Schema.Struct({}),
@@ -231,6 +236,7 @@ export const harnessPeers = defineOperation({
 export const harnessPeerEnroll = defineOperation({
   id: 'harness.peerEnroll',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Owner only: name a machine this installation may ask to update its own CLIs — a fleet worker or a paired `notre serve`. Enrollment records who answers there; the machine still has to grant this installation (harness.grant on that machine). Runs only when the user asked: it needs confirm:true.',
   input: Schema.Struct({
@@ -245,7 +251,7 @@ export const harnessPeerEnroll = defineOperation({
     tokenRef: Schema.optionalKey(Schema.String).annotate({
       description: 'The token this installation authenticates with there, as `secret:ALIAS`. Never the token itself: a credential stays a reference.',
     }),
-    note: Schema.optionalKey(Schema.String).annotate({ description: 'A label a person recognizes (`the CachyOS box`).' }),
+    note: Schema.optionalKey(Schema.String).annotate({ description: 'A label a person recognizes (`the build box`).' }),
     confirm: Confirm,
   }),
   output: MaintenancePeer,
@@ -255,6 +261,7 @@ export const harnessPeerEnroll = defineOperation({
 export const harnessPeerRemove = defineOperation({
   id: 'harness.peerRemove',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Owner only: stop coordinating one enrolled machine here, so no fleet plan lists it. The grant on that machine is that owner's to revoke (harness.grantRevoke there). Runs only when the user asked: it needs confirm:true.",
   input: Schema.Struct({
@@ -268,6 +275,7 @@ export const harnessPeerRemove = defineOperation({
 export const harnessFleetPlan = defineOperation({
   id: 'harness.fleetPlan',
   kind: 'query',
+  exposure: ['admin'],
   description:
     "Preview updating the harness CLIs of every enrolled machine, in one plan: each machine's reachability, its own preview and whether its owner granted this installation. Changes nothing and installs nothing anywhere; an unreachable machine or a missing grant stays a visible row with the step that fixes it. Pass the printed planId to harness.fleetUpdate.",
   input: Schema.Struct({
@@ -284,6 +292,7 @@ export const harnessFleetPlan = defineOperation({
 export const harnessFleetUpdate = defineOperation({
   id: 'harness.fleetUpdate',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Run an approved fleet plan: ask each enrolled machine, one at a time, to run its own harness update after re-checking the grant its owner issued here, and keep a durable receipt per machine. This installation never ships a credential and never runs an installer elsewhere; a refusal, an unreachable machine or a lost connection is reported as what it is. Runs only when the user asked: it needs the planId `harness.fleetPlan` printed and confirm:true.',
   input: Schema.Struct({

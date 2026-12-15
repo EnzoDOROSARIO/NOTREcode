@@ -2,7 +2,7 @@ import { Option, Schema } from 'effect'
 import { identity } from './identity.ts'
 
 /**
- * The adapter for one CLI, in the shape `@notrecode/agent-runtimes` drives and `@notrecode/agent-runtime-contracts`
+ * The adapter for one CLI, in the shape `@notrecode/agent-runtimes` drives and `@notrecode/agent-runtime-contracts/protocol`
  * describes as `ExternalProtocol`: the arguments one turn passes, what goes to the CLI's stdin (nothing, when the prompt
  * is an argument), a model label for usage, and a decoder for each stdout line. The contract suite
  * `protocolCases` in `@notrecode/agent-runtime-contracts/testing` is what every adapter passes, and this plugin's own
@@ -11,7 +11,7 @@ import { identity } from './identity.ts'
 
 /**
  * One thing this CLI's stream can say, in the normalized vocabulary the runtime records: a session to resume, text to
- * post, or a failed turn. The full set is `ExternalEvent` in `@notrecode/agent-runtime-contracts`; a protocol returns only
+ * post, or a failed turn. The full set is `ExternalEvent` in `@notrecode/agent-runtime-contracts/events`; a protocol returns only
  * the events its own CLI can produce.
  */
 export type AdapterEvent = { readonly _tag: 'Session'; readonly sessionId: string } | { readonly _tag: 'Text'; readonly text: string }

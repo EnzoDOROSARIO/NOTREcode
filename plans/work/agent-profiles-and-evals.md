@@ -1,4 +1,4 @@
-> Status (2026-12-05): **Validated by the maocode lead; steps 1–5 built** (presets with call rules, role templates, the
+> Status (2026-12-05): **Validated by the notrecode lead; steps 1–5 built** (presets with call rules, role templates, the
 > evals plugin with task files, weighted scorers, a budgeted judge, history and the Evals panel). Owner round 17 item 11.
 > Resume here: repeats for variance (§12, open items), then the role's brief reaching a CLI-backed agent (§8).
 
@@ -10,7 +10,7 @@ Recommend agent profiles by model strength (designer on Claude, executor on Deep
 Sol, Opus or Terra, cheap executor on GPT Luna…) with restricted tool presets; say whether they are a plugin of their
 own or part of `agents`. Then a benchmark plugin: the same task with and without a profile, on another model, at
 another effort, and combinations, isolated (no memories unless memory is what is measured). Research, validate with
-the maocode lead, build only if it is worth it.
+the notrecode lead, build only if it is worth it.
 
 ## 2. What exists (main@origin + this branch)
 
@@ -20,7 +20,7 @@ the maocode lead, build only if it is worth it.
    `maxSteps`; built-ins `reviewer` and `planner` (read-only tools). A preset only narrows tools, never adds.
 3. **Runtimes** (`plugins/agent-runtimes`): Claude Code, Codex, OpenCode, Copilot, Vibe CLIs as external agents, one
    profile per account (golden rule 7). The native loop calls API-key providers (`opencode-go/deepseek-v4.1-flash`).
-4. **Best-of-N** (`plans/work/best-of-n.md`): one task, N candidates in their own workspaces from one pinned base, each
+4. **Best-of-N** (`plugins/best-of`): one task, N candidates in their own workspaces from one pinned base, each
    with its own agent and model, evidence per candidate (diffstat, checks, cost, tokens), a person picks.
 5. **Usage and traces**: every model call records tokens and cost (`usage.record`), every turn has spans, route
    attempts are recorded per step (`step:<n>:routes`).
@@ -35,12 +35,12 @@ the maocode lead, build only if it is worth it.
 | Cursor custom modes ([changelog](https://cursor.com/changelog/0-48-x)) | name, icon, shortcut, model, tool toggles, instructions | checkbox per tool | per mode | compact editor, model per mode |
 | Inspect AI ([docs](https://inspect.aisi.org.uk/)) | task = dataset + solver + scorer, sandbox per sample | sandboxed `bash()` | `--model` per run | task / solver / scorer split, sandbox per sample, logs |
 
-maocode already has every piece of a "profile": agent = identity + routes + effort + preset, preset = tools + role.
+notrecode already has every piece of a "profile": agent = identity + routes + effort + preset, preset = tools + role.
 So templates are **agents created from a template**, not a third concept.
 
 ## 4. Recommended templates
 
-Route names are as the owner gave them; exact ids come from `mao models list` and `mao agents list` on the owner's
+Route names are as the owner gave them; exact ids come from `notre models list` and `notre agents list` on the owner's
 install (open question 1). "Routes" = the agent's ordered model list (this branch): first runs, next take over on a
 rate limit or outage.
 
@@ -78,14 +78,14 @@ Measure, not guess, whether a profile pays: the same task × (profile on / off) 
 time each took, on isolated homes, so "Flash executor with preset X is as good as Terra at a fifth of the cost" is a
 number with a command behind it (AGENTS.md "Performance: measure first", writing-plugins rule 1).
 
-### Shape (Inspect's task / solver / scorer split, on maocode operations)
+### Shape (Inspect's task / solver / scorer split, on notrecode operations)
 
-1. **Suite** (data, `.maocode/evals/<suite>.json` or a plugin's config): cases, each = `{ id, task (prompt), fixture
+1. **Suite** (data, `.notrecode/evals/<suite>.json` or a plugin's config): cases, each = `{ id, task (prompt), fixture
    (a repo snapshot: a jj revision or a tarball artifact), checks (commands that must pass), rubric (optional) }`.
 2. **Matrix**: `{ agents | templates, models, efforts, presets: [on, off], memory: off | seeded, repeats }`. The cross
    product is capped (`maxRuns`, default 24) and the call states its estimated cost before it starts.
 3. **Run** (`evals.run`, mutation, durable workflow so a crash resumes without repeating finished cells, golden rule 14):
-   each cell gets a **scratch home** (`MAOCODE_HOME` under the run's directory, the verify-maocode scratch pattern), a
+   each cell gets a **scratch home** (`NOTRECODE_HOME` under the run's directory, the verify-notrecode scratch pattern), a
    **workspace** from the fixture (`workspaces.create`, like best-of-N), memory **off** unless the matrix says
    `seeded` (then the seed notes are loaded and nothing else), no access to the user's home or other threads. The
    cell runs `agent.run` and waits for the turn to settle, with a wall-clock and a step budget.
@@ -93,7 +93,7 @@ number with a command behind it (AGENTS.md "Performance: measure first", writing
    (diffstat, files outside the allowed paths), `rubric` (a reviewer agent grades against the rubric: opt-in, it
    spends tokens), `trace` (steps, tool errors, route failovers from `step:<n>:routes`). Cost and time come from
    `usage.report` and the run's spans, never from wall-clock assertions.
-5. **Report** (`evals.report`, query; `mao evals report`, web panel): a table per case of cells × (pass, score, cost,
+5. **Report** (`evals.report`, query; `notre evals report`, web panel): a table per case of cells × (pass, score, cost,
    tokens, time, steps), the Pareto front (best score per cost), and the diff between two runs of the same suite.
 6. **Cleanup** (golden rule 13): every scratch home and workspace names the eval run as owner and is removed when the
    run is archived; a failed cell keeps its workspace until the person looks.
@@ -127,7 +127,7 @@ best-of-N batch per case with the matrix as its candidate list, plus isolated ho
    check fails scores 0).
 4. Matrix, isolation (scratch home per cell), cost estimate and confirm.
 5. Report panel and CLI; Pareto front; run-to-run diff.
-6. First suite: five maocode chunks from past plans with known-good diffs (the executor briefs), run on Flash, Terra,
+6. First suite: five notrecode chunks from past plans with known-good diffs (the executor briefs), run on Flash, Terra,
    Luna × preset on/off × effort medium/high.
 
 ## 7. Decisions
@@ -139,20 +139,20 @@ best-of-N batch per case with the matrix as its candidate list, plus isolated ho
 | Presets stay model-free; restrictions are `tools.rules` call rules whose refusal names how to grant the call. | DECIDED |
 | Executors: no push, no config/plugin/account writes, no installs, no secret reads; file tools stay inside the workspace, a shell is held to it by `tools.sandbox` mode `enforce`. | DECIDED |
 | Planner routes: Opus, then GPT-6.2 Sol on each Codex account, then Terra. Cheap executor: DeepSeek 4.1 Flash on every account, Luna last. | DECIDED (owner) |
-| A template's Sol route is the newest Sol each account's CLI lists (`{ account, prefer: [6.2, 6.1, 6] }`), 6.2 when nothing lists that account's models. | DECIDED (maocode lead, 2026-12-05) |
+| A template's Sol route is the newest Sol each account's CLI lists (`{ account, prefer: [6.2, 6.1, 6] }`), 6.2 when nothing lists that account's models. | DECIDED (notrecode lead, 2026-12-05) |
 | Roles `qa-tester` (drives the app like a user, writes findings, never product code) and `lead` (plans, delegates, integrates, lands; host-default tools). | DECIDED (owner) |
 | `evals` is a plugin, off by default, cost-gated per run and per eval, one scratch home + workspace per run, results in a stored table. | DECIDED |
-| An eval task is a data file `<name>.eval.json` (a trusted project's `.maocode/evals/`, or `<home>/evals/`) with a fixture directory, weighted scorers and a threshold; not an `.eval.ts`. | DECIDED (2026-12-05, §12) |
+| An eval task is a data file `<name>.eval.json` (a trusted project's `.notrecode/evals/`, or `<home>/evals/`) with a fixture directory, weighted scorers and a threshold; not an `.eval.ts`. | DECIDED (2026-12-05, §12) |
 | The judge is one model per eval for every configuration, with its own budget; it reads only the prompt, the rubric and the submission. | DECIDED (2026-12-05, §12) |
 | No person answers in an eval: each run turns `questions.ask` off and stops a turn at `timeoutSeconds`. | DECIDED (2026-12-05, §12) |
-| A route's `account` is omitted (any usable account, best first), an id (that one only) or `{ ids, order: listed\|best, then: stop\|any }`; an agent's model and fallbacks, and `models.fallbacks` entries, all take it ([research](../../docs/research/agent-routes-and-harnesses-2026-12-07.md); council 2 rounds: Opus 8, Sol 8.5, Flash 8). | DECIDED (owner ask, 2026-12-07) |
+| A route's `account` is omitted (any usable account, best first), an id (that one only) or `{ ids, order: listed\|best, then: stop\|any }`; an agent's model and fallbacks, and `models.fallbacks` entries, all take it ([ai-accounts README](../../plugins/ai-accounts/README.md); council 2 rounds: Opus 8, Sol 8.5, Flash 8). | DECIDED (owner ask, 2026-12-07) |
 | `models.routes` expands routes into one call per (model, account), each pair once, from `models.payers` (ai-accounts ranks by quota and skips signed-out, spent and turned-off accounts); a spent or signed-out account moves the chain on and is not asked again in that call. | DECIDED (2026-12-07) |
 | No compact string grammar (`a>b`, `a\|b>*`) for account choices: shell quoting and id delimiters; the CLI takes the JSON the Schema generates. | REJECTED (council 2026-12-07) |
 | Skill evals, and a `skill-eval-builder` role launched from a button next to a skill with no evals. | CANDIDATE |
 | A `role-maker` role (a button on every role, itself included) that tunes a role's tools, skills, MCP servers, instructions, model and effort from its eval results. | CANDIDATE |
 | The CLI-as-model bridge (dshfiles' shape: `claude -p --tools ''` with the harness's loop and its tools over a bridge MCP server) | CANDIDATE |
 
-Narrowed by two seats over two rounds ([docs/research/cli-as-model-bridge-2026-12-07.md](../../docs/research/cli-as-model-bridge-2026-12-07.md)): t3code is *not* the bridge —
+Narrowed by two seats over two rounds ([research/cli-as-model-bridge-2026-12-07.md](../../research/cli-as-model-bridge-2026-12-07.md)): t3code is *not* the bridge —
 it runs the CLI as the agent through the Claude Agent SDK and the Codex app-server — and dshfiles is the only bridge in
 our references. Both seats say the useful half is the **MCP bridge inside agent mode** (which the runtimes already have,
 ranks 1, 2 and 5 of the daily-driver note), not a second loop: `claude -p` is still an agent loop, so `--tools ''` buys
@@ -168,10 +168,10 @@ in agent mode already. `PREFERRED` needs a vendor-supported model-only mode or a
 | Item | Status | Why |
 | ---- | ------ | --- |
 | Real-model runs: give each scratch home the accounts its configuration needs (per-account profile copies, never the live profile) | DONE (2026-12-05) | `evals.accounts`: each run copies the CLI's own credential file into a private profile, registers it under the same id, writes a rotated copy back, and drops it with the scratch home. First real eval below (§11). |
-| A template's brief and preset reach a CLI-backed agent | OPEN (gap) | `agent-runtimes` gives an external agent no maocode system prompt and no tools (`infoOf`: `systemPrompt: ''`, `tools: []`), so on a subscription route a role is only its model. Fix: pass the brief as the CLI's system or appended prompt, and map the preset to the CLI's allowed-tools flags where it has them (Claude Code `--append-system-prompt`, `--allowedTools`). Evals put the brief in the prompt until then. |
+| A template's brief and preset reach a CLI-backed agent | OPEN (gap) | `agent-runtimes` gives an external agent no notrecode system prompt and no tools (`infoOf`: `systemPrompt: ''`, `tools: []`), so on a subscription route a role is only its model. Fix: pass the brief as the CLI's system or appended prompt, and map the preset to the CLI's allowed-tools flags where it has them (Claude Code `--append-system-prompt`, `--allowedTools`). Evals put the brief in the prompt until then. |
 | DeepSeek 4.1 Flash configurations in the real eval | DONE (2026-12-05) | The OpenCode credential files on the Mac (`~/.local/share/opencode`, `bb-ai-accounts/opencode/*`) are stale copies the gateway refuses; DSH's working Go keys live in DSH's own account store. Run from the DSH accounts import (`accounts.importFrom { source: 'dsh' }`, not landed then): `evals.accounts` registers `opencode-go-alex` in each run by its `secret:` reference, resolved read-only at call time (§11). |
 | Estimates for CLI-backed agents | OPEN | Task token guesses (15–20k in) fit the native loop; a Codex CLI turn read 17–88k (mostly cached), so the uncached API-equivalent upper bound was 2.5× the estimate. A budget does not stop a CLI turn either (no `models.invoke` call). Next: an overhead per agent in the estimate, and the cached tokens in each row. |
-| Reasoning effort as a configuration axis | DEFERRED | `mao chat` has no effort flag; it needs one, or the run sets the agent's effort in its home first. |
+| Reasoning effort as a configuration axis | DEFERRED | `notre chat` has no effort flag; it needs one, or the run sets the agent's effort in its home first. |
 | Rubric scorer (a judge grades against a rubric), run-to-run comparison, web panel | DONE (2026-12-05) | §12: `judge` scorer on its own budget, `evals.history` by content hash, the Evals panel. |
 | Pareto front | DEFERRED | The history rows answer score against cost per configuration; a chart waits for more than one model per role. |
 | Concurrent runs | DEFERRED | Sequential runs keep wall times comparable; a `concurrency` knob once runs are real and slow. |
@@ -179,14 +179,14 @@ in agent mode already. `PREFERRED` needs a vendor-supported model-only mode or a
 ## 9. Open questions
 
 1. The exact route ids for Opus, Sol, Terra, Luna and DeepSeek 4.1 Flash on the owner's install, and which account
-   pays each (`mao models list`, `mao agents list`).
+   pays each (`notre models list`, `notre agents list`).
 2. What an `executor` may do without asking: shell commands, `jj new/describe/squash`, installs? (proposed: no push,
    no config writes, no installs.)
 3. Should the eval's rubric grader be a fixed model (Opus) so scores compare across runs?
 
 ## 10. Candidates: skill evals and the role-maker
 
-Recorded, not built (`CANDIDATE`, the maocode lead's guards, 2026-12-04):
+Recorded, not built (`CANDIDATE`, the notrecode lead's guards, 2026-12-04):
 
 1. **Skill eval sets** live next to the skill and are versioned with it.
 2. **`skill-eval-builder`** (a button next to a skill with no evals): its edits come out as a revision for review; a hard
@@ -261,12 +261,12 @@ configuration, so nothing could be changed on evidence.
 | `Eval(name, { data, task, scores })` in a TS file; scores 0–1 with metadata; experiments compared | [Braintrust autoevals](https://www.braintrust.dev/docs/evaluate/autoevals) | adapt | 0–1 scores and run comparison kept; a code file per eval rejected (see below). | score lines, `evals.history` |
 | Evaluators return `{ key, score, comment }`; LLM-as-judge templates write a comment | [LangSmith evaluators](https://docs.langchain.com/langsmith/evaluators) | adopt | Same as a score line: what was checked, the score, why. | `ScoreLine` |
 | A repo at a base commit, FAIL_TO_PASS and PASS_TO_PASS test lists run in a container | [SWE-bench harness](https://www.swebench.com/SWE-bench/api/harness/) | adapt | A fixture directory is the repo state; `command` scorers run the failing test and a held-out check. Per-instance images rejected: the scratch workspace suffices until a task needs a toolchain. | `fixture`, `command` scorer |
-| `decide.ask` (maocode's judge seam) | `plugins/decide/src/contracts.ts` | reject for scores | It answers pass or fail; a rubric needs a graded score. A `score` field on `decide.ask` is a candidate. | `plugins/evals/src/judge.ts` |
+| `decide.ask` (notrecode's judge seam) | `plugins/decide/src/contracts.ts` | reject for scores | It answers pass or fail; a rubric needs a graded score. A `score` field on `decide.ask` is a candidate. | `plugins/evals/src/judge.ts` |
 
-**Why a data file, not `evals/<name>.eval.ts`:** a task is listed, hashed and written by every channel (the CLI, an agent,
+**Why a data file, not `verification/evals/<name>.eval.ts`:** a task is listed, hashed and written by every channel (the CLI, an agent,
 the web panel, a remote worker) without running code, and a project versions its tasks with the roles and skills they test,
-like triggers and compositions under `.maocode/`. A task's scorers do run shell commands, so a project's tasks load only once
-it is trusted (`mao trust`).
+like triggers and compositions under `.notrecode/`. A task's scorers do run shell commands, so a project's tasks load only once
+it is trusted (`notre trust`).
 
 ### The format and the commands
 
@@ -288,12 +288,12 @@ it is trusted (`mao trust`).
 ```
 
 Scorers: `file-equals`, `file-contains` (`not`), `file-matches`, `command` (exit code), `json-schema` (draft 2020-12),
-`judge` (rubric, files, the final reply). `mao evals new <name>` writes one that runs dry at once; `mao evals estimate`
-prints the total (runs plus judge) first; `mao evals run … --judge.model <m> --judge.budget-micros <n>
---accept-total-micros <total>` runs it; `mao evals history` lines runs up by task, role and skill content hash beside the
+`judge` (rubric, files, the final reply). `notre evals new <name>` writes one that runs dry at once; `notre evals estimate`
+prints the total (runs plus judge) first; `notre evals run … --judge.model <m> --judge.budget-micros <n>
+--accept-total-micros <total>` runs it; `notre evals history` lines runs up by task, role and skill content hash beside the
 model. The Evals panel lists tasks and results and has **New eval**.
 
-### The four tasks (`.maocode/evals/`)
+### The four tasks (`.notrecode/evals/`)
 
 `refactor-split-module` (split a module into four files, move the tests, `node --test` and six structure checks),
 `fix-failing-test` (a percentage discount subtracted as an amount; the test file must stay byte for byte, plus a held-out
@@ -394,7 +394,7 @@ is invisible against 30–160 s turns. Decision below; per-task table in [the co
 | Re-run without a shell and with a task of dozens of reads | DONE (2026-12-05) | Below. |
 | A call-heavy model (not Flash) against code mode | OPEN | Flash batches on its own; a model that makes many small calls is untested. |
 | An eval run's budget leaves room for the guard's pre-call reservation (≈ prompt at list price + 4 096 output tokens) | FIXED (2026-12-05) | The budgets guard now reserves a call at the largest output an earlier call to the model wrote (the 4 096 ceiling only until one was seen); the eval's streaming guard stays the hard ceiling, and the overshoot is recorded in the pause alert and the row's detail. |
-| A run's scratch home is removed after its process supervisor stops writing | FIXED (2026-12-05) | The home's supervisor and what it ran outlived the turn and kept writing during the removal; each run now runs `mao processes shutdown` in its home (when one was started) before the scratch directory goes. |
+| A run's scratch home is removed after its process supervisor stops writing | FIXED (2026-12-05) | The home's supervisor and what it ran outlived the turn and kept writing during the removal; each run now runs `notre processes shutdown` in its home (when one was started) before the scratch directory goes. |
 
 ### Without a shell (second eval)
 

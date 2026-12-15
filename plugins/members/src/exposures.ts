@@ -1,4 +1,4 @@
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import {
   membersAccept,
   membersAdd,

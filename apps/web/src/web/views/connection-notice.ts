@@ -1,8 +1,8 @@
 import type { Html } from '@effect/ui/html'
-import { classes, phoneTargets } from '../design/common.ts'
-import { css } from '../design/css.ts'
+import { classes, phoneTargets } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { buttonClasses } from '../ui/button-classes.ts'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { toastClasses } from '../ui/toast-classes.ts'
 
 /**

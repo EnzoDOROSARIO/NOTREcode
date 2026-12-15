@@ -1,11 +1,19 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentInterrupt, agentRun } from '@notrecode/agent-loop'
-import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsGet, runsRecord, runsRetry, runsWatch } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, ConfigProvider, Effect, FileSystem, Ref, Stream, type Scope } from 'effect'
-import { agentExternalAccount, agentExternalAccountFailed, type ExternalAccountLease, ExternalAccountUnavailable, vibeProtocol } from '../src/index.ts'
+import {
+  agentExternalAccount,
+  agentExternalAccountFailed,
+  type ExternalAccountLease,
+  ExternalAccountUnavailable,
+} from '@notrecode/agent-runtime-contracts/accounts'
+import { vibeProtocol } from '../src/index.ts'
 import { messagesOf, type Scratch, scratch, session, textOf } from './harness.ts'
 import { RunStates } from '@notrecode/runs/contracts'
 
@@ -111,6 +119,7 @@ const quotaAccounts = (input: {
             }
             if (next._tag === 'refused')
               return yield* refuse('the quota reading is unknown, so no headroom is proven', 'Read it once with accounts.quota, then retry the turn.', null)
+
             return lease(script.account, host)
           }),
       }),
@@ -154,6 +163,7 @@ const startTurn = (text: string) =>
     const thread = yield* kernel.invoke(threadsCreate, { title: 'quota wait' })
     yield* post(thread.id, text)
     const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+
     return { threadId: thread.id, started }
   })
 
@@ -467,6 +477,7 @@ describe.concurrent('a wait recorded on disk', () => {
           const thread = yield* kernel.invoke(threadsCreate, { title: 'restart' })
           yield* post(thread.id, 'after a restart')
           const startedTurn = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+
           return { threadId: thread.id, startedTurn }
         }).pipe(Effect.provideService(ConfigProvider.ConfigProvider, installation(dirs.home, true))),
       )
@@ -480,6 +491,7 @@ describe.concurrent('a wait recorded on disk', () => {
         { ...dirs, mode: 'claude', plugins },
         Effect.gen(function* () {
           const done = yield* settled(parked.startedTurn.runId)
+
           return { done, asked: yield* Ref.get(asked), messages: yield* messagesOf(parked.threadId) }
         }).pipe(Effect.provideService(ConfigProvider.ConfigProvider, installation(dirs.home, true))),
       )

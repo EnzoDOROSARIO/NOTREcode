@@ -4,7 +4,7 @@ import { Effect, Option, Queue, Schema, Stream } from 'effect'
 import { ColumnHandle } from '@notrecode/web-plugin/column-handle'
 import { documentColumnClass, documentColumnFallback } from '@notrecode/web-plugin/document-column'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { css } from '../design/css.ts'
+import { css } from '@notrecode/design/css'
 import { DocumentWidth } from '../document-width.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { PageUrl } from '../url-state.ts'
@@ -235,22 +235,21 @@ export const DocumentColumn = DocumentColumnDef.make({
       .attr('data-part', 'document-column-handle-host')
       .onMount(DocumentColumnMount({ width }))
       .children(
-        active
-          ? ColumnHandle(h, {
-              props: {
-                id: `document-column-handle-${h.props.panel}`,
-                width,
-                min: DocumentWidth.min,
-                max: DocumentWidth.max,
-                scope: '[data-wb-body]',
-                track: '[data-document-column-track]',
-                anchor: 'centre',
-                label: 'Panel width',
-                tip: 'Drag to widen or narrow this panel; double-click to reset it',
-              },
-              onEmit: event => DocumentColumnMessage.Resized({ width: event.width }),
-            })
-          : null,
+        active &&
+          ColumnHandle(h, {
+            props: {
+              id: `document-column-handle-${h.props.panel}`,
+              width,
+              min: DocumentWidth.min,
+              max: DocumentWidth.max,
+              scope: '[data-wb-body]',
+              track: '[data-document-column-track]',
+              anchor: 'centre',
+              label: 'Panel width',
+              tip: 'Drag to widen or narrow this panel; double-click to reset it',
+            },
+            onEmit: event => DocumentColumnMessage.Resized({ width: event.width }),
+          }),
       )
   },
 })

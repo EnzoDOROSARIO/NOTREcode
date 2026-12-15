@@ -13,12 +13,12 @@
 │ │ ctrl+k              the palette too, except in the composer (there it d… │ │
 │ │ ctrl+o              choose agent or model                                │ │
 │ │ ctrl+n              new thread                                           │ │
-│ │ ctrl+1-3            a starter task, on an empty draft                    │ │
+│ │ ctrl+1-3            a suggested row (a starter task), on an empty draft  │ │
 │ │ ctrl+f              search threads                                       │ │
 │ │ ctrl+b              toggle sidebar                                       │ │
-│ │ ctrl+t              inbox: click the ✉ badge on the status line, or ctr… │ │
-│ │ f1                  these keys                                           │─┘
-│ │ ctrl+q              quit                                                 │─┐
+│ │ f1                  these keys                                           │ │
+│ │ ctrl+q              quit                                                 │─┘
+│ │ ctrl+c              interrupt the run, else clear the composer, else qu… │─┐
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
  local  ● idle  default  pair <lease>  esc close · ←→ page · c a here, context

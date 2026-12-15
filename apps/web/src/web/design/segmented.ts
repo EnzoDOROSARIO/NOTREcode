@@ -1,4 +1,4 @@
-import { css } from './css.ts'
+import { css } from '@notrecode/design/css'
 
 /**
  * A segmented switch, the pressed segment raised on the track (DSH's All 47 / DSH 9 / Plugins 38): a row of

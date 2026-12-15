@@ -9,6 +9,7 @@
     "./contracts": "./src/contracts.ts",
     "./refs": "./src/refs.ts",
     "./settings": "./src/settings.ts",
+    "./trackers/github": "./src/trackers/github.ts",
     "./tui/board": "./src/tui/board.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/board": "./src/ui/board.ts",
@@ -24,8 +25,6 @@
     "@notrecode/fleet": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
-    "@notrecode/observability": "workspace:*",
     "@notrecode/plans": "workspace:*",
     "@notrecode/reviews": "workspace:*",
     "@notrecode/runs": "workspace:*",
@@ -33,7 +32,7 @@
     "@notrecode/storage": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
-    "@notrecode/workspace-jj": "workspace:*",
+    "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

@@ -47,6 +47,7 @@ const connectOldWorker = (input: { readonly url: string; readonly token: string;
     }
     yield* writer.write(encode(hello))
     yield* Effect.forkScoped(writer.write(encode({ _tag: 'Heartbeat' })).pipe(Effect.ignore, Effect.repeat(Schedule.spaced(input.heartbeatMs)), Effect.asVoid))
+
     return { frames, greeted }
   })
 
@@ -76,6 +77,7 @@ const settle = <A, E>(frames: Queue.Queue<CoordinatorMessage>, attempt: Effect.E
       }),
       Deferred.await(asked).pipe(Effect.map((frame): Attempt<E> => ({ _tag: 'Asked', frame }))),
     ).pipe(Effect.timeoutOption('5 seconds'), Effect.ensuring(Fiber.interrupt(watching)))
+
     if (Option.isNone(raced)) assert.fail(`the call neither failed nor reached ${oldWorkerId} within 5 s`)
     return Option.getOrThrow(raced)
   })

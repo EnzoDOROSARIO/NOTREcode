@@ -1,6 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel, withInvocation, type KernelShape } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { notifyPublish, notifyResolve } from '@notrecode/runtime-contracts/notifications'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
@@ -128,6 +133,7 @@ const standIns = (fixtures: Fixtures) =>
 const databaseFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped(), 'disk.db')
 })
 
@@ -143,6 +149,7 @@ const makeTree = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(one, 'src', 'main.ts'), 'x'.repeat(64))
   yield* fs.writeFileString(path.join(one, 'node_modules', 'pkg', 'index.js'), 'y'.repeat(256))
   yield* fs.writeFileString(path.join(two, 'dist', 'app.js'), 'z'.repeat(128))
+
   return { fs, path, base, one, two }
 })
 

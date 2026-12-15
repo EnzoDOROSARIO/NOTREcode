@@ -135,6 +135,7 @@ const captures = (home: string): Effect.Effect<string, never, FileSystem.FileSys
         visible(bytes),
       )
     }
+
     return `${parts.join('\n')}\n`
   })
 

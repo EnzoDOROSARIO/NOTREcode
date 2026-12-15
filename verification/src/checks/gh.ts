@@ -20,6 +20,7 @@ import { Commands } from '../command.ts'
 /** The `gh` login every check needs: without one, `gh pr view` and `gh issue list` exit non-zero at once. */
 const signedIn = Effect.gen(function* () {
   const probe = yield* Commands.run({ command: 'gh', args: ['auth', 'status'], timeoutMs: 30_000 })
+
   return probe.exitCode === 0 ? null : probe
 })
 
@@ -32,33 +33,33 @@ interface LiveOptions {
 }
 
 /** Runs one recorded test in its live mode; the assertion it makes is the test's, this only proves it ran and passed. */
-const live = (context: CheckContext, options: LiveOptions) =>
-  Effect.gen(function* () {
-    const refused = yield* signedIn
-    if (refused !== null)
-      return Checks.skipped(
-        `gh is not signed in (\`gh auth status\` exited ${refused.exitCode}): run \`gh auth login\` as the account that can read the target, then run with ${options.variable} set`,
-      )
-    const result = yield* Commands.run({
-      command: 'pnpm',
-      args: ['exec', 'vitest', 'run', options.testPath],
-      cwd: context.repoRoot,
-      env: { [options.variable]: options.value },
-      timeoutMs: 300_000,
-    })
-    if (result.exitCode !== 0)
-      return yield* new CheckFailure({
-        message: `${options.testPath} exited ${result.exitCode} against the real gh`,
-        hint: `Run \`${options.variable}=${options.value} pnpm exec vitest run ${options.testPath}\` by hand and read the failure; a gh error names the recovery (a login, a repository it can read, a PR it can see).`,
-        evidence: Checks.tail(result.stdout, result.stderr),
-      })
-    yield* Checks.requireThat(
-      /\b1 passed\b/u.test(result.stdout),
-      'the run reported no passing test: the file skipped (its recording is missing and the variable did not reach it) instead of proving the live call',
-      Checks.quote(result.stdout, 12),
+const live = Effect.fn('src live')(function* (context: CheckContext, options: LiveOptions) {
+  const refused = yield* signedIn
+  if (refused !== null)
+    return Checks.skipped(
+      `gh is not signed in (\`gh auth status\` exited ${refused.exitCode}): run \`gh auth login\` as the account that can read the target, then run with ${options.variable} set`,
     )
-    return Checks.passed(options.claim, Checks.quote(result.stdout, 6))
+  const result = yield* Commands.run({
+    command: 'pnpm',
+    args: ['exec', 'vitest', 'run', options.testPath],
+    cwd: context.repoRoot,
+    env: { [options.variable]: options.value },
+    timeoutMs: 300_000,
   })
+  if (result.exitCode !== 0)
+    return yield* new CheckFailure({
+      message: `${options.testPath} exited ${result.exitCode} against the real gh`,
+      hint: `Run \`${options.variable}=${options.value} pnpm exec vitest run ${options.testPath}\` by hand and read the failure; a gh error names the recovery (a login, a repository it can read, a PR it can see).`,
+      evidence: Checks.tail(result.stdout, result.stderr),
+    })
+  yield* Checks.requireThat(
+    /\b1 passed\b/u.test(result.stdout),
+    'the run reported no passing test: the file skipped (its recording is missing and the variable did not reach it) instead of proving the live call',
+    Checks.quote(result.stdout, 12),
+  )
+
+  return Checks.passed(options.claim, Checks.quote(result.stdout, 6))
+})
 
 /**
  * TR2: "`github.pr` reads a real PR through `gh pr view` and emits `merged`". The row's proof is a merged PR that fires

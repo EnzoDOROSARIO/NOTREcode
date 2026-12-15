@@ -1,6 +1,6 @@
 ---
 readme: plugins/skills/README.md
-recordings: apps/cli/artifacts/skills-list.txt
+recordings: plugins/skills/artifacts/skills-list.txt
 ---
 
 Skills are folders with a SKILL.md: installed per user or per project, listed and read only when a task matches, so they cost no context until needed.

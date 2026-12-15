@@ -1,8 +1,12 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { distributionBuiltins } from '@notrecode/runtime'
 import { assert, describe, it } from '@effect/vitest'
-import { builtinPlugins, runtimeSettings } from '@notrecode/runtime'
 import { Effect, Option } from 'effect'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import { ConfigStores, makeConfigService, SettingsCatalog } from '../src/index.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 const registry = SettingsCatalog.make({ builtins: withConfigBuiltin(builtinPlugins) })
 
@@ -18,39 +22,40 @@ const memoryService = Effect.fn('fleet settings service')(function* () {
     secretExists: () => Effect.succeed(false),
     installedPlugins: Effect.succeed(null),
   })
+
   return { service, document: store.read({ scope: 'installation' }) }
 })
 
 describe('fleet settings', () => {
-  it('registers the fleet command limit, test command and disk floor, on the key both tables read', () => {
+  it("registers the fleet command limit, test command and disk floor as the fleet built-in's settings, kept per machine", () => {
     const timeout = registry.byKey.get('fleet.commandTimeoutMs')?.info
-    assert.deepInclude(timeout, { key: 'fleet.commandTimeoutMs', plugin: 'runtime', apply: 'reconnect', hasDefault: true, default: 120_000 })
+    assert.deepInclude(timeout, { key: 'fleet.commandTimeoutMs', plugin: 'fleet', apply: 'live', saves: 'installation', hasDefault: true, default: 120_000 })
     assert.include(timeout?.description, 'fleet.run')
 
     const testCommand = registry.byKey.get('fleet.testCommand')?.info
-    assert.deepInclude(testCommand, { key: 'fleet.testCommand', plugin: 'runtime', apply: 'reconnect', hasDefault: false })
+    assert.deepInclude(testCommand, { key: 'fleet.testCommand', plugin: 'fleet', apply: 'live', saves: 'installation', hasDefault: false })
     assert.include(testCommand?.description, '{file}')
 
     const disk = registry.byKey.get('fleet.minFreeDiskMb')?.info
-    assert.deepInclude(disk, { key: 'fleet.minFreeDiskMb', plugin: 'runtime', apply: 'reconnect', hasDefault: true, default: 8192 })
-
-    // The runtime reads the same table, so a change rebuilds the hosted plugin instead of needing a restart.
-    for (const key of ['fleet.commandTimeoutMs', 'fleet.testCommand', 'fleet.minFreeDiskMb'])
-      assert.strictEqual(runtimeSettings[key]?.apply, 'reconnect', `${key} applies on the next generation`)
+    assert.deepInclude(disk, { key: 'fleet.minFreeDiskMb', plugin: 'fleet', apply: 'live', saves: 'installation', hasDefault: true, default: 8192 })
   })
 
-  it.effect('config set writes the test command under fleet.testCommand and refuses one with no {file}', () =>
+  it.effect("config set writes the test command under the fleet built-in's config and refuses one with no {file}", () =>
     Effect.gen(function* () {
       const { service, document } = yield* memoryService()
       const command = ['pnpm', 'exec', 'vitest', 'run', '{file}']
       const set = yield* service.set({ key: 'fleet.testCommand', value: command })
-      assert.deepInclude(set, { key: 'fleet.testCommand', scope: 'installation', value: command, apply: 'reconnect', restartRequired: false })
-      assert.deepStrictEqual(Option.getOrNull(yield* document), { fleet: { testCommand: command } })
+      assert.deepInclude(set, { key: 'fleet.testCommand', scope: 'installation', value: command, apply: 'live', restartRequired: false })
+      assert.deepStrictEqual(Option.getOrNull(yield* document), { plugins: { builtin: { fleet: { config: { testCommand: command } } } } })
 
       const refused = yield* Effect.flip(service.set({ key: 'fleet.testCommand', value: ['node'] }))
       assert.strictEqual(refused._tag, 'ConfigValueInvalid')
       assert.include(refused.message, '{file}')
-      assert.deepStrictEqual(Option.getOrNull(yield* document), { fleet: { testCommand: command } }, 'the refused write left the file alone')
+      assert.deepStrictEqual(
+        Option.getOrNull(yield* document),
+        { plugins: { builtin: { fleet: { config: { testCommand: command } } } } },
+        'the refused write left the file alone',
+      )
     }),
   )
 

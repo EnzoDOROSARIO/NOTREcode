@@ -7,7 +7,7 @@ only while it is idle, and the owner's own work preempts a lease. Covers gaps R1
 R2 (compute pools), R3 (model capacity pools), R6 (measured vs estimated in receipts), R7 (receipts, reciprocity), R10
 (lease slot) and P-6 of [plans/14-gap-audit.md](../../plans/14-gap-audit.md); plan: [plans/06-resources.md](../../plans/06-resources.md).
 
-Recorded CLI session: [`apps/cli/artifacts/pools-session.txt`](../../apps/cli/artifacts/pools-session.txt).
+Recorded CLI session: [`plugins/pools/artifacts/pools-session.txt`](../../plugins/pools/artifacts/pools-session.txt).
 
 ## Operations
 

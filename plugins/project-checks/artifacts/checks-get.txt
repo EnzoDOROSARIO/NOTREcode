@@ -1,0 +1,19 @@
+$ notre checks get 13913399-cc8a-4f16-9a4c-de912253e41c --thread t1
+failed · 1/2 passed · Unit tests failed (exit 1) · manual by local · <time>
+  ✓ typecheck 35ms
+  ✗ Unit tests (exit 1) 37ms · tests 5/8 passed
+    ✗ src/cart/pricing.test.ts (4 tests · 1 failed) 33ms
+    ✗ src/cart/sync.test.ts (2 tests · 1 failed) 533ms
+    ✗ src/cart/pricing.test.ts > applyCoupon > applies a coupon only once: AssertionError: expected { subtotal: 4200, discount: 840, …(1) } to deeply equal { subtotal: 4200, discount: 420, …(1) } (src/cart/pricing.test.ts:9:75)
+      · {
+      -   "discount": 420,
+      +   "discount": 840,
+      ·   "subtotal": 4200,
+      -   "total": 3780,
+      +   "total": 3360,
+      · }
+      · 7|   it('applies a coupon only once', () => {
+      · 8|     const repriced = applyCoupon(applyCoupon({ subtotal: 4200, discoun…
+      ❯ 9|     expect({ ...repriced, total: repriced.subtotal - repriced.discount…
+      · 10|   })
+      · 11|   it.skip('stacks with gift cards', () => {})

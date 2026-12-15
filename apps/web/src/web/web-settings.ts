@@ -1,5 +1,6 @@
 import type { TransportClient } from '@notrecode/transport/client'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
+import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { Effect, Fiber, type Schema, Stream, SubscriptionRef } from 'effect'
 import { KernelClient } from './kernel-client.ts'
 
@@ -65,6 +66,7 @@ const shared = (client: TransportClient): Stream.Stream<WebSettings> =>
             return Fiber.interrupt(fiber)
           }),
         )
+
         return SubscriptionRef.changes(follower.values).pipe(Stream.filter(settings => settings !== undefined))
       }),
     ),
@@ -81,3 +83,27 @@ export const followWebSettings = (keys: ReadonlyArray<string>): Stream.Stream<Re
     Stream.map(settings => keys.map(key => settings.get(key))),
     Stream.changesWith((left, right) => left.every((value, index) => sameJson(value, right[index]))),
   )
+
+// What a plugin's panel reads of the same settings (`@notrecode/web-plugin/page-settings`): the `web.*` values it follows,
+// and one thread's setting (a thread's model route) as Settings stores it. A plugin may not depend on `config`
+// (`config → plugin-manager → threads` is a cycle), and the panel moves into `plugins/threads` (`4f-panel`).
+pageSettings.provide({
+  follow: followWebSettings,
+  thread: options =>
+    configContracts.pipe(
+      Effect.flatMap(contracts => KernelClient.use(client => client.invoke(contracts.configGet, { thread: options.thread, key: options.key }))),
+      Effect.map(result => result.settings[0]?.value),
+    ),
+  setThread: options =>
+    configContracts.pipe(
+      Effect.flatMap(contracts =>
+        KernelClient.use(client => client.invoke(contracts.configSet, { key: options.key, scope: 'thread', thread: options.thread, value: options.value })),
+      ),
+      Effect.asVoid,
+    ),
+  setInstallation: options =>
+    configContracts.pipe(
+      Effect.flatMap(contracts => KernelClient.use(client => client.invoke(contracts.configSet, { key: options.key, value: options.value }))),
+      Effect.asVoid,
+    ),
+})

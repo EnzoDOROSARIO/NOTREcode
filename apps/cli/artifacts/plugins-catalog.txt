@@ -1,4 +1,4 @@
-$ mao plugins catalog agent
+$ notre plugins catalog agent
 ○ advisor                  Ask a second model for a review or an opinion on a thread: it reads a bounded excerpt and… · 2 features
 ● Agent plan               Agent plans: todos.write records a thread's steps, todos.get and the thread header show step N… · 2 features
 ● Agent presets            Agent presets: named roles (prompt, model, tool policy, stricter approvals) chosen per thread… · 2 features

@@ -1,7 +1,7 @@
 import { describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, openSettings, platform, seeAttached, settingsTab, type Viewport } from './dev-session.ts'
+import { openSession, openSettings, platform, seeAttached, settingsTab, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Settings › Appearance's theme picker and the palette's quick pick, at a desk and on a phone: Light | Dark | System as
@@ -36,6 +36,7 @@ const previewOther = (page: Page) =>
     const other = had === 'dark' ? 'light' : 'dark'
     yield* Effect.promise(() => active(other).waitFor({ timeout: 10_000 }))
     yield* Effect.promise(() => page.waitForFunction(want => document.documentElement.dataset['scheme'] === want, other, { timeout: 10_000 }))
+
     return had ?? ''
   })
 

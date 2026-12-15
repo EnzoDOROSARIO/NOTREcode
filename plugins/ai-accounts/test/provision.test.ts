@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, type Invocation, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { devicesList } from '@notrecode/relay/contracts'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, Schema } from 'effect'
@@ -90,6 +92,7 @@ const provisionKernel = (machines: ReadonlyArray<PairedMachine>, account: { read
       'provider' in account
         ? yield* built.kernel.invoke(accountsAdd, { kind: 'api', provider: account.provider, secret: 'secret:PROVISION_TEST_KEY' })
         : yield* built.kernel.invoke(accountsAdd, { kind: account.kind })
+
     return { kernel: built.kernel, account: added }
   })
 

@@ -32,7 +32,7 @@ import { IntegrationEntry } from '../../plugins/integration-queue/src/contracts.
 import { type PlanDefinition, PlanDefinition as PlanDefinitionSchema } from '../../plugins/plans/src/contracts.ts'
 import { CheckRun } from '../../plugins/project-checks/src/contracts.ts'
 import { ParticipantRef } from '../../plugins/threads/src/contracts.ts'
-import { workspacesRevision } from '../../plugins/workspace-jj/src/contracts.ts'
+import { workspacesRevision } from '../../plugins/workspace/src/contracts.ts'
 
 /**
  * R22's reviewed hand-back, as the operator records it: the order key the packet carried, the exact paths the order
@@ -266,6 +266,7 @@ const provedPlan = Effect.fn('repair plan prove')(function* (plan: PlanDefinitio
     repair.rollback !== undefined ||
     repair.loop?.maxRounds !== 1
   if (refuses) return yield* toolBug('the proposal plan is not the two steps this tool builds: one owner gate, then one repair round judged by the checks')
+
   return plan
 })
 
@@ -276,6 +277,7 @@ export const proposalOf = Effect.fn('repair proposal build')(function* (request:
   const instruction = instructionOf(request)
   if (instruction instanceof RepairRefused) return yield* instruction
   const plan = yield* provedPlan(planOf(request, instruction))
+
   return {
     version: 1,
     key: proposalKeyOf(request.entry.id),

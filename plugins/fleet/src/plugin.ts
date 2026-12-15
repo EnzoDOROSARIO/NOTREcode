@@ -1,21 +1,14 @@
 import { PortablePaths } from '@notrecode/host/paths'
-import {
-  contribute,
-  contributeEach,
-  CurrentInvocation,
-  definePlugin,
-  invoke,
-  type InvokeError,
-  Kernel,
-  KernelHandle,
-  type KernelHandleShape,
-  whenLoaded,
-} from '@notrecode/kernel'
-import { type Exposure, exposeTools } from '@notrecode/mcp/contracts'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { invoke, Kernel, KernelHandle, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { type Exposure, exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { activity, type RunScope, runKind } from '@notrecode/runs/authoring'
 import { runsGet, runsStart } from '@notrecode/runs/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { serveUiFolder } from '@notrecode/docklayout/serve-ui'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import { Context, Effect, Exit, FileSystem, Layer, Option, Path, Schema, Scope, Semaphore, Stream } from 'effect'
@@ -51,6 +44,8 @@ import {
   testsRun,
 } from './contracts.ts'
 import { defaultCostModel, defaultDrainTimeoutMs } from './contracts.ts'
+import { entries as catalogRows } from './exposures.ts'
+import { fleetChip, fleetHostsPanel } from './ui-metadata.ts'
 import {
   type Admission,
   type AdmissionRefusal,
@@ -73,6 +68,7 @@ import { runSharded, type ShardStep } from './run-sharded.ts'
 import { emptySnapshot, type Snapshot, SnapshotFailed, takeSnapshot } from './snapshot.ts'
 import { workspaceMounts, WorkspacePlacements } from './workspace-operations.ts'
 import { fleetWorkerSource } from './worker-source.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 type PlatformServices = FileSystem.FileSystem | Path.Path | Digest.Digest | ChildProcessSpawner.ChildProcessSpawner
 
@@ -313,7 +309,7 @@ const admissionError = (
     })
   return new PlacementFailed({
     message: `no connected worker advertises ${input.wanted}${suffix}`,
-    hint: 'Join a worker with those labels (`notre worker join <url> --token <token> --labels …`), turn on on-demand provisioning (fleet.compute.onDemand.enabled), or drop the labels.',
+    hint: 'Join a worker with those labels (`notre worker join <url> --token <token> --labels …`), turn on on-demand provisioning (compute.onDemand.enabled), or drop the labels.',
   })
 }
 
@@ -423,42 +419,8 @@ const fleetExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: fleetExec.id, reason: 'agent-runtimes streams a remote turn through it; arbitrary programs are not exposed to clients' },
 ]
 
-/**
- * The plugin's folder: `ui/` beside `src/` holds the Fleet panel and its status-bar count. A host whose modules are not
- * files (a bundle, a browser test) has no folder, and the fleet still serves its operations without its UI.
- */
-const uiRoot = Effect.gen(function* () {
-  const path = yield* Path.Path
-  return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
-}).pipe(Effect.orElseSucceed(() => undefined))
-
-/**
- * The Fleet panel (dshfiles' Hosts page, Tailscale's Machines list) and the status-bar count that opens it. Declared as
- * data, so a home that disables the fleet has neither and the shell knows nothing about them.
- */
-const fleetUi = contributeUi({
-  plugin: 'fleet',
-  entries: [
-    {
-      _tag: 'PanelKind',
-      plugin: 'fleet',
-      id: 'fleet.hosts',
-      title: 'Fleet',
-      description: 'The machines this server runs work on: status, resources, weight, pauses and notes.',
-      icon: 'monitor',
-      multiple: true,
-      source: { _tag: 'Module', path: 'ui/fleet-panel.js' },
-    },
-    {
-      _tag: 'SlotItem',
-      plugin: 'fleet',
-      slot: 'statusbar.items',
-      id: 'fleet.count',
-      title: 'Fleet hosts',
-      source: { _tag: 'Module', path: 'ui/fleet-chip.js' },
-    },
-  ],
-})
+/** Declared as data, so a home that disables the fleet has neither the panel nor the count and the shell knows nothing about them. */
+const fleetUi = contributeUi({ plugin: 'fleet', entries: [fleetHostsPanel, fleetChip] })
 
 /** A relative command working directory; `undefined` when it could escape the workspace. */
 const normalizeCwd = (cwd: string) => {
@@ -554,7 +516,7 @@ export const fleetPlugin = (options: FleetOptions) =>
             worker =>
               worker.capabilities.tools.includes(requiredTool) &&
               worker.capabilities.slots > 0 &&
-              !coordinator.hosts.policy(worker.id, Date.now()).paused &&
+              !coordinator.hosts.policy(worker.id, WallClock.currentTimeMillis()).paused &&
               DiskFloor.clears(worker, coordinator.minFreeDiskBytes) &&
               PlacementCapabilities.attests(worker.capabilities, { arch }),
           ),
@@ -610,6 +572,7 @@ export const fleetPlugin = (options: FleetOptions) =>
           })
 
         const snapshot = yield* snapshotOf(yield* rootOf(input))
+
         /**
          * The order shards are handed out in. A checkout preference sorts machines holding it first, but only after the
          * bytes each one is missing: preferring a checkout never costs a transfer, and never counts as one.
@@ -704,6 +667,7 @@ export const fleetPlugin = (options: FleetOptions) =>
                 rescheduled: 0,
                 ranLocallyAfterLoss: 0,
               }
+
         return {
           placement,
           results: [...outcome.results].sort((left, right) => left.path.localeCompare(right.path)),
@@ -809,6 +773,7 @@ export const fleetPlugin = (options: FleetOptions) =>
             }
             return yield* admissionError(admitted.failure, { floorBytes: coordinator.minFreeDiskBytes, wanted, live: [], acquired: acquired.summary })
           }
+
           return localDecision('no-eligible-workers', localSummary(admitted.failure, wanted))
         })
 
@@ -843,6 +808,7 @@ export const fleetPlugin = (options: FleetOptions) =>
           const result = yield* coordinator
             .runCommand({ workerId, snapshotId: snapshot.id, command: input.command, cwd, timeoutMs, admission, arch })
             .pipe(Effect.mapError(workerFailure))
+
           return { placement, result }
         }).pipe(
           // Every terminal path gives the slot back: a settled command, a failed sync, an interrupted call. The ticket the
@@ -885,12 +851,14 @@ export const fleetPlugin = (options: FleetOptions) =>
             const snapshot = yield* Effect.gen(function* () {
               const current = yield* commandSnapshot(input)
               yield* coordinator.syncSnapshot(input.workerId, current, admission).pipe(Effect.mapError(workerFailure))
+
               return current
             }).pipe(
               // A snapshot or a sync that fails before the stream exists gives the slot back here: once the stream is
               // returned, its own finalizer owns the release.
               Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : coordinator.releaseAdmission(admission.ticket))),
             )
+
             return coordinator
               .runStream({
                 workerId: input.workerId,
@@ -950,9 +918,10 @@ export const fleetPlugin = (options: FleetOptions) =>
 
       /** Every known host, connected first, then most recently seen: what `fleet.hosts` answers. */
       const hostList = Effect.gen(function* () {
-        const now = Date.now()
+        const now = WallClock.currentTimeMillis()
         const live = yield* coordinator.liveWorkers
         const records = yield* coordinator.hosts.list
+
         return records
           .map(record =>
             hostOf(
@@ -965,6 +934,7 @@ export const fleetPlugin = (options: FleetOptions) =>
       })
 
       return [
+        whenLoaded(exposeTools({ name: 'fleet-catalog', defaults: true, entries: catalogRows })),
         contribute(fleetEnroll).impl({
           name: 'coordinator',
           strength: 'default',
@@ -1008,13 +978,14 @@ export const fleetPlugin = (options: FleetOptions) =>
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              const now = Date.now()
+              const now = WallClock.currentTimeMillis()
               const record = yield* coordinator.hosts.set(
                 input.host,
                 { name: input.name?.trim(), weight: input.weight, note: input.note, pauseMinutes: input.pauseMinutes, resume: input.resume },
                 now,
               )
               const live = yield* coordinator.liveWorkers
+
               return hostOf(
                 record,
                 live.find(worker => worker.id === input.host),
@@ -1055,6 +1026,7 @@ export const fleetPlugin = (options: FleetOptions) =>
                   summary: `would forget ${what}; it could rejoin only with a fresh \`notre fleet enroll\` token`,
                 }
               yield* coordinator.forget(host.id)
+
               return { host, forgotten: true, tokens, summary: `forgot ${what}` }
             }),
         }),
@@ -1088,7 +1060,7 @@ export const fleetPlugin = (options: FleetOptions) =>
           run: () =>
             Effect.succeed({
               workerId: null,
-              summary: 'nothing provisions workers on demand here (load the compute plugin and set fleet.compute.onDemand.enabled)',
+              summary: 'nothing provisions workers on demand here (load the compute plugin and set compute.onDemand.enabled)',
             }),
         }),
         contribute(testsPlan).impl({ name: 'cost-model', strength: 'default', run: plan }),
@@ -1102,7 +1074,6 @@ export const fleetPlugin = (options: FleetOptions) =>
         ...workerRunLeftovers(coordinator),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded; the run kind only with the runs plugin;
         // the worker source only when the triggers plugin registers its source operation.
-        yield* serveUiFolder({ plugin: 'fleet', root: yield* uiRoot }),
         fleetUi,
         ...[
           exposeTools({ name: 'fleet', entries: fleetExposures }),
@@ -1194,52 +1165,52 @@ const sharesListener = (entry: HostedEntry, shape: HostedShape) =>
   (shape.port === entry.shape.port || shape.port === entry.boundPort)
 
 /** A coordinator of this shape in a scope of its own, so it outlives every generation holding it. */
-const buildHosted = (shape: HostedShape) =>
-  Effect.gen(function* () {
-    const scope = yield* Scope.make()
-    return yield* Effect.gen(function* () {
-      const path = yield* Path.Path
-      // The coordinator's tokens and request ids come from Node's crypto; both layers live as long as the coordinator.
-      const crypto = yield* Layer.buildWithScope(Layer.mergeAll(NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom), scope)
-      const coordinator = yield* Effect.provideContext(
-        makeCoordinator({
-          host: shape.host,
-          port: shape.port,
-          leaseTtlMs: shape.leaseTtlMs,
-          heartbeatMs: shape.heartbeatMs,
-          ...(shape.maxPayloadBytes === undefined ? {} : { maxPayloadBytes: shape.maxPayloadBytes }),
-          blobBatchBytes: shape.blobBatchBytes,
-          ...(shape.minFreeDiskBytes === undefined ? {} : { minFreeDiskBytes: shape.minFreeDiskBytes }),
-          rejoinFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'rejoin-tokens.json'),
-          hostsFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'hosts.json'),
-        }),
-        crypto,
-      ).pipe(Scope.provide(scope))
-      return { scope, crypto, coordinator }
-    }).pipe(Effect.onError(() => Scope.close(scope, Exit.void)))
-  })
+const buildHosted = Effect.fn('hosted build')(function* (shape: HostedShape) {
+  const scope = yield* Scope.make()
+  return yield* Effect.gen(function* () {
+    const path = yield* Path.Path
+    // The coordinator's tokens and request ids come from Node's crypto; both layers live as long as the coordinator.
+    const crypto = yield* Layer.buildWithScope(Layer.mergeAll(NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom), scope)
+    const coordinator = yield* Effect.provideContext(
+      makeCoordinator({
+        host: shape.host,
+        port: shape.port,
+        leaseTtlMs: shape.leaseTtlMs,
+        heartbeatMs: shape.heartbeatMs,
+        ...(shape.maxPayloadBytes === undefined ? {} : { maxPayloadBytes: shape.maxPayloadBytes }),
+        blobBatchBytes: shape.blobBatchBytes,
+        ...(shape.minFreeDiskBytes === undefined ? {} : { minFreeDiskBytes: shape.minFreeDiskBytes }),
+        rejoinFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'rejoin-tokens.json'),
+        hostsFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'hosts.json'),
+      }),
+      crypto,
+    ).pipe(Scope.provide(scope))
+
+    return { scope, crypto, coordinator }
+  }).pipe(Effect.onError(() => Scope.close(scope, Exit.void)))
+})
 
 /** The entry serving this shape in this kernel, built for the first holder; the caller holds the lock. */
-const holdHosted = (kernel: KernelHandleShape['current'], shape: HostedShape) =>
-  Effect.gen(function* () {
-    const found = hosted.find(entry => entry.kernel === kernel && sharesListener(entry, shape))
-    const held = yield* found === undefined ? buildHosted(shape) : Effect.succeed(found.held)
-    const entry = found ?? { kernel, shape, boundPort: boundPortOf(held.coordinator.url), held, holders: 0 }
-    if (found === undefined) hosted.push(entry)
-    entry.holders += 1
-    yield* Effect.addFinalizer(() =>
-      hostedLock.withPermit(
-        Effect.suspend(() => {
-          entry.holders -= 1
-          if (entry.holders > 0) return Effect.void
-          // Drop before closing, so the setup of a later generation builds a fresh coordinator instead of holding a dead one.
-          hosted.splice(hosted.indexOf(entry), 1)
-          return Scope.close(entry.held.scope, Exit.void)
-        }),
-      ),
-    )
-    return entry
-  })
+const holdHosted = Effect.fn('hold hosted')(function* (kernel: KernelHandleShape['current'], shape: HostedShape) {
+  const found = hosted.find(entry => entry.kernel === kernel && sharesListener(entry, shape))
+  const held = yield* found === undefined ? buildHosted(shape) : Effect.succeed(found.held)
+  const entry = found ?? { kernel, shape, boundPort: boundPortOf(held.coordinator.url), held, holders: 0 }
+  if (found === undefined) hosted.push(entry)
+  entry.holders += 1
+  yield* Effect.addFinalizer(() =>
+    hostedLock.withPermit(
+      Effect.suspend(() => {
+        entry.holders -= 1
+        if (entry.holders > 0) return Effect.void
+        // Drop before closing, so the setup of a later generation builds a fresh coordinator instead of holding a dead one.
+        hosted.splice(hosted.indexOf(entry), 1)
+        return Scope.close(entry.held.scope, Exit.void)
+      }),
+    ),
+  )
+
+  return entry
+})
 
 /**
  * The same plugin, owning its coordinator: the built-in a runtime server profile hosts when `fleet.enabled` is set.

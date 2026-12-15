@@ -1,4 +1,6 @@
-import { contribute, defineOperation, Kernel, type KernelShape } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Clock, Deferred, Duration, Effect, Exit, Fiber, Option, Ref, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { type Account, AccountId, AccountKind, accountsList, localHost } from './contracts.ts'
@@ -9,7 +11,7 @@ import { accountProvisionResourceOf, type GrantedCapability, type ProvisionPeerA
 /* oxlint-disable antislop/no-export-bag -- this module is one seam: the target mounts its peer-facing half and the sender its caller half, so the operations, the schemas and the mount lists they need travel together. */
 /**
  * Relaying one provider device challenge to the installation owner, and nothing else
- * (`plans/work/fleet-accounts-research.md` §7(c)). A subscription cannot be copied, so the target's own official CLI
+ * (`plugins/ai-accounts/README.md`). A subscription cannot be copied, so the target's own official CLI
  * signs in there; a person still has to read a page and approve a code. This module carries the challenge — the page and
  * the one-time code — from the target that prints it to the owner who approves it, over the same signed peer channel
  * every other peer call uses, and carries nothing else in either direction.
@@ -125,10 +127,12 @@ export class DeviceLoginRefused extends Schema.TaggedError<DeviceLoginRefused>()
 
 const refused = (reason: DeviceLoginRefused['reason'], message: string, hint: string) => new DeviceLoginRefused({ reason, message, hint })
 
+const decodeInstallationInfo = Schema.decodeUnknownOption(Schema.Struct({ did: Schema.String }))
+
 /** This installation's own did, read from federation: the owner half of every resource it answers for. */
 const installationDid = (kernel: KernelShape): Effect.Effect<string, DeviceLoginRefused> =>
-  kernel.invokeEncoded('installation.info', {}).pipe(
-    Effect.map(Schema.decodeUnknownOption(Schema.Struct({ did: Schema.String }))),
+  kernel.invokeEncoded('federation.installation.info', {}).pipe(
+    Effect.map(decodeInstallationInfo),
     Effect.flatMap(decoded =>
       Option.isSome(decoded)
         ? Effect.succeed(decoded.value.did)
@@ -322,6 +326,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
           `the grant to ${caller.installation} expired, so nothing was started`,
           "Ask this machine's owner to issue a new grant here, then retry.",
         )
+
       return caller
     })
 
@@ -364,6 +369,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
           `account ${account} is a ${found.kind} account, and the login said ${provider}`,
           'Start the login for the kind the account is, then retry.',
         )
+
       return found
     })
 
@@ -498,6 +504,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
       yield* Ref.update(sessions, current => new Map([...current, [key, session]]))
       session.fiber = yield* run(session, binary.value, account.profileDir, options.spawner).pipe(Effect.forkDetach)
       yield* Effect.raceFirst(Deferred.await(awaiting), Effect.sleep(ackDeadline)).pipe(Effect.ignore)
+
       return viewOf(session, false)
     }).pipe(
       Effect.withSpan('accounts device login start', {
@@ -516,6 +523,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
           `no login for receipt ${input.receipt} waits here any more`,
           'A login lives in the target’s memory only: a restart loses it, so ask the owner to approve the provisioning again and start a new login.',
         )
+
       return viewOf(session)
     }).pipe(Effect.withSpan('accounts device login read', { attributes: { receipt: input.receipt } }))
 
@@ -534,6 +542,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
       const fiber = session.fiber
       yield* finish(session, 'cancelled', null)
       if (fiber !== null) yield* Fiber.interrupt(fiber)
+
       return viewOf(session)
     }).pipe(Effect.withSpan('accounts device login cancel', { attributes: { receipt: input.receipt } }))
 
@@ -668,5 +677,6 @@ export const startRelayedDeviceLogin = Effect.fn('accounts device login relay')(
     account: input.ask.account,
     provider: String(input.ask.provider),
   })
+
   return { view, notified: true }
 })

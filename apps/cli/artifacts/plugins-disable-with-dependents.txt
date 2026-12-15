@@ -1,10 +1,10 @@
-$ mao plugins disable members
+$ notre plugins disable members
 error: invites require members
-hint: `mao plugins impact members` lists what goes off with it; `mao plugins disable members --with-dependents` turns them off together
+hint: `notre plugins impact members` lists what goes off with it; `notre plugins disable members --with-dependents` turns them off together
 
-$ mao plugins disable members --with-dependents
+$ notre plugins disable members --with-dependents
 disabled members, invites
   <home>/config.json: plugins.builtin.members.enabled = false
   <home>/config.json: plugins.builtin.invites.enabled = false
   generation 3: -invites -members
-Undo: mao plugins enable members && mao plugins enable invites
+Undo: notre plugins enable members && notre plugins enable invites

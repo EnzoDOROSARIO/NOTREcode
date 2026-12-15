@@ -1,7 +1,7 @@
 ---
 readme: plugins/budgets/README.md
-screenshots: apps/web/artifacts/budgets-desktop-01-header.png, apps/web/artifacts/budgets-desktop-02-settings.png, apps/web/artifacts/budgets-phone-01-header.png
-recordings: apps/cli/artifacts/budgets-session.txt
+screenshots: plugins/budgets/artifacts/budgets-desktop-01-header.png, plugins/budgets/artifacts/budgets-desktop-02-settings.png, plugins/budgets/artifacts/budgets-phone-01-header.png
+recordings: plugins/budgets/artifacts/budgets-session.txt
 ---
 
 Budgets refuse a call before it overspends: limits on cost, tokens, model calls, wall time or subscription quota, per installation, project, thread, agent or run tree. Off until you define a budget.

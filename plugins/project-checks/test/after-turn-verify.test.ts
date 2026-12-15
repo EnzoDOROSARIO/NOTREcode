@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 import { scratch, session, type SessionOptions } from '../../agent-loop/test/harness.ts'
@@ -64,6 +64,7 @@ describe('afterTurn: verify redrives one real turn', () => {
             const thread = yield* kernel.invoke(threadsCreate, { title: 'checks' })
             yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'make the check pass' }] })
             const finished = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+
             return { threadId: thread.id, finished, receipts: yield* kernel.invoke(checksRuns, { threadId: thread.id }) }
           }),
         )
@@ -80,7 +81,7 @@ describe('afterTurn: verify redrives one real turn', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime profile (SQLite files, every built-in), runs three model calls and two /bin/sh checks:
-    // 3.9 s alone on an idle cachyos, 10.8 s at load 13-25 where r98-ci and r103-why saw it time out while its sibling
+    // 3.9 s alone on an idle build-box, 10.8 s at load 13-25 where r98-ci and r103-why saw it time out while its sibling
     // case in after-turn-loop.test.ts passed. Waiting on signals already; this is the boot's budget on a busy host.
     60_000,
   )

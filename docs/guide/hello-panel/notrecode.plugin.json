@@ -1,0 +1,19 @@
+{
+  "id": "scratchpad",
+  "name": "Scratchpad",
+  "description": "The plugin-author guide's UI example: a Scratchpad panel kind, open as many times as you like, and a status bar item, both drawn from prebuilt modules in ui/.",
+  "version": "1.0.0",
+  "area": "general",
+  "tags": [
+    "ui"
+  ],
+  "icon": "panel",
+  "entry": "src/plugin.ts",
+  "capabilities": {
+    "operations": [
+      "ui.contributions",
+      "ui.module"
+    ],
+    "permissions": []
+  }
+}

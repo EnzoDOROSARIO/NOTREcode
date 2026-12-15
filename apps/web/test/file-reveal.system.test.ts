@@ -2,8 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { platform } from './dev-session.ts'
-import { mintOwnerLink, servedBundle, startServe } from './served-app.ts'
+import { mintOwnerLink, openThreads, platform, servedBundle, startServe } from '@notrecode/web-testing'
 
 /**
  * A file reference's card offers Show in Finder (owner 2026-12-04: "for now just show in finder"), on the owner's own
@@ -37,6 +36,7 @@ const spawnNotre = (options: { readonly bundle: string; readonly home: string; r
           { concurrency: 'unbounded' },
         )
         if (Number(exit) !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${exit}: ${stderr}`))
+
         return stdout
       }),
     )
@@ -91,7 +91,7 @@ describe('web: a file reference shows its file in Finder', () => {
             yield* Effect.promise(async () => {
               await page.goto(await Effect.runPromise(mintOwnerLink({ url: serve.url, home }).pipe(Effect.provide(platform))))
               await page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 30_000 })
-              if (viewport.touch) await page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click()
+              await Effect.runPromise(openThreads(page, viewport))
               await page.locator('#threads li[data-thread]', { hasText: 'Notes' }).first().click()
               const chip = page.locator('#messages [data-mention-chip="file"]', { hasText: 'notes.md' })
               await chip.click()

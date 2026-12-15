@@ -99,6 +99,7 @@ export const fakeDiscord = (script: ReadonlyArray<{ readonly status: number; rea
             )
           calls.push(call)
           yield* Queue.offer(arrived, call)
+
           const answer = pending.shift() ?? script[calls.length - 1] ?? { status: 200, body: { id: `id-${calls.length}` } }
           return HttpServerResponse.setHeader(HttpServerResponse.jsonUnsafe(answer.body, { status: answer.status }), 'connection', 'close')
         }),
@@ -106,6 +107,7 @@ export const fakeDiscord = (script: ReadonlyArray<{ readonly status: number; rea
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
     const rest = yield* makeDiscordRest({ token: Redacted.make('test-bot-token'), baseUrl }).pipe(Effect.provide(FetchHttpClient.layer))
+
     return {
       rest,
       channel,

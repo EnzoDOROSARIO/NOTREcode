@@ -6,6 +6,7 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@notrecode/agent-runtime-contracts": "workspace:*",
     "@notrecode/backlog": "workspace:*",
     "@notrecode/fleet": "workspace:*",
     "@notrecode/instructions": "workspace:*",

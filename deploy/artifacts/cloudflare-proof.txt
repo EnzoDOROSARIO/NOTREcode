@@ -1,9 +1,9 @@
 # Cloudflare proof profile: live receipt (2026-12-01 23:52 Europe/Paris)
 deploy:   pnpm exec wrangler deploy --config wrangler.proof.jsonc --secrets-file <0600 temp file>   (wrangler 4.170.0, OAuth login on the owner's Mac)
-worker:   maocode-threads-proof  https://maocode-threads-proof.astahmer.workers.dev  version 833ce52b-f5b2-462d-83b6-56fff9a978dd
+worker:   notrecode-threads-proof  https://notrecode-threads-proof.astahmer.workers.dev  version 833ce52b-f5b2-462d-83b6-56fff9a978dd
 upload:   580.79 KiB / gzip 187.74 KiB, binding env.THREADS (ThreadsObject, Durable Object)
 seed:     node src/worker-proof.ts --origin <url> --seed  -> marker 2e767657-1cc6-47a9-87ab-ec9c3884925e
 check:    node src/worker-proof.ts --origin <url> --thread <marker> --json
           health passed, auth passed, probe passed, marker passed (count 1), isolation passed (count 0), ok true
-bearer:   secret:MAOCODE_CF_PROOF_TOKEN in the owner's vault (global/maocode-cf-proof-token); never in the tree
+bearer:   secret:NOTRECODE_CF_PROOF_TOKEN in the owner's vault (global/notrecode-cf-proof-token); never in the tree
 note:     the first /health answered 404 for about a minute after the deploy (workers.dev propagation), then 200

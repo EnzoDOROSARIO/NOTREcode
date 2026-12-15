@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { ParticipantRef } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 
@@ -80,6 +80,7 @@ export class CommentStorageFailure extends Schema.TaggedError<CommentStorageFail
 export const commentsList = defineOperation({
   id: 'comments.list',
   kind: 'query',
+  exposure: ['default', 'guest'],
   description:
     'The people’s comments on a thread, oldest first: each with the message it is on, its author, the discussion it replies to and whether that discussion is resolved. `message` narrows to the comments on one message. Comments are never part of the agent’s context. Read-only.',
   input: Schema.Struct({
@@ -93,6 +94,7 @@ export const commentsList = defineOperation({
 export const commentsWatch = defineOperation({
   id: 'comments.watch',
   kind: 'subscription',
+  exposure: ['default', 'guest'],
   description: 'The people’s comments on a thread, then all of them again after every change. Read-only.',
   input: Schema.Struct({ thread: ThreadId }),
   output: ThreadComments,
@@ -102,6 +104,7 @@ export const commentsWatch = defineOperation({
 export const commentsAdd = defineOperation({
   id: 'comments.add',
   kind: 'mutation',
+  exposure: ['default', 'guest'],
   description:
     'Comment on a message of a thread, for the people sharing it (the agent never reads comments): a new discussion on `message`, or a reply when `replyTo` names a comment of that discussion. `@name` mentions reach that person’s inbox. Runs only when the user asked. Returns the comment.',
   input: Schema.Struct({
@@ -117,6 +120,7 @@ export const commentsAdd = defineOperation({
 export const commentsResolve = defineOperation({
   id: 'comments.resolve',
   kind: 'mutation',
+  exposure: ['default', 'guest'],
   description:
     'Resolve a discussion (`resolved: true`) or reopen it (`resolved: false`), named by any of its comments. Nothing is deleted: a resolved discussion stays readable and can be reopened. Runs only when the user asked. Returns the discussion’s first comment.',
   input: Schema.Struct({

@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { runChild } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * R13-H (owner 2026-12-04): "if user selected something explicitly then stay on the selected one; otherwise default
@@ -35,6 +35,7 @@ const makeRepositories = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const parent = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vcs-follow-' }))
+
   const make = (name: string) =>
     Effect.gen(function* () {
       const folder = path.join(parent, name)
@@ -43,6 +44,7 @@ const makeRepositories = Effect.gen(function* () {
       yield* fs.writeFileString(path.join(folder, 'README.md'), `${name}\n`)
       yield* git(folder, ['add', '-A'])
       yield* git(folder, ['commit', '--no-verify', '-m', `feat: the ${name} repository`])
+
       return folder
     })
   return { alpha: yield* make('alpha'), beta: yield* make('beta'), gamma: yield* make('gamma') }
@@ -74,6 +76,7 @@ const paletteWith = (page: Page, row: { readonly query: string; readonly value: 
       if (yield* attachedWithin(page, selector, 20_000)) return selector
     }
     yield* seeVisible(page, selector, 60_000)
+
     return selector
   })
 
@@ -99,7 +102,7 @@ const graph = '#vcs-history-panel[data-vcs="git"]'
 const focusThenGraph = (page: Page, text: string) =>
   Effect.gen(function* () {
     yield* Effect.promise(() => tab(page, text).click())
-    yield* Effect.promise(() => tab(page, 'VCS graph').click())
+    yield* Effect.promise(() => tab(page, 'VCS').click())
   })
 
 const seeRoot = (page: Page, root: string) => seeVisible(page, `${graph}[data-vcs-root="${root}"] [data-vcs-rows]`, 60_000)
@@ -167,7 +170,7 @@ describe('the VCS graph follows the focused thread unless a repository is picked
           yield* seeAttached(page, '[data-wb-root][data-wb-saved="true"]')
           yield* Effect.promise(() => page.reload())
           yield* seeAttached(page, '#connection[data-status="connected"]')
-          yield* Effect.promise(() => tab(page, 'VCS graph').click())
+          yield* Effect.promise(() => tab(page, 'VCS').click())
           yield* seeRoot(page, gamma)
 
           // The phone layout draws the panel anew: still C. The drawn panel is marked first, so the check waits for the new one.

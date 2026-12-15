@@ -1,7 +1,10 @@
 import { KeyIdentities, loadInstallationIdentity } from '@notrecode/federation'
 import { allowPeerOperations, peersAsk } from '@notrecode/federation/contracts'
-import { contribute, definePlugin, Kernel, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Clock, Duration, Effect, Layer, Option, Schema } from 'effect'
 import { SecureRandom, Signature } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
@@ -26,6 +29,7 @@ import {
 import { type DiscoveryOptions, resolveDiscoverySettings } from './settings.ts'
 import { makeDiscoveryStore, migrateDiscovery } from './store.ts'
 import { verifySignedEntry, verifySignedRevocation } from './verify.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const cryptoLayer = KeyIdentities.layer.pipe(Layer.provide(Signature.layerWebCrypto), Layer.provideMerge(SecureRandom.layerWebCrypto))
 
@@ -100,15 +104,18 @@ export const makeDiscoveryPlugin = (options: DiscoveryOptions = {}) =>
             Effect.gen(function* () {
               const verified = yield* verifySignedEntry(row, { identities: keys, now: at })
               const revokedAt = yield* store.revokedAt(row.entry.id).pipe(Effect.mapError(readFailure('reading a revocation')))
+
               return view(row, Option.isSome(verified), Option.getOrNull(revokedAt), 'local')
             }),
           )
+
           return { views, expired, at }
         })
 
       const localSearch = (filter: { readonly query?: string | undefined; readonly kinds?: ReadonlyArray<DiscoveredKind> | undefined }) =>
         Effect.gen(function* () {
           const { views, expired, at } = yield* localRows()
+
           const words = wordsOf(filter.query)
           const entries = views.filter(
             entry =>
@@ -142,6 +149,7 @@ export const makeDiscoveryPlugin = (options: DiscoveryOptions = {}) =>
           const revocations = yield* Effect.forEach(peer.revocations, revocation =>
             Effect.map(verifySignedRevocation(revocation, { identities: keys, now: at }), Option.getOrNull),
           )
+
           const revoked = new Map<string, string>()
           for (const revocation of revocations) if (revocation !== null) revoked.set(revocation.revocation.entry, revocation.revocation.publisher)
           const words = wordsOf(ask.query)
@@ -180,7 +188,7 @@ export const makeDiscoveryPlugin = (options: DiscoveryOptions = {}) =>
             })
           const ttlSeconds = Math.max(1, Math.min(input.ttlSeconds ?? settings.ttlSeconds, settings.maxTtlSeconds))
           const entry = {
-            id: crypto.randomUUID(),
+            id: WallClock.randomId(),
             kind: input.kind,
             name: input.name,
             description: input.description ?? '',
@@ -195,6 +203,7 @@ export const makeDiscoveryPlugin = (options: DiscoveryOptions = {}) =>
           const signed: SignedEntry = { entry, signature: yield* identity.sign(entry) }
           yield* store.save(signed).pipe(Effect.mapError(readFailure('saving the entry')))
           yield* Effect.annotateCurrentSpan({ kind: entry.kind, ttlSeconds })
+
           return signed
         })
 
@@ -227,12 +236,14 @@ export const makeDiscoveryPlugin = (options: DiscoveryOptions = {}) =>
           }
           const signed: SignedDiscoveryRevocation = { revocation, signature: yield* identity.sign(revocation) }
           yield* store.saveRevocation(signed).pipe(Effect.mapError(readFailure('saving the revocation')))
+
           return signed
         })
 
       const list = (input: typeof discoveryList.input.Type) =>
         Effect.gen(function* () {
           const { views, expired } = yield* localRows()
+
           const entries = views
             .filter(entry => input.kind === undefined || entry.entry.kind === input.kind)
             .filter(entry => input.includeRevoked === true || entry.revokedAt === null)
@@ -254,6 +265,7 @@ export const makeDiscoveryPlugin = (options: DiscoveryOptions = {}) =>
               hint: 'Enable federation (plugins.builtin.federation.enabled), then search again. Entries still publish and list locally.',
             })
           const asked = yield* Effect.forEach(urls, url => peerSource({ url, query: input.query, kinds: input.kinds }), { concurrency: 4 })
+
           const seen = new Set(local.entries.map(entry => entry.entry.id))
           const merged = [...local.entries]
           for (const answer of asked) {
@@ -277,6 +289,7 @@ export const makeDiscoveryPlugin = (options: DiscoveryOptions = {}) =>
           const at = yield* now
           const rows = yield* store.entries().pipe(Effect.mapError(readFailure('reading the discovery index')))
           const revocations = yield* store.revocations().pipe(Effect.mapError(readFailure('reading revocations')))
+
           const revoked = new Set(revocations.map(revocation => revocation.revocation.entry))
           const words = wordsOf(input.query)
           const entries = rows

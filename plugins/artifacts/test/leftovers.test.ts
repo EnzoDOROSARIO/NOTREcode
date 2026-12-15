@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { leftoversPlugin } from '@notrecode/leftovers'
 import { leftoversList, leftoversRemove } from '@notrecode/leftovers/contracts'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
@@ -15,6 +15,7 @@ const database = Layer.unwrap(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
+
       return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-leftovers-artifacts-' }), 'artifacts.db')
     }).pipe(Effect.provide(NodeServices.layer)),
     filename => SqlitePlatform.node({ filename }),

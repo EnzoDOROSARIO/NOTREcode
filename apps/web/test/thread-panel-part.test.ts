@@ -1,9 +1,10 @@
 import type { Command } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import { RunControlMessage, RunControlPart } from '../src/web/shell/thread/run-control-part.ts'
-import { showThread, ThreadPanelMessage, type ThreadPanelModel, ThreadPanelOut, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
-import { ThreadViewMessage } from '../src/web/shell/thread/thread-view-part.ts'
+import { RunControlMessage, RunControlPart } from '@notrecode/runs/web/run-control-part'
+import { showThread, ThreadPanelMessage, type ThreadPanelModel, ThreadPanelOut, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
+import { MirroredWorks, ThreadViewMessage } from '@notrecode/threads/web/thread-view-part'
+import { emptyFacts } from '@notrecode/threads/facts'
 
 /**
  * The thread panel as a part of the Effect UI shell (`plans/30-effect-ui.md` §6): the cross-talk the Foldkit
@@ -32,11 +33,26 @@ describe('thread panel part', () => {
     assert.isNull(opened.model.outbox)
   })
 
-  it('a started turn resets the run control to that run and keeps the review of the same thread', () => {
-    const model = { ...parkedRun(onThread('t1', 'Fix login')), reviewCard: { ...onThread('t1', 'x').reviewCard, changes: 'kept' } }
+  // Owner 2026-12-14: a running subagent's thread read idle, with no turn of its own to follow.
+  it('follows the CLI subagent a thread mirrors: working from its start while the thread runs no turn, never over its own turn', () => {
+    const facts = { ...emptyFacts('sub'), parent: 'lead', state: 'working' as const, startedAt: 1_000 }
+    assert.deepStrictEqual(MirroredWorks.of(facts), { state: 'working', since: 1_000 })
+    assert.deepStrictEqual(MirroredWorks.of({ ...facts, state: 'failed', endedAt: 2_000 }), { state: 'failed', since: 1_000 })
+    assert.isNull(MirroredWorks.of({ ...facts, state: 'idle', endedAt: 2_000 }), 'a settled subagent leaves the thread at rest')
+    assert.isNull(MirroredWorks.of({ ...facts, parent: null }), 'a thread with no parent mirrors nothing')
+    const model = onThread('sub', 'Map the plugin')
+    const work = MirroredWorks.of(facts)
+    const next = ThreadPanelPart.update(model, toView(ThreadViewMessage.ReceivedMirroredWork({ thread: 'sub', work })))
+    assert.strictEqual(MirroredWorks.workingSince(next.model.threadView), 1_000)
+    assert.isUndefined(MirroredWorks.workingSince({ ...next.model.threadView, runId: 'reply', busy: true }), "a reply's own turn is what the view follows")
+    const other = ThreadPanelPart.update(model, toView(ThreadViewMessage.ReceivedMirroredWork({ thread: 'elsewhere', work })))
+    assert.isNull(other.model.threadView.mirrored, "another thread's answer changes nothing")
+  })
+
+  it('a started turn resets the run control to that run', () => {
+    const model = parkedRun(onThread('t1', 'Fix login'))
     const next = ThreadPanelPart.update(model, toView(ThreadViewMessage.StartedRun({ runId: 'run-2' })))
     assert.deepStrictEqual(next.model.runControl, RunControlPart.init('run-2'))
-    assert.strictEqual(next.model.reviewCard.changes, 'kept')
     assert.isNull(next.model.outbox, 'a started turn asks the shell for nothing')
   })
 
@@ -62,11 +78,10 @@ describe('thread panel part', () => {
     assert.deepStrictEqual(next.model.runControl, RunControlPart.init('run-3'))
   })
 
-  it('opening another thread resets the run and the review, keeps its model and effort choice, and follows a handoff’s run', () => {
-    const model = { ...parkedRun(onThread('t1', 'Fix login')), reviewCard: { ...onThread('t1', 'x').reviewCard, changes: 'old' } }
+  it('opening another thread resets the run, keeps its model and effort choice, and follows a handoff’s run', () => {
+    const model = parkedRun(onThread('t1', 'Fix login'))
     const other = showThread(model, { threadId: 't2', title: 'Other', choice: { id: 'reviewer', model: 'scripted/alt', effort: 'high' }, runId: 'run-9' })
     assert.deepStrictEqual(other.runControl, RunControlPart.init('run-9'))
-    assert.deepInclude(other.reviewCard, { threadId: 't2', review: null, changes: '' })
     assert.deepInclude(other.threadView, { threadId: 't2', title: 'Other', agent: { id: 'reviewer', model: 'scripted/alt' }, effort: 'high' })
     assert.strictEqual(showThread(model, { threadId: 't3', title: 'Plain', choice: undefined, runId: '' }).threadView.effort, '')
   })
@@ -100,16 +115,6 @@ describe('thread panel part', () => {
 })
 
 describe('two thread panels', () => {
-  it('keep their own archive holds, and opening another thread closes them', () => {
-    const left = onThread('t1', 'Fix login')
-    assert.deepStrictEqual(left.holds, { open: false })
-    const opened = ThreadPanelPart.update(left, ThreadPanelMessage.GotHoldsMessage({ message: { _tag: 'Opened' } })).model
-    assert.deepStrictEqual(opened.holds, { open: true })
-    assert.deepStrictEqual(onThread('t1', 'Fix login').holds, { open: false }, 'the other panel stays closed')
-    assert.deepStrictEqual(ThreadPanelPart.update(opened, ThreadPanelMessage.GotHoldsMessage({ message: { _tag: 'Closed' } })).model.holds, { open: false })
-    assert.deepStrictEqual(showThread(opened, { threadId: 't2', title: 'Other', choice: undefined, runId: '' }).holds, { open: false })
-  })
-
   it('keep their own draft and run, and their subscriptions never share a key', () => {
     const left = onThread('t1', 'Fix login')
     const right = onThread('t1', 'Fix login')
@@ -159,5 +164,43 @@ describe('two thread panels', () => {
     assert.strictEqual(edited.threadView.draft, 'draft first\n\nthen the tests', 'an edit joins the draft, never replaces it')
     const refused = ThreadPanelPart.update(busy, ThreadPanelMessage.QueueChanged({ error: 'QueueFailure', edited: null })).model
     assert.strictEqual(refused.threadView.error, 'The queue did not change: QueueFailure')
+  })
+})
+
+describe('Retry runs the failed turn again through runs.retry', () => {
+  const failedRun = { ...RunControlPart.init('run-1'), state: 'failed', reason: 'ModelError: boom' }
+
+  it('an accepted retry clears the failure and the thread works again under the same run', () => {
+    const panel = ThreadPanelPart.init().model
+    const failed = { ...panel, runControl: { ...failedRun, answering: true }, threadView: { ...panel.threadView, threadId: 't1', runId: 'run-1' } }
+    const retried = ThreadPanelPart.update(
+      failed,
+      ThreadPanelMessage.GotRunControlMessage({ message: RunControlMessage.Retried({ runId: 'run-1', state: 'running' }) }),
+    ).model
+    assert.strictEqual(retried.runControl.state, 'running')
+    assert.strictEqual(retried.runControl.reason, '')
+    assert.isFalse(retried.runControl.answering)
+    assert.isTrue(retried.threadView.busy)
+    assert.strictEqual(retried.threadView.runId, 'run-1')
+  })
+})
+
+describe('one working signal while a call waits for approval (dogfood 2026-12-04 #6)', () => {
+  it('an approval answered turns the parked call back into a running one, so the Working signals return while it runs', () => {
+    const panel = ThreadPanelPart.init().model
+    const parkedPanel = {
+      ...panel,
+      runControl: { ...RunControlPart.init('run-1'), state: 'waitingApproval' },
+      threadView: { ...panel.threadView, threadId: 't1', runId: 'run-1', busy: true, toolStatus: { c1: 'approval' as const } },
+    }
+    const lifecycle = (state: 'running' | 'waitingApproval') =>
+      ThreadPanelMessage.GotRunControlMessage({
+        message: RunControlMessage.ReceivedRunEvent({
+          event: { cursor: 1, runId: 'run-1', at: 1, event: { _tag: 'Lifecycle', state, reason: null, pendingApproval: null } },
+        }),
+      })
+    assert.deepStrictEqual(ThreadPanelPart.update(parkedPanel, lifecycle('running')).model.threadView.toolStatus, { c1: 'running' })
+    const fresh = { ...parkedPanel, runControl: { ...parkedPanel.runControl, state: 'running' } }
+    assert.deepStrictEqual(ThreadPanelPart.update(fresh, lifecycle('running')).model.threadView.toolStatus, { c1: 'approval' }, 'only the answer moves it')
   })
 })

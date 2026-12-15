@@ -71,6 +71,7 @@ const selected = (path: string) =>
       after: same,
       before: same,
     })
+
     return answer._tag === 'Selected' ? answer.files : ['FULL']
   }).pipe(Effect.provide(NodeServices.layer))
 

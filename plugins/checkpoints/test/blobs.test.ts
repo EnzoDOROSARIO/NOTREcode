@@ -106,4 +106,24 @@ describe.concurrent('content-addressed file snapshots', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     10_000,
   )
+
+  // Quality session 2026-12-13: the hint said "raise the checkpoint snapshot limits", which no setting or command
+  // reaches, and "a version-controlled thread workspace" while the project already was one.
+  it.live(
+    'an automatic capture over the limits names the one step that avoids copying: a thread workspace',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const digest = yield* digestService
+        const root = yield* fs.makeTempDirectoryScoped()
+        yield* fs.writeFileString(path.join(root, 'a.txt'), 'a\n')
+        yield* fs.writeFileString(path.join(root, 'b.txt'), 'b\n')
+        const refused = yield* Effect.flip(captureTree({ fs, path, digest, limits: { ...defaultLimits, maxFiles: 1 } }, root, { requireComplete: true }))
+        assert.include(refused.message, 'exceeds 1 files')
+        assert.include(refused.hint, 'notre chat --workspace')
+        assert.notInclude(refused.hint, 'raise the checkpoint snapshot limits')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    10_000,
+  )
 })

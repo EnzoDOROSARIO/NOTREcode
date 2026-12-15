@@ -1,0 +1,4 @@
+$ notre ops run shell.run '{"command":"echo DROP TABLE users"}'
+error: shell.run was refused by external-hooks/<hook>-pre: DROP statements are blocked by the team hook
+hint: external-hooks/<hook>-pre refused this call: run operations.explain on shell.run to see the guard, then change its configuration or ask a person to allow the call.
+[exit 1]

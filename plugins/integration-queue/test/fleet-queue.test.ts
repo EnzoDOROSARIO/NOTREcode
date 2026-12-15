@@ -1,18 +1,23 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
-import { contribute, definePlugin, type KernelShape, makeKernel, withInvocation } from '@notrecode/kernel'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Path } from 'effect'
 import { landingDrop, landingEnqueue, landingHistory, landingQueue, landingReorder } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
+import { scratchJjRepo } from './scratch-jj-repo.ts'
 
 /**
  * The fleet's landing queue, read from the two files the lead's scripts own (`land-queue.txt` and `landq/ledger.tsv`).
- * These fixtures stand in for the live queue: no test here ever reads or writes `/Users/astahmer/dev/maocode-threads`,
+ * These fixtures stand in for the live queue: no test here ever reads or writes `/Users/someone/dev/notrecode-workspaces`,
  * and every write runs in a temp folder copied from them.
  */
 
@@ -42,6 +47,7 @@ const copyFixtures = Effect.gen(function* () {
   const fleet: FleetPaths = { queue: path.join(directory, 'land-queue.txt'), ledger: path.join(directory, 'ledger.tsv') }
   yield* fs.copy(path.join(fixtures, 'land-queue.txt'), fleet.queue)
   yield* fs.copy(path.join(fixtures, 'ledger.tsv'), fleet.ledger)
+
   return fleet
 })
 
@@ -58,7 +64,7 @@ const withQueue = <A, E>(
     // `fleet: false` is the unconfigured kernel; anything else, the copied fixtures unless the case names its own.
     const configured = options.fleet === false ? null : (options.fleet ?? fleet)
     const pluginOptions = configured === null ? { paused: true } : { paused: true, fleet: configured }
-    const kernel = yield* makeKernel([exposureBase, layoutPlugin(), runsPlugin(), integrationQueuePlugin(pluginOptions)]).pipe(
+    const kernel = yield* makeKernel([exposureBase, uiHostPlugin(), runsPlugin(), integrationQueuePlugin(pluginOptions)]).pipe(
       Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') })),
     )
     return yield* body({ kernel, fleet: configured ?? fleet })
@@ -81,11 +87,11 @@ describe('landing.queue', () => {
             ],
           )
           // A running line names the lane and the lander its event was written on.
-          assert.strictEqual(entries[0]?.detail, 'batch of 1 on m1-perso (lane 1) mode=selected')
+          assert.strictEqual(entries[0]?.detail, 'batch of 1 on mac-1 (lane 1) mode=selected')
           assert.strictEqual(entries[0]?.lane, 1)
-          assert.strictEqual(entries[0]?.lander, 'm1-perso')
+          assert.strictEqual(entries[0]?.lander, 'mac-1')
           assert.strictEqual(entries[1]?.lane, 2)
-          assert.strictEqual(entries[1]?.lander, 'cachyos-x8664-alex')
+          assert.strictEqual(entries[1]?.lander, 'builder-1')
           // A queued line's last event is who queued it, not why anything stopped.
           assert.strictEqual(entries[2]?.since, '2026-12-08 23:20:00')
           assert.strictEqual(entries[2]?.detail, 'by=lead')
@@ -160,7 +166,7 @@ describe('landing.history', () => {
           assert.strictEqual(pushed?.gateText, '2m22s')
           assert.strictEqual(pushed?.sha, '3d9f1e0')
           assert.strictEqual(pushed?.lane, 2)
-          assert.strictEqual(pushed?.lander, 'cachyos-x8664-alex')
+          assert.strictEqual(pushed?.lander, 'builder-1')
           assert.isNull(pushed?.firstRed)
           const refused = history.rows[1]
           assert.strictEqual(
@@ -247,7 +253,8 @@ describe('landing writes', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-landing-fleet-' })
-        const allowed = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-landing-fleet-allowed-' })
+        const scratch = yield* scratchJjRepo
+        const allowed = scratch.repo
         const fleet = yield* copyFixtures
         // A stand-in for the lead's qadd: the adapter contract is the argv, the two env paths, and the queue it leaves.
         const script = path.join(directory, 'qadd-fake.sh')
@@ -265,17 +272,17 @@ describe('landing writes', () => {
         )
         const kernel = yield* makeKernel([
           exposureBase,
-          layoutPlugin(),
+          uiHostPlugin(),
           runsPlugin(),
           integrationQueuePlugin({
             paused: true,
             fleet: { queue: fleet.queue, ledger: fleet.ledger, qadd: script, repo: allowed },
           }),
         ]).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') })))
-        const entries = yield* kernel.invoke(landingEnqueue, { id: 'ff00ff00ff00', bookmark: 'l-r121-new' }).pipe(withInvocation(alice))
+        const entries = yield* kernel.invoke(landingEnqueue, { id: scratch.clean, bookmark: 'l-r121-new' }).pipe(withInvocation(alice))
         assert.strictEqual(entries.length, 23)
         assert.strictEqual(entries[22]?.bookmark, 'l-r121-new')
-        assert.include(yield* fs.readFileString(fleet.queue), 'ff00ff00ff00 l-r121-new')
+        assert.include(yield* fs.readFileString(fleet.queue), `${scratch.clean} l-r121-new`)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     25_000,
   )

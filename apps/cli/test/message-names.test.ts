@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@notrecode/kernel'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import type { Message } from '@notrecode/threads/contracts'
 import { human } from '@notrecode/kernel-test/invocation'
 import { Effect, FileSystem, Layer, Path, Result, type Scope } from 'effect'
@@ -11,6 +12,7 @@ import { callerOf } from '../src/caller.ts'
 import { messageText } from '@notrecode/threads/cli/message-text'
 import { recordOutput, runCliIn, scratch } from './harness.ts'
 import { remoteParity } from './parity.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** In-process CLI run on the real Node platform; a scoped test for its temp directories, no error left untyped. */
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
@@ -113,6 +115,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'participants.db') })
   }),
 ).pipe(Layer.provideMerge(NodeServices.layer))
@@ -171,7 +174,7 @@ describe('author names from participants.resolve', () => {
 const pluginHome = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const home = path.join(import.meta.dirname, '..', '.runtime', `names-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  const home = path.join(import.meta.dirname, '..', '.runtime', `names-${WallClock.randomId()}`)
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
   yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })
   const project = path.join(home, 'project')
@@ -182,6 +185,7 @@ const pluginHome = Effect.gen(function* () {
 export default makeParticipantsPlugin()
 `,
   )
+
   return { home, project }
 })
 
@@ -191,6 +195,7 @@ const threadWithOneMessage = (home: string, project: string) =>
     assert.isTrue(created.success, created.output)
     const thread = created.stdout.split('\n')[0] ?? ''
     const sent = yield* runCliIn({ home, project, args: ['threads', 'send', thread, 'two named authors'] })
+
     assert.isTrue(sent.success, sent.output)
     return thread
   })

@@ -1,6 +1,7 @@
 import { Host } from '@notrecode/host'
 import { serveRestart } from '@notrecode/runtime-contracts/serve-restart'
-import { Duration, Effect, Option, Path, Schedule } from 'effect'
+import { RestartFailures } from '@notrecode/runtime'
+import { Clock, Duration, Effect, Option, Path, Schedule } from 'effect'
 import type { BrowserOpener } from '../browser-open.ts'
 import { diskConfig } from '../disk-config.ts'
 import { cliErrors } from '../errors.ts'
@@ -21,6 +22,7 @@ import { CliSettings } from '../settings.ts'
  */
 const readyWithin = Effect.gen(function* () {
   const disk = yield* diskConfig({ project: yield* projectPath })
+
   return Duration.millis(disk.config.server.restartReadyMs)
 }).pipe(Effect.catchCause(() => Effect.succeed(Duration.minutes(2))))
 
@@ -34,6 +36,7 @@ const nextServer = Effect.fn('serve replace ready')(function* (options: {
   readonly nextPid: number | undefined
 }) {
   const live = yield* served.liveServer(options.home)
+
   const next = options.nextPid
   if (Option.isSome(live) && (next === undefined ? live.value.pid !== options.previousPid : live.value.pid === next)) return live.value
   if (next === undefined) return 'booting' as const
@@ -75,6 +78,7 @@ const serverVersion = Effect.fn('serve restart version')(function* (server: Live
       return yield* ServerHttp.post(target.value, 'installation.version', {})
     }),
   )
+
   return Option.getOrNull(found)
 })
 
@@ -95,6 +99,9 @@ export const replaceServe = Effect.fn('serve replace command')(function* (option
   const home = yield* served.home
   const previousVersion = yield* serverVersion(options.live)
   const unit = options.live.unit
+  const path = yield* Path.Path
+  // What the next server prints lands after this point of the log: read alone if it stops before it serves.
+  const logOffset = yield* RestartFailures.logSize(path.join(home, 'logs', 'serve.log'))
   const started =
     unit === undefined
       ? yield* startSuccessor({ home, url: options.live.url, previousPid: options.live.pid, hot: options.hot, ownerPipe: options.ownerPipe }).pipe(
@@ -109,17 +116,32 @@ export const replaceServe = Effect.fn('serve replace command')(function* (option
     Effect.timeoutOption(within),
     Effect.map(Option.getOrUndefined),
   )
+  // A unit that ran this command supervises the server that serves rather than ending with this process
+  // (`../serve-unit.ts`): the successor once it serves (the old server hands it the same main pid after probation, so the
+  // order of the two never matters), else the server this command found, which keeps serving.
+  yield* serviceUnit.adoptServer({ pid: ready !== undefined && ready !== 'booting' && ready !== 'gone' ? ready.pid : started.previousPid, unit })
   // The running server takes its port back from a successor that died, so the person learns it at once, not in 2 minutes.
-  if (ready === 'gone')
-    return yield* cliErrors.failure(
-      `${nextLabel} stopped before it served ${started.url}; pid ${String(started.previousPid)} keeps serving`,
-      `Read why in ${started.log}, fix what it reports, then run \`notre serve --restart\`.`,
+  // Its own error and hint, inline and recorded for the Update panel: "read the log" hid why (owner 2026-12-14).
+  if (ready === 'gone') {
+    const said = RestartFailures.describe({
+      output: yield* RestartFailures.outputSince(started.log, logOffset),
+      log: started.log,
+      retry: 'run `notre serve --restart`',
+    })
+    yield* RestartFailures.write(home, { at: yield* Clock.currentTimeMillis, nextPid: started.nextPid ?? null, target: null, ...said, log: started.log }).pipe(
+      Effect.ignore,
     )
+    return yield* cliErrors.failure(
+      `${nextLabel} stopped before it served ${started.url}: ${said.error}; pid ${String(started.previousPid)} keeps serving`,
+      said.hint,
+    )
+  }
   if (ready === undefined || ready === 'booting')
     return yield* cliErrors.failure(
       `${nextLabel} did not serve ${started.url} within ${Duration.format(within)}; pid ${String(started.previousPid)} keeps serving`,
       `Read why in ${started.log}, fix what it reports, or raise server.restartReadyMs (\`notre config set server.restartReadyMs 300000\`), then run \`notre serve --restart\`.`,
     )
+  yield* RestartFailures.clear(home).pipe(Effect.ignore)
   const nextVersion = yield* serverVersion(ready)
   const link = yield* loginLinkFor(home)
   if (settings.json) {

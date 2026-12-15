@@ -1,5 +1,8 @@
-import { type GenerationInfo as GenerationInfoType, type Participant as ParticipantType, type PinRef as PinRefType, WireError } from '@notrecode/kernel'
+import { WireError } from '@notrecode/kernel/errors'
+import { type Participant as ParticipantType } from '@notrecode/kernel/invocation'
+import { type GenerationInfo as GenerationInfoType, type PinRef as PinRefType } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Schema } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 
 /**
  * Wire protocol: one JSON frame per WebSocket message. `input` and `output` carry values encoded with the operation's
@@ -184,7 +187,7 @@ export const encodeHttpWireError = Schema.encodeSync(HttpWireError)
  */
 export const defectCorrelationId: Effect.Effect<string> = Effect.currentSpan.pipe(
   Effect.map(span => span.traceId),
-  Effect.orElseSucceed(() => crypto.randomUUID()),
+  Effect.orElseSucceed(() => SecureRandom.uuidV4Unsafe()),
 )
 
 export const decodeClientFrame = Schema.decodeUnknownEffect(Schema.fromJsonString(ClientFrame))
@@ -211,16 +214,19 @@ const decodeCursor = Schema.decodeUnknownOption(Schema.Struct({ cursor: Schema.S
 
 const decodeRecord = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
 
+/** The resume cursor an encoded stream element carries in its own field, if it has one. */
+const readCursorField = (output: unknown): string | undefined => Option.getOrUndefined(Option.map(decodeCursor(output), element => element.cursor))
+
+/** The encoded input with its `cursor` field set, or `None` when the input is not an object and so cannot take one. */
+const setInputCursor = (input: unknown, cursor: string): Option.Option<typeof Schema.JsonObject.Type> =>
+  Option.map(decodeRecord(input), fields => ({ ...fields, cursor }))
+
 /**
  * Resume cursors on the wire. The kernel's `resume` contract is the authority and it runs where the typed value still
  * exists (`streamEncodedElements`), so the transport never decodes an element to find its cursor. An operation without a
  * contract keeps the older shape: an element's own `cursor` field, and a cursor written into an object input.
  */
 export const Cursor = {
-  /** The resume cursor an encoded stream element carries in its own field, if it has one. */
-  ofField: (output: unknown): string | undefined => Option.match(decodeCursor(output), { onNone: () => undefined, onSome: element => element.cursor }),
-
-  /** The encoded input with its `cursor` field set, or `None` when the input is not an object and so cannot take one. */
-  withInput: (input: unknown, cursor: string): Option.Option<typeof Schema.JsonObject.Type> =>
-    Option.map(decodeRecord(input), fields => ({ ...fields, cursor })),
+  ofField: readCursorField,
+  withInput: setInputCursor,
 }

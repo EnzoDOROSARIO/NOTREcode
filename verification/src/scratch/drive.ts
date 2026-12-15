@@ -4,7 +4,7 @@ import { Effect, Exit, FileSystem, Option, Path, Result, Schema, Stream } from '
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Scratch, ScratchFailure, type ScratchState } from './instance.ts'
 import { PageMeta, type PageConnection } from './page-meta.ts'
-import { writeScreenshotReported } from '../../../apps/web/test/screenshot-write.ts'
+import { writeScreenshotReported } from '@notrecode/web-testing'
 
 /** What a recorded `notre` call printed; the transcript keeps it verbatim after `$ notre …`. */
 export interface Recording {
@@ -48,6 +48,7 @@ export const notre = Effect.fn('scratch notre')(function* (options: {
         [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
         { concurrency: 'unbounded' },
       )
+
       return { args: options.args, exitCode: Number(exitCode), output: [stdout.trimEnd(), stderr.trimEnd()].filter(part => part !== '').join('\n') }
     }),
   ).pipe(
@@ -64,6 +65,7 @@ export const notre = Effect.fn('scratch notre')(function* (options: {
         error => new ScratchFailure({ message: `could not record to ${options.state.evidence}: ${error.message}`, hint: 'Check the --evidence directory.' }),
       ),
     )
+
   return recording
 })
 
@@ -395,7 +397,7 @@ export interface ShootSource {
 
 /**
  * Opens the app in Playwright's Chromium at each viewport, waits for the live connection (and `expect` text when
- * given), and saves a full-page screenshot as `<evidence>/<name>-<viewport>.png`. One browser for all viewports, closed
+ * given), and saves a full-page screenshot as `<evidence>/<name>-<viewport>.webp`. One browser for all viewports, closed
  * with the scope.
  */
 export const shoot = Effect.fn('scratch shot')(function* (
@@ -425,9 +427,9 @@ export const shoot = Effect.fn('scratch shot')(function* (
   const files: Array<string> = []
   for (const name of options.viewports) {
     const viewport = viewports[name]
-    const file = path.join(options.evidence, `${options.name}-${name}.png`)
+    const file = path.join(options.evidence, `${options.name}-${name}.webp`)
     /** The page this capture kept when it gave up, and the log beside it: every failure below points at both. */
-    const failed = file.replace(/\.png$/u, '-failed.png')
+    const failed = file.replace(/\.webp$/u, '-failed.png')
     const failureHint =
       options.log === undefined
         ? `Look at ${failed}; the remote server’s log is not on this machine.`
@@ -509,5 +511,6 @@ export const shoot = Effect.fn('scratch shot')(function* (
     yield* writeScreenshotReported({ file, bytes })
     files.push(file)
   }
+
   return files
 }, Effect.scoped)

@@ -1,0 +1,4 @@
+$ notre checks run --thread t1
+failed · 1/2 passed · Unit tests failed (exit 1) · receipt 13913399
+  ✓ typecheck 35ms
+  ✗ Unit tests (exit 1) 37ms · tests 5/8 passed

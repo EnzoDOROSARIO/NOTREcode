@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { openMenu, openSession, platform, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { openMenu, openSession, platform, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Owner round 37's second pass, on a scratch instance (scripted model, no provider key): the theme cards draw each
@@ -52,13 +52,20 @@ describe('owner round 37: setup, themes, receipt and picker', () => {
             yield* openMenu(settings, viewport)
             yield* Effect.promise(() => settings.getByRole('button', { name: 'Settings', exact: true }).click())
             if (viewport.touch === true) yield* Effect.promise(() => settings.locator(`${panel} [data-settings-section="general"]`).click())
-            // Appearance folds the themes under one row (owner round 38): open it.
-            yield* seeVisible(settings, `${panel} #config-themes`, 20_000)
-            if ((yield* Effect.promise(() => settings.locator(`${panel} #config-themes`).getAttribute('aria-expanded'))) !== 'true')
-              yield* Effect.promise(() => settings.locator(`${panel} #config-themes`).click())
-            yield* seeVisible(settings, `${panel} [role="radiogroup"][aria-label="Theme"]`, 20_000)
+            // Settings › Appearance draws the same switch: Light, Dark and System in one segmented control, the themes
+            // listed small under Still and Animated, and the theme the pointer is over drawn in the scoped pane beside the
+            // list (owner round 41 replaced the folding row this test used to open: there is no `#config-themes` anymore).
+            yield* seeVisible(settings, `${panel} [role="radiogroup"][aria-label="Appearance"]`, 20_000)
+            assert.strictEqual(
+              yield* Effect.promise(() => settings.locator(`${panel} [data-theme-mode]`).count()),
+              3,
+              'Light, Dark and System are one segmented control',
+            )
+            assert.isAbove(yield* Effect.promise(() => settings.locator(`${panel} [data-theme-name]`).count()), 0, 'the themes are listed')
             yield* Effect.promise(() => settings.locator(`${panel} [data-theme-name="koi-mosaic"]`).scrollIntoViewIfNeeded())
-            yield* seeAttached(settings, `${panel} [data-theme-name="koi-mosaic"] notre-theme-preview > * >> nth=0`)
+            // A pick is what puts the theme in the scoped pane, on a phone as on a desktop: touching is the same command.
+            yield* Effect.promise(() => settings.locator(`${panel} [data-theme-name="koi-mosaic"]`).click())
+            yield* seeAttached(settings, `${panel} [data-theme-pane="koi-mosaic"] notre-theme-preview > * >> nth=0`)
             yield* Effect.promise(() => settings.mouse.move(0, 0))
             yield* paths.shoot(settings, `themes/theme-cards-${viewport.name}.png`)
             yield* Effect.promise(() => settings.close())

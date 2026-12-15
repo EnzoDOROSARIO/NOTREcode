@@ -1,13 +1,7 @@
-import {
-  type AnyOperation,
-  type Contribution,
-  contributeEach,
-  CurrentInvocation,
-  type EachContribution,
-  type Invocation,
-  OperationDenied,
-  Verdict,
-} from '@notrecode/kernel'
+import { type Contribution, contributeEach, type EachContribution, Verdict } from '@notrecode/kernel/contribution'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { type AnyOperation } from '@notrecode/kernel/operation'
 import { agentStopCheck, ToolFeedback } from '@notrecode/agent-loop/seams'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { ClaudeHooks, type HookEvent } from './format.ts'
@@ -155,6 +149,7 @@ const preToolUse = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<EachC
         ...(decided.reason === undefined ? {} : { reason: decided.reason }),
       })
       if (decided.outcome === 'error') yield* Effect.logWarning(`hook ${hook.id} (${hook.source}) failed and did not block: ${decided.reason ?? ''}`)
+
       return decided.verdict
     })
   const rewrite = (operation: AnyOperation) => (input: (typeof operation)['input']['Type']) =>
@@ -169,6 +164,7 @@ const preToolUse = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<EachC
         yield* Effect.logWarning(`hook ${hook.id} returned an updatedInput ${operation.id} does not accept; the call keeps its input`)
         return input
       }
+
       // The guard re-runs on the rewritten input (admit after prepare); mark it admitted so the hook does not run again.
       runtime.rewrites.set(keyOf(hook, invocation, next), { _tag: 'Admitted' })
       return decoded.value
@@ -290,6 +286,7 @@ const userPromptSubmit = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray
               by: `external-hooks/${hook.id}-prompt`,
               hint: `The UserPromptSubmit hook ${hook.id} (${hook.source}) refused the message; change the message, or notre hooks revoke ${hook.id}.`,
             })
+
           const context = run.exitCode === 0 ? (output?.hookSpecificOutput?.additionalContext ?? (output === undefined ? run.stdout.trim() : '')) : ''
           // The input is the operation's own (erased at the registry); its parts are kept whole, only a text part is added.
           return context === '' ? input : { ...input, parts: [...input.parts, { _tag: 'Text', text: context }] }
@@ -332,6 +329,7 @@ const stop = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<EachContrib
             correlationId: invocation.correlationId,
             ...(reason === undefined ? {} : { reason }),
           })
+
           return reason === undefined ? output : { continue: true, reason }
         }),
     }),
@@ -340,10 +338,10 @@ const stop = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<EachContrib
 
 const decodeStopCheck = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.String, stopHookActive: Schema.Boolean }))
 const decodeStopAnswer = Schema.decodeUnknownOption(Schema.Struct({ continue: Schema.Boolean }))
+const decodeJsonRecord = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
 
 /** An operation's value as a JSON record, for a hook that reads named fields of it. */
-const recordOf = (encoded: Schema.Json): Readonly<Record<string, Schema.Json>> =>
-  Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))(encoded)) ?? {}
+const recordOf = (encoded: Schema.Json): Readonly<Record<string, Schema.Json>> => Option.getOrUndefined(decodeJsonRecord(encoded)) ?? {}
 
 /** What a lifecycle event's stdin JSON is built from: the call, its encoded input and its encoded output. */
 interface LifecycleParts {

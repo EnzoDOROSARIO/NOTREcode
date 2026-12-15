@@ -13,6 +13,8 @@
     "./portable-file-system": "./src/portable-file-system.ts",
     "./portable-platform": "./src/portable-platform.ts",
     "./process-name": "./src/process-name.ts",
+    "./web-build-commit": "./src/web-build-commit.ts",
+    "./which": "./src/which.ts",
     "./windows-environment": "./src/windows-environment.ts"
   },
   "dependencies": {

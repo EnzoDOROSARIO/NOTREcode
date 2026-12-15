@@ -4,11 +4,11 @@ The Session island (`apps/web/src/web/views/islands/session.ts`) reads the store
 `web.sessions` before it can say anything about the expiry. Three states come out of that one read, and each has one
 thing to say:
 
-| State           | Element            | Text                                                                          |
-| --------------- | ------------------ | ----------------------------------------------------------------------------- |
-| reading         | `#session-reading` | `Reading this browser’s session…` (role `status`)                             |
-| read, no id     | `#session-unknown` | the expiry is not known here, so it cannot be extended — plus `mao web login` |
-| read, with data | `#session-expiry`  | `Signed in as <who>. …` and the two extend buttons                            |
+| State           | Element            | Text                                                                            |
+| --------------- | ------------------ | ------------------------------------------------------------------------------- |
+| reading         | `#session-reading` | `Reading this browser’s session…` (role `status`)                               |
+| read, no id     | `#session-unknown` | the expiry is not known here, so it cannot be extended — plus `notre web login` |
+| read, with data | `#session-expiry`  | `Signed in as <who>. …` and the two extend buttons                              |
 
 `#session-note` sits under all three: `Extending keeps this browser signed in from now on. Past the longest session this
 server allows (`plugins.builtin.web-app.config.sessionMaxDays`), the extension waits for a person on the server to

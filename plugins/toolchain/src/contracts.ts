@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /** One tool this installation drives on its host, held to the floor that applies here. */
@@ -111,6 +111,7 @@ export class ToolchainUpgradeRefused extends Schema.TaggedError<ToolchainUpgrade
 export const toolchainRequirements = defineOperation({
   id: 'toolchain.requirements',
   kind: 'query',
+  exposure: ['default'],
   description:
     "The developer tools this installation drives on its host (node, pnpm, git, jj): for each, the oldest version it works with, whether it is required, why, and how to upgrade it, after the floors the project's package.json raises (`engines.node` as `>=x.y.z`, `packageManager` as `pnpm@x.y.z`). The table `notre doctor`'s tools check holds this machine to. Spawns nothing. Reads only.",
   input: Schema.Struct({}),
@@ -120,6 +121,7 @@ export const toolchainRequirements = defineOperation({
 export const toolchainPlan = defineOperation({
   id: 'toolchain.plan',
   kind: 'query',
+  exposure: ['default'],
   description:
     "Reads each developer tool's version on this host (the rows of toolchain.requirements, each run with its own --version) and which package managers it has, then for every tool that is missing or below its floor the commands those managers would run to raise it: argv only, never a shell or a downloaded script, with the steps that need root marked. Each plan names the manager toolchain.upgrade would pick and why: the one that installed the tool on PATH (read from the executable's real path, or the system manager's owner query), else the first in a fixed order. Runs version and owner probes only. Reads only.",
   input: Schema.Struct({}),
@@ -129,6 +131,7 @@ export const toolchainPlan = defineOperation({
 export const toolchainUpgrade = defineOperation({
   id: 'toolchain.upgrade',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Raises one developer tool (node, pnpm, git, jj) to at least the floor toolchain.requirements names, through a package manager this host already has: the manager toolchain.plan chose (the one that installed the tool, else the first in a fixed order that needs no root), or the one `manager` names. Never runs a shell, a downloaded script or sudo: a step that writes the system tree is refused with the command to run yourself. Without `apply` it previews the step and changes nothing; with it, and once the installation turns `doctor.toolchainUpgrade` on, it runs the step and proves the result by reading the version again. A person at this installation runs it: agents and remote callers are refused. Runs only when the user asked.',
   input: Schema.Struct({

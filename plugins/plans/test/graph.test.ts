@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import type { CheckDefinition } from '@notrecode/project-checks/contracts'
 import { messagesList, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
@@ -18,6 +19,7 @@ const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped()
+
   return { root, home: path.join(root, 'plans.db') }
 })
 

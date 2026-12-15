@@ -1,7 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, layer } from '@effect/vitest'
-import { CallerGrant, CallerOwner, contribute, defineOperation, definePlugin, type KernelShape, withInvocation } from '@notrecode/kernel'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CallerGrant, CallerOwner, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
 import { accountsList } from '../src/contracts.ts'
 import { accountsImportFrom } from '../src/import-contracts.ts'
@@ -141,6 +145,7 @@ const fixture = Effect.gen(function* () {
 `,
   )
   const { kernel } = yield* accountsKernel({ plugins: [seams()] })
+
   return { root, dshHome, storeFile, kernel } as const
 })
 
@@ -411,20 +416,20 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
         yield* fs.writeFileString(
           `${root}/dsh/plugins/ai-accounts/accounts.json`,
           `{"accounts":[${[
-            row({ instanceId: 'opencode-go_mathias', kind: 'opencode-go', displayName: 'OpenCode Go Mathias', enabled: false, apiKeyEnv: 'MISTRAL_IMPORTED' }),
+            row({ instanceId: 'opencode-go_work', kind: 'opencode-go', displayName: 'OpenCode Go Work', enabled: false, apiKeyEnv: 'MISTRAL_IMPORTED' }),
             row({ instanceId: 'mistral_work', kind: 'mistral', displayName: 'Mistral', enabled: true, apiKeyEnv: 'MISTRAL_IMPORTED' }),
-            row({ instanceId: 'opencode-go-alex', kind: 'opencode-go', displayName: 'OpenCode Go Alex', enabled: true, apiKeyEnv: 'NOT_HELD_ANYWHERE' }),
+            row({ instanceId: 'opencode-go-mine', kind: 'opencode-go', displayName: 'OpenCode Go Mine', enabled: true, apiKeyEnv: 'NOT_HELD_ANYWHERE' }),
           ].join(',')}]}`,
         )
         const { kernel } = yield* accountsKernel({ plugins: [seams()] })
         const applied = yield* kernel.invoke(accountsImportFrom, { source: 'dsh', from: `${root}/dsh`, apply: true })
         const byId = byInstance(applied.rows)
-        assert.deepInclude(byId.get('opencode-go_mathias'), { action: 'secret', kind: 'api', target: 'secret:MISTRAL_IMPORTED', imported: true })
+        assert.deepInclude(byId.get('opencode-go_work'), { action: 'secret', kind: 'api', target: 'secret:MISTRAL_IMPORTED', imported: true })
         assert.deepInclude(byId.get('mistral_work'), { action: 'secret', kind: 'api', target: 'secret:MISTRAL_IMPORTED', imported: true })
-        assert.strictEqual(byId.get('opencode-go-alex')?.action, 'skipped')
-        assert.include(byId.get('opencode-go-alex')?.hint ?? '', 'notre secrets set NOT_HELD_ANYWHERE')
+        assert.strictEqual(byId.get('opencode-go-mine')?.action, 'skipped')
+        assert.include(byId.get('opencode-go-mine')?.hint ?? '', 'notre secrets set NOT_HELD_ANYWHERE')
         const accounts = new Map((yield* listedAccounts(kernel)).map(each => [each.account.id, each.account]))
-        assert.deepInclude(accounts.get('opencode-go-mathias'), { kind: 'api', provider: 'opencode-go', secret: 'secret:MISTRAL_IMPORTED', enabled: false })
+        assert.deepInclude(accounts.get('opencode-go-work'), { kind: 'api', provider: 'opencode-go', secret: 'secret:MISTRAL_IMPORTED', enabled: false })
         assert.deepInclude(accounts.get('mistral'), { kind: 'api', provider: 'mistral', enabled: true })
       }),
     )

@@ -1,5 +1,7 @@
 import { EventBus, EventBuses } from '@notrecode/events-bus'
-import { type ParticipantKind, type Plugin, makeKernel } from '@notrecode/kernel'
+import { type ParticipantKind } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { migrate } from '@notrecode/storage'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
@@ -46,7 +48,7 @@ export interface InstallationOptions {
 }
 
 /** What an extra plugin's setup may require from `startInstallation`. */
-export type InstallationServices =
+type InstallationServices =
   | SqlClient.SqlClient
   | KeyIdentities
   | LocalInstallation
@@ -115,9 +117,6 @@ export const startInstallation = Effect.fn('federation installation')(function* 
 
 export type Installation = Effect.Success<ReturnType<typeof startInstallation>>
 
-/** The scope requirement is explicit so callers know the installation lives until their scope closes. */
-export type InstallationScope = Scope.Scope
-
 export interface FederatedInstallationOptions {
   /** The URL peers reach this installation at, as host records and invitations carry it. */
   readonly url: string
@@ -141,6 +140,7 @@ export const layerFederatedInstallation = (options: FederatedInstallationOptions
       const identity = yield* installationIdentity(store)
       const client = yield* HttpClient.HttpClient
       const peerClient = options.peerHttpClient === undefined ? client : yield* options.peerHttpClient({ client, identity })
+
       // Provided over the fetch client below: the merge keeps this layer's own services.
       return Layer.mergeAll(
         Layer.succeed(LocalInstallation, { identity, url: options.url }),

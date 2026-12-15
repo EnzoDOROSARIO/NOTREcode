@@ -49,6 +49,7 @@ const typecheck = (declarations: string, program: string) =>
         ChildProcess.make(path.join(root, 'node_modules/.bin/tsrs'), ['--noEmit', '-p', path.join(directory, 'tsconfig.json')]),
       )
       const [exitCode, output] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.all))], { concurrency: 'unbounded' })
+
       return { exitCode: Number(exitCode), output }
     }),
   )

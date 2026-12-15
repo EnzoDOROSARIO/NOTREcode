@@ -32,6 +32,7 @@ export const connect = (url: string, options: ConnectOptions): Promise<Notrecode
         Effect.provide(options.webSocket ?? Socket.layerWebSocketConstructorGlobal),
         Effect.onError(() => Scope.close(scope, Exit.void)),
       )
+
       return makeClient({ ...connection, close: Scope.close(scope, Exit.void) })
     }),
   )

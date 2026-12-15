@@ -1,18 +1,9 @@
-import {
-  contribute,
-  contributeEach,
-  CurrentInvocation,
-  type EachContribution,
-  type Invocation,
-  invoke,
-  isStreamingOperation,
-  Kernel,
-  OperationDenied,
-  type Participant,
-  Verdict,
-  whenLoaded,
-  withInvocation,
-} from '@notrecode/kernel'
+import { contribute, contributeEach, type EachContribution, Verdict } from '@notrecode/kernel/contribution'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
+import { isStreamingOperation } from '@notrecode/kernel/operation-kind'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { type RunTimeline, runsGet, runsList, runsTimeline } from '@notrecode/runs/contracts'
 import {
@@ -223,6 +214,7 @@ export const makeAccess = (options: AccessOptions) => {
     if (cached !== undefined && now - cached.at < options.cacheMillis) return cached.snapshot
     const snapshot = yield* options.store.snapshot
     yield* Ref.set(state.cache, { snapshot, at: now })
+
     return snapshot
   })
 
@@ -286,6 +278,7 @@ export const makeAccess = (options: AccessOptions) => {
       if (output === undefined) return undefined
       const decoded = Option.getOrUndefined(decodeDraftThread(output))
       if (decoded === undefined) return yield* Effect.fail(unavailable(`read draft ${draftId}`))
+
       return remember(state.drafts, draftId, { thread: decoded.draft.thread, project: decoded.draft.project ?? null })
     })
   }
@@ -329,6 +322,7 @@ export const makeAccess = (options: AccessOptions) => {
             hint: 'Retry; if it keeps failing, run `notre doctor`.',
           }),
         )
+
       return remember(state.spaces, named, { thread: decoded.thread, project: decoded.project })
     })
   }
@@ -403,6 +397,7 @@ export const makeAccess = (options: AccessOptions) => {
       // never falls back to the invocation's project for it, and never lets the call through unchecked.
       const spaceThreadId = fromSpace?.thread ?? null
       const spaceThread = spaceThreadId === null ? undefined : spaceThreadId === threadId ? thread : yield* factsOf(spaceThreadId)
+
       const unresolved = spaceNamed !== undefined && (fromSpace === undefined || (spaceThreadId !== null && spaceThread === undefined))
       // A call naming both a thread and a page: the page's space, decided on its own scope beside the thread's.
       const space =
@@ -435,6 +430,7 @@ export const makeAccess = (options: AccessOptions) => {
       const snapshot = yield* current
       if (exempt(snapshot, invocation)) return Verdict.allow
       const target = yield* targetOf(decoded, invocation)
+
       if (target.missing) return Verdict.allow
       if (target.unresolved)
         return Verdict.deny(
@@ -457,6 +453,7 @@ export const makeAccess = (options: AccessOptions) => {
       const runId = decoded?.runId ?? decoded?.event?.runId
       const threadId = named ?? (runId === undefined ? undefined : yield* threadOfRun(runId))
       const thread = threadId === undefined || threadId === null ? undefined : yield* factsOf(threadId)
+
       return { thread, missing: typeof threadId === 'string' && thread === undefined }
     })
 
@@ -468,6 +465,7 @@ export const makeAccess = (options: AccessOptions) => {
       const element = Option.getOrUndefined(decodeElement(options_.element))
       if (element?._tag === 'Lagged') return true
       const { thread, missing } = yield* threadOfElement(element)
+
       if (missing) return false
       return decide({ snapshot, invocation: options_.invocation, operation: options_.operation, right: 'read', thread, project: thread?.project ?? null })
         .allowed
@@ -486,6 +484,7 @@ export const makeAccess = (options: AccessOptions) => {
       if (exempt(snapshot, invocation)) return true
       const target = yield* targetOf(refs.target, invocation)
       const named = target.thread ?? (yield* threadOfElement(refs.element)).thread
+
       return decide({ snapshot, invocation, operation: 'runs.approve', right: 'approve', thread: named, project: named?.project ?? target.project }).allowed
     }).pipe(Effect.orElseSucceed(() => false))
 
@@ -523,6 +522,7 @@ export const makeAccess = (options: AccessOptions) => {
           project: facts.project,
         }).allowed
       }
+
       return decide({
         snapshot: options_.snapshot,
         invocation: options_.invocation,
@@ -540,6 +540,7 @@ export const makeAccess = (options: AccessOptions) => {
       const scope = yield* scopeOfSpace({ spaceId: options_.spaceId })
       if (scope === undefined) return false
       const facts = scope.thread === null ? undefined : yield* factsOf(scope.thread)
+
       if (scope.thread !== null && facts === undefined) return false
       return decide({
         snapshot: options_.snapshot,
@@ -565,9 +566,11 @@ export const makeAccess = (options: AccessOptions) => {
   }) =>
     Effect.gen(function* () {
       const changes = yield* state.bus.subscribe(changesTopic)
+
       const recheck = Effect.gen(function* () {
         yield* invalidate
         const snapshot = yield* current
+
         if (exempt(snapshot, options_.invocation)) return { allowed: true } satisfies Decision
         return decide({
           snapshot,
@@ -609,6 +612,7 @@ export const makeAccess = (options: AccessOptions) => {
               Effect.mapError(error => denied(operation, error.message)),
             )
             if (target.thread !== undefined) return yield* scopedWatch({ next: inner, invocation, operation, right, thread: target.thread })
+
             return filteredFeed({ next: inner, invocation, operation })
           }),
         ),
@@ -640,6 +644,7 @@ export const makeAccess = (options: AccessOptions) => {
       // The card already says what the call is ("Write lee-1.txt"): its why names whose turn it is and the thread's rule,
       // in a person's words, never an operation id (owner round 44).
       const name = Option.getOrElse(yield* personName(invocation.participant.onBehalfOf.id), () => 'Someone else')
+
       const who = policy === 'everyone' ? 'anyone else’s agent' : 'the agent of someone who cannot approve'
       return Verdict.ask(`${name} started this turn. This thread asks before ${who} ${changeWords(operation)}.`)
     }).pipe(Effect.catch(() => Effect.succeed(Verdict.ask('Who must approve this could not be read, so it asks first.'))))
@@ -651,6 +656,7 @@ export const makeAccess = (options: AccessOptions) => {
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const answer = yield* kernel.invokeEncoded('participants.resolve', { ids: [participant] })
+
       return Option.flatMap(decodeProfiles(answer), decoded =>
         Option.fromNullishOr(decoded.profiles.find(profile => profile.participant === participant)?.name),
       )
@@ -713,6 +719,7 @@ export const makeAccess = (options: AccessOptions) => {
           Effect.gen(function* () {
             const invocation = yield* CurrentInvocation
             const snapshot = yield* current
+
             return { ...output, threads: output.threads.filter(thread => readableThread({ thread, snapshot, invocation, operation: threadsGet.id })) }
           }).pipe(Effect.orElseSucceed(() => ({ ...output, threads: [] }))),
       }),
@@ -725,6 +732,7 @@ export const makeAccess = (options: AccessOptions) => {
           Effect.gen(function* () {
             const invocation = yield* CurrentInvocation
             const snapshot = yield* current
+
             return { hits: output.hits.filter(hit => readableThread({ thread: hit.thread, snapshot, invocation, operation: threadsGet.id })) }
           }).pipe(Effect.orElseSucceed(() => ({ hits: [] }))),
       }),
@@ -744,6 +752,7 @@ export const makeAccess = (options: AccessOptions) => {
             const decoded = Option.getOrUndefined(decodeSpacesList(output))
             if (decoded === undefined) return { spaces: [] }
             const readable = yield* Effect.filter(decoded.spaces, row => readableSpace({ row, snapshot, invocation }))
+
             return { spaces: readable }
           }).pipe(Effect.orElseSucceed(() => ({ spaces: [] }))),
       }),
@@ -765,6 +774,7 @@ export const makeAccess = (options: AccessOptions) => {
               const spaceId = Option.getOrUndefined(decodeSearchHitSpace(hit))?.page.spaceId
               return spaceId === undefined ? Effect.succeed(false) : readableSpaceId({ spaceId, snapshot, invocation })
             })
+
             return { hits: readable }
           }).pipe(Effect.orElseSucceed(() => ({ hits: [] }))),
       }),
@@ -791,6 +801,7 @@ export const makeAccess = (options: AccessOptions) => {
               const invocation = yield* CurrentInvocation
               if (invocation.participant === lookup) return next(input)
               const changes = yield* state.bus.subscribe(changesTopic)
+
               const delivered = new Set<string>()
               const readable = (thread: Thread) =>
                 Effect.map(current, snapshot => readableThread({ thread, snapshot, invocation, operation: threadsGet.id })).pipe(
@@ -813,6 +824,7 @@ export const makeAccess = (options: AccessOptions) => {
                       delivered.add(event.thread.id)
                       return [event]
                     }
+
                     if (!delivered.delete(event.thread.id)) return []
                     return [{ _tag: 'Removed' as const, thread: event.thread.id }]
                   }),
@@ -828,6 +840,7 @@ export const makeAccess = (options: AccessOptions) => {
                     const lost = yield* Effect.filter([...delivered], id =>
                       Effect.map(factsOf(id), facts => facts !== undefined && !readableFacts({ facts, snapshot, invocation, operation: threadsGet.id })),
                     )
+
                     for (const id of lost) delivered.delete(id)
                     return lost.map(thread => ({ _tag: 'Removed' as const, thread }))
                   }).pipe(Effect.orElseSucceed(() => [])),

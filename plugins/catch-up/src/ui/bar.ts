@@ -5,7 +5,7 @@ import { IslandEvents, IslandParams, type IslandModule } from '@notrecode/web-pl
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { Effect, Schema } from 'effect'
+import { Effect, Match, Schema } from 'effect'
 import { catchUpRecap, Recap } from '../contracts.ts'
 import { Jump, Landing, LandingReport } from './landing.ts'
 
@@ -39,6 +39,7 @@ export class RememberDismissed extends Command.Service<RememberDismissed>()('cat
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const threadId = (yield* IslandParams)['threadId'] ?? ''
+
       return ({ after }) =>
         Effect.sync(() => {
           globalThis.localStorage?.setItem(dismissedKey(threadId), String(after))
@@ -54,6 +55,7 @@ export class ReadRecap extends Command.Service<ReadRecap>()('catch-up/ReadRecap'
     Effect.gen(function* () {
       const client = yield* KernelClient
       const threadId = (yield* IslandParams)['threadId'] ?? ''
+
       return ({ after }) =>
         threadId === ''
           ? Effect.succeed(BarMessage.RecapFailed({ message: 'no thread' }))
@@ -86,6 +88,18 @@ const statusWord = { done: 'done', failed: 'failed', 'needs-you': 'needs you', r
 /** A done turn whose subagents still work is not all done: `1 subagent still running`, muted after the green done. */
 export const stillRunning = (recap: Recap): string =>
   recap.status === 'done' && recap.subagentsRunning > 0 ? `${plural(recap.subagentsRunning, 'subagent')} still running` : ''
+
+/**
+ * Whether the recap has something to read: an answer, tool calls, edited files, or people's messages. A turn that only
+ * stamped steps while a background subagent ran is no news (owner 2026-12-14: "Since you left · 1 turn" over nothing).
+ */
+const hasNews = (recap: Recap): boolean =>
+  recap.lastAnswer !== '' || recap.toolCalls > 0 || recap.changedFiles.length > 0 || (recap.turns === 0 && recap.messages > 0)
+
+/** Reading a recap: whether it has anything to show. */
+export class Recaps {
+  static readonly hasNews = hasNews
+}
 
 /** The row's facts, `·`-joined, only the ones that hold something. */
 export const recapFacts = (recap: Recap) =>
@@ -154,18 +168,13 @@ export const CatchUpBarNoDeps = BarDef.make({
   init: $ => $.set({ phase: 'opening', after: 0, recap: null, atBottom: true, dividerAbove: false, dismissed: false, jump: null }),
   update: {
     Reported: ($, { report }) => {
-      switch (report._tag) {
-        case 'Landed':
-          return $.evolve({ phase: 'landed', after: report.seq }).run(ReadRecap.make({ after: report.seq }))
-        case 'NothingNew':
-          return $.evolve({ phase: 'quiet' })
-        case 'Scrolled':
-          return $.evolve({ atBottom: report.atBottom, dividerAbove: report.dividerAbove })
-        case 'Grew':
-          return $.model.phase === 'landed' ? $.run(ReadRecap.make({ after: $.model.after })) : $.evolve({})
-        case 'PressedJump':
-          return $.model.phase === 'landed' ? $.evolve({ jump: jumpTo($.model, 'divider'), dismissed: false }) : $.evolve({})
-      }
+      return Match.valueTags(report, {
+        Landed: report => $.evolve({ phase: 'landed', after: report.seq }).run(ReadRecap.make({ after: report.seq })),
+        NothingNew: () => $.evolve({ phase: 'quiet' }),
+        Scrolled: report => $.evolve({ atBottom: report.atBottom, dividerAbove: report.dividerAbove }),
+        Grew: () => ($.model.phase === 'landed' ? $.run(ReadRecap.make({ after: $.model.after })) : $.evolve({})),
+        PressedJump: () => ($.model.phase === 'landed' ? $.evolve({ jump: jumpTo($.model, 'divider'), dismissed: false }) : $.evolve({})),
+      })
     },
     GotRecap: ($, { recap, dismissed }) => $.evolve({ recap, dismissed }),
     // A recap that cannot be read (the server restarting) keeps the one drawn; with none, the row stays away.
@@ -177,7 +186,7 @@ export const CatchUpBarNoDeps = BarDef.make({
   },
   view: (h, model) => {
     const recap = model.recap
-    const shown = model.phase === 'landed' && recap !== null && recap.messages > 0 && !model.dismissed
+    const shown = model.phase === 'landed' && recap !== null && hasNews(recap) && !model.dismissed
     const status = recap === null ? '' : statusWord[recap.status]
     const running = recap === null ? '' : stillRunning(recap)
     const bar =
@@ -195,33 +204,31 @@ export const CatchUpBarNoDeps = BarDef.make({
                 .children(
                   h.span.class(styles.label).children('Since you left'),
                   ` · ${recapFacts(recap).join(' · ')}`,
-                  status === '' ? null : h.span.children(' · ', h.span.class(statusClass[recap.status]).children(status)),
-                  running === '' ? null : h.span.attr('data-catch-up', 'still-running').children(` · ${running}`),
-                  recap.lastAnswer === '' ? null : h.span.children(' — ', h.span.class(styles.answer).children(recap.lastAnswer)),
+                  status !== '' && h.span.children(' · ', h.span.class(statusClass[recap.status]).children(status)),
+                  running !== '' && h.span.attr('data-catch-up', 'still-running').children(` · ${running}`),
+                  recap.lastAnswer !== '' && h.span.children(' — ', h.span.class(styles.answer).children(recap.lastAnswer)),
                 ),
               h.span
                 .class(styles.actions)
                 .children(
-                  model.dividerAbove
-                    ? h.button
-                        .key('new')
-                        .attr('type', 'button')
-                        .attr('data-catch-up', 'new')
-                        .attr('aria-keyshortcuts', 'J')
-                        .attr('data-tip', 'Back to the first new message (J)')
-                        .class(`${buttonClasses.ghostSm} ${styles.touch}`)
-                        .on('click', BarMessage.PressedNew())
-                        .children('New', h.span.class(styles.key).attr('aria-hidden', 'true').children('J'))
-                    : null,
-                  model.atBottom
-                    ? null
-                    : h.button
-                        .key('latest')
-                        .attr('type', 'button')
-                        .attr('data-catch-up', 'latest')
-                        .class(`${buttonClasses.ghostSm} ${styles.touch}`)
-                        .on('click', BarMessage.PressedLatest())
-                        .children('Jump to latest'),
+                  model.dividerAbove &&
+                    h.button
+                      .key('new')
+                      .attr('type', 'button')
+                      .attr('data-catch-up', 'new')
+                      .attr('aria-keyshortcuts', 'J')
+                      .attr('data-tip', 'Back to the first new message (J)')
+                      .class(`${buttonClasses.ghostSm} ${styles.touch}`)
+                      .on('click', BarMessage.PressedNew())
+                      .children('New', h.span.class(styles.key).attr('aria-hidden', 'true').children('J')),
+                  !model.atBottom &&
+                    h.button
+                      .key('latest')
+                      .attr('type', 'button')
+                      .attr('data-catch-up', 'latest')
+                      .class(`${buttonClasses.ghostSm} ${styles.touch}`)
+                      .on('click', BarMessage.PressedLatest())
+                      .children('Jump to latest'),
                   h.button
                     .key('dismiss')
                     .attr('type', 'button')

@@ -3,6 +3,7 @@ import type { Effect, Schema, Stream } from 'effect'
 export type UnaryKind = 'query' | 'mutation'
 export type StreamKind = 'stream' | 'subscription'
 export type Kind = UnaryKind | StreamKind
+export type Audience = 'default' | 'ui' | 'admin' | 'guest'
 
 export interface OperationDef<I, O, E, K extends Kind> {
   readonly id: string
@@ -18,6 +19,13 @@ export interface OperationDef<I, O, E, K extends Kind> {
    */
   readonly seam?: boolean
   /**
+   * A read that fans out over the seam implementations other plugins register (`leftovers.list` over `leftovers.scan`,
+   * `activity.list` over `activity.scan`). A narrowed boot loads the entry that serves this operation but not every entry
+   * that fills the seam, so such a read would report a contributor left out as unavailable instead of failing: it never
+   * narrows, and a caller's narrowing decision reads this flag instead of listing operation ids.
+   */
+  readonly readsSeams?: boolean
+  /**
    * Decides a parked gate: approving a run, accepting a review, an external hook, a composition, a plan or a capability.
    * A paired device needs the owner's approval grant (`devices.pair { approve: true }`) to call one, because deciding
    * would answer its own request. Declared here so a security check names the family, never one operation id.
@@ -29,6 +37,13 @@ export interface OperationDef<I, O, E, K extends Kind> {
    * and the page guard reads the flag instead of a list of ids, so a plugin marks its own operation owner-only.
    */
   readonly ownerOnly?: boolean
+  /**
+   * The client audiences a server serves this operation to when `server.expose` names their group: `default` (any
+   * client token, `@default`), `ui` (a full interactive client, `@ui`), `admin` (changes which code runs or reveals the
+   * installation, `@admin`) and `guest` (a guest invited into one thread, `@guest`). Absent: no group serves it, so it
+   * stays in-process unless `server.expose` names its id.
+   */
+  readonly exposure?: ReadonlyArray<Audience>
   readonly input: Schema.Codec<I, unknown>
   readonly output: Schema.Codec<O, unknown>
   readonly error?: Schema.Codec<E, unknown>

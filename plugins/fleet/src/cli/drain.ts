@@ -17,29 +17,28 @@ interface DrainOptions {
  * Without `--confirm` nothing is called: draining disconnects a machine, so the refusal names the flag and the command
  * that shows what the worker is holding first.
  */
-const drain = (options: DrainOptions) =>
-  Effect.gen(function* () {
-    const server = yield* Server
-    const out = yield* Output
-    if (!options.confirm)
-      return yield* failure(
-        `draining stops new work on ${options.worker} and disconnects it`,
-        'Run it again with --confirm; `notre fleet workers` shows what it holds.',
-      )
-    const asked =
-      options.timeout === undefined
-        ? { workerId: options.worker, confirm: true as const }
-        : { workerId: options.worker, confirm: true as const, timeoutMs: options.timeout }
-    const drained = yield* onFleet(server.invoke(fleetDrain, asked))
-    yield* render(
-      drained,
-      Effect.gen(function* () {
-        yield* out.line(`drained ${drained.workerId}: ${drained.outstanding} still running when it closed`)
-        // The machine is idle now, not gone: the join command is what brings it back, and only a fresh token prints it.
-        yield* out.status(`run \`notre fleet enroll\` here for a fresh join command when that machine should serve work again`)
-      }),
+const drain = Effect.fn('fleet drain')(function* (options: DrainOptions) {
+  const server = yield* Server
+  const out = yield* Output
+  if (!options.confirm)
+    return yield* failure(
+      `draining stops new work on ${options.worker} and disconnects it`,
+      'Run it again with --confirm; `notre fleet workers` shows what it holds.',
     )
-  })
+  const asked =
+    options.timeout === undefined
+      ? { workerId: options.worker, confirm: true as const }
+      : { workerId: options.worker, confirm: true as const, timeoutMs: options.timeout }
+  const drained = yield* onFleet(server.invoke(fleetDrain, asked))
+  yield* render(
+    drained,
+    Effect.gen(function* () {
+      yield* out.line(`drained ${drained.workerId}: ${drained.outstanding} still running when it closed`)
+      // The machine is idle now, not gone: the join command is what brings it back, and only a fresh token prints it.
+      yield* out.status(`run \`notre fleet enroll\` here for a fresh join command when that machine should serve work again`)
+    }),
+  )
+})
 
 /** `notre fleet drain <worker>`: take one machine out of the fleet, waiting for the work it already holds. */
 export const fleetDrainCommand = defineCliCommand({

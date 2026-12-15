@@ -1,6 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent as agentCaller } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Duration, Effect, FileSystem, Layer, Option, Path, Schedule, Schema } from 'effect'
@@ -73,6 +77,7 @@ const setup = () =>
       }),
     )
     const kernel = yield* makeKernel([tools, externalHooksPlugin({ home, project, projectTrusted: Effect.succeed(true) })])
+
     return { kernel, project }
   })
 
@@ -104,6 +109,7 @@ describe('external hooks: SessionEnd, PostCompact and the WebFetch matcher', () 
         const read = (name: string) =>
           Effect.gen(function* () {
             yield* eventually(fs.exists(at(name)), held => held, `${name} was never written by the hook`)
+
             return JSON.parse(yield* fs.readFileString(at(name)))
           })
 

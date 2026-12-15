@@ -1,3 +1,3 @@
-$ mao plugins onboarding mcp
+$ notre plugins onboarding mcp
 No onboarding steps for mcp.
 

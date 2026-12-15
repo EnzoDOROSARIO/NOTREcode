@@ -1,7 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, CurrentInvocation, definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
-import { builtinPlugins, local } from '@notrecode/runtime'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
+import { local } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Queue, type Scope } from 'effect'
 import { TestClock } from 'effect/testing'
 import { backlogReconcile } from '../src/contracts.ts'
@@ -39,7 +42,7 @@ const session = (home: string, seen: Queue.Queue<Poll>, use: Effect.Effect<void,
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: builtinPlugins.filter(entry => entry.id !== 'backlog'),
+    builtins: distribution => distribution.filter(entry => entry.id !== 'backlog'),
     plugins: [backlogPlugin({ pollMinutes: 5 }), pollObserver(seen)],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))

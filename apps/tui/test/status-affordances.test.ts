@@ -1,7 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import type { Message, Thread } from '@notrecode/threads/contracts'
-import { KeyHelp } from '../src/app/key-help.ts'
 import { type Model, TuiModel } from '../src/app/model.ts'
 import { darkTheme } from '../src/app/theme.ts'
 import { view } from '../src/app/view.ts'
@@ -10,7 +9,7 @@ import { makeRawDriver } from './harness.ts'
 
 /**
  * The status line and the panel headers are hit targets for what they name, and a footer hint group presses the key it
- * spells: a mouse reaches the inbox, the picker, the keys, the mode form, the connection and the threads list. Driven
+ * spells: a mouse reaches the picker, the keys, the mode form, the connection and the threads list. Driven
  * through raw SGR mouse reports, as a terminal sends them.
  */
 
@@ -81,18 +80,6 @@ const operations = (tui: ReturnType<typeof makeRawDriver>): ReadonlyArray<string
   tui.commands.map(command => (command._tag === 'Invoke' ? command.operation : command._tag))
 
 describe('the status line and the panel headers open what they name', () => {
-  it('a click on the inbox badge opens the inbox, as ctrl+t does', () => {
-    const tui = makeRawDriver(base({ inbox: { unread: 2, needsYou: 1, forYou: 0, needsAction: 0, agents: 0, byKind: [] } }))
-    assert.include(statusLine(tui.model), '✉ 2 !1', 'the badge is drawn before the click')
-    click(tui, '✉ 2')
-    assert.strictEqual(tui.model.overlay._tag, 'Inbox', 'the badge opened the inbox overlay')
-    assert.deepStrictEqual(
-      tui.commands.map(command => command._tag),
-      ['LoadInboxItems'],
-      'and the list it needs was loaded',
-    )
-  })
-
   it('a click on the agent and model chip opens the picker', () => {
     const tui = makeRawDriver(base({ choice: { agent: null, model: 'scripted/default' } }))
     click(tui, 'default · scripted/default')
@@ -119,7 +106,7 @@ describe('the status line and the panel headers open what they name', () => {
   it('a click on the plan chip opens the mode switch', () => {
     const tui = makeRawDriver(
       base({
-        context: { through: 3, percent: 40, mode: 'plan', hitPercent: null },
+        context: { through: 3, mode: 'plan' },
         tools: [tool('agent.mode', 'Switches a thread between build and plan.')],
       }),
     )
@@ -169,34 +156,6 @@ describe('the status line and the panel headers open what they name', () => {
   })
 })
 
-const texts = (hints: ReadonlyArray<{ readonly keys: string; readonly verb: string }>): ReadonlyArray<string> =>
-  hints.map(entry => entry.keys + ' ' + entry.verb)
-
-describe('the inbox says it is there, and how to open it', () => {
-  it('the badge shows at 0 when something unseen waits', () => {
-    const model = base({ inbox: { unread: 0, unseen: 2, needsYou: 0, forYou: 0, needsAction: 0, agents: 0, byKind: [] } })
-    assert.include(statusLine(model), '✉ 0', 'the count is 0 but the badge still says there is something')
-  })
-
-  it('the badge stays away when nothing waits', () => {
-    assert.notInclude(statusLine(base({ inbox: { unread: 0, unseen: 0, needsYou: 0, forYou: 0, needsAction: 0, agents: 0, byKind: [] } })), '✉')
-    assert.notInclude(statusLine(base()), '✉', 'without counts there is nothing to open')
-  })
-
-  it('the footer offers the inbox key while the inbox holds something', () => {
-    const waiting = base({ inbox: { unread: 2, needsYou: 1, forYou: 0, needsAction: 0, agents: 0, byKind: [] }, width: 120 })
-    assert.include(texts(KeyHelp.footer(waiting, 120)), 'ctrl+t inbox')
-    assert.notInclude(texts(KeyHelp.footer(base({ width: 120 }), 120)), 'ctrl+t inbox', 'nothing waits, so no key is advertised')
-    const bare = base({ inbox: { unread: 0, unseen: 2, needsYou: 0, forYou: 0, needsAction: 0, agents: 0, byKind: [] }, width: 120 })
-    assert.include(texts(KeyHelp.footer(bare, 120)), 'ctrl+t inbox', 'an unseen row is something to open too')
-  })
-
-  it('the keys page says the badge is a way in', () => {
-    const row = KeyHelp.global.find(entry => entry.keys === 'ctrl+t')
-    assert.match(row?.what ?? '', /click the ✉ badge/u)
-  })
-})
-
 /**
  * A plugin's status item (additions A7, `StatusItem`): data the web status bar, this status line and `notre status` all
  * draw from one declaration. The TUI reads the items once connected and again when a turn ends, and draws each text.
@@ -213,7 +172,7 @@ describe('a contributed status item', () => {
     const tui = makeRawDriver(base({ connection: 'connecting' }))
     tui.send({ _tag: 'Connected', me: 'local' })
     assert.include(operations(tui), 'LoadStatusItems')
-    tui.send({ _tag: 'StatusItemsLoaded', items: [{ id: 'watchtower.new', text: 'Watchtower · 3 new', tone: 'accent' }] })
+    tui.send({ _tag: 'StatusItemsLoaded', thread: tui.model.selected, items: [{ id: 'watchtower.new', text: 'Watchtower · 3 new', tone: 'accent' }] })
     assert.deepStrictEqual(tui.model.statusItems, [{ id: 'watchtower.new', text: 'Watchtower · 3 new', tone: 'accent' }])
   })
 })

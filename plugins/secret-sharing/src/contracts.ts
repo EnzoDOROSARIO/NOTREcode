@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /**
@@ -43,7 +43,7 @@ export const Grant = Schema.Struct({
   secret: Alias,
   /** The machine's installation key (`did:key:…`), the identity its signed peer requests carry. */
   machine: Id,
-  /** What a person calls the machine (`cachyos`); the key is what is checked. */
+  /** What a person calls the machine (`my-laptop`); the key is what is checked. */
   machineLabel: Schema.NullOr(Schema.String),
   scope: Scope,
   state: GrantState,
@@ -87,6 +87,7 @@ export type SealedSecret = typeof SealedSecret.Type
 export const secretsGrantsList = defineOperation({
   id: 'secrets.grants.list',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Every secret grant this installation holds: which secret, which machine, which run kind (scope), whether it is proposed, active or revoked, who approved it and when it was last used. Never a value. Filter by `secret`, `machine` or `state`. Read-only.',
   input: Schema.Struct({
@@ -101,6 +102,7 @@ export const secretsGrantsList = defineOperation({
 export const secretsGrantsPropose = defineOperation({
   id: 'secrets.grants.propose',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Propose sharing one `secret:ALIAS` with one machine (its installation key, `did:key:…`) for one run kind (`scope`: `fleet`, `bridge`, `agent`, a plugin id). The grant waits as `proposed` until a person who owns this installation approves it (`secrets.grants.approve`); proposing the same grant twice answers the existing one. Runs only when the user asked.',
   input: Schema.Struct({
@@ -117,6 +119,7 @@ export const secretsGrantsPropose = defineOperation({
 export const secretsGrantsApprove = defineOperation({
   id: 'secrets.grants.approve',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Approve a proposed secret grant, so that machine may resolve that secret for runs of that kind. Human-only: the installation owner decides, and an agent is refused with the command the person runs. Runs only when the user asked.',
   input: Schema.Struct({ id: Id }),
@@ -127,6 +130,7 @@ export const secretsGrantsApprove = defineOperation({
 export const secretsGrantsRevoke = defineOperation({
   id: 'secrets.grants.revoke',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Revoke a secret grant: the machine can no longer resolve the secret, and the leases its running processes hold end, so those processes stop at their next lease check. Without `confirm: true` it answers what it would revoke and changes nothing. Human-only. Runs only when the user asked.',
   input: Schema.Struct({
@@ -142,6 +146,7 @@ export const secretsGrantsRevoke = defineOperation({
 export const secretsAudit = defineOperation({
   id: 'secrets.audit',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Every secret resolution another machine asked for, newest first: secret, machine, run kind, run, lease, granted or refused and why, and when. Never a value, its length or a hash. Read-only.',
   input: Schema.Struct({
@@ -200,6 +205,7 @@ export type SecretMachine = typeof SecretMachine.Type
 export const secretsMachines = defineOperation({
   id: 'secrets.machines',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'The machines a secret could be shared with: the fleet workers this installation coordinates and the federation peers that shared something with it, each with its installation key when known, its name, its kind (worker or peer) and whether it is connected (null when unknown). Never this installation itself. Plugins add their machines; empty when none is loaded. Read-only.',
   input: Schema.Struct({}),
@@ -216,6 +222,7 @@ const SecretBinding = Schema.Struct({
 export const secretsRun = defineOperation({
   id: 'secrets.run',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Run one program with secrets another machine shares with this one, as `op run` does: the values are resolved for this run from the owner installation at `owner` (its URL), held in memory, put in the program’s environment only, and masked in its stdout and stderr. Waits while the owner is unreachable (never a cached value); stops the program when its lease ends. Runs only when the user asked.',
   input: Schema.Struct({

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { openSession, openSettings, platform, seeAttached, seeText, seeVisible, settingsTab, text, type Viewport } from './dev-session.ts'
+import { openSession, openSettings, platform, seeAttached, seeText, seeVisible, settingsTab, text, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Settings › Triggers on the real dev process, desktop 1280 and phone 390: two triggers created through
@@ -48,6 +48,7 @@ const invoke = (options: { readonly server: string; readonly token: string; read
     )
     const body = yield* Effect.tryPromise(() => response.text())
     if (response.status !== 200) return yield* Effect.die(new Error(`${options.operation} answered ${response.status}: ${body}`))
+
     return body
   })
 
@@ -70,6 +71,7 @@ const create = (options: { readonly server: string; readonly token: string; read
         action: { _tag: 'Invoke', operation: 'threads.list', input: {} },
       },
     })
+
     return (yield* Schema.decodeUnknownEffect(Created)(body)).id
   })
 

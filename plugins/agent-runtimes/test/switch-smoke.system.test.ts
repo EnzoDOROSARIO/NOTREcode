@@ -65,6 +65,7 @@ const scratch = Effect.gen(function* () {
   yield* fs.makeDirectory(home, { recursive: true })
   yield* fs.makeDirectory(workspace, { recursive: true })
   const cli = yield* path.fromFileUrl(fakeCli)
+
   /**
    * The recorded fixture as an executable named the way the smoke resolves a CLI: `--fake-codex` is the fixture's own
    * switch for the Codex event stream, and `"$@"` carries the protocol's flags through to it unchanged.
@@ -75,6 +76,7 @@ const scratch = Effect.gen(function* () {
       const line = extra.map(argument => ` "${argument}"`).join('')
       yield* fs.writeFileString(file, `#!/bin/sh\nexec "${process.execPath}" "${cli}"${line} "$@"\n`)
       yield* fs.chmod(file, 0o755)
+
       return file
     })
   return { root, home, workspace, claude: yield* shim('claude', []), codex: yield* shim('codex', ['--fake-codex']) }
@@ -102,6 +104,7 @@ const run = (dirs: Dirs, env: Readonly<Record<string, string>>) =>
           [child.stdout.pipe(Stream.decodeText(), Stream.mkString), child.stderr.pipe(Stream.decodeText(), Stream.mkString)],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, code: Number(yield* child.exitCode) } satisfies Ran
       }),
     )

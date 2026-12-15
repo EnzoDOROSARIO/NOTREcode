@@ -44,6 +44,7 @@ describe('agent mail read state across notre processes', () => {
               { concurrency: 'unbounded' },
             )
             if (Number(code) !== 0) return yield* Effect.fail(new Error(`notre ${args.join(' ')} exited ${Number(code)}: ${stderr}`))
+
             return stdout
           })
 

@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Context, Effect, Schema } from 'effect'
 
 /**
@@ -97,6 +97,7 @@ export class PresetResolveFailed extends Schema.TaggedError<PresetResolveFailed>
 export const agentPresetsResolve = defineOperation({
   id: 'agentPresets.resolve',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "The agent preset a thread's next turn runs with (its own, else the installation default), as the agent loop applies it: role prompt, model, tool policy, approvals and step cap. Read-only.",
   input: Schema.Struct({

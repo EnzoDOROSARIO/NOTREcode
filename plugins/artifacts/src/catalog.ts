@@ -195,6 +195,7 @@ export const makeCatalog = (sql: SqlClient.SqlClient) => ({
           AND NOT EXISTS (SELECT 1 FROM artifact_holders o WHERE o.artifact_id = h.artifact_id AND o.holder != ${holder})`,
       )
       yield* sql`DELETE FROM artifact_holders WHERE holder = ${holder}`
+
       return orphans.map(row => row.artifact_id)
     }).pipe(Effect.mapError(storageFailure)),
 
@@ -208,6 +209,7 @@ export const makeCatalog = (sql: SqlClient.SqlClient) => ({
       if (stored[0] !== undefined) return stored[0].key
       yield* sql`INSERT INTO artifact_handle_key (id, key) VALUES (1, ${fresh}) ON CONFLICT (id) DO NOTHING`
       const rows = yield* decodeKey(yield* sql`SELECT key FROM artifact_handle_key WHERE id = 1`)
+
       return rows[0]?.key ?? fresh
     }).pipe(Effect.mapError(storageFailure)),
 })

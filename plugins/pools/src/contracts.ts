@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { ModelRequest, TokenUsage } from '@notrecode/models/contracts'
 import { Schema } from 'effect'
 
@@ -6,16 +6,15 @@ const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const Positive = Schema.Int.check(Schema.isGreaterThan(0))
 
 /** A pool's local name. Peers address it by its resource id, `notre://<coordinator key>/pool/<id>`. */
-export const PoolName = Schema.String.check(
+const PoolName = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9._-]{0,63}$/, { message: 'a pool id is lowercase letters, digits, ".", "_" or "-", at most 64 characters' }),
 )
 
 /** A pool id or its `notre://…/pool/<id>` resource id: every operation taking a pool accepts both. */
-export const PoolRef = Schema.NonEmptyString
+const PoolRef = Schema.NonEmptyString
 
 /** Which offer a lease picks among those that match: one `pools.rank` impl per policy, plugins add more. */
-export const builtinPolicies = ['cheapest', 'least-loaded', 'owner-first', 'fair-share'] as const
-export const PolicyName = Schema.NonEmptyString
+const PolicyName = Schema.NonEmptyString
 
 /**
  * Reciprocity, the default admit guard on `pools.lease`: a member may take at most `k × given + grace` normalized
@@ -77,24 +76,24 @@ export const Member = Schema.Struct({
 export type Member = typeof Member.Type
 
 /** Compute capacity: worker labels a command may require and how many may run at once. */
-export const ComputeCapacity = Schema.TaggedStruct('Compute', {
+const ComputeCapacity = Schema.TaggedStruct('Compute', {
   labels: Schema.Array(Schema.NonEmptyString),
   slots: Positive,
 })
 
 /** A plan window the owner keeps for themselves: no call runs once the account's `window` reading passes `maxPercent`. */
-export const QuotaLimit = Schema.Struct({
+const QuotaLimit = Schema.Struct({
   /** A window id (`five_hour`) or kind (`session`, `weekly`, `monthly`); `*` for the fullest plan window. */
   window: Schema.NonEmptyString,
   maxPercent: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
 })
-export type QuotaLimit = typeof QuotaLimit.Type
+type QuotaLimit = typeof QuotaLimit.Type
 
 /**
  * Model capacity: calls to `model` (or every model of the provider for `provider/*`) on the owner's account. The call
  * runs on the owner's installation through `models.invoke` with the account pinned; only the result comes back.
  */
-export const ModelCapacity = Schema.TaggedStruct('Model', {
+const ModelCapacity = Schema.TaggedStruct('Model', {
   provider: Schema.NonEmptyString,
   model: Schema.NonEmptyString,
   /** The owner's `models.account` / ai-accounts id; omitted: whatever the owner's routing picks. Never leaves the owner. */
@@ -121,7 +120,7 @@ export const OfferInput = Schema.Struct({
  * Set by a member's installation when it forwards its offer to a remote coordinator: the offer's resource id
  * (`notre://<owner>/pool-offer/<id>`) and the invitation granting the coordinator's participant `pools.execute` on it.
  */
-export const OfferDelegate = Schema.Struct({ offer: Schema.NonEmptyString, invitation: Schema.Json })
+const OfferDelegate = Schema.Struct({ offer: Schema.NonEmptyString, invitation: Schema.Json })
 export type OfferInput = typeof OfferInput.Type
 
 export const Offer = Schema.Struct({
@@ -177,7 +176,7 @@ export const Lease = Schema.Struct({
 export type Lease = typeof Lease.Type
 
 /** Where a receipt's numbers come from: a `usage.record` the model call wrote, its `Finish` part, or `fleet.run`'s duration. */
-export const MeasuredBy = Schema.Literals(['usage.record', 'finish', 'fleet.run'])
+const MeasuredBy = Schema.Literals(['usage.record', 'finish', 'fleet.run'])
 
 export const ReceiptBody = Schema.Struct({
   id: Schema.String,
@@ -226,7 +225,7 @@ export const ModelResult = Schema.Struct({
 })
 export type ModelResult = typeof ModelResult.Type
 
-export const CommandOutcome = Schema.Struct({
+const CommandOutcome = Schema.Struct({
   exitCode: Schema.NullOr(Schema.Number),
   status: Schema.String,
   stdout: Schema.String,
@@ -244,8 +243,8 @@ export type Use = typeof Use.Type
 export const UseOutput = Schema.Union([Schema.TaggedStruct('Model', { result: ModelResult }), Schema.TaggedStruct('Command', { result: CommandOutcome })])
 export type UseOutput = typeof UseOutput.Type
 
-export const UseResult = Schema.Struct({ output: UseOutput, receipt: Receipt, lease: Lease })
-export type UseResult = typeof UseResult.Type
+const UseResult = Schema.Struct({ output: UseOutput, receipt: Receipt, lease: Lease })
+type UseResult = typeof UseResult.Type
 
 export class PoolNotFound extends Schema.TaggedError<PoolNotFound>()('PoolNotFound', { pool: Schema.String, hint: Schema.String }) {}
 
@@ -440,7 +439,7 @@ export const poolsLedger = defineOperation({
   error: PoolsError,
 })
 
-export const RankCandidate = Schema.Struct({ offer: Offer, load: Schema.Number })
+const RankCandidate = Schema.Struct({ offer: Offer, load: Schema.Number })
 
 /** The scheduling seam: one impl per policy name (`matchKey`); returns offer ids best first. */
 export const poolsRank = defineOperation({

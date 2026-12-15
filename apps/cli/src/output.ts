@@ -12,6 +12,7 @@ export type { OutputShape } from '@notrecode/cli-plugin'
 export const sinkRenderContext: Effect.Effect<{ readonly stdoutIsTerminal: boolean; readonly stderrIsTerminal: boolean }, never, Stdio.Stdio> = Effect.gen(
   function* () {
     const stdio = yield* Stdio.Stdio
+
     return { stdoutIsTerminal: yield* stdio.stdoutIsTerminal, stderrIsTerminal: yield* stdio.stderrIsTerminal }
   },
 )
@@ -23,8 +24,9 @@ const makeOutput = (write: (text: string) => Effect.Effect<void>, diagnostic: (t
   diagnostic,
 })
 
-const isBrokenPipe = (error: PlatformError.PlatformError) =>
-  error.reason._tag === 'Unknown' && Schema.is(Schema.Struct({ code: Schema.Literal('EPIPE') }))(error.reason.cause)
+const isEpipeCause = Schema.is(Schema.Struct({ code: Schema.Literal('EPIPE') }))
+
+const isBrokenPipe = (error: PlatformError.PlatformError) => error.reason._tag === 'Unknown' && isEpipeCause(error.reason.cause)
 
 /**
  * The real stdout sink. One sink for the process: `endOnDone` stays false, so a write never closes stdout. A reader that
@@ -34,6 +36,7 @@ export const stdioOutput: Layer.Layer<Output, never, Stdio.Stdio> = Layer.effect
   Output,
   Effect.gen(function* () {
     const stdio = yield* Stdio.Stdio
+
     const stdout = stdio.stdout()
     const stderr = stdio.stderr()
     const push = (sink: typeof stdout, text: string) =>
@@ -58,6 +61,7 @@ interface BufferedOutput {
 /** Test output: collects every write, in order, and each stream on its own. */
 export const bufferedOutput = Effect.gen(function* () {
   const chunks = yield* Ref.make<ReadonlyArray<{ readonly stream: 'stdout' | 'stderr'; readonly text: string }>>([])
+
   const push = (stream: 'stdout' | 'stderr') => (text: string) => Ref.update(chunks, current => [...current, { stream, text }])
   const joined = (stream?: 'stdout' | 'stderr') =>
     Effect.map(Ref.get(chunks), parts =>

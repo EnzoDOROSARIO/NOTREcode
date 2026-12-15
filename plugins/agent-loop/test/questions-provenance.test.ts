@@ -1,7 +1,9 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
@@ -22,7 +24,7 @@ import {
 import { questionContributions } from '../src/questions.ts'
 
 /**
- * Slice 1 of docs/research/thread-questions-2026-12-08.md: the record and its provenance. Where a question was asked is
+ * Slice 1 of plugins/agent-loop/README.md: the record and its provenance. Where a question was asked is
  * stored at ask time, an answer from a chat reply is only the person's after they confirm it, and an agent can withdraw
  * its own open question. The first test is Sol's (§5): a genuine "yes" proposed for the wrong question leaves it open
  * and resumes nothing.

@@ -6,11 +6,14 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./settings": "./src/settings.ts",
     "./adapter": "./src/adapter.ts",
     "./shell": "./src/shell.ts",
     "./ssh": "./src/ssh.ts",
     "./exposures": "./src/exposures.ts",
+    "./testing": "./test/harness.ts",
     "./cli/compute": "./src/cli/compute.ts",
     "./tui/compute": "./src/tui/compute.ts"
   },
@@ -18,8 +21,6 @@
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/fleet": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
-    "@notrecode/observability": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
@@ -140,6 +141,14 @@
         "remote": {
           "url": "destroying a machine drains the worker lease the coordinator holds and records the cost there; only the server that owns it can release it"
         }
+      }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "compute"
+        ],
+        "summary": "On-demand workers (the compute plugin and its provider plugins): provision a machine with a provider (local, ssh, docker), list, show, release."
       }
     ]
   }

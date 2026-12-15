@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentsList } from '@notrecode/agent-loop/contracts'
 import { accountsAdd } from '@notrecode/ai-accounts/contracts'
 import { type AgentTemplate, agentsSave, agentsTemplates } from '@notrecode/agents/contracts'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { ModelCatalog } from '@notrecode/models'
 import { Effect } from 'effect'
 import { scratch, session } from './harness.ts'
@@ -37,10 +37,13 @@ describe('agent templates', () => {
             const routes = (id: string) => byId.get(id)?.routes.map(route => `${route.model ?? ''} @ ${route.account ?? 'default'}`) ?? []
             // A route names the model as `models.list` does (`<provider>/<model>`) and the account that pays apart from it:
             // a DSH route (`<account>/<model>`) names no provider, so `models.list` never offers it and it is never ready.
+            // A shipped route never pins an account: an account id belongs to one installation, so the default names the
+            // model and the install's own account serves it (a slot or a route in the config names one on purpose).
             for (const entry of byId.values())
               for (const route of entry.routes) {
                 const provider = route.model?.split('/')[0] ?? ''
                 assert.isTrue(route.model === null || ModelCatalog.knownProviderIds.has(provider), `${entry.id}: ${route.model} names a provider`)
+                assert.isNull(route.account, `${entry.id}: ${route.model} pins an account; a shipped template names models only`)
               }
             // The role evals (plans/work/agent-profiles-and-evals.md §12): an executor told "failing test first" wrote a test
             // and looked for jj on a copy change, at four times the cheap executor's tokens; a planner asked mid-plan instead
@@ -51,24 +54,26 @@ describe('agent templates', () => {
             assert.include(brief('executor'), 'in a jj repository')
             assert.include(brief('planner'), 'what it calls and what it expects')
             assert.include(brief('planner'), 'written in the plan, not asked')
-            assert.strictEqual(routes('executor')[0], 'opencode-go/deepseek-v4.1-flash @ opencode-go-alex')
-            assert.strictEqual(routes('reconciler')[0], 'openai/gpt-6.1-terra @ codex-emialex')
-            assert.strictEqual(routes('designer')[0], 'anthropic/claude-opus-5-5 @ claude-work')
+            assert.strictEqual(routes('executor')[0], 'opencode-go/deepseek-v4.1-flash @ default')
+            assert.strictEqual(routes('reconciler')[0], 'openai/gpt-6.1-terra @ default')
+            assert.strictEqual(routes('designer')[0], 'anthropic/claude-opus-5-5 @ default')
             assert.strictEqual(byId.get('drawer')?.preset, 'drawer', 'the drawer template runs the drawer preset')
             assert.strictEqual(byId.get('drawer')?.glyph, 'ruler')
-            assert.deepStrictEqual(routes('drawer')[0], 'openai/gpt-6.1-terra @ codex-emialex')
-            // Luna is the last resort: Flash on every account that serves it comes first.
-            assert.deepStrictEqual(routes('cheap-executor').at(-1), 'openai/gpt-6-luna @ codex-alex2')
+            assert.deepStrictEqual(routes('drawer')[0], 'openai/gpt-6.1-terra @ default')
+            // Luna is the last resort: Flash first, on whichever account serves it.
+            assert.deepStrictEqual(routes('cheap-executor').at(-1), 'openai/gpt-6-luna @ default')
             assert.isTrue(
               models('cheap-executor')
                 .slice(0, -1)
                 .every(model => model === 'opencode-go/deepseek-v4.1-flash'),
             )
-            // The planner prefers Opus, then Sol (6.2 when no catalog says otherwise), then Terra.
-            assert.deepStrictEqual(routes('planner').slice(-3), [
-              'openai/gpt-6.2-sol @ codex-emialex',
-              'openai/gpt-6.2-sol @ codex-alex2',
-              'openai/gpt-6.1-terra @ codex-emialex',
+            // The planner prefers Opus, then the newest Sol its Codex CLI lists, then Terra.
+            assert.deepStrictEqual(routes('planner'), [
+              'anthropic/claude-opus-5-5 @ default',
+              'openai/gpt-6.2-sol @ default',
+              'openai/gpt-6.1-sol @ default',
+              'openai/gpt-6-sol @ default',
+              'openai/gpt-6.1-terra @ default',
             ])
             assert.strictEqual(byId.get('qa-tester')?.preset, 'qa-tester')
             for (const entry of listed) {
@@ -85,21 +90,31 @@ describe('agent templates', () => {
   )
 
   it.live(
-    'takes each account’s Sol from what its CLI lists, and 6.2 where the catalog says nothing',
+    'takes a family route from what its account CLI lists, and its first id where the catalog says nothing',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         // An older Codex CLI is offered 6.1 Sol, not 6.2: the binary does not exist, so the catalog is these ids.
         const cli = { codex: { binary: '/nonexistent/codex', models: ['gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-luna'] } }
+        const prefer = ['gpt-6.2-sol', 'gpt-6.1-sol'] as const
+        const templates = [
+          template({
+            id: 'planner',
+            routes: [
+              { provider: 'openai', account: 'codex-listed', prefer },
+              { provider: 'openai', account: 'codex-unset', prefer },
+            ],
+          }),
+        ]
         yield* session(
-          { home: dirs.home, turns: [], accounts: { profilesRoot: `${dirs.home}-profiles`, cli, probeOnSelect: false } },
+          { home: dirs.home, turns: [], accounts: { profilesRoot: `${dirs.home}-profiles`, cli, probeOnSelect: false }, agents: { templates } },
           Effect.gen(function* () {
             const kernel = yield* Kernel
-            yield* kernel.invoke(accountsAdd, { id: 'codex-alex2', kind: 'codex', displayName: 'Codex Alex2' })
+            yield* kernel.invoke(accountsAdd, { id: 'codex-listed', kind: 'codex', displayName: 'Codex Listed' })
             const planner = (yield* kernel.invoke(agentsTemplates, {})).find(entry => entry.id === 'planner')
             const sol = planner?.routes.filter(route => route.model?.includes('-sol')).map(route => `${route.model} @ ${route.account}`)
-            // codex-emialex is not set up here, so nothing lists its models: it keeps the default.
-            assert.deepStrictEqual(sol, ['openai/gpt-6.2-sol @ codex-emialex', 'openai/gpt-6.1-sol @ codex-alex2'])
+            // codex-unset is not set up here, so nothing lists its models: it keeps the first preference.
+            assert.deepStrictEqual(sol, ['openai/gpt-6.1-sol @ codex-listed', 'openai/gpt-6.2-sol @ codex-unset'])
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

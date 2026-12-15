@@ -53,6 +53,7 @@ const startServe = (options: { readonly home: string; readonly user: string }) =
       yield* host.signalGroup({ pid: Number(handle.pid), signal: 'SIGKILL' }).pipe(Effect.ignore)
       return yield* Effect.die('`notre serve` never printed its address')
     }
+
     return { url, pid: Number(handle.pid) }
   })
 
@@ -71,6 +72,7 @@ const stopServe = (pid: number) =>
     yield* host
       .isGroupAlive(pid)
       .pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: running => !running }), Effect.timeoutOption('10 seconds'))
+
     return stopped
   })
 
@@ -100,6 +102,7 @@ const runScratch = (options: { readonly cwd: string; readonly env: Record<string
       [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
       { concurrency: 'unbounded' },
     )
+
     return { code: Number(code), stdout, stderr }
   })
 
@@ -115,6 +118,7 @@ const install = Effect.gen(function* () {
   const evidence = path.join(dir, 'evidence')
   for (const directory of [home, user, project, evidence]) yield* fs.makeDirectory(directory, { recursive: true })
   yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify(config, null, 2)}\n`)
+
   return { dir, home, user, project, evidence }
 })
 
@@ -168,8 +172,8 @@ describe('shot --url against a real notre serve', () => {
         expect(shot.stdout).not.toContain(token)
         expect(shot.code, shot.stderr).toBe(0)
 
-        const desktop = path.join(evidence, 'remote-desktop.png')
-        const phone = path.join(evidence, 'remote-phone.png')
+        const desktop = path.join(evidence, 'remote-desktop.webp')
+        const phone = path.join(evidence, 'remote-phone.webp')
         expect(shot.stdout).toContain(desktop)
         expect(shot.stdout).toContain(phone)
         const sizes = yield* Effect.all([fs.stat(desktop), fs.stat(phone)])
@@ -224,7 +228,7 @@ describe('shot --url against a real notre serve', () => {
         expect(smoke.stdout).toContain('threads.get reads the created thread back')
         expect(smoke.stdout).toContain('threads.archive put it away')
 
-        for (const name of ['remote-desktop.png', 'remote-phone.png']) {
+        for (const name of ['remote-desktop.webp', 'remote-phone.webp']) {
           const file = path.join(evidence, name)
           expect(yield* fs.exists(file)).toBe(true)
           expect((yield* fs.stat(file)).size).toBeGreaterThan(5_000)

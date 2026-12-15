@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { devicesList, devicesPair, devicesSelf, relayServe } from '@notrecode/relay/contracts'
 import { migrate } from '@notrecode/storage'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
@@ -34,6 +35,7 @@ const pairedDevice = (options: { readonly deviceTtlMs: number | null; readonly a
       confirm: false,
     })
     const completed = yield* store.completePairing({ pairing: pairing.id, did: options.did ?? deviceDid, name: 'phone', sas: '0000-0000' })
+
     if (completed === undefined) throw new Error('the pairing did not complete')
     return { store, pairing, device: completed.device }
   })

@@ -113,6 +113,7 @@ export const assistX64Fallback: Check = {
         })
       const verdict = X64Fallback.judge(counts)
       yield* Checks.requireThat(verdict.ok, verdict.line, Checks.tail(result.stdout, result.stderr, 20))
+
       return Checks.passed(
         `${verdict.line}: the help session, the invite flow and carrier-iroh's no-binding branch (relays off) all ran without reaching n0`,
         Checks.quote(result.stdout, 6),

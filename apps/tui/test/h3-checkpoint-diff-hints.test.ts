@@ -9,7 +9,8 @@ import {
   checkpointOperations,
   type RewindResult,
 } from '@notrecode/checkpoints/contracts'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { localConnection } from '@notrecode/sdk'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Fiber, FileSystem, Path, Ref, Schema, type Scope } from 'effect'
@@ -110,6 +111,7 @@ const fixture = (calls: Ref.Ref<ReadonlyArray<string>>) => {
     operations: checkpointOperations,
     setup: Effect.gen(function* () {
       const turn = yield* Ref.make(0)
+
       const next = Effect.map(
         Ref.getAndUpdate(turn, index => index + 1),
         answerAt,

@@ -1,7 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, type Scope } from 'effect'
-import { ReplInput } from '../src/commands/repl.ts'
 import { recordOutput, runCliIn, scratch, startCli, withScript } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
@@ -170,19 +169,6 @@ describe.concurrent('notre repl (line mode, scripted terminal)', () => {
       }),
     20_000,
   )
-
-  it('a line typed while a turn runs steers it: plain text at the next step, /now at once, other commands wait', () => {
-    assert.deepStrictEqual(ReplInput.steerLine('  also run the tests '), { mode: 'next-step', text: 'also run the tests' })
-    assert.deepStrictEqual(ReplInput.steerLine('/now stop, use pnpm'), { mode: 'now', text: 'stop, use pnpm' })
-    assert.strictEqual(ReplInput.steerLine('/status'), undefined)
-    assert.strictEqual(ReplInput.steerLine('!ls'), undefined)
-    assert.strictEqual(ReplInput.steerLine('   '), undefined)
-  })
-
-  it('splits slash arguments like a shell with simple quotes', () => {
-    assert.deepStrictEqual(ReplInput.splitWords(`ops run threads.create '{"title":"a b"}'`), ['ops', 'run', 'threads.create', '{"title":"a b"}'])
-    assert.deepStrictEqual(ReplInput.splitWords('reject "too risky now"'), ['reject', 'too risky now'])
-  })
 })
 
 describe('notre repl on a fresh install', () => {

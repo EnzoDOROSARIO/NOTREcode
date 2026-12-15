@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { type Device, devicesList, devicesRevoke, relayStatus, type RelayStatus } from '@notrecode/relay/contracts'
 import { localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
@@ -93,6 +94,7 @@ const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>, paired: Ref.Ref<ReadonlyAr
             if (found === undefined) return yield* Effect.die(new Error(`no device ${input.id}`))
             const revoked: Device = { ...found, revokedAt: at + 120_000 }
             yield* Ref.update(paired, all => all.filter(row => row.id !== input.id))
+
             return revoked
           }),
       }),

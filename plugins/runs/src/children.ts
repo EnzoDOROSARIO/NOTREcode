@@ -1,5 +1,5 @@
 import { Effect, Option, Schema } from 'effect'
-import type { OperationDenied } from '@notrecode/kernel'
+import type { OperationDenied } from '@notrecode/kernel/errors'
 import { ChildRunFailed, RunSuspended } from './contracts.ts'
 import { describe, type RunControl } from './run-control.ts'
 import { RunScope } from './run-scope.ts'

@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Queue, Stream } from 'effect'
 import { type AgentDelivery, agentEvents, agentRun, isAgentProgress } from '../src/index.ts'
@@ -16,6 +16,7 @@ const startThread = Effect.gen(function* () {
   const kernel = yield* Kernel
   const thread = yield* kernel.invoke(threadsCreate, { title: 'attach' })
   yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Call the gate, then answer.' }] })
+
   return thread.id
 })
 
@@ -29,6 +30,7 @@ const attach = (threadId: string, after?: number) =>
       Stream.runForEach(delivery => Queue.offer(deliveries, delivery)),
       Effect.forkChild({ startImmediately: true }),
     )
+
     return deliveries
   })
 

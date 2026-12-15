@@ -5,87 +5,36 @@
  * writing `import('@notrecode/threads')` itself. One generated list rather than 70 literals over 50 files, and
  * `packages/runtime/distribution.json` decides what may be listed: a package it does not ship cannot appear here.
  */
-type PluginModules = {
-  '@notrecode/activity': typeof import('@notrecode/activity')
-  '@notrecode/advisor': typeof import('@notrecode/advisor')
-  '@notrecode/agent-browser': typeof import('@notrecode/agent-browser')
-  '@notrecode/agent-mail': typeof import('@notrecode/agent-mail')
-  '@notrecode/agent-plan': typeof import('@notrecode/agent-plan')
-  '@notrecode/agent-presets': typeof import('@notrecode/agent-presets')
+export type PluginModules = {
   '@notrecode/artifacts': typeof import('@notrecode/artifacts')
   '@notrecode/backlog': typeof import('@notrecode/backlog')
   '@notrecode/backup': typeof import('@notrecode/backup')
-  '@notrecode/best-of': typeof import('@notrecode/best-of')
-  '@notrecode/budgets': typeof import('@notrecode/budgets')
   '@notrecode/cache': typeof import('@notrecode/cache')
-  '@notrecode/carrier-iroh': typeof import('@notrecode/carrier-iroh')
-  '@notrecode/carrier-lan': typeof import('@notrecode/carrier-lan')
   '@notrecode/chat-bridge': typeof import('@notrecode/chat-bridge')
   '@notrecode/chat-discord': typeof import('@notrecode/chat-discord')
   '@notrecode/compositions': typeof import('@notrecode/compositions')
-  '@notrecode/compute': typeof import('@notrecode/compute')
-  '@notrecode/compute-docker': typeof import('@notrecode/compute-docker')
-  '@notrecode/compute-hetzner': typeof import('@notrecode/compute-hetzner')
-  '@notrecode/compute-local': typeof import('@notrecode/compute-local')
-  '@notrecode/compute-microvm': typeof import('@notrecode/compute-microvm')
-  '@notrecode/compute-ssh': typeof import('@notrecode/compute-ssh')
-  '@notrecode/decide': typeof import('@notrecode/decide')
-  '@notrecode/delegation': typeof import('@notrecode/delegation')
   '@notrecode/discovery': typeof import('@notrecode/discovery')
   '@notrecode/drafts': typeof import('@notrecode/drafts')
   '@notrecode/dsh-compat': typeof import('@notrecode/dsh-compat')
   '@notrecode/external-hooks': typeof import('@notrecode/external-hooks')
-  '@notrecode/federation': typeof import('@notrecode/federation')
-  '@notrecode/fleet': typeof import('@notrecode/fleet')
-  '@notrecode/goals': typeof import('@notrecode/goals')
-  '@notrecode/handoff': typeof import('@notrecode/handoff')
-  '@notrecode/inbox': typeof import('@notrecode/inbox')
-  '@notrecode/integration-queue': typeof import('@notrecode/integration-queue')
-  '@notrecode/invites': typeof import('@notrecode/invites')
-  '@notrecode/keep-awake': typeof import('@notrecode/keep-awake')
-  '@notrecode/launcher': typeof import('@notrecode/launcher')
   '@notrecode/leftovers': typeof import('@notrecode/leftovers')
   '@notrecode/mcp': typeof import('@notrecode/mcp')
   '@notrecode/members': typeof import('@notrecode/members')
   '@notrecode/notification-os': typeof import('@notrecode/notification-os')
-  '@notrecode/notification-routing': typeof import('@notrecode/notification-routing')
   '@notrecode/observability': typeof import('@notrecode/observability')
   '@notrecode/pairing': typeof import('@notrecode/pairing')
-  '@notrecode/participants': typeof import('@notrecode/participants')
   '@notrecode/plans': typeof import('@notrecode/plans')
-  '@notrecode/policies': typeof import('@notrecode/policies')
-  '@notrecode/pools': typeof import('@notrecode/pools')
   '@notrecode/portals': typeof import('@notrecode/portals')
-  '@notrecode/pr-steward': typeof import('@notrecode/pr-steward')
-  '@notrecode/presence': typeof import('@notrecode/presence')
-  '@notrecode/project-checks': typeof import('@notrecode/project-checks')
-  '@notrecode/prompt-stash': typeof import('@notrecode/prompt-stash')
   '@notrecode/references': typeof import('@notrecode/references')
   '@notrecode/relay': typeof import('@notrecode/relay')
   '@notrecode/reviews': typeof import('@notrecode/reviews')
-  '@notrecode/runs': typeof import('@notrecode/runs')
-  '@notrecode/secret-stores': typeof import('@notrecode/secret-stores')
-  '@notrecode/secret-vaults': typeof import('@notrecode/secret-vaults')
-  '@notrecode/self-improve': typeof import('@notrecode/self-improve')
-  '@notrecode/server-clients': typeof import('@notrecode/server-clients')
   '@notrecode/share-links': typeof import('@notrecode/share-links')
-  '@notrecode/side-chat': typeof import('@notrecode/side-chat')
-  '@notrecode/skills': typeof import('@notrecode/skills')
-  '@notrecode/spaces': typeof import('@notrecode/spaces')
   '@notrecode/starters': typeof import('@notrecode/starters')
-  '@notrecode/task-collab': typeof import('@notrecode/task-collab')
   '@notrecode/team': typeof import('@notrecode/team')
-  '@notrecode/thread-notify': typeof import('@notrecode/thread-notify')
-  '@notrecode/threads': typeof import('@notrecode/threads')
   '@notrecode/toolchain': typeof import('@notrecode/toolchain')
   '@notrecode/triggers': typeof import('@notrecode/triggers')
-  '@notrecode/tui-mcp': typeof import('@notrecode/tui-mcp')
-  '@notrecode/ui-kit': typeof import('@notrecode/ui-kit')
   '@notrecode/web-app': typeof import('@notrecode/web-app')
   '@notrecode/web-auth': typeof import('@notrecode/web-auth')
-  '@notrecode/web-tools': typeof import('@notrecode/web-tools')
-  '@notrecode/whiteboard': typeof import('@notrecode/whiteboard')
-  '@notrecode/workflows': typeof import('@notrecode/workflows')
 }
 
 /** A plugin package the core may load: one key of the generated table. */
@@ -95,86 +44,35 @@ export type PluginPackageName = keyof PluginModules
 type PluginLoaders = { [Name in PluginPackageName]: () => Promise<PluginModules[Name]> }
 
 export const pluginLoaders: PluginLoaders = {
-  '@notrecode/activity': () => import('@notrecode/activity'),
-  '@notrecode/advisor': () => import('@notrecode/advisor'),
-  '@notrecode/agent-browser': () => import('@notrecode/agent-browser'),
-  '@notrecode/agent-mail': () => import('@notrecode/agent-mail'),
-  '@notrecode/agent-plan': () => import('@notrecode/agent-plan'),
-  '@notrecode/agent-presets': () => import('@notrecode/agent-presets'),
   '@notrecode/artifacts': () => import('@notrecode/artifacts'),
   '@notrecode/backlog': () => import('@notrecode/backlog'),
   '@notrecode/backup': () => import('@notrecode/backup'),
-  '@notrecode/best-of': () => import('@notrecode/best-of'),
-  '@notrecode/budgets': () => import('@notrecode/budgets'),
   '@notrecode/cache': () => import('@notrecode/cache'),
-  '@notrecode/carrier-iroh': () => import('@notrecode/carrier-iroh'),
-  '@notrecode/carrier-lan': () => import('@notrecode/carrier-lan'),
   '@notrecode/chat-bridge': () => import('@notrecode/chat-bridge'),
   '@notrecode/chat-discord': () => import('@notrecode/chat-discord'),
   '@notrecode/compositions': () => import('@notrecode/compositions'),
-  '@notrecode/compute': () => import('@notrecode/compute'),
-  '@notrecode/compute-docker': () => import('@notrecode/compute-docker'),
-  '@notrecode/compute-hetzner': () => import('@notrecode/compute-hetzner'),
-  '@notrecode/compute-local': () => import('@notrecode/compute-local'),
-  '@notrecode/compute-microvm': () => import('@notrecode/compute-microvm'),
-  '@notrecode/compute-ssh': () => import('@notrecode/compute-ssh'),
-  '@notrecode/decide': () => import('@notrecode/decide'),
-  '@notrecode/delegation': () => import('@notrecode/delegation'),
   '@notrecode/discovery': () => import('@notrecode/discovery'),
   '@notrecode/drafts': () => import('@notrecode/drafts'),
   '@notrecode/dsh-compat': () => import('@notrecode/dsh-compat'),
   '@notrecode/external-hooks': () => import('@notrecode/external-hooks'),
-  '@notrecode/federation': () => import('@notrecode/federation'),
-  '@notrecode/fleet': () => import('@notrecode/fleet'),
-  '@notrecode/goals': () => import('@notrecode/goals'),
-  '@notrecode/handoff': () => import('@notrecode/handoff'),
-  '@notrecode/inbox': () => import('@notrecode/inbox'),
-  '@notrecode/integration-queue': () => import('@notrecode/integration-queue'),
-  '@notrecode/invites': () => import('@notrecode/invites'),
-  '@notrecode/keep-awake': () => import('@notrecode/keep-awake'),
-  '@notrecode/launcher': () => import('@notrecode/launcher'),
   '@notrecode/leftovers': () => import('@notrecode/leftovers'),
   '@notrecode/mcp': () => import('@notrecode/mcp'),
   '@notrecode/members': () => import('@notrecode/members'),
   '@notrecode/notification-os': () => import('@notrecode/notification-os'),
-  '@notrecode/notification-routing': () => import('@notrecode/notification-routing'),
   '@notrecode/observability': () => import('@notrecode/observability'),
   '@notrecode/pairing': () => import('@notrecode/pairing'),
-  '@notrecode/participants': () => import('@notrecode/participants'),
   '@notrecode/plans': () => import('@notrecode/plans'),
-  '@notrecode/policies': () => import('@notrecode/policies'),
-  '@notrecode/pools': () => import('@notrecode/pools'),
   '@notrecode/portals': () => import('@notrecode/portals'),
-  '@notrecode/pr-steward': () => import('@notrecode/pr-steward'),
-  '@notrecode/presence': () => import('@notrecode/presence'),
-  '@notrecode/project-checks': () => import('@notrecode/project-checks'),
-  '@notrecode/prompt-stash': () => import('@notrecode/prompt-stash'),
   '@notrecode/references': () => import('@notrecode/references'),
   '@notrecode/relay': () => import('@notrecode/relay'),
   '@notrecode/reviews': () => import('@notrecode/reviews'),
-  '@notrecode/runs': () => import('@notrecode/runs'),
-  '@notrecode/secret-stores': () => import('@notrecode/secret-stores'),
-  '@notrecode/secret-vaults': () => import('@notrecode/secret-vaults'),
-  '@notrecode/self-improve': () => import('@notrecode/self-improve'),
-  '@notrecode/server-clients': () => import('@notrecode/server-clients'),
   '@notrecode/share-links': () => import('@notrecode/share-links'),
-  '@notrecode/side-chat': () => import('@notrecode/side-chat'),
-  '@notrecode/skills': () => import('@notrecode/skills'),
-  '@notrecode/spaces': () => import('@notrecode/spaces'),
   '@notrecode/starters': () => import('@notrecode/starters'),
-  '@notrecode/task-collab': () => import('@notrecode/task-collab'),
   '@notrecode/team': () => import('@notrecode/team'),
-  '@notrecode/thread-notify': () => import('@notrecode/thread-notify'),
-  '@notrecode/threads': () => import('@notrecode/threads'),
   '@notrecode/toolchain': () => import('@notrecode/toolchain'),
   '@notrecode/triggers': () => import('@notrecode/triggers'),
-  '@notrecode/tui-mcp': () => import('@notrecode/tui-mcp'),
-  '@notrecode/ui-kit': () => import('@notrecode/ui-kit'),
   '@notrecode/web-app': () => import('@notrecode/web-app'),
   '@notrecode/web-auth': () => import('@notrecode/web-auth'),
-  '@notrecode/web-tools': () => import('@notrecode/web-tools'),
-  '@notrecode/whiteboard': () => import('@notrecode/whiteboard'),
-  '@notrecode/workflows': () => import('@notrecode/workflows'),
 }
 
 /** The packages `notre serve --hot` imported afresh since their source changed (`hot-plugins.ts`); empty otherwise. */

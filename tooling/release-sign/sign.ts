@@ -32,6 +32,7 @@ const signSums = (input: { readonly sums: string; readonly seed: string }) =>
   Effect.gen(function* () {
     const service = yield* Signature.Signature
     const privateKey = yield* Signature.privateKey(Signature.ed25519, fromBase64(input.seed))
+
     return signatureText(yield* service.sign(privateKey, encoder.encode(input.sums)))
   }).pipe(Effect.provide(cryptography))
 
@@ -43,18 +44,19 @@ export const generateReleaseKey = () =>
   Effect.gen(function* () {
     const service = yield* Signature.Signature
     const pair = yield* service.generateKeyPair(Signature.ed25519)
+
     return { seed: toBase64(yield* Signature.toBytes(pair.privateKey)), publicKey: toBase64(yield* Signature.toBytes(pair.publicKey)) }
   }).pipe(Effect.provide(cryptography))
 
 /** Reads `<dir>/SHA256SUMS` and writes `<dir>/SHA256SUMS.sig` beside it; returns the path it wrote. */
-export const signDist = (input: { readonly dir: string; readonly seed: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const sums = path.join(input.dir, sumsFile)
-    const signature = path.join(input.dir, signatureFile)
-    const text = yield* fs.readFileString(sums)
-    // The signature covers the file's bytes as they sit on disk, so the read is the one the release ships.
-    yield* fs.writeFileString(signature, yield* signSums({ sums: text, seed: input.seed }))
-    return { sums, signature }
-  })
+export const signDist = Effect.fn('sign dist')(function* (input: { readonly dir: string; readonly seed: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const sums = path.join(input.dir, sumsFile)
+  const signature = path.join(input.dir, signatureFile)
+  const text = yield* fs.readFileString(sums)
+  // The signature covers the file's bytes as they sit on disk, so the read is the one the release ships.
+  yield* fs.writeFileString(signature, yield* signSums({ sums: text, seed: input.seed }))
+
+  return { sums, signature }
+})

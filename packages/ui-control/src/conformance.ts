@@ -68,16 +68,15 @@ const failure = (controller: string, check: string, message: string, hint: strin
 const expect = (controller: string, check: string, condition: boolean, message: string, hint: string) =>
   condition ? Effect.void : Effect.fail(failure(controller, check, message, hint))
 
-const withController = (
+const withController = Effect.fn('with controller')(function* (
   fixture: UiControllerFixture,
   check: string,
   body: (controller: UiController, signals: UiControllerSignals) => Effect.Effect<void, UiConformanceFailure>,
-): Effect.Effect<void, UiConformanceFailure> =>
-  Effect.gen(function* () {
-    const signals: UiControllerSignals = { started: yield* Deferred.make<void>(), gate: yield* Deferred.make<void>() }
-    const controller = yield* fixture.make(signals)
-    yield* body(controller, signals)
-  })
+): Effect.fn.Return<void, UiConformanceFailure> {
+  const signals: UiControllerSignals = { started: yield* Deferred.make<void>(), gate: yield* Deferred.make<void>() }
+  const controller = yield* fixture.make(signals)
+  yield* body(controller, signals)
+})
 
 /**
  * The result of a call the fixture says is permitted, or a failure naming the refusal that stopped it: the other half of
@@ -117,18 +116,16 @@ const refusalOf = (call: Effect.Effect<unknown, UiCommandRefused>, controller: s
     ),
   )
 
-/** The last record in the log, or a failure saying the log is empty when the call should have left one. */ const lastRecord = (
-  controller: UiController,
-  controllerName: string,
-  check: string,
-): Effect.Effect<UiCommandRecord, UiConformanceFailure> =>
-  Effect.gen(function* () {
+/** The last record in the log, or a failure saying the log is empty when the call should have left one. */ const lastRecord = Effect.fn('last record')(
+  function* (controller: UiController, controllerName: string, check: string): Effect.fn.Return<UiCommandRecord, UiConformanceFailure> {
     const records = yield* controller.records()
     const last = records[records.length - 1]
     if (last === undefined)
       return yield* Effect.fail(failure(controllerName, check, 'the log is empty after a call', 'Record every call, a refused one included.'))
+
     return last
-  })
+  },
+)
 
 const listsCommands = (fixture: UiControllerFixture): UiConformanceCheck => {
   const check = 'lists its commands with authority, preconditions and affected paths'
@@ -449,6 +446,7 @@ const settlesAsSignal = (fixture: UiControllerFixture): UiConformanceCheck => {
             yield* each.run(fixture.guarded.id, fixture.guarded.input, humanCaller).pipe(Effect.exit)
             yield* each.run(fixture.human.id, fixture.human.input, agentCaller).pipe(Effect.exit)
             yield* each.settled()
+
             return { records: yield* each.records(), snapshot: yield* each.snapshot() }
           })
         const again = yield* fixture.make({ started: yield* Deferred.make<void>(), gate: yield* Deferred.make<void>() })

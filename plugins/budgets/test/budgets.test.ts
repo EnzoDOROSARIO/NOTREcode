@@ -1,9 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
 import { inboxList } from '@notrecode/inbox/contracts'
-import { CurrentInvocation, Kernel, withInvocation } from '@notrecode/kernel'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
-import { usageReport } from '@notrecode/observability'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { runsGet, runsWatch } from '@notrecode/runs'
 import { messagesList, messagesSend, messagesWatch, type Message, threadsCreate } from '@notrecode/threads/contracts'
 import { type Fire, triggersFire, triggersHistory, triggersRun, wakeMe } from '@notrecode/triggers/contracts'
@@ -24,6 +25,7 @@ const textOf = (message: Message) => message.parts.flatMap(part => (part._tag ==
 const notificationTitles = Effect.gen(function* () {
   const kernel = yield* Kernel
   const page = yield* kernel.invoke(inboxList, { status: 'all' })
+
   return page.items
     .filter(item => item.notification?.producer === 'budgets')
     .map(item => item.title)

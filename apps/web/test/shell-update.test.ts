@@ -8,8 +8,9 @@ import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { Effect, Layer, Stream } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
+import { newThreadModelKey } from '../src/web/shell/new-thread-model.ts'
 import { lastThreadPanelKey } from '../src/web/shell/last-thread.ts'
-import { railOfferedKey } from '../src/web/shell/rail-offers.ts'
+import { railOfferedKey } from '@notrecode/web-plugin/rail-offers'
 import { SettingsSectionsMessage } from '../src/web/shell/settings-sections-part.ts'
 import { type ShellBodyRequirements, ShellLayout } from '../src/web/shell/shell-layout.ts'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
@@ -48,6 +49,7 @@ const fresh = (): void => {
   globalThis.localStorage.removeItem(layoutKey)
   globalThis.localStorage.removeItem(railOfferedKey)
   globalThis.localStorage.removeItem(lastThreadPanelKey)
+  globalThis.localStorage.removeItem(newThreadModelKey)
 }
 
 /** The page's place writer and the layers its Commands run with, for one case. */
@@ -70,6 +72,7 @@ const harness = Effect.gen(function* () {
           if (!Component.isNoop(produced)) pending.push(produced)
         }
       }
+
       return current
     })
 
@@ -244,7 +247,7 @@ describe('the Effect UI shell writes one entry per place, and Back returns to it
         settings,
         ShellMessage.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.Opened({ value: 'plugins', push: true }) }),
       )
-      globalThis.history.replaceState(null, '', `${search()}&pluginsQ=git&p.usage.range=7d`)
+      globalThis.history.replaceState(null, '', `${search()}&configQ=git&p.usage.range=7d`)
       const settingsPanel = shownPanel(section)?.id ?? ''
 
       const thread = yield* page.step(section, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: 'p1' }) }))
@@ -255,7 +258,7 @@ describe('the Effect UI shell writes one entry per place, and Back returns to it
 
       yield* page.step(usage, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: settingsPanel }) }))
       assert.include(search(), 'settings=plugins')
-      assert.include(search(), 'pluginsQ=git', 'the search the person left Settings with is back')
+      assert.include(search(), 'configQ=git', 'the search the person left Settings with is back')
     }).pipe(Effect.scoped),
   )
 
@@ -421,23 +424,55 @@ describe('a reload keeps the thread you used last', () => {
   )
 })
 
+describe('a new thread starts on the model picked last (owner, 2026-12-13)', () => {
+  const pickOpus = ShellMessage.PickerApplied({ agent: 'claude-code', model: 'claude-code/opus', account: '', accountName: '', effort: '' })
+  const newThreadView = (model: ShellModel) => {
+    const panel = shownPanel(model)
+    assert.strictEqual(panel === undefined ? undefined : ShellLayout.threadOf(panel), '', 'the shown tab is the new-thread page')
+    const view = panel === undefined ? undefined : model.threads[panel.id]?.threadView
+    if (view === undefined) throw new Error('the new-thread page has no panel')
+    return view
+  }
+
+  it.effect('a pick in a thread is what the next New thread starts on, also after a reload, until Use for new threads', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const picked = yield* page.step(yield* page.withThreadA, pickOpus)
+      assert.strictEqual(picked.newThreadModel?.route?.model, 'claude-code/opus')
+
+      const fresher = yield* page.step(picked, ShellMessage.RequestedThreadPanel({ request: { threadId: '', title: '', newTab: true, panel: '' } }))
+      const started = newThreadView(yield* page.step(fresher, ShellMessage.SyncedThreadPanels()))
+      assert.isTrue(started.agentPicked, 'the new-thread page starts on a pick, not on the installation route')
+      assert.strictEqual(started.route?.model, 'claude-code/opus')
+      assert.strictEqual(started.agent.id, 'claude-code')
+
+      assert.strictEqual(shell.init('').model.newThreadModel?.route?.model, 'claude-code/opus', 'a reload of this browser keeps the pick')
+
+      const handed = yield* page.step(picked, ShellMessage.InstallationRouteSaved())
+      assert.isNull(handed.newThreadModel, 'Use for new threads names what new threads start on')
+      assert.isNull(shell.init('').model.newThreadModel)
+    }).pipe(Effect.scoped),
+  )
+})
+
 describe('a view shown again reads what the address bar gets back', () => {
   it.effect('the stash putting Discover’s filters back is a URL change its view hears, as it hears Back (owner round 34 item 6)', () =>
     Effect.gen(function* () {
       fresh()
-      globalThis.history.replaceState(null, '', '/?panel=p1&view=discover&discoverQ=collaboration&discoverView=list')
+      globalThis.history.replaceState(null, '', '/?panel=p1&view=discover&p.discover.q=collaboration&p.discover.layout=list')
       const write = makePlaceWriter()
       const owners = ['discover', 'settings']
       const discover = { thread: '', panel: 'p1', view: 'discover', settings: '' }
       write(discover, '', { owners, showing: ['discover'] })
       write({ thread: 'tA', panel: 'p2', view: 'thread', settings: '' }, '', { owners, showing: [] })
-      assert.notInclude(search(), 'discoverQ=collaboration', 'a hidden view’s needle leaves the address bar')
+      assert.notInclude(search(), 'p.discover.q=collaboration', 'a hidden view’s needle leaves the address bar')
       let heard = 0
       yield* Effect.forkScoped(Stream.runForEach(PageUrl.changes, () => Effect.sync(() => heard++)))
       yield* Effect.yieldNow
       write(discover, '', { owners, showing: ['discover'] })
       yield* Effect.yieldNow
-      assert.include(search(), 'discoverQ=collaboration&discoverView=list')
+      assert.include(search(), 'p.discover.q=collaboration&p.discover.layout=list')
       assert.strictEqual(heard, 1, 'the view that was drawn before the filters came back reads them now')
       write(discover, '', { owners, showing: ['discover'] })
       yield* Effect.yieldNow
@@ -446,25 +481,48 @@ describe('a view shown again reads what the address bar gets back', () => {
   )
 })
 
-describe('the picker hands the caret back to its chip once', () => {
-  it.effect('one Escape closes it twice (the popover’s Closed, then the shell’s DismissedOverlays) and moves the focus once', () =>
+describe('the model seat’s picker is the seat’s own', () => {
+  it.effect('the page reports it open, and dismissing the overlays asks the seat to close it', () =>
     Effect.gen(function* () {
       fresh()
       const page = yield* harness
-      const opened = yield* page.step(yield* page.withThreadA, ShellMessage.ToggledPicker())
-      assert.isTrue(opened.picker.open)
+      const thread = yield* page.withThreadA
+      const opened = shell.update(thread, ShellMessage.ChangedSeatPopover({ anchor: 'composer-card' }))
+      assert.strictEqual(opened.model.seatPopover, 'composer-card')
+      assert.deepStrictEqual(
+        shell.update(opened.model, ShellMessage.DismissedOverlays()).commands.map(command => command.name),
+        ['AskSeat'],
+      )
+      const closed = shell.update(opened.model, ShellMessage.ChangedSeatPopover({ anchor: '' }))
+      assert.deepStrictEqual(shell.update(closed.model, ShellMessage.DismissedOverlays()).commands, [])
+    }).pipe(Effect.scoped),
+  )
+})
 
-      const closed = shell.update(opened, ShellMessage.ClosedPicker())
-      assert.isFalse(closed.model.picker.open)
+describe('a composer popover hands the caret back once', () => {
+  it.effect('one Escape closes it twice (the popover’s close command, then the shell’s DismissedOverlays) and moves the focus once', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const opened = yield* page.step(yield* page.withThreadA, ShellMessage.OpenedComposerPopover({ item: 'mcp.servers' }))
+      assert.strictEqual(opened.composerPopover, 'mcp.servers')
+
+      // The caret goes back to the draft on a wide page. The page boots phone-sized, where closing moves nothing on
+      // purpose: a phone's keyboard would rise unasked over the thread (dogfood 2026-12-05 d-phone #5).
+      const close = ShellMessage.OpenedComposerPopover({ item: '' })
+      assert.deepStrictEqual(shell.update(opened, close).commands, [], 'a phone keeps its keyboard down')
+      const wide = yield* page.step(opened, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: false }) }))
+      const closed = shell.update(wide, close)
+      assert.strictEqual(closed.model.composerPopover, '')
       assert.deepStrictEqual(
         closed.commands.map(command => command.name),
         ['MoveFocus'],
-        'the close that found it open gives the focus back to the chip',
+        'the close that found it open gives the focus back to the draft',
       )
 
       // The second close finds nothing to close, so it moves nothing: its command lands a task later, after the person
-      // has typed in the composer, and pulls the caret back to the chip (the redesign walk lost its second message so).
-      assert.deepStrictEqual(shell.update(closed.model, ShellMessage.ClosedPicker()).commands, [])
+      // has typed in the composer, and pulls the caret back (the redesign walk lost its second message so).
+      assert.deepStrictEqual(shell.update(closed.model, close).commands, [])
       assert.deepStrictEqual(shell.update(closed.model, ShellMessage.DismissedOverlays()).commands, [])
     }).pipe(Effect.scoped),
   )

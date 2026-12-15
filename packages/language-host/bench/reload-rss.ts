@@ -6,12 +6,15 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host, layerNode } from '@notrecode/host'
-import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { makePluginHost } from '@notrecode/plugin-host'
 import { Effect, FileSystem, Layer, Path, Stdio } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { makeLanguageHost } from '../src/index.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const grant = { read: [], write: [], childProcess: false, net: false, secrets: [], operations: [] }
 const payload = (round: number) => `${round}:${'x'.repeat(256 * 1024)}`
@@ -26,6 +29,7 @@ const base = definePlugin({
 const rssMb = Effect.gen(function* () {
   for (let index = 0; index < 3; index++) globalThis.gc?.()
   const usage = yield* (yield* Host).memory
+
   return { rss: usage.rss / 1024 / 1024, retained: (usage.heapUsed + usage.external) / 1024 / 1024 }
 })
 
@@ -36,14 +40,14 @@ const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   // Inside the package (gitignored `.runtime/`) so an isolated child resolves `@notrecode/kernel` and `effect` like an installed plugin.
-  const work = path.join(yield* path.fromFileUrl(new URL('../.runtime', import.meta.url)), `rss-${Date.now()}`)
+  const work = path.join(yield* path.fromFileUrl(new URL('../.runtime', import.meta.url)), `rss-${WallClock.currentTimeMillis()}`)
   yield* fs.makeDirectory(work, { recursive: true })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(work, { recursive: true })))
   const plugins = path.join(work, 'plugins')
   yield* fs.makeDirectory(plugins)
   const examples = yield* path.fromFileUrl(new URL('../examples', import.meta.url))
   const relative = (directory: string) => path.relative(plugins, directory)
-  const kernelUrl = import.meta.resolve('@notrecode/kernel')
+  const kernelUrl = import.meta.resolve('@notrecode/kernel/plugin')
   const effectUrl = import.meta.resolve('effect')
   const tagsScript = yield* fs.readFileString(path.join(examples, 'lua', 'tags.lua'))
   const luaScript = (round: number) => tagsScript.replace('return {', `local payload = '${payload(round)}'\nreturn {`)
@@ -59,7 +63,7 @@ const program = Effect.gen(function* () {
         return Effect.andThen(
           fs.writeFileString(
             path.join(work, 'plugin.ts'),
-            `import { definePlugin } from '@notrecode/kernel'\nimport { Effect } from 'effect'\nexport const payload = '${payload(round)}'\nexport default definePlugin({ id: 'bench', version: '1.0.${round}', setup: Effect.succeed([]) })\n`,
+            `import { definePlugin } from '@notrecode/kernel/plugin'\nimport { Effect } from 'effect'\nexport const payload = '${payload(round)}'\nexport default definePlugin({ id: 'bench', version: '1.0.${round}', setup: Effect.succeed([]) })\n`,
           ),
           fs.writeFileString(
             file,

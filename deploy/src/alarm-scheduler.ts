@@ -1,5 +1,6 @@
 import type { DurableObjectStorage } from '@cloudflare/workers-types'
 import { Option, Schema } from 'effect'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * A wake a caller schedules: the instant it is due (epoch millis), the thread it belongs to, and an opaque JSON payload
@@ -98,7 +99,7 @@ export class AlarmScheduler {
 
   /** Stores a wake and arms the alarm for the earliest pending instant; an instant already past fires on the next tick. */
   async schedule(request: NewWake): Promise<Wake> {
-    const wake: Wake = { id: crypto.randomUUID(), at: request.at, thread: request.thread, payload: request.payload, firedAt: null }
+    const wake: Wake = { id: WallClock.randomId(), at: request.at, thread: request.thread, payload: request.payload, firedAt: null }
     await this.#storage.transaction(async txn => {
       await txn.put(keyOf(wake.id), wake)
       await arm(txn)

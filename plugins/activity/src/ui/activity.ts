@@ -96,6 +96,7 @@ export class LoadActivity extends Command.Service<LoadActivity>()('activity-isla
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ since, level, kinds }: { readonly since: string; readonly level: string; readonly kinds: ReadonlyArray<string> }) =>
         client
           .invoke(activityList, {
@@ -348,7 +349,7 @@ const filterMenu = ActivityDef.fragment((h, model: ActivityModel, menu: FilterMe
               .class(headerChip.entry)
               .children(
                 h.span.class(styles.choiceLabel).children(kind),
-                count === undefined ? null : h.span.attr('data-filter-count', '').class(styles.choiceCount).children(count),
+                count !== undefined && h.span.attr('data-filter-count', '').class(styles.choiceCount).children(count),
                 indicator === undefined ? h.span.class(styles.check) : indicator.children('✓'),
               )
           }),
@@ -454,7 +455,7 @@ const entryRow = ActivityDef.fragment((h, model: ActivityModel, run: ActivityRun
             .class(styles.badge, row.level === 'error' ? panelClasses.chipDanger : row.level === 'warn' ? panelClasses.chipWarning : panelClasses.chip)
             .children(row.kind),
           h.span.attr('data-activity-title', '').class(styles.title).children(row.title),
-          run.ids.length === 1 ? null : h.span.attr('data-activity-repeat', String(run.ids.length)).class(panelClasses.chip).children(`×${run.ids.length}`),
+          run.ids.length !== 1 && h.span.attr('data-activity-repeat', String(run.ids.length)).class(panelClasses.chip).children(`×${run.ids.length}`),
         ),
       ...(open
         ? [
@@ -489,12 +490,11 @@ const kindReport = ActivityDef.fragment((h, report: KindRow) =>
     .class(styles.report)
     .children(
       h.span.attr('data-kind-text', '').class(styles.reportText).children(reportText(report)),
-      report.state === 'unavailable'
-        ? Button(h, { props: { type: 'button' }, onPress: ActivityMessage.ClickedPlugins() })
-            .attr('data-kind-action', report.kind)
-            .class(buttonClasses.secondarySm)
-            .children('Plugins')
-        : null,
+      report.state === 'unavailable' &&
+        Button(h, { props: { type: 'button' }, onPress: ActivityMessage.ClickedPlugins() })
+          .attr('data-kind-action', report.kind)
+          .class(buttonClasses.secondarySm)
+          .children('Plugins'),
     ),
 )
 
@@ -506,12 +506,11 @@ const filterBar = ActivityDef.fragment((h, model: ActivityModel) =>
     .children(
       h.div.class(styles.wideFilters).children(...wideMenus.map(menu => filterMenu(h, model, menu))),
       h.div.class(styles.narrowFilters).children(filterMenu(h, model, 'all')),
-      activeFilters(model) === 0
-        ? null
-        : Button(h, { props: { type: 'button' }, onPress: ActivityMessage.ClickedClear() })
-            .attr('data-filter-clear', '')
-            .class(buttonClasses.ghostSm)
-            .children('Clear'),
+      activeFilters(model) !== 0 &&
+        Button(h, { props: { type: 'button' }, onPress: ActivityMessage.ClickedClear() })
+          .attr('data-filter-clear', '')
+          .class(buttonClasses.ghostSm)
+          .children('Clear'),
     ),
 )
 
@@ -545,7 +544,7 @@ export const ActivityNoDeps = ActivityDef.make({
     ClosedMenu: $ => $.evolve({ menu: '' }),
     ClickedEntry: ($, { id }) => $.evolve({ expanded: id }).run(activityUrl.save({ entry: id })),
     ClickedRetry: $ => $.evolve({ error: '' }).run(load($.model)),
-    ClickedPlugins: $ => $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugins' } })),
+    ClickedPlugins: $ => $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:plugins' } })),
     FilteredByUrl: ($, { since, level, kinds, entry }) => {
       const kindsFilter = [...kinds]
       return $.evolve({ since, level, kindsFilter, expanded: entry, error: '' }).run(load({ ...$.model, since, level, kindsFilter }))

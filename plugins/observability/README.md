@@ -52,7 +52,24 @@ hour             	  calls	      in	     out	         cached (hit)	   cost	  esti
 
 The store's own reads are not traced: a call to `traces.list` or `traces.get` writes no span, so a page that refreshes the trace list never pushes the work it looks for out of its newest window. Helper checks that run outside an operation carry no span of their own for the same reason (the operation's span covers them).
 
-All of them are exposed on every channel (`plugins/mcp/src/harness-exposures.ts` holds their render specs): `notre traces list`, `notre traces get <trace>`, `notre runs inspect <run>`, `notre health list`, `notre health dismiss --key …`, MCP tools, agent tools and Settings › Traces in the web UI (`apps/web/src/web/views/traces*.ts`, lazy). Recorded output: `apps/cli/artifacts/{traces-list,traces-get,runs-inspect,health-list,health-inbox}.txt`; screenshots: `apps/web/artifacts/traces-{desktop,phone}-*.png`.
+All of them are exposed on every channel (`plugins/mcp/src/harness-exposures.ts` holds their render specs): `notre traces list`, `notre traces get <trace>`, `notre runs inspect <run>`, `notre health list`, `notre health dismiss --key …`, MCP tools, agent tools and Settings › Traces in the web UI (`apps/web/src/web/views/traces*.ts`, lazy). Recorded output: `plugins/observability/artifacts/{traces-list,traces-get,runs-inspect,health-list,health-inbox}.txt`; screenshots: `plugins/observability/artifacts/traces-{desktop,phone}-*.png`.
+
+### The Usage page
+
+Observe › Usage copies dshfiles' Usage page: four tabs (Overview, Quota, Requests, Tools) under one filter bar whose
+range, grain, group and purpose live in the URL; totals with the change against the previous period; stacked bars over
+time with an "Other" bucket past six series (OpenAI's usage dashboard); the fan of curves showing where the spend went;
+a sortable distribution table; a daily calendar; token split, cache hit ratio, requests and failures, and TTFT and
+duration percentiles; top threads by cost; and a searchable request log, which Cursor users missed when it left their
+dashboard. Quota shows each account's windows beside what it cost in the window; Tools reads the trace store's
+operations. Three things none of those pages do:
+
+1. One read (`usage.dashboard`) feeds the page, the CLI, MCP and agents, so every caller sees the figures the charts draw.
+2. Day bars break at the reader's midnight (`utcOffsetMinutes`), not at UTC midnight.
+3. Failures are recorded by the models plugin with a typed reason (`rate-limited`, `overloaded`), not inferred from logs.
+
+There is no CSV export in the page: every read is a CLI and MCP tool with `--json`. Drilling a bar down to the minute is
+not built; the hour grain covers it.
 
 ### Runtime config
 
@@ -90,7 +107,7 @@ OTLP header values must be `secret:ALIAS` references; they are resolved server-s
 ## Use
 
 ```ts
-import { layer as kernelLayer } from '@notrecode/kernel'
+import { layer as kernelLayer } from '@notrecode/kernel/kernel'
 import { Layer } from 'effect'
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { decisionRing, makeDecisionsPlugin, sqlUsageStore, tracerLayer, tracingPlugin, usagePlugin } from '@notrecode/observability'
@@ -116,7 +133,7 @@ A model plugin calls `invoke(usageRecord, { … })` after each provider call, wi
 4. **Budgets left this package** for [`@notrecode/budgets`](../budgets/README.md): its guard reads running totals projected from `usage.record` facts instead of one `usage.report` per call (4.2–4.7 ms per call at 20 000 entries against 17–23 µs, its bench).
 5. **Exporter seam is Effect's `Tracer`.** `exportingTracer` subclasses `NativeSpan` and hands each ended span to `SpanExporter.export` as a `FinishedSpan` (ids, timing, attributes, status). An OpenTelemetry plugin implements `SpanExporter`, or replaces the `Tracer` layer entirely.
 6. **The SQL store migrates itself** with a local helper that writes the same `_migrations (plugin, id)` ledger as the storage plugin's `migrate`, so switching to the shared helper later keeps applied migrations applied.
-7. **`@notrecode/observability/contracts`** exports the usage and decisions contracts without the SQLite store; the web's Usage panel imports it.
+7. **`@notrecode/observability/usage` and `@notrecode/observability/decisions`** export the usage and decision-log contracts without the SQLite store; `usage.record` and `usage.report` live in `@notrecode/runtime-contracts/usage`, which a hosted profile records through without this plugin.
 8. **The tracing plugin installs its own tracer** (`Effect.withTracer` inside its `around`) when a store or exporter is configured, so no entry point wiring is needed and every span inside a call (runs' `run activity`, `model call`, …) lands in the same trace. An operation span whose parent is a span of another tracer (a server's long-lived connection span) starts its own trace; a propagated `ExternalSpan` parent is kept, so distributed traces continue (`trace-store.test.ts`). Interrupt-only exits (a closed subscription) end `ok`.
 9. **OTLP: adopt the encoding, own the batcher.** Effect 4.1's `effect/observability` provides the OTLP/HTTP JSON wire format (`OtlpSerialization.layerJson`, `OtlpResource`); its `OtlpExporter` only logs failures and forks one export per full batch, so the exporter here is a small bounded batcher (`maxQueue` dropping queue, one request in flight, bounded retries) that reports failed batches and dropped spans to `health.report` and flushes on unload. Metrics export is not built: Effect's `OtlpMetrics` reads the global metric registry, which notrecode does not feed yet.
 10. **`effect/sql` spans are dropped by default** (`includeDatabase: false`): a single `agent.turn` writes ~80 operation and work spans but several hundred with every query. A dropped span's children become roots of the tree (rare: an operation called inside a SQL transaction).

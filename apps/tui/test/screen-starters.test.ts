@@ -30,6 +30,7 @@ const scratchProject = (root: string) =>
     yield* fs.writeFileString(path.join(root, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n")
     yield* fs.writeFileString(path.join(root, 'src', 'queue.ts'), 'export const drain = 1\n// TODO: queue drains twice on restart\n')
     yield* fs.writeFileString(path.join(root, 'src', 'queue.test.ts'), 'test("drains", () => {})\n')
+
     return root
   })
 

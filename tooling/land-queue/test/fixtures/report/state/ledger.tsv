@@ -1,0 +1,35 @@
+1	2026-12-10 09:30:00	l-intro	queued	by=land-line
+1	2026-12-10 09:31:00	l-intro	running	batch of 1 on m1-perso
+1	2026-12-10 09:32:00	l-intro	pushed	(git batch of 1) 3333333333333333333333333333333333333333 gate 2m00s (install 0 typecheck 12 lint 14 fmt 1 regen 9 map 4 features 2 tests 61 system 20 s; cache hits 0; unit selected 3)
+2	2026-12-10 10:00:00	l-requeued	queued	by=land-line
+2	2026-12-10 10:01:00	l-requeued	running	batch of 1 on m1-perso
+2	2026-12-10 10:05:00	l-requeued	refused	NOT_PUSHED agent-imp-l-requeued gate=tests first=reds new=1 already-red-on-main=0 flaky=0; first new: plugins/demo/test/a.test.ts > a demo > fails
+2	2026-12-10 10:20:00	l-requeued	queued	by=land-line
+2	2026-12-10 10:21:00	l-requeued	running	batch of 1 on m1-perso
+2	2026-12-10 10:25:00	l-requeued	pushed	(git batch of 1) 1111111111111111111111111111111111111111 gate 2m00s (install 0 typecheck 12 lint 14 fmt 1 regen 9 map 4 features 2 tests 61 system 20 s; cache hits 0; unit selected 3)
+3	2026-12-10 10:30:00	l-noverdict	queued	by=land-line
+3	2026-12-10 10:31:00	l-noverdict	running	batch of 1 on m1-perso
+3	2026-12-10 10:40:00	l-noverdict	host-failed	gate over its 600 s budget (selected)
+3	2026-12-10 10:50:00	l-noverdict	queued	re-added after no verdict
+3	2026-12-10 10:51:00	l-noverdict	running	batch of 1 on m1-perso
+3	2026-12-10 11:00:00	l-noverdict	pushed	(git batch of 1) 2222222222222222222222222222222222222222 gate 2m00s (install 0 typecheck 12 lint 14 fmt 1 regen 9 map 4 features 2 tests 61 system 20 s; cache hits 0; unit selected 3)
+4	2026-12-10 11:10:00	l-held	queued	by=land-line
+4	2026-12-10 11:11:00	l-held	running	batch of 1 on m1-perso
+4	2026-12-10 11:20:00	l-held	held	waiting for a green main (base reds)
+5	2026-12-10 11:30:00	l-abandoned	queued	by=land-line
+5	2026-12-10 11:31:00	l-abandoned	running	batch of 1 on m1-perso
+5	2026-12-10 11:40:00	l-abandoned	refused	CONFLICTS plans/work/x.md README.md
+6	2026-12-10 11:50:00	l-odd	queued	by=land-line
+6	2026-12-10 11:51:00	l-odd	running	batch of 1 on m1-perso
+6	2026-12-10 11:52:00	l-odd	refused	the queue never saw this
+7	2026-12-10 13:05:00	l-broken	queued	by=land-line
+7	2026-12-10 13:06:00	l-broken	running	batch of 1 on cachyos mode=selected
+7	2026-12-10 13:10:00	l-broken	refused	NOT_PUSHED agent-imp-l-broken gate=tests first=reds new=1 already-red-on-main=0 flaky=0; first new: apps/demo/test/broken.test.ts > a demo app > fails
+7	2026-12-10 13:30:00	l-broken	queued	by=land-line
+7	2026-12-10 13:31:00	l-broken	running	batch of 1 on cachyos mode=selected
+7	2026-12-10 13:40:00	l-broken	pushed	(git batch of 1) 4444444444444444444444444444444444444444 gate 2m00s (install 0 typecheck 12 lint 14 fmt 1 regen 9 map 4 features 2 tests 61 system 20 s; cache hits 0; unit selected 3)
+8	2026-12-10 13:12:00	l-flake	queued	by=land-line
+8	2026-12-10 13:13:00	l-flake	running	batch of 1 on m1-perso mode=selected
+8	2026-12-10 13:15:00	l-flake	refused	NOT_PUSHED agent-imp-l-flake gate=tests first=reds new=1 already-red-on-main=0 flaky=2; first new: tools/f/test/flaky.test.ts > f > g; reran alone on m1,cachyos
+8	2026-12-10 14:00:00	l-flake	pushed	(git batch of 1) 5555555555555555555555555555555555555555 gate 2m00s (install 0 typecheck 12 lint 14 fmt 1 regen 9 map 4 features 2 tests 61 system 20 s; cache hits 0; unit selected 3)
+x	2026-12-10 15:00:00	l-bad	queued	by=land-line

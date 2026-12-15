@@ -1,5 +1,5 @@
 import type { ChatHandlers, ChatRelayStatus } from '@notrecode/chat-bridge/contracts'
-import { Clock, Duration, Effect, Queue, Redacted, Schedule, Schema } from 'effect'
+import { Clock, Duration, Effect, Match, Queue, Redacted, Schedule, Schema } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import { Socket } from 'effect/socket'
 import { decodeRelayEvents, decodeRelayFrame, encodeRelayRequest, type RelayEvent, type RelayRequest } from './relay-wire.ts'
@@ -65,24 +65,23 @@ const handleEvent = Effect.fn('chat-bridge relay event handle')(function* <E>(
   event: RelayEvent,
   send: (request: RelayRequest) => Effect.Effect<void, E>,
 ) {
-  switch (event._tag) {
-    case 'Message':
-      return yield* options.handlers.message(event.message)
-    case 'Command': {
-      const answer = yield* options.handlers.command(event.command)
-      if (answer._tag === 'Reply') yield* send({ _tag: 'Answer', id: event.command.id, text: answer.text })
-      return
-    }
-    case 'Component': {
-      const answer = yield* options.handlers.press({
-        id: event.component.id,
-        button: event.component.customId,
-        place: event.component.place,
-        authorId: event.component.authorId,
-      })
-      return yield* send({ _tag: answer._tag === 'Update' ? 'Update' : 'Answer', id: event.component.id, text: answer.text })
-    }
-  }
+  return yield* Match.valueTags(event, {
+    Message: event => options.handlers.message(event.message),
+    Command: event =>
+      Effect.flatMap(options.handlers.command(event.command), answer =>
+        answer._tag === 'Reply' ? send({ _tag: 'Answer', id: event.command.id, text: answer.text }) : Effect.void,
+      ),
+    Component: event =>
+      Effect.flatMap(
+        options.handlers.press({
+          id: event.component.id,
+          button: event.component.customId,
+          place: event.component.place,
+          authorId: event.component.authorId,
+        }),
+        answer => send({ _tag: answer._tag === 'Update' ? 'Update' : 'Answer', id: event.component.id, text: answer.text }),
+      ),
+  })
 })
 
 /** Sends what the listener queued: a fresh watch list after a new mirror or channel, a touch after the bot posted. */
@@ -224,9 +223,10 @@ const relayStatus = Effect.fn('chat-bridge relay status read')(function* (option
   if (response.value.status < 200 || response.value.status >= 300)
     return unread(
       `the relay answered ${response.value.status}`,
-      'Redeploy the chat-bridge Worker (packages/chat-bridge-worker/README.md), then run `notre chat-bridge status` again.',
+      'Redeploy the chat-bridge Worker (apps/chat-bridge-worker/README.md), then run `notre chat-bridge status` again.',
     )
   const read = yield* response.value.json.pipe(Effect.flatMap(decodeRelayStatus), Effect.option)
+
   if (read._tag === 'None')
     return unread(
       'the relay sent a status this server cannot read',

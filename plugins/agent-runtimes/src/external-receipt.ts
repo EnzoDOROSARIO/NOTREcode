@@ -1,5 +1,6 @@
-import { ExternalAgentFailure, ExternalProcessResult } from '@notrecode/agent-runtime-contracts'
+import { ExternalAgentFailure, ExternalProcessResult } from '@notrecode/agent-runtime-contracts/turn'
 import { Effect, Option, Schema } from 'effect'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * What an external turn settles from, journaled rather than held in memory.
@@ -95,7 +96,7 @@ export class ExternalReceipt {
 
   /** The intent one drive records: a fresh nonce, so two drives of one run are two dispatches and never one. */
   static dispatch(input: { readonly agent: string; readonly threadId: string; readonly fenced: boolean }): ExternalTurnIntent {
-    return { nonce: crypto.randomUUID(), agent: input.agent, threadId: input.threadId, fenced: input.fenced }
+    return { nonce: WallClock.randomId(), agent: input.agent, threadId: input.threadId, fenced: input.fenced }
   }
 
   /**

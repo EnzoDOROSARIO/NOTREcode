@@ -1,5 +1,8 @@
-import { contribute, CurrentInvocation, definePlugin, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect, type FileSystem, type Path } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -49,6 +52,7 @@ export const forkSyncPlugin = (options: ForkSyncOptions) =>
         suggestOnSecurity: options.suggestOnSecurity ?? true,
         suggestAfterChanges: options.suggestAfterChanges ?? 10,
       }).pipe(Effect.provideContext(services))
+
       return [
         contribute(forkStatus).impl({ name: 'git', run: () => engine.status() }),
         contribute(forkFetch).impl({ name: 'git', run: () => engine.fetch() }),

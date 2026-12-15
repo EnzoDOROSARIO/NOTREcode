@@ -1,7 +1,7 @@
 # generated-command-startup: what the table costs a delivered `notre`
 
 The numbers behind plans/17 row T7 ("generated commands add no measurable startup cost to `--help`, `ops`, completion").
-`bench/generated-table.ts` times the same work **in process, from sources**, where a ~0.5 s type-strip boot swallows both
+`verification/bench/generated-table.ts` times the same work **in process, from sources**, where a ~0.5 s type-strip boot swallows both
 sides; the run recorded in `apps/cli/README.md` (2026-11-29) moved to the Node bundle but still compared wall time on a
 machine at load 31→59. This driver times **two prebuilt artifacts** of the same commit, alternating them inside every
 cell, on both runtimes the repository ships.

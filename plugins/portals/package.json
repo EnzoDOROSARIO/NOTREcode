@@ -17,6 +17,7 @@
     "./gateway": "./src/gateway.ts",
     "./browser": "./src/browser.ts",
     "./ui/portals": "./src/ui/portals.ts",
+    "./ui/status": "./src/ui/status.ts",
     "./tui/portals": "./src/tui/portals.ts"
   },
   "dependencies": {
@@ -25,16 +26,13 @@
     "@effect/ui-kit": "catalog:",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
-    "@notrecode/docklayout": "workspace:*",
     "@notrecode/federation": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/members": "workspace:*",
     "@notrecode/processes": "workspace:*",
     "@notrecode/relay": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
@@ -42,6 +40,7 @@
   "devDependencies": {
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "happy-dom": "catalog:"
   },
@@ -64,6 +63,14 @@
         "remote": {
           "localOnly": "the listener serves this machine's loopback, so running it on a server would serve the wrong machine; the browser it is for runs here"
         }
+      }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "portals"
+        ],
+        "summary": "A thread’s local dev server, opened to the people who may read the thread: list, open, close, extend, link, ticket, attach."
       }
     ],
     "tui": [

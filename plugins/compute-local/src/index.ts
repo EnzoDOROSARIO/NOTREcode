@@ -1,1 +1,1 @@
-export { inProcessComputePlugin, localComputePlugin, type LocalComputeOptions } from './plugin.ts'
+export { inProcessComputePlugin, localComputePlugin } from './plugin.ts'

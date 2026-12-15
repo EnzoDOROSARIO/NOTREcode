@@ -2,11 +2,13 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { activityPlugin } from '@notrecode/activity'
 import { activityList } from '@notrecode/activity/contracts'
-import { definePlugin, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { Duration, Effect, Layer, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import { awaitTimer, runKind, runsCancel, runsPlugin, runsStart } from '../src/index.ts'
+import { awaitTimer, runKind } from '../src/authoring.ts'
+import { runsCancel, runsPlugin, runsStart } from '../src/index.ts'
 
 /** A fresh SQLite file per test, from a temp directory the scope removes. */
 const database = temporaryDatabase('runs.sqlite')

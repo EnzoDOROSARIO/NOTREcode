@@ -93,6 +93,7 @@ const pressed = PopoverEvents.RequestedOpen({ triggerId: 'share-open', reason: '
 const openSheetWith = (loaded: typeof shared) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(shareComponent, {})
+
     s.resolve(LoadShare, loaded)
     s.childEmit(Popover, 'share', pressed)
     s.resolve(LoadShare, loaded)

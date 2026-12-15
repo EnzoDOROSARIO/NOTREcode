@@ -1,0 +1,21 @@
+{
+  "externalNames": [
+    ".agents/skills/quality-session/references/setup.md",
+    ".github/workflows/release-cli.yml",
+    "plugins/webmcp/artifacts/page-cli-revoked.txt",
+    "plans/work/chat-bots.md",
+    "plugins/chat-bridge/artifacts/live-2026-12-05-cli.txt",
+    "plugins/chat-bridge/artifacts/live-2026-12-05-discord-thread.txt",
+    "plugins/chat-bridge/artifacts/live-2026-12-05-prompting.txt",
+    "tooling/release-sign/test/release-runner.test.ts"
+  ],
+  "aboutTheRename": [
+    "docs/releases/cli-v0.1.0.md",
+    "plans/09-decisions.md",
+    "plans/work/README.md",
+    "plans/work/open-work-2026-12-07.md",
+    "plans/work/rename-notrecode.md",
+    "plugins/compute-hetzner/test/hetzner.test.ts"
+  ],
+  "recordings": []
+}

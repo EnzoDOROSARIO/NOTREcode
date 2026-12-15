@@ -1,10 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
 import { type AgentInfo, agentRun, agentsGet } from '@notrecode/agent-loop'
-import { contribute, definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { runsWatch } from '@notrecode/runs'
 import type { RuntimeServices } from '@notrecode/runtime'
 import { Effect, Stream } from 'effect'
-import { codexProtocol, codexProtocolId, McpGateway, McpGatewayServers } from '../src/index.ts'
+import { codexProtocolId } from '@notrecode/agent-runtime-contracts/ids'
+import { codexProtocol, McpGateway, McpGatewayServers } from '../src/index.ts'
 import { type Scratch, accountIn, live, messagesOf, scratch, session, spawns, textOf, threadWith } from './harness.ts'
 
 /**
@@ -42,6 +45,7 @@ const codexTurn = (dirs: Scratch, plugins: ReadonlyArray<Plugin<RuntimeServices>
       const kernel = yield* Kernel
       const threadId = yield* threadWith('ping')
       const run = yield* kernel.invoke(agentRun, { threadId, agent: 'codex', wait: true })
+
       assert.strictEqual(run.state, 'completed')
       return textOf(yield* messagesOf(threadId))
     }),
@@ -63,6 +67,7 @@ const codexTurnWith = (dirs: Scratch) =>
         Stream.takeUntil(event => event.event._tag === 'Lifecycle' && event.event.state === 'completed'),
         Stream.runCollect,
       )
+
       return {
         text: textOf(yield* messagesOf(threadId)),
         progress: [...events].flatMap(event => (event.event._tag === 'Progress' ? [event.event] : [])),
@@ -220,6 +225,7 @@ describe.concurrent('a codex turn on the CLI', () => {
             const kernel = yield* Kernel
             const threadId = yield* threadWith('ping')
             const run = yield* kernel.invoke(agentRun, { threadId, agent: 'codex', profile: 'reviewer', wait: true })
+
             assert.strictEqual(run.state, 'completed')
             return textOf(yield* messagesOf(threadId))
           }),
@@ -240,6 +246,7 @@ describe.concurrent('a codex turn on the CLI', () => {
             const kernel = yield* Kernel
             const threadId = yield* threadWith('ping')
             const run = yield* kernel.invoke(agentRun, { threadId, agent: 'codex', wait: true })
+
             assert.strictEqual(run.state, 'completed')
             return { threadId, runId: run.runId, text: textOf(yield* messagesOf(threadId)) }
           }),
@@ -265,6 +272,7 @@ describe.concurrent('a codex turn on the CLI', () => {
             const kernel = yield* Kernel
             const threadId = yield* threadWith('ping')
             const run = yield* kernel.invoke(agentRun, { threadId, agent: 'codex', wait: true, reasoningEffort: 'high' })
+
             assert.strictEqual(run.state, 'completed')
             return textOf(yield* messagesOf(threadId))
           }),

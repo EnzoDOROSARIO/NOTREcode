@@ -1,14 +1,13 @@
 import { Command, Component, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Effect, Schema } from 'effect'
-import { classes } from '../design/common.ts'
-import { css } from '../design/css.ts'
-import { islands } from '../effect-ui/islands.ts'
+import { Effect, Match, Schema } from 'effect'
+import { classes } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { documentColumnClass } from '@notrecode/web-plugin/document-column'
-import { type SettingsCategory, SettingsGroups, type SettingsIndex, type SettingsSection } from '../settings-groups.ts'
+import { SettingsGroups, type SettingsIndex, type SettingsSection } from '../settings-groups.ts'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
-import type { PaletteCommand } from '../ui-control/palette-command.ts'
+import type { PaletteCommand } from '@notrecode/web-plugin/palette-command'
 import { PageUrl, SettingsOrigin } from '../url-state.ts'
 import { settingsSectionsFacts } from '../views/settings-sections-facts.ts'
 import { settingsPanelLink } from './settings-panels.ts'
@@ -51,7 +50,11 @@ export const SettingsSectionsMessage = UiSchema.TaggedEnum({
   /** The address bar moved (Back or Forward): these filters are the ones it names now. */
   UrlState: { query: Schema.String, modified: Schema.Boolean, origin: SettingsOrigin },
   Focused: { value: Schema.String },
-  Opened: { value: Schema.String, push: Schema.Boolean },
+  /**
+   * `url`: a request the link carries for the section's own URL state (`p.<plugin>.<field>`), written before the section
+   * reads it, as `page.plugins.disable` asks Settings › Plugins to turn one plugin off through its impact dialog.
+   */
+  Opened: { value: Schema.String, push: Schema.Boolean, url: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(Schema.String))) },
   Back: {},
   FocusSet: {},
   /** The section's `Open …` row: the view it names opens in the layout (`r85 forms`, item 5). */
@@ -128,6 +131,7 @@ const FocusSearch = Command.make('FocusSettingsSearch', { args: {} }, () => {
       }
       yield* nextFrame
     }
+
     return Component.noop
   }).pipe(
     Effect.ensuring(
@@ -146,6 +150,12 @@ const WriteFilters = Command.make(
     Effect.sync(() =>
       PageUrl.write({ configQ: query.trim() === '' ? null : query, configOnly: modified ? '1' : null, settingsIn: origin === 'all' ? null : origin }),
     ).pipe(Effect.as(Component.noop)),
+)
+
+const WriteSectionUrl = Command.make(
+  'WriteSettingsSectionUrl',
+  { args: { changes: Schema.Record(Schema.String, Schema.NullOr(Schema.String)) } },
+  ({ changes }) => Effect.sync(() => PageUrl.write(changes)).pipe(Effect.as(Component.noop)),
 )
 
 interface SettingsSectionsStep {
@@ -173,33 +183,32 @@ const writing = (model: SettingsSectionsModel): SettingsSectionsStep => ({
 })
 
 const update = (model: SettingsSectionsModel, message: SettingsSectionsMessage): SettingsSectionsStep => {
-  switch (message._tag) {
-    case 'Filtered':
-      return writing({ ...model, query: message.value })
-    case 'ToggledModified':
-      return writing({ ...model, modified: !model.modified })
-    case 'ChoseOrigin':
-      return writing({ ...model, origin: message.origin })
-    case 'UrlState':
-      return { model: { ...model, query: message.query, modified: message.modified, origin: message.origin }, commands: [] }
-    case 'Focused':
-      return { model: { ...model, focused: message.value }, commands: [] }
-    case 'OpenedView': {
-      // The same open a view's declared action runs (`page.panel.open`): no drop target, so it lands in the focused group.
-      return { model, commands: [OpenPanel.make({ kind: message.kind, params: message.params })], selected: message.section }
-    }
-    case 'Opened': {
+  return Match.valueTags(message, {
+    Filtered: (message): SettingsSectionsStep => writing({ ...model, query: message.value }),
+    ToggledModified: (): SettingsSectionsStep => writing({ ...model, modified: !model.modified }),
+    ChoseOrigin: (message): SettingsSectionsStep => writing({ ...model, origin: message.origin }),
+    UrlState: (message): SettingsSectionsStep => ({
+      model: { ...model, query: message.query, modified: message.modified, origin: message.origin },
+      commands: [],
+    }),
+    Focused: (message): SettingsSectionsStep => ({ model: { ...model, focused: message.value }, commands: [] }),
+    // The same open a view's declared action runs (`page.panel.open`): no drop target, so it lands in the focused group.
+    OpenedView: (message): SettingsSectionsStep => ({
+      model,
+      commands: [OpenPanel.make({ kind: message.kind, params: message.params })],
+      selected: message.section,
+    }),
+    Opened: (message): SettingsSectionsStep => {
       // A section picked from the narrowed list stays within those results: the query keeps narrowing the list and the
       // page scrolls to that section there, so the search never disappears from the box (it was cleared here before).
       const opened = { ...model, focused: message.value, pushed: model.pushed || message.push }
       const revealed = SettingsGroups.searching(model) ? [RevealSection.make({ section: message.value })] : []
-      return { model: opened, commands: [...revealed, ...(message.push ? [FocusPanel.make({})] : [])], selected: message.value }
-    }
-    case 'Back':
-      return { model: { ...model, pushed: false }, commands: [] }
-    case 'FocusSet':
-      return { model, commands: [] }
-  }
+      const requested = message.url === undefined ? [] : [WriteSectionUrl.make({ changes: message.url })]
+      return { model: opened, commands: [...requested, ...revealed, ...(message.push ? [FocusPanel.make({})] : [])], selected: message.value }
+    },
+    Back: (): SettingsSectionsStep => ({ model: { ...model, pushed: false }, commands: [] }),
+    FocusSet: (): SettingsSectionsStep => ({ model, commands: [] }),
+  })
 }
 
 /** A Settings page's column is a panel page like any other: it carries `documentColumnClass` and reads its width from the
@@ -221,32 +230,7 @@ export const shellSections: ReadonlyArray<SettingsSection> = [
     keywords: 'all settings preferences options theme export import share',
     description: 'Preferences for NOTREcode, your models and your plugins.',
   },
-  {
-    value: 'plugins',
-    label: 'Plugins',
-    group: 'harness',
-    category: 'general',
-    plugin: 'plugin-manager',
-    icon: iconMasks.install,
-    keywords: 'plugin extensions add-ons addons marketplace store install enable disable update revert versions packs',
-    description: 'Install, turn on or off, update and revert plugins.',
-  },
-  {
-    value: 'setup',
-    label: 'Setup',
-    group: 'harness',
-    category: 'general',
-    plugin: '',
-    icon: iconMasks.listChecks,
-    keywords: 'onboarding first run welcome accounts project theme recommended plugins',
-    description: 'Walk through the first-run setup again.',
-  },
 ]
-
-/** Where each built-in Settings island sits and its one line; one not named here is Advanced, so it is never dropped. */
-const islandSections = new Map<string, { readonly category: SettingsCategory; readonly description: string }>([
-  ['health', { category: 'advanced', description: 'What works, what does not, and how to fix it.' }],
-])
 
 /**
  * Every section Settings can list now: the shell's own, the built-in islands while their plugin is on, each registered
@@ -255,21 +239,6 @@ const islandSections = new Map<string, { readonly category: SettingsCategory; re
  * as `web-push` (inside `inbox`) contributes one without being listed there.
  */
 const allSections = (registry: ShellRegistry, index: SettingsIndex, enabled: ReadonlyArray<string> | undefined): ReadonlyArray<SettingsSection> => {
-  const builtIn = islands.flatMap(entry => {
-    if (entry.place !== 'settings') return []
-    const known = islandSections.get(entry.id)
-    const section: SettingsSection = {
-      value: `island:${entry.id}`,
-      label: entry.label,
-      group: 'harness',
-      category: known?.category ?? 'advanced',
-      plugin: '',
-      icon: entry.icon,
-      keywords: entry.id,
-      description: known?.description ?? '',
-    }
-    return [section]
-  })
   const contributed = [...registry.settingsSections()]
     .sort((left, right) => (left.rank ?? 0) - (right.rank ?? 0))
     .map(section => {
@@ -289,7 +258,7 @@ const allSections = (registry: ShellRegistry, index: SettingsIndex, enabled: Rea
       // a plugin's own page names none, and takes the view the plugin declares.
       return listed.plugin === '' || !listed.value.startsWith('config:') ? listed : { ...listed, subject: { plugin: listed.plugin } }
     })
-  const listed = [...shellSections, ...builtIn, ...contributed]
+  const listed = [...shellSections, ...contributed]
   return [...listed, ...SettingsGroups.generic(listed, index, enabled).map(section => ({ ...section, icon: iconMasks.wrench }))]
 }
 
@@ -589,54 +558,44 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
     .class(styles.host)
     .attr('data-pushed', String(inputs.phone && model.pushed))
     .children(
-      listedPhone ? tools(h, model, inputs.wrap) : null,
+      listedPhone && tools(h, model, inputs.wrap),
       // The plugins' sections join the list once their UI loaded: drawn before, the list's rows moved as they arrived.
-      !inputs.listReady
-        ? null
-        : SettingsSectionsChild(h, {
-            // One list per Settings panel: two instances of one key are two children at one path.
-            key: `settings-sections:${inputs.panel}`,
-            onEmit: event => {
-              switch (event._tag) {
-                case 'ChoseOrigin':
-                  return inputs.wrap(SettingsSectionsMessage.ChoseOrigin({ origin: event.origin }))
-                case 'Focused':
-                  return inputs.wrap(SettingsSectionsMessage.Focused({ value: event.value }))
-                case 'Opened':
-                  return inputs.wrap(SettingsSectionsMessage.Opened({ value: event.value, push: event.push }))
-                case 'Back':
-                  return inputs.wrap(SettingsSectionsMessage.Back())
-                case 'Ran':
-                  return inputs.run(event.command)
-                case 'OpenedPanel': {
-                  // A row that opens a page opens that kind; a section kept in the sidebar opens on its own there.
-                  const own = event.kind === ''
-                  const to = event.docked ? { to: { _tag: 'Dock' as const, side: 'left' as const, index: inputs.rail.kept.length } } : {}
-                  return inputs.layout(
-                    LayoutMessage.OpenedPanel(
-                      own
-                        ? { kind: 'settings-section', params: { section: event.section }, title: event.title, ...to }
-                        : { kind: event.kind, params: {}, ...to },
-                    ),
-                  )
-                }
-                case 'ClosedPanel':
-                  return inputs.layout(LayoutMessage.ClosedTab({ panel: event.panel }))
-                case 'PressedSource':
-                  // The row starts the chunk's own gesture; a drop opens the section, or the page the row opens, there.
-                  return inputs.layout(
-                    LayoutMessage.PressedSource({
-                      source:
-                        event.kind === 'settings-section'
-                          ? { kind: event.kind, params: { section: event.section }, title: event.title }
-                          : { kind: event.kind, params: {}, title: event.title },
-                      x: event.x,
-                      y: event.y,
-                    }),
-                  )
-              }
-            },
-          }),
+      !!inputs.listReady &&
+        SettingsSectionsChild(h, {
+          // One list per Settings panel: two instances of one key are two children at one path.
+          key: `settings-sections:${inputs.panel}`,
+          onEmit: event =>
+            Match.typeTags<typeof event, M>()({
+              ChoseOrigin: event => inputs.wrap(SettingsSectionsMessage.ChoseOrigin({ origin: event.origin })),
+              Focused: event => inputs.wrap(SettingsSectionsMessage.Focused({ value: event.value })),
+              Opened: event => inputs.wrap(SettingsSectionsMessage.Opened({ value: event.value, push: event.push })),
+              Back: () => inputs.wrap(SettingsSectionsMessage.Back()),
+              Ran: event => inputs.run(event.command),
+              OpenedPanel: event => {
+                // A row that opens a page opens that kind; a section kept in the sidebar opens on its own there.
+                const own = event.kind === ''
+                const to = event.docked ? { to: { _tag: 'Dock' as const, side: 'left' as const, index: inputs.rail.kept.length } } : {}
+                return inputs.layout(
+                  LayoutMessage.OpenedPanel(
+                    own ? { kind: 'settings-section', params: { section: event.section }, title: event.title, ...to } : { kind: event.kind, params: {}, ...to },
+                  ),
+                )
+              },
+              ClosedPanel: event => inputs.layout(LayoutMessage.ClosedTab({ panel: event.panel })),
+              // The row starts the chunk's own gesture; a drop opens the section, or the page the row opens, there.
+              PressedSource: event =>
+                inputs.layout(
+                  LayoutMessage.PressedSource({
+                    source:
+                      event.kind === 'settings-section'
+                        ? { kind: event.kind, params: { section: event.section }, title: event.title }
+                        : { kind: event.kind, params: {}, title: event.title },
+                    x: event.x,
+                    y: event.y,
+                  }),
+                ),
+            })(event),
+        }),
     )
   // DSH's section head: the icon and the big title, the origin tag, one line under it, then the search and Modified.
   const head = (label: string, icon: string, origin: string | null, description: string) =>
@@ -647,14 +606,13 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
         h.div.class(styles.titleRow).children(
           h.span.class(classes(icon, styles.headIcon)).attr('aria-hidden', 'true'),
           h.h2.class(styles.title).attr('id', 'settings-section-title').children(label),
-          origin === null
-            ? null
-            : h.span
-                .class(styles.origin)
-                .attr('data-settings-origin', origin)
-                .children(origin === 'harness' ? 'NOTREcode' : 'Plugin'),
+          origin !== null &&
+            h.span
+              .class(styles.origin)
+              .attr('data-settings-origin', origin)
+              .children(origin === 'harness' ? 'NOTREcode' : 'Plugin'),
         ),
-        description === '' ? null : h.p.class(styles.subtitle).attr('id', 'settings-section-description').children(description),
+        description !== '' && h.p.class(styles.subtitle).attr('id', 'settings-section-description').children(description),
         tools(h, model, inputs.wrap),
       )
   const panelBox = h.div.key('settings-section-panel').attr('id', 'settings-section-panel').attr('role', 'tabpanel').attr('tabindex', '-1').class(styles.panel)
@@ -718,7 +676,7 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
               .children(
                 head(active.label, active.icon, active.group, active.description),
                 active.value.startsWith('config:') ? inputs.form({ plugin: active.plugin, query: '', modified: false }) : inputs.draw(active.value),
-                ownsForm ? inputs.form({ plugin: active.plugin, query: '', modified: false, omit: active.draws ?? [] }) : null,
+                ownsForm && inputs.form({ plugin: active.plugin, query: '', modified: false, omit: active.draws ?? [] }),
                 openRow(active),
               ),
           )

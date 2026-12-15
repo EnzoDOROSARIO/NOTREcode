@@ -36,6 +36,7 @@ const scratch = Effect.gen(function* () {
   const profileRoot = path.join(root, 'profiles')
   yield* fs.makeDirectory(project, { recursive: true })
   yield* fs.makeDirectory(profileRoot, { recursive: true })
+
   const writeJson = (file: string, value: Schema.Json) =>
     Effect.andThen(fs.makeDirectory(path.dirname(file), { recursive: true }), fs.writeFileString(file, JSON.stringify(value)))
   return { home, project, profileRoot, installationFile: path.join(home, 'config.json'), writeJson }
@@ -75,6 +76,7 @@ const notre = (options: {
         const [, stderr, exitCode] = yield* Effect.all([reading, Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode], {
           concurrency: 'unbounded',
         })
+
         return { stdout, stderr, exitCode: Number(exitCode) } satisfies Spawned
       }),
     )
@@ -104,6 +106,7 @@ const serve = (options: { readonly home: string; readonly cwd: string }) =>
       )
       const address = yield* Deferred.await(bound).pipe(Effect.timeoutOption(Duration.seconds(60)))
       if (Option.isNone(address)) return yield* Effect.die('notre serve never printed the address it bound')
+
       return { address: address.value, child }
     }),
     ({ child }) => Effect.ignore(child.kill({ killSignal: 'SIGTERM' })),
@@ -124,6 +127,7 @@ const eventually = <A, E, R>(read: Effect.Effect<A, E, R>, done: (value: A) => b
 const profilesIn = (profileRoot: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
+
     return (yield* fs.readDirectory(profileRoot)).filter(name => name.startsWith(profileMarker))
   })
 
@@ -136,6 +140,7 @@ const processesOn = (profileDir: string) =>
     const handle = yield* spawner.spawn(ChildProcess.make('ps', ['-ww', '-A', '-o', 'pid=,args=']))
     const [code, out] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
     if (Number(code) !== 0) return yield* Effect.die(`ps exited ${code}`)
+
     return out.split('\n').filter(line => line.includes(profileDir))
   })
 

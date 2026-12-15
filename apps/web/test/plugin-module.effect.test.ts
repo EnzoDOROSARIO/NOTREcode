@@ -4,9 +4,10 @@ import { assert, describe, it } from '@effect/vitest'
 import { createRegistry } from '@notrecode/docklayout'
 import { Bodies } from '@notrecode/docklayout/ui/body'
 import { contributeUi, uiContributions } from '@notrecode/runtime-contracts/ui'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { PluginUi } from '@notrecode/docklayout/sources'
-import { definePlugin, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { IslandParams } from '@notrecode/web-plugin'
@@ -14,7 +15,9 @@ import { mountIsland } from '../src/web/effect-ui/island.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { appeared } from './fixtures/appeared.ts'
-import { pluginEffectUi } from '../src/web/effect-ui/plugin-module.ts'
+import { loadPluginModuleEffectUi } from '@notrecode/web-plugin/module'
+
+const effectUi = { load: loadPluginModuleEffectUi }
 
 /**
  * The plugin UI API (docs/guide/plugin-author.md §4b): a module served from a plugin's real `ui/` folder over a real
@@ -29,8 +32,8 @@ const graphModule = `export default api => {
     OpenPanel: { kind: api.Schema.String, params: api.Schema.Record(api.Schema.String, api.Schema.Json) },
   })
   const Message = api.ui.UiSchema.TaggedEnum({ Pressed: {} })
-  const View = api.html.Html.component({ name: 'GraphView', model: api.Schema.Struct({}), message: Message, events: Events }).make({
-    init: () => ({}),
+  const View = api.html.Html.component({ name: 'GraphView', model: api.Schema.Null, message: Message, events: Events }).make({
+    init: () => null,
     update: { Pressed: $ => $.emit(Events.OpenPanel({ kind: 'thread', params: { threadId: 't1' } })) },
     view: h => h.button.on('click', Message.Pressed()).children('Open'),
   })
@@ -62,10 +65,10 @@ describe('plugin UI API', () => {
           }),
         ]),
       })
-      const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { graph: root } }), graph])
+      const kernel = yield* makeKernel([uiHostPlugin({ folders: { graph: path.join(root, 'ui') } }), graph])
       const entries = yield* kernel.invoke(uiContributions, {})
       const registry = createRegistry<IslandParams>()
-      PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: kernel.invoke, effectUi: pluginEffectUi })
+      PluginUi.registerContributions({ registry, entries, invoke: kernel.invoke, effectUi })
 
       const island = yield* Effect.promise(() => registry.load('graph.view'))
       assert.isDefined(island, 'the module loads as a body the layout keeps')
@@ -120,10 +123,10 @@ describe('plugin UI API', () => {
           }),
         ]),
       })
-      const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { graph: root } }), graph])
+      const kernel = yield* makeKernel([uiHostPlugin({ folders: { graph: path.join(root, 'ui') } }), graph])
       const entries = yield* kernel.invoke(uiContributions, {})
       const registry = createRegistry<IslandParams>()
-      PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: kernel.invoke, effectUi: pluginEffectUi })
+      PluginUi.registerContributions({ registry, entries, invoke: kernel.invoke, effectUi })
       const island = yield* Effect.promise(() => registry.load('slot:timeline.turn.footer/graph.footer'))
       assert.isDefined(island, 'the slot module answered with an island')
       if (island === undefined) return
@@ -161,10 +164,10 @@ describe('plugin UI API', () => {
           }),
         ]),
       })
-      const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { graph: root } }), graph])
+      const kernel = yield* makeKernel([uiHostPlugin({ folders: { graph: path.join(root, 'ui') } }), graph])
       const entries = yield* kernel.invoke(uiContributions, {})
       const registry = createRegistry<IslandParams>()
-      PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: kernel.invoke, effectUi: pluginEffectUi })
+      PluginUi.registerContributions({ registry, entries, invoke: kernel.invoke, effectUi })
       const refusal = yield* Effect.promise(() =>
         registry.load('graph.old').then(
           () => undefined,
@@ -182,7 +185,7 @@ describe('plugin UI API', () => {
   )
 
   it("loads Effect UI's namespaces lazily", async () => {
-    const namespaces = await pluginEffectUi.load()
+    const namespaces = await loadPluginModuleEffectUi()
     assert.strictEqual(typeof namespaces.ui.UiSchema.TaggedEnum, 'function')
     assert.strictEqual(typeof namespaces.html.Html.component, 'function')
   })

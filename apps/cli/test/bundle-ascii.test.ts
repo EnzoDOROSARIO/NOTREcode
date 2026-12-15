@@ -39,7 +39,7 @@ describe('the shipped bundle’s source text', () => {
     'holds no non-ASCII character, so V8 keeps each module’s source as UTF-8',
     () =>
       Effect.gen(function* () {
-        const built = yield* bundle(`${import.meta.dirname}/../src/repl-loop.ts`)
+        const built = yield* bundle(new URL(import.meta.resolve('@notrecode/cli-repl/loop')).pathname)
         const chunks = built.output.flatMap(file => (file.type === 'chunk' ? [file] : []))
         assert.isAbove(chunks.length, 0, 'the bundle emitted no chunk, so this check read nothing')
         const offenders = chunks

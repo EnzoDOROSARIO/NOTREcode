@@ -65,11 +65,11 @@ describe('the workers a run enrolls', () => {
   })
 
   it('reads how many runs at once a worker takes from the file, and refuses a slot count that is not 1 to 16', () => {
-    assert.deepEqual(parseWorkersFile('{"workers":[{"name":"cachyos","ssh":"you@cachyos","slots":1}]}'), {
+    assert.deepEqual(parseWorkersFile('{"workers":[{"name":"build-box","ssh":"you@build-box","slots":1}]}'), {
       _tag: 'Workers',
-      workers: [{ workerId: 'cachyos', sshTarget: 'you@cachyos', slots: 1 }],
+      workers: [{ workerId: 'build-box', sshTarget: 'you@build-box', slots: 1 }],
     })
-    const zero = parseWorkersFile('{"workers":[{"name":"cachyos","ssh":"you@cachyos","slots":0}]}')
+    const zero = parseWorkersFile('{"workers":[{"name":"build-box","ssh":"you@build-box","slots":0}]}')
     assert.equal(zero._tag, 'Invalid')
     assert.include(zero._tag === 'Invalid' ? zero.message : '', 'slots')
   })

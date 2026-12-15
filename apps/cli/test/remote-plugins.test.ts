@@ -1,3 +1,4 @@
+import { distributionBuiltins } from '@notrecode/runtime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Clock, Effect, FileSystem, Path, Schema, type Scope } from 'effect'
@@ -5,6 +6,10 @@ import { fixedClock } from './clock.ts'
 import { capabilities, cliBuiltins } from '../src/profile.ts'
 import { notre, parityRecorder, remoteParity } from './parity.ts'
 import { runCliIn, scratch, type Scratch } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /**
  * The plugin-manager batch of the remote-cmds plan (B4): every `notre plugins …` / `notre packs …` command that used to
@@ -32,8 +37,10 @@ const greeterFiles = {
       },
     ],
   }),
-  'src/greeter.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
-import { PluginControl } from '@notrecode/runtime'
+  'src/greeter.ts': `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { Effect, Schema } from 'effect'
 export const configSchema = Schema.Struct({ greeting: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))) })
 const greet = defineOperation({ id: 'greet.say', kind: 'query', description: 'Greets.', input: Schema.Struct({ name: Schema.String }), output: Schema.String })
@@ -56,12 +63,13 @@ export default definePlugin({
 const packageScratch: Effect.Effect<Scratch, unknown, FileSystem.FileSystem | Path.Path | Scope.Scope> = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = path.join(import.meta.dirname, '..', '.runtime', `remote-plugins-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  const root = path.join(import.meta.dirname, '..', '.runtime', `remote-plugins-${WallClock.randomId()}`)
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(home, { recursive: true })
   yield* fs.makeDirectory(project, { recursive: true })
+
   return {
     root,
     home,
@@ -83,6 +91,7 @@ const greeterSource = (dirs: Scratch) =>
       yield* fs.makeDirectory(path.dirname(path.join(source, name)), { recursive: true })
       yield* fs.writeFileString(path.join(source, name), text)
     }
+
     return source
   })
 
@@ -280,17 +289,12 @@ describe('the full profile lists every built-in the CLI registers', () => {
         const withOutput = (args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
             const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args })
+
             assert.isTrue(result.success, result.output)
             return result.stdout
           })
         // Every entry a full boot composes: the runtime's own, the plugin manager, one per capability and `config` last.
-        const registered = cliBuiltins({
-          project: dirs.project,
-          enabled: new Set(capabilities),
-          platform: NodeServices.layer,
-          scriptedTurns: undefined,
-          autoWorkspace: false,
-        }).map(entry => entry.id)
+        const registered = cliBuiltins({ enabled: new Set(capabilities), scripted: undefined, autoWorkspace: false })(builtinPlugins).map(entry => entry.id)
         assert.isAbove(registered.length, 1)
 
         const listed = Schema.decodeUnknownSync(PluginRows)(yield* withOutput(['plugins', 'list', '--json'])).map(row => row.id)

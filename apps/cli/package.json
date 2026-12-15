@@ -22,9 +22,11 @@
     "@notrecode/annotations": "workspace:*",
     "@notrecode/assist": "workspace:*",
     "@notrecode/budgets": "workspace:*",
-    "@notrecode/capability-builtins": "workspace:*",
     "@notrecode/checkpoints": "workspace:*",
+    "@notrecode/cli-chat": "workspace:*",
+    "@notrecode/cli-headless": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/cli-repl": "workspace:*",
     "@notrecode/code-intel": "workspace:*",
     "@notrecode/comments": "workspace:*",
     "@notrecode/compute": "workspace:*",
@@ -52,6 +54,7 @@
     "@notrecode/processes": "workspace:*",
     "@notrecode/prompt-stash": "workspace:*",
     "@notrecode/relay": "workspace:*",
+    "@notrecode/replay-plugin": "workspace:*",
     "@notrecode/reviews": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime": "workspace:*",
@@ -74,14 +77,12 @@
     "@notrecode/web-auth": "workspace:*",
     "@notrecode/webmcp": "workspace:*",
     "@notrecode/whiteboard": "workspace:*",
-    "@notrecode/workspace-jj": "workspace:*",
+    "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@agentclientprotocol/sdk": "2.12.1",
-    "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/web-testing": "workspace:*",
     "@playwright/test": "catalog:",
     "rolldown": "catalog:"
   }

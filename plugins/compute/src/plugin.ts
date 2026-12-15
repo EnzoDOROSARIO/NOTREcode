@@ -1,7 +1,11 @@
-import { contribute, definePlugin, invoke, Kernel, KernelHandle, withInvocation, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { invoke, Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { fleetAcquire, fleetAwaitWorker, fleetDrain, FleetFailure, fleetEnroll, fleetRun, fleetWorkers, testsRun } from '@notrecode/fleet/contracts'
-import { exposeTools } from '@notrecode/mcp/contracts'
-import { usageRecord } from '@notrecode/observability/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { activity, runKind, runsCancel, runsStart } from '@notrecode/runs'
 import { Clock, Duration, Effect, Option, Random, Redacted, Schema } from 'effect'
 import {
@@ -42,7 +46,7 @@ export interface ComputeOptions {
   readonly onDemand?: OnDemandPolicy | undefined
 }
 
-export const provisionKind = 'compute.provision'
+const provisionKind = 'compute.provision'
 
 const ProvisionInput = Schema.Struct({
   machineId: Schema.String,
@@ -139,6 +143,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
             })
           }
           const worker = yield* invoke(fleetAwaitWorker, { workerId: input.machineId, timeoutMs: enrollTimeoutMs })
+
           return { workerId: worker.id }
         })
 
@@ -186,6 +191,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
           yield* step(input.machineId, { type: 'booted', handle: created.handle })
           const joined = yield* activity('enroll', enroll(input, created.handle), { output: Joined })
           yield* step(input.machineId, { type: 'joined', workerId: joined.workerId })
+
           return { machineId: input.machineId, workerId: joined.workerId }
         }).pipe(
           Effect.tapError(error =>
@@ -314,6 +320,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
           yield* invoke(runsCancel, { runId: machine.runId, reason: input.reason }).pipe(
             Effect.ignore({ log: 'Warn', message: `compute could not cancel run ${machine.runId} of ${machine.id}; its machine is already destroyed` }),
           )
+
         return (yield* machineOf(machine.id)).machine
       })
 
@@ -378,7 +385,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
       const acquire = (input: typeof fleetAcquire.input.Type) =>
         Effect.gen(function* () {
           if (onDemand === undefined || !onDemand.enabled)
-            return { workerId: null, summary: 'on-demand provisioning is off (set fleet.compute.onDemand.enabled to provision a matching worker)' }
+            return { workerId: null, summary: 'on-demand provisioning is off (set compute.onDemand.enabled to provision a matching worker)' }
           const labels = [...new Set([...(onDemand.spec?.labels ?? []), ...input.labels])]
           const machine = yield* invoke(computeProvision, { provider: onDemand.provider, spec: { ...onDemand.spec, labels } }).pipe(
             Effect.mapError(
@@ -388,10 +395,11 @@ export const computePlugin = (options: ComputeOptions = {}) =>
                   hint:
                     'hint' in error && typeof error.hint === 'string'
                       ? error.hint
-                      : 'Check `notre compute providers` and the on-demand policy (fleet.compute.onDemand).',
+                      : 'Check `notre compute providers` and the on-demand policy (compute.onDemand).',
                 }),
             ),
           )
+
           return { workerId: machine.workerId, summary: `provisioned ${machine.id} on ${machine.provider} (released after ${machine.idleTtlMs} ms idle)` }
         })
 

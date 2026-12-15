@@ -31,27 +31,27 @@
         },
         {
           "kind": "system",
-          "file": "packages/runtime/test/cache-route.system.test.ts",
+          "file": "plugins/cache/test/cache-route.system.test.ts",
           "test": "refuses every write, the owner credential included, until a cache write token is configured"
         },
         {
           "kind": "system",
-          "file": "packages/runtime/test/cache-route.system.test.ts",
+          "file": "plugins/cache/test/cache-route.system.test.ts",
           "test": "serves a PUT entry back on GET and HEAD once a writer key is configured, and 404s a miss"
         },
         {
           "kind": "system",
-          "file": "packages/runtime/test/cache-route.system.test.ts",
+          "file": "plugins/cache/test/cache-route.system.test.ts",
           "test": "closes reads with a configured read token, lets a writer read back, and mounts no route when the entry is off"
         },
         {
           "kind": "system",
-          "file": "packages/runtime/test/cache-route.system.test.ts",
+          "file": "plugins/cache/test/cache-route.system.test.ts",
           "test": "mounts no cache route when the entry is off"
         },
         {
           "kind": "system",
-          "file": "deploy/test/cache-worker.system.test.ts",
+          "file": "plugins/cache/test/cache-worker.system.test.ts",
           "test": "streams entries through R2 under cache/, splits read and write tokens, and keeps node: out of the bundle"
         }
       ]

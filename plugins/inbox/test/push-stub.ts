@@ -117,6 +117,7 @@ const verifyVapid = (
     if (Exit.isFailure(publicKey)) return refused('the VAPID key is not a point on P-256')
     // ES256 is P1363 (64-byte r‖s); a DER signature fails here, which is half the point of the check.
     const verified = yield* signatures.verify(publicKey.value, signatureBytes, utf8.encode(`${header}.${claims}`)).pipe(Effect.exit)
+
     if (Exit.isFailure(verified) || !verified.value) return refused('the JWT signature does not verify')
     return { audience: origin, subject: claim.sub }
   })
@@ -212,6 +213,7 @@ export const makePushStub = (options: { readonly vapidPublicKey: string }) =>
         const decrypted = yield* decryptBody(body, subscription).pipe(Effect.provideContext(context), Effect.exit)
         if (Exit.isFailure(decrypted)) return yield* answer(400, Cause.pretty(decrypted.cause))
         yield* capture(201, decrypted.value, checked, undefined)
+
         return HttpServerResponse.empty({ status: 201 })
       })
 
@@ -224,6 +226,7 @@ export const makePushStub = (options: { readonly vapidPublicKey: string }) =>
           yield* Effect.logError(`push stub defect: ${Cause.pretty(outcome.cause)}`)
           return HttpServerResponse.empty({ status: 500 })
         }
+
         return outcome.value
       }),
     ).pipe(Effect.provideContext(context))

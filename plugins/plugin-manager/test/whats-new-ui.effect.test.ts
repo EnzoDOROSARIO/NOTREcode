@@ -3,7 +3,7 @@ import { Locator } from '@effect/ui/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect } from 'effect'
 import { type ChangeNote, type NoteCursor } from '../src/contracts.ts'
 import { Ack, LoadUnread, WhatsNewMessage, WhatsNewNoDeps } from '../src/ui/whats-new.ts'
@@ -48,6 +48,7 @@ describe('What’s new panel', () => {
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const entries = yield* kernel.invoke(uiContributions, {})
+
             return entries.flatMap(entry => (entry._tag === 'PanelKind' ? [entry] : []))
           }),
         })

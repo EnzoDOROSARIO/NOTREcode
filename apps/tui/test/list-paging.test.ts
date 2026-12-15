@@ -5,6 +5,11 @@ import { darkTheme } from '../src/app/theme.ts'
 import { Update } from '../src/app/update.ts'
 import { view } from '../src/app/view.ts'
 import { Canvas } from '../src/render/screen.ts'
+import { ScreenRegistry } from '../src/app/screens/index.ts'
+import pluginsSpec from '@notrecode/plugin-manager/tui/plugins'
+
+/** The Plugins screen is plugin-manager's: registered as its first `/plugins` would load it. */
+ScreenRegistry.remember(pluginsSpec)
 
 /**
  * Paging in a screen list: PgUp/PgDn move a page, Home/End the ends, and a letter pressed

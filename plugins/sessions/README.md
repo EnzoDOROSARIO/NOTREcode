@@ -38,7 +38,7 @@ optional onboarding step (`session-sources`) that enables a source.
 | `codex`     | `~/.codex/sessions/**/rollout-*.jsonl`, `~/.codex/archived_sessions`, `<CODEX_HOME>/…`                            | `response_item` messages (`input_text`/`output_text`), `function_call_output`; the replayed `<environment_context>` is skipped                                                                                                                               |
 | `opencode`  | `$XDG_DATA_HOME/opencode/storage` (`session/<project>/<id>.json`, `message/<id>/*.json`, `part/<message>/*.json`) | `text` parts by message role, a `tool` part's `state.output`                                                                                                                                                                                                 |
 | `pi`        | `~/.pi/agent/sessions/<cwd>/<time>_<id>.jsonl`                                                                    | `message` lines: `user`, `assistant`, `toolResult`                                                                                                                                                                                                           |
-| `dsh`       | `~/.dsh/storages/session_projcache/sessions/session-<id>.json` (DSH's session projection cache)                   | `turnOutline` turns: each prompt as user, each answer as assistant; title, folder and times from its rows. Search only: not importable; read it whole and live with `dshLive` (below)                                                                        |
+| `dsh`       | `<DSH_HOME>/storages/session_projcache/sessions/session-<id>.json` (DSH's session projection cache)               | `turnOutline` turns: each prompt as user, each answer as assistant; title, folder and times from its rows. Search only: not importable; read it whole and live with `dshLive` (below)                                                                        |
 | `notrecode` | `threads.list` + `messages.list` (never the threads tables)                                                       | human text as user, other text as assistant, tool results as tool output                                                                                                                                                                                     |
 
 `sources.<id>.roots` adds directories; `home` replaces `HOME` (and then the environment's `XDG_DATA_HOME` is ignored).
@@ -65,7 +65,7 @@ optional onboarding step (`session-sources`) that enables a source.
    notrecode thread changed after the archive's last pass over them, that pass runs (those threads only: no other tool's
    files, no rebuild) and the query answers again. A thread made a minute ago is found without knowing `sessions.index`,
    and the second miss costs nothing. Another tool's sources still need the pass the empty state names.
-7. **Redaction before output.** Titles, snippets and shown messages go through `@notrecode/memory/redaction` (credential
+7. **Redaction before output.** Titles, snippets and shown messages go through `@notrecode/runtime-contracts/text` (credential
    shapes, bearer tokens, `key=value` secrets, tokenized URLs). The local index itself stores the raw text.
 8. **Ranking.** FTS5 `bm25()` over every message (LIKE fallback when the build lacks FTS5), plus the session's title
    as searchable text: a thread created a minute ago is found by the words of its title, before it has a message to index.
@@ -108,6 +108,14 @@ and a failed run only logs a warning — the next interval retries. A run reads 
 `indexAll` stays in the bulk lane, so an interactive `sessions.search` still goes first and answers from what is indexed
 so far (`indexing: true`). A source that is not enabled is never read, as for a manual index. `sessions.sources` is
 unchanged: its `lastIndexedAt` is when the schedule last brought that source up to date.
+
+## Design: a DSH session, live and read only
+
+DSH sessions list as their own group under the thread list (Slack's shared channels beside your own, with the list's
+own section head and two-line row). A session's steps map to agent messages stamped as runs, so the timeline's folds
+draw DSH's "Worked for 21s"; the meter counts DSH's own turns and steps. The composer's place holds one quiet line,
+"Read-only DSH session · Open in DSH" (GitHub's locked conversation, Docs' View only). Live updates are file events on
+the log's folder, coalesced over 150 ms, reading only the appended bytes, with no lock on a log another process writes.
 
 ## Tests
 
@@ -157,11 +165,11 @@ operations, which answer `DshLiveDisabled` with the command that turns it on.
 
 Storage read (format version 4, studied read-only on 2026-12-07):
 
-1. `~/.dsh/storages/session_projcache/sessions/<id>.json`: DSH's projection cache, one per session (`identity.createdAt`,
+1. `<DSH_HOME>/storages/session_projcache/sessions/<id>.json`: DSH's projection cache, one per session (`identity.createdAt`,
    `identity.cwd`, `rows.title.val`, `rows.workingDirectory.val`, `rows.turnBoundary.val.openTurnStartSeq` — a number
    while a turn is open — and `rows.sessionStats.val.turns/steps`). Rewritten on every DSH event, so the list reads it
    at most once per 600 ms window after the first read.
-2. `~/.dsh/sessions/<folder slug>/<id>/session.v4.jsonl.zstd`: the session's event log, one JSON event per line
+2. `<DSH_HOME>/sessions/<folder slug>/<id>/session.v4.jsonl.zstd`: the session's event log, one JSON event per line
    (`user/message` with `source.kind`, `assistant/message`, `tool/result`, `compaction/summary` among ~35 types), appended
    as one zstd frame per write (a 25.7 MB log holds 23 936 frames). The folder slug is the working directory with every
    `/` a `-`, wrapped as `-…--`; a session found nowhere else is looked up across the folders.

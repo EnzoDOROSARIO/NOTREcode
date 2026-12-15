@@ -6,6 +6,7 @@ import { runCliIn, scratch } from './harness.ts'
 const tempDirectories = (options: { readonly fs: FileSystem.FileSystem; readonly root: string }) =>
   Effect.gen(function* () {
     const entries = yield* options.fs.readDirectory(options.root).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+
     return entries.filter(entry => entry.startsWith('notre-config-')).toSorted()
   })
 

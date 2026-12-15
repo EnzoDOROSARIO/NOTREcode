@@ -1,0 +1,756 @@
+{
+  "host": "builder-wsl, WSL2 x86_64, 16 cores, Node 24.22.3, Vitest 5.1.1",
+  "base": "origin/main 6b54ff08",
+  "commits": [
+    {
+      "key": "cli",
+      "commit": "c9cfbc4a",
+      "kind": "CLI",
+      "bug": {
+        "file": "apps/cli/src/errors.ts",
+        "from": "error.hint ?? deniedHint",
+        "to": "deniedHint"
+      },
+      "changed": ["apps/cli/src/errors.ts", "apps/cli/test/errors.test.ts", "apps/cli/test/remote-foundation.test.ts"],
+      "added": [],
+      "ground_truth": ["apps/cli/test/errors.test.ts", "apps/cli/test/remote-b6b.test.ts", "apps/cli/test/remote-b7.test.ts"],
+      "ground_truth_runs": {
+        "apps/cli/test/errors.test.ts": [
+          [true, "failed"],
+          [false, "passed"],
+          [true, "failed"],
+          [false, "passed"]
+        ],
+        "apps/cli/test/remote-b6b.test.ts": [
+          [true, "failed"],
+          [false, "passed"],
+          [true, "failed"],
+          [false, "passed"]
+        ],
+        "apps/cli/test/remote-b7.test.ts": [
+          [true, "failed"],
+          [false, "passed"],
+          [true, "failed"],
+          [false, "passed"]
+        ]
+      },
+      "selectors": {
+        "vitest_related": {
+          "n": 131,
+          "select": 6.04,
+          "wall": 85.39,
+          "cpu": 530.65,
+          "hit": 3,
+          "est": false
+        },
+        "module_graph": {
+          "n": 131,
+          "select": 7.825114488601685,
+          "wall": 85.39,
+          "cpu": 530.65,
+          "hit": 3,
+          "est": false
+        },
+        "vitest_record": {
+          "n": 131,
+          "select": 0.97,
+          "wall": 85.39,
+          "cpu": 530.65,
+          "hit": 3,
+          "est": false
+        },
+        "land": {
+          "n": 873,
+          "select": 10.246819734573364,
+          "wall": 934.86,
+          "cpu": 2629.34,
+          "hit": 3,
+          "est": true,
+          "how": "sampled"
+        },
+        "combo": {
+          "n": 131,
+          "select": 0.97,
+          "wall": 85.39,
+          "cpu": 530.65,
+          "hit": 3,
+          "est": false
+        }
+      },
+      "full": {
+        "files": 873,
+        "wall": 934.86,
+        "cpu": 2629.34
+      }
+    },
+    {
+      "key": "kernel",
+      "commit": "e4254038",
+      "kind": "kernel",
+      "bug": {
+        "file": "packages/kernel/src/boundary.ts",
+        "from": "hint: hintOf(encoded) ?? errorHints.failed(operation.id)",
+        "to": "hint: errorHints.failed(operation.id)"
+      },
+      "changed": [
+        "packages/kernel/src/boundary.ts",
+        "packages/kernel/src/codecs.ts",
+        "packages/kernel/src/index.ts",
+        "packages/kernel/src/kernel-service.ts",
+        "packages/kernel/src/kernel.ts",
+        "packages/kernel/test/boundary.test.ts",
+        "packages/kernel/test/codecs.test.ts",
+        "packages/plugin-host/src/isolation/isolate-runner.ts",
+        "packages/replay/src/scheduler.ts",
+        "packages/transport/src/client.ts",
+        "packages/transport/src/protocol.ts",
+        "packages/transport/src/server.ts"
+      ],
+      "added": ["packages/kernel/src/codecs.ts", "packages/kernel/test/codecs.test.ts"],
+      "ground_truth": ["packages/kernel/test/observability.test.ts", "packages/runtime/test/secrets-catalog.test.ts"],
+      "ground_truth_runs": {
+        "packages/kernel/test/observability.test.ts": [
+          [true, "failed"],
+          [false, "passed"],
+          [true, "failed"],
+          [false, "passed"]
+        ],
+        "packages/runtime/test/secrets-catalog.test.ts": [
+          [true, "failed"],
+          [false, "passed"],
+          [true, "failed"],
+          [false, "passed"]
+        ]
+      },
+      "selectors": {
+        "vitest_related": {
+          "n": 636,
+          "select": 4.63,
+          "wall": 331.92,
+          "cpu": 1436.0700000000002,
+          "hit": 2,
+          "est": false
+        },
+        "module_graph": {
+          "n": 635,
+          "select": 4.094642639160156,
+          "wall": 306.47,
+          "cpu": 1348.26,
+          "hit": 2,
+          "est": false
+        },
+        "vitest_record": {
+          "n": 630,
+          "select": 0.47,
+          "wall": 296.73,
+          "cpu": 1260.08,
+          "hit": 2,
+          "est": false
+        },
+        "land": {
+          "n": 772,
+          "select": NaN,
+          "wall": 339.88,
+          "cpu": 1780.21,
+          "hit": 2,
+          "est": true,
+          "how": "derived"
+        },
+        "combo": {
+          "n": 637,
+          "select": 4.094642639160156,
+          "wall": 418.12746670339067,
+          "cpu": 1458.3054730447352,
+          "hit": 2,
+          "est": true
+        }
+      },
+      "full": {
+        "files": 772,
+        "wall": 339.88,
+        "cpu": 1780.21
+      }
+    },
+    {
+      "key": "spaces",
+      "commit": "cadef73d",
+      "kind": "plugin",
+      "bug": {
+        "file": "plugins/spaces/src/search.ts",
+        "from": "order: `(${perTerm.join(' + ')}) DESC, updated_at DESC`",
+        "to": "order: 'updated_at DESC'"
+      },
+      "changed": ["plugins/spaces/src/plugin.ts", "plugins/spaces/src/search.ts", "plugins/spaces/src/store.ts", "plugins/spaces/test/context.test.ts"],
+      "added": [],
+      "ground_truth": ["plugins/members/test/spaces.test.ts", "plugins/spaces/test/context.test.ts"],
+      "ground_truth_runs": {
+        "plugins/members/test/spaces.test.ts": [
+          [true, "failed"],
+          [false, "passed"],
+          [true, "failed"],
+          [false, "passed"]
+        ],
+        "plugins/spaces/test/context.test.ts": [
+          [true, "failed"],
+          [false, "passed"],
+          [true, "failed"],
+          [false, "passed"]
+        ]
+      },
+      "selectors": {
+        "vitest_related": {
+          "n": 297,
+          "select": 6.83,
+          "wall": 161.67,
+          "cpu": 811.71,
+          "hit": 2,
+          "est": false
+        },
+        "module_graph": {
+          "n": 297,
+          "select": 6.856225252151489,
+          "wall": 161.67,
+          "cpu": 811.71,
+          "hit": 2,
+          "est": false
+        },
+        "vitest_record": {
+          "n": 29,
+          "select": 0.81,
+          "wall": 8.23,
+          "cpu": 39.34,
+          "hit": 2,
+          "est": false
+        },
+        "land": {
+          "n": 863,
+          "select": NaN,
+          "wall": 318.97,
+          "cpu": 1745.9699999999998,
+          "hit": 2,
+          "est": true,
+          "how": "derived"
+        },
+        "combo": {
+          "n": 29,
+          "select": 0.81,
+          "wall": 8.23,
+          "cpu": 39.34,
+          "hit": 2,
+          "est": false
+        }
+      },
+      "full": {
+        "files": 863,
+        "wall": 318.97,
+        "cpu": 1745.9699999999998
+      }
+    },
+    {
+      "key": "fleet",
+      "commit": "5d1d83d8",
+      "kind": "plugin",
+      "bug": {
+        "file": "plugins/fleet/src/coordinator.ts",
+        "from": "while (inFlight(session) > 0 && session.status === 'live')",
+        "to": "while (inFlight(session) > 1 && session.status === 'live')"
+      },
+      "changed": ["plugins/fleet/src/coordinator.ts"],
+      "added": [],
+      "ground_truth": [],
+      "ground_truth_runs": null,
+      "selectors": {
+        "vitest_related": {
+          "n": 307,
+          "select": 7.97,
+          "wall": 187.43,
+          "cpu": 874.3499999999999,
+          "hit": 0,
+          "est": false
+        },
+        "module_graph": {
+          "n": 307,
+          "select": 6.838067531585693,
+          "wall": 187.43,
+          "cpu": 874.3499999999999,
+          "hit": 0,
+          "est": false
+        },
+        "vitest_record": {
+          "n": 12,
+          "select": 0.96,
+          "wall": 5.66,
+          "cpu": 26.7,
+          "hit": 0,
+          "est": false
+        },
+        "land": {
+          "n": 93,
+          "select": 13.764518022537231,
+          "wall": 33.91168072976055,
+          "cpu": 184.78628050171037,
+          "hit": 0,
+          "est": true,
+          "how": "sampled"
+        },
+        "combo": {
+          "n": 12,
+          "select": 0.96,
+          "wall": 5.66,
+          "cpu": 26.7,
+          "hit": 0,
+          "est": false
+        }
+      },
+      "full": {
+        "files": 877,
+        "wall": 320.48,
+        "cpu": 1746.31
+      }
+    },
+    {
+      "key": "web",
+      "commit": "1a407aca",
+      "kind": "web",
+      "bug": {
+        "file": "apps/web/src/web/views/islands/triggers-component.ts",
+        "from": "model.pending === trigger.id || model.firesFor !== trigger.id",
+        "to": "model.pending === trigger.id"
+      },
+      "changed": ["apps/web/src/web/views/islands/triggers-component.ts", "apps/web/test/triggers.effect.test.ts"],
+      "added": [],
+      "ground_truth": ["apps/web/test/triggers.effect.test.ts"],
+      "ground_truth_runs": {
+        "apps/web/test/triggers.effect.test.ts": [
+          [true, "failed"],
+          [false, "passed"],
+          [true, "failed"],
+          [false, "passed"]
+        ]
+      },
+      "selectors": {
+        "vitest_related": {
+          "n": 18,
+          "select": 8.99,
+          "wall": 7.51,
+          "cpu": 31.68,
+          "hit": 1,
+          "est": false
+        },
+        "module_graph": {
+          "n": 18,
+          "select": 8.74661898612976,
+          "wall": 7.51,
+          "cpu": 31.68,
+          "hit": 1,
+          "est": false
+        },
+        "vitest_record": {
+          "n": 2,
+          "select": 0.94,
+          "wall": 5.57,
+          "cpu": 10.1,
+          "hit": 1,
+          "est": false
+        },
+        "land": {
+          "n": 862,
+          "select": NaN,
+          "wall": 454.42,
+          "cpu": 2063.2400000000002,
+          "hit": 1,
+          "est": true,
+          "how": "derived"
+        },
+        "combo": {
+          "n": 2,
+          "select": 0.94,
+          "wall": 5.57,
+          "cpu": 10.1,
+          "hit": 1,
+          "est": false
+        }
+      },
+      "full": {
+        "files": 862,
+        "wall": 454.42,
+        "cpu": 2063.2400000000002
+      }
+    },
+    {
+      "key": "data",
+      "commit": "60ef781e",
+      "kind": "data file",
+      "bug": {
+        "file": "apps/cli/artifacts/render-parity/plugins-revert-same.txt",
+        "from": "version 2 is already serving",
+        "to": "version 2 is already served"
+      },
+      "changed": [
+        "apps/cli/artifacts/render-parity/plugins-revert-same.txt",
+        "apps/cli/src/commands/plugins.ts",
+        "apps/cli/test/plugins-revert-id.test.ts",
+        "apps/cli/test/remote-plugins.test.ts"
+      ],
+      "added": [],
+      "ground_truth": ["apps/cli/test/remote-plugins.test.ts"],
+      "ground_truth_runs": {
+        "apps/cli/test/remote-plugins.test.ts": [
+          [true, "failed"],
+          [false, "passed"],
+          [true, "failed"],
+          [false, "passed"]
+        ]
+      },
+      "selectors": {
+        "vitest_related": {
+          "n": 125,
+          "select": 5.65,
+          "wall": 110.82,
+          "cpu": 624.71,
+          "hit": 1,
+          "est": false
+        },
+        "module_graph": {
+          "n": 125,
+          "select": 6.133597373962402,
+          "wall": 110.82,
+          "cpu": 624.71,
+          "hit": 1,
+          "est": false
+        },
+        "vitest_record": {
+          "n": 100,
+          "select": 0.89,
+          "wall": 81.31,
+          "cpu": 445.04999999999995,
+          "hit": 1,
+          "est": false
+        },
+        "land": {
+          "n": 876,
+          "select": 3.450160503387451,
+          "wall": 328.22,
+          "cpu": 1800.1999999999998,
+          "hit": 1,
+          "est": true,
+          "how": "sampled"
+        },
+        "combo": {
+          "n": 100,
+          "select": 0.89,
+          "wall": 81.31,
+          "cpu": 445.04999999999995,
+          "hit": 1,
+          "est": false
+        }
+      },
+      "full": {
+        "files": 876,
+        "wall": 328.22,
+        "cpu": 1800.1999999999998
+      }
+    },
+    {
+      "key": "config",
+      "commit": "c829a699",
+      "kind": "config",
+      "bug": {
+        "file": "tooling/quarantine/quarantine.json",
+        "from": "\"entries\": []",
+        "to": "\"entries\": [{\"file\": \"apps/cli/test/headless.test.ts\", \"name\": null, \"owner\": \"\", \"since\": \"2026-10-01\", \"reason\": \"planted\", \"issue\": \"planted\"}]"
+      },
+      "changed": ["apps/cli/test/headless.test.ts", "tooling/quarantine/quarantine.json"],
+      "added": [],
+      "ground_truth": ["tooling/quarantine/test/quarantine.test.ts"],
+      "ground_truth_runs": {
+        "tooling/quarantine/test/quarantine.test.ts": [
+          [true, "failed"],
+          [false, "passed"],
+          [true, "failed"],
+          [false, "passed"]
+        ]
+      },
+      "selectors": {
+        "vitest_related": {
+          "n": 864,
+          "select": 1.01,
+          "wall": 350.68,
+          "cpu": 1795.87,
+          "hit": 1,
+          "est": false
+        },
+        "module_graph": {
+          "n": 1,
+          "select": 7.2874977588653564,
+          "wall": 4.6,
+          "cpu": 5.07,
+          "hit": 1,
+          "est": false
+        },
+        "vitest_record": {
+          "n": 864,
+          "select": 1.04,
+          "wall": 350.68,
+          "cpu": 1795.87,
+          "hit": 1,
+          "est": false
+        },
+        "land": {
+          "n": 864,
+          "select": NaN,
+          "wall": 350.68,
+          "cpu": 1795.87,
+          "hit": 1,
+          "est": true,
+          "how": "derived"
+        },
+        "combo": {
+          "n": 864,
+          "select": 1.04,
+          "wall": 350.68,
+          "cpu": 1795.87,
+          "hit": 1,
+          "est": false
+        }
+      },
+      "full": {
+        "files": 864,
+        "wall": 350.68,
+        "cpu": 1795.87
+      }
+    },
+    {
+      "key": "newfile",
+      "commit": "d8e7150a",
+      "kind": "new file",
+      "bug": {
+        "file": "apps/web/src/web/ui/work-status.ts",
+        "from": "if (facts.state === 'paused') return 'paused'",
+        "to": "if (facts.state === 'paused') return 'waiting'"
+      },
+      "changed": ["apps/web/src/web/ui/work-status.ts", "apps/web/test/work-status.test.ts"],
+      "added": ["apps/web/src/web/ui/work-status.ts", "apps/web/test/work-status.test.ts"],
+      "ground_truth": ["apps/web/test/work-status.test.ts"],
+      "ground_truth_runs": {
+        "apps/web/test/work-status.test.ts": [
+          [true, "failed"],
+          [false, "passed"],
+          [true, "failed"],
+          [false, "passed"]
+        ]
+      },
+      "selectors": {
+        "vitest_related": {
+          "n": 1,
+          "select": 3.23,
+          "wall": 4.84,
+          "cpu": 4.99,
+          "hit": 1,
+          "est": false
+        },
+        "module_graph": {
+          "n": 1,
+          "select": 3.2639071941375732,
+          "wall": 4.84,
+          "cpu": 4.99,
+          "hit": 1,
+          "est": false
+        },
+        "vitest_record": {
+          "n": 1,
+          "select": 0.45,
+          "wall": 4.84,
+          "cpu": 4.99,
+          "hit": 1,
+          "est": false
+        },
+        "land": {
+          "n": 875,
+          "select": NaN,
+          "wall": 439.55,
+          "cpu": 2113.4,
+          "hit": 1,
+          "est": true,
+          "how": "derived"
+        },
+        "combo": {
+          "n": 1,
+          "select": 3.2639071941375732,
+          "wall": 4.84,
+          "cpu": 4.99,
+          "hit": 1,
+          "est": false
+        }
+      },
+      "full": {
+        "files": 875,
+        "wall": 439.55,
+        "cpu": 2113.4
+      }
+    },
+    {
+      "key": "contracts",
+      "commit": "df670b44",
+      "kind": "package",
+      "bug": {
+        "file": "packages/runtime-contracts/src/cli-settings.ts",
+        "from": "Schema.Record(Schema.String, Schema.NullOr(Schema.String))",
+        "to": "Schema.Record(Schema.String, Schema.String)"
+      },
+      "changed": ["apps/cli/test/command-aliases.test.ts", "packages/runtime-contracts/src/cli-settings.ts"],
+      "added": [],
+      "ground_truth": [],
+      "ground_truth_runs": null,
+      "selectors": {
+        "vitest_related": {
+          "n": 295,
+          "select": 3.64,
+          "wall": 222.85,
+          "cpu": 921.24,
+          "hit": 0,
+          "est": false
+        },
+        "module_graph": {
+          "n": 295,
+          "select": 3.5262460708618164,
+          "wall": 222.85,
+          "cpu": 921.24,
+          "hit": 0,
+          "est": false
+        },
+        "vitest_record": {
+          "n": 295,
+          "select": 0.45,
+          "wall": 231.24,
+          "cpu": 921.24,
+          "hit": 0,
+          "est": false
+        },
+        "land": {
+          "n": 870,
+          "select": NaN,
+          "wall": 558.61,
+          "cpu": 2296.88,
+          "hit": 0,
+          "est": true,
+          "how": "derived"
+        },
+        "combo": {
+          "n": 295,
+          "select": 0.45,
+          "wall": 231.24,
+          "cpu": 921.24,
+          "hit": 0,
+          "est": false
+        }
+      },
+      "full": {
+        "files": 870,
+        "wall": 558.61,
+        "cpu": 2296.88
+      }
+    },
+    {
+      "key": "pluginhost",
+      "commit": "8c4ad3be",
+      "kind": "package",
+      "bug": {
+        "file": "packages/plugin-host/src/plugin-host.ts",
+        "from": "if (Object.keys(files).length === 0)",
+        "to": "if (Object.keys(files).length === -1)"
+      },
+      "changed": ["packages/plugin-host/README.md", "packages/plugin-host/src/plugin-host.ts", "packages/plugin-host/test/revert.test.ts"],
+      "added": [],
+      "ground_truth": ["packages/plugin-host/test/revert.test.ts"],
+      "ground_truth_runs": {
+        "packages/plugin-host/test/revert.test.ts": [
+          [true, "failed"],
+          [false, "passed"],
+          [true, "failed"],
+          [false, "passed"]
+        ]
+      },
+      "selectors": {
+        "vitest_related": {
+          "n": 304,
+          "select": 3.74,
+          "wall": 408.89,
+          "cpu": 1138.6599999999999,
+          "hit": 1,
+          "est": false
+        },
+        "module_graph": {
+          "n": 304,
+          "select": 4.448805332183838,
+          "wall": 408.89,
+          "cpu": 1138.6599999999999,
+          "hit": 1,
+          "est": false
+        },
+        "vitest_record": {
+          "n": 301,
+          "select": 0.51,
+          "wall": 182.58,
+          "cpu": 905.01,
+          "hit": 1,
+          "est": false
+        },
+        "land": {
+          "n": 876,
+          "select": NaN,
+          "wall": 521.44,
+          "cpu": 2164.69,
+          "hit": 1,
+          "est": true,
+          "how": "derived"
+        },
+        "combo": {
+          "n": 301,
+          "select": 0.51,
+          "wall": 182.58,
+          "cpu": 905.01,
+          "hit": 1,
+          "est": false
+        }
+      },
+      "full": {
+        "files": 876,
+        "wall": 521.44,
+        "cpu": 2164.69
+      }
+    }
+  ],
+  "uncaught": [
+    {
+      "key": "spaces-uncaught",
+      "commit": "cadef73d",
+      "bug_file": "plugins/spaces/src/search.ts",
+      "selected": {
+        "vitest_related": 297,
+        "vitest_record": 30,
+        "module_graph": 300
+      }
+    },
+    {
+      "key": "fleet-uncaught",
+      "commit": "5d1d83d8",
+      "bug_file": "plugins/fleet/src/coordinator.ts",
+      "selected": {
+        "vitest_related": 307,
+        "vitest_record": 12,
+        "module_graph": 310
+      }
+    },
+    {
+      "key": "data-uncaught",
+      "commit": "3478eeb7",
+      "bug_file": "apps/cli/artifacts/help-tiers.txt",
+      "selected": {
+        "vitest_related": 124,
+        "vitest_record": 124,
+        "module_graph": 124
+      }
+    }
+  ]
+}

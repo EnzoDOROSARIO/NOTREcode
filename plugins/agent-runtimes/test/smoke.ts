@@ -9,13 +9,17 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
-import { Kernel, contribute, definePlugin, type Plugin } from '@notrecode/kernel'
-import { builtin, builtinPlugins, local, type RuntimeServices } from '@notrecode/runtime'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
+import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { messagesList, messagesSend, threadsCreate, threadsList, type Message } from '@notrecode/threads/contracts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { ChildProcess } from 'effect/process'
 import { Clock, Config, ConfigProvider, Console, Effect, FileSystem, Layer, Option, Path, Ref, Runtime, Schema, Stream } from 'effect'
-import { agentExternalRateLimits, claudeCodeRuntime, codexRuntime, sessionMarkerKind, type ExternalRateLimitWindow } from '../src/index.ts'
+import { agentExternalRateLimits, type ExternalRateLimitWindow } from '@notrecode/agent-runtime-contracts/accounts'
+import { sessionMarkerKind } from '@notrecode/agent-runtime-contracts/ids'
+import { claudeCodeRuntime, codexRuntime } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -80,6 +84,7 @@ const scratchHome = (prefix: string) => Effect.flatMap(FileSystem.FileSystem, fs
 /** `NOTRECODE_SMOKE_WORKSPACE`, or the directory the smoke was started in. */
 const workspaceOf = Effect.gen(function* () {
   const path = yield* Path.Path
+
   return Option.getOrElse(yield* Config.option(Config.String('NOTRECODE_SMOKE_WORKSPACE')), () => path.resolve('.'))
 })
 
@@ -97,8 +102,8 @@ const smokeRuntime = (options: { readonly home: string; readonly workspace: stri
   return local({
     project: null,
     pluginLoad: 'off',
-    builtins: [
-      ...builtinPlugins,
+    builtins: distribution => [
+      ...distribution,
       builtin({ id: 'agent-loop', description: 'Native agent loop.', enabledByDefault: true, config: NoConfig, plugins: () => [agentLoopPlugin()] }),
       builtin({ id: 'tools', description: 'File and shell tools.', enabledByDefault: true, config: NoConfig, plugins: () => [tools] }),
     ],
@@ -197,6 +202,7 @@ const ranHere = (binary: string, args: ReadonlyArray<string>) =>
       const [stdout] = yield* Effect.all([child.stdout.pipe(Stream.decodeText(), Stream.mkString), child.stderr.pipe(Stream.decodeText(), Stream.mkString)], {
         concurrency: 'unbounded',
       })
+
       return { stdout, code: Number(yield* child.exitCode) }
     }),
   )
@@ -219,6 +225,7 @@ const probe = (cli: { readonly binary: string; readonly help: ReadonlyArray<stri
     const help = yield* Effect.option(ranHere(cli.binary, cli.help))
     if (Option.isNone(help) || help.value.code !== 0) return { ready: false, version: null }
     const version = yield* Effect.option(ranHere(cli.binary, ['--version']))
+
     return { ready: true, version: Option.isSome(version) ? versionIn(version.value.stdout) : null }
   })
 

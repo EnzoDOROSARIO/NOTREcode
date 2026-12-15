@@ -1,11 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Layer, Queue, Ref, type Schema, Stdio, Stream, Terminal } from 'effect'
+import type { ReplCalls } from '@notrecode/agent-loop/cli/turn'
+import { type ReplGeneratedCall, replLoop } from '@notrecode/cli-repl/loop'
 import { cliErrors } from '../src/errors.ts'
-import type { GeneratedCall } from '../src/exposed/call.ts'
+import type { GeneratedCommand } from '../src/exposed/plan.ts'
 import { bufferedOutput } from '../src/output.ts'
-import { replLoop } from '../src/repl-loop.ts'
-import type { ReplCalls } from '../src/turn.ts'
+import { replShellCommands } from '../src/repl-shell.ts'
 import { scratch } from './harness.ts'
 
 /**
@@ -41,6 +42,7 @@ const scriptedTerminal = (lines: ReadonlyArray<string>) =>
       const queue = yield* Queue.unbounded<string, Terminal.QuitError>()
       for (const line of lines) yield* Queue.offer(queue, line)
       yield* Queue.fail(queue, new Terminal.QuitError({}))
+
       return Terminal.make({
         columns: Effect.succeed(80),
         rows: Effect.succeed(24),
@@ -68,7 +70,7 @@ describe('REPL slash commands plugins contribute', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const ran = yield* Ref.make<ReadonlyArray<GeneratedCall>>([])
+        const ran = yield* Ref.make<ReadonlyArray<ReplGeneratedCall<GeneratedCommand>>>([])
         const moved = yield* Ref.make<ReadonlyArray<{ readonly threadId: string; readonly runId: string | null }>>([])
         const output = yield* bufferedOutput
         const lines = ['/fork', '/inbox --status all', '/spawn', '/lost', '/exit']
@@ -77,12 +79,15 @@ describe('REPL slash commands plugins contribute', () => {
           home: dirs.home,
           project: dirs.project,
           options: { agent: undefined, model: undefined, thread: undefined, continueLast: false, resumePick: false, initialPrompt: undefined },
-          slashFallback: words => Effect.die(`/${words.join(' ')} reached the table commands`),
-          runGenerated: call =>
-            Effect.as(
-              Ref.update(ran, all => [...all, call]),
-              call.command.exposed.operation === 'threads.create' && call.input === '{"title":"Scratch"}' ? { id: 't-9' } : { items: [] },
-            ),
+          shell: {
+            ...replShellCommands,
+            slashFallback: words => Effect.die(`/${words.join(' ')} reached the table commands`),
+            runGenerated: call =>
+              Effect.as(
+                Ref.update(ran, all => [...all, call]),
+                call.command.exposed.operation === 'threads.create' && call.input === '{"title":"Scratch"}' ? { id: 't-9' } : { items: [] },
+              ),
+          },
           onThread: opened => Ref.update(moved, all => [...all, { threadId: opened.threadId, runId: opened.runId }]),
         }).pipe(
           Effect.provide(

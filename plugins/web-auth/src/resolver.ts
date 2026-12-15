@@ -25,7 +25,7 @@ export interface WebCredentialsOptions {
    * The operations one ceiling name stands for, like `@guest` and its group. A session whose stored ceiling name this
    * does not resolve is refused: a host that wired no ceiling resolver must not turn a capped session into a wide one.
    */
-  readonly ceilingOf?: (name: string) => ReadonlySet<string> | undefined
+  readonly ceilingOf?: (name: string) => Effect.Effect<ReadonlySet<string> | undefined>
 }
 
 export interface WebResolverOptions {
@@ -37,7 +37,7 @@ export interface WebResolverOptions {
   /** Reuse the host's digest instead of building another WebCrypto one. */
   readonly digest?: PlatformCrypto['digest'] | undefined
   /** The ceiling a session's stored name maps to (the `@guest` group), read per call like the exposure it caps. */
-  readonly ceilingOf?: ((name: string) => ReadonlySet<string> | undefined) | undefined
+  readonly ceilingOf?: ((name: string) => Effect.Effect<ReadonlySet<string> | undefined>) | undefined
 }
 
 /** `WebCredentialsOptions` with its optionals writable, so the host's own answer is added only when it gave one. */
@@ -46,6 +46,7 @@ type MutableCredentials = { -readonly [Key in keyof WebCredentialsOptions]: WebC
 /** The platform's hashing and randomness: one build per process, shared by the plugin and a host wiring the resolver. */
 const platformCrypto = Effect.gen(function* () {
   const services = yield* Layer.build(Layer.mergeAll(Digest.layerWebCrypto, SecureRandom.layerWebCrypto))
+
   return { digest: Context.get(services, Digest.Digest), random: Context.get(services, SecureRandom.SecureRandom) }
 })
 type PlatformCrypto = Effect.Success<typeof platformCrypto>
@@ -71,6 +72,7 @@ const liveSession = (options: WebCredentialsOptions, token: string): Effect.Effe
     const idleAt = idleAtOf(session, options.idleHours)
     if (at > idleAt) return { _tag: 'Idle', hours: options.idleHours } as const
     yield* options.store.touchSession({ id: session.id, at, staleBefore: at - lastSeenEveryMillis })
+
     return { _tag: 'Live', session } as const
   }).pipe(
     // A lookup that cannot read the row refuses the token (unauthenticated, never authenticated): a broken database must
@@ -79,8 +81,11 @@ const liveSession = (options: WebCredentialsOptions, token: string): Effect.Effe
   )
 
 /** The ceiling a session's stored name stands for; a name the host does not resolve refuses the session (fail closed). */
-const ceilingOfSession = (options: WebCredentialsOptions, ceiling: string | null): ReadonlySet<string> | undefined | null =>
-  ceiling === null ? undefined : (options.ceilingOf?.(ceiling) ?? null)
+const ceilingOfSession = (options: WebCredentialsOptions, ceiling: string | null): Effect.Effect<ReadonlySet<string> | undefined | null> => {
+  if (ceiling === null) return Effect.succeed(undefined)
+  if (options.ceilingOf === undefined) return Effect.succeed(null)
+  return Effect.map(options.ceilingOf(ceiling), resolved => resolved ?? null)
+}
 
 /** The resolver the transport asks after `server.tokens` misses; `None` for an unknown, revoked or expired session. */
 export const webCredentials =
@@ -90,13 +95,16 @@ export const webCredentials =
       const resolve = () =>
         Effect.gen(function* () {
           const found = yield* liveSession(options, token)
+
           if (found._tag !== 'Live') return found
-          const ceiling = ceilingOfSession(options, found.session.ceiling)
+          const ceiling = yield* ceilingOfSession(options, found.session.ceiling)
+
           // A capped session whose ceiling name nobody resolves is refused, never admitted with the server's exposure.
           if (ceiling === null) return { _tag: 'Ended' } as const
           return { _tag: 'Live', session: found.session, ceiling } as const
         })
       const found = yield* resolve()
+
       if (found._tag !== 'Live') return Option.none()
       const recheck = Effect.gen(function* () {
         const again = yield* resolve()
@@ -126,6 +134,7 @@ export class WebSessions {
     Effect.gen(function* () {
       yield* migrate({ plugin: migrationLedger, migrations })
       const digest = options.digest ?? (yield* WebSessions.crypto).digest
+
       const idleHours = options.idleHours ?? webAuthDefaults.sessionIdleHours
       const credentials: MutableCredentials = {
         store: makeWebStore(options.sql, idleHours),

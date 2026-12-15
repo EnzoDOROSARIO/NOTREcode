@@ -49,6 +49,7 @@ const counted = (driver: StorageDriver, opened: { count: number }): StorageDrive
 const databaseFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped(), 'selection.db')
 })
 

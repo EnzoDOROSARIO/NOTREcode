@@ -49,6 +49,7 @@ const notre = (options: {
         const [, stderr, exitCode] = yield* Effect.all([reading, Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode], {
           concurrency: 'unbounded',
         })
+
         return { stdout, stderr, exitCode: Number(exitCode) } satisfies Spawned
       }),
     )
@@ -62,6 +63,7 @@ const workspace = Effect.gen(function* () {
   const project = path.join(dir, 'project')
   yield* fs.makeDirectory(home, { recursive: true })
   yield* fs.makeDirectory(project, { recursive: true })
+
   const script = (name: string, turns: ReadonlyArray<unknown>) =>
     Effect.as(fs.writeFileString(path.join(dir, name), JSON.stringify(turns)), path.join(dir, name))
   return { home, project, script, write: (name: string, text: string) => fs.writeFileString(path.join(project, name), text) }

@@ -1,7 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, Kernel, Verdict } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, type Scope, Schema } from 'effect'
@@ -69,6 +72,7 @@ const reasonOf = (tool: string, params: Record<string, string>) =>
         const parked = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
         assert.strictEqual(parked.state, 'waitingApproval')
         const detail = yield* kernel.invoke(runsGet, { runId: parked.runId })
+
         return detail.pendingApproval?.reason ?? ''
       }),
     )

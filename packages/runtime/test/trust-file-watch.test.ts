@@ -1,31 +1,36 @@
+import { LiveConfig } from '@notrecode/runtime-contracts/services'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Schema, Scope, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
-import { LiveConfig, local, makeProjectTrust, type ProfileOptions, Runtime, runtimeInfo } from '../src/index.ts'
+import { local, makeProjectTrust, type ProfileOptions, Runtime, runtimeInfo } from '../src/index.ts'
 import { environment, platform } from './harness.ts'
 
 /** The project lives inside this package so its plugin files resolve `@notrecode/kernel` from `node_modules`. */
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  const runtimeDirectory = path.join(import.meta.dirname, '..', '.runtime')
+  yield* fs.makeDirectory(runtimeDirectory, { recursive: true })
+  const root = yield* fs.makeTempDirectoryScoped({ directory: runtimeDirectory })
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
   const pluginDirectory = path.join(project, '.notrecode', 'plugins')
   yield* fs.makeDirectory(pluginDirectory, { recursive: true })
   yield* fs.makeDirectory(home, { recursive: true })
-  yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
   const writeText = (file: string, text: string) => Effect.andThen(fs.makeDirectory(path.dirname(file), { recursive: true }), fs.writeFileString(file, text))
   const writeJson = (file: string, value: Schema.Json) => writeText(file, JSON.stringify(value))
   yield* writeText(
     path.join(pluginDirectory, 'hello.plugin.ts'),
-    `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+    `import { contribute } from '@notrecode/kernel/contribution'
+    import { defineOperation } from '@notrecode/kernel/operation'
+    import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 const say = defineOperation({ id: 'hello.say', kind: 'query', description: 'Says hello.', input: Schema.Struct({}), output: Schema.String })
 export default definePlugin({ id: 'hello', version: '1.0.0', operations: [say], setup: Effect.succeed([contribute(say).impl({ name: 'hi', run: () => Effect.succeed('hi') })]) })
 `,
   )
+
   return {
     home,
     project,
@@ -51,6 +56,7 @@ const nextApplied = <E, R>(trigger: Effect.Effect<unknown, E, R>) =>
     const live = yield* LiveConfig
     const waiting = yield* Effect.forkScoped(Stream.runHead(live.applied), { startImmediately: true })
     yield* trigger
+
     return Option.getOrThrow(yield* Fiber.join(waiting))
   })
 

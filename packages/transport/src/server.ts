@@ -1,22 +1,8 @@
-import {
-  type AnyOperation,
-  CallerGrant,
-  CallerOwner,
-  CallerSession,
-  type CallerSessionShape,
-  CurrentInvocation,
-  InvalidInput,
-  type Invocation,
-  type InvokeOptions,
-  Kernel,
-  type KernelShape,
-  OperationDenied,
-  OperationFailed,
-  type PinRef,
-  StreamStopped,
-  WireError,
-} from '@notrecode/kernel'
-import { Cause, Deferred, Duration, Effect, Fiber, FiberMap, Latch, Option, Queue, Schema, Stream } from 'effect'
+import { InvalidInput, OperationDenied, OperationFailed, StreamStopped, WireError } from '@notrecode/kernel/errors'
+import { CallerGrant, CallerOwner, CallerSession, type CallerSessionShape, CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { type InvokeOptions, Kernel, type KernelShape, type PinRef } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation } from '@notrecode/kernel/operation'
+import { Cause, Deferred, Duration, Effect, Fiber, FiberMap, Latch, Match, Option, Queue, Schema, Stream } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
 import { Authenticate, type Authenticated } from './authenticate.ts'
@@ -44,6 +30,7 @@ import {
   type ServerFrame,
   supportedProtocol,
 } from './protocol.ts'
+import { SecureRandom } from 'effect/crypto'
 
 export interface TransportOptions {
   /** Required: the operations this server serves. Everything else is denied. */
@@ -249,7 +236,7 @@ const invalidResume = (operationId: string, step: 'decode' | 'encode', message: 
  * operation's JSON codec (the kernel's boundary), continued by `resume.from`, then encoded again for `streamEncoded`.
  * A cursor on an operation without a contract keeps the older shape: an object input with its `cursor` field set.
  */
-const inputAt = (operation: AnyOperation, input: unknown, cursor: string | undefined): Effect.Effect<unknown, InvalidInput> => {
+const resolveStartInput = (operation: AnyOperation, input: unknown, cursor: string | undefined): Effect.Effect<unknown, InvalidInput> => {
   if (cursor === undefined) return Effect.succeed(input)
   const resume = operation.resume
   if (resume === undefined)
@@ -290,6 +277,7 @@ const liveSession = (options: {
       if (grant !== undefined && !grant.has(operation)) return yield* denied()
       const disconnected = yield* Effect.sync(() => options.connection?.active === false)
       if (disconnected) return yield* denied()
+
       return { participant: authenticated.participant, scope: authenticated.scope, owner: authenticated.owner === true, grant }
     }),
 })
@@ -318,7 +306,7 @@ const invoke = (dispatch: Dispatch, request: Request) =>
 const prepare = (dispatch: Dispatch, request: Request, cursor: string | undefined) =>
   exposed(dispatch, request.operation).pipe(
     Effect.andThen(dispatch.kernel.operation(request.operation)),
-    Effect.flatMap((operation: AnyOperation) => Effect.map(inputAt(operation, request.input, cursor), input => ({ operation, input }))),
+    Effect.flatMap((operation: AnyOperation) => Effect.map(resolveStartInput(operation, request.input, cursor), input => ({ operation, input }))),
   )
 
 /**
@@ -376,6 +364,7 @@ const sourceOf = (options: {
   Stream.unwrap(
     Effect.gen(function* () {
       const prepared = yield* prepare(options.dispatch, options.request, options.cursor)
+
       const held = <A, E, R>(source: Stream.Stream<A, E, R>) =>
         whileCredentialHolds(options.dispatch, options.request.operation, options.credentialRecheck, source)
       if (prepared.operation.fanout !== true || options.request.pin !== undefined)
@@ -445,22 +434,22 @@ const incompatibleHint = (server: ProtocolRange, client: ProtocolRange) =>
     : `This server speaks transport protocol ${server.min}–${server.max} and the client at least ${client.min}: upgrade the server (notre upgrade on that installation), or connect with an older client.`
 
 /** The contract fingerprints of every operation this participant may call: what the client compares its own against. */
-const exposedContracts = (dispatch: Dispatch): Effect.Effect<ContractFingerprints> =>
-  Effect.gen(function* () {
-    const exposure = dispatch.exposure
-    const participant = dispatch.authenticated.participant
-    const ceiling = dispatch.authenticated.ceiling
-    const operations = (yield* dispatch.kernel.operations).filter(
-      operation =>
-        (ceiling === undefined || ceiling.has(operation.id)) &&
-        reachableBy(operation, dispatch.authenticated.owner === true) &&
-        (typeof exposure === 'function' ? exposure(operation, participant) : exposure.includes(operation.id)),
-    )
-    const entries = yield* Effect.forEach(operations, operation =>
-      Effect.map(contractFingerprint(operation), fingerprint => [operation.id, fingerprint] as const),
-    )
-    return Object.fromEntries(entries)
-  })
+const exposedContracts = Effect.fn('exposed contracts')(function* (dispatch: Dispatch): Effect.fn.Return<ContractFingerprints> {
+  const exposure = dispatch.exposure
+  const participant = dispatch.authenticated.participant
+  const ceiling = dispatch.authenticated.ceiling
+  const operations = (yield* dispatch.kernel.operations).filter(
+    operation =>
+      (ceiling === undefined || ceiling.has(operation.id)) &&
+      reachableBy(operation, dispatch.authenticated.owner === true) &&
+      (typeof exposure === 'function' ? exposure(operation, participant) : exposure.includes(operation.id)),
+  )
+  const entries = yield* Effect.forEach(operations, operation =>
+    Effect.map(contractFingerprint(operation), fingerprint => [operation.id, fingerprint] as const),
+  )
+
+  return Object.fromEntries(entries)
+})
 
 /** Elements the client still accepts on one stream: the sender takes one per element and waits at zero. */
 interface CreditGate {
@@ -704,23 +693,19 @@ const serveConnection = (options: {
         )
       })
     }
-    const handle = (frame: ClientFrame) => {
-      switch (frame._tag) {
-        case 'Hello':
-          return send({ _tag: 'ProtocolError', message: 'already authenticated; Hello is only valid as the first frame' })
-        case 'Credit':
-          return Effect.sync(() => gates.get(frame.id)?.grant(frame.n))
-        case 'Cancel':
-          return FiberMap.remove(running, frame.id)
-        case 'Ping':
-          return send({ _tag: 'Pong', id: frame.id })
-        case 'Invoke':
-        case 'Stream':
-          return Effect.flatMap(FiberMap.size(running), size =>
-            size >= options.limits.maxInFlight ? fail(frame.id)(tooManyInFlight(frame.operation, options.limits.maxInFlight)) : start(frame),
-          )
-      }
-    }
+    const admit = (frame: Extract<ClientFrame, { readonly operation: string }>) =>
+      Effect.flatMap(FiberMap.size(running), size =>
+        size >= options.limits.maxInFlight ? fail(frame.id)(tooManyInFlight(frame.operation, options.limits.maxInFlight)) : start(frame),
+      )
+    const handle = (frame: ClientFrame) =>
+      Match.valueTags(frame, {
+        Hello: () => send({ _tag: 'ProtocolError', message: 'already authenticated; Hello is only valid as the first frame' }),
+        Credit: credit => Effect.sync(() => gates.get(credit.id)?.grant(credit.n)),
+        Cancel: cancel => FiberMap.remove(running, cancel.id),
+        Ping: ping => send({ _tag: 'Pong', id: ping.id }),
+        Invoke: admit,
+        Stream: admit,
+      })
     const start = (frame: Extract<ClientFrame, { readonly operation: string }>) => {
       const effect =
         frame._tag === 'Invoke'
@@ -814,17 +799,17 @@ const encodeWireError = Schema.encodeSync(WireError)
  * A defect never leaves this server as text: the caller gets the id to quote, and the cause (a stack, a path, a secret in
  * a message) is logged here once, under that id. A typed failure keeps its own encoding and status.
  */
-const defectAnswer = (cause: Cause.Cause<unknown>) =>
-  Effect.gen(function* () {
-    const correlationId = yield* defectCorrelationId
-    yield* Effect.logError('http invoke defect', { correlationId }, cause)
-    return respond(
-      500,
-      encodeHttpWireError(
-        new InternalError({ correlationId, message: 'the server failed unexpectedly', hint: `Run notre traces get ${correlationId} on the server` }),
-      ),
-    )
-  })
+const defectAnswer = Effect.fn('defect answer')(function* (cause: Cause.Cause<unknown>) {
+  const correlationId = yield* defectCorrelationId
+  yield* Effect.logError('http invoke defect', { correlationId }, cause)
+
+  return toJsonResponse(
+    500,
+    encodeHttpWireError(
+      new InternalError({ correlationId, message: 'the server failed unexpectedly', hint: `Run notre traces get ${correlationId} on the server` }),
+    ),
+  )
+})
 
 /**
  * The socket's answer to a defect in an invoke: the same `InternalError` the HTTP caller reads, inside the wire's
@@ -844,25 +829,19 @@ const socketDefect = Effect.fn('socket invoke defect')(function* (operationId: s
   )
 })
 
-const statusOf = (error: WireError): number => {
-  switch (error._tag) {
-    case 'OperationDenied':
-    case 'ApprovalRequired':
-      return 403
-    case 'InvalidInput':
-      return 400
-    case 'ResolutionError':
-      return 404
-    case 'PlanDrift':
-      return 409
-    case 'OperationFailed':
-      return 422
-  }
-}
+const statusOf = (error: WireError): number =>
+  Match.valueTags(error, {
+    OperationDenied: () => 403,
+    ApprovalRequired: () => 403,
+    InvalidInput: () => 400,
+    ResolutionError: () => 404,
+    PlanDrift: () => 409,
+    OperationFailed: () => 422,
+  })
 
 const bearer = (header: string | undefined): string | undefined => (header?.startsWith('Bearer ') ? header.slice('Bearer '.length) : undefined)
 
-const respond = (status: number, body: unknown) => HttpServerResponse.jsonUnsafe(body, { status })
+const toJsonResponse = (status: number, body: unknown) => HttpServerResponse.jsonUnsafe(body, { status })
 
 const RequestBody = Schema.fromJsonString(Schema.Unknown)
 
@@ -881,13 +860,13 @@ const serveHttp = (options: {
     const request = options.request
     const path = request.url.split('?')[0] ?? ''
     if (request.method !== 'POST' || !path.startsWith(invokePrefix)) {
-      return respond(404, { _tag: 'NotFound', message: 'POST /invoke/<operation id> with a JSON body, or open a WebSocket' })
+      return toJsonResponse(404, { _tag: 'NotFound', message: 'POST /invoke/<operation id> with a JSON body, or open a WebSocket' })
     }
     const operation = path.slice(invokePrefix.length)
     const token = bearer(request.headers.authorization)
     if (token === undefined) return yield* new Unauthenticated({ reason: 'send Authorization: Bearer <token>' })
     const authenticated = yield* options.authenticate.authenticate(token)
-    const correlationId = request.headers['x-correlation-id'] ?? `http:${crypto.randomUUID()}`
+    const correlationId = request.headers['x-correlation-id'] ?? `http:${SecureRandom.uuidV4Unsafe()}`
     const remoteAddress = Option.getOrUndefined(request.remoteAddress)
     const client = clientOf(request.headers['x-notrecode-client'])
     const text = yield* request.text.pipe(Effect.orElseSucceed(() => ''))
@@ -917,10 +896,11 @@ const serveHttp = (options: {
     // POST /invoke carries no options envelope, so an HTTP call runs current behavior: a durable caller pins over the frames.
     const run = invoke({ ...dispatch, session }, { operation, input, correlationId, pin: undefined })
     const output = yield* handle === undefined ? run : tracked(handle, { requestId: correlationId, operation, kind: 'invoke', input }, run)
-    return respond(200, output)
+
+    return toJsonResponse(200, output)
   }).pipe(
-    Effect.catchTag('Unauthenticated', error => Effect.succeed(respond(401, { _tag: 'Unauthenticated', reason: error.reason }))),
-    Effect.catch(error => Effect.succeed(respond(statusOf(error), encodeWireError(error)))),
+    Effect.catchTag('Unauthenticated', error => Effect.succeed(toJsonResponse(401, { _tag: 'Unauthenticated', reason: error.reason }))),
+    Effect.catch(error => Effect.succeed(toJsonResponse(statusOf(error), encodeWireError(error)))),
     Effect.catchCause(defectAnswer),
     Effect.withSpan('http invoke'),
   )
@@ -937,12 +917,13 @@ export const makeTransportApp = Effect.fn('transport app')(function* (options: T
   const streamBuffer = options.streamBuffer ?? defaultStreamBuffer
   // Every connection of this server shares one hub, so N watchers of one stream read it once.
   const hub = yield* makeStreamHub({ buffer: streamBuffer })
+
   let nextConnection = 0
   return Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
     const path = request.url.split('?')[0] ?? ''
     if (options.health === true && request.method === 'GET' && path === '/health') {
-      return respond(200, { status: 'ok' })
+      return toJsonResponse(200, { status: 'ok' })
     }
     if (request.headers.upgrade?.toLowerCase() !== 'websocket')
       return yield* serveHttp({
@@ -970,6 +951,7 @@ export const makeTransportApp = Effect.fn('transport app')(function* (options: T
       remoteAddress: Option.getOrUndefined(request.remoteAddress),
       transport: 'websocket',
     })
+
     return HttpServerResponse.empty()
   })
 })

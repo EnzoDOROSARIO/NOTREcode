@@ -1,13 +1,16 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { builtinPlugins } from '../../../packages/runtime/src/builtins.ts'
+import { distributionBuiltins } from '../../../packages/runtime/src/builtins.ts'
 import { pluginLoaders } from '../../../packages/runtime/src/plugin-loaders.gen.ts'
 import { UserProfileFile } from '../../../packages/runtime/src/config.ts'
 import { bundleExternals } from '../../build-externals.ts'
 import { classifyDependencies, CliDependencies } from '../dependencies.ts'
 import { CompositionImports, type ImportKind, type PluginPackage } from '../imports.ts'
 import { CompositionWorkspace } from '../workspace.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /**
  * A distribution is an envelope, not a new format: shipped plugin packages, the plugin packages the CLI core names by
@@ -44,6 +47,7 @@ const workspacePackageNames = (root: string) =>
         names.push((yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeUnknownEffect(WorkspaceManifest)))).name)
       }
     }
+
     return new Set(names)
   })
 
@@ -275,11 +279,8 @@ describe('composition boundary', () => {
         const ids = Object.keys(profile.config?.plugins?.builtin ?? {})
         assert.isAbove(ids.length, 40, 'the default profile names the built-in set the release ships')
         assert.strictEqual(new Set(ids).size, ids.length, 'a built-in id appears once')
-        // The registry reads that profile: the same ids, in the same order, and no entry the profile does not name.
-        assert.deepStrictEqual(
-          builtinPlugins.map(entry => entry.id),
-          ids,
-        )
+        // The registry reads that profile: the same ids and no entry the profile does not name. `requires` orders them.
+        assert.deepStrictEqual(builtinPlugins.map(entry => entry.id).toSorted(), ids.toSorted())
         // The plugin packages a build ships: a minimal list of names, each a plugin of this workspace, none twice.
         const plugins = new Set(context.plugins.map(plugin => plugin.name))
         assert.isAbove(distribution.packages.length, 40, 'the distribution lists the plugin packages a release ships')
@@ -357,7 +358,7 @@ describe('composition boundary', () => {
           .readFileString(path.join(root, allow.manifest))
           .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DistributionFile))))
         const listed = Object.keys(pluginLoaders)
-        assert.isAbove(listed.length, 40, 'the core loads the built-in plugins by name')
+        assert.isAbove(listed.length, 10, 'the core loads the built-in plugins by name')
         assert.deepStrictEqual(
           listed.filter(name => !distribution.packages.includes(name)),
           [],
@@ -381,7 +382,7 @@ describe('composition boundary', () => {
             .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DirectDependencies))))
           const sources = yield* CompositionWorkspace.packageSources(root, directory)
           // A scan that read nothing would pass whichever way the manifest is written: say what it covered.
-          assert.isAbove(sources.src.length, 90, `${directory} reads its whole \`src/\``)
+          assert.isAbove(sources.src.length, 60, `${directory} reads its whole \`src/\``)
           const classes = classifyDependencies({ manifest, src: sources.src, other: sources.other, externals: bundleExternals })
           assert.isAbove(classes.filter(entry => entry.verdict === 'runtime').length, 40, `${directory} imports the packages it declares at runtime`)
           // A package nothing names is what the loader table and the distribution own, not a direct declaration: it

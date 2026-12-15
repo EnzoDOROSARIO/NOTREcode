@@ -1,0 +1,15 @@
+$ # scratch instance: a two-step pipeline (each step is a scripted subagent turn)
+$ notre workflows run --steps '[{"id":"apples","prompt":"Count the apples in inventory.txt"},{"id":"pears","prompt":"Count the pears, given this apple count: {{steps.apples.answer}}","dependsOn":["apples"]}]'
+apples  done  d1ce2c2b-07ac-4808-95e2-e05b77642275  apples: 3
+pears  done  56d53b02-118e-4a4c-a690-2557b925e414  pears: 5
+
+$ # the first step failing: its dependent is skipped, the independent step still runs
+$ notre workflows run --concurrency 1 --steps '[{"id":"boom","prompt":"This step’s model call fails"},{"id":"after","prompt":"Runs only if boom finished: {{steps.boom.answer}}","dependsOn":["boom"]},{"id":"other","prompt":"Count the apples in inventory.txt"}]'
+boom  failed  fde7f4dc-8a15-42a8-91a8-0a4665a14c95  its run ended failed: read its thread fde7f4dc-8a15-42a8-91a8-0a4665a14c95 for why, then run the step again.
+after  skipped  -  a step it depends on did not finish: boom. Inspect that step’s thread, then run the workflow again.
+other  done  b8ed08f6-7577-4b45-98eb-9af1b4459488  apples: 3
+
+$ # a cycle never starts anything
+$ notre workflows run --steps '[{"id":"a","prompt":"a","dependsOn":["b"]},{"id":"b","prompt":"b","dependsOn":["a"]}]'
+error: workflow steps form a cycle: a → b → a
+hint: Remove one dependsOn, so every step can start once the steps before it finished.

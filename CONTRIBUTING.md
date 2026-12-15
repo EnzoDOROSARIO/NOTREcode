@@ -13,59 +13,99 @@ pnpm install
 node apps/cli/src/main.ts                 # `notre` from source
 node apps/cli/src/main.ts serve           # server and web UI
 pnpm --filter @notrecode/web run dev        # web UI with hot reload against a local server
-node apps/cli/build.ts                    # bundle (dist/notre.mjs) and Bun binaries
+node apps/cli/build.ts                    # bundle (apps/cli/dist/notre.mjs) and Bun binaries
 ```
 
 ## Layout
 
-| Directory              | What lives there                                                                  |
-| ---------------------- | --------------------------------------------------------------------------------- |
-| `packages/kernel`      | Operations, contributions, plans, generations, pins                               |
-| `packages/runtime`     | Composition root: config, secrets, local / server / worker profiles               |
-| `packages/transport`   | Authenticated WebSocket/HTTP transport and browser-safe client                    |
-| `packages/sdk`         | TypeScript SDK: `connectLocal()` in-process or `connect(url, { token })` remote   |
-| `packages/plugin-host` | Hot plugin directories with versioned history and revert                          |
-| `plugins/*`            | Every capability, from storage and threads to the agent loop and the web shell    |
-| `apps/cli`, `apps/web` | The `notre` CLI, the web UI (Effect UI) and `apps/tui`                            |
-| `deploy/`              | Cloudflare Durable Object and VPS entries, the installer, the CI runner installer |
-| `acceptance/`          | One end-to-end test per first-milestone criterion                                 |
-| `verification/`        | Periodic checks, scratch instances and the evidence they record                   |
-| `bench/`               | Benchmarks behind every speed or memory claim                                     |
-| `evals/`               | Model and agent evaluations                                                       |
-| `poc/`                 | Proofs of concept that are still evidence                                         |
-| `tooling/`             | Repository checks: lint ratchet, unused code, landing, test selection             |
+| Directory                  | What lives there                                                                  |
+| -------------------------- | --------------------------------------------------------------------------------- |
+| `packages/kernel`          | Operations, contributions, plans, generations, pins                               |
+| `packages/runtime`         | Composition root: config, secrets, local / server / worker profiles               |
+| `packages/transport`       | Authenticated WebSocket/HTTP transport and browser-safe client                    |
+| `packages/sdk`             | TypeScript SDK: `connectLocal()` in-process or `connect(url, { token })` remote   |
+| `packages/plugin-host`     | Hot plugin directories with versioned history and revert                          |
+| `plugins/*`                | Every capability, from storage and threads to the agent loop and the web shell    |
+| `apps/cli`, `apps/web`     | The `notre` CLI, the web UI (Effect UI) and `apps/tui`                            |
+| `deploy/`                  | Cloudflare Durable Object and VPS entries, the installer, the CI runner installer |
+| `verification/acceptance/` | One end-to-end test per first-milestone criterion                                 |
+| `verification/`            | Periodic checks, scratch instances and the evidence they record                   |
+| `verification/bench/`      | Benchmarks behind every speed or memory claim                                     |
+| `verification/evals/`      | Model and agent evaluations                                                       |
+| `poc/`                     | Proofs of concept that are still evidence                                         |
+| `tooling/`                 | Repository checks: lint ratchet, unused code, landing, test selection             |
 
 ## Checks
 
-`node --run check` runs the focused checks for what your change touches (typecheck, lint, related tests).
-`node --run typecheck:all`, `pnpm run lint`, `pnpm run fmt:check` and `pnpm test` are the full set; `pnpm run
-test:acceptance` runs the end-to-end suite. Every unit and system run ends with a leak check: a process still naming a
-test's temporary home fails it with the pid and a recovery hint ([tooling/test-leaks](tooling/test-leaks/leaks.ts)).
+1. `node --run check`: the focused checks for what your stack touches (typecheck, changed-file lint, related tests),
+   stopping at the first red.
+2. `node --run preflight`: every static step a landing gate runs, each to its end, one verdict naming every red step.
+   Run it before you queue; `node --run test:remote -- preflight` runs it on a fleet worker.
+3. Test batches and the whole-repository typecheck go to the fleet on a busy machine:
+   `node --run test:remote -- unit --changed --typecheck`. The workers come from the untracked
+   `.notrecode/test-workers.json` (`{ "workers": [{ "name": "w", "ssh": "you@w" }] }`); without it the batch runs
+   here. One test file locally is fine: `./node_modules/.bin/vitest run <file>`.
+   ([verification/README.md](verification/README.md#unit-batches-off-a-loaded-machine))
+
+Landing never needs the whole unit project: the gate selects what your change can reach and main runs the rest.
+
+## Code rules that fail a gate
+
+1. Zero lint warnings: every rule is `error` or `off`, never `warn`, and there are no warning caps
+   (`tooling/antislop/test/rule-severity.test.ts`, AGENTS.md toolchain 4).
+2. No barrels in `packages/*/src` or `plugins/*/src` (`notrecode/no-barrel`); the kernel has no root entry, so code
+   imports each module from its subpath (`@notrecode/kernel/hash`) ([plans/09](plans/09-decisions.md), "Test fan-in and
+   barrels").
+3. No `node:*` imports outside the listed adapters, operations for business logic, Effect Schema at every boundary:
+   the rest is in [AGENTS.md](AGENTS.md#architecture-rules).
+
+## Plugin anatomy
+
+Every plugin moves to one shape ([plans/work/composition-from-profiles.md §2.1](plans/work/composition-from-profiles.md),
+which also has the import rules the composition guards enforce):
+
+```
+plugins/<id>/  package.json (exports + notrecode manifest) · README.md · features.json · ui/scenes.ts · test/
+  src/builtin.ts      data: id, description, enabledByDefault, config Schema, requires, load() => import('./plugin.ts')
+  src/plugin.ts       one definePlugin; everything is a contribution
+  src/contracts.ts    Schemas and operation contracts
+  src/ui-metadata.ts  UiContribution rows; src/ui/*.ts Effect UI islands; src/tui/*.ts screens
+```
+
+Another plugin is reached through `Kernel.invoke`, or through its `contracts` and the subpaths it lists in
+`notrecode.extends`. `node tooling/composition/guards.ts` must report nothing grown.
+
+## Landing
+
+1. One logical change per revision, described as in [AGENTS.md](AGENTS.md#baseline-rules), built on `main@origin`.
+2. Queue it with the lead's `qadd.sh <commit-id-12> <bookmark>`; it refuses a wip, conflicted, unknown or already
+   queued line, and a red precheck. Nobody edits the queue file.
+3. The gate takes 5–10 minutes (15 at most) and never runs the whole unit suite: the selected tests plus the tree
+   guards; what does not fit runs on main after the push (AGENTS.md toolchain 11).
+4. A refusal names every red step at once, with a `repro=` command: fix them all in one round, then requeue. A refused
+   line is re-gated on its red steps and on what the fix touches, not from scratch
+   ([tooling/land-queue/README.md](tooling/land-queue/README.md)).
+5. A repository-wide change (a rename, a codemod over many plugins) is pushed directly by the lead instead of queued,
+   after oxlint and `oxfmt --check` on the changed files, the typecheck and the composition guards.
+6. Main is fixed forward: a red on main gets a new fixing revision (or a quarantine) the same day, never a rewrite of
+   landed history.
+
+## What stays out of the repository
+
+Council answers, seat outputs, agent transcripts and session logs stay outside the repository. A plan row or a change
+description cites the finding, not the transcript.
 
 ## CI
 
-[CI](.github/workflows/ci.yml) runs checks and affected unit tests on pushes to `main` and on pull requests. Docs-only
-diffs (`docs/**`, `plans/**`, Markdown anywhere, or `.agents/**`) run formatting and documentation checks only. System
-tests run when their test files or fixtures change, acceptance when `acceptance/` changes, and Secret Service when
-`plugins/secret-stores/` changes. A lockfile, dependency or test configuration change runs the full unit suite. All
-suites run nightly at 02:37 UTC; **Actions → ci → Run workflow** or `[full-ci]` in the tip commit message runs them
-sooner. A full run used about 30 Linux runner minutes (system 15.6, acceptance 5.5, unit 6.3, checks 1.5, Secret
-Service 1.5), measured on GitHub-hosted runners; a docs-only push about 1.5 minutes plus change detection.
-
-The one word in [.github/ci-provider](.github/ci-provider) picks the lane that runs a push: `auto` (Sengi, then
-GitHub-hosted, then CircleCI, each while its free allowance lasts) or `sengi`, `github`, `circleci` to force one.
-[plans/work/ci-providers.md](plans/work/ci-providers.md) has the token `auto` needs and the CircleCI setup.
-
-The `CI_RUNNER` repository variable picks the runner label for every job in `ci` (unset: `ubuntu-latest`; for example
-`blacksmith-2vcpu-ubuntu-2404` once the Blacksmith GitHub App can access the repository). For a self-hosted fallback,
-run [deploy/ci-runner/install.sh](deploy/ci-runner/install.sh) in disposable Ubuntu 24.04 x86_64 guests, never on a shared
-host: `--help` prints the `gh api` command for the short-lived registration token, each runner takes one job and
-deregisters, and it must not run untrusted pull request code or sit on a network with access to private keys.
+[CI](.github/workflows/ci.yml) runs checks and affected unit tests on pushes to `main` and on pull requests; docs-only
+diffs run formatting and documentation checks only. All suites run nightly at 02:37 UTC; **Actions → ci → Run
+workflow** or `[full-ci]` in the tip commit message runs them sooner. A full run used about 30 Linux runner minutes on
+GitHub-hosted runners. [.github/ci-provider](.github/ci-provider) picks the lane (`auto`, `sengi`, `github`,
+`circleci`); [plans/work/ci-providers.md](plans/work/ci-providers.md) has the lanes, tokens and the self-hosted runner
+([deploy/ci-runner/install.sh](deploy/ci-runner/install.sh) `--help`).
 
 ## Release mirror
 
-The release workflow publishes each `cli-v*` tag's binaries, `SHA256SUMS` and the installer to an R2 bucket
-(`cli/<version>/…`, `cli/install.sh`, `cli/latest.txt`) when the `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
-`R2_SECRET_ACCESS_KEY` and `R2_BUCKET` secrets and the `NOTRE_RELEASE_BASE_URL` variable are set; unset them and the next
-release skips the mirror. `notre assist` prints a one-liner from the same base (`assist.releaseBaseUrl`, or
-`--release-url` for one run).
+A `cli-v*` tag's binaries, `SHA256SUMS` and the installer also go to an R2 bucket when the `R2_ACCOUNT_ID`,
+`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET` secrets and the `NOTRE_RELEASE_BASE_URL` variable are set
+([release-cli.yml](.github/workflows/release-cli.yml)); without them the release skips the mirror.

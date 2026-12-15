@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Array, Effect } from 'effect'
 import type { Selection } from './contracts.ts'
 import { treeGuardsIn } from './tree-guards.ts'
 
@@ -6,7 +6,7 @@ import { treeGuardsIn } from './tree-guards.ts'
  * A landing's unit run under a time budget (owner, 2026-12-08: "a landing (a batch of 4) must take 3–6 minutes at most;
  * we don't need to run all these tests every time"). The record says what a test file loaded, not what it checks: a test
  * that boots the runtime loads every built-in plugin, so 863 modules each reach 500 or more unit files and a line over
- * five packages selects 700–2,000 of them (docs/research/landing-speed-2026-12-08.md). The gate runs what is closest to
+ * five packages selects 700–2,000 of them (tooling/land-queue/README.md). The gate runs what is closest to
  * the change until the budget is spent; the rest is `deferred` to the whole unit project main-check runs after every push.
  *
  * Order, each tier shortest first:
@@ -38,12 +38,87 @@ interface BudgetInput {
   readonly durations: Durations
   /** The seconds tiers 3–5 may spend: recorded time plus `fileOverheadSeconds` per file. */
   readonly budgetSeconds: number
+  /**
+   * A wall-time bound over these hosts instead (owner, 2026-12-13: a gate's tests take at most 10 minutes): the whole
+   * run, every tier, is split over the hosts by duration, and what the wall cannot hold is deferred. `budgetSeconds` then
+   * caps tiers 3–5 on top of it.
+   */
+  readonly wall?: { readonly seconds: number; readonly hosts: ReadonlyArray<TestHost> } | undefined
   readonly maxFileSeconds: number
   /** What one more file costs beyond its recorded time (import, transform, setup). */
   readonly fileOverheadSeconds: number
   /** A test file's source, by path relative to the checkout (`''` when unreadable). */
   readonly text: (file: string) => Effect.Effect<string>
 }
+
+/**
+ * One test host as the shard plan reads it (`<name> <target> <port> <cores> <max-workers> <speed>` in the lander's shard
+ * hosts file): its workers and its speed per worker, in recorded (reference host) seconds per wall second.
+ */
+interface TestHost {
+  readonly name: string
+  readonly workers: number
+  readonly speed: number
+}
+
+/**
+ * What share of `workers × speed` a host delivers in a gate: measured 2026-12-07, the whole project (4 745 recorded s) ran
+ * sharded over the three fleet hosts (38.8 nominal) in 215 s, 25.6 per second, and the lander alone (19.2 nominal) at 12.7.
+ */
+const hostEfficiency = 2 / 3
+
+/** Shipping the tree, installing and starting Vitest before the first file runs (the same 2026-12-07 sharded gate). */
+const startupSeconds = 40
+
+/** The shard hosts file: one host per line, `#` comments; a line that does not read is skipped, never guessed. */
+const parseHosts = (text: string): ReadonlyArray<TestHost> =>
+  text
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => line !== '' && !line.startsWith('#'))
+    .flatMap(line => {
+      const [name = '', , , , workers = '', speed = ''] = line.split(/\s+/u)
+      const host = { name, workers: Number(workers), speed: Number(speed) }
+      return Number.isFinite(host.workers) && Number.isFinite(host.speed) && host.workers > 0 && host.speed > 0 ? [host] : []
+    })
+
+/** Recorded seconds the hosts run per wall second together. */
+const capacityOf = (hosts: ReadonlyArray<TestHost>) => hosts.reduce((sum, host) => sum + host.workers * host.speed * hostEfficiency, 0)
+
+/**
+ * The files split over the hosts by duration, longest first onto the host that would finish it soonest (LPT), and the
+ * wall time that predicts: the startup plus the slowest host's share. Every file is on exactly one host.
+ */
+const planShards = (input: { readonly files: ReadonlyArray<string>; readonly costOf: (file: string) => number; readonly hosts: ReadonlyArray<TestHost> }) => {
+  const loads = input.hosts.map(host => ({ name: host.name, workers: host.workers, rate: host.workers * host.speed * hostEfficiency, files: 0, seconds: 0 }))
+  for (const file of [...input.files].sort((left, right) => input.costOf(right) - input.costOf(left) || left.localeCompare(right))) {
+    const host = loads.reduce((best, each) => ((each.seconds + input.costOf(file)) / each.rate < (best.seconds + input.costOf(file)) / best.rate ? each : best))
+    host.files += 1
+    host.seconds += input.costOf(file)
+  }
+  const wall = loads.reduce((slowest, host) => Math.max(slowest, host.seconds / host.rate), 0)
+  return {
+    wallSeconds: Math.round(startupSeconds + wall),
+    hosts: loads.map(host => ({ name: host.name, workers: host.workers, files: host.files, seconds: Math.round(host.seconds) })),
+  }
+}
+
+/**
+ * A refusal as a selection to cut (owner, 2026-12-13: nothing ever selects the whole project): every unit file, each
+ * selected because the record could not carry the change, with the reason kept in `bounded`. `budgeted` then runs the
+ * touched files and the tree guards first and defers the rest to main-check's run after the push.
+ */
+const boundedFrom = (input: {
+  readonly refused: Extract<Selection, { _tag: 'Full' }>
+  readonly universe: ReadonlyArray<string>
+}): Extract<Selection, { _tag: 'Selected' }> => ({
+  _tag: 'Selected',
+  files: [...input.universe].sort(),
+  recorded: input.universe.length,
+  unrecorded: [],
+  why: Object.fromEntries(input.universe.map(file => [file, [`bounded ${input.refused.reason} ${input.refused.paths.slice(0, 3).join(', ')}`.trim()]])),
+  bounded: { reason: input.refused.reason, paths: input.refused.paths },
+})
 
 /** The workspace package a path belongs to: its first two segments (`plugins/threads`), or the path itself at the root. */
 const packageOf = (path: string) => path.split('/').slice(0, 2).join('/')
@@ -84,22 +159,40 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
       : (yield* Effect.forEach(pending, file => Effect.map(input.text(file), text => (importsChanged.test(text) ? [file] : [])), { concurrency: 32 })).flat()
   const others = rest.filter(file => !near.includes(file) && !importers.includes(file))
 
-  const run = [...always]
+  // The wall bound in recorded seconds: what the hosts run together after startup, every tier included. The touched
+  // files, the unrecorded ones and the guards come first; a wall too short even for them defers the slowest of them too.
+  const wallSeconds =
+    input.wall === undefined || Array.isReadonlyArrayEmpty(input.wall.hosts)
+      ? Infinity
+      : Math.max(0, input.wall.seconds - startupSeconds) * capacityOf(input.wall.hosts)
+  const run: Array<string> = []
   const deferred = [...slow]
+  let total = 0
+  for (const file of shortestFirst(always)) {
+    if (total + costOf(file) <= wallSeconds) {
+      run.push(file)
+      total += costOf(file)
+    } else deferred.push(file)
+  }
   let spent = 0
   for (const file of [...shortestFirst(near), ...shortestFirst(importers), ...shortestFirst(others)]) {
-    if (spent + costOf(file) <= input.budgetSeconds) {
+    if (spent + costOf(file) <= input.budgetSeconds && total + costOf(file) <= wallSeconds) {
       run.push(file)
       spent += costOf(file)
+      total += costOf(file)
     } else deferred.push(file)
   }
   const runUnrecorded = selection.unrecorded.filter(file => run.includes(file))
-  const answer: Extract<Selection, { _tag: 'Selected' }> = {
+  const hosts = input.wall?.hosts ?? []
+  const cut: Extract<Selection, { _tag: 'Selected' }> = {
     ...selection,
     files: run.sort(),
     recorded: run.length - runUnrecorded.length,
     unrecorded: runUnrecorded,
   }
+  const answer: Extract<Selection, { _tag: 'Selected' }> = Array.isReadonlyArrayNonEmpty(hosts)
+    ? { ...cut, estimate: planShards({ files: run, costOf, hosts }) }
+    : cut
   if (deferred.length === 0) return answer
   return {
     ...answer,
@@ -107,7 +200,15 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
       files: deferred.sort(),
       seconds: Math.round(deferred.reduce((sum, file) => sum + secondsOf(file), 0)),
       slow: slow.sort(),
-      budgetSeconds: input.budgetSeconds,
+      budgetSeconds: Math.round(Math.min(input.budgetSeconds, wallSeconds)),
     },
   }
 })
+
+/** The shard hosts a wall bound reads, and the plan and the bounded answer built from them. */
+export class TestShards {
+  static readonly startupSeconds = startupSeconds
+  static readonly parseHosts = parseHosts
+  static readonly planShards = planShards
+  static readonly boundedFrom = boundedFrom
+}

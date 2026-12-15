@@ -337,6 +337,7 @@ export const creditsThisPeriod = (input: {
       }
       pageToken = next
     }
+
     if (!complete) return unreadReading(`the period has more runs than ${MAX_INSIGHTS_PAGES} pages of Insights`)
     const used = creditsUsedSince({ pages, periodStart: input.periodStart })
     return used === null ? unreadReading('the Insights API answered a page this tool cannot read') : readingOf(used)
@@ -628,51 +629,49 @@ const git = (input: { readonly repo: string; readonly args: ReadonlyArray<string
     }),
   )
 
-const readMain = (input: { readonly repo: string }) =>
-  Effect.gen(function* () {
-    const line = (yield* git({ repo: input.repo, args: ['ls-remote', 'origin', 'refs/heads/main'] })).trim()
-    const sha = /^([0-9a-f]{40})\t/u.exec(line)?.[1]
-    if (sha === undefined)
-      return yield* new ThrottleFailed({
-        message: `${input.repo} has no origin/main: git ls-remote answered '${line}'`,
-        hint: 'Check the remote (`git remote -v`) and that main exists on it, then run it again.',
-      })
-    const printed = (yield* git({ repo: input.repo, args: ['log', '-1', '--format=%cI', sha] })).trim()
-    const committedAt = new Date(Date.parse(printed))
-    if (Number.isNaN(committedAt.getTime()))
-      return yield* new ThrottleFailed({
-        message: `${input.repo} cannot say when ${short(sha)} was committed: git log answered '${printed}'`,
-        hint: 'Fetch main into this checkout (`git fetch origin main`), then run it again.',
-      })
-    return { sha, committedAt }
-  })
+const readMain = Effect.fn('main read')(function* (input: { readonly repo: string }) {
+  const line = (yield* git({ repo: input.repo, args: ['ls-remote', 'origin', 'refs/heads/main'] })).trim()
+  const sha = /^([0-9a-f]{40})\t/u.exec(line)?.[1]
+  if (sha === undefined)
+    return yield* new ThrottleFailed({
+      message: `${input.repo} has no origin/main: git ls-remote answered '${line}'`,
+      hint: 'Check the remote (`git remote -v`) and that main exists on it, then run it again.',
+    })
+  const printed = (yield* git({ repo: input.repo, args: ['log', '-1', '--format=%cI', sha] })).trim()
+  const committedAt = new Date(Date.parse(printed))
+  if (Number.isNaN(committedAt.getTime()))
+    return yield* new ThrottleFailed({
+      message: `${input.repo} cannot say when ${short(sha)} was committed: git log answered '${printed}'`,
+      hint: 'Fetch main into this checkout (`git fetch origin main`), then run it again.',
+    })
 
-const readState = (input: { readonly file: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    if (!(yield* fs.exists(input.file))) return emptyState
-    const text = yield* fs.readFileString(input.file)
-    return yield* Schema.decodeUnknownEffect(stateJson)(text).pipe(
-      Effect.mapError(
-        error =>
-          new ThrottleFailed({
-            message: `the state file ${input.file} is not what this tool writes: ${error.message}`,
-            hint: `Delete ${input.file} to start the count again, then run it again.`,
-          }),
-      ),
-    )
-  })
+  return { sha, committedAt }
+})
 
-const writeState = (input: { readonly file: string; readonly state: ThrottleState }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    yield* fs.makeDirectory(path.dirname(input.file), { recursive: true })
-    const next = `${input.file}.tmp`
-    yield* fs.writeFileString(next, yield* Schema.encodeEffect(stateJson)(input.state))
-    // One rename on one filesystem: a concurrent reader sees the old receipt or the new one, never half a JSON document.
-    yield* fs.rename(next, input.file)
-  })
+const readState = Effect.fn('state read')(function* (input: { readonly file: string }) {
+  const fs = yield* FileSystem.FileSystem
+  if (!(yield* fs.exists(input.file))) return emptyState
+  const text = yield* fs.readFileString(input.file)
+  return yield* Schema.decodeUnknownEffect(stateJson)(text).pipe(
+    Effect.mapError(
+      error =>
+        new ThrottleFailed({
+          message: `the state file ${input.file} is not what this tool writes: ${error.message}`,
+          hint: `Delete ${input.file} to start the count again, then run it again.`,
+        }),
+    ),
+  )
+})
+
+const writeState = Effect.fn('state write')(function* (input: { readonly file: string; readonly state: ThrottleState }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  yield* fs.makeDirectory(path.dirname(input.file), { recursive: true })
+  const next = `${input.file}.tmp`
+  yield* fs.writeFileString(next, yield* Schema.encodeEffect(stateJson)(input.state))
+  // One rename on one filesystem: a concurrent reader sees the old receipt or the new one, never half a JSON document.
+  yield* fs.rename(next, input.file)
+})
 
 /** The first non-empty line of what a child said: enough for a message, never a whole log. */
 const firstLine = (text: string) =>
@@ -782,62 +781,62 @@ export const pipelineRunRequest = (input: {
   body: { definition_id: input.definitionId, config: { branch: input.branch }, checkout: { branch: input.branch } },
 })
 
-export const startPipeline = (input: {
+export const startPipeline = Effect.fn('pipeline start')(function* (input: {
   readonly token: string
   readonly sha: string
   readonly projectSlug: string
   readonly definitionId: string
   readonly apiBase?: string
-}) =>
-  Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient
-    const run = pipelineRunRequest({ ...input, branch: 'main' })
-    const request = yield* HttpClientRequest.post(run.url).pipe(
-      HttpClientRequest.acceptJson,
-      HttpClientRequest.bearerToken(input.token),
-      HttpClientRequest.bodyJson(run.body),
-      Effect.mapError(
-        () =>
-          new ThrottleFailed({
-            message: `the pipeline trigger for main ${short(input.sha)} could not be encoded as JSON`,
-            hint: 'Report this: the request builder in tooling/ci-circleci/throttle.ts sends a plain object, so an encoding failure is a bug in this tool.',
-            outcome: 'not-accepted',
-          }),
-      ),
-    )
-    const response = yield* client.execute(request).pipe(
-      Effect.mapError(
-        error =>
-          new ThrottleFailed({
-            message: `the CircleCI API could not be reached: ${error.message}`,
-            hint: `A POST that never got an answer may still have started a pipeline, so this trigger stays pending: read https://app.circleci.com/pipelines for a pipeline created after this attempt, then run --reconcile-pipeline <id>.`,
-            outcome: 'ambiguous',
-          }),
-      ),
-    )
-    if (response.status >= 400) {
-      const body = yield* response.text.pipe(Effect.orElseSucceed(() => ''))
-      return yield* new ThrottleFailed(
-        refusalOf({
-          summary: `CircleCI refused to start a pipeline for main ${short(input.sha)}`,
-          status: response.status,
-          body,
-          nextStep: `Check that CIRCLECI_TOKEN is a personal API token that can start a pipeline on ${input.projectSlug} (create one at https://app.circleci.com/settings/user/tokens), that the pipeline definition is still ${input.definitionId}, and pass --project-slug / --definition-id when either moved, then run it again.`,
+}) {
+  const client = yield* HttpClient.HttpClient
+  const run = pipelineRunRequest({ ...input, branch: 'main' })
+  const request = yield* HttpClientRequest.post(run.url).pipe(
+    HttpClientRequest.acceptJson,
+    HttpClientRequest.bearerToken(input.token),
+    HttpClientRequest.bodyJson(run.body),
+    Effect.mapError(
+      () =>
+        new ThrottleFailed({
+          message: `the pipeline trigger for main ${short(input.sha)} could not be encoded as JSON`,
+          hint: 'Report this: the request builder in tooling/ci-circleci/throttle.ts sends a plain object, so an encoding failure is a bug in this tool.',
+          outcome: 'not-accepted',
         }),
-      )
-    }
-    const started = yield* HttpIncomingMessage.schemaBodyJson(PipelineStarted)(response).pipe(
-      Effect.mapError(
-        () =>
-          new ThrottleFailed({
-            message: `CircleCI accepted a pipeline for main ${short(input.sha)} but answered no pipeline id`,
-            hint: 'The trigger was accepted, so it may be spending: read the pipeline on https://app.circleci.com/pipelines and run --reconcile-pipeline <id> with it; no run starts until then.',
-            outcome: 'ambiguous',
-          }),
-      ),
+    ),
+  )
+  const response = yield* client.execute(request).pipe(
+    Effect.mapError(
+      error =>
+        new ThrottleFailed({
+          message: `the CircleCI API could not be reached: ${error.message}`,
+          hint: `A POST that never got an answer may still have started a pipeline, so this trigger stays pending: read https://app.circleci.com/pipelines for a pipeline created after this attempt, then run --reconcile-pipeline <id>.`,
+          outcome: 'ambiguous',
+        }),
+    ),
+  )
+  if (response.status >= 400) {
+    const body = yield* response.text.pipe(Effect.orElseSucceed(() => ''))
+    return yield* new ThrottleFailed(
+      refusalOf({
+        summary: `CircleCI refused to start a pipeline for main ${short(input.sha)}`,
+        status: response.status,
+        body,
+        nextStep: `Check that CIRCLECI_TOKEN is a personal API token that can start a pipeline on ${input.projectSlug} (create one at https://app.circleci.com/settings/user/tokens), that the pipeline definition is still ${input.definitionId}, and pass --project-slug / --definition-id when either moved, then run it again.`,
+      }),
     )
-    return started.number === undefined ? (started.id ?? 'unnamed') : `#${started.number}`
-  })
+  }
+  const started = yield* HttpIncomingMessage.schemaBodyJson(PipelineStarted)(response).pipe(
+    Effect.mapError(
+      () =>
+        new ThrottleFailed({
+          message: `CircleCI accepted a pipeline for main ${short(input.sha)} but answered no pipeline id`,
+          hint: 'The trigger was accepted, so it may be spending: read the pipeline on https://app.circleci.com/pipelines and run --reconcile-pipeline <id> with it; no run starts until then.',
+          outcome: 'ambiguous',
+        }),
+    ),
+  )
+
+  return started.number === undefined ? (started.id ?? 'unnamed') : `#${started.number}`
+})
 
 /** The one key a CircleCI refusal body carries the message under; anything else in the body is none of the page's business. */
 const refusalBody = Schema.Struct({ message: Schema.String })
@@ -937,6 +936,7 @@ const readPipeline = Effect.fn('ci throttle read pipeline')(function* (input: {
         }),
     ),
   )
+
   return pipelineEvidenceOf({ fallbackId: input.pipelineId, body })
 })
 

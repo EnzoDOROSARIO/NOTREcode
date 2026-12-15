@@ -2,7 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { diffstatOf } from '@notrecode/best-of'
 import { bestofCancel, bestofCompare, bestofDiscard, bestofGet, bestofStart } from '@notrecode/best-of/contracts'
-import { CurrentInvocation, type KernelShape, Kernel as KernelTag } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape, Kernel as KernelTag } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
 import type { ScriptedStep } from '@notrecode/models'
@@ -10,7 +11,7 @@ import type { ModelRequest } from '@notrecode/models/contracts'
 import { checksRun } from '@notrecode/project-checks/contracts'
 import { runsList, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { threadsCreate, threadsList } from '@notrecode/threads/contracts'
-import { workspacesList } from '@notrecode/workspace-jj/contracts'
+import { workspacesList } from '@notrecode/workspace/contracts'
 import { Effect, Exit, FileSystem, Option, Path, Stream } from 'effect'
 import { entries } from '../src/exposures.ts'
 import { initRepo, scratch, session } from './harness.ts'
@@ -52,6 +53,7 @@ const startBatch = (project: string) =>
         task: 'Fix the failing test in the parser.',
         candidates: [{ label: 'fast' }, { label: 'careful', agent: 'worker' }],
       })
+
       return started.batch
     }),
   )

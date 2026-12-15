@@ -11,7 +11,7 @@ import { inspectHide, ItemProvenance, uiProvenance } from '../contracts.ts'
 import { PageSlots, Rect, Target } from './page-slots.ts'
 
 /**
- * Inspect ("Why is this here?"), shaped like the browser devtools' picker (docs/research/inspect-ux-2026-12-05.md):
+ * Inspect ("Why is this here?"), shaped like the browser devtools' picker (plugins/inspect/README.md):
  * while inspect mode is on, the item under the pointer gets an outline and a small infobar (`plugin · slot`, as Chrome's
  * and Firefox's highlighter label the element). A click (or Alt+click with the mode off) pins it in a popover next to it
  * (r34, the lead's call: React DevTools' and Figma's quick inspect): the owning plugin, its slot, the layer that turns it
@@ -68,6 +68,7 @@ export class LoadOwners extends Command.Service<LoadOwners>()('inspect/Owners', 
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         PageSlots.readOwners.pipe(
           Effect.map(owners => InspectMessage.OwnersRead({ owners })),
@@ -85,6 +86,7 @@ class LoadItem extends Command.Service<LoadItem>()('inspect/Item', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ regionId, itemId }) =>
         itemId.startsWith('core:')
           ? Effect.succeed(InspectMessage.Loaded({ itemId, item: null }))
@@ -103,6 +105,7 @@ class HideItem extends Command.Service<HideItem>()('inspect/Hide', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ regionId, itemId, hidden }) =>
         client.invoke(inspectHide, { regionId, itemId, hidden }).pipe(Effect.as(InspectMessage.HideChanged({ hidden })), Effect.catch(failed))
     }),
@@ -322,29 +325,28 @@ const popoverView = (h: H, model: { readonly owners: Readonly<Record<string, str
                   ...fact(h, 'Turned on by', item.plugin.enabledBy ?? 'unknown'),
                 ]),
         ),
-      pin.hidden
-        ? h.p
-            .class(styles.notice)
-            .attr('role', 'status')
-            .attr('data-part', 'inspect-hidden')
-            .children(
-              'Hidden',
-              h.button
-                .attr('type', 'button')
-                .class(styles.link)
-                .attr('data-inspect-action', 'undo-hide')
-                .on('click', InspectMessage.PressedUndoHide())
-                .children('Undo'),
-            )
-        : null,
-      pin.error === '' ? null : h.p.class(styles.error).attr('role', 'alert').children(pin.error),
+      pin.hidden &&
+        h.p
+          .class(styles.notice)
+          .attr('role', 'status')
+          .attr('data-part', 'inspect-hidden')
+          .children(
+            'Hidden',
+            h.button
+              .attr('type', 'button')
+              .class(styles.link)
+              .attr('data-inspect-action', 'undo-hide')
+              .on('click', InspectMessage.PressedUndoHide())
+              .children('Undo'),
+          ),
+      pin.error !== '' && h.p.class(styles.error).attr('role', 'alert').children(pin.error),
       h.div
         .class(styles.actions)
         .children(
           button({ action: 'open-panel', label: 'Open in panel', message: InspectMessage.PressedOpenPanel() }),
-          panelBody || pin.hidden ? null : button({ action: 'hide', label: 'Hide', message: InspectMessage.PressedHide() }),
-          item === null ? null : button({ action: 'settings', label: 'Settings', message: InspectMessage.PressedSettings() }),
-          item === null ? null : button({ action: 'disable', label: 'Disable plugin…', message: InspectMessage.PressedDisable(), danger: true }),
+          !(panelBody || pin.hidden) && button({ action: 'hide', label: 'Hide', message: InspectMessage.PressedHide() }),
+          item !== null && button({ action: 'settings', label: 'Settings', message: InspectMessage.PressedSettings() }),
+          item !== null && button({ action: 'disable', label: 'Disable plugin…', message: InspectMessage.PressedDisable(), danger: true }),
         ),
     )
 }
@@ -420,33 +422,29 @@ export const InspectorNoDeps = Def.make({
       .attr('data-inspect', model.outlines ? 'on' : 'off')
       .attr('data-inspect-picking', model.picking)
       .children(
-        model.hover === null
-          ? null
-          : [
-              h.div
-                .class(classes(PageSlots.boxStyles.box, PageSlots.boxStyles.hoverBox))
-                .attr('data-part', 'inspect-hover')
-                .style(PageSlots.boxStyle(model.hover.rect)),
-              h.div
-                .class(styles.infobar)
-                .attr('data-part', 'inspect-infobar')
-                .style(labelStyle(model.hover.rect))
-                .children(
-                  h.span.class(styles.mark).children(PageSlots.ownerOf(model.owners, model.hover)),
-                  h.span.class(styles.mono).children(`· ${model.hover.regionId}`),
-                ),
-            ],
-        model.pin === null
-          ? null
-          : [
-              model.pin.hidden
-                ? null
-                : h.div
-                    .class(classes(PageSlots.boxStyles.box, PageSlots.boxStyles.pinnedBox))
-                    .attr('data-part', 'inspect-pinned')
-                    .style(PageSlots.boxStyle(model.pin.rect)),
-              popoverView(h, model, model.pin),
-            ],
+        model.hover !== null && [
+          h.div
+            .class(classes(PageSlots.boxStyles.box, PageSlots.boxStyles.hoverBox))
+            .attr('data-part', 'inspect-hover')
+            .style(PageSlots.boxStyle(model.hover.rect)),
+          h.div
+            .class(styles.infobar)
+            .attr('data-part', 'inspect-infobar')
+            .style(labelStyle(model.hover.rect))
+            .children(
+              h.span.class(styles.mark).children(PageSlots.ownerOf(model.owners, model.hover)),
+              h.span.class(styles.mono).children(`· ${model.hover.regionId}`),
+            ),
+        ],
+        model.pin !== null && [
+          model.pin.hidden
+            ? null
+            : h.div
+                .class(classes(PageSlots.boxStyles.box, PageSlots.boxStyles.pinnedBox))
+                .attr('data-part', 'inspect-pinned')
+                .style(PageSlots.boxStyle(model.pin.rect)),
+          popoverView(h, model, model.pin),
+        ],
       ),
 })
 

@@ -1,9 +1,14 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Effect } from 'effect'
 import { assert, describe, it } from '@effect/vitest'
 import { Cause, Exit, Schema } from 'effect'
 import { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { SettingsCategory } from '@notrecode/runtime-contracts/settings-category'
-import { builtinPlugins } from '../src/builtins.ts'
+import { distributionBuiltins } from '../src/builtins.ts'
 import { PluginManifest, requiredPlugins } from '../src/manifest.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 const decode = (value: Schema.Json) => Schema.decodeUnknownExit(PluginManifest)(value, { onExcessProperty: 'error', errors: 'all' })
 

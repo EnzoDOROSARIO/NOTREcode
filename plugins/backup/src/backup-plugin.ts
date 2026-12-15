@@ -1,5 +1,6 @@
-import { contribute, definePlugin } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect, type FileSystem, Layer, type Path } from 'effect'
 import type { SqlClient } from 'effect/sql'
@@ -81,6 +82,7 @@ export const backupPlugin = (options: BackupOptions) =>
     setup: Effect.gen(function* () {
       const digest = yield* Layer.build(Digest.layerWebCrypto)
       const services = yield* Effect.context<FileSystem.FileSystem | Path.Path | SqlClient.SqlClient>()
+
       const current = { home: options.home, sqlite: options.sqlite }
       // The archive code is imported on the first call: a boot pays for the contracts only.
       const archive = <A, E>(

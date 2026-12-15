@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./settings-contracts": "./src/settings-contracts.ts",
     "./cli/sessions": "./src/cli/sessions.ts",
@@ -23,7 +24,6 @@
     "@notrecode/design": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/memory": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
@@ -34,12 +34,6 @@
     "smol-toml": "1.9.1"
   },
   "devDependencies": {
-    "@notrecode/config": "workspace:*",
-    "@notrecode/events-bus": "workspace:*",
-    "@notrecode/kernel-test": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
-    "@notrecode/policies": "workspace:*",
-    "@notrecode/runtime": "workspace:*",
     "happy-dom": "catalog:"
   },
   "notrecode": {
@@ -63,6 +57,14 @@
         "replaces": [
           "sessions.enable"
         ]
+      }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "sessions"
+        ],
+        "summary": "Search archive of Claude Code, Codex, opencode, pi and DSH sessions and notrecode threads: local, read only, redacted."
       }
     ],
     "tui": [

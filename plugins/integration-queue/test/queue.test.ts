@@ -1,8 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
-import { contribute, definePlugin, type KernelShape, makeKernel } from '@notrecode/kernel'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Path } from 'effect'
@@ -26,7 +29,7 @@ const withQueue = <A, E>(body: (context: { readonly kernel: KernelShape }) => Ef
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-integration-queue-' })
-    const kernel = yield* makeKernel([exposureBase, layoutPlugin(), runsPlugin(), integrationQueuePlugin({ paused: true })]).pipe(
+    const kernel = yield* makeKernel([exposureBase, uiHostPlugin(), runsPlugin(), integrationQueuePlugin({ paused: true })]).pipe(
       Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') })),
     )
     return yield* body({ kernel })

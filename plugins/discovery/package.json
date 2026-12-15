@@ -14,7 +14,6 @@
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/federation": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "effect": "catalog:"
@@ -32,6 +31,14 @@
           "discovery.search",
           "discovery.revoke"
         ]
+      }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "discovery"
+        ],
+        "summary": "Public discovery over federation: opt-in signed entries for agents, skills, packs and compute offers; search peers."
       }
     ]
   }

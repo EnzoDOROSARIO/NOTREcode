@@ -1,10 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
-import { fill, openSession, platform, press, seeAttached, seeText, type Viewport, waitStep, webmcpBrowser } from './dev-session.ts'
-import { pairedTools } from './paired-page.ts'
+import { fill, notreCli, openSession, pairedTools, platform, press, seeAttached, seeText, type Viewport, waitStep, webmcpBrowser } from '@notrecode/web-testing'
 
 /**
- * The "watching" chip in the real thread header (`thread.header.actions`, `plugins/presence/ui/watching.js`). Two pages
+ * The "watching" chip in the real thread header (`thread.header.actions`, `plugins/presence/src/ui/watching.ts`). Two pages
  * of the local user are one person, so both stay `alone` (the chip hides the viewer's own participant across every tab
  * of theirs). A second watcher is an active agent run: a turn parked on the demo tool's approval is listed with
  * `includeRuns`, so both pages show `2 watching`, the chip's list names the `agent`, and the chip clears on both within
@@ -38,7 +37,9 @@ describe('web: the watching chip', () => {
       'two tabs of one person stay alone, an agent run parked on an approval shows 2 watching on both, and it clears',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script, { browserArgs: webmcpBrowser })
+          const { paths, open, pageErrors, home } = yield* openSession(script, { browserArgs: webmcpBrowser })
+          // Presence is off in the shipped profile (fdd717fa76f6): this proof is about its chip, so it turns it on.
+          yield* notreCli(home, ['plugins', 'enable', 'presence'])
           for (const viewport of variants) {
             const first = yield* open(viewport)
             const firstTools = yield* pairedTools(first, viewport)

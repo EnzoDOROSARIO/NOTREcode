@@ -11,8 +11,10 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { claudeCodeRuntime } from '@notrecode/agent-runtimes'
-import { contribute, definePlugin, Kernel, type KernelShape, type Plugin } from '@notrecode/kernel'
-import { builtin, builtinPlugins, local, type RuntimeServices } from '@notrecode/runtime'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
+import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
@@ -20,6 +22,7 @@ import { agentLoopPlugin } from '@notrecode/agent-loop'
 import { Config, ConfigProvider, Console, Effect, FileSystem, Layer, Schema } from 'effect'
 import { threadsHandoff } from '../src/index.ts'
 import { messagesOf, settled, textsOf } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** Provides a plugin's setup with services the runtime does not own: the CLI runtime needs a process spawner. */
 const withServices = <R, Provided>(plugin: Plugin<R>, services: Layer.Layer<Provided>): Plugin<Exclude<R, Provided>> =>
@@ -40,7 +43,7 @@ const fixtureWorkspace = (root: string) =>
   })
 
 /** The token the brief must carry: random, so nothing this smoke wrote can contain it by accident. */
-const token = `benchmark-${crypto.randomUUID().slice(0, 8)}`
+const token = `benchmark-${WallClock.randomId().slice(0, 8)}`
 
 /**
  * What the handed-off agent answered. The brief itself sits on the new thread as its first message — posted on the
@@ -58,8 +61,8 @@ const program = Effect.gen(function* () {
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [
-      ...builtinPlugins.filter(entry => entry.id !== 'agent-loop'),
+    builtins: distribution => [
+      ...distribution.filter(entry => entry.id !== 'agent-loop'),
       // The thread's run kind is the agent loop's: the external turn is started as `agent.run`, and the handoff's
       // `around` on that operation is what assigns the thread's new owner.
       builtin({

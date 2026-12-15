@@ -1,7 +1,7 @@
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Lockfile, packsInstall, packsPreview, packsRemove } from '../src/contracts.ts'
@@ -43,6 +43,7 @@ const npmPack = (options: { readonly directory: string; readonly stage: string }
     )
     const first = packed[0]
     if (first === undefined) return yield* Effect.die(new Error(`npm pack printed no tarball for ${options.directory}`))
+
     return path.join(options.stage, first.filename)
   })
 
@@ -92,6 +93,7 @@ const registry = (packages: ReadonlyArray<Package>) =>
       yield* HttpServer.serveEffect(
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest
+
           const url = request.url
           const served = [...byName.values()].find(each => url === `/${each.name}/-/${each.name}-${each.version}.tgz`)
           if (served !== undefined) return HttpServerResponse.uint8Array(served.tarball, { contentType: 'application/octet-stream' })
@@ -113,6 +115,7 @@ const registry = (packages: ReadonlyArray<Package>) =>
       )
       return yield* HttpServer.addressFormattedWith(value => Effect.succeed(value))
     }).pipe(Effect.provideContext(context))
+
     origin = address.startsWith('http') ? address : `http://${address}`
     return { origin }
   })
@@ -154,6 +157,7 @@ const lockOf = (home: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return Schema.decodeUnknownSync(Lockfile)(JSON.parse(yield* fs.readFileString(path.join(home, 'plugins.lock.json'))))
   })
 
@@ -234,6 +238,7 @@ describe('plugin manager, remote marketplaces', () => {
             const directory = path.join(dirs.sources, fixture)
             yield* copyFixture({ from: path.join(fixtures(path), fixture), to: directory })
             const written = yield* npmPack({ directory, stage })
+
             return { name, version: '1.0.0', tarball: yield* fs.readFile(written) }
           })
         const published = [yield* publish('notrecode-remote-market', 'npm-market'), yield* publish('notrecode-greeter', 'npm-plugin')]

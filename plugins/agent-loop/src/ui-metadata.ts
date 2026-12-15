@@ -1,7 +1,7 @@
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
- * The Questions panel (`docs/research/thread-questions-2026-12-08.md` §8.3): every question of a thread, or the
+ * The Questions panel (`plugins/agent-loop/README.md`): every question of a thread, or the
  * person's across threads, with the asks the workstream contributes, grouped Open / Answered / History. It is its own
  * panel kind, not a lens inside Work, because the list must work with the workstream off; the Work card and Work rows
  * link into it instead of copying it. `multiple: true`: two Questions panels are two views with their own filters in
@@ -85,4 +85,96 @@ export const questionsCard = {
       quiet: true,
     },
   ],
+} satisfies UiContribution
+
+/**
+ * The question's timeline row is a bare "Ask": the card under it carries the question, so the row does not say it twice
+ * (flat-UI council, round 1).
+ */
+export const askToolView = {
+  _tag: 'ToolView',
+  plugin: 'agent-loop',
+  id: 'agent-loop.view.questions.ask',
+  tool: 'questions.ask',
+  label: 'Ask',
+} satisfies UiContribution
+
+/** The card under a `questions.ask` row: the question and the composer the Questions panel draws (`src/ui/question-card.ts`). */
+export const questionTimelineCard = {
+  _tag: 'SlotItem',
+  plugin: 'agent-loop',
+  slot: 'timeline.card:questions.ask',
+  id: 'questions.card',
+  title: 'Question',
+  source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/question-card' },
+} satisfies UiContribution
+
+/** The reminder the loop posts when its runtime context changed: one quiet "Context updated" row, not its raw text. */
+export const contextUpdatedRow = {
+  _tag: 'SlotItem',
+  plugin: 'agent-loop',
+  slot: 'timeline.part:agent-loop.context-injection',
+  id: 'agent-loop.context-updated',
+  title: 'Context updated',
+  source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/context-row' },
+} satisfies UiContribution
+
+/**
+ * The open thread's share of the context window, and of its input the provider cache served, on a terminal status line.
+ * Whole percents: a decimal costs two columns nobody acts on, and at 80 columns the chip dropped from the line. A window
+ * share that rounds to 0% draws nothing, so an idle fresh thread shows no number to act on.
+ */
+export const contextStatusItem = {
+  _tag: 'StatusItem',
+  plugin: 'agent-loop',
+  id: 'context',
+  title: 'Context',
+  query: { operation: 'agent.context', input: { threadId: '{threadId}' }, field: 'window.percent' },
+  label: ['ctx {window.percent}% · cache {cache.hitPercent}%', 'ctx {window.percent}%'],
+} satisfies UiContribution
+
+/** The line under each finished agent turn (`turnSummary.footer`). */
+export const turnFooter = {
+  _tag: 'SlotItem',
+  plugin: 'agent-loop',
+  slot: 'timeline.turn.footer',
+  id: 'turn-summary.footer',
+  title: 'Turn summary',
+  source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/turn-footer' },
+} satisfies UiContribution
+
+/** How long each tool call took, beside its row (`turnSummary.toolTiming`). */
+export const toolTimingMeta = {
+  _tag: 'SlotItem',
+  plugin: 'agent-loop',
+  slot: 'timeline.tool.meta',
+  id: 'turn-summary.tool-meta',
+  title: 'Tool timing',
+  source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/tool-meta' },
+} satisfies UiContribution
+
+/**
+ * DSH's Working row, the top of the stack above the composer: what the running turn does now, its time and its steps.
+ * First on the Working line (`thread.composer.working`), which the thread panel draws only while a turn works, with
+ * that turn as `runId`; what else the turn keeps at work (the delegation plugin's subagents, rank 100) follows it.
+ */
+export const liveWorkItem = {
+  _tag: 'SlotItem',
+  plugin: 'agent-loop',
+  slot: 'thread.composer.working',
+  id: 'agent-loop.live-work',
+  rank: 50,
+  title: 'Working',
+  source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/live-work' },
+} satisfies UiContribution
+
+/** The tool the turn runs now, beside the composer's model (DSH's order: more, the model, this, the context ring, Send). */
+export const runningToolItem = {
+  _tag: 'SlotItem',
+  plugin: 'agent-loop',
+  slot: 'thread.composer.end',
+  id: 'agent-loop.running-tool',
+  rank: 300,
+  title: 'Running tool',
+  source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/running-tool' },
 } satisfies UiContribution

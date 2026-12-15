@@ -1,37 +1,37 @@
-scratch home: $MAOCODE_HOME; `mao serve --port 0` with config `server.expose: ["@default", "@ui", "@admin"]`
+scratch home: $NOTRECODE_HOME; `notre serve --port 0` with config `server.expose: ["@default", "@ui", "@admin"]`
 serve: $ADDRESS
 
-$ mao server history
+$ notre server history
 0 sessions
 No session recorded yet.
 
 # another terminal follows who connects while a remote command arrives
-$ mao ops watch server.activity --remote-url $ADDRESS   # first answer
+$ notre ops watch server.activity --remote-url $ADDRESS   # first answer
 {"serving":true,"hint":null,"clients":[{"id":"c1","transport":"websocket","participant":{"id":"owner","kind":"human","installation":null},"via":"token","client":null,"remoteAddress":"<loopback>","remote":false,"openedAt":1795696626282,"lastSeenAt":1795696626284,"closedAt":null,"calls":1,"inFlight":[{"requestId":"s1","operation":"server.activity","kind":"stream","thread":null,"since":1795696626284}],"self":true}],"remote":0,"activeTurns":0}
 
-$ mao server clients --remote-url $ADDRESS
+$ notre server clients --remote-url $ADDRESS
 2 connected · 0 remote · 0 running
 c1 · owner · websocket via token · <loopback> · 1 in flight
 <http session> · owner · http via token · <loopback> · 1 in flight · this session
 
-$ mao server history
+$ notre server history
 2 sessions
 <http session> · owner · http via token · calls 0 · opened 2026-11-26T12:37:07.280Z
 c1 · owner · websocket via token · calls 0 · opened 2026-11-26T12:37:06.282Z
 
 # the follower disconnects; its row closes
-$ mao server history
+$ notre server history
 2 sessions
 <http session> · owner · http via token · calls 0 · opened 2026-11-26T12:37:07.280Z
 c1 · owner · websocket via token · calls 1 · opened 2026-11-26T12:37:06.282Z · closed 2026-11-26T12:37:08.121Z
 
 # the server stops with one row still open (an HTTP caller); the next serve closes it at boot
-$ mao server history   # after `mao serve` restarted on the same home
+$ notre server history   # after `notre serve` restarted on the same home
 2 sessions
 <http session> · owner · http via token · calls 0 · opened 2026-11-26T12:37:07.280Z · closed 2026-11-26T12:37:11.711Z
 c1 · owner · websocket via token · calls 1 · opened 2026-11-26T12:37:06.282Z · closed 2026-11-26T12:37:08.121Z
 
-$ mao server clients   # in a process that runs no server
-No server runs in this process; start it with mao serve, then run mao server clients --remote-url <address>
+$ notre server clients   # in a process that runs no server
+No server runs in this process; start it with notre serve, then run notre server clients --remote-url <address>
 0 connected · 0 remote · 0 running
 Nobody is connected.

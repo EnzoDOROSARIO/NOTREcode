@@ -1,0 +1,10 @@
+disk: 4 features, 2 missing, 3 broken
+✗ broken disk/usage: operation disk.usage is in no feature-map row
+  → Add the operation to a feature-map row, or record why it has none.
+✗ broken disk/usage: operation disk.scan is in no feature-map row
+  → Add the operation to a feature-map row, or record why it has none.
+✗ broken agent-loop/tools: the model searches the catalog, the match is loaded into the next call and the agent calls it is not in plugins/agent-loop/test/tool-search.test.ts
+  → Point the feature's test at the file that proves it.
+✗ cap disk: 2 missing > 1
+  → Prove them, or record the debt with a `debt` proof.
+surfaces: 12 uncovered, 40 covered by generated evidence, cap 12

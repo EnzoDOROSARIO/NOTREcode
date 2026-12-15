@@ -1,0 +1,1 @@
+{"task":"fmt-check","key":"8add1acc9edd","ok":false,"millis":4321,"detail":"Checking formatting...\n\nplans/work/README.md (40ms)\n\nFormat issues found in above 1 files. Run without `--check` to fix.\nFinished in 3054ms on 7665 files using 12 threads."}

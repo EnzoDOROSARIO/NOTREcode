@@ -1,5 +1,10 @@
-import { contribute, CurrentInvocation, definePlugin, Kernel } from '@notrecode/kernel'
-import type { WireError } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import type { WireError } from '@notrecode/kernel/errors'
+import { Host } from '@notrecode/host'
+import { InstallationDirectories } from '@notrecode/runtime-contracts/installation-directories'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import type { HarnessSource, ImportItem, SettingsFile } from './settings-contracts.ts'
 import { sessionsSettingsApply, sessionsSettingsPreview } from './settings-contracts.ts'
@@ -9,6 +14,8 @@ import { type CurrentRule, type CurrentSettings, planItems } from './settings-pl
 interface SettingsImportOptions {
   /** The user home the other harnesses' files are under. Default `HOME`; tests pass a fake one. */
   readonly home?: string
+  /** The OS whose layout applies (`darwin`, `linux`, `win32`). Default: this runtime's `Host`; a test passes it. */
+  readonly platform?: string
 }
 
 /** One file of another harness: where it lives (under the home or the project) and which reader takes it. */
@@ -52,19 +59,15 @@ export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const home = options.home ?? Option.getOrUndefined(yield* Config.option(Config.String('HOME')))
-      // An explicit home is a whole user home: the environment's Codex and XDG directories belong to the real one.
-      const codexDir =
-        options.home === undefined
-          ? (Option.getOrUndefined(yield* Config.option(Config.String('CODEX_HOME'))) ?? (home === undefined ? undefined : path.join(home, '.codex')))
-          : home === undefined
-            ? undefined
-            : path.join(home, '.codex')
-      const configHome =
-        options.home === undefined
-          ? (Option.getOrUndefined(yield* Config.option(Config.String('XDG_CONFIG_HOME'))) ?? (home === undefined ? undefined : path.join(home, '.config')))
-          : home === undefined
-            ? undefined
-            : path.join(home, '.config')
+      // An explicit home is a whole user home: the environment's Codex and XDG directories belong to the real one, so the
+      // layout alone decides where each harness keeps its files.
+      const env = options.home === undefined ? yield* InstallationDirectories.environment : { HOME: options.home }
+      const platform = options.platform ?? (yield* Host).platform
+      const homes = InstallationDirectories.harnessesOf({ env, platform, path })
+      const codexDir = homes.codex
+      const opencodeConfig = homes.opencodeConfig
+      const claudeHome = homes.claude ?? (home === undefined ? undefined : path.join(home, '.claude'))
+      const piHome = homes.pi ?? (home === undefined ? undefined : path.join(home, '.pi'))
 
       const specsOf = (input: { readonly source: HarnessSource; readonly project: string | undefined }): ReadonlyArray<SourceFileSpec> => {
         if (home === undefined) return []
@@ -72,7 +75,7 @@ export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
         if (input.source === 'claude')
           return [
             { role: 'claude', path: path.join(home, '.claude.json') },
-            { role: 'claude-permissions', path: path.join(home, '.claude', 'settings.json') },
+            ...(claudeHome === undefined ? [] : [{ role: 'claude-permissions' as const, path: path.join(claudeHome, 'settings.json') }]),
             ...(project === undefined
               ? []
               : [
@@ -83,15 +86,15 @@ export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
         if (input.source === 'codex') return codexDir === undefined ? [] : [{ role: 'codex', path: path.join(codexDir, 'config.toml') }]
         if (input.source === 'opencode')
           return [
-            ...(configHome === undefined
+            ...(opencodeConfig === undefined
               ? []
               : [
-                  { role: 'opencode' as const, path: path.join(configHome, 'opencode', 'opencode.json') },
-                  { role: 'opencode' as const, path: path.join(configHome, 'opencode', 'opencode.jsonc') },
+                  { role: 'opencode' as const, path: path.join(opencodeConfig, 'opencode.json') },
+                  { role: 'opencode' as const, path: path.join(opencodeConfig, 'opencode.jsonc') },
                 ]),
             ...(project === undefined ? [] : [{ role: 'opencode' as const, path: path.join(project, 'opencode.json') }]),
           ]
-        return [{ role: 'pi', path: path.join(home, '.pi', 'agent', 'settings.json') }]
+        return piHome === undefined ? [] : [{ role: 'pi', path: path.join(piHome, 'agent', 'settings.json') }]
       }
 
       /** Every file of the source, read once: a missing file is `missing`, one that does not decode becomes `invalid` later. */
@@ -100,6 +103,7 @@ export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
           const read = yield* Effect.forEach(specsOf(input), spec =>
             Effect.map(Effect.option(fs.readFileString(spec.path)), text => ({ spec, text: Option.getOrUndefined(text) })),
           )
+
           const files: ReadonlyArray<SettingsFile> = read.map(entry =>
             entry.text === undefined ? { path: entry.spec.path, status: 'missing', reason: null } : { path: entry.spec.path, status: 'read', reason: null },
           )
@@ -169,6 +173,7 @@ export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
           const current = yield* currentState
           const items = planItems({ source: input.source, settings: read.settings, current })
           yield* Effect.annotateCurrentSpan({ source: input.source, items: items.length, secrets: new Set(items.flatMap(item => item.secrets)).size })
+
           return { source: input.source, files: settingsFiles, items }
         }).pipe(Effect.withSpan('sessions settings preview'))
 
@@ -207,6 +212,7 @@ export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
             failed: applied.filter(entry => !entry.ok).length,
             skipped: skipped.length,
           })
+
           return { applied, skipped }
         }).pipe(Effect.withSpan('sessions settings apply'))
 

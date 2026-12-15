@@ -28,6 +28,7 @@ const thread = (id: string, updatedAt: number): Thread => ({
 
 const loadedScene = Effect.gen(function* () {
   const s = yield* HtmlScene.make(ThreadListNoDeps, {})
+
   s.resolve(
     LoadThreadsPage,
     ThreadListMessage.ReceivedPage({ threads: [thread('a', 3), thread('b', 2), thread('c', 1)], next: null, append: false, empty: [] }),
@@ -82,7 +83,7 @@ describe('the thread list is one Tab stop', () => {
       expectStop(s, 'a')
       s.click(row('c'))
         .emitted(IslandEvents.PressedSource({ kind: 'thread', params: { threadId: 'c' }, title: 'c', x: 0, y: 0 }))
-        .emitted(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'c', title: 'c' } }))
+        .emitted(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'c', title: 'c', preview: true } }))
       expectStop(s, 'c')
     }),
   )

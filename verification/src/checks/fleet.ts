@@ -23,14 +23,15 @@ export const loopbackTwoProcesses: Check = {
           'exec',
           'vitest',
           'run',
-          'acceptance/test/09-fleet-tool-on-second-machine-recovers.test.ts',
-          'acceptance/test/10-two-installations-share-thread.test.ts',
+          'verification/acceptance/test/09-fleet-tool-on-second-machine-recovers.test.ts',
+          'verification/acceptance/test/10-two-installations-share-thread.test.ts',
         ],
         cwd: context.repoRoot,
         timeoutMs: 300_000,
       })
       yield* Checks.requireThat(result.exitCode === 0, `the two-process acceptance run exited ${result.exitCode}`, Checks.tail(result.stdout, result.stderr))
       yield* Checks.requireThat(/\b2 passed\b/u.test(result.stdout), 'the run did not report both criteria passing', Checks.quote(result.stdout, 12))
+
       return Checks.passed('a coordinator and two worker processes over loopback, and two installations sharing one thread', Checks.quote(result.stdout, 10))
     }),
 }

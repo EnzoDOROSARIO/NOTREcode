@@ -1,4 +1,5 @@
-import { callerRootedAtOwner, contribute, type Contribution } from '@notrecode/kernel'
+import { contribute, type Contribution } from '@notrecode/kernel/contribution'
+import { callerRootedAtOwner } from '@notrecode/kernel/invocation'
 import type { WebServer } from '@notrecode/runtime-contracts/servers'
 import { type Thread, ThreadsEvent, threadsList, threadsWatch } from '@notrecode/threads/contracts'
 import { type ThreadFacts, threadsFacts } from '@notrecode/threads/facts'
@@ -7,23 +8,9 @@ import { Clock, Duration, Effect, Exit, Option, Schema, Stream } from 'effect'
 import { encodedOperation } from '@notrecode/transport/client'
 import type { ServerLinks } from './server-links.ts'
 import type { LastKnown, ServerRowsStore } from './server-rows-store.ts'
+import { ServerThreadIds } from './server-thread-ids.ts'
 
-const prefix = 'server:'
-
-/**
- * `server:<name>/<id>`: a thread (or run) a paired server holds, as this server lists and routes it. The name is the
- * pairing's own (`web-app.servers`), so the id reads as where the thread lives and never collides with a local id.
- */
-export class ServerThreadIds {
-  static readonly of = (server: string, id: string): string => `${prefix}${server}/${id}`
-
-  static readonly parse = (value: string): { readonly server: string; readonly id: string } | undefined => {
-    if (!value.startsWith(prefix)) return undefined
-    const slash = value.indexOf('/', prefix.length)
-    if (slash <= prefix.length || slash === value.length - 1) return undefined
-    return { server: value.slice(prefix.length, slash), id: value.slice(slash + 1) }
-  }
-}
+const prefix = ServerThreadIds.prefix
 
 const defaultPageSize = 50
 
@@ -77,6 +64,7 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
           yield* options.store.save(server.name, { rows, answeredAt: yield* Clock.currentTimeMillis })
         }
       }
+
       return rows
     }).pipe(
       Effect.timeoutOption(budget),
@@ -90,6 +78,7 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
       const client = yield* options.links.client(server)
       const answer = yield* client.invokeById(threadsFacts.id, { threads: [...ids] }, { readOnly: true })
       const decoded = yield* decodeFacts(answer)
+
       return decoded.facts.map(each => {
         const fact: ThreadFacts = {
           ...each,
@@ -157,6 +146,7 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
           if (options.servers.length === 0 || input.project !== undefined || input.localOnly === true) return output
           if (!(yield* callerRootedAtOwner)) return output
           const remote = yield* Effect.forEach(options.servers, server => pageOf(server, input), { concurrency: 'unbounded' })
+
           return ThreadPages.merge({
             local: output,
             remote: remote.flat(),
@@ -180,6 +170,7 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
           if (byServer.size === 0 || !(yield* callerRootedAtOwner)) return output
           const asked = options.servers.filter(server => byServer.has(server.name))
           const answered = (yield* Effect.forEach(asked, server => factsOf(server, byServer.get(server.name) ?? []), { concurrency: 'unbounded' })).flat()
+
           const fresh = new Map(answered.map(fact => [fact.thread, fact]))
           return {
             facts: output.facts.map(fact => {

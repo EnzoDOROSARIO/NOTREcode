@@ -1,10 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin } from '@notrecode/agent-loop'
-import { CurrentInvocation, Kernel } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { builtin, builtinPlugins, local } from '@notrecode/runtime'
+import { builtin, local } from '@notrecode/runtime'
 import { type Message, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { triggersFire, triggersGet } from '@notrecode/triggers/contracts'
 import { agent, human } from '@notrecode/kernel-test/invocation'
@@ -43,7 +44,7 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [...builtinPlugins.filter(entry => entry.id !== 'delegation'), ...extra],
+    builtins: distribution => [...distribution.filter(entry => entry.id !== 'delegation'), ...extra],
     plugins: [prStewardPlugin()],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
@@ -149,6 +150,7 @@ describe('pr-steward', () => {
             const listed = yield* kernel.invoke(prStewardList, {})
             assert.deepStrictEqual(listed.map(status => status.id).sort(), ['acme/app#12', 'acme/lib#4'])
             assert.isTrue((yield* kernel.invoke(triggersGet, { id: 'pr-steward-acme-lib-4' })).enabled)
+
             return Option.none()
           }),
         )
@@ -235,6 +237,7 @@ describe('pr-steward', () => {
             assert.strictEqual(done.phase, 'merged')
             assert.isFalse((yield* kernel.invoke(triggersGet, { id: 'pr-steward-acme-app-12' })).enabled)
             const status = yield* kernel.invoke(prStewardStatus, { id: 'acme/app#12' })
+
             assert.deepStrictEqual(status.actions.map(action => action.kind).reverse(), [
               'watched',
               'woke-agent',

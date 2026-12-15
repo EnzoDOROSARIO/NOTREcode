@@ -1,11 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { modelsPlugin, type ScriptedTurn, scriptedModels } from '@notrecode/models'
 import { Redacted, type Scope } from 'effect'
 import { Effect } from 'effect'
 import type { Prompt } from 'effect/ai'
 import { FetchHttpClient } from 'effect/http'
-import { decideAsk, decidePlugin, type DecideOptions, type ResolveSecret } from '../src/index.ts'
+import { decideAsk } from '../src/contracts.ts'
+import { decidePlugin, type DecideOptions, type ResolveSecret } from '../src/index.ts'
 import { jevSite, testKey } from './fixtures/jev.ts'
 
 const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'test' }

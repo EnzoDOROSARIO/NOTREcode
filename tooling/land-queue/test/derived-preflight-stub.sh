@@ -45,7 +45,7 @@ run_gate() { # run_gate → GATERV, GATETIME
   PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
     . "$1"
     MEMBERS=(one); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0
-    unit_tests() { echo "unit ran"; }
+    unit_tests() { echo 1 >"$G/tests.ran"; echo "unit ran"; }
     [ -n "${FLAKE_STUB:-}" ] && triage() { echo 0 >"$G/$1.rc"; }
     gates; echo "RC=$? FAILGATE=${FAILGATE:-} FAILLINE=${FAILLINE:-}" >"$2"; echo "$GATETIME" >"$3"' _ "$LG" "$T/rc" "$T/gatetime" >"$T/out" 2>&1
   GATERV=$(sed -n 's/^RC=\([0-9]*\).*/\1/p' "$T/rc"); GATETIME=$(cat "$T/gatetime" 2>/dev/null)
@@ -93,7 +93,7 @@ run_gate_with_derived_reader() {
   PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
     . "$1"
     MEMBERS=(one); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0
-    unit_tests() { echo " FAIL  apps/cli/test/generated.test.ts > sdk:gen > the checked-in registry is current"; return 1; }
+    unit_tests() { echo 1 >"$G/tests.ran"; echo " FAIL  apps/cli/test/generated.test.ts > sdk:gen > the checked-in registry is current"; return 1; }
     gates; echo "RC=$? FAILGATE=${FAILGATE:-} FAILLINE=${FAILLINE:-}" >"$2"; echo "$GATETIME" >"$3"' _ "$LG" "$T/rc" "$T/gatetime" >"$T/out" 2>&1
   GATERV=$(sed -n 's/^RC=\([0-9]*\).*/\1/p' "$T/rc"); GATETIME=$(cat "$T/gatetime" 2>/dev/null)
 }
@@ -113,7 +113,7 @@ run_gate_test_red() {
   PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
     . "$1"
     MEMBERS=(one); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0
-    unit_tests() { echo " FAIL  apps/web/test/copy-guard.test.ts > the copy guard > names the file"; return 1; }
+    unit_tests() { echo 1 >"$G/tests.ran"; echo " FAIL  apps/web/test/copy-guard.test.ts > the copy guard > names the file"; return 1; }
     gates; echo "RC=$? FAILGATE=${FAILGATE:-} FAILLINE=${FAILLINE:-}" >"$2"; echo "$GATETIME" >"$3"' _ "$LG" "$T/rc" "$T/gatetime" >"$T/out" 2>&1
   GATERV=$(sed -n 's/^RC=\([0-9]*\).*/\1/p' "$T/rc")
 }
@@ -133,6 +133,10 @@ owned=$(LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '. "$1"; for n in typeche
 check "a lone fmt red is derived-owned" '[ "$owned" = "0" ]'
 owned=$(LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '. "$1"; for n in typecheck lint fmt regen map features tests system; do echo 0 >"$G/$n.rc"; done; echo 1 >"$G/fmt.rc"; echo 1 >"$G/lint.rc"; derived_owned; echo $?' _ "$LG")
 check "a lint red beside it is not" '[ "$owned" = "1" ]'
+owned=$(LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '. "$1"; for n in typecheck lint fmt regen map features tests system; do echo 0 >"$G/$n.rc"; done; echo 1 >"$G/regen.rc"; echo 1 >"$G/features.rc"; derived_owned; echo $?' _ "$LG")
+check "a features red beside a regen red is derived-owned (a stale generated index)" '[ "$owned" = 0 ]'
+owned=$(LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '. "$1"; for n in typecheck lint fmt regen map features tests system; do echo 0 >"$G/$n.rc"; done; echo 1 >"$G/features.rc"; derived_owned; echo $?' _ "$LG")
+check "a features red alone is not" '[ "$owned" != 0 ]'
 [ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out"; cat "$T/out"; echo "--- rc"; cat "$T/rc"; echo "--- gate"; cat "$T/gatetime"; for n in typecheck lint fmt regen map features tests system; do echo "$n rc=$(cat "$G/$n.rc" 2>/dev/null)"; done; }
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

@@ -28,6 +28,7 @@ export const commandHookBlock = (options: { readonly cwd: string }) =>
     make: input =>
       Effect.gen(function* () {
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+
         const event = input.params.event ?? (input.phase === 'admit' || input.phase === 'prepare' ? 'PreToolUse' : 'PostToolUse')
         const hook = {
           id: input.name,

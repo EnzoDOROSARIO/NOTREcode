@@ -1,8 +1,17 @@
-import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { activity, runKind, RunScope } from '@notrecode/runs/authoring'
+import { runsFence, runsStart } from '@notrecode/runs/contracts'
+import { Written } from '@notrecode/sync/contracts'
+import { SyncStore } from '@notrecode/sync/store'
+import { SyncReconcile } from '@notrecode/sync/reconcile'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
-import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Array, Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { WorkstreamCheck } from './check.ts'
@@ -16,7 +25,9 @@ import {
   workstreamAsksMerge,
   workstreamAsksStale,
   type ThreadWork,
-  workstreamBackendApply,
+  type WorkBackend,
+  workstreamBackendPull,
+  workstreamBackendWrite,
   workstreamBackends,
   workstreamBoard,
   workstreamChangelog,
@@ -24,15 +35,23 @@ import {
   WorkstreamFailure,
   type HistoryEntry,
   workstreamHistory,
+  workstreamIntake,
+  workstreamProposals,
+  workstreamSyncAfterLanding,
   workstreamRestore,
   workstreamLink,
   WorkstreamOptions,
   workstreamRecap,
+  SyncPassInput,
+  SyncPassResult,
   workstreamSync,
   workstreamThread,
   workstreamUnlink,
 } from './contracts.ts'
 import { projectionsOf } from './backend.ts'
+import { internalNodesOf, localEntitiesOf, workstreamNormalizers, workstreamOwnership } from './sync-entities.ts'
+import { migrationsWithSyncState, openSyncState } from './sync-state.ts'
+import { Intake } from './intake.ts'
 import { questionBoardOf } from '@notrecode/agent-loop/question-board'
 import { Question, questionsBoard } from '@notrecode/agent-loop/questions'
 import { WorkstreamBoard } from './board.ts'
@@ -45,6 +64,7 @@ import { waitingQuestionsOf } from './waiting-questions.ts'
 import { WorkstreamStale } from './stale.ts'
 import { WorkstreamRecap } from './recap.ts'
 import { WorkstreamRepo } from './repo.ts'
+import { makeBoardCacheStore, readCachedBoardRevisions } from './board-cache.ts'
 import { makeLinkStore, migrations } from './store.ts'
 import { workCard, workOpenCommand, workPanel, threadWorkChip } from './ui-metadata.ts'
 
@@ -127,9 +147,11 @@ const exposures = exposeTools({
         lines: [
           {
             each: 'entries',
-            lines: ['{at|time}  {item}  {field}: {before|default:—} → {after|default:—}  {actor.name}[[ ({commit.title})]]'],
-            empty: 'no change in this window: widen it with --since <ms>, or drop --item / --actor.',
+            group: '{at|day}',
+            lines: ['{at|ago|pad:9}{field|map:text=reworded,created=added,removed=dropped,status=state|pad:10}{title|brief:58|pad:60}{actor.name|brief:24}'],
+            empty: 'no change in this window: --all reads the whole week, --since <ms> widens the time, or drop --item / --actor.',
           },
+          { status: '[[{more|unless:0} more in the newest {commits} trunk commits — --all (7 days · up to 200) · --since <ms> · --json keeps every field]]' },
         ],
       },
     },
@@ -174,18 +196,24 @@ const exposures = exposeTools({
       render: {
         _tag: 'Text',
         lines: [
-          '{from|head:8}..{to|head:8}  {backends|count} backend(s) · {projections|count} changed node(s) · {calls|count} call(s)',
+          '{from|head:8}..{to|head:8}  {backends|count} backend(s) · {projections|count} changed node(s)[[ · {skipped|unless:0} skipped (audience: internal)]]',
+          {
+            each: 'passes',
+            lines: [
+              '  {backend.id}  {plan.creates|count} create(s) · {plan.updates|count} update(s) · {plan.archives|count} archive(s) · {plan.proposals|count} proposal(s)[[ · run {runId|head:8}]]',
+            ],
+            empty: 'no tracker backend is registered: enable one (`notre plugins list`).',
+          },
           {
             each: 'projections',
             lines: ['  {nodeId}  {status|pad:8}{title|brief:52|pad:54}{checklist|count:checked}/{checklist|count} done'],
             empty: 'nothing changed in this window: widen it with --from <rev>.',
           },
-          { each: 'calls', lines: ['  {backend}  {action|pad:9}{nodeId}[[ {remoteId}]]'], empty: 'no backend to call.' },
           {
             when: '{dryRun|map:true=1,false=}',
             lines: ['[[preview: nothing was written. Run `notre workstream sync --from {from|head:8} --no-dry-run` to write.]]'],
           },
-          { when: '{dryRun|map:true=,false=1}', lines: ['[[written: {calls|count} call(s).]]'] },
+          { when: '{dryRun|map:true=,false=1}', lines: ['[[written: each pass ran as a durable run (`notre runs list`).]]'] },
         ],
       },
     },
@@ -277,6 +305,7 @@ const rootOf = Effect.fn('workstream root resolve')(function* (named: string | u
   const info = yield* Effect.option(kernel.invokeEncoded('runtime.info', {}))
   const project = Option.flatMap(info, decodeRuntimeInfo)
   if (Option.isNone(project) || project.value.project === null) return yield* noRoot
+
   return project.value.project
 })
 
@@ -342,9 +371,10 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       const settings = yield* Schema.decodeUnknownEffect(WorkstreamOptions)(options)
       const roots = settings.roots ?? ['plans']
       const sql = yield* SqlClient.SqlClient
-      yield* migrate({ plugin: 'workstream', migrations })
+      yield* migrate({ plugin: 'workstream', migrations: migrationsWithSyncState(migrations) })
       const store = makeLinkStore(sql)
       const history = WorkstreamHistory.makeStore(sql)
+      const boardCache = makeBoardCacheStore(sql)
       const services = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>()
 
       const readWindow = (input: { readonly root?: string | undefined; readonly from: string; readonly to?: string | undefined }) =>
@@ -355,8 +385,110 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const history = yield* WorkstreamRepo.history({ root, from, to })
           const before = workFiles(yield* WorkstreamRepo.filesAt({ root, revision: from, roots }))
           const after = workFiles(yield* WorkstreamRepo.filesAt({ root, revision: to, roots }))
+
           return { from, to, before, after, ...WorkstreamRecap.compute({ history, before, after }) }
         }).pipe(Effect.provideContext(services), Effect.withSpan('workstream recap'))
+
+      /** Every failure a sync can raise, as the one typed failure the operation declares. */
+      const failureOf = (error: { readonly message?: string | undefined; readonly hint?: string | undefined; readonly _tag?: string | undefined }) =>
+        error instanceof WorkstreamFailure
+          ? error
+          : new WorkstreamFailure({
+              message: error.message ?? `${error._tag ?? 'the sync'} failed`,
+              hint: error.hint ?? 'Run the sync again; if it repeats, `notre runs list` shows the pass it started.',
+            })
+
+      /**
+       * One pass's read: the work files at the scanned tip, the tracker's first page, and the plan the engine makes of
+       * them. A preview stops here; a real pass records the plan and sends it, each write fenced on the drive that holds
+       * the run.
+       */
+      const passOf = (input: { readonly root: string; readonly backend: WorkBackend; readonly from: string; readonly to: string }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const state = openSyncState({ sql, backend: input.backend.id })
+          const window = yield* readWindow({ root: input.root, from: input.from, to: input.to })
+          const local = localEntitiesOf({ files: window.after, states: new Map(window.items.map(item => [item.id, item.state])) })
+          const page = yield* kernel.invoke(workstreamBackendPull, {
+            backend: input.backend.id,
+            kind: input.backend.kind,
+            cursor: Option.getOrNull(yield* state.cursor),
+          })
+          const plan = SyncReconcile.plan({
+            ownership: workstreamOwnership,
+            local,
+            links: yield* state.links,
+            remote: page.items,
+            blocked: yield* state.blocked,
+            normalizers: workstreamNormalizers,
+            localComplete: true,
+            remoteComplete: page.complete,
+          })
+
+          return { window, state, plan, cursor: page.cursor, considered: new Set(local.map(entity => entity.id)) }
+        })
+
+      /**
+       * The fence every write of this drive passes: `runs.fence` answers inside the write's own transaction, so a drive
+       * another process superseded writes nothing.
+       */
+      const fenceOf = (kernel: KernelShape, claim: { readonly runId: string; readonly epoch: number }) =>
+        kernel.invoke(runsFence, claim).pipe(
+          Effect.map(held => held.held),
+          Effect.mapError(error => ({ message: error.message })),
+        )
+
+      /** The durable pass: read, record the plan, send every frozen write as its own activity, confirm each one. */
+      const syncPass = (input: typeof SyncPassInput.Type) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const scope = yield* RunScope
+          const guard = fenceOf(kernel, { runId: scope.runId, epoch: scope.epoch })
+          const root = yield* rootOf(input.root)
+          const from = yield* WorkstreamRepo.commitOf({ root, revision: input.from })
+          const to = yield* WorkstreamRepo.commitOf({ root, revision: input.to ?? 'trunk()' })
+          const pass = yield* passOf({ root, backend: { id: input.backend, kind: input.kind }, from, to })
+          const now = yield* Clock.currentTimeMillis
+          yield* pass.state.record({
+            plan: pass.plan,
+            commit: to,
+            now,
+            cursor: pass.cursor ?? undefined,
+            guard,
+            considered: pass.considered,
+            label: input.backend,
+          })
+          const pending = (yield* pass.state.intents).filter(intent => intent.state === 'pending')
+          const answers = yield* Effect.forEach(
+            pending,
+            intent =>
+              Effect.gen(function* () {
+                const remote = yield* activity(
+                  SyncStore.activityName(intent),
+                  () =>
+                    kernel.invoke(workstreamBackendWrite, {
+                      backend: input.backend,
+                      kind: input.kind,
+                      request: { op: intent.op, remoteId: intent.remoteId, idempotencyKey: intent.idempotencyKey, patch: intent.patch },
+                    }),
+                  { output: Written },
+                )
+                yield* pass.state.confirm({ id: intent.id, generation: intent.generation, remote, guard })
+
+                return remote
+              }),
+            { concurrency: 1 },
+          )
+
+          return {
+            backend: input.backend,
+            creates: pass.plan.creates.length,
+            updates: pass.plan.updates.length,
+            archives: pass.plan.archives.length,
+            proposals: pass.plan.proposals.length,
+            written: answers.length,
+          }
+        }).pipe(Effect.provideContext(services), Effect.withSpan('workstream sync pass'))
 
       const sync = (input: {
         readonly root?: string | undefined
@@ -366,32 +498,41 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         readonly dryRun?: boolean | undefined
       }) =>
         Effect.gen(function* () {
-          const window = yield* readWindow(input)
-          const projections = projectionsOf({ from: window.before, to: window.after, changed: window.items })
+          const root = yield* rootOf(input.root)
           const kernel = yield* Kernel
           const registered = yield* kernel.invoke(workstreamBackends, {})
           const selected = input.backend === undefined ? registered : registered.filter(backend => backend.id === input.backend)
-          if (input.backend !== undefined && selected.length === 0)
+          if (input.backend !== undefined && Array.isReadonlyArrayEmpty(selected))
             return yield* new WorkstreamFailure({
-              message: `no tracker backend \`${input.backend}\`: ${registered.length === 0 ? 'none is registered' : `registered: ${registered.map(backend => backend.id).join(', ')}`}`,
+              message: `no tracker backend \`${input.backend}\`: ${Array.isReadonlyArrayEmpty(registered) ? 'none is registered' : `registered: ${registered.map(backend => backend.id).join(', ')}`}`,
               hint: 'Run `notre workstream backends` to list them, and `notre plugins list` to see which backend plugin is on.',
             })
+          const from = yield* WorkstreamRepo.commitOf({ root, revision: input.from })
+          const to = yield* WorkstreamRepo.commitOf({ root, revision: input.to ?? 'trunk()' })
+          const window = yield* readWindow({ root, from, to })
+          const internal = internalNodesOf(window.after)
+          const changed = projectionsOf({ from: window.before, to: window.after, changed: window.items })
+          const projections = changed.filter(projection => !internal.has(projection.nodeId))
           const dryRun = input.dryRun ?? true
-          const answers = yield* Effect.forEach(
+          const passes = yield* Effect.forEach(
             selected,
-            backend => kernel.invoke(workstreamBackendApply, { backend: backend.id, kind: backend.kind, projections, dryRun }),
+            backend =>
+              Effect.gen(function* () {
+                const pass = yield* passOf({ root, backend, from, to })
+                if (dryRun) return { backend, plan: pass.plan, runId: null }
+                const started = yield* kernel.invoke(runsStart, {
+                  kind: 'workstream.sync',
+                  input: { root, backend: backend.id, kind: backend.kind, from, to },
+                  exclusiveKey: `workstream.sync:${backend.id}`,
+                })
+
+                return { backend, plan: pass.plan, runId: started.runId }
+              }),
             { concurrency: 1 },
           )
-          return {
-            from: window.from,
-            to: window.to,
-            dryRun,
-            backends: selected,
-            projections,
-            calls: answers.flatMap(answer => answer.calls),
-            remote: answers.flatMap(answer => answer.remote),
-          }
-        }).pipe(Effect.withSpan('workstream sync'))
+
+          return { from: window.from, to: window.to, dryRun, backends: selected, projections, skipped: changed.length - projections.length, passes }
+        }).pipe(Effect.provideContext(services), Effect.mapError(failureOf), Effect.withSpan('workstream sync'))
 
       const resolve = (root: string, ids: ReadonlyArray<string>, now: number) =>
         Effect.gen(function* () {
@@ -409,6 +550,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               message: `no work file under ${roots.join(', ')} holds ${missing.join(', ')}`,
               hint: 'Check the id (`^id` on a checklist line, `id:` in front matter); `notre workstream check` lists the work files it reads.',
             })
+
           return ids.flatMap(id => {
             const node = nodes.get(id)
             return node === undefined ? [] : [node]
@@ -434,33 +576,78 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       const commitCacheCap = 5_000
       /** The most trunk commits one history read walks (476 touched the work files in one week of 2026-12): cached after. */
       const historyCommits = 200
+      /** The most entries a page shows when nothing asks for more: the last ~15 changes of the board. */
+      const defaultHistoryLimit = 15
+
+      /**
+       * What a history read walks when nothing asks for the whole window: the newest commits are where a page of changes
+       * comes from, and reading the rest is the 4-7 s `jj log --git` a page never needed. It widens (doubling) while the
+       * page is not full, up to `historyCommits`.
+       */
+      const defaultHistoryCommits = 25
+
+      /** The history entries one walk of trunk commits yields, from the changes its diffs showed. */
+      const entriesOf = (
+        commits: ReadonlyArray<{ readonly commit: string; readonly at: number; readonly name: string; readonly email: string; readonly title: string }>,
+        root: string,
+      ) =>
+        commits.flatMap(commit =>
+          (commitChanges.get(commit.commit) ?? []).map((change, index): HistoryEntry => ({
+            id: `${commit.commit}:${String(index)}`,
+            at: commit.at,
+            project: root,
+            item: change.item,
+            title: null,
+            field: change.field,
+            before: change.before,
+            after: change.after,
+            actor: { kind: 'commit', id: commit.email, name: commit.name, onBehalfOf: null },
+            source: 'commit',
+            operation: null,
+            commit: { id: commit.commit, title: commit.title },
+            channel: null,
+            thread: null,
+          })),
+        )
 
       /** The changes the trunk commits touching the work files show, newest first: what hand edits leave. */
       const commitHistory = (input: { readonly root: string; readonly since: number; readonly limit: number }) =>
         Effect.gen(function* () {
           const commits = yield* WorkstreamRepo.workCommits({ root: input.root, roots, since: input.since, limit: input.limit })
+          const rootsKey = roots.join(',')
+          if (commitChanges.size > commitCacheCap) commitChanges.clear()
+          // A landed commit never changes, so what a read parsed is kept per installation: a page pays the diff once in
+          // that commit's life, not once per run. This process's map saves the same commits within one turn.
+          const cached = yield* history.cachedChanges({ roots: rootsKey, commits: commits.map(commit => commit.commit) })
+          for (const [commit, changes] of cached) if (!commitChanges.has(commit)) commitChanges.set(commit, changes)
           const unread = commits.filter(commit => !commitChanges.has(commit.commit)).map(commit => commit.commit)
           const diffs = yield* WorkstreamRepo.workDiffs({ root: input.root, roots, commits: unread })
-          if (commitChanges.size + unread.length > commitCacheCap) commitChanges.clear()
-          for (const commit of unread) commitChanges.set(commit, WorkstreamHistory.diffChanges(diffs.get(commit) ?? []))
-          return commits.flatMap(commit =>
-            (commitChanges.get(commit.commit) ?? []).map((change, index): HistoryEntry => ({
-              id: `${commit.commit}:${String(index)}`,
-              at: commit.at,
-              project: input.root,
-              item: change.item,
-              field: change.field,
-              before: change.before,
-              after: change.after,
-              actor: { kind: 'commit', id: commit.email, name: commit.name, onBehalfOf: null },
-              source: 'commit',
-              operation: null,
-              commit: { id: commit.commit, title: commit.title },
-              channel: null,
-              thread: null,
-            })),
-          )
+          const parsed = unread.map(commit => [commit, WorkstreamHistory.diffChanges(diffs.get(commit) ?? [])] as const)
+          for (const [commit, changes] of parsed) commitChanges.set(commit, changes)
+          yield* history.rememberChanges({ roots: rootsKey, changes: parsed })
+
+          return { entries: entriesOf(commits, input.root), commits: commits.length }
         }).pipe(Effect.provideContext(services))
+
+      /**
+       * The words each work item and ask reads today, so a history row names work instead of a handle. The work files are
+       * the working copy's (what the board shows), and a read that fails leaves the handles in place rather than failing
+       * the history.
+       */
+      const titlesOf = (root: string) =>
+        Effect.map(
+          Effect.option(WorkstreamRepo.workingFiles({ root, roots }).pipe(Effect.provideContext(services))),
+          Option.match({
+            onNone: () => new Map<string, string>(),
+            onSome: sources =>
+              new Map(
+                workFiles(sources).flatMap(file => [
+                  ...file.items.flatMap(item => (item.id === null ? [] : [[item.id, item.title] as const])),
+                  ...file.asks.map(ask => [ask.id, ask.title] as const),
+                ]),
+              ),
+          }),
+        )
 
       /** One change `workstream.history` listed, by its id: a recorded row, or a field one trunk commit changed. */
       const changeOf = (input: { readonly root: string; readonly jj: boolean; readonly id: string }) =>
@@ -488,6 +675,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             known ?? WorkstreamHistory.diffChanges((yield* WorkstreamRepo.workDiffs({ root: input.root, roots, commits: [commit] })).get(commit) ?? [])
           const found = changes[Number(committed[2])]
           if (found === undefined) return yield* missing
+
           return found
         }).pipe(Effect.provideContext(services))
 
@@ -503,6 +691,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           Effect.gen(function* () {
             const threadId = yield* threadOf(input)
             const links = yield* store.all()
+
             return { threadId, roots: new Map(links.filter(link => link.threadId === threadId).map(link => [link.nodeId, link.root] as const)) }
           }),
         )
@@ -523,6 +712,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               message: `no ask ^${id} in the work files under ${roots.join(', ')}`,
               hint: 'Capture it first (`notre workstream asks capture --apply`), or list the asks `node --run plans:check` reads.',
             })
+
           return { files, ...found }
         }).pipe(Effect.provideContext(services))
 
@@ -539,6 +729,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const answerMessage = answerSeq === null ? null : (input.messages?.find(message => message.seq === answerSeq) ?? null)
           const proven = yield* WorkstreamRepo.ancestors({ root: input.root, revisions: input.ask.revs })
           const threads = yield* store.threadsOf(input.ask.id)
+
           return {
             id: input.ask.id,
             text: input.ask.text,
@@ -573,7 +764,10 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         Effect.gen(function* () {
           const files = workFiles(yield* WorkstreamRepo.workingFiles({ root: input.root, roots }))
           const revs = files.flatMap(file => file.asks.flatMap(ask => ask.revs))
-          const revisions = input.jj ? yield* WorkstreamRepo.boardRevisions({ root: input.root, revs, since: input.since }) : []
+          // The cached read answers the same rows with a walk bounded by whether trunk moved; a cache that fails falls back
+          // to the full read inside it, so the board never reads less than it did.
+          const revisions = input.jj ? yield* readCachedBoardRevisions({ store: boardCache, root: input.root, roots, revs, since: input.since }) : []
+
           return {
             error: null,
             ...WorkstreamBoard.compute({
@@ -612,6 +806,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             }
             if (input.roots !== undefined) return input.roots
             const projects = Option.flatMap(yield* readOptional('projects.list', {}), decodeProjectList)
+
             if (Option.isSome(projects) && projects.value.projects.length > 0) return projects.value.projects.map(project => project.path)
             return [yield* rootOf(undefined)]
           })
@@ -694,13 +889,14 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const filtered = WorkstreamFilters.apply(rows, input)
           /**
            * The reverse link, derived and never stored: the open questions whose own link names an item
-           * (`docs/research/thread-questions-2026-12-08.md` §8.1, decision 1). Read as the Questions plugin's own query so
+           * (`plugins/agent-loop/README.md`). Read as the Questions plugin's own query so
            * the record stays the single source of truth and the plugin is replaceable; off, an item waits on nothing.
            */
           const openQuestions = Option.getOrElse(
             Option.flatMap(yield* readOptional('questions.list', { status: 'open', limit: 200 }), decodeOpenQuestions),
             (): ReadonlyArray<Question> => [],
           )
+
           const waiting = filtered.map(row =>
             row.kind === 'item' ? { ...row, waitingQuestions: waitingQuestionsOf({ id: row.id, questions: openQuestions }) } : row,
           )
@@ -714,8 +910,95 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           }
         }).pipe(Effect.provideContext(services), Effect.withSpan('workstream board'))
 
+      /** The selected backends, refusing an unknown id with the list of the ones that are on. */
+      const selectedBackends = (selected: string | undefined) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const registered = yield* kernel.invoke(workstreamBackends, {})
+          const chosen = selected === undefined ? registered : registered.filter(backend => backend.id === selected)
+          if (selected !== undefined && chosen.length === 0)
+            return yield* new WorkstreamFailure({
+              message: `no tracker backend \`${selected}\`: ${registered.length === 0 ? 'none is registered' : `registered: ${registered.map(backend => backend.id).join(', ')}`}`,
+              hint: 'Run `notre workstream backends` to list them, and `notre plugins list` to see which backend plugin is on.',
+            })
+
+          return chosen
+        })
+
+      const proposals = (input: { readonly root?: string | undefined; readonly backend?: string | undefined }) =>
+        Effect.gen(function* () {
+          const chosen = yield* selectedBackends(input.backend)
+          const all = yield* Effect.forEach(
+            chosen,
+            backend =>
+              Effect.map(openSyncState({ sql, backend: backend.id }).proposals, rows =>
+                rows.map(row => ({
+                  backend: backend.id,
+                  id: row.id,
+                  localId: row.localId,
+                  remoteId: row.remoteId,
+                  field: row.field,
+                  from: row.from,
+                  to: row.to,
+                  remoteVersion: row.remoteVersion,
+                  state: row.state,
+                  generation: row.generation,
+                })),
+              ),
+            { concurrency: 1 },
+          )
+
+          return all.flat()
+        }).pipe(Effect.mapError(failureOf), Effect.withSpan('workstream proposals'))
+
+      const intake = (input: { readonly root?: string | undefined; readonly backend?: string | undefined; readonly windowMillis?: number | undefined }) =>
+        Effect.gen(function* () {
+          const root = yield* rootOf(input.root)
+          const chosen = yield* selectedBackends(input.backend)
+          const files = workFiles(yield* WorkstreamRepo.workingFiles({ root, roots }))
+          const pathOf = new Map(files.map(file => [file.id, file.path]))
+          return yield* Intake.intakeProposals({
+            root,
+            states: chosen.map(backend => ({ backend: backend.id, state: openSyncState({ sql, backend: backend.id }) })),
+            now: yield* Clock.currentTimeMillis,
+            windowMillis: input.windowMillis ?? Intake.defaultIntakeWindowMillis,
+            paths: localId => pathOf.get(localId),
+          })
+        }).pipe(Effect.provideContext(services), Effect.mapError(failureOf), Effect.withSpan('workstream intake'))
+
+      /**
+       * A landing's sync (B8): the same pass, started for the window the push landed, with every failure turned into a
+       * warning. A landing that already pushed is never failed by its tracker.
+       */
+      const afterLanding = (input: {
+        readonly root?: string | undefined
+        readonly from: string
+        readonly to?: string | undefined
+        readonly backend?: string | undefined
+      }) =>
+        Effect.gen(function* () {
+          const outcome = yield* Effect.result(sync({ ...input, dryRun: false }))
+          if (outcome._tag === 'Failure')
+            return {
+              from: input.from,
+              to: input.to ?? 'trunk()',
+              started: [],
+              warnings: [{ backend: input.backend ?? 'all', message: outcome.failure.message }],
+            }
+
+          return {
+            from: outcome.success.from,
+            to: outcome.success.to,
+            started: outcome.success.passes.map(pass => ({ backend: pass.backend.id, runId: pass.runId })),
+            warnings: [],
+          }
+        }).pipe(Effect.withSpan('workstream sync after landing'))
+
       return [
         contribute(workstreamBoard).impl({ name: 'jj', strength: 'default', run: readBoard }),
+        contribute(workstreamSyncAfterLanding).impl({ name: 'jj', strength: 'default', run: afterLanding }),
+        contribute(workstreamProposals).impl({ name: 'jj', strength: 'default', run: proposals }),
+        contribute(workstreamIntake).impl({ name: 'jj', strength: 'default', run: intake }),
         contribute(workstreamAsksList).impl({
           name: 'jj',
           strength: 'default',
@@ -725,8 +1008,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           },
         }),
         /**
-         * The workstream's ask rows in the Questions list (`docs/research/thread-questions-2026-12-08.md` §8.1, decision
-         * 1): its own ledger and stages, appended to `questions.board` instead of a second ask projection. With this
+         * The workstream's ask rows in the Questions list (`plugins/agent-loop/README.md`):
+         * its own ledger and stages, appended to `questions.board` instead of a second ask projection. With this
          * plugin off the list is the questions alone; a ledger this read cannot answer leaves those rows untouched.
          */
         whenLoaded(
@@ -743,6 +1026,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 const asks = askRowsOf(read.rows).filter(row => status === 'all' || row.status === status)
                 const rows = input.direction === 'me-asked' ? asks : asks.length === 0 ? output.rows : [...output.rows, ...asks]
                 const board = questionBoardOf(rows, { now: yield* Clock.currentTimeMillis, viewer: output.viewer })
+
                 return { ...board, rows: board.rows.slice(0, input.limit ?? 100) }
               }).pipe(Effect.withSpan('questions board asks')),
           }),
@@ -766,6 +1050,20 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         }),
         contribute(workstreamBackends).impl({ name: 'registry', strength: 'default', run: () => Effect.succeed([]) }),
         contribute(workstreamSync).impl({ name: 'jj', strength: 'default', run: sync }),
+        /**
+         * The durable pass `workstream.sync` starts when it may write: one run per binding, exclusive by key, each write
+         * fenced on the claim the drive holds (B4/B8). A failed pass fails its run and leaves the tracker as it was; the
+         * caller that asked for the sync reads it with `runs.get`.
+         */
+        ...runKind({
+          kind: 'workstream.sync',
+          description:
+            'One tracker sync pass: read the tracker, reconcile it against the work files with per-field ownership, record the plan and send its writes, each fenced on the drive that holds the run. preview() shows the same plan without writing.',
+          input: SyncPassInput,
+          output: SyncPassResult,
+          startOperation: 'workstream.sync',
+          run: syncPass,
+        }).map(whenLoaded),
         contribute(workstreamCheck).impl({
           name: 'jj',
           strength: 'default',
@@ -775,6 +1073,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const files = yield* WorkstreamRepo.workingFiles({ root, roots })
               const revisions = yield* WorkstreamRepo.pending({ root, revset: 'trunk()..@' })
               const proven = yield* WorkstreamRepo.ancestors({ root, revisions: WorkstreamCheck.landedRevs(files) })
+
               return { files: files.length, revisions: revisions.length, issues: WorkstreamCheck.run({ files, revisions, proven }) }
             }).pipe(Effect.provideContext(services), Effect.withSpan('workstream check')),
         }),
@@ -853,6 +1152,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const endsWithNewline = current.endsWith('\n')
               const firstLine = current.split('\n').length + (endsWithNewline ? 0 : 1)
               yield* fs.writeFileString(fullPath, `${current}${endsWithNewline ? '' : '\n'}${lines.join('\n')}\n`).pipe(Effect.mapError(asksFileFailure))
+
               return {
                 applied: true,
                 proposed: [...result.proposed],
@@ -871,6 +1171,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const asks = files.flatMap(file => file.asks)
               const revs = yield* WorkstreamRepo.commitTimes({ root, revisions: asks.flatMap(ask => ask.revs) })
               const now = input.now ?? (yield* Clock.currentTimeMillis)
+
               const view = WorkstreamStale.compute({
                 asks,
                 messages: input.messages ?? [],
@@ -921,6 +1222,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const lines = current.split('\n')
               lines.splice(found.ask.line - 1, found.ask.lineEnd - found.ask.line + 1, ...WorkstreamMarkdown.renderAsk(next).split('\n'))
               yield* fs.writeFileString(fullPath, lines.join('\n')).pipe(Effect.mapError(asksFileFailure))
+
               return { applied: true, ask: yield* viewOfAsk({ root, files: found.files, ask: next, path: found.path }) }
             }).pipe(Effect.provideContext(services), Effect.withSpan('workstream asks close')),
         }),
@@ -972,6 +1274,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                     hint: `Pass one of the options as --option (${labels.join(', ')}).`,
                   })
                 const date = input.date ?? new Date(yield* Clock.currentTimeMillis).toISOString().slice(0, 10)
+
                 const questions = found.ask.questions.map((each, index) =>
                   index === at ? { ...each, decision: { option, date, by: 'owner' as const } } : each,
                 )
@@ -990,6 +1293,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const lines = current.split('\n')
               lines.splice(found.ask.line - 1, found.ask.lineEnd - found.ask.line + 1, ...WorkstreamMarkdown.renderAsk(settled).split('\n'))
               yield* fs.writeFileString(fullPath, lines.join('\n')).pipe(Effect.mapError(asksFileFailure))
+
               return { applied: true, ask: yield* viewOfAsk({ root, files: found.files, ask: settled, path: found.path }) }
             }).pipe(Effect.provideContext(services), Effect.withSpan('workstream asks decide')),
         }),
@@ -1041,6 +1345,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const lines = current.split('\n')
               lines.splice(found.ask.line - 1, found.ask.lineEnd - found.ask.line + 1, ...WorkstreamMarkdown.renderAsk(merged).split('\n'))
               yield* fs.writeFileString(fullPath, lines.join('\n')).pipe(Effect.mapError(asksFileFailure))
+
               return {
                 applied: true,
                 merged: yield* viewOfAsk({ root, files: found.files, ask: merged, path: found.path }),
@@ -1055,16 +1360,43 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             Effect.gen(function* () {
               const project = yield* projectOf(input.root)
               const since = input.since ?? (yield* Clock.currentTimeMillis) - 7 * day
-              const limit = input.limit ?? 100
+              const everything = input.all === true
+              const narrowed = input.item !== undefined || input.actor !== undefined
+              const limit = input.limit ?? (everything ? 500 : defaultHistoryLimit)
               const recorded = yield* history.list({ root: project.root, item: input.item, actor: input.actor, since, limit })
-              const read = project.jj ? yield* commitHistory({ root: project.root, since, limit: historyCommits }) : []
+              const recordedTotal = yield* history.count({ root: project.root, item: input.item, actor: input.actor, since })
               const actor = input.actor
-              const committed = read.filter(
+              const read = (commits: number) =>
+                project.jj ? commitHistory({ root: project.root, since, limit: commits }) : Effect.succeed({ entries: [] as const, commits: 0 })
+              // A page of changes comes from the newest commits: walk `defaultHistoryCommits` of them, and widen (doubling)
+              // only while that page is not full and the walk hit its cap. `all`, and a read narrowed to one item or
+              // actor, walk the whole window instead: their pages are not sampled.
+              let scope = everything || narrowed ? historyCommits : defaultHistoryCommits
+              let walked = yield* read(scope)
+              while (!everything && !narrowed && recordedTotal + walked.entries.length < limit && walked.commits >= scope && scope < historyCommits) {
+                scope = Math.min(scope * 2, historyCommits)
+                walked = yield* read(scope)
+              }
+              const committed = walked.entries.filter(
                 entry =>
                   (input.item === undefined || entry.item === input.item) &&
                   (actor === undefined || actor === 'commit' || entry.actor.id === actor || entry.actor.name === actor),
               )
-              return { entries: [...recorded, ...committed].toSorted((left, right) => right.at - left.at).slice(0, limit) }
+              const total = recordedTotal + committed.length
+              const merged = [...recorded, ...committed].toSorted((left, right) => right.at - left.at).slice(0, limit)
+              const titles = merged.length === 0 ? new Map<string, string>() : yield* titlesOf(project.root)
+
+              const titleOf = (entry: HistoryEntry) =>
+                titles.get(entry.item) ??
+                // A row about a line's words carries them (an item changed and later removed may be gone from the files).
+                (entry.field === 'text' || entry.field === 'created' || entry.field === 'removed' ? (entry.after ?? entry.before) : null) ??
+                `^${entry.item}`
+              return {
+                entries: merged.map(entry => ({ ...entry, title: titleOf(entry) })),
+                total,
+                more: total - merged.length,
+                commits: walked.commits,
+              }
             }).pipe(Effect.withSpan('workstream history')),
         }),
         contribute(workstreamRestore).impl({
@@ -1132,11 +1464,12 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 operation: workstreamRestore.id,
                 changes: [{ item: change.item, field: change.field, before: current, after: change.before }],
               })
+
               return { applied: true, ...result }
             }).pipe(Effect.provideContext(services), Effect.withSpan('workstream restore')),
         }),
         /**
-         * History (docs/research/workstream-history-2026-12-11.md): each mutation reads what it is about to change, runs,
+         * History (plugins/workstream/README.md): each mutation reads what it is about to change, runs,
          * and appends one row per changed field once its write succeeded; a preview, a refusal or a no-op appends nothing.
          */
         contribute(workstreamAsksClose).around({
@@ -1151,6 +1484,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                   operation: workstreamAsksClose.id,
                   changes: WorkstreamHistory.fieldChanges({ item: input.id, before: before.value.fields, after: WorkstreamHistory.askFields(output.ask) }),
                 })
+
               return output
             }),
         }),
@@ -1166,6 +1500,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                   operation: workstreamAsksDecide.id,
                   changes: WorkstreamHistory.fieldChanges({ item: input.id, before: before.value.fields, after: WorkstreamHistory.askFields(output.ask) }),
                 })
+
               return output
             }),
         }),
@@ -1189,6 +1524,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                     }),
                   ],
                 })
+
               return output
             }),
         }),
@@ -1204,6 +1540,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 operation: workstreamAsksCapture.id,
                 changes: output.written.map(written => ({ item: written.id, field: 'created', before: null, after: texts.get(written.id) ?? null })),
               })
+
               return output
             }),
         }),
@@ -1222,6 +1559,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                   .filter(node => !before.value.roots.has(node.id))
                   .map(node => ({ item: node.id, field: 'thread', before: null, after: threadId })),
               })
+
               return output
             }),
         }),
@@ -1248,6 +1586,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                   operation: workstreamUnlink.id,
                   changes: nodes.map(([node]): FieldChange => ({ item: node, field: 'thread', before: threadId, after: null })),
                 })
+
               return output
             }),
         }),

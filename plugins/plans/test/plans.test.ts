@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { todosWrite } from '@notrecode/agent-plan/contracts'
-import { CallerGrant, Kernel, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { runsGet, runsKinds, runsList, runsStart } from '@notrecode/runs'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { runsSignal } from '@notrecode/runs'
@@ -25,6 +26,7 @@ import { agentIn, alice, session, untilApproval, untilParked, untilState } from 
 const databaseFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped(), 'plans.db')
 })
 

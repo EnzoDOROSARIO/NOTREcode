@@ -11,7 +11,7 @@ import { migrations } from '../src/store.ts'
  * The account id rename, as one boot of an existing home: `010-ai-accounts-slugs` moves every account whose id the old
  * default derivation made (`claude_work_<32 hex>`) to `<provider>-<label>` (`claude-v`), and the sweep follows the id
  * into every place that stored it (threads, runs, budgets, triggers, usage, provisioning receipts, config and profile
- * files, keeper records). A person's own id (`personal`) and one that already reads as its name (`codex-alex2`) stay.
+ * files, keeper records). A person's own id (`personal`) and one that already reads as its name (`codex-second`) stay.
  */
 
 const hexV = 'c956f3cb410d4f93a9ea563e5c29c236'
@@ -26,9 +26,9 @@ const INSERT_ACCOUNTS = `INSERT INTO ai_accounts (id, kind, display_name, host, 
   ${accountRow(`claude_work_${hexV}`, 'claude', 'Claude V', null, 1_000)},
   ${accountRow(`claude_work_${hexR}`, 'claude', 'Claude R', null, 1_001)},
   ${accountRow(`claude_work_${hexA}`, 'claude', 'Claude A', null, 1_002)},
-  ${accountRow('opencode-go_mathias', 'api', 'OpenCode Go Mathias', 'opencode-go', 1_003)},
+  ${accountRow('opencode-go_work', 'api', 'OpenCode Go Work', 'opencode-go', 1_003)},
   ${accountRow('claude-default', 'claude', 'Claude (existing login)', null, 1_004)},
-  ${accountRow('codex-alex2', 'codex', 'Codex Alex2', null, 1_005)},
+  ${accountRow('codex-second', 'codex', 'Codex Second', null, 1_005)},
   ${accountRow('personal', 'opencode', 'OpenCode (personal)', null, 1_006)}`
 
 /** The tables other plugins own that stored the id, with one row each: seeds, not their real schemas. */
@@ -40,7 +40,7 @@ const OTHER_TABLES = [
   `CREATE TABLE messages (thread_id TEXT, seq INTEGER, parts TEXT)`,
   `INSERT INTO messages (thread_id, seq, parts) VALUES ('t1', 1, '[{"_tag":"Extension","kind":"agent-session","data":{"agent":"claude-code","sessionId":"s1","account":"claude_work_${hexV}"}}]')`,
   `CREATE TABLE runs (run_id TEXT PRIMARY KEY, input TEXT, snapshot TEXT, output TEXT)`,
-  `INSERT INTO runs (run_id, input, snapshot, output) VALUES ('r1', '{"account":"claude_work_${hexR}"}', '{"agents":[{"account":"claude-default"}]}', '{"via":{"account":"opencode-go_mathias"}}')`,
+  `INSERT INTO runs (run_id, input, snapshot, output) VALUES ('r1', '{"account":"claude_work_${hexR}"}', '{"agents":[{"account":"claude-default"}]}', '{"via":{"account":"opencode-go_work"}}')`,
   `CREATE TABLE budget_definitions (id TEXT PRIMARY KEY, budget TEXT, updated_at INTEGER)`,
   `INSERT INTO budget_definitions (id, budget, updated_at) VALUES ('b1', '{"metric":"quotaPercent","account":"claude_work_${hexA}"}', 0)`,
   `CREATE TABLE triggers (id TEXT PRIMARY KEY, action TEXT, conditions TEXT)`,
@@ -59,10 +59,11 @@ const scratch = Effect.gen(function* () {
   yield* fs.makeDirectory(path.join(home, 'agent-runtimes', 'keepers'), { recursive: true })
   yield* fs.makeDirectory(path.join(project, '.notrecode'), { recursive: true })
   yield* fs.writeFileString(path.join(home, 'config.json'), config(`claude_work_${hexV}`))
-  yield* fs.writeFileString(path.join(home, 'profiles', 'alex.json'), config(`claude_work_${hexR}`))
+  yield* fs.writeFileString(path.join(home, 'profiles', 'mine.json'), config(`claude_work_${hexR}`))
   yield* fs.writeFileString(path.join(home, 'profiles', 'untouched.json'), config('personal'))
   yield* fs.writeFileString(path.join(home, 'agent-runtimes', 'keepers', 'k1.json'), `{"runId":"r1","account":"claude_work_${hexA}"}`)
-  yield* fs.writeFileString(path.join(project, '.notrecode', 'config.json'), config('opencode-go_mathias'))
+  yield* fs.writeFileString(path.join(project, '.notrecode', 'config.json'), config('opencode-go_work'))
+
   return { root, home, project, database: path.join(root, 'notrecode.sqlite') }
 })
 
@@ -98,8 +99,8 @@ describe('the account id migration', () => {
               'claude-existing-login',
               'claude-r',
               'claude-v',
-              'codex-alex2',
-              'opencode-go-mathias',
+              'codex-second',
+              'opencode-go-work',
               'personal',
             ])
 
@@ -122,16 +123,16 @@ describe('the account id migration', () => {
             const runs = yield* column(sql, 'runs', 'input', `run_id = 'r1'`)
             assert.include(runs, '"claude-r"')
             assert.include(yield* column(sql, 'runs', 'snapshot', `run_id = 'r1'`), '"claude-existing-login"')
-            assert.include(yield* column(sql, 'runs', 'output', `run_id = 'r1'`), '"opencode-go-mathias"')
+            assert.include(yield* column(sql, 'runs', 'output', `run_id = 'r1'`), '"opencode-go-work"')
             assert.include(yield* column(sql, 'budget_definitions', 'budget', `id = 'b1'`), '"claude-a"')
             assert.include(yield* column(sql, 'triggers', 'action', `id = 'tr1'`), '"claude-a"')
 
             const homeConfig = yield* fs.readFileString(path.join(dirs.home, 'config.json'))
             assert.include(homeConfig, '"claude-v"')
             assert.notInclude(homeConfig, 'claude_work_')
-            assert.include(yield* fs.readFileString(path.join(dirs.home, 'profiles', 'alex.json')), '"claude-r"')
+            assert.include(yield* fs.readFileString(path.join(dirs.home, 'profiles', 'mine.json')), '"claude-r"')
             assert.include(yield* fs.readFileString(path.join(dirs.home, 'agent-runtimes', 'keepers', 'k1.json')), '"claude-a"')
-            assert.include(yield* fs.readFileString(path.join(dirs.project, '.notrecode', 'config.json')), '"opencode-go-mathias"')
+            assert.include(yield* fs.readFileString(path.join(dirs.project, '.notrecode', 'config.json')), '"opencode-go-work"')
             assert.include(
               yield* fs.readFileString(path.join(dirs.home, 'profiles', 'untouched.json')),
               '"personal"',

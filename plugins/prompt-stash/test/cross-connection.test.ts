@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Layer } from 'effect'
 import { TestClock } from 'effect/testing'
 import { promptsList, promptsSave, type SavedPrompt } from '../src/contracts.ts'

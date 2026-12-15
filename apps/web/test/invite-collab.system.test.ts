@@ -3,9 +3,8 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { platform } from './dev-session.ts'
-import { servedBundle, setupLeft } from './served-app.ts'
-import { stopSupervisorOnClose } from './scratch-supervisor.ts'
+import { openThreads, platform, servedBundle, setupLeft, stopSupervisorOnClose } from '@notrecode/web-testing'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Two browsers, one thread, one real `notre serve` (plan invite-collab C8): the owner at 1280 px invites one person named
@@ -80,6 +79,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
       Stream.runHead,
     )
     if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
+
     return { child, url: line.value }
   })
 
@@ -97,6 +97,7 @@ const call = (options: { readonly url: string; readonly token: string; readonly 
           body: JSON.stringify(options.body),
         }),
       )
+
       return { status: response.status, body: yield* Effect.tryPromise(() => response.text()) }
     }),
     answered => ({ ...answered, ok: answered.status === 200 }),
@@ -107,6 +108,7 @@ const callOk = (options: { readonly url: string; readonly token: string; readonl
   Effect.gen(function* () {
     const answered = yield* call(options)
     if (!answered.ok) return yield* Effect.die(new Error(`${options.operation} answered ${answered.status}: ${answered.body}`))
+
     return answered.body
   })
 
@@ -255,7 +257,7 @@ describe('web: two browsers, one invitation', () => {
           const scriptFile = path.join(scratch, 'turns.json')
           for (const directory of [serveHome, outside]) yield* fs.makeDirectory(directory, { recursive: true })
           yield* fs.writeFileString(scriptFile, JSON.stringify([{ text: ['Noted.'] }]))
-          const ownerToken = `owner-${crypto.randomUUID()}`
+          const ownerToken = `owner-${WallClock.randomId()}`
           // The bundle first: a build or a wait between releasing the port and binding it would leave the port to anyone.
           const bundle = path.join(yield* servedBundle, 'notre.mjs')
           // A failed step still stops the home's supervisor before its scratch directory is removed.
@@ -276,12 +278,13 @@ describe('web: two browsers, one invitation', () => {
                   // carries `@guest` as its ceiling, whatever the server exposes.
                   expose: ['@default', '@ui', '@admin'],
                 },
-                // One second, so `2 watching` and the shared composer appear inside the test's own deadline. The
+                // Presence is off in the shipped profile (fdd717fa76f6) and this proof shows its `2 watching`, so it is turned
+                // on here. One second, so `2 watching` and the shared composer appear inside the test's own deadline. The
                 // invitation link is built on the tailnet origin (`invites.create` refuses a loopback one), which
                 // Chromium resolves to this machine.
                 plugins: {
                   builtin: {
-                    presence: { config: { heartbeatMillis: 1000 } },
+                    presence: { enabled: true, config: { heartbeatMillis: 1000 } },
                     'web-auth': { config: { publicUrl } },
                   },
                 },
@@ -368,7 +371,7 @@ describe('web: two browsers, one invitation', () => {
           assert.strictEqual(yield* Effect.promise(() => guest.locator('#login').count()), 0, 'the guest link signs in without a code field')
           // The link names the thread, so the guest lands in it, and the guest's whole thread list is that one row.
           yield* waitForComposer(guest)
-          yield* Effect.promise(() => guest.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
+          yield* openThreads(guest, { name: 'guest', ...guestViewport })
           yield* waitFor(guest, '#threads li[data-thread]')
           const guestRows = yield* Effect.promise(() => guest.locator('#threads li[data-thread]').count())
           assert.strictEqual(guestRows, 1, 'the guest’s thread list has exactly the invited thread')

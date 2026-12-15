@@ -12,23 +12,12 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { claimProcessName, titleProcess } from '@notrecode/host'
 import { PortablePlatform } from '@notrecode/host/portable-platform'
-import {
-  type AnyOperation,
-  type Contribution,
-  type EachContribution,
-  Kernel,
-  KernelHandle,
-  type KernelShape,
-  type ObserveEvent,
-  OperationDenied,
-  ApprovalRequired,
-  InvalidInput,
-  PlanDrift,
-  type Plugin,
-  ResolutionError,
-  WireError,
-} from '@notrecode/kernel'
-import { Cause, Context, Deferred, Effect, Exit, FiberMap, Option, Queue, Redacted, Schema, Scope, Stdio, Stream } from 'effect'
+import { type Contribution, type EachContribution, type ObserveEvent } from '@notrecode/kernel/contribution'
+import { OperationDenied, ApprovalRequired, InvalidInput, PlanDrift, ResolutionError, WireError } from '@notrecode/kernel/errors'
+import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation } from '@notrecode/kernel/operation'
+import { type Plugin } from '@notrecode/kernel/plugin'
+import { Cause, Context, Deferred, Effect, Exit, FiberMap, Match, Option, Queue, Redacted, Schema, Scope, Stdio, Stream } from 'effect'
 import { Codec } from './codec.ts'
 import { PluginApiChildModules, pluginApiRegistry } from '../plugin-api.ts'
 import {
@@ -86,12 +75,15 @@ const metaOf = (index: number, contribution: Contribution): ContributionMeta => 
   }
 }
 
+const decodeJsonRecordEffect = Schema.decodeUnknownEffect(Schema.Record(Schema.String, Schema.Json))
+const decodeJsonRecordOption = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
+
 /** A codec's JSON Schema with its `$defs` at the root, for the host to publish; nothing when the Schema has no JSON form. */
 const jsonSchemaOf = (codec: Schema.Top) =>
   Effect.try(() => {
     const document = Schema.toJsonSchemaDocument(codec)
     return Object.keys(document.definitions).length === 0 ? document.schema : { ...document.schema, $defs: document.definitions }
-  }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Record(Schema.String, Schema.Json))), Effect.option)
+  }).pipe(Effect.flatMap(decodeJsonRecordEffect), Effect.option)
 
 /** The host proxies only unary `around` and `impl` (streaming ones are refused when the plugin loads). */
 const unaryOf = <A, E, R>(result: Effect.Effect<A, E, R> | Stream.Stream<A, E, R>): Effect.Effect<A, E, R> =>
@@ -105,25 +97,24 @@ const unsupported = (what: string) =>
  * registry, so the plugin's `import '@notrecode/kernel'` gets the very kernel the bridge speaks. Lazy on purpose: a
  * module loads only when the plugin imports the shim that asks for it, so an isolated child pays for what it uses.
  */
-const registerPluginApi = (args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const arg = args[0]
-    if (arg === undefined) return
-    const modules = yield* Effect.orDie(Schema.decodeUnknownEffect(PluginApiChildModules)(arg))
-    const registry = pluginApiRegistry()
-    for (const module of modules) {
-      const url = module.url
-      if (url === undefined) continue
-      // A checkout names each package's own file. A bundle names one file that answers every specifier (`load`), because it
-      // inlined the packages and has no per-package file to point at.
-      registry[module.specifier] = async () => {
-        const loaded = await import(url)
-        // A bundled file answers every specifier itself; a checkout's module file is the module.
-        if ('load' in loaded && typeof loaded.load === 'function') return loaded.load(module.specifier)
-        return loaded
-      }
+const registerPluginApi = Effect.fn('plugin api register')(function* (args: ReadonlyArray<string>) {
+  const arg = args[0]
+  if (arg === undefined) return
+  const modules = yield* Effect.orDie(Schema.decodeUnknownEffect(PluginApiChildModules)(arg))
+  const registry = pluginApiRegistry()
+  for (const module of modules) {
+    const url = module.url
+    if (url === undefined) continue
+    // A checkout names each package's own file. A bundle names one file that answers every specifier (`load`), because it
+    // inlined the packages and has no per-package file to point at.
+    registry[module.specifier] = async () => {
+      const loaded = await import(url)
+      // A bundled file answers every specifier itself; a checkout's module file is the module.
+      if ('load' in loaded && typeof loaded.load === 'function') return loaded.load(module.specifier)
+      return loaded
     }
-  })
+  }
+})
 
 /** What a rejected `import` says, with the code Node attached (`ERR_MODULE_NOT_FOUND`, `ERR_ACCESS_DENIED`). */
 const describeImportError = (error: unknown) => {
@@ -254,7 +245,7 @@ const main = Effect.gen(function* () {
 
   const observed = (operation: AnyOperation | undefined, json: Json) =>
     Effect.gen(function* () {
-      const event = Option.getOrElse(Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))(json), (): Record<string, Json> => ({}))
+      const event = Option.getOrElse(decodeJsonRecordOption(json), (): Record<string, Json> => ({}))
       const input = yield* Effect.orDie(Codec.decodeValue(operation?.input, event['input'] ?? null))
       const tag = event['_tag']
       if (tag === 'Succeeded' || tag === 'Element')
@@ -269,6 +260,7 @@ const main = Effect.gen(function* () {
           unknown,
           unknown
         >
+
       if (tag === 'Completed') return { _tag: 'Completed', input, elements: Number(event['elements'] ?? 0) } satisfies ObserveEvent<unknown, unknown, unknown>
       if (tag === 'Denied' || tag === 'Asked')
         return { _tag: tag, input, reason: String(event['reason'] ?? ''), by: String(event['by'] ?? '') } satisfies ObserveEvent<unknown, unknown, unknown>
@@ -284,30 +276,52 @@ const main = Effect.gen(function* () {
       const operation = definitionOf(operationId)
       const decodeInput = (json: Json) => Effect.orDie(Codec.decodeValue(operation?.input, json))
       const output = <A>(value: A) => Effect.orDie(Codec.encodeValue(operation?.output, value))
-      switch (call._tag) {
-        case 'Guard':
-          if (spec.phase !== 'admit') break
-          return yield* Effect.orDie(Codec.encodeValue(undefined, yield* spec.guard(yield* decodeInput(call.input))))
-        case 'Prepare':
-          if (spec.phase !== 'prepare') break
-          return yield* Effect.orDie(Codec.encodeValue(operation?.input, yield* spec.map(yield* decodeInput(call.input))))
-        case 'Around':
-          if (spec.phase !== 'around') break
-          return yield* output(yield* unaryOf(spec.wrap(remoteNext(run, operationId))(yield* decodeInput(call.input))))
-        case 'Impl':
-          if (spec.phase !== 'impl') break
-          return yield* output(
-            yield* unaryOf(spec.run(yield* decodeInput(call.input), call.previous ? Option.some(remoteNext(run, operationId)) : Option.none())),
-          )
-        case 'Finalize':
-          if (spec.phase !== 'finalize') break
-          return yield* output(yield* spec.map(yield* Effect.orDie(Codec.decodeValue(operation?.output, call.output)), yield* decodeInput(call.input)))
-        case 'Observe':
-          if (spec.phase !== 'observe') break
-          yield* spec.tap(yield* observed(operation, call.event))
-          return null
-      }
-      return yield* Effect.die(new BridgeFault({ reason: `contribution ${index} is a ${spec.phase}, not a ${call._tag}` }))
+      const mismatch = Effect.die(new BridgeFault({ reason: `contribution ${index} is a ${spec.phase}, not a ${call._tag}` }))
+      const handled = Match.valueTags(call, {
+        Guard: guard =>
+          spec.phase !== 'admit'
+            ? mismatch
+            : Effect.gen(function* () {
+                return yield* Effect.orDie(Codec.encodeValue(undefined, yield* spec.guard(yield* decodeInput(guard.input))))
+              }),
+        Prepare: prepare =>
+          spec.phase !== 'prepare'
+            ? mismatch
+            : Effect.gen(function* () {
+                return yield* Effect.orDie(Codec.encodeValue(operation?.input, yield* spec.map(yield* decodeInput(prepare.input))))
+              }),
+        Around: around =>
+          spec.phase !== 'around'
+            ? mismatch
+            : Effect.gen(function* () {
+                return yield* output(yield* unaryOf(spec.wrap(remoteNext(run, operationId))(yield* decodeInput(around.input))))
+              }),
+        Impl: impl =>
+          spec.phase !== 'impl'
+            ? mismatch
+            : Effect.gen(function* () {
+                return yield* output(
+                  yield* unaryOf(spec.run(yield* decodeInput(impl.input), impl.previous ? Option.some(remoteNext(run, operationId)) : Option.none())),
+                )
+              }),
+        Finalize: finalize =>
+          spec.phase !== 'finalize'
+            ? mismatch
+            : Effect.gen(function* () {
+                return yield* output(
+                  yield* spec.map(yield* Effect.orDie(Codec.decodeValue(operation?.output, finalize.output)), yield* decodeInput(finalize.input)),
+                )
+              }),
+        Observe: observe =>
+          spec.phase !== 'observe'
+            ? mismatch
+            : Effect.gen(function* () {
+                yield* spec.tap(yield* observed(operation, observe.event))
+
+                return null
+              }),
+      })
+      return yield* handled
     }).pipe(Effect.provideContext(services(run)))
 
   const exitOf = (index: number, exit: Exit.Exit<Json, unknown>) =>
@@ -316,6 +330,7 @@ const main = Effect.gen(function* () {
       const failure = Cause.findErrorOption(exit.cause)
       if (Option.isSome(failure))
         return { _tag: 'Failure', error: yield* Codec.encodeFailure(definitionOf(operationIds[index] ?? '')?.error, failure.value) } satisfies RemoteExit
+
       return { _tag: 'Defect', message: messageOf(exit.cause) } satisfies RemoteExit
     })
 
@@ -375,6 +390,7 @@ const main = Effect.gen(function* () {
         Effect.gen(function* () {
           const inputSchema = yield* jsonSchemaOf(operation.input)
           const outputSchema = yield* jsonSchemaOf(operation.output)
+
           return {
             id: operation.id,
             kind: operation.kind,

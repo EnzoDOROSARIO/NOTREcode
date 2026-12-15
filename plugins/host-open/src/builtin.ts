@@ -1,10 +1,11 @@
-import { definePlugin, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect } from 'effect'
 import { HostOpenOptions } from './settings.ts'
 
 /**
- * The `host-open` built-in entry, as data (the runtime builds it with its own `builtin()`, `builtin-entries.gen.ts`). On
+ * The `host-open` built-in entry, as data (the runtime builds it with its own `builtin()`, `distribution-entries.ts`). On
  * by default: setup resolves the state file's directory and nothing else, and detection runs only when the page's header
  * asks for the editor list or a person opens one. The plugin stays lazily imported.
  */

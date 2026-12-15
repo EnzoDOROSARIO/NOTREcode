@@ -31,14 +31,39 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/swarm.txt"
+          "recording": "plugins/swarm/artifacts/swarm.txt"
         }
       ],
       "evidence": {
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/swarm.txt"]
+          "recordings": ["plugins/swarm/artifacts/swarm.txt"]
+        }
+      }
+    },
+    {
+      "id": "channels",
+      "title": "Every swarm command on every channel",
+      "summary": "A swarm ships off by default, and turning it on is the only step: one exposure declaration gives the agent a tool and MCP server a tool per operation, generates `notre swarm plan|start|land|status` with flags from each Schema, and makes the web palette a row per operation. Its item and work-id reads are optional, so a packet that names neither plans and runs without the backlog and workstream plugins enabled; `swarm.land` is marked destructive for MCP clients and the palette.",
+      "surfaces": ["agent", "cli", "mcp"],
+      "operations": ["swarm.plan", "swarm.start", "swarm.land", "swarm.status"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/swarm/test/swarm-channels.system.test.ts",
+          "test": "enabling swarm alone puts its four operations on the CLI, MCP and the palette (tools.list)"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/swarm/artifacts/swarm-commands.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/swarm/artifacts/swarm-commands.txt"]
         }
       }
     }

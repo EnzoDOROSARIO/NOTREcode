@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./cli/checkpoints": "./src/cli/checkpoints.ts",
     "./contracts": "./src/contracts.ts",
     "./rewind-lines": "./src/rewind-lines.ts",
@@ -26,12 +27,13 @@
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
-    "@notrecode/workspace-jj": "workspace:*",
+    "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/web-testing": "workspace:*",
     "happy-dom": "catalog:"
   },
   "notrecode": {
@@ -54,6 +56,14 @@
           "checkpoints"
         ],
         "json": "RewindResult {checkpointId, files, conversation}"
+      }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "checkpoints"
+        ],
+        "summary": "Rewind points taken at every agent turn start: list them, see what changed, rewind files and conversation."
       }
     ],
     "tui": [

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { BackupArchive } from '../src/backup-archive.ts'
 import { BackupFailed } from '../src/backup-contracts.ts'
@@ -18,6 +18,7 @@ const fixture = Effect.gen(function* () {
   const path = yield* Path.Path
   const dirs = yield* scratch
   yield* dirs.writeJson(dirs.installationFile, { secrets: { openai: 'MY_OPENAI_KEY' }, approvals: { mode: 'ask' } })
+
   const destination = path.join(dirs.home, '..', 'destination')
   return { dirs, destination }
 })

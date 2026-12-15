@@ -1,5 +1,8 @@
 import { artifactsGet, artifactsPut } from '@notrecode/artifacts/contracts'
-import { contribute, definePlugin, Kernel, type KernelShape, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { type ModelRequest, modelsInvoke, modelsList, modelsRecommend, type UserAttachment } from '@notrecode/models/contracts'
 import { Effect, Stream } from 'effect'
 import type { VisionConfig } from './config.ts'
@@ -51,6 +54,7 @@ const loadImage = Effect.fn('vision image load')(function* (kernel: KernelShape,
       message: `${found.artifact.name ?? found.artifact.id} is too large for a vision model (${Math.round(found.base64.length / 1024 / 1024)} MB encoded, 5 MB at most)`,
       hint: 'Store a smaller copy (a crop or a lower resolution) and look at that.',
     })
+
   return { artifact: found.artifact, base64: found.base64 }
 })
 
@@ -94,6 +98,7 @@ export const visionPlugin = (config: VisionConfig = {}) =>
               message: 'no model that reads images is available on this installation',
               hint: `Add an account for a model with vision (\`notre accounts add\`; \`notre models list\` marks them), or set vision.model. ${recommendation.reason}`,
             })
+
           return recommendation.recommended
         })
 
@@ -134,6 +139,7 @@ export const visionPlugin = (config: VisionConfig = {}) =>
               message: `${model} answered nothing about ${image.artifact.name ?? image.artifact.id}`,
               hint: 'Retry once; if it happens again, set vision.model to another model with vision.',
             })
+
           const answer = { text, model: finish.model, image: { id: image.artifact.id, mediaType: image.artifact.mediaType } }
           remember(key, answer)
           return { ...answer, cached: false, costMicros: finish.costMicros } satisfies VisionAnswer
@@ -146,6 +152,7 @@ export const visionPlugin = (config: VisionConfig = {}) =>
           if (!tools.some(tool => tool.name === lookTool)) return request
           const kernel = yield* Kernel
           const listed = yield* kernel.invoke(modelsList, {}).pipe(Effect.orElseSucceed(() => []))
+
           const sees = listed.find(model => model.id === request.model)?.vision === true
           return sees ? { ...request, tools: tools.filter(tool => tool.name !== lookTool) } : request
         })

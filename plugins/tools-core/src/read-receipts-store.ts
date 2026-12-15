@@ -47,6 +47,7 @@ export const makeReadReceiptStore = Effect.fn('read receipts store')(function* (
   // The client is passed in as a value, so this effect needs no `SqlClient` in its environment: the plugin that owns
   // the ledger provides the store from the client it found, and a kernel without storage keeps receipts in memory.
   yield* migrate({ plugin: 'tools-core-read-receipts', migrations }).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+
   const store: ReadReceiptStore = {
     // A driver failure here is a broken installation store, not a tool-level answer: it surfaces as a defect, never as
     // a silently forgotten receipt that would refuse the next process's edit with the wrong reason.

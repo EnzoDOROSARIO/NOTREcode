@@ -19,7 +19,7 @@ import { ThreadRow } from './thread-list-helpers.ts'
 /**
  * t3code's project picker, as a combobox over the server's folders: an empty search lists the recent projects, a typed
  * path (`~/dev/`, `/srv/app`) lists the folders under it through `projects.browse`, and Enter on a folder opens it
- * (`~/dev/` → `~/dev/maocode/`) until "Use …" picks the folder that is open. `choose` is the new-thread page's folder
+ * (`~/dev/` → `~/dev/notrecode/`) until "Use …" picks the folder that is open. `choose` is the new-thread page's folder
  * chip (`Chose`, `''` for the server's own folder); `add` is the thread list's Add project (`projects.add`, then `Added`).
  * A thread that exists draws its folder as a quiet chip: a thread never moves.
  */
@@ -105,7 +105,7 @@ const browseRequest = (query: string) => {
   return typed.leaf.startsWith('.') ? `${typed.directory}.` : typed.directory
 }
 
-/** `~` for the home folder, so a row reads `~/dev/maocode`, never `/Users/me/dev/notrecode`; after the `~` a Windows server's `\` reads `/`, which it accepts and expands. */
+/** `~` for the home folder, so a row reads `~/dev/<repo>`, never one person’s absolute home; after the `~` a Windows server's `\` reads `/`, which it accepts and expands. */
 const tilde = (path: string, home: string) => {
   if (home === '' || home === '/') return path
   if (path === home) return '~'
@@ -124,6 +124,7 @@ export class LoadProjects extends Command.Service<LoadProjects>()('project-picke
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ host }) =>
         Effect.gen(function* () {
           const listed = yield* HostCall.typed(client, host, projectsList, {}).pipe(Effect.orElseSucceed(() => ({ projects: [] })))
@@ -133,6 +134,7 @@ export class LoadProjects extends Command.Service<LoadProjects>()('project-picke
             Effect.map(result => result.home),
             Effect.orElseSucceed(() => ''),
           )
+
           return PickerMessage.Loaded({
             projects: listed.projects,
             server: server !== undefined && server._tag === 'Some' ? (server.value.project ?? '') : '',
@@ -147,6 +149,7 @@ class LoadThread extends Command.Service<LoadThread>()('project-picker/Thread', 
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId }) =>
         client.invoke(threadsGet, { thread: threadId }).pipe(
           Effect.map(thread => PickerMessage.LoadedThread({ project: thread.project })),
@@ -165,6 +168,7 @@ export class BrowseFolders extends Command.Service<BrowseFolders>()('project-pic
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ query, host }) =>
         HostCall.typed(client, host, projectsBrowse, { path: query }).pipe(
           Effect.map(result => PickerMessage.Browsed({ query, result, error: '' })),
@@ -182,6 +186,7 @@ export class AddProject extends Command.Service<AddProject>()('project-picker/Ad
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ path, host }) =>
         HostCall.typed(client, host, projectsAdd, { path }).pipe(
           Effect.map(project => PickerMessage.Added({ path: project.path, error: '' })),
@@ -532,8 +537,8 @@ export const ProjectPickerNoDeps = PickerDef.make({
           .children(
             h.span.class(classes(row.icon, styles.icon)).attr('aria-hidden', 'true'),
             h.span.class(classes(styles.label, truncate)).children(row.label),
-            row.suffix === '' ? null : h.span.class(styles.suffix).children(`· ${row.suffix}`),
-            row.detail === '' ? null : h.span.class(classes(styles.path, truncate)).children(row.detail),
+            row.suffix !== '' && h.span.class(styles.suffix).children(`· ${row.suffix}`),
+            row.detail !== '' && h.span.class(classes(styles.path, truncate)).children(row.detail),
           ),
       ]
     }
@@ -610,13 +615,13 @@ export const ProjectPickerNoDeps = PickerDef.make({
                     .class(styles.search),
                 ),
                 combobox.list(h.div.class(styles.list)).children(...rows.flatMap((row, index) => rowView(combobox, row, index))),
-                rows.length === 0 && model.error === ''
-                  ? h.p.class(styles.note).children(isTypedPath(model.query.trim()) ? 'Reading folders…' : 'No project matches.')
-                  : null,
-                model.browse?.truncated === true && model.browsed === browseRequest(model.query.trim())
-                  ? h.p.class(styles.note).children('More folders match: type more of the name.')
-                  : null,
-                model.error === '' ? null : h.p.class(styles.error).attr('role', 'alert').children(model.error),
+                rows.length === 0 &&
+                  model.error === '' &&
+                  h.p.class(styles.note).children(isTypedPath(model.query.trim()) ? 'Reading folders…' : 'No project matches.'),
+                model.browse?.truncated === true &&
+                  model.browsed === browseRequest(model.query.trim()) &&
+                  h.p.class(styles.note).children('More folders match: type more of the name.'),
+                model.error !== '' && h.p.class(styles.error).attr('role', 'alert').children(model.error),
               ),
           ),
         ),

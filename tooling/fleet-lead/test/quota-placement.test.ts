@@ -52,6 +52,7 @@ const refusalOf = (effect: Effect.Effect<unknown, QuotaEvidenceInvalid>) =>
       onSuccess: value => ({ refused: false as const, value }),
       onFailure: error => ({ refused: true as const, error }),
     })
+
     assert.isTrue(outcome.refused, `this reading set must be refused, got ${JSON.stringify(outcome.refused ? null : outcome.value)}`)
     return outcome.refused ? { message: outcome.error.message, hint: outcome.error.hint } : { message: '', hint: '' }
   })

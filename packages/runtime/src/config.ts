@@ -1,18 +1,13 @@
-import { OnDemandPolicy } from '@notrecode/compute/contracts'
-import { DockerComputeOptions } from '@notrecode/compute-docker/options'
-import { MicrovmCloudOptions, MicrovmComputeOptions } from '@notrecode/compute-microvm/options'
-import { HetznerComputeOptions } from '@notrecode/compute-hetzner/options'
-import { SshComputeOptions } from '@notrecode/compute-ssh/options'
+import type { ConfigStoreShape, ConfigTarget, JsonObject } from '@notrecode/runtime-contracts/services'
 import { EventBusSettings } from '@notrecode/events-bus/settings'
 import { StorageSettings } from '@notrecode/storage/settings'
-import { RedactionSettings } from '@notrecode/federation/redaction'
-import { localParticipant, type Participant } from '@notrecode/kernel'
+import { localParticipant, type Participant } from '@notrecode/kernel/invocation'
 import { ApprovalMode, approvalModes, ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { CliFileSettings } from '@notrecode/runtime-contracts/cli-settings'
 import { SecretReference } from '@notrecode/runtime-contracts/secret-reference'
-import { Config, Context, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import distributionFile from '../distribution.json' with { type: 'json' }
-import { type ConfigStoreShape, ConfigStores, type ConfigTarget, type JsonObject } from './config-store.ts'
+import { ConfigStores } from './config-store.ts'
 import { type SharedProfileProblem, sharedProfileProblem } from './shared-profile.ts'
 import { type DistributionProfile, type ResolvedProfile, ProfileVersionUnsupported, UserProfiles } from './user-profiles.ts'
 
@@ -23,7 +18,7 @@ export const PluginLoad = Schema.Literals(['watch', 'once', 'off'])
 const PluginImports = Schema.Literals(['file', 'closure'])
 export type PluginLoad = typeof PluginLoad.Type
 
-export const participantKinds = ['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker'] as const
+const participantKinds = ['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker'] as const
 
 /** The identity local calls run as: who a thread, message or memory note is attributed to without a transport token. */
 export const ConfiguredParticipant: Schema.Codec<Participant> = Schema.Struct({ id: Schema.NonEmptyString, kind: Schema.Literals(participantKinds) })
@@ -106,106 +101,9 @@ const ProjectPlugins = Schema.Struct({
   installed: Schema.optionalKey(Schema.Record(Schema.String, BuiltinSettings)),
 })
 
-const Listen = Schema.Struct({
-  host: Schema.optionalKey(Schema.NonEmptyString),
-  port: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 65_535 }))),
-})
-
-const Millis = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }))
-const Enabled = { enabled: Schema.optionalKey(Schema.Boolean) }
-
-/**
- * `fleet.compute`: on-demand workers (plugins/compute). Off unless `enabled`; each provider adapter is switched on by
- * its own `enabled`. Spends money or machine time, so on-demand provisioning from `fleet.run` is a separate switch.
- */
-export const ComputeSettings = Schema.Struct({
-  ...Enabled,
-  idleTtlMs: Schema.optionalKey(Millis(1_000, 7 * 24 * 3_600_000)),
-  idleCheckMs: Schema.optionalKey(Millis(100, 3_600_000)),
-  enrollTimeoutMs: Schema.optionalKey(Millis(1_000, 3_600_000)),
-  drainTimeoutMs: Schema.optionalKey(Millis(0, 3_600_000)),
-  onDemand: Schema.optionalKey(OnDemandPolicy),
-  local: Schema.optionalKey(
-    Schema.Struct({
-      ...Enabled,
-      homeRoot: Schema.optionalKey(Schema.String),
-      nodePath: Schema.optionalKey(Schema.String),
-      costMicrosPerHour: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
-    }),
-  ),
-  ssh: Schema.optionalKey(Schema.Struct({ ...Enabled, ...SshComputeOptions.fields })),
-  docker: Schema.optionalKey(Schema.Struct({ ...Enabled, ...DockerComputeOptions.fields })),
-  hetzner: Schema.optionalKey(Schema.Struct({ ...Enabled, ...HetznerComputeOptions.fields })),
-  /** Provider `microvm` (plugins/compute-microvm): microVMs or isolated containers on hosts you own. */
-  microvm: Schema.optionalKey(Schema.Struct({ ...Enabled, ...MicrovmComputeOptions.fields })),
-  /**
-   * Provider `microvm-cloud` (plugins/compute-microvm): a libkrun microVM on Microsandbox's managed cloud, one per
-   * machine, driven through a pinned `msb` binary. Off by default: it spends money on someone else's hardware.
-   */
-  microvmCloud: Schema.optionalKey(Schema.Struct({ ...Enabled, ...MicrovmCloudOptions.fields })),
-})
-export type ComputeSettings = typeof ComputeSettings.Type
-
-/** `fleet` in the installation file: host the coordinator in the server profile, and how workers reach it. */
-export const FleetSettings = Schema.Struct({
-  enabled: Schema.optionalKey(Schema.Boolean),
-  listen: Schema.optionalKey(Listen),
-  /** A worker silent this long loses its lease. Default 10 s. */
-  leaseTtlMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 50, maximum: 3_600_000 }))),
-  /** How often workers heartbeat. Default 1 s; keep it well under the lease. */
-  heartbeatMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 600_000 }))),
-  /**
-   * The default limit of a `fleet.run` or `fleet.exec` command when the caller names none. Default two minutes; a caller
-   * that knows it needs longer (an agent turn on a worker) passes its own.
-   */
-  commandTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 86_400_000 }))),
-  /**
-   * How `tests.run` starts each test file, here and on a worker: the program, then its arguments, where every element's
-   * `{file}` becomes the test path relative to the workspace snapshot root. No shell. Unset runs `node <file>`.
-   */
-  testCommand: Schema.optionalKey(
-    Schema.NonEmptyArray(Schema.String).check(
-      Schema.makeFilter(
-        (command: ReadonlyArray<string>) =>
-          command.some(part => part.includes('{file}')) || 'a test command needs a "{file}" element, for example ["pnpm", "exec", "vitest", "run", "{file}"]',
-      ),
-    ),
-  ),
-  /**
-   * A worker reporting less free disk than this takes no new work. Default 8192 (8 GiB): the snapshot it would receive
-   * must fit on its volume, or the program fails somewhere inside itself instead of at admission. A worker that reports
-   * no reading (an older build, a platform this one cannot measure) is still admitted, and `notre fleet workers` shows a
-   * dash where its reading would be.
-   */
-  minFreeDiskMb: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
-  compute: Schema.optionalKey(ComputeSettings),
-})
-export type FleetSettings = typeof FleetSettings.Type
-
-/** The default of `federation.peerTimeoutMs`: the same 10 000 as `@notrecode/federation` `peerTimeoutDefaultMs`. */
-const defaultPeerTimeoutMs = 10_000
-
-/** `federation` in the installation file: publish this installation's identity and peer-facing HTTP app. */
-export const FederationSettings = Schema.Struct({
-  enabled: Schema.optionalKey(Schema.Boolean),
-  /**
-   * The URL peers reach this installation at. Default `http://<server.host>:<server.port>`; required when that is not
-   * reachable. Behind NAT, the `relays://…/<did>` URL `relay.pair` returns on a peer (the relay built-in must be on).
-   */
-  publicUrl: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^(?:https?|relays?):\/\/[^\s]+$/))),
-  /** What is redacted before anything leaves through federation. Default: on, built-in secret shapes plus the home path as `~`. */
-  redaction: Schema.optionalKey(RedactionSettings),
-  /**
-   * How long one request to a peer may take before it fails as unreachable, in milliseconds. Default 10 000; a wedged
-   * peer then costs one deadline instead of holding the call for as long as its socket stays open.
-   */
-  peerTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 120_000 }))),
-})
-export type FederationSettings = typeof FederationSettings.Type
-
-/** A named user profile (`notre --profile alex`): lower-case letters, digits and dashes. */
+/** A named user profile (`notre --profile mine`): lower-case letters, digits and dashes. */
 export const ProfileName = Schema.String.check(
-  Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,39}$/, { message: 'expected a profile name: lower-case letters, digits and dashes, at most 40, such as "alex"' }),
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,39}$/, { message: 'expected a profile name: lower-case letters, digits and dashes, at most 40, such as "mine"' }),
 )
 
 export { ProfileParts, type ProfilePart } from './profile-parts.ts'
@@ -384,8 +282,6 @@ export const InstallationConfigFile = Schema.Struct({
   assist: Schema.optionalKey(Schema.Struct({ releaseBaseUrl: Schema.optionalKey(Schema.NonEmptyString) })),
   participant: Schema.optionalKey(ConfiguredParticipant),
   trust: Schema.optionalKey(TrustSettings),
-  fleet: Schema.optionalKey(FleetSettings),
-  federation: Schema.optionalKey(FederationSettings),
   plugins: Schema.optionalKey(
     Schema.Struct({
       ...ProjectPlugins.fields,
@@ -437,19 +333,7 @@ export const InstallationConfigFile = Schema.Struct({
 export type InstallationConfigFile = typeof InstallationConfigFile.Type
 
 /** Keys a project file may not set: they decide who the installation is, where data lives, who may connect, and where credentials come from. */
-const installationOnly = [
-  'participant',
-  'dataDir',
-  'sqlite',
-  'planCacheCapacity',
-  'server',
-  'secrets',
-  'fleet',
-  'federation',
-  'trust',
-  'events',
-  'storage',
-] as const
+const installationOnly = ['participant', 'dataDir', 'sqlite', 'planCacheCapacity', 'server', 'secrets', 'trust', 'events', 'storage'] as const
 
 export const PluginSourceConfig = Schema.Struct({ name: Schema.String, directory: Schema.String })
 
@@ -484,25 +368,6 @@ export const NotrecodeConfig = Schema.Struct({
     /** `notre serve --restart`'s readiness wait (`server.restartReadyMs`), 120 000 by default. */
     restartReadyMs: Schema.Int,
   }),
-  fleet: Schema.Struct({
-    enabled: Schema.Boolean,
-    listen: Schema.Struct({ host: Schema.String, port: Schema.Int }),
-    leaseTtlMs: Schema.Int,
-    heartbeatMs: Schema.Int,
-    /** The default limit of a `fleet.run` or `fleet.exec` command the caller names no limit for. */
-    commandTimeoutMs: Schema.Int,
-    /** The installation's per-file test argv template; absent runs `node <file>`. */
-    testCommand: Schema.optionalKey(Schema.Array(Schema.String)),
-    /** Absent: the fleet coordinator's own default (8 GiB). */
-    minFreeDiskMb: Schema.optionalKey(Schema.Int),
-    compute: Schema.optionalKey(ComputeSettings),
-  }),
-  federation: Schema.Struct({
-    enabled: Schema.Boolean,
-    publicUrl: Schema.NullOr(Schema.String),
-    peerTimeoutMs: Schema.Int,
-    redaction: Schema.optionalKey(RedactionSettings),
-  }),
   trust: Schema.Struct({ default: Schema.Literals(['ask', 'trusted']), reaskOnChange: Schema.Boolean }),
   approvals: Schema.Struct({ mode: ApprovalMode }),
   secrets: Schema.Record(Schema.String, Schema.String),
@@ -514,8 +379,10 @@ export const NotrecodeConfig = Schema.Struct({
 })
 export type NotrecodeConfig = typeof NotrecodeConfig.Type
 
-/** The effective configuration, for plugin setups and entry points. */
-export class RuntimeConfig extends Context.Service<RuntimeConfig, NotrecodeConfig>()('notrecode/runtime/RuntimeConfig') {}
+/** `RuntimeConfig` holds the whole configuration here: its contract names only the fields a plugin entry reads. */
+declare module '@notrecode/runtime-contracts/services' {
+  interface RuntimeConfigShape extends NotrecodeConfig {}
+}
 
 /** The profile service lives in the contracts so a plugin reads it without depending on this package. */
 export { RuntimeLocations, RuntimeProfile } from '@notrecode/runtime-contracts/profile'
@@ -605,19 +472,6 @@ export const mergeConfig = (options: {
   const builtin = perPlugin('builtin')
   const installationMode = installation.approvals?.mode ?? 'ask'
   const projectMode = project.approvals?.mode ?? installationMode
-  // The test command and the disk floor stay absent when no file set one: an absent key is the default, `undefined` is not a value.
-  const fleetBase = {
-    enabled: installation.fleet?.enabled ?? false,
-    listen: { host: installation.fleet?.listen?.host ?? '127.0.0.1', port: installation.fleet?.listen?.port ?? 0 },
-    leaseTtlMs: installation.fleet?.leaseTtlMs ?? 10_000,
-    heartbeatMs: installation.fleet?.heartbeatMs ?? 1_000,
-    commandTimeoutMs: installation.fleet?.commandTimeoutMs ?? 120_000,
-    ...(installation.fleet?.compute === undefined ? {} : { compute: installation.fleet.compute }),
-  }
-  const testCommand = installation.fleet?.testCommand
-  const withTestCommand = testCommand === undefined ? fleetBase : { ...fleetBase, testCommand }
-  const minFreeDiskMb = installation.fleet?.minFreeDiskMb
-  const fleet = minFreeDiskMb === undefined ? withTestCommand : { ...withTestCommand, minFreeDiskMb }
   return {
     home: options.home,
     project: options.project,
@@ -640,13 +494,6 @@ export const mergeConfig = (options: {
       installed,
     },
     server: serverSettings(installation.server),
-    fleet,
-    federation: {
-      enabled: installation.federation?.enabled ?? false,
-      publicUrl: installation.federation?.publicUrl ?? null,
-      peerTimeoutMs: installation.federation?.peerTimeoutMs ?? defaultPeerTimeoutMs,
-      ...(installation.federation?.redaction === undefined ? {} : { redaction: installation.federation.redaction }),
-    },
     trust: { default: installation.trust?.default ?? 'ask', reaskOnChange: installation.trust?.reaskOnChange ?? true },
     approvals: { mode: strictness(projectMode) < strictness(installationMode) ? projectMode : installationMode },
     secrets: { ...installation.secrets },
@@ -656,49 +503,49 @@ export const mergeConfig = (options: {
 }
 
 /** Reads one document through the store and decodes it as boot does: unknown keys rejected, forbidden keys named. */
-const readDocument = <S extends Schema.Codec<unknown, unknown>>(options: {
+const readDocument = Effect.fn('document read')(function* <S extends Schema.Codec<unknown, unknown>>(options: {
   readonly store: ConfigStoreShape
   readonly target: ConfigTarget
   readonly schema: S
   readonly forbidden: ReadonlyArray<string>
   readonly hint: string
-}) =>
-  Effect.gen(function* () {
-    const file = options.store.location(options.target)
-    const read = yield* options.store
-      .read(options.target)
-      .pipe(
-        Effect.mapError(error =>
-          error.reason === 'malformed'
-            ? invalidConfig({ file, problem: error.message.replace(`${file}: `, ''), hint: error.hint })
-            : invalidConfig({ file, problem: error.message, hint: error.hint }),
-        ),
-      )
-    if (Option.isNone(read)) return Option.none<{ readonly raw: JsonObject; readonly value: S['Type'] }>()
-    const raw = read.value
-    const decoded = yield* decodeDocument({ file, raw, schema: options.schema, forbidden: options.forbidden, hint: options.hint })
-    return Option.some({ raw, value: decoded })
-  })
+}) {
+  const file = options.store.location(options.target)
+  const read = yield* options.store
+    .read(options.target)
+    .pipe(
+      Effect.mapError(error =>
+        error.reason === 'malformed'
+          ? invalidConfig({ file, problem: error.message.replace(`${file}: `, ''), hint: error.hint })
+          : invalidConfig({ file, problem: error.message, hint: error.hint }),
+      ),
+    )
+  if (Option.isNone(read)) return Option.none<{ readonly raw: JsonObject; readonly value: S['Type'] }>()
+  const raw = read.value
+  const decoded = yield* decodeDocument({ file, raw, schema: options.schema, forbidden: options.forbidden, hint: options.hint })
 
-const decodeDocument = <S extends Schema.Codec<unknown, unknown>>(options: {
+  return Option.some({ raw, value: decoded })
+})
+
+const decodeDocument = Effect.fn('document decode')(function* <S extends Schema.Codec<unknown, unknown>>(options: {
   readonly file: string
   readonly raw: JsonObject
   readonly schema: S
   readonly forbidden: ReadonlyArray<string>
   readonly hint: string
-}) =>
-  Effect.gen(function* () {
-    const raw = options.raw
-    const misplaced = options.forbidden.filter(key => key in raw)
-    if (misplaced.length > 0)
-      return yield* invalidConfig({ file: options.file, problem: `${misplaced.join(', ')} cannot be set by a project`, hint: options.hint })
-    const decoded = yield* Schema.decodeUnknownEffect(options.schema)(raw, { onExcessProperty: 'error', errors: 'all' }).pipe(
-      Effect.mapError(error =>
-        invalidConfig({ file: options.file, problem: error.message, hint: 'Fix or remove the reported keys; the runtime README lists every setting.' }),
-      ),
-    )
-    return decoded
-  })
+}) {
+  const raw = options.raw
+  const misplaced = options.forbidden.filter(key => key in raw)
+  if (misplaced.length > 0)
+    return yield* invalidConfig({ file: options.file, problem: `${misplaced.join(', ')} cannot be set by a project`, hint: options.hint })
+  const decoded = yield* Schema.decodeUnknownEffect(options.schema)(raw, { onExcessProperty: 'error', errors: 'all' }).pipe(
+    Effect.mapError(error =>
+      invalidConfig({ file: options.file, problem: error.message, hint: 'Fix or remove the reported keys; the runtime README lists every setting.' }),
+    ),
+  )
+
+  return decoded
+})
 
 /**
  * Where this process keeps its installation data and which project it acts on. The home is `NOTRECODE_HOME`, else
@@ -718,6 +565,7 @@ export const runtimePaths = Effect.fn('runtime paths')(function* (options: { rea
           problem: 'neither NOTRECODE_HOME nor HOME is set',
           hint: 'Set NOTRECODE_HOME to the directory notrecode should keep its data in.',
         })
+
   if (options.project === null) return { home, project: null }
   const project = path.resolve(options.project ?? '.')
   return { home, project: (yield* isInstallationHome({ home, project })) ? null : project }
@@ -733,6 +581,7 @@ const shellWord = (word: string) => (/^[\w./:@%+=-]+$/u.test(word) ? word : `'${
 export const notreCommandFor = Effect.fn('runtime notre command')(function* (options: { readonly home: string }) {
   const path = yield* Path.Path
   const userHome = yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+
   const isDefault = Option.isSome(userHome) && path.resolve(userHome.value, '.notrecode') === path.resolve(options.home)
   return isDefault ? 'notre' : `NOTRECODE_HOME=${shellWord(options.home)} notre`
 })
@@ -750,6 +599,7 @@ export const isInstallationHome = Effect.fn('runtime project is home')(function*
   const canonical = (directory: string) => fs.realPath(directory).pipe(Effect.catchTag('PlatformError', () => Effect.succeed(path.resolve(directory))))
   const own = yield* canonical(path.join(options.project, '.notrecode'))
   if (own === (yield* canonical(options.home))) return true
+
   return Option.isSome(userHome) && own === (yield* canonical(path.join(userHome.value, '.notrecode')))
 })
 
@@ -771,6 +621,7 @@ export const loadInstallation = Effect.fn('runtime installation config')(functio
   const store = options.store ?? (yield* defaultStore(options.home))
   const target: ConfigTarget = { scope: 'installation' }
   const read = yield* readDocument({ store, target, schema: InstallationConfigFile, forbidden: [], hint: '' })
+
   return Option.match(read, {
     onNone: (): InstallationDocument => ({ file: store.location(target), raw: {}, value: {} }),
     onSome: (document): InstallationDocument => ({ file: store.location(target), raw: document.raw, value: document.value }),
@@ -778,12 +629,12 @@ export const loadInstallation = Effect.fn('runtime installation config')(functio
 })
 
 /** Every profile name the home, the project (when it loads) and the built-ins offer, sorted. */
-const profileNames = (options: { readonly store: ConfigStoreShape; readonly project: string | null }) =>
-  Effect.gen(function* () {
-    const home = yield* options.store.listProfiles({ project: null })
-    const project = options.project === null ? [] : yield* options.store.listProfiles({ project: options.project })
-    return [...new Set([...UserProfiles.reserved, ...home, ...project])].toSorted()
-  })
+const profileNames = Effect.fn('profile names')(function* (options: { readonly store: ConfigStoreShape; readonly project: string | null }) {
+  const home = yield* options.store.listProfiles({ project: null })
+  const project = options.project === null ? [] : yield* options.store.listProfiles({ project: options.project })
+
+  return [...new Set([...UserProfiles.reserved, ...home, ...project])].toSorted()
+})
 
 /** What a refused shared profile says at boot, by kind: the message names the setting it found. */
 const sharedProfileProblemText = (problem: SharedProfileProblem) => {
@@ -819,48 +670,48 @@ const sharedProfileProblemHint = (problem: SharedProfileProblem, name: string) =
  * profile is shared with every collaborator, so it carries settings only, never a person's accounts, secrets, models or
  * machine paths (`sharedProfileProblem`).
  */
-const readProfile = (options: {
+const readProfile = Effect.fn('profile read')(function* (options: {
   readonly store: ConfigStoreShape
   readonly where: 'home' | 'project'
   readonly project: string | null
   readonly name: string
-}) =>
-  Effect.gen(function* () {
-    if (options.where === 'project' && options.project === null) return Option.none<{ readonly document: UserProfileFile; readonly file: string }>()
-    const target: ConfigTarget = { scope: 'profile', name: options.name, project: options.where === 'home' ? null : options.project }
-    const file = options.store.location(target)
-    const raw = yield* options.store.read(target).pipe(Effect.mapError(error => invalidConfig({ file, problem: error.message, hint: error.hint })))
-    if (Option.isNone(raw)) return Option.none<{ readonly document: UserProfileFile; readonly file: string }>()
-    // The envelope first: a version this build cannot read is a named problem with a next step, not an unknown-key error.
-    const envelope = Option.getOrUndefined(Schema.decodeUnknownOption(ProfileEnvelope)(raw.value))
-    if (envelope !== undefined && envelope.version !== 1)
-      return yield* new ProfileVersionUnsupported({
-        file,
-        version: String(envelope.version),
-        message: `${file} is a version ${envelope.version} notrecode.profile; this notrecode reads version 1`,
-        hint: 'Update NOTREcode (`notre upgrade`), or ask whoever shared it for a version 1 `notre profiles export`.',
-      })
-    if (envelope === undefined && 'format' in raw.value && raw.value['format'] !== 'notrecode.profile')
-      return yield* new ProfileVersionUnsupported({
-        file,
-        version: JSON.stringify(raw.value['format']),
-        message: `${file} is not a notrecode.profile document`,
-        hint: 'Write `"format": "notrecode.profile"` and `"version": 1`, or import the file with `notre profiles import`.',
-      })
-    const decoded = yield* decodeDocument({ file, raw: raw.value, schema: UserProfileFile, forbidden: [], hint: '' })
-    if (decoded.name !== options.name)
-      return yield* invalidConfig({
-        file,
-        problem: `it is stored as ${options.name} but names itself ${decoded.name}`,
-        hint: `Rename the file or set "name": "${options.name}".`,
-      })
-    if (options.where === 'project') {
-      const problem = sharedProfileProblem({ document: decoded, project: options.project })
-      if (problem !== undefined)
-        return yield* invalidConfig({ file, problem: sharedProfileProblemText(problem), hint: sharedProfileProblemHint(problem, options.name) })
-    }
-    return Option.some({ document: decoded, file })
-  })
+}) {
+  if (options.where === 'project' && options.project === null) return Option.none<{ readonly document: UserProfileFile; readonly file: string }>()
+  const target: ConfigTarget = { scope: 'profile', name: options.name, project: options.where === 'home' ? null : options.project }
+  const file = options.store.location(target)
+  const raw = yield* options.store.read(target).pipe(Effect.mapError(error => invalidConfig({ file, problem: error.message, hint: error.hint })))
+  if (Option.isNone(raw)) return Option.none<{ readonly document: UserProfileFile; readonly file: string }>()
+  // The envelope first: a version this build cannot read is a named problem with a next step, not an unknown-key error.
+  const envelope = Option.getOrUndefined(Schema.decodeUnknownOption(ProfileEnvelope)(raw.value))
+  if (envelope !== undefined && envelope.version !== 1)
+    return yield* new ProfileVersionUnsupported({
+      file,
+      version: String(envelope.version),
+      message: `${file} is a version ${envelope.version} notrecode.profile; this notrecode reads version 1`,
+      hint: 'Update NOTREcode (`notre upgrade`), or ask whoever shared it for a version 1 `notre profiles export`.',
+    })
+  if (envelope === undefined && 'format' in raw.value && raw.value['format'] !== 'notrecode.profile')
+    return yield* new ProfileVersionUnsupported({
+      file,
+      version: JSON.stringify(raw.value['format']),
+      message: `${file} is not a notrecode.profile document`,
+      hint: 'Write `"format": "notrecode.profile"` and `"version": 1`, or import the file with `notre profiles import`.',
+    })
+  const decoded = yield* decodeDocument({ file, raw: raw.value, schema: UserProfileFile, forbidden: [], hint: '' })
+  if (decoded.name !== options.name)
+    return yield* invalidConfig({
+      file,
+      problem: `it is stored as ${options.name} but names itself ${decoded.name}`,
+      hint: `Rename the file or set "name": "${options.name}".`,
+    })
+  if (options.where === 'project') {
+    const problem = sharedProfileProblem({ document: decoded, project: options.project })
+    if (problem !== undefined)
+      return yield* invalidConfig({ file, problem: sharedProfileProblemText(problem), hint: sharedProfileProblemHint(problem, options.name) })
+  }
+
+  return Option.some({ document: decoded, file })
+})
 
 /**
  * The user profile this load applies (`UserProfiles.select`), with its `extends` chain: `--profile` / `NOTRECODE_PROFILE`
@@ -991,17 +842,6 @@ const loadConfigLayers = Effect.fn('runtime config load')(function* (
     project: paths.project,
     ...(profile === null ? {} : { profile: profile.active }),
   }
-  // Peers reach a federated installation by the URL in its host records: a moving port would make every record wrong.
-  if (
-    merged.federation.enabled &&
-    merged.federation.publicUrl === null &&
-    (merged.server.port === 0 || merged.server.host === '0.0.0.0' || merged.server.host === '::')
-  )
-    return yield* invalidConfig({
-      file: installation.file,
-      problem: `federation.enabled needs a fixed, reachable address, but server is ${merged.server.host}:${merged.server.port}`,
-      hint: 'Set server.port to the fixed port the transport binds, or federation.publicUrl to the URL peers reach this installation at.',
-    })
   const loaded: LoadedConfig = {
     config: merged,
     installation,
@@ -1011,6 +851,7 @@ const loadConfigLayers = Effect.fn('runtime config load')(function* (
         : { file: store.location(projectTarget), raw: Option.match(projectDocument, { onNone: (): JsonObject => ({}), onSome: document => document.raw }) },
     profile,
   }
+
   return loaded
 })
 

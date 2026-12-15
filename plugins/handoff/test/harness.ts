@@ -1,12 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin } from '@notrecode/agent-loop'
 import { claudeCodeRuntime, codexRuntime } from '@notrecode/agent-runtimes'
-import { contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape, type Plugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { runsWatch } from '@notrecode/runs'
-import { builtin, builtinPlugins, local, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { messagesList, messagesSend, type Message, threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope, Stream } from 'effect'
@@ -92,7 +95,7 @@ export const session = <A, E>(input: SessionInput, use: Effect.Effect<A, E, Kern
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [...builtinPlugins.filter(entry => entry.id !== 'handoff'), ...extra],
+    builtins: distribution => [...distribution.filter(entry => entry.id !== 'handoff'), ...extra],
     plugins: [...external, handoffPlugin(input.handoff)],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: input.home } })))
@@ -106,6 +109,7 @@ export const scratch = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-handoff-' })
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })
+
   return {
     home: path.join(root, 'home'),
     workspace,
@@ -117,6 +121,7 @@ export const threadWith = (kernel: KernelShape, text: string) =>
   Effect.gen(function* () {
     const thread = yield* kernel.invoke(threadsCreate, { title: 'Fix the login bug' })
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+
     return thread
   })
 

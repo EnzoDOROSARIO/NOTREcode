@@ -13,6 +13,7 @@ const logRows = (draft: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     const rows = yield* sql<{ readonly count: number }>`SELECT COUNT(*) AS count FROM draft_updates WHERE draft_id = ${draft}`
+
     return rows[0]?.count ?? 0
   })
 

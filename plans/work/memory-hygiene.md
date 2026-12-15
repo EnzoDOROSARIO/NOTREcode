@@ -1,23 +1,23 @@
 # Memory hygiene: distill into the repository, purify, transfer from DSH
 
 Status: `DECIDED` 2026-12-06 for the rows in §2 (owner ask 2026-12-06; council of three providers converged at 8/10
-each after three rounds). Nothing is built yet. Research and the answers verbatim:
-[docs/research/memory-hygiene-2026-12-06.md](../../docs/research/memory-hygiene-2026-12-06.md).
+each after three rounds). Research and the answers verbatim:
+[research/memory-hygiene-2026-12-06.md](../../research/memory-hygiene-2026-12-06.md).
 
 Owner: "a 'dump' of a project's memory: look at all memories of a project and extract everything that should live in
 the code instead (AGENTS.md, docs, skills, tests) and put it there; and a 'purify' action: an agent goes over
 personal/feedback memories (default kinds, include/exclude), checks each is still relevant/true, archives what is not.
-Plus: transfer DSH memory and threads to maocode easily, cherry-picking memory with an agent."
+Plus: transfer DSH memory and threads to notrecode easily, cherry-picking memory with an agent."
 
 ## 1. What exists
 
 | Piece                     | Where                                                                                                                                                                         | Today                                                                                                                                         |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| maocode notes             | `plugins/memory/src/contracts.ts:5` (scopes `personal`, `project`, `team`, `role:*`), `:24` (kinds `user`, `feedback`, `project`, `reference`), `:33` (`Note`, `supersededBy`) | `memory.note` (`:91`, `replaces`), `memory.search` (`:109`), `memory.list` (`:129`), `memory.forget` (`:143`, permanent delete, `confirm: true`), `memory.digest` (`:153`) |
+| notrecode notes             | `plugins/memory/src/contracts.ts:5` (scopes `personal`, `project`, `team`, `role:*`), `:24` (kinds `user`, `feedback`, `project`, `reference`), `:33` (`Note`, `supersededBy`) | `memory.note` (`:91`, `replaces`), `memory.search` (`:109`), `memory.list` (`:129`), `memory.forget` (`:143`, permanent delete, `confirm: true`), `memory.digest` (`:153`) |
 | Storage                   | `plugins/memory/src/store.ts:13` (`memory_notes`: id, scope, kind, text, tags, project, thread, redactions, supersedes, superseded_by, created_at)                             | No archive, no use counts, no pin, no history                                                                                                 |
 | Surfaces                  | `plugins/memory/src/ui/memory.ts` (Settings › Memory: list, search, note, forget), `plugins/memory/src/cli/memory.ts`                                                         | No review, distill or import                                                                                                                  |
 | Past sessions             | `plugins/sessions/src/contracts.ts:189` (`sessions.import`), `:202` (`sessions.importRecent`), `plugins/threads/src/contracts.ts:278` (`threads.import`); sources Claude Code, Codex, opencode, pi (`sources.ts:45-61`) | Sessions import as real threads, redacted, idempotent (VISION §5.10). A DSH source is being added by another helper: ⚠ not on main at 2026-12-06 |
-| DSH memory (read-only)    | `~/.dsh/plugins/memory/memory.db`, table `notes`: project, scope (`global`, `repo`, `path:<dir>`, `agent:<name>`), category (`feedback`, `project`, `reference`, `user`), confidence, hash, source thread and seq, origin, valid, supersedes, superseded_by, forgotten_at, reason, uses, last_used_at, archived_at; plus `threads`, `messages`, `citations` | 147 notes over 4 projects (counts only; contents never read). DSH already has archive, use counts and citations, which maocode lacks |
+| DSH memory (read-only)    | `~/.dsh/plugins/memory/memory.db`, table `notes`: project, scope (`global`, `repo`, `path:<dir>`, `agent:<name>`), category (`feedback`, `project`, `reference`, `user`), confidence, hash, source thread and seq, origin, valid, supersedes, superseded_by, forgotten_at, reason, uses, last_used_at, archived_at; plus `threads`, `messages`, `citations` | 147 notes over 4 projects (counts only; contents never read). DSH already has archive, use counts and citations, which notrecode lacks |
 | dshfiles memory           | `~/dev/dshfiles/plugins/@dshfiles/memory/src/api.ts:364-424` (`memory_review_notes`, `memory_note_history`, `memory_edit_note`, `memory_forget_note` keeping history, `memory_archive_note`, `memory_restore_note`) | The archive/restore/history contract to port                                                                                                  |
 
 ## 2. Decisions
@@ -42,7 +42,7 @@ Plus: transfer DSH memory and threads to maocode easily, cherry-picking memory w
 | MH16 | Nothing a proposal applies deletes: archive sets `archived_at`; rewrite, shorten and merge write a new note that `replaces` the old ones and archive them with the reason | DECIDED   | Owner: "no memory is ever truly deleted"; Notion history, Gmail archive                                                                   |
 | MH17 | `memory.archive` / `memory.unarchive` (named for the owner's "unarchivable"; MH1's `memory.restore`), archived notes leave search and the digest, `memory.list { status }` and `memory.search { includeArchived }` find them; the web panel and the TUI archive instead of Forget, `memory.forget` stays the CLI/MCP hard delete with `confirm: true` (privacy) | DECIDED   | Owner ask; Gmail archive with Undo, no dialog (ux-patterns U1)                                                                              |
 | MH18 | `memory.clean` is the first pass: deterministic, no model (replaced notes and older exact copies → archive, two notes of one scope and kind sharing ≥ 55% of their words → merge, a note over 400 bytes → its leading sentences); a note already in a pending item is not proposed twice | DECIDED   | Free, reviewable start; purify's model pass and distill (MH4, MH6) propose through `memory.propose`                                        |
-| MH19 | Settings › Memory has three tabs, Notes, Archived and Review (with the pending count), in its URL state (`p.memory.view`); Review draws each item as a removed and an added line with Apply / Skip, and the card head has Apply all N / Skip all | DECIDED   | GitHub suggested changes, Linear triage count; visual council in docs/research/memory-review-2026-12-07.md                                 |
+| MH19 | Settings › Memory has three tabs, Notes, Archived and Review (with the pending count), in its URL state (`p.memory.view`); Review draws each item as a removed and an added line with Apply / Skip, and the card head has Apply all N / Skip all | DECIDED   | GitHub suggested changes, Linear triage count; visual council in research/memory-review-2026-12-07.md                                 |
 
 ## 3. Operations (every channel, from one declaration)
 

@@ -1,6 +1,6 @@
 ---
 readme: plugins/web-tools/README.md
-recordings: apps/cli/artifacts/web-fetch.txt, apps/cli/artifacts/web-search.txt, apps/cli/artifacts/web-providers.txt, apps/cli/artifacts/web-fetch-blocked.txt
+recordings: plugins/web-tools/artifacts/web-fetch.txt, plugins/web-tools/artifacts/web-search.txt, apps/cli/artifacts/web-providers.txt, plugins/web-tools/artifacts/web-fetch-blocked.txt
 ---
 
 Web access for agents and people: `web.fetch` turns a URL into readable markdown (SSRF-guarded, cached, size-bounded), `web.search` asks Brave, Tavily, Exa, SearXNG or DuckDuckGo. On by default; nothing touches the network until a call.

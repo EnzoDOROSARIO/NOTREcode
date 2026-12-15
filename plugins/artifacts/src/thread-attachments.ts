@@ -1,4 +1,6 @@
-import { contribute, type InvokeError, type Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { type Kernel } from '@notrecode/kernel/kernel-service'
 import { MessageAttachmentFailed, type MessagePart, messagesSend } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 import type { Artifact, ArtifactPutInput, ArtifactRejected, ArtifactStorageFailure } from './contracts.ts'
@@ -43,6 +45,7 @@ export const threadsAttachments = (options: { readonly put: Put }) => [
               }),
             ),
         )
+
         return { thread: input.thread, parts: [...input.parts, ...refs] }
       }).pipe(Effect.withSpan('artifacts attach', { attributes: { count: input.attachments?.length ?? 0 } })),
   }),

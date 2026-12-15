@@ -46,6 +46,7 @@ export const writeLog = (
     const lines = records.map(record => JSON.stringify(encodeRecord(record)))
     yield* fs.makeDirectory(path.dirname(file), { recursive: true })
     yield* fs.writeFileString(file, lines.length === 0 ? '' : `${lines.join('\n')}\n`)
+
     return { path: file, records: records.length }
   }).pipe(
     Effect.catchTag(
@@ -66,42 +67,44 @@ export const writeLog = (
  * refuses a key the contract does not name, and the records must be numbered from 0 in order: a log with a gap is not one
  * a replay can follow, so it fails with the line instead of replaying a shorter run.
  */
-export const readLog = (file: string): Effect.Effect<ReadonlyArray<UiCommandRecord>, ReplayLogFailure, FileSystem.FileSystem> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const text = yield* fs.readFileString(file).pipe(
-      Effect.catchTag(
-        'PlatformError',
-        error =>
-          new ReplayLogFailure({
-            location: file,
-            reason: 'unreadable',
-            line: null,
-            message: `could not read the replay log ${file}: ${error.message}`,
-            hint: 'Write the log first with `writeLog`, and point the replay at the file it wrote.',
-          }),
+export const readLog = Effect.fn('log read')(function* (
+  file: string,
+): Effect.fn.Return<ReadonlyArray<UiCommandRecord>, ReplayLogFailure, FileSystem.FileSystem> {
+  const fs = yield* FileSystem.FileSystem
+  const text = yield* fs.readFileString(file).pipe(
+    Effect.catchTag(
+      'PlatformError',
+      error =>
+        new ReplayLogFailure({
+          location: file,
+          reason: 'unreadable',
+          line: null,
+          message: `could not read the replay log ${file}: ${error.message}`,
+          hint: 'Write the log first with `writeLog`, and point the replay at the file it wrote.',
+        }),
+    ),
+  )
+  const lines = text.split('\n').flatMap((raw, index) => (raw.trim() === '' ? [] : [{ raw, line: index + 1 }]))
+  const records = yield* Effect.forEach(
+    lines,
+    ({ raw, line }) =>
+      Schema.decodeUnknownEffect(Schema.fromJsonString(UiCommandRecord), { onExcessProperty: 'error' })(raw).pipe(
+        Effect.mapError(error => malformed(file, line, `line ${line} is not a UI command record: ${error.message}`, recordHint)),
       ),
-    )
-    const lines = text.split('\n').flatMap((raw, index) => (raw.trim() === '' ? [] : [{ raw, line: index + 1 }]))
-    const records = yield* Effect.forEach(
-      lines,
-      ({ raw, line }) =>
-        Schema.decodeUnknownEffect(Schema.fromJsonString(UiCommandRecord), { onExcessProperty: 'error' })(raw).pipe(
-          Effect.mapError(error => malformed(file, line, `line ${line} is not a UI command record: ${error.message}`, recordHint)),
-        ),
-      { concurrency: 1 },
-    )
-    const misplaced = records.findIndex((record, index) => record.seq !== index)
-    if (misplaced !== -1)
-      yield* new ReplayLogFailure({
-        location: file,
-        reason: 'out-of-order',
-        line: lines[misplaced]?.line ?? misplaced + 1,
-        message: `line ${lines[misplaced]?.line ?? misplaced + 1} says seq ${records[misplaced]?.seq} after ${misplaced} records`,
-        hint: 'Number every record from 0 in the order the calls happened, or rewrite the file with `writeLog`.',
-      })
-    return records
-  })
+    { concurrency: 1 },
+  )
+  const misplaced = records.findIndex((record, index) => record.seq !== index)
+  if (misplaced !== -1)
+    yield* new ReplayLogFailure({
+      location: file,
+      reason: 'out-of-order',
+      line: lines[misplaced]?.line ?? misplaced + 1,
+      message: `line ${lines[misplaced]?.line ?? misplaced + 1} says seq ${records[misplaced]?.seq} after ${misplaced} records`,
+      hint: 'Number every record from 0 in the order the calls happened, or rewrite the file with `writeLog`.',
+    })
+
+  return records
+})
 
 /**
  * What one call left behind, on either side of a replay: the fields the log and the re-run have to agree on. The revision
@@ -178,38 +181,38 @@ interface ReplayOptions {
  * re-run settles on is compared with the revision the log ends on, which is what makes "the same script reaches the same
  * surface" a test result rather than a claim.
  */
-export const replayLog = (options: ReplayOptions): Effect.Effect<ReplayResult> =>
-  Effect.gen(function* () {
-    const diverged = (expected: UiCommandRecord, reached: ReplayedCall | null, message: string): ReplayResult => ({
-      _tag: 'Diverged',
-      seq: expected.seq,
-      id: expected.id,
-      caller: expected.caller,
-      expected: callOf(expected),
-      reached,
-      message,
-      hint: divergenceHint,
-    })
-    for (const expected of options.records) {
-      // The refusal a `run` fails with is the record's business, not the driver's: the log every controller appends is
-      // what a replay compares, so a controller that refuses without recording one diverges instead of passing.
-      yield* options.controller.run(expected.id, expected.input, expected.caller).pipe(Effect.exit)
-      const log = yield* options.controller.records()
-      const reached = log.length === expected.seq + 1 ? log[expected.seq] : undefined
-      if (reached === undefined)
-        return diverged(expected, null, `the re-run holds ${log.length} records after seq ${expected.seq}, where the log holds one per call`)
-      const message = difference(callOf(expected), callOf(reached))
-      if (message !== null) return diverged(expected, callOf(reached), message)
-    }
-    yield* options.controller.settled()
-    const frame = yield* options.controller.snapshot()
-    const last = options.records[options.records.length - 1]
-    if (last === undefined) return { _tag: 'Matched', calls: 0, revision: frame.revision }
-    if (frame.revision !== last.revisionAfter)
-      return diverged(
-        last,
-        { ...callOf(last), revisionAfter: frame.revision },
-        `the re-run settled at revision ${frame.revision} where the log ends at ${last.revisionAfter}`,
-      )
-    return { _tag: 'Matched', calls: options.records.length, revision: frame.revision }
+export const replayLog = Effect.fn('log replay')(function* (options: ReplayOptions): Effect.fn.Return<ReplayResult> {
+  const diverged = (expected: UiCommandRecord, reached: ReplayedCall | null, message: string): ReplayResult => ({
+    _tag: 'Diverged',
+    seq: expected.seq,
+    id: expected.id,
+    caller: expected.caller,
+    expected: callOf(expected),
+    reached,
+    message,
+    hint: divergenceHint,
   })
+  for (const expected of options.records) {
+    // The refusal a `run` fails with is the record's business, not the driver's: the log every controller appends is
+    // what a replay compares, so a controller that refuses without recording one diverges instead of passing.
+    yield* options.controller.run(expected.id, expected.input, expected.caller).pipe(Effect.exit)
+    const log = yield* options.controller.records()
+    const reached = log.length === expected.seq + 1 ? log[expected.seq] : undefined
+    if (reached === undefined)
+      return diverged(expected, null, `the re-run holds ${log.length} records after seq ${expected.seq}, where the log holds one per call`)
+    const message = difference(callOf(expected), callOf(reached))
+    if (message !== null) return diverged(expected, callOf(reached), message)
+  }
+  yield* options.controller.settled()
+  const frame = yield* options.controller.snapshot()
+
+  const last = options.records[options.records.length - 1]
+  if (last === undefined) return { _tag: 'Matched', calls: 0, revision: frame.revision }
+  if (frame.revision !== last.revisionAfter)
+    return diverged(
+      last,
+      { ...callOf(last), revisionAfter: frame.revision },
+      `the re-run settled at revision ${frame.revision} where the log ends at ${last.revisionAfter}`,
+    )
+  return { _tag: 'Matched', calls: options.records.length, revision: frame.revision }
+})

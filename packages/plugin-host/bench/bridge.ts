@@ -13,6 +13,7 @@ const measure = (label: string, iterations: number, run: Effect.Effect<unknown, 
     for (let index = 0; index < Math.min(500, iterations); index++) yield* run
     const start = performance.now()
     for (let index = 0; index < iterations; index++) yield* run
+
     const elapsed = performance.now() - start
     return { label, microsPerCall: Math.round((elapsed * 1e3) / iterations) }
   })

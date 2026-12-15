@@ -1,7 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { layerSqlite } from '@notrecode/events-bus'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import type { EventBus } from '@notrecode/events-bus'
 import { type Context, Effect, Exit, Layer, Scope } from 'effect'
 import type { SqlClient } from 'effect/sql'
@@ -99,6 +99,7 @@ describe('co-editing a shared draft', () => {
           editor.append(' one')
           yield* push(kernel, created.draft.id, editor)
           const updated = yield* takeUntil(watch.next, event => event._tag === 'Updated')
+
           assert.strictEqual(updated._tag, 'Updated')
           assert.strictEqual(updated._tag === 'Updated' ? updated.seq : -1, 1)
           assert.strictEqual(updated._tag === 'Updated' ? updated.text : '', 'start one')

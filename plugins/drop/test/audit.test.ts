@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { dropOpen, dropSend } from '@notrecode/drop'
-import type { Invocation, KernelShape } from '@notrecode/kernel'
-import { withInvocation } from '@notrecode/kernel'
+import type { Invocation } from '@notrecode/kernel/invocation'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
@@ -18,6 +19,7 @@ const threadFor = (kernel: KernelShape) =>
     yield* setupMembers(kernel)
     const thread = yield* createThread(kernel)
     yield* shareThread(kernel, root, thread.id, 'bob', ['read'])
+
     return thread.id
   })
 

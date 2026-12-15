@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 import { Account, AccountId, AccountKind, AccountRef, AccountsError, AccountView, Count, Millis } from './contracts.ts'
 
@@ -11,6 +11,7 @@ import { Account, AccountId, AccountKind, AccountRef, AccountsError, AccountView
 export const accountsUpdate = defineOperation({
   id: 'accounts.update',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Renames an account (`displayName`) or changes whether routing may bill the provider's extra usage once its plan is spent (`allowExtraUsage`). Reverse by calling it again with the old value. Runs only when the user asked.",
   input: Schema.Struct({
@@ -29,6 +30,7 @@ export const accountsUpdate = defineOperation({
 export const accountsMove = defineOperation({
   id: 'accounts.move',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Moves an account one place earlier or later among the accounts of its kind: the order routing tries them in under the priority strategy and the order the accounts panel lists them in. Reverse with the other direction. Runs only when the user asked.',
   input: Schema.Struct({ account: AccountId, direction: Schema.Literals(['earlier', 'later']) }),
@@ -86,6 +88,7 @@ export type AccountModelSettings = typeof AccountModelSettings.Type
 export const accountsModelSettings = defineOperation({
   id: 'accounts.modelSettings',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "One account's models with its own settings over the catalog's: which are shown in the model picker, favourites, order, reasoning effort, context window cap, models added by hand, and whether the account inherits the provider defaults. A subscription account's list is its CLI's own catalog (read in its profile at most once per catalog TTL, spending no tokens); an API key's is models.list for its provider. Read-only.",
   input: AccountRef,
@@ -123,6 +126,7 @@ export type AccountModelSettingsChange = typeof AccountModelSettingsChange.Type
 export const accountsModelSettingsUpdate = defineOperation({
   id: 'accounts.modelSettings.update',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Changes one account's model settings and answers them as accounts.modelSettings does: show or hide a model in the picker, star it, move it, set its reasoning effort or context window cap, add or remove a model by id, show or hide all, set the account's default effort, or switch between the provider defaults and this account's own settings. A per-model change names `model`. Changing anything but a context window switches the account to its own settings. Every change is reversible by the opposite value. Runs only when the user asked.",
   input: AccountModelSettingsChange,
@@ -146,6 +150,7 @@ export type RecoveryEntry = typeof RecoveryEntry.Type
 export const accountsRecovery = defineOperation({
   id: 'accounts.recovery',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'The enabled accounts routing skips right now and how each recovers: spent ones with the reset that frees them, signed-out ones with the sign-in to run. `account` narrows to one. Reads stored state only; no CLI runs.',
   input: Schema.Struct({ account: Schema.optionalKey(AccountId) }),
@@ -156,6 +161,7 @@ export const accountsRecovery = defineOperation({
 export const accountsClearRefusal = defineOperation({
   id: 'accounts.clearRefusal',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Lifts the hold a provider's quota refusal put on an account (accounts.markRefused), for a plan topped up or reset early: routing may try it again now. A plan window the last quota read saw spent still holds until its reset. Reverse with accounts.markRefused. Runs only when the user asked.",
   input: AccountRef,

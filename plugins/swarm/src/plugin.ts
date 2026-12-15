@@ -1,8 +1,11 @@
 import { agentContext } from '@notrecode/agent-loop/context'
 import { backlogGet } from '@notrecode/backlog/contracts'
 import { firstModelResponse, makeStagger, startChildren } from '@notrecode/fanout'
-import { contribute, definePlugin, Kernel, type KernelShape, whenLoaded } from '@notrecode/kernel'
-import { usageRequests } from '@notrecode/observability/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { usageRequests } from '@notrecode/observability/usage'
 import { reviewsMode } from '@notrecode/reviews/contracts'
 import { runKind } from '@notrecode/runs/authoring'
 import { RunStates, runsGet, runsStart, runsWatch } from '@notrecode/runs/contracts'
@@ -18,7 +21,7 @@ import {
   workspacesStack,
   workspacesStackDrop,
   workspacesStackLand,
-} from '@notrecode/workspace-jj/contracts'
+} from '@notrecode/workspace/contracts'
 import { workstreamBoard } from '@notrecode/workstream/contracts'
 import { Clock, Context, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { Digest } from 'effect/crypto'
@@ -44,6 +47,7 @@ import { exposures } from './exposures.ts'
 import { SwarmPlan } from './plan.ts'
 import { joinRunIdOf, SwarmRun } from './run-kind.ts'
 import { makeStore, migrations, type AcceptanceRecord, type LandingRecord } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** The bytes a digest hashes: UTF-8 text, so the encoding is the same on every runtime. */
 const encoder = new TextEncoder()
@@ -238,6 +242,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
           const item = input.itemId === undefined ? null : yield* readItem(kernel, input.itemId)
           const work = input.workItems === undefined || input.workItems.length === 0 ? [] : yield* readWork(kernel, input.repository, input.workItems)
           const hash = yield* digest.digestHex(Digest.sha256, encoder.encode(JSON.stringify(encodeCanonical(shape.packet))))
+
           return {
             ...shape.packet,
             digest: hash,
@@ -279,7 +284,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
             })),
             join: packet.join === undefined ? null : { prompt: packet.join.prompt, own: [...(packet.join.own ?? [])] },
           }
-          const startInput: MutableRunStart = { kind: SwarmRun.kind, input: runInput, runId: crypto.randomUUID() }
+          const startInput: MutableRunStart = { kind: SwarmRun.kind, input: runInput, runId: WallClock.randomId() }
           if (input.threadId !== undefined) startInput.threadId = input.threadId
           const run = yield* kernel.invoke(runsStart, startInput).pipe(
             Effect.mapError(
@@ -310,6 +315,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
                 const childRunId = SwarmRun.taskRunIdOf(run.runId, task.key)
                 const child = yield* awaitRunOf(kernel, childRunId)
                 const workspace = child === null || child.threadId === null ? null : yield* readWorkspace(kernel, child.threadId)
+
                 return {
                   key: task.key,
                   threadId: child?.threadId ?? '',
@@ -320,6 +326,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
               }),
             { concurrency: 2 },
           )
+
           return {
             runId: run.runId,
             digest: planned.digest,
@@ -356,17 +363,16 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
             ),
           ),
           Effect.map(option =>
-            Option.match(option, {
-              onNone: () => null,
-              onSome: group => ({
+            Option.getOrNull(
+              Option.map(option, group => ({
                 calls: group.calls,
                 inputTokens: group.inputTokens,
                 outputTokens: group.outputTokens,
                 cachedTokens: group.cachedTokens,
                 cacheWriteTokens: group.cacheWriteTokens,
                 costMicros: group.costMicros,
-              }),
-            }),
+              })),
+            ),
           ),
           Effect.catch(() => Effect.succeed(null)),
         )
@@ -376,10 +382,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
         Effect.option(kernel.invoke(usageRequests, { thread, limit: 200 })).pipe(
           Effect.map(option => Option.flatMap(option, page => Option.fromUndefinedOr(oldestOf(page.requests)))),
           Effect.map(option =>
-            Option.match(option, {
-              onNone: () => null,
-              onSome: entry => ({ cachedTokens: entry.cachedTokens, inputTokens: entry.inputTokens, at: entry.at }),
-            }),
+            Option.getOrNull(Option.map(option, entry => ({ cachedTokens: entry.cachedTokens, inputTokens: entry.inputTokens, at: entry.at }))),
           ),
           Effect.catch(() => Effect.succeed(null)),
         )
@@ -443,6 +446,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
               message: `run ${runId} has an unreadable input`,
               hint: 'Start the swarm again with `notre swarm start`: a run whose input cannot be read holds no tasks to read.',
             })
+
           return { detail, runInput }
         })
 
@@ -471,6 +475,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
               conflicts: [],
             })
           }
+
           return states
         })
 
@@ -511,6 +516,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
           const gate = answer.value
           if (gate._tag === 'Off') return null
           const reviews = yield* reviewsOf(kernel, runId)
+
           const summary = reviews.find(review => review.id === gate.reviewId)
           return summary === undefined ? { id: gate.reviewId, threadId: created.id, files: 0 } : summary
         }).pipe(Effect.catch(() => Effect.succeed(null)))
@@ -544,6 +550,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
                 }),
             ),
           )
+
           return started.map(child => {
             const task = tasks[child.index]
             return {
@@ -585,6 +592,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
                 }),
             ),
           )
+
           return started.map(child => ({ key: 'join', threadId: child.threadId, runId: child.runId, workspace: child.workspace, base: child.base }))
         })
 
@@ -819,6 +827,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
                     }),
                 ),
               )
+
               accepted = [...accepted.slice(0, index), { ...layer, accepted: true, topCommit: stacked.topCommit, topChangeId: stacked.topChangeId }]
               return null
             })
@@ -1012,6 +1021,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
                   }),
               ),
             )
+
           return {
             runId: input.runId,
             stage: 'landed' as const,
@@ -1065,6 +1075,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
                   thread === null
                     ? [null, null, null]
                     : yield* Effect.all([readUsageOf(kernel, thread), readPrefix(kernel, thread), readFirstCall(kernel, thread)], { concurrency: 3 })
+
                 return {
                   key: task.key,
                   own: task.own,
@@ -1116,6 +1127,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
               : joinRun === null || joinRun.threadId === null
                 ? []
                 : yield* readChangedPaths(kernel, joinRun.threadId, joinInput ?? undefined)
+
           return {
             runId: input.runId,
             state: detail.state,

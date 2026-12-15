@@ -59,6 +59,7 @@ const recorded = await Effect.runPromise(
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const file = yield* path.fromFileUrl(new URL('./fixtures/gh-recorded/closed-pr.json', import.meta.url))
+
     return (yield* fs.exists(file)) ? yield* fs.readFileString(file) : null
   }).pipe(
     Effect.catch(() => Effect.succeed(null)),
@@ -82,6 +83,7 @@ const replayGh = (text: string) =>
     const script = path.join(dir, 'gh')
     yield* fs.writeFileString(script, ['#!/bin/sh', `cat "${printed}"`, ''].join('\n'))
     yield* fs.chmod(script, 0o755)
+
     return script
   })
 
@@ -101,6 +103,7 @@ const ask = (pr: { readonly repo: string; readonly number: number }) =>
         { concurrency: 'unbounded' },
       )
       if (Number(exitCode) !== 0) return yield* Effect.die(`gh pr view exited ${exitCode}: ${stderr.slice(0, 300)} (is gh signed in?)`)
+
       return stdout
     }),
   )
@@ -124,6 +127,7 @@ describe('pr-steward decodes a recorded gh pr view', () => {
             if (document._tag === 'None') return yield* Effect.die(`the gh pr view document does not decode as one: ${recorded.slice(0, 300)}`)
             const link = linkOf(document.value.url ?? '')
             if (link === null) return yield* Effect.die(`no /owner/name/pull/<n> in the document's url: ${String(document.value.url)}`)
+
             return { gh: yield* replayGh(recorded), text: recorded, ...link }
           })
 

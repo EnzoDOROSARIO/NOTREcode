@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { mergeShardRuns, planShards, prefixLines, shardArgs, type ShardRun } from '../shards.ts'
+import { mergeShardRuns, planShards, prefixLines, shardArgs, shardTimeoutMs, shardTimeoutSeconds, type ShardRun } from '../shards.ts'
 
 const run = (input: {
   readonly workerId: string
@@ -22,12 +22,39 @@ const run = (input: {
 })
 
 describe('the split across workers', () => {
-  it('gives every worker its own shard of the same count', () => {
-    const shards = planShards([{ workerId: 'worker-a' }, { workerId: 'worker-b' }, { workerId: 'worker-c' }])
-    assert.deepEqual(shards, [
-      { workerId: 'worker-a', shard: { index: 1, total: 3 } },
-      { workerId: 'worker-b', shard: { index: 2, total: 3 } },
-      { workerId: 'worker-c', shard: { index: 3, total: 3 } },
+  it('plans one shard per slot by default, or --shards N many, or only the missing --only indexes', () => {
+    const workers = [
+      { workerId: 'worker-a', slots: 1 },
+      { workerId: 'worker-b', slots: 1 },
+      { workerId: 'worker-c', slots: 1 },
+    ]
+    assert.deepEqual(planShards({ workers }), [
+      { index: 1, total: 3 },
+      { index: 2, total: 3 },
+      { index: 3, total: 3 },
+    ])
+    assert.deepEqual(
+      planShards({
+        workers: [
+          { workerId: 'worker-a', slots: 2 },
+          { workerId: 'worker-b', slots: 3 },
+        ],
+      }),
+      [
+        { index: 1, total: 5 },
+        { index: 2, total: 5 },
+        { index: 3, total: 5 },
+        { index: 4, total: 5 },
+        { index: 5, total: 5 },
+      ],
+    )
+    assert.deepEqual(planShards({ workers, shards: 2 }), [
+      { index: 1, total: 2 },
+      { index: 2, total: 2 },
+    ])
+    assert.deepEqual(planShards({ workers, shards: 6, only: [5, 2, 5, 9] }), [
+      { index: 2, total: 6 },
+      { index: 5, total: 6 },
     ])
   })
 
@@ -191,6 +218,25 @@ describe('the merged report', () => {
     assert.equal(merged.exitCode, 1)
     assert.include(text, '[remote] shard 2/2 unplaced on worker-b: lost worker-b')
     assert.include(text, '[remote] 1 of 2 shards red: shard 2/2 unplaced')
+  })
+})
+
+describe('a shard wall clock', () => {
+  it('gives the system and acceptance projects 90 minutes: browsers and served processes fit neither 30 nor 60', () => {
+    assert.equal(shardTimeoutMs({ project: 'system' }), 90 * 60_000)
+    assert.equal(shardTimeoutMs({ project: 'acceptance' }), 90 * 60_000)
+    assert.equal(shardTimeoutMs({ project: 'unit' }), 30 * 60_000)
+    assert.equal(shardTimeoutMs({ project: 'typecheck' }), 30 * 60_000)
+  })
+
+  it('lets one call override its wall, and ignores an empty, zero or junk override', () => {
+    assert.equal(shardTimeoutMs({ project: 'unit', overrideSeconds: 45 }), 45_000)
+    assert.equal(shardTimeoutMs({ project: 'system', overrideSeconds: 3600 }), 3_600_000)
+    assert.isUndefined(shardTimeoutSeconds(''))
+    assert.isUndefined(shardTimeoutSeconds(undefined))
+    assert.isUndefined(shardTimeoutSeconds('0'))
+    assert.isUndefined(shardTimeoutSeconds('soon'))
+    assert.equal(shardTimeoutSeconds('120'), 120)
   })
 })
 

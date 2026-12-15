@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { type Installation, startInstallation } from '@notrecode/federation/node'
-import { type Participant, withInvocation } from '@notrecode/kernel'
+import { type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -63,6 +63,7 @@ const run = (cwd: string, command: string, args: ReadonlyArray<string>) =>
         const handle = yield* spawner.spawn(ChildProcess.make(command, args, { cwd, stdin: 'ignore' }))
         const stdout = yield* Stream.decodeText(handle.stdout).pipe(Stream.mkString)
         const exitCode = yield* handle.exitCode
+
         return { stdout, exitCode: Number(exitCode) }
       }),
     )
@@ -92,6 +93,7 @@ const installations = (prefix: string) =>
     const created = yield* a.kernel.invoke(teamCreate, { project, name: 'Acme app' }).pipe(as(owner))
     const invited = yield* a.kernel.invoke(teamInvite, { team: created.roster.team }).pipe(as(owner))
     yield* b.kernel.invoke(teamJoin, { url: a.url, code: invited.code, name: 'bob' }).pipe(as(bob))
+
     return { a, b, owner, bob, team: created.roster.team, project }
   })
 
@@ -99,6 +101,7 @@ const installations = (prefix: string) =>
 const rightsOf = (options: { readonly a: Installation; readonly owner: Participant; readonly thread: string; readonly participant: string }) =>
   Effect.gen(function* () {
     const access = yield* options.a.kernel.invoke(threadsAccess, { thread: options.thread }).pipe(as(options.owner))
+
     return access.grants.find(grant => grant.participant === options.participant)?.rights ?? []
   })
 

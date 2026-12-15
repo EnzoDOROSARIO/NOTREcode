@@ -1,4 +1,7 @@
-import { contribute, defineOperation, type EachContribution, type KernelShape, whenLoaded } from '@notrecode/kernel'
+import { contribute, type EachContribution } from '@notrecode/kernel/contribution'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect, Option, type Redacted, Schema } from 'effect'
 import { type LocatedSecret, SecretNotFound, secretVariable } from './secrets.ts'
 import { RedactedString } from './redacted-string.ts'
@@ -29,7 +32,7 @@ export const SecretBackendRow = Schema.Struct({
   state: Schema.Literals(secretBackendStates),
   /** Whether `secrets.set` may write here: a vault is read-only until it offers a write command. */
   writable: Schema.Boolean,
-  /** Where the values live, in the user's words (`the login keychain`, `/home/x/.notrecode/secrets/store.json`). */
+  /** Where the values live, in the user's words (`the login keychain`, `<home>/.notrecode/secrets/store.json`). */
   location: Schema.String,
   /** The one command that makes the backend usable, or null when nothing needs doing. */
   next: Schema.NullOr(Schema.String),
@@ -78,6 +81,7 @@ export type BlockedBackend = typeof BlockedBackend.Type
 export const secretBackends = defineOperation({
   id: 'secrets.backends',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Where a pasted key can be stored on this machine: every backend with whether it is ready, where it keeps values and the one command that makes it usable, the order a key is looked up in, and the backend secrets.set writes to. Reveals file paths, so it is @admin. Reads only.',
   input: Schema.Struct({}),
@@ -87,6 +91,7 @@ export const secretBackends = defineOperation({
 export const secretsSet = defineOperation({
   id: 'secrets.set',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Stores a pasted credential in the first ready backend (or the one secret-stores.writeTo names) and answers the secret:ALIAS reference to configure in its place. The value never comes back: not to the caller, a log or a span. Runs only when the user asked.',
   input: Schema.Struct({
@@ -104,6 +109,7 @@ export const secretsSet = defineOperation({
 export const secretsRemove = defineOperation({
   id: 'secrets.remove',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Deletes a stored credential from the first backend that holds it, and says which. Fails closed: an unreadable backend aborts the removal rather than guess that nothing holds the alias. Destructive: requires confirm: true. Runs only when the user asked.',
   input: Schema.Struct({
@@ -275,6 +281,7 @@ export const backendSecretsLookup =
                 : `Make a store usable first: ${[...new Set(found.blocked.map(each => each.next))].join('; ')}. Then run \`notre secrets set ${alias}\`, or export ${variable} in the server's environment.`,
           }),
         )
+
       return Option.some({ value: found.value, store: found.store })
     })
 

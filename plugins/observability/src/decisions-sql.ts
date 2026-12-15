@@ -1,8 +1,8 @@
-import { DecisionLog } from '@notrecode/kernel'
+import { DecisionLog } from '@notrecode/kernel/explain'
 import { type Migration, migrate } from '@notrecode/storage'
 import { Effect, Layer, Queue, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
-import { DecisionEntry } from './contracts.ts'
+import { DecisionEntry } from './decisions-contracts.ts'
 import { DecisionRing, makeRing } from './decisions.ts'
 
 const migrations: ReadonlyArray<Migration> = [
@@ -78,6 +78,7 @@ export const sqlDecisionRing = (options: { readonly capacity?: number } = {}) =>
       // Registered before the writer: finalizers run in reverse, so the writer stops first and this writes the rest.
       yield* Effect.addFinalizer(() => Effect.flatMap(Queue.clear(pending), write))
       yield* Effect.forkScoped(Effect.forever(Effect.flatMap(Queue.takeAll(pending), write)))
+
       const newest = SqlSchema.findAll({
         Request: Schema.Int,
         Result: Row,

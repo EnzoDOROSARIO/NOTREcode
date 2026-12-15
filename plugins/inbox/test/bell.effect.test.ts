@@ -52,6 +52,7 @@ const opened = MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: 'o
 const mounted = (compact: boolean) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(InboxBellNoDeps, {})
+
     return s.resolve(Configure, BellMessage.Configured({ compact })).resolve(Count, BellMessage.Counted({ unread: 5, forYou: 2, needsAction: 1, agents: 2 }))
   })
 

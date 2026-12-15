@@ -11,6 +11,7 @@ const conforms = (spec: Effect.Effect<LanguagePluginSpec, never, Path.Path>, smo
     const host = yield* makeLanguageHost()
     const plugin = yield* host.describe(yield* spec)
     const report = yield* runConformance(plugin, { requires: [demo], smoke })
+
     assert.deepStrictEqual(failedChecks(report), [], formatReport(report))
     assert.isAbove(report.operations.length, 0)
     return report.checks.filter(check => check.status === 'pass').map(check => check.check)

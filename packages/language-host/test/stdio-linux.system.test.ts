@@ -82,6 +82,7 @@ const needBubblewrap = Effect.gen(function* () {
  */
 const deniedConnect = Effect.gen(function* () {
   for (const candidate of bwrapCandidates) if (yield* exists(candidate)) return /^denied: 111$/u
+
   return /^denied: 101$/u
 })
 
@@ -92,6 +93,7 @@ const loopbackServer = Effect.gen(function* () {
   const server = yield* NodeSocketServer.make({ host: '127.0.0.1', port: 0 })
   yield* Effect.forkScoped(server.run(() => Effect.void))
   if (server.address._tag !== 'InetAddressV4') return yield* Effect.die(new Error('the loopback server has no TCP port'))
+
   return server.address.port
 })
 

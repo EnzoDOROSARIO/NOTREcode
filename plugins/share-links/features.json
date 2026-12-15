@@ -18,8 +18,12 @@
           "file": "plugins/share-links/test/share-links.test.ts",
           "test": "renders text only: credentials and home paths redacted, tool input and output never shown, the title escaped"
         },
-        { "kind": "screenshot", "desktop": "apps/web/artifacts/share-links-desktop-01-page.png", "phone": "apps/web/artifacts/share-links-phone-01-page.png" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/share-links-create.txt" }
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/share-links/artifacts/share-links-desktop-01-page.png",
+          "phone": "plugins/share-links/artifacts/share-links-phone-01-page.png"
+        },
+        { "kind": "cli", "recording": "plugins/share-links/artifacts/share-links-create.txt" }
       ]
     },
     {
@@ -35,11 +39,11 @@
           "test": "a protected link asks for its passphrase, refuses a wrong one and lets a right one in with a grant"
         },
         { "kind": "unit", "file": "plugins/share-links/test/share-links.test.ts", "test": "an expired link is a 404" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/share-links-protect.txt" },
+        { "kind": "cli", "recording": "plugins/share-links/artifacts/share-links-protect.txt" },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/share-links-desktop-02-passphrase.png",
-          "phone": "apps/web/artifacts/share-links-phone-02-passphrase.png"
+          "desktop": "plugins/share-links/artifacts/share-links-desktop-02-passphrase.png",
+          "phone": "plugins/share-links/artifacts/share-links-phone-02-passphrase.png"
         }
       ]
     },
@@ -55,8 +59,8 @@
           "file": "plugins/share-links/test/share-links.test.ts",
           "test": "revoking turns the link off at once and lists it as revoked; the body is the same 404 as an unknown token"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/share-links-list.txt" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/share-links-revoke.txt" }
+        { "kind": "cli", "recording": "plugins/share-links/artifacts/share-links-list.txt" },
+        { "kind": "cli", "recording": "plugins/share-links/artifacts/share-links-revoke.txt" }
       ]
     }
   ]

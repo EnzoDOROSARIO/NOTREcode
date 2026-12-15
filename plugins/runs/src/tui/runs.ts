@@ -2,6 +2,7 @@ import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plu
 import { RunState, RunTimeline, RunStates, RunWaits, WaitReason } from '@notrecode/runs/contracts'
 import { RunStateIcons } from '../state-icons.ts'
 import { Schema } from 'effect'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The Runs screen (V20, the TUI half of the web's Runs panel): every run `runs.list` holds, newest first, what each one
@@ -66,7 +67,7 @@ const waitingFor = (run: Schema.Schema.Type<typeof Run>): string | undefined => 
   if (run.pendingApproval !== null) return `Waiting for approval: ${firstLine(run.pendingApproval.reason)}`
   if (run.pendingWait === null) return undefined
   const { kind, until, event, reason } = run.pendingWait
-  if (reason !== undefined) return RunWaits.line({ reason, until, now: Date.now() })
+  if (reason !== undefined) return RunWaits.line({ reason, until, now: WallClock.currentTimeMillis() })
   if (kind === 'child') return `Waiting for child run ${event ?? ''}`
   if (kind === 'event') return `Waiting for event ${event ?? ''}${until === null ? '' : ` until ${moment(until)}`}`
   return `Waiting for timer until ${moment(until ?? run.updatedAt)}`

@@ -1,5 +1,5 @@
 import type { KeyIdentity } from '@notrecode/federation/identity'
-import { Clock, Duration, Effect, Exit, Layer, Schedule, Schema, Scope, Stream } from 'effect'
+import { Clock, Duration, Effect, Exit, Layer, Match, Schedule, Schema, Scope, Stream } from 'effect'
 import { Base64Url } from 'effect/encoding'
 import { HttpClient, HttpClientError, type HttpClientRequest, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
@@ -63,16 +63,12 @@ type TunnelReply = typeof TunnelReply.Type
 /** Well under the relay's 1 MiB frame limit once base64url, sealed and base64url again. */
 const chunkBytes = 64 * 1024
 
-const bodyBytes = (request: HttpClientRequest.HttpClientRequest): Uint8Array | undefined => {
-  switch (request.body._tag) {
-    case 'Empty':
-      return new Uint8Array()
-    case 'Uint8Array':
-      return request.body.body
-    default:
-      return undefined
-  }
-}
+const bodyBytes = (request: HttpClientRequest.HttpClientRequest): Uint8Array | undefined =>
+  Match.value(request.body).pipe(
+    Match.tag('Empty', () => new Uint8Array()),
+    Match.tag('Uint8Array', body => body.body),
+    Match.orElse(() => undefined),
+  )
 
 const transportError = (request: HttpClientRequest.HttpClientRequest, description: string, cause?: unknown) =>
   new HttpClientError.HttpClientError({ reason: new HttpClientError.TransportError({ request, description, cause }) })
@@ -95,6 +91,7 @@ const openPeerChannel = Effect.fn('relay peer channel open')(function* (target: 
   const answer = yield* Effect.flatMap(channel.next, ChannelMessages.decode(HostAuth))
   if (answer._tag === 'Refused') return yield* channelError('refused', answer.reason)
   if (answer._tag !== 'Resumed') return yield* channelError('handshake', 'unexpected answer to Resume')
+
   return channel
 })
 
@@ -160,6 +157,7 @@ export const makeRelayHttpClient = Effect.fn('relay peer client')(function* (opt
         Scope.provide(scope),
         Effect.onError(cause => Scope.close(scope, Exit.failCause(cause))),
       )
+
       return { channel, scope, idleSince: 0 } satisfies Pooled
     })
 
@@ -186,6 +184,7 @@ export const makeRelayHttpClient = Effect.fn('relay peer client')(function* (opt
       const reply = Effect.flatMap(pooled.channel.next, ChannelMessages.decode(TunnelReply))
       const head = yield* reply
       if (head._tag !== 'Head') return yield* channelError('handshake', `expected the response head, got ${head._tag}`)
+
       return { head, reply }
     }).pipe(Effect.onError(() => close(pooled)))
 
@@ -208,6 +207,7 @@ export const makeRelayHttpClient = Effect.fn('relay peer client')(function* (opt
                 Effect.flatMap(open(target), fresh => Effect.map(exchange(fresh, request, target, body), result => ({ pooled: fresh, ...result }))),
               ),
             )
+
       let ended = false
       const chunks = Stream.fromEffectRepeat(started.reply).pipe(
         Stream.takeWhile((message): message is Extract<TunnelReply, { readonly _tag: 'Chunk' }> => {

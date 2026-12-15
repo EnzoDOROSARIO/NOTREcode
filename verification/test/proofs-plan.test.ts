@@ -69,7 +69,7 @@ describe('proofs plan', () => {
   it('captures the owing plugin’s panels and Settings sections, never another plugin’s or a declared skip', () => {
     const captured = plan([{ plugin: 'backlog', features: [feature({})] }], { ...none, captureSkip: { 'settings:backlog.settings': 'draws nothing yet' } })
     expect(captured.captures.map(each => [each.target.id, each.desktop, each.phone])).toEqual([
-      ['backlog-board', 'apps/web/artifacts/generated/panel-backlog-board-desktop.png', 'apps/web/artifacts/generated/panel-backlog-board-phone.png'],
+      ['backlog-board', 'apps/web/artifacts/generated/panel-backlog-board-desktop.webp', 'apps/web/artifacts/generated/panel-backlog-board-phone.webp'],
     ])
   })
 
@@ -103,12 +103,13 @@ describe('proofs plan', () => {
       'apps/web/artifacts/generated/panel-backlog-board-desktop.png',
       'apps/web/artifacts/generated/panel-backlog-board-phone.png',
     ])
+    present.add('apps/web/artifacts/generated/panel-backlog-board-desktop.webp')
     const index = ProofPlans.index({ catalogs, plan: made, targets, exists: file => present.has(file) })
     expect(index.features).toEqual({
       'backlog/board': {
         cli: { files: ['apps/cli/artifacts/generated/backlog.list.txt'], from: ['op:backlog.list'] },
         web: {
-          files: ['apps/web/artifacts/generated/panel-backlog-board-desktop.png', 'apps/web/artifacts/generated/panel-backlog-board-phone.png'],
+          files: ['apps/web/artifacts/generated/panel-backlog-board-desktop.webp', 'apps/web/artifacts/generated/panel-backlog-board-phone.png'],
           from: ['panel:backlog-board'],
         },
       },
@@ -131,8 +132,8 @@ describe('proofs plan', () => {
     const full = plan(catalogs)
     const filtered = ProofPlans.only({ plan: full, groups })
     expect(filtered.captures.map(each => each.desktop)).toEqual([
-      'apps/web/artifacts/generated/panel-backlog-board-desktop.png',
-      'apps/web/artifacts/generated/settings-backlog-settings-desktop.png',
+      'apps/web/artifacts/generated/panel-backlog-board-desktop.webp',
+      'apps/web/artifacts/generated/settings-backlog-settings-desktop.webp',
     ])
     expect([...new Set(filtered.captures.map(each => each.target.plugin))]).toEqual(['backlog'])
     expect([filtered.recordings, filtered.tui]).toEqual([[], {}])

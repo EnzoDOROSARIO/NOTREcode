@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { memoryUsageStore, usagePlugin } from '@notrecode/observability'
 import { Effect } from 'effect'
 import { FetchHttpClient } from 'effect/http'
@@ -16,7 +16,7 @@ describe('model providers from settings', () => {
 
   it('serves a custom provider once even when several accounts name it', () => {
     const ids = modelProviderPlugins(
-      { accounts: [account('opencode-go', 'alex'), account('anthropic', 'work'), account('acme', 'one'), account('acme', 'two')] },
+      { accounts: [account('opencode-go', 'mine'), account('anthropic', 'work'), account('acme', 'one'), account('acme', 'two')] },
       FetchHttpClient.layer,
     ).map(plugin => plugin.id)
     expect(ids.filter(id => id === 'models-acme')).toHaveLength(1)
@@ -25,7 +25,7 @@ describe('model providers from settings', () => {
   })
 
   it('bundles the models plugin with its providers', () => {
-    const ids = modelsPlugins({ accounts: [account('opencode-go', 'alex')] }, FetchHttpClient.layer).map(plugin => plugin.id)
+    const ids = modelsPlugins({ accounts: [account('opencode-go', 'mine')] }, FetchHttpClient.layer).map(plugin => plugin.id)
     expect(ids[0]).toBe('models')
     expect(ids).toContain('models-opencode-go')
   })
@@ -62,7 +62,7 @@ describe('model providers from settings', () => {
         usagePlugin,
         ...modelsPlugins(
           {
-            accounts: [account('opencode-go', 'alex'), account('anthropic', 'work')],
+            accounts: [account('opencode-go', 'mine'), account('anthropic', 'work')],
           },
           FetchHttpClient.layer,
         ),
@@ -79,7 +79,7 @@ describe('model providers from settings', () => {
   // OpenCode Go provider listed its single hand row. A plan key reaches every model the plan serves.
   it.effect('an OpenCode Go key lists every model of the plan, from the bundled catalog', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([usagePlugin, ...modelsPlugins({ accounts: [account('opencode-go', 'alex')] }, FetchHttpClient.layer)]).pipe(
+      const kernel = yield* makeKernel([usagePlugin, ...modelsPlugins({ accounts: [account('opencode-go', 'mine')] }, FetchHttpClient.layer)]).pipe(
         Effect.provide(memoryUsageStore),
       )
       const plan = (yield* kernel.invoke(modelsList, {})).filter(model => model.provider === 'opencode-go')
@@ -96,7 +96,7 @@ describe('model providers from settings', () => {
   // preview) became the recommendation. Inside a flat plan every row costs the same: the curated row leads.
   it.effect('a flat plan recommends its curated model, never its cheapest catalog row', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([usagePlugin, ...modelsPlugins({ accounts: [account('opencode-go', 'alex')] }, FetchHttpClient.layer)]).pipe(
+      const kernel = yield* makeKernel([usagePlugin, ...modelsPlugins({ accounts: [account('opencode-go', 'mine')] }, FetchHttpClient.layer)]).pipe(
         Effect.provide(memoryUsageStore),
       )
       const plan = (yield* kernel.invoke(modelsList, {})).filter(model => model.provider === 'opencode-go')

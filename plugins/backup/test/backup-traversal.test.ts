@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Layer, Path, Stream } from 'effect'
 import { local, type ProfileOptions, type Runtime } from '@notrecode/runtime'
 import { BackupArchive } from '../src/backup-archive.ts'
@@ -63,6 +63,7 @@ const archiveListing = (entry: string) =>
         { path: entry, bytes: payload },
       ],
     })
+
     return { archive, home: dirs.home }
   })
 

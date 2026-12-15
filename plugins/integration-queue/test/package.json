@@ -6,7 +6,6 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@notrecode/docklayout": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/inbox": "workspace:*",
     "@notrecode/integration-queue": "workspace:*",
@@ -20,7 +19,7 @@
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
-    "@notrecode/workspace-jj": "workspace:*",
+    "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
   }
 }

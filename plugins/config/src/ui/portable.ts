@@ -114,6 +114,7 @@ export class ExportSetup extends Command.Service<ExportSetup>()('portable-island
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ parts: ticked }: { readonly parts: ReadonlyArray<Part> }) =>
         Effect.gen(function* () {
           const sections = ticked.filter(part => part !== 'plugins')
@@ -129,6 +130,7 @@ export class ExportSetup extends Command.Service<ExportSetup>()('portable-island
           )
           const result = yield* Schema.decodeUnknownEffect(ExportAnswer)(answer)
           const document = yield* Schema.decodeUnknownEffect(ExportDocument)(answer)
+
           return PortableMessage.Exported({
             exported: {
               json: JSON.stringify(document.document, null, 2),
@@ -160,6 +162,7 @@ export class ImportSetup extends Command.Service<ImportSetup>()('portable-island
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: { readonly text: string; readonly apply: boolean; readonly sections: ReadonlyArray<Section> | null }) =>
         Option.match(payloadOf(input.text), {
           onNone: () =>
@@ -314,38 +317,35 @@ const exportView = PortableDef.fragment((h, model: PortableModel) => {
           .attr('id', 'portable-export-run')
           .class(buttonClasses.primarySm)
           .children(model.busy === 'export' ? 'Exporting…' : 'Export'),
-        exported === null
-          ? null
-          : h.a
-              .attr('id', 'portable-download')
-              .class(buttonClasses.secondarySm)
-              .attr('href', `data:application/json;charset=utf-8,${encodeURIComponent(exported.json)}`)
-              .attr('download', 'notrecode-setup.json')
-              .children('Download file'),
-        exported === null || exported.share === null
-          ? null
-          : Button(h, { props: { type: 'button' }, onPress: PortableMessage.CopyAsked() })
-              .attr('id', 'portable-copy')
-              .class(buttonClasses.secondarySm)
-              .children(model.copied === '' ? 'Copy share string' : model.copied),
+        exported !== null &&
+          h.a
+            .attr('id', 'portable-download')
+            .class(buttonClasses.secondarySm)
+            .attr('href', `data:application/json;charset=utf-8,${encodeURIComponent(exported.json)}`)
+            .attr('download', 'notrecode-setup.json')
+            .children('Download file'),
+        !(exported === null || exported.share === null) &&
+          Button(h, { props: { type: 'button' }, onPress: PortableMessage.CopyAsked() })
+            .attr('id', 'portable-copy')
+            .class(buttonClasses.secondarySm)
+            .children(model.copied === '' ? 'Copy share string' : model.copied),
       ),
-      exported === null
-        ? null
-        : h.p
-            .attr('id', 'portable-export-summary')
-            .attr('role', 'status')
-            .class(settingsNote)
-            .children(
-              [
-                `${exported.settings} setting${exported.settings === 1 ? '' : 's'}, ${sizeText(exported.bytes)}`,
-                exported.share === null ? 'too long for a share string: share the file' : '',
-                exported.secrets.length === 0 ? '' : `secrets as references only: ${exported.secrets.join(', ')}`,
-                exported.redacted.length === 0 ? '' : `${exported.redacted.length} value(s) that looked like credentials replaced`,
-                exported.machinePaths.length === 0 ? '' : `left out ${exported.machinePaths.join(', ')}: outside this home`,
-              ]
-                .filter(part => part !== '')
-                .join(' · '),
-            ),
+      exported !== null &&
+        h.p
+          .attr('id', 'portable-export-summary')
+          .attr('role', 'status')
+          .class(settingsNote)
+          .children(
+            [
+              `${exported.settings} setting${exported.settings === 1 ? '' : 's'}, ${sizeText(exported.bytes)}`,
+              exported.share === null ? 'too long for a share string: share the file' : '',
+              exported.secrets.length === 0 ? '' : `secrets as references only: ${exported.secrets.join(', ')}`,
+              exported.redacted.length === 0 ? '' : `${exported.redacted.length} value(s) that looked like credentials replaced`,
+              exported.machinePaths.length === 0 ? '' : `left out ${exported.machinePaths.join(', ')}: outside this home`,
+            ]
+              .filter(part => part !== '')
+              .join(' · '),
+          ),
       ...(exported?.skipped ?? []).map(skip =>
         h.p.key(skip.section).attr('data-portable-skipped', skip.section).class(settingsNote).children(`Left out ${skip.section}: ${skip.reason}`),
       ),
@@ -375,16 +375,15 @@ const previewView = PortableDef.fragment((h, model: PortableModel, preview: Prev
       h.p
         .class(styles.group)
         .children(`Settings: ${settings.length === 0 ? 'nothing changes' : `${settings.length} change${settings.length === 1 ? '' : 's'}`}`),
-      settings.length === 0
-        ? null
-        : h.ul
-            .attr('id', 'portable-preview-settings')
-            .class(styles.changes)
-            .children(
-              ...settings.map(change =>
-                h.li.key(`${change.scope}:${change.key}`).children(`${change.action} ${change.key} = ${show(change.to)} [${change.scope}]`),
-              ),
+      settings.length !== 0 &&
+        h.ul
+          .attr('id', 'portable-preview-settings')
+          .class(styles.changes)
+          .children(
+            ...settings.map(change =>
+              h.li.key(`${change.scope}:${change.key}`).children(`${change.action} ${change.key} = ${show(change.to)} [${change.scope}]`),
             ),
+          ),
       ...sectionsIn(preview).map(section =>
         h.div.key(section).children(
           // Once applied there is nothing left to leave out: the section is a heading, not a choice.
@@ -403,21 +402,19 @@ const previewView = PortableDef.fragment((h, model: PortableModel, preview: Prev
             .children(...preview.sections.filter(change => change.section === section).map(change => h.li.key(change.item).children(sectionLine(change)))),
         ),
       ),
-      notes.length === 0
-        ? null
-        : h.ul
-            .attr('id', 'portable-preview-notes')
-            .class(styles.changes)
-            .children(...notes.map(note => h.li.key(note).children(note))),
+      notes.length !== 0 &&
+        h.ul
+          .attr('id', 'portable-preview-notes')
+          .class(styles.changes)
+          .children(...notes.map(note => h.li.key(note).children(note))),
       h.p.attr('id', 'portable-import-hint').attr('role', 'status').class(settingsNote).children(preview.hint),
-      preview.applied
-        ? null
-        : h.div.class(styles.actions).children(
-            Button(h, { props: { type: 'button', disabled: model.busy !== '' || writes === 0 }, onPress: PortableMessage.ApplyAsked() })
-              .attr('id', 'portable-apply')
-              .class(buttonClasses.primarySm)
-              .children(model.busy === 'apply' ? 'Applying…' : `Apply ${writes} change${writes === 1 ? '' : 's'}`),
-          ),
+      !preview.applied &&
+        h.div.class(styles.actions).children(
+          Button(h, { props: { type: 'button', disabled: model.busy !== '' || writes === 0 }, onPress: PortableMessage.ApplyAsked() })
+            .attr('id', 'portable-apply')
+            .class(buttonClasses.primarySm)
+            .children(model.busy === 'apply' ? 'Applying…' : `Apply ${writes} change${writes === 1 ? '' : 's'}`),
+        ),
     )
 })
 
@@ -456,7 +453,7 @@ const importView = PortableDef.fragment((h, model: PortableModel) =>
           .class(buttonClasses.secondarySm)
           .children(model.busy === 'preview' ? 'Reading…' : 'Preview'),
       ),
-      model.preview === null ? null : previewView(h, model, model.preview),
+      model.preview !== null && previewView(h, model, model.preview),
     ),
 )
 
@@ -503,7 +500,7 @@ export const PortableNoDeps = PortableDef.make({
       .children(
         exportView(h, model),
         importView(h, model),
-        model.error === '' ? null : h.p.attr('id', 'portable-error').attr('role', 'alert').class(inlineError).children(model.error),
+        model.error !== '' && h.p.attr('id', 'portable-error').attr('role', 'alert').class(inlineError).children(model.error),
       ),
 })
 

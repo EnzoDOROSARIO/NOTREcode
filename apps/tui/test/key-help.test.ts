@@ -1,7 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import processesScreen from '@notrecode/processes/tui/processes'
-import type { ReviewSummary } from '@notrecode/reviews/contracts'
 import type { Message, Thread } from '@notrecode/threads/contracts'
 import { KeyHelp, type KeyContext } from '../src/app/key-help.ts'
 import type { Model, Overlay, QuestionCard } from '../src/app/model.ts'
@@ -68,13 +67,13 @@ const base = (change: Partial<Model> = {}): Model => ({
 })
 
 const starterTasks = [
-  { id: 'readme', title: 'Read the README', prompt: 'Read README.md and name the three entry points.' },
-  { id: 'scripts', title: 'Run the test suite', prompt: 'Run the suite and report the failures.' },
-  { id: 'todos', title: 'Pick the next TODO', prompt: 'List the TODOs and pick the smallest fix.' },
-]
+  { id: 'readme', label: 'Read the README', insert: 'Read README.md and name the three entry points.' },
+  { id: 'scripts', label: 'Run the test suite', insert: 'Run the suite and report the failures.' },
+  { id: 'todos', label: 'Pick the next TODO', insert: 'List the TODOs and pick the smallest fix.' },
+].map(row => ({ ...row, source: 'starters.tasks', title: 'starter tasks' }))
 
 /** The new-thread draft: no thread open, nothing said, and the project's starter rows drawn above the composer. */
-const fresh = (change: Partial<Model> = {}): Model => base({ selected: null, messages: [], starters: starterTasks, ...change })
+const fresh = (change: Partial<Model> = {}): Model => base({ selected: null, messages: [], suggestions: starterTasks, ...change })
 
 // A plugin screen is in the registry once its module loaded, which is what opening it does.
 ScreenRegistry.remember(processesScreen)
@@ -99,19 +98,6 @@ const screen = (change: Partial<Extract<Overlay, { _tag: 'Screen' }>> = {}): Mod
       ...change,
     },
   })
-
-const review: ReviewSummary = {
-  id: 'r1',
-  runId: 'run1',
-  threadId: 't1',
-  agent: 'reviewer',
-  mode: 'agent',
-  status: 'pending',
-  round: 1,
-  createdAt: 0,
-  files: 2,
-  comments: 3,
-}
 
 const question = (options: ReadonlyArray<string>): QuestionCard => ({
   id: 'q1',
@@ -210,13 +196,6 @@ describe('the footer hints of the context the user is in', () => {
     assert.strictEqual(approved.pending, null, 'a approves the parked call')
   })
 
-  it('a review card offers accept, changes, reject and later', () => {
-    const deciding = base({ focus: 'card', review })
-    const hints = texts(KeyHelp.footer(deciding, 80))
-    for (const expected of ['a accept', 'c changes', 'x reject', 'esc later']) assert.include(hints, expected)
-    assert.strictEqual(type(deciding, 'x').review, null, 'x decides the review')
-  })
-
   it('a question card offers a digit and escape to the palette; one without options offers no digit', () => {
     const asking = base({ focus: 'card', question: question(['a.ts', 'b.ts']) })
     const hints = texts(KeyHelp.footer(asking, 80))
@@ -264,13 +243,11 @@ describe('a hint only names a key its context takes', () => {
     ['sidebar', base({ focus: 'sidebar' })],
     ['sidebar', base({ focus: 'sidebar', sidebar: { index: 0, searching: true, query: { text: 'inb', caret: 3 }, hits: [], archived: false, purging: null } })],
     ['card', base({ focus: 'card', pending: { runId: 'r1', key: 'k', reason: 'r', request: null } })],
-    ['card', base({ focus: 'card', review })],
     ['card', base({ focus: 'card', question: question(['a.ts']) })],
     ['slash', base({ composer: { text: '/mo', caret: 3 } })],
     ['mention', base({ composer: { text: 'see @sr', caret: 8 } })],
     ['overlay', base({ overlay: { _tag: 'Palette', query: { text: '', caret: 0 }, index: 0 } })],
     ['overlay', base({ overlay: { _tag: 'Picker', query: { text: '', caret: 0 }, index: 0 } })],
-    ['overlay', base({ overlay: { _tag: 'Inbox', index: 0 } })],
     ['overlay', base({ overlay: { _tag: 'Help', page: 'current', scroll: 0 } })],
     [
       'overlay',
@@ -426,18 +403,18 @@ describe('the help overlay pages', () => {
 
   it('every command key the all page lists is one dispatch takes', () => {
     const model = base()
-    for (const id of ['ctrl+p', 'f1', 'ctrl+o', 'ctrl+n', 'ctrl+f', 'ctrl+b', 'ctrl+t', 'ctrl+q']) {
+    for (const id of ['ctrl+p', 'f1', 'ctrl+o', 'ctrl+n', 'ctrl+f', 'ctrl+b', 'ctrl+q']) {
       const next = Update.apply(model, { _tag: 'Input', event: { _tag: 'Key', key: key(id) } })
       assert.isTrue(next.model !== model || next.commands.length > 0, `${id} is taken`)
     }
   })
 
-  it('the all page names the starter keys and the empty draft they need', () => {
+  it('the all page names the suggested-row keys and the empty draft they need', () => {
     const all = KeyHelp.page(fresh(), 'all', 40, 0).rows
     const row = all.find(entry => entry.keys.includes('ctrl+1'))
-    assert.isDefined(row, `the all page names the starter keys: ${all.map(entry => entry.keys).join(', ')}`)
+    assert.isDefined(row, `the all page names the suggested-row keys: ${all.map(entry => entry.keys).join(', ')}`)
     assert.strictEqual(row?.keys, 'ctrl+1-3')
-    assert.strictEqual(row?.what, 'a starter task, on an empty draft')
+    assert.strictEqual(row?.what, 'a suggested row (a starter task), on an empty draft')
   })
 
   it('a page says when `?` applies, so it never reads as a key that would be typed', () => {

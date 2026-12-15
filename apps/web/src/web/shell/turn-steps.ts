@@ -2,8 +2,8 @@ import { agentEvents, isAgentProgress, type AgentEvent } from '@notrecode/agent-
 import { type RunEvent, RunStates, runsGet, runsWatch } from '@notrecode/runs/contracts'
 import { webServerTurns } from '@notrecode/web-app/contracts'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import type { TurnStep } from '@notrecode/web-plugin/page-sources'
-import { Effect, Queue, Stream } from 'effect'
+import { pageTurns, type TurnStep } from '@notrecode/web-plugin/page-sources'
+import { Effect, Stream } from 'effect'
 
 /** A fleet row sees only agent events, not the paired server's cancelled run lifecycle. */
 const ended = (event: AgentEvent) => event._tag === 'TurnFinished' || event._tag === 'Interrupted'
@@ -66,34 +66,11 @@ const lifecycleSteps = <E, R>(options: {
     Stream.filter((step): step is TurnStep => step !== undefined),
   )
 
-const answeredListeners = new Set<(threadId: string) => void>()
-
-/**
- * A question this page answered moves its thread's row out of "Needs you" in the frame the answer is accepted, as the
- * header does (S1, optimistic): the run's own `answered` lifecycle follows once its driver hears the answer, and a run
- * that parks again moves the row back.
- */
-const answeredHere = Stream.callback<TurnStep>(queue =>
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      const listener = (threadId: string) => void Queue.offerUnsafe(queue, { threadId, state: 'running', refresh: false })
-      answeredListeners.add(listener)
-      return listener
-    }),
-    listener => Effect.sync(() => answeredListeners.delete(listener)),
-  ),
-)
-
 /** How the page reads a turn's steps and its run's lifecycle as the thread list's rows. */
 export class TurnSteps {
   static readonly ofEvent = turnStepOf
   static readonly ofLifecycle = lifecycleStepOf
   static readonly ofLifecycles = lifecycleSteps
-  static readonly answeredHere = answeredHere
-  /** `questions.answer` took this page's answer for a question a run on `threadId` waits on. */
-  static readonly answered = (threadId: string): void => {
-    for (const listener of answeredListeners) listener(threadId)
-  }
 }
 
 /**
@@ -125,7 +102,7 @@ export const turnSteps = Stream.unwrap(
         Stream.map(turnStepOf),
         Stream.catch(() => Stream.empty),
       )
-      return Stream.merge(Stream.merge(Stream.merge(turns, answers), answeredHere), fleet)
+      return Stream.merge(Stream.merge(Stream.merge(turns, answers), pageTurns.answeredHere), fleet)
     }),
   ),
 )

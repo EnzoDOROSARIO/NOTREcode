@@ -1,20 +1,15 @@
 import { assert, describe, it } from '@effect/vitest'
-import {
-  CallerSession,
-  type CallerSessionShape,
-  CurrentInvocation,
-  defineOperation,
-  definePlugin,
-  type Invocation,
-  makeKernel as makeBareKernel,
-  OperationDenied,
-  type Participant,
-} from '@notrecode/kernel'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { CallerSession, type CallerSessionShape, CurrentInvocation, type Invocation, type Participant } from '@notrecode/kernel/invocation'
+import { makeKernel as makeBareKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Fiber, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { tuiCallOp, tuiPairOp, tuiToolsOp } from '../src/contracts.ts'
 import { Policies } from '../src/policy.ts'
 import { makeTuiMcpPlugin } from '../src/plugin.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The terminal channel's authority: what it never carries, and the lease a person's own terminal opens. Refusals come
@@ -131,7 +126,7 @@ describe('tui.pair', () => {
 
       const theirs = yield* Effect.flip(pair(kernel, { _tag: 'Close', pairing: opened.pairing }, person(), connection(exact())))
       assert.include(theirs.message, 'different terminal connection')
-      const unknown = yield* Effect.flip(pair(kernel, { _tag: 'Close', pairing: crypto.randomUUID() }, person(), mine))
+      const unknown = yield* Effect.flip(pair(kernel, { _tag: 'Close', pairing: WallClock.randomId() }, person(), mine))
       assert.include(unknown.message, 'missing, revoked, expired')
 
       yield* pair(kernel, { _tag: 'Close', pairing: opened.pairing }, person(), mine)
@@ -191,7 +186,7 @@ describe('tui.pair', () => {
       const kernel = yield* makeKernel({ pairing: false })
       const refused = yield* Effect.flip(pair(kernel, { _tag: 'Open' }, person()))
       assert.include(refused.message, 'off for this installation')
-      assert.include(refused.hint, 'tui.pairing')
+      assert.include(refused.hint, 'tui-mcp.pairing')
     }).pipe(Effect.scoped),
   )
 })
@@ -292,7 +287,7 @@ describe('tui.tools and tui.call', () => {
       const stranger = connection(grant)
       assert.include((yield* refused('tui.frame.read', stranger, person('someone-else'))).message, 'not the principal authenticated')
       assert.include((yield* refused('tui.frame.read', connection(new Set(['page.call'])))).message, 'no longer grants the terminal channel')
-      assert.include((yield* refuseAgainst(kernel, person(), connection(new Set([tuiCallOp.id])), crypto.randomUUID())).message, 'missing, revoked, expired')
+      assert.include((yield* refuseAgainst(kernel, person(), connection(new Set([tuiCallOp.id])), WallClock.randomId())).message, 'missing, revoked, expired')
     }).pipe(Effect.scoped),
   )
 })

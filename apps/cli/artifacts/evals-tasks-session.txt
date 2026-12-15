@@ -1,21 +1,21 @@
-$ mao evals new usage-docs
-wrote <scratch>/proj/.maocode/evals/usage-docs.eval.json
-edit it, then: mao evals estimate --tasks usage-docs …
+$ notre evals new usage-docs
+wrote <scratch>/proj/.notrecode/evals/usage-docs.eval.json
+edit it, then: notre evals estimate --tasks usage-docs …
 
-$ mao evals tasks
+$ notre evals tasks
 create-file	Create a file with exact contents	built-in
 bump-version	Bump a version and change nothing else	built-in
 fix-typo	Fix one typo in a README	built-in
-usage-docs	What usage-docs asks the agent to do	<scratch>/proj/.maocode/evals/usage-docs.eval.json
+usage-docs	What usage-docs asks the agent to do	<scratch>/proj/.notrecode/evals/usage-docs.eval.json
 
-$ mao evals estimate --tasks usage-docs --configs '[{"label":"executor","template":"executor"}]' --dry --budget-micros 1 --judge.model scripted/default --judge.budget-micros 1000
+$ notre evals estimate --tasks usage-docs --configs '[{"label":"executor","template":"executor"}]' --dry --budget-micros 1 --judge.model scripted/default --judge.budget-micros 1000
 usage-docs	executor	0 µ$
 total 0 µ$ (judge 0 µ$) · per-run budget 1 µ$
 
-$ mao evals run … --accept-total-micros 0
+$ notre evals run … --accept-total-micros 0
 eval mxac8d2f-dhl8
 usage-docs	executor	score 0.97/0.8	pass true	0 µ$	582/9 tokens	7676 ms	judge: a short Usage section
 executor	score 0.97	1/1 passed	0 µ$ (+0 µ$ judge)	582 in	9 out	7676 ms
 
-$ mao evals history
+$ notre evals history
 mxac8d2f-dhl8	usage-docs	executor	score 0.97	1/1 passed	0 µ$	7676 ms		task 58dc1611 role a9cd39d6

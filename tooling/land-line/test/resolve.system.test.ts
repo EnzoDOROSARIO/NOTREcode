@@ -17,6 +17,7 @@ const exec = (input: { readonly command: string; readonly args: ReadonlyArray<st
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const handle = yield* spawner.spawn(ChildProcess.make(input.command, [...input.args], { cwd: input.cwd, env: input.env, extendEnv: true }))
       const [exitCode, output] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.all))], { concurrency: 'unbounded' })
+
       return { exitCode: Number(exitCode), output }
     }),
   )

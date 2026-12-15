@@ -1,5 +1,0 @@
-$ mao hooks list
-<hook>  pending     PreToolUse Bash → shell.run (admit+prepare)
-    /bin/sh <project>/guard.sh
-    from <project>/.claude/settings.json
-    runs a command: a person approves it with mao hooks approve <hook>

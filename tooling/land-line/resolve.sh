@@ -5,9 +5,12 @@ set -u
 f=${1:?usage: resolve.sh <path>}
 HERE=$(cd "$(dirname "$0")" && pwd)
 MT=$HERE/merge-tool.ts
-# A copy outside a checkout (the lead's) imports `effect` from the repository it resolves in.
+# A copy outside a checkout (the lead's) imports `effect` from the repository it resolves in. Both files are copied
+# side by side, so the resolver's relative import in merge-tool.ts stays what it is.
 if [ ! -e "$HERE/../../node_modules/effect" ]; then
-  mkdir -p .tmp && cp "$MT" .tmp/land-line-merge-tool.ts && MT=$PWD/.tmp/land-line-merge-tool.ts
+  mkdir -p .tmp/land-line
+  cp "$HERE/merge-tool.ts" "$HERE/resolve-conflict.ts" .tmp/land-line/
+  MT=$PWD/.tmp/land-line/merge-tool.ts
 fi
 jj --no-pager --color=never resolve --config 'merge-tools.land-line.program="node"' \
   --config "merge-tools.land-line.merge-args=[\"$MT\", \"\$base\", \"\$left\", \"\$right\", \"\$output\", \"\$path\"]" \

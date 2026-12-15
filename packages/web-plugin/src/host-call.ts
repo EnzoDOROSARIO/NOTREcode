@@ -1,4 +1,4 @@
-import type { OperationDef, UnaryKind } from '@notrecode/kernel'
+import type { OperationDef, UnaryKind } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
 import type { KernelClient } from './client.ts'
 

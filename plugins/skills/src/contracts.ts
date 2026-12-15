@@ -1,5 +1,5 @@
 import { PortablePaths } from '@notrecode/host/paths'
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /**
@@ -82,11 +82,12 @@ export class SkillsStorageFailure extends Schema.TaggedError<SkillsStorageFailur
   hint: Schema.String,
 }) {}
 
-export const SkillsError = Schema.Union([SkillNotFound, SkillConflict, SkillsStorageFailure])
+const SkillsError = Schema.Union([SkillNotFound, SkillConflict, SkillsStorageFailure])
 
 export const skillsList = defineOperation({
   id: 'skills.list',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Skills this installation and project offer (reusable instructions in SKILL.md folders): name, description, origin and files. `query` keeps the skills whose name or description contains it. Read one with skills.get before following it.',
   input: Schema.Struct({ query: Schema.optionalKey(Schema.String) }),
@@ -97,6 +98,7 @@ export const skillsList = defineOperation({
 export const skillsGet = defineOperation({
   id: 'skills.get',
   kind: 'query',
+  exposure: ['default'],
   description:
     "One skill's instructions (the SKILL.md body) and its file list; `files: true` adds every file's text. Load a skill this way when its description matches the task, then follow it.",
   input: Schema.Struct({ name: Schema.String, files: Schema.optionalKey(Schema.Boolean) }),
@@ -123,6 +125,7 @@ export const skillsAdd = defineOperation({
 export const skillsRemove = defineOperation({
   id: 'skills.remove',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Delete an installed skill folder (<home>/skills/<name>); project skills are files in the project and stay. Destructive: requires confirm: true. Runs only when the user asked.',
   input: Schema.Struct({ name: SkillName, confirm: Schema.Literal(true) }),
@@ -130,8 +133,8 @@ export const skillsRemove = defineOperation({
   error: SkillsError,
 })
 
-/** The other harnesses whose skills this installation can import: Claude Code, Codex, opencode and pi. */
-export const HarnessSkillSource = Schema.Literals(['claude', 'codex', 'opencode', 'pi'])
+/** The other harnesses whose skills this installation can import: Claude Code, Codex, opencode, pi and the shared `~/.agents`. */
+export const HarnessSkillSource = Schema.Literals(['claude', 'codex', 'opencode', 'pi', 'agents'])
 export type HarnessSkillSource = typeof HarnessSkillSource.Type
 
 /**
@@ -154,8 +157,9 @@ export type ImportableSkill = typeof ImportableSkill.Type
 export const skillsImportable = defineOperation({
   id: 'skills.importable',
   kind: 'query',
+  exposure: ['admin'],
   description:
-    'Skills other harnesses keep (Claude Code, Codex, opencode, pi): name, description, folder, files and whether importing would add one (new), find the same files (installed) or differ (differs). Read-only; import one with skills.import.',
+    'Skills other harnesses keep (Claude Code, Codex, opencode, pi and the shared ~/.agents): name, description, folder, files and whether importing would add one (new), find the same files (installed) or differ (differs). Read-only; import one with skills.import.',
   input: Schema.Struct({ source: Schema.optionalKey(HarnessSkillSource) }),
   output: Schema.Array(ImportableSkill),
   error: SkillsStorageFailure,
@@ -164,6 +168,7 @@ export const skillsImportable = defineOperation({
 export const skillsImport = defineOperation({
   id: 'skills.import',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Copies (or links) skills of another harness into <home>/skills, where skills.list and skills.get find them. Copy writes the files (pack `import:<source>`); link makes a symbolic link to the original folder, so edits there show here and skills.remove deletes only the link. Runs only when the user asked; skills.remove reverses it.',
   input: Schema.Struct({

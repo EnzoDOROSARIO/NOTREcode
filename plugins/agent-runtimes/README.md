@@ -18,18 +18,18 @@ it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are s
 
 ## What it provides
 
-| Export (`@notrecode/agent-runtimes`)                                                                                                                                  | What                                                                                                                                                                                                 |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `claudeCodeRuntime(options?)`                                                                                                                                         | Plugin: `agent.run` for agent id `claude-code` through `claude -p` (+ `--resume`), plus an `agents.list`/`agents.get` entry.                                                                         |
-| `codexRuntime(options?)`                                                                                                                                              | Plugin: `agent.run` for agent id `codex` through `codex exec --json` (+ `exec resume`), plus an `agents.list`/`agents.get` entry.                                                                    |
-| `commandcodeRuntime(options?)`                                                                                                                                        | Plugin: `agent.run` for agent id `commandcode` through `cmd -p --output-format json` (+ `--resume`), plus the `api/commandcode` key lease it needs (see [Command Code](#command-code-cmd-keyed)).    |
-| `piRuntime(options?)`                                                                                                                                                 | Plugin: `agent.run` for agent id `pi` through `pi --mode json` (+ `--session`); a thread that is not full-access gets only pi's read-only tools (`--tools read,grep,find,ls`).                       |
-| `externalAgentPlugin(definition, { protocols? })`                                                                                                                     | The generic runtime: any agent id, a protocol id it resolves, its own binary and extra args. The protocols it may name are the `Protocols` layer's; `protocols` adds to them for this runtime alone. |
-| `protocolsLayer`, `withProtocols(extra)`                                                                                                                              | The layer a provider supplies its protocol through, `withProtocols([mine])` on top of the six; a boot that provides none still resolves the six.                                                     |
-| `ExternalRuntimeOptions`, `ExternalAgentDefinition`, `ExternalProtocol`                                                                                               | Config schemas/types: `binary`, `args`, `model` usage label, `resume` (default true).                                                                                                                |
-| `claudeCodeProtocol`, `codexProtocol`, `copilotProtocol`, `opencodeProtocol`, `piProtocol`, `vibeProtocol`, `builtinProtocols`                                        | The CLI protocols themselves; useful for tests and for another adapter without spawning.                                                                                                             |
-| `commandcodeAgentId`, `commandcodeDefaultModel`, `commandcodeKeyVariable`, `commandcodeLegacyKeyVariable`                                                             | Command Code's agent id, the model a turn asks for when none is selected, and the two key variables it sets and clears in the child.                                                                 |
-| `externalTurnKind`, `externalTurnKindOf`, `claudeCodeAgentId`, `codexAgentId`, `sessionMarkerKind`, `ExternalAgentFailure`, `ExternalTurnInput`, `ExternalTurnOutput` | Constants and schemas: the durable run kind of an agent (`agent.external.<agent id>`, e.g. `agent.external.claude-code`), agent ids, the thread marker kind, the run failure and its input/output.   |
+| Export (`@notrecode/agent-runtimes`)                                                                                                              | What                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `claudeCodeRuntime(options?)`                                                                                                                     | Plugin: `agent.run` for agent id `claude-code` through `claude -p` (+ `--resume`), plus an `agents.list`/`agents.get` entry.                                                                         |
+| `codexRuntime(options?)`                                                                                                                          | Plugin: `agent.run` for agent id `codex` through `codex exec --json` (+ `exec resume`), plus an `agents.list`/`agents.get` entry.                                                                    |
+| `commandcodeRuntime(options?)`                                                                                                                    | Plugin: `agent.run` for agent id `commandcode` through `cmd -p --output-format json` (+ `--resume`), plus the `api/commandcode` key lease it needs (see [Command Code](#command-code-cmd-keyed)).    |
+| `piRuntime(options?)`                                                                                                                             | Plugin: `agent.run` for agent id `pi` through `pi --mode json` (+ `--session`); a thread that is not full-access gets only pi's read-only tools (`--tools read,grep,find,ls`).                       |
+| `externalAgentPlugin(definition, { protocols? })`                                                                                                 | The generic runtime: any agent id, a protocol id it resolves, its own binary and extra args. The protocols it may name are the `Protocols` layer's; `protocols` adds to them for this runtime alone. |
+| `protocolsLayer`, `withProtocols(extra)`                                                                                                          | The layer a provider supplies its protocol through, `withProtocols([mine])` on top of the six; a boot that provides none still resolves the six.                                                     |
+| `ExternalRuntimeOptions`, `ExternalAgentDefinition`, `ExternalProtocol`                                                                           | Config schemas/types: `binary`, `args`, `model` usage label, `resume` (default true).                                                                                                                |
+| `claudeCodeProtocol`, `codexProtocol`, `copilotProtocol`, `opencodeProtocol`, `piProtocol`, `vibeProtocol`, `builtinProtocols`                    | The CLI protocols themselves; useful for tests and for another adapter without spawning.                                                                                                             |
+| `commandcodeAgentId`                                                                                                                              | Command Code's agent id (its default model and key variables stay inside `src/protocol-commandcode.ts`).                                                                                             |
+| `externalTurnKindOf`, `claudeCodeAgentId`, `codexAgentId`, `sessionMarkerKind`, `ExternalAgentFailure`, `ExternalTurnInput`, `ExternalTurnOutput` | Constants and schemas: the durable run kind of an agent (`agent.external.<agent id>`, e.g. `agent.external.claude-code`), agent ids, the thread marker kind, the run failure and its input/output.   |
 
 ### Operations it defines or extends
 
@@ -53,13 +53,13 @@ it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are s
 ```ts
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin } from '@notrecode/agent-loop'
-import { builtin, builtinPlugins, local } from '@notrecode/runtime'
+import { builtin, local } from '@notrecode/runtime'
 import { claudeCodeRuntime, codexRuntime } from '@notrecode/agent-runtimes'
 import { Layer, Schema } from 'effect'
 
 const runtime = local({
-  builtins: [
-    ...builtinPlugins,
+  builtins: distribution => [
+    ...distribution,
     builtin({ id: 'agent-loop', description: 'Native loop', enabledByDefault: true, config: Schema.Struct({}), plugins: () => [agentLoopPlugin()] }),
     // A workspace plugin or tools-core must contribute `workspace.root`; the CLI runs there.
   ],
@@ -135,7 +135,9 @@ choose browser sign-in.
    with `freshSession: true`. A report that carries Vibe's own normalized gateway diagnostic (`Vibe provider temporarily
    unavailable (HTTP 502); …` or the malformed-HTML one, `protocol-vibe.ts`) becomes the run's whole reason: that report
    already dropped the gateway's page, and the CLI's stderr for it is the page itself, so nothing is appended and nothing
-   is retried. Every other reported failure keeps its existing message.
+   is retried. Every other reported failure keeps its existing message. A Claude Code turn whose CLI exits cleanly before
+   printing its `result` line, or a `codex exec` turn before its `turn.completed` line (`ExternalProtocol.resultLine`),
+   fails with the way out instead of completing with no answer: a signal or a non-zero exit keeps its own outcome.
 
 The session marker is the only extra thread state: no new storage. A thread moved between processes keeps resuming the
 same CLI session.
@@ -398,6 +400,17 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
    decides when to stop). Its own permission flags are what `args` is for. notrecode's tools reach it through the MCP
    gateway (`agent-runtimes.mcpGateway`, Claude Code and Codex): `notre mcp serve` with the turn's `NOTRE_THREAD_ID` and
    `NOTRE_RUN_ID`, so each call runs in that thread, under the thread's own approval mode.
+8. **An account switch never loses context, and never asks.** Every account here is the owner's, so a carry moves the
+   transcript without a prompt (Claude Code's session file and folder, found by a checked id); a runtime that never
+   resumes gets no brief. The brief follows t3code's portable handoff (a budgeted selection and a pointer to the rest)
+   and Letta's split of a small always-present block from search tools; DSH and Pi keep context by owning the
+   transcript, which a CLI runtime cannot.
+9. **Broken Codex state is repaired, not explained.** `codex app-server` exits at initialize when
+   `~/.codex/*.sqlite-{shm,wal}` are empty directories; notrecode creates none (it mirrors no Codex home), and
+   `packages/agent-runtime-contracts/src/codex-state-store.ts` removes them before a turn or a quota probe.
+10. **A model that narrates a context limit is routed away, not patched.** `gpt-6.1-terra` stops long multi-phase
+    delegation briefs at a few percent of its 500k window and says its context is used up; the same model through Codex
+    CLI reads past 600k without the claim. Keep it for bounded single-purpose turns.
 
 ## Tests
 

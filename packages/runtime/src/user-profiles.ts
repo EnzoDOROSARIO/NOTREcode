@@ -1,5 +1,5 @@
 import { ApprovalModes, approvalModes, type ApprovalMode } from '@notrecode/runtime-contracts/approvals'
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Option, Record, Result, Schema } from 'effect'
 import { ProfileParts } from './profile-parts.ts'
 import { sharedProfileProblem } from './shared-profile.ts'
 import type {
@@ -15,7 +15,7 @@ import type {
 } from './config.ts'
 
 /**
- * Named user profiles (`notre --profile alex`): a shareable set of config values and plugin switches layered between the
+ * Named user profiles (`notre --profile mine`): a shareable set of config values and plugin switches layered between the
  * installation and the project (defaults → installation → profile → project → thread). A profile committed in a project
  * is the shared base; a same-named profile in the home lays the person's own settings (accounts included) over it, never
  * the other way around. Not the runtime's deployment profiles (`local`, `server`, `worker` in `profiles.ts`), which
@@ -227,41 +227,41 @@ const setsPart = (options: { readonly document: UserProfileFile; readonly part: 
  * The parts one entry keeps, refusing an unknown part or one the document never sets (a partial overlay nobody can
  * honour). Pure and exported: `profiles.import` previews a `use` with the same rules boot applies.
  */
-const partsOf = (options: {
+const partsOf = Effect.fn('parts of')(function* (options: {
   readonly profile: string
   readonly entry: string
   readonly document: UserProfileFile
   readonly parts: ReadonlyArray<string> | null
-}): Effect.Effect<ReadonlyArray<ProfilePart>, ProfileOverlayIncomplete> =>
-  Effect.gen(function* () {
-    if (options.parts === null) return allParts
-    const unknown = options.parts.filter(part => !isPart(part))
-    if (unknown.length > 0)
-      return yield* new ProfileOverlayIncomplete({
-        profile: options.profile,
-        entry: options.entry,
-        parts: [...options.parts],
-        message: `${options.entry}: ${unknown.join(', ')} is not a part of a profile`,
-        hint: `A profile contributes ${allParts.join(', ')}: write \`${parseExtendsEntry(options.entry).name}[${allParts.join(',')}]\`, or drop the brackets to take all of it.`,
-      })
-    const named = options.parts.filter(isPart)
-    const unset = named.filter(part => !setsPart({ document: options.document, part }))
-    if (unset.length > 0) {
-      // What it does define decides the fix: naming a part it never sets is one bracket away from the entry that works.
-      const defined = allParts.filter(part => setsPart({ document: options.document, part }))
-      return yield* new ProfileOverlayIncomplete({
-        profile: options.profile,
-        entry: options.entry,
-        parts: [...named],
-        message: `${parseExtendsEntry(options.entry).name} sets no ${unset.join(', ')}, so ${options.entry} has nothing to take`,
-        hint:
-          defined.length === 0
-            ? `${parseExtendsEntry(options.entry).name} sets nothing a profile contributes (${allParts.join(', ')}): drop the entry.`
-            : `Keep only what it defines (${defined.join(', ')}), or drop the brackets to take all of it.`,
-      })
-    }
-    return named
-  })
+}): Effect.fn.Return<ReadonlyArray<ProfilePart>, ProfileOverlayIncomplete> {
+  if (options.parts === null) return allParts
+  const unknown = options.parts.filter(part => !isPart(part))
+  if (unknown.length > 0)
+    return yield* new ProfileOverlayIncomplete({
+      profile: options.profile,
+      entry: options.entry,
+      parts: [...options.parts],
+      message: `${options.entry}: ${unknown.join(', ')} is not a part of a profile`,
+      hint: `A profile contributes ${allParts.join(', ')}: write \`${parseExtendsEntry(options.entry).name}[${allParts.join(',')}]\`, or drop the brackets to take all of it.`,
+    })
+  const named = options.parts.filter(isPart)
+  const unset = named.filter(part => !setsPart({ document: options.document, part }))
+  if (unset.length > 0) {
+    // What it does define decides the fix: naming a part it never sets is one bracket away from the entry that works.
+    const defined = allParts.filter(part => setsPart({ document: options.document, part }))
+    return yield* new ProfileOverlayIncomplete({
+      profile: options.profile,
+      entry: options.entry,
+      parts: [...named],
+      message: `${parseExtendsEntry(options.entry).name} sets no ${unset.join(', ')}, so ${options.entry} has nothing to take`,
+      hint:
+        defined.length === 0
+          ? `${parseExtendsEntry(options.entry).name} sets nothing a profile contributes (${allParts.join(', ')}): drop the entry.`
+          : `Keep only what it defines (${defined.join(', ')}), or drop the brackets to take all of it.`,
+    })
+  }
+
+  return named
+})
 
 /** One entry's parts, parsed and validated against the document it names. */
 const partsFor = (options: { readonly profile: string; readonly entry: string; readonly document: UserProfileFile }) =>
@@ -338,7 +338,7 @@ const maxDepth = 8
  * accounts, theme and overrides at home. A name nobody has fails when this invocation asked for it (`--profile`,
  * `NOTRECODE_PROFILE`); a stale default only reports `source: 'missing'`, so one deleted file never stops every boot.
  */
-const resolve = <E, R>(options: {
+const resolve = Effect.fn('runtime resolve')(function* <E, R>(options: {
   readonly name: string
   readonly selectedBy: ProfileSelectedBy
   /** Reads `<home>/profiles/<name>.json` (`home`) or `<project>/.notrecode/profiles/<name>.json` (`project`; none when the project does not load). */
@@ -355,203 +355,206 @@ const resolve = <E, R>(options: {
    * every resolution, beneath the installation, the user profiles and the project, and nobody selects it.
    */
   readonly distributionFile: string
-}) =>
-  Effect.gen(function* () {
-    const find = (name: string) =>
-      Effect.gen(function* () {
-        const home = yield* options.read('home', name)
-        if (Option.isSome(home)) return Option.some<ProfileDocument>({ ...home.value, source: 'home' })
-        const project = yield* options.read('project', name)
-        if (Option.isSome(project)) return Option.some<ProfileDocument>({ ...project.value, source: 'project' })
-        const builtin = builtinProfiles.find(profile => profile.name === name)
-        return builtin === undefined ? Option.none<ProfileDocument>() : Option.some<ProfileDocument>({ document: builtin, source: 'builtin', file: null })
-      })
-    /**
-     * The composition of one profile: every document that applies, base first, each with the parts its entry asked for.
-     * `forbidden` names close an implicit same-name loop (the stacked project copy under its home profile).
-     */
-    const compositionOf = (top: ProfileDocument, forbidden: ReadonlySet<string>) =>
-      Effect.gen(function* () {
-        /**
-         * One entry's document. A qualified key (`team/team-default`) is a snapshot embedded in the document that names
-         * it, so it resolves against that map alone — never a path, a URL or a store lookup. An unqualified name reads
-         * the home, the project, then the built-ins, as it always has.
-         */
-        const findEntry = (input: { readonly declaring: ProfileDocument; readonly name: string }) =>
-          Effect.gen(function* () {
-            if (!isQualifiedEntry(input.name)) return yield* find(input.name)
-            const snapshot = input.declaring.document.imports?.[input.name]
-            return snapshot === undefined
-              ? Option.none<ProfileDocument>()
-              : Option.some<ProfileDocument>({
-                  document: snapshotDocument(snapshot),
-                  source: input.declaring.source,
-                  file: input.declaring.file,
-                  key: input.name,
-                })
-          })
-        /**
-         * Depth-first, entries left to right, so a parent applies before the entry that asked for it (and later entries
-         * win). A name already applied is not applied twice; the parts of its second mention would be a surprise, so a
-         * repeat keeps the first. Returns the documents in application order.
-         */
-        const walk = (input: {
-          readonly document: ProfileDocument
-          readonly parts: ReadonlyArray<ProfilePart>
-          readonly via: string
-          readonly path: ReadonlyArray<string>
-          readonly applied: ReadonlyArray<ProfileDocument>
-        }): Effect.Effect<
-          ReadonlyArray<{ readonly document: ProfileDocument; readonly parts: ReadonlyArray<ProfilePart>; readonly via: string }>,
-          UserProfileFailure | E,
-          R
-        > =>
-          Effect.gen(function* () {
-            const self = input.document.document
-            if (self.extends !== undefined && self.use !== undefined)
-              return yield* new ProfileOverlayIncomplete({
-                profile: options.name,
-                entry: self.name,
-                parts: [],
-                message: `${self.name} sets both \`extends\` and \`use\``,
-                hint: `Keep \`extends\` for one parent, or \`use\` for several: \`"use": ["${self.extends}"]\` reads the same.`,
+}) {
+  const find = (name: string) =>
+    Effect.gen(function* () {
+      const home = yield* options.read('home', name)
+      if (Option.isSome(home)) return Option.some<ProfileDocument>({ ...home.value, source: 'home' })
+      const project = yield* options.read('project', name)
+
+      if (Option.isSome(project)) return Option.some<ProfileDocument>({ ...project.value, source: 'project' })
+      const builtin = builtinProfiles.find(profile => profile.name === name)
+      return builtin === undefined ? Option.none<ProfileDocument>() : Option.some<ProfileDocument>({ document: builtin, source: 'builtin', file: null })
+    })
+  /**
+   * The composition of one profile: every document that applies, base first, each with the parts its entry asked for.
+   * `forbidden` names close an implicit same-name loop (the stacked project copy under its home profile).
+   */
+  const compositionOf = (top: ProfileDocument, forbidden: ReadonlySet<string>) =>
+    Effect.gen(function* () {
+      /**
+       * One entry's document. A qualified key (`team/team-default`) is a snapshot embedded in the document that names
+       * it, so it resolves against that map alone — never a path, a URL or a store lookup. An unqualified name reads
+       * the home, the project, then the built-ins, as it always has.
+       */
+      const findEntry = (input: { readonly declaring: ProfileDocument; readonly name: string }) =>
+        Effect.gen(function* () {
+          if (!isQualifiedEntry(input.name)) return yield* find(input.name)
+
+          const snapshot = input.declaring.document.imports?.[input.name]
+          return snapshot === undefined
+            ? Option.none<ProfileDocument>()
+            : Option.some<ProfileDocument>({
+                document: snapshotDocument(snapshot),
+                source: input.declaring.source,
+                file: input.declaring.file,
+                key: input.name,
               })
-            const entries = self.use ?? (self.extends === undefined ? [] : [self.extends])
-            const gathered: Array<{ readonly document: ProfileDocument; readonly parts: ReadonlyArray<ProfilePart>; readonly via: string }> = []
-            // Sequential on purpose: `use` is ordered, and an entry's parents must apply before the entry itself.
-            // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
-            for (const entry of entries) {
-              const parsed = parseExtendsEntry(entry)
-              const path = [...input.path, parsed.name]
-              if (input.path.includes(parsed.name) || forbidden.has(parsed.name) || path.length > maxDepth)
-                return yield* new ProfileCycle({
-                  profile: options.name,
-                  path,
-                  message: `${options.name} composes a cycle or a chain deeper than ${maxDepth}: ${[...input.path, parsed.name].join(' → ')}`,
-                  hint: `Remove the \`use\` entry that closes the loop in ${input.document.file ?? parsed.name}: ${parsed.name} is already being composed.`,
-                })
-              const parent = yield* findEntry({ declaring: input.document, name: parsed.name })
-              if (Option.isNone(parent)) {
-                const names = yield* options.available
-                // A qualified key never falls back to a lookup: a snapshot this document does not embed is a pin that
-                // has to be taken again, not a profile to create here.
-                const qualified = isQualifiedEntry(parsed.name)
-                return yield* new ProfileMissing({
-                  profile: options.name,
-                  missing: parsed.name,
-                  available: [...names],
-                  message: `${input.document.document.name} composes ${parsed.name}, which does not exist${qualified ? ' in it' : ''}`,
-                  hint: qualified
-                    ? `${parsed.name} is a snapshot of another installation's profile, and ${input.document.file ?? input.document.document.name} embeds nothing under that key: take \`notre profiles export --resolved ${parsed.name.slice(parsed.name.indexOf('/') + 1)}\` there and re-create this profile with \`--imports ${parsed.name.slice(0, parsed.name.indexOf('/'))}=<that share>\`.`
-                    : `Create it (\`notre profiles create ${parsed.name}\`), or use one of ${names.join(', ')} (\`notre profiles list\`).`,
-                })
-              }
-              // A narrowed entry narrows what it composes too: taking `plugins` from a profile takes only `plugins`
-              // from everything below it, so no further approval mode sneaks back in. A document below that sets none
-              // of the narrowed parts contributes nothing (its own parents may still set one); only the document named
-              // by the entry itself must set every part the entry asks for.
-              const wanted: ReadonlyArray<ProfilePart> =
-                input.parts.length === allParts.length && parsed.parts !== null
-                  ? parsed.parts.filter(isPart)
-                  : input.parts.filter(part => parsed.parts === null || parsed.parts.includes(part))
-              const document = parent.value
-              if (gathered.some(each => keyOf(each.document) === parsed.name) || input.applied.some(each => keyOf(each) === parsed.name)) continue
-              const direct = input.path.length === 1
-              const parts = direct
-                ? yield* partsFor({ profile: options.name, entry, document: document.document })
-                : wanted.filter(part => setsPart({ document: document.document, part }))
-              const nested = yield* walk({ document, parts, via: entry, path, applied: [...input.applied, document] })
-              gathered.push(...nested, ...(parts.length === 0 ? [] : [{ document, parts, via: entry }]))
-            }
-            return gathered
-          })
-        const contributions = yield* walk({ document: top, parts: allParts, via: top.document.name, path: [top.document.name], applied: [top] })
-        return contributions
-      })
-    const home = yield* options.read('home', options.name)
-    const project = yield* options.read('project', options.name)
-    const top = Option.isSome(home)
-      ? Option.some<ProfileDocument>({ ...home.value, source: 'home' })
-      : Option.isSome(project)
-        ? Option.some<ProfileDocument>({ ...project.value, source: 'project' })
-        : Option.map(Option.fromNullishOr(builtinProfiles.find(profile => profile.name === options.name)), (document): ProfileDocument => ({
-            document,
-            source: 'builtin',
-            file: null,
-          }))
-    if (Option.isNone(top)) {
-      const names = yield* options.available
-      if (options.selectedBy === 'invocation' && options.strict !== false)
-        return yield* new UserProfileProblem({
-          profile: options.name,
-          message: `no profile is named ${options.name}`,
-          hint: `Use one of ${names.join(', ')} (\`notre profiles list\`), or create it: \`notre profiles create ${options.name}\`.`,
         })
-      const missing: ResolvedProfile = {
-        active: { name: options.name, selectedBy: options.selectedBy, source: 'missing', file: null, chain: [], builtinIds: [] },
-        config: {},
-        document: { format: 'notrecode.profile', version: 1, name: options.name },
-        // No profile was layered; the distribution's defaults still are, which is what a boot with a stale default runs.
-        layers: [{ source: 'distribution', file: options.distributionFile }],
-        accounts: [],
-        contributions: [],
-      }
-      return missing
+      /**
+       * Depth-first, entries left to right, so a parent applies before the entry that asked for it (and later entries
+       * win). A name already applied is not applied twice; the parts of its second mention would be a surprise, so a
+       * repeat keeps the first. Returns the documents in application order.
+       */
+      const walk = (input: {
+        readonly document: ProfileDocument
+        readonly parts: ReadonlyArray<ProfilePart>
+        readonly via: string
+        readonly path: ReadonlyArray<string>
+        readonly applied: ReadonlyArray<ProfileDocument>
+      }): Effect.Effect<
+        ReadonlyArray<{ readonly document: ProfileDocument; readonly parts: ReadonlyArray<ProfilePart>; readonly via: string }>,
+        UserProfileFailure | E,
+        R
+      > =>
+        Effect.gen(function* () {
+          const self = input.document.document
+          if (self.extends !== undefined && self.use !== undefined)
+            return yield* new ProfileOverlayIncomplete({
+              profile: options.name,
+              entry: self.name,
+              parts: [],
+              message: `${self.name} sets both \`extends\` and \`use\``,
+              hint: `Keep \`extends\` for one parent, or \`use\` for several: \`"use": ["${self.extends}"]\` reads the same.`,
+            })
+          const entries = self.use ?? (self.extends === undefined ? [] : [self.extends])
+          const gathered: Array<{ readonly document: ProfileDocument; readonly parts: ReadonlyArray<ProfilePart>; readonly via: string }> = []
+          // Sequential on purpose: `use` is ordered, and an entry's parents must apply before the entry itself.
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
+          for (const entry of entries) {
+            const parsed = parseExtendsEntry(entry)
+            const path = [...input.path, parsed.name]
+            if (input.path.includes(parsed.name) || forbidden.has(parsed.name) || path.length > maxDepth)
+              return yield* new ProfileCycle({
+                profile: options.name,
+                path,
+                message: `${options.name} composes a cycle or a chain deeper than ${maxDepth}: ${[...input.path, parsed.name].join(' → ')}`,
+                hint: `Remove the \`use\` entry that closes the loop in ${input.document.file ?? parsed.name}: ${parsed.name} is already being composed.`,
+              })
+            const parent = yield* findEntry({ declaring: input.document, name: parsed.name })
+            if (Option.isNone(parent)) {
+              const names = yield* options.available
+              // A qualified key never falls back to a lookup: a snapshot this document does not embed is a pin that
+              // has to be taken again, not a profile to create here.
+              const qualified = isQualifiedEntry(parsed.name)
+              return yield* new ProfileMissing({
+                profile: options.name,
+                missing: parsed.name,
+                available: [...names],
+                message: `${input.document.document.name} composes ${parsed.name}, which does not exist${qualified ? ' in it' : ''}`,
+                hint: qualified
+                  ? `${parsed.name} is a snapshot of another installation's profile, and ${input.document.file ?? input.document.document.name} embeds nothing under that key: take \`notre profiles export --resolved ${parsed.name.slice(parsed.name.indexOf('/') + 1)}\` there and re-create this profile with \`--imports ${parsed.name.slice(0, parsed.name.indexOf('/'))}=<that share>\`.`
+                  : `Create it (\`notre profiles create ${parsed.name}\`), or use one of ${names.join(', ')} (\`notre profiles list\`).`,
+              })
+            }
+            // A narrowed entry narrows what it composes too: taking `plugins` from a profile takes only `plugins`
+            // from everything below it, so no further approval mode sneaks back in. A document below that sets none
+            // of the narrowed parts contributes nothing (its own parents may still set one); only the document named
+            // by the entry itself must set every part the entry asks for.
+            const wanted: ReadonlyArray<ProfilePart> =
+              input.parts.length === allParts.length && parsed.parts !== null
+                ? parsed.parts.filter(isPart)
+                : input.parts.filter(part => parsed.parts === null || parsed.parts.includes(part))
+            const document = parent.value
+            if (gathered.some(each => keyOf(each.document) === parsed.name) || input.applied.some(each => keyOf(each) === parsed.name)) continue
+            const direct = input.path.length === 1
+            const parts = direct
+              ? yield* partsFor({ profile: options.name, entry, document: document.document })
+              : wanted.filter(part => setsPart({ document: document.document, part }))
+            const nested = yield* walk({ document, parts, via: entry, path, applied: [...input.applied, document] })
+            gathered.push(...nested, ...(parts.length === 0 ? [] : [{ document, parts, via: entry }]))
+          }
+
+          return gathered
+        })
+      const contributions = yield* walk({ document: top, parts: allParts, via: top.document.name, path: [top.document.name], applied: [top] })
+
+      return contributions
+    })
+  const home = yield* options.read('home', options.name)
+  const project = yield* options.read('project', options.name)
+  const top = Option.isSome(home)
+    ? Option.some<ProfileDocument>({ ...home.value, source: 'home' })
+    : Option.isSome(project)
+      ? Option.some<ProfileDocument>({ ...project.value, source: 'project' })
+      : Option.map(Option.fromNullishOr(builtinProfiles.find(profile => profile.name === options.name)), (document): ProfileDocument => ({
+          document,
+          source: 'builtin',
+          file: null,
+        }))
+  if (Option.isNone(top)) {
+    const names = yield* options.available
+    if (options.selectedBy === 'invocation' && options.strict !== false)
+      return yield* new UserProfileProblem({
+        profile: options.name,
+        message: `no profile is named ${options.name}`,
+        hint: `Use one of ${names.join(', ')} (\`notre profiles list\`), or create it: \`notre profiles create ${options.name}\`.`,
+      })
+    const missing: ResolvedProfile = {
+      active: { name: options.name, selectedBy: options.selectedBy, source: 'missing', file: null, chain: [], builtinIds: [] },
+      config: {},
+      document: { format: 'notrecode.profile', version: 1, name: options.name },
+      // No profile was layered; the distribution's defaults still are, which is what a boot with a stale default runs.
+      layers: [{ source: 'distribution', file: options.distributionFile }],
+      accounts: [],
+      contributions: [],
     }
-    const topDocs = yield* compositionOf(top.value, new Set())
-    const base: Option.Option<ProfileDocument> =
-      Option.isSome(home) && Option.isSome(project) ? Option.some<ProfileDocument>({ ...project.value, source: 'project' }) : Option.none()
-    // The committed copy is the base the personal one composes from, so its settings apply first and stay where home is silent.
-    // Each document applies once, deepest first: the base's composition, the base, the composition, then the profile itself.
-    const baseDocs = Option.isNone(base) ? [] : yield* compositionOf(base.value, new Set([options.name]))
-    const applied: ReadonlyArray<{ readonly document: ProfileDocument; readonly parts: ReadonlyArray<ProfilePart>; readonly via: string }> = [
-      ...baseDocs,
-      ...Option.match(base, { onNone: () => [], onSome: each => [{ document: each, parts: allParts, via: each.document.name }] }),
-      ...topDocs,
-      { document: top.value, parts: allParts, via: top.value.document.name },
-    ].filter(
-      (each, index, all) =>
-        all.findIndex(
-          other =>
-            other.document.source === each.document.source && other.document.file === each.document.file && keyOf(other.document) === keyOf(each.document),
-        ) === index,
-    )
-    const config = applied.reduce<ProfileConfig>((acc, each) => layer(acc, contribute({ document: each.document.document, parts: each.parts })), {})
-    const contributions: ReadonlyArray<ProfileContribution> = applied.map((each, index) => ({
-      // A snapshot answers to the key that pins it (`team/team-default`), which is what `via` and the reader show.
-      profile: keyOf(each.document),
-      source: each.document.source,
-      file: each.document.file,
-      parts: each.parts,
-      via: each.via,
-      order: index + 1,
-    }))
-    // Nearest first, as every profile reader has always printed it: the last entry of a `use` list wins, so it is nearest.
-    const chain = contributions
-      .map(each => each.profile)
-      .filter(name => name !== options.name)
-      .toReversed()
-      .filter((name, index, all) => all.indexOf(name) === index)
-    const resolved: ResolvedProfile = {
-      active: {
-        name: options.name,
-        selectedBy: options.selectedBy,
-        source: top.value.source,
-        file: top.value.file,
-        chain,
-        builtinIds: Object.keys(config.plugins?.builtin ?? {}),
-      },
-      config,
-      document: top.value.document,
-      layers: [
-        { source: 'distribution' as const, file: options.distributionFile },
-        ...applied.map(each => ({ source: each.document.source, file: each.document.file })),
-      ].filter((layer, index, all) => all.findIndex(other => other.source === layer.source && other.file === layer.file) === index),
-      contributions,
-      accounts: declaredIn(applied.map(each => ({ document: each.document.document, parts: each.parts }))),
-    }
-    return resolved
-  })
+    return missing
+  }
+  const topDocs = yield* compositionOf(top.value, new Set())
+  const base: Option.Option<ProfileDocument> =
+    Option.isSome(home) && Option.isSome(project) ? Option.some<ProfileDocument>({ ...project.value, source: 'project' }) : Option.none()
+  // The committed copy is the base the personal one composes from, so its settings apply first and stay where home is silent.
+  // Each document applies once, deepest first: the base's composition, the base, the composition, then the profile itself.
+  const baseDocs = Option.isNone(base) ? [] : yield* compositionOf(base.value, new Set([options.name]))
+
+  const applied: ReadonlyArray<{ readonly document: ProfileDocument; readonly parts: ReadonlyArray<ProfilePart>; readonly via: string }> = [
+    ...baseDocs,
+    ...Option.toArray(Option.map(base, each => ({ document: each, parts: allParts, via: each.document.name }))),
+    ...topDocs,
+    { document: top.value, parts: allParts, via: top.value.document.name },
+  ].filter(
+    (each, index, all) =>
+      all.findIndex(
+        other => other.document.source === each.document.source && other.document.file === each.document.file && keyOf(other.document) === keyOf(each.document),
+      ) === index,
+  )
+  const config = applied.reduce<ProfileConfig>((acc, each) => layer(acc, contribute({ document: each.document.document, parts: each.parts })), {})
+  const contributions: ReadonlyArray<ProfileContribution> = applied.map((each, index) => ({
+    // A snapshot answers to the key that pins it (`team/team-default`), which is what `via` and the reader show.
+    profile: keyOf(each.document),
+    source: each.document.source,
+    file: each.document.file,
+    parts: each.parts,
+    via: each.via,
+    order: index + 1,
+  }))
+  // Nearest first, as every profile reader has always printed it: the last entry of a `use` list wins, so it is nearest.
+  const chain = contributions
+    .map(each => each.profile)
+    .filter(name => name !== options.name)
+    .toReversed()
+    .filter((name, index, all) => all.indexOf(name) === index)
+  const resolved: ResolvedProfile = {
+    active: {
+      name: options.name,
+      selectedBy: options.selectedBy,
+      source: top.value.source,
+      file: top.value.file,
+      chain,
+      builtinIds: Object.keys(config.plugins?.builtin ?? {}),
+    },
+    config,
+    document: top.value.document,
+    layers: [
+      { source: 'distribution' as const, file: options.distributionFile },
+      ...applied.map(each => ({ source: each.document.source, file: each.document.file })),
+    ].filter((layer, index, all) => all.findIndex(other => other.source === layer.source && other.file === layer.file) === index),
+    contributions,
+    accounts: declaredIn(applied.map(each => ({ document: each.document.document, parts: each.parts }))),
+  }
+  return resolved
+})
 
 /** Declared accounts over the applied documents: a later one (the person's home profile) replaces a name it sets again. */
 const declaredIn = (
@@ -583,9 +586,10 @@ const overlay = (options: {
   // catalog and boot order (`builtins.ts`), not an installation setting: layering them would hand every boot 67 config
   // ids to validate, including ones the entry point at hand ships no code for.
   // `source` and `version` say where an install fetches the entry (plans/work/cli-core-split.md S2); a boot reads neither, so
-  // an entry that sets only them is as unswitched as an empty one.
+  // an entry that sets only them is as unswitched as an empty one. Its `enabled` is the entry's default (`builtins.ts`
+  // `fromDistribution`), not a switch: layered here it would read as a person's explicit off.
   const listed = distribution.plugins?.builtin ?? {}
-  const switched = Object.fromEntries(Object.entries(listed).filter(([, settings]) => settings.enabled !== undefined || settings.config !== undefined))
+  const switched = Record.filterMap(listed, settings => (settings.config === undefined ? Result.failVoid : Result.succeed({ config: settings.config })))
   const defaults = distribution.plugins === undefined ? distribution : { ...distribution, plugins: { ...distribution.plugins, builtin: switched } }
   const merged = layer(layer(defaults, { plugins: installation.plugins ?? {} }), options.profile?.config ?? {})
   const installationMode = installation.approvals?.mode ?? defaults.approvals?.mode

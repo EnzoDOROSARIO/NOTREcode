@@ -1,13 +1,21 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { inboxCounts, inboxList, notificationsSend } from '@notrecode/inbox/contracts'
 import { pushPublicKey } from '@notrecode/inbox/web-push'
-import { uiContributions, uiModule } from '@notrecode/runtime-contracts/ui'
-import { contribute, defineOperation, definePlugin, Kernel } from '@notrecode/kernel'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsStart } from '@notrecode/runs'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Layer, Option, Schema } from 'effect'
-import { builtin, builtinPlugins, local, operationsExplain, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'
+import { fromDistribution } from '../src/builtins.ts'
+import { builtin, local, operationsExplain, type ProfileOptions, type Runtime, runtimeInfo, distributionBuiltins } from '../src/index.ts'
 import { environment, platform, scratch, shoutPlugin } from './harness.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
   options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home })))))
@@ -49,6 +57,7 @@ const runtimeEntry = builtin({
 const isPresent = (id: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
+
     return Option.isSome(yield* Effect.option(kernel.operation(id)))
   })
 
@@ -69,6 +78,53 @@ describe('built-in plugins', () => {
           const tools = yield* kernel.invokeEncoded('tools.ids', {})
           assert.include(JSON.stringify(tools), 'drop.send')
           assert.isTrue(yield* isPresent('drop.watch'))
+        }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a built-in the distribution ships off is still turned on by a requirement, and a person’s own off still wins', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      // The loop declares itself on; the distribution ships it off, which is a default and not a person's choice.
+      const builtins = fromDistribution({
+        declared: [...builtinPlugins, { ...loopEntry, enabledByDefault: true }, runtimeEntry],
+        ids: [...builtinPlugins.map(entry => entry.id), 'fixture-loop', 'fixture-runtime'],
+        shipped: { 'fixture-loop': false },
+      })
+      const profile = { project: dirs.project, pluginLoad: 'off', builtins: () => builtins, onlyBuiltins: ['fixture-runtime', 'fixture-loop'] } as const
+      const ids = Effect.gen(function* () {
+        const kernel = yield* Kernel
+
+        return (yield* kernel.invoke(runtimeInfo, {})).plugins.builtin
+      })
+      yield* session({ home: dirs.home, profile, use: Effect.map(ids, loaded => assert.notInclude(loaded, 'fixture-loop', 'shipped off')) })
+      yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'fixture-runtime': { enabled: true } } } })
+      yield* session({ home: dirs.home, profile, use: Effect.map(ids, loaded => assert.includeMembers([...loaded], ['fixture-loop', 'fixture-runtime'])) })
+      yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'fixture-runtime': { enabled: true }, 'fixture-loop': { enabled: false } } } })
+      yield* session({ home: dirs.home, profile, use: Effect.map(ids, loaded => assert.notInclude(loaded, 'fixture-runtime', 'an explicit off orphans it')) })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('an entry hosted only by the server profile stays off in a local session even when switched on', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const serverOnly = builtin({
+        id: 'fixture-server-only',
+        description: 'fixture: a coordinator only a long-lived host binds',
+        enabledByDefault: false,
+        config: NoConfig,
+        profiles: ['server'],
+        plugins: () => [definePlugin({ id: 'fixture-server-only', version: '1.0.0', setup: Effect.succeed([]) })],
+      })
+      yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'fixture-server-only': { enabled: true } } } })
+      yield* session({
+        home: dirs.home,
+        profile: { project: dirs.project, pluginLoad: 'off', builtins: distribution => [...distribution, serverOnly] },
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const info = yield* kernel.invoke(runtimeInfo, {})
+          assert.notInclude(info.plugins.builtin, 'fixture-server-only', 'a local session never binds it')
         }),
       })
     }).pipe(Effect.provide(platform)),
@@ -97,6 +153,7 @@ describe('built-in plugins', () => {
               'triggers',
               'delegation',
               'goals',
+              'models',
               'decide',
               'plans',
               'handoff',
@@ -104,27 +161,28 @@ describe('built-in plugins', () => {
               'project-scripts',
               'host-monitor',
               'reviews',
+              'agent-loop',
+              'replay',
               'workflows',
               'agent-mail',
               'thread-notify',
-              'vision',
+              'artifacts',
               'workstream',
               'skills',
               'launcher',
               'web-tools',
-              'artifacts',
+              'drafts',
+              'members',
               'backup',
               'doctor',
               'secrets',
               'secret-stores',
-              'drafts',
-              'members',
-              'presence',
               'participants',
               'server-clients',
+              'ui-host',
               'docklayout',
               'webmcp',
-              'tui',
+              'tui-mcp',
               'web',
               'web-app',
               'web-auth',
@@ -139,6 +197,7 @@ describe('built-in plugins', () => {
               'diagrams',
               'fork-sync',
               'annotations',
+              'cli-repl',
               'comments',
               'keep-awake',
               'side-chat',
@@ -146,7 +205,6 @@ describe('built-in plugins', () => {
               'activity',
               'catch-up',
               'themes',
-              'tunnel',
               // Distributed last: it reads thread titles and publishes the low-space notice, so it loads once every plugin
               // it reads is up.
               'disk',
@@ -176,19 +234,16 @@ describe('built-in plugins', () => {
   )
 
   it.live(
-    "serves a built-in plugin's ui/ folder through ui.module, and contributes the leftovers settings section",
+    'contributes the leftovers settings section',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { leftovers: { enabled: true }, presence: { enabled: true } } } })
+        yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { leftovers: { enabled: true } } } })
         yield* session({
           home: dirs.home,
           profile: { project: dirs.project, pluginLoad: 'off' },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
-            const served = yield* kernel.invoke(uiModule, { plugin: 'presence', path: 'ui/watching.js' })
-            assert.strictEqual(served.contentType, 'text/javascript')
-            assert.include(served.source, 'presence.watch')
             const entries = (yield* kernel.invoke(uiContributions, {})).filter(entry => entry._tag === 'SettingsSection')
             assert.include(
               entries.map(entry => entry.id),
@@ -209,7 +264,7 @@ describe('built-in plugins', () => {
       yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'fixture-runtime': { enabled: true } } } })
       yield* session({
         home: dirs.home,
-        profile: { project: dirs.project, pluginLoad: 'off', builtins: [...builtinPlugins, loopEntry, runtimeEntry] },
+        profile: { project: dirs.project, pluginLoad: 'off', builtins: distribution => [...distribution, loopEntry, runtimeEntry] },
         use: Effect.gen(function* () {
           const kernel = yield* Kernel
           const ids = (yield* kernel.invoke(runtimeInfo, {})).plugins.builtin
@@ -231,7 +286,7 @@ describe('built-in plugins', () => {
         profile: {
           project: dirs.project,
           pluginLoad: 'off',
-          builtins: [...builtinPlugins, loopEntry, runtimeEntry],
+          builtins: distribution => [...distribution, loopEntry, runtimeEntry],
           onlyBuiltins: ['threads', 'fixture-runtime', 'inbox', 'budgets'],
         },
         use: Effect.gen(function* () {
@@ -312,6 +367,7 @@ describe('built-in plugins', () => {
         use: Effect.gen(function* () {
           const kernel = yield* Kernel
           const thread = yield* kernel.invoke(threadsCreate, { title: 'shout' })
+
           // The last call of the process: the runtime closes as soon as it returns.
           return (yield* kernel.invoke(runsStart, { kind: 'fixture.shout', input: { words: ['a'] }, threadId: thread.id })).runId
         }),

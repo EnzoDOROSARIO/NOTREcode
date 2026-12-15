@@ -1,7 +1,7 @@
 ---
 readme: plugins/handoff/README.md
-screenshots: apps/web/artifacts/desktop-branches-03-handoff.png, apps/web/artifacts/phone-branches-03-handoff.png
-recordings: apps/cli/artifacts/threads-tree-handoff.txt
+screenshots: plugins/handoff/artifacts/desktop-branches-03-handoff.png, plugins/handoff/artifacts/phone-branches-03-handoff.png
+recordings: plugins/handoff/artifacts/threads-tree-handoff.txt
 ---
 
 Hand a thread to another agent, runtime or model: continue it in place with the whole history, or start a linked thread from a compact brief.

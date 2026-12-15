@@ -1,4 +1,4 @@
-import { ParticipantSchema } from '@notrecode/kernel'
+import { ParticipantSchema } from '@notrecode/kernel/delegation'
 import type { Migration } from '@notrecode/storage'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -236,7 +236,7 @@ export const makeStore = Effect.gen(function* () {
               ...(filter.enabled === undefined ? [] : [sql`enabled = ${filter.enabled ? 1 : 0}`]),
               ...(filter.threadId === undefined ? [] : [sql`wake_thread = ${filter.threadId}`]),
               ...(filter.origin === undefined ? [] : [sql`origin = ${filter.origin}`]),
-            ])} ORDER BY created_at DESC, id DESC LIMIT 1000`,
+            ])} ORDER BY created_at DESC, rowid DESC LIMIT 1000`,
             decodeTriggers,
           ),
           rows => rows.map(row => ({ trigger: toTrigger(row), cursor: row.cursor }) satisfies StoredTrigger),
@@ -279,6 +279,7 @@ export const makeStore = Effect.gen(function* () {
           const rows = yield* sql`INSERT OR IGNORE INTO trigger_fires (id, trigger_id, trigger_name, at, outcome, reason, dedup_key, event, result, depth)
             VALUES (${fire.id}, ${fire.triggerId}, ${fire.triggerName}, ${fire.at}, ${fire.outcome}, ${fire.reason}, ${fire.dedupKey}, ${event}, NULL, ${fire.depth})
             RETURNING id`
+
           return rows.length > 0
         }),
       ),
@@ -372,7 +373,7 @@ export const makeStore = Effect.gen(function* () {
             sql`SELECT * FROM trigger_fires WHERE ${sql.and([
               ...(filter.id === undefined ? [] : [sql`trigger_id = ${filter.id}`]),
               ...(filter.outcomes === undefined ? [] : [sql.in('outcome', filter.outcomes)]),
-            ])} ORDER BY at DESC, id DESC LIMIT ${filter.limit}`,
+            ])} ORDER BY at DESC, rowid DESC LIMIT ${filter.limit}`,
             decodeFires,
           ),
           rows => rows.map(toFire),

@@ -79,53 +79,53 @@ const machineName = (args: ReadonlyArray<string>, fallback: { readonly platform:
  * `NOTRECODE_CACHE_SIGNER` + `NOTRECODE_CACHE_SIGNING_KEY`, so no file is needed). Without either, nothing is signed and
  * nothing is uploaded: an unsigned local pass still serves the inner loop under `--trust any`.
  */
-const signerFor = (
+const signerFor = Effect.fn('signer for')(function* (
   config: { readonly home: string; readonly dir: string; readonly signer: string; readonly seed: string; readonly signerFile: string },
   path: Path.Path,
-) =>
-  Effect.gen(function* () {
-    if (config.signer !== '' && config.seed !== '') return Stores.signerFromSeed({ name: config.signer, seed: config.seed }) satisfies Signer
-    const file = config.signerFile === '' ? signerFileOf({ home: config.home, dir: config.dir, path }) : config.signerFile
-    // `readSignerFile` answers `None` when the machine has no key file, which is the normal state on CI and on a fresh
-    // checkout: that is "nothing is signed", not a crash.
-    const stored = yield* readSignerFile(file).pipe(Effect.orElseSucceed(() => Option.none<SignerFile>()))
-    return Option.isNone(stored) ? undefined : signerOf(stored.value)
-  })
+) {
+  if (config.signer !== '' && config.seed !== '') return Stores.signerFromSeed({ name: config.signer, seed: config.seed }) satisfies Signer
+  const file = config.signerFile === '' ? signerFileOf({ home: config.home, dir: config.dir, path }) : config.signerFile
+  // `readSignerFile` answers `None` when the machine has no key file, which is the normal state on CI and on a fresh
+  // checkout: that is "nothing is signed", not a crash.
+  const stored = yield* readSignerFile(file).pipe(Effect.orElseSucceed(() => Option.none<SignerFile>()))
 
-const contextOf = (args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const config = yield* options
-    const host = yield* Host
-    const environment = yield* host.env
-    const urls = yield* CacheUrls.cacheUrls({ environment })
-    const signer = yield* signerFor(config, path)
-    const stores: Array<Store> = [
-      Stores.localStore(config.dir === '' ? path.join(config.home, '.cache/notrecode/task-cache') : config.dir),
-      ...remoteStores({
-        urls,
-        token: config.token,
-        team: config.team,
-        canWrite: signer !== undefined,
-        readTimeoutMs: CacheUrls.readTimeoutOf(environment),
-      }),
-    ]
-    const trustedText = yield* fs.readFileString(path.join(import.meta.dirname, trustedKeysFile))
-    const trusted = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(TrustedKeys))(trustedText)
-    const trustFlag = args.indexOf('--trust')
-    // A gate sets this in its environment, so a command line that never ran through `tooling/land` cannot weaken it.
-    const signedOnly = (yield* host.env)['NOTRECODE_CACHE_SIGNED_ONLY'] === '1'
-    return {
-      cwd: path.resolve(import.meta.dirname, '../..'),
-      stores,
-      trust: signedOnly || (trustFlag >= 0 && args[trustFlag + 1] === 'signed') ? 'signed' : 'any',
-      trusted,
-      signer,
-      environment: yield* host.env,
-      read: !args.includes('--no-read'),
-    } satisfies CacheContext
-  })
+  return Option.isNone(stored) ? undefined : signerOf(stored.value)
+})
+
+const contextOf = Effect.fn('context of')(function* (args: ReadonlyArray<string>) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const config = yield* options
+  const host = yield* Host
+  const environment = yield* host.env
+  const urls = yield* CacheUrls.cacheUrls({ environment })
+  const signer = yield* signerFor(config, path)
+  const stores: Array<Store> = [
+    Stores.localStore(config.dir === '' ? path.join(config.home, '.cache/notrecode/task-cache') : config.dir),
+    ...CacheUrls.remoteStores({
+      urls,
+      token: config.token,
+      team: config.team,
+      canWrite: signer !== undefined,
+      readTimeoutMs: CacheUrls.readTimeoutOf(environment),
+    }),
+  ]
+  const trustedText = yield* fs.readFileString(path.join(import.meta.dirname, trustedKeysFile))
+  const trusted = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(TrustedKeys))(trustedText)
+  const trustFlag = args.indexOf('--trust')
+  // A gate sets this in its environment, so a command line that never ran through `tooling/land` cannot weaken it.
+  const signedOnly = (yield* host.env)['NOTRECODE_CACHE_SIGNED_ONLY'] === '1'
+
+  return {
+    cwd: path.resolve(import.meta.dirname, '../..'),
+    stores,
+    trust: signedOnly || (trustFlag >= 0 && args[trustFlag + 1] === 'signed') ? 'signed' : 'any',
+    trusted,
+    signer,
+    environment: yield* host.env,
+    read: !args.includes('--no-read'),
+  } satisfies CacheContext
+})
 
 const positional = (args: ReadonlyArray<string>) =>
   args.filter(
@@ -170,48 +170,47 @@ const reportTypecheck = Effect.fn('cache report typecheck')(function* (outcome: 
 const report = (line: Report) => Console.log(JSON.stringify(line))
 
 /** The trusted-keys file this checkout reviews, and the machine's key file it reads. */
-const filesOf = () =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const config = yield* options
-    return {
-      trusted: path.join(import.meta.dirname, trustedKeysFile),
-      signer: config.signerFile === '' ? signerFileOf({ home: config.home, dir: config.dir, path }) : config.signerFile,
-    }
-  })
+const filesOf = Effect.fn('files of')(function* () {
+  const path = yield* Path.Path
+  const config = yield* options
+
+  return {
+    trusted: path.join(import.meta.dirname, trustedKeysFile),
+    signer: config.signerFile === '' ? signerFileOf({ home: config.home, dir: config.dir, path }) : config.signerFile,
+  }
+})
 
 /** Writes `trusted-keys.json` with one more public key: a commit is what enrols it, so this only edits the file. */
-const enroll = (args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const host = yield* Host
-    const files = yield* filesOf()
-    const existing = yield* readSignerFile(files.signer).pipe(
-      Effect.mapError(
-        () =>
-          new CacheUsage({
-            message: `no machine key at ${files.signer}`,
-            hint: 'Make one first: `node tooling/cache/main.ts keygen`, then enrol it.',
-          }),
-      ),
-    )
-    const stored = yield* Effect.fromNullishOr(existing).pipe(
-      Effect.mapError(() => new CacheUsage({ message: `no machine key at ${files.signer}`, hint: 'Run `node tooling/cache/main.ts keygen` first.' })),
-    )
-    const name = flag(args, '--name') ?? stored.value.name
-    const trusted = yield* fs.readFileString(files.trusted).pipe(
-      Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(TrustedKeys))),
-      Effect.orElseSucceed(() => ({ keys: [] })),
-    )
-    const verdict = enrollKey({ trusted, name, publicKey: stored.value.publicKey })
-    if ('refused' in verdict) return yield* new CacheUsage({ message: verdict.refused, hint: verdict.hint })
-    if (args.includes('--write') && verdict.changed) yield* fs.writeFileString(files.trusted, trustedKeysJson(verdict.trusted))
-    yield* report(args.includes('--write') ? { enrolled: name, changed: verdict.changed, file: files.trusted } : { enrolled: name, changed: verdict.changed })
-    if (verdict.changed)
-      yield* Console.error(`Commit ${path.relative(path.resolve(import.meta.dirname, '../..'), files.trusted)} to enrol ${name}; review it like code.`)
-    yield* host.setExitCode(0)
-  })
+const enroll = Effect.fn('cache enroll')(function* (args: ReadonlyArray<string>) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const host = yield* Host
+  const files = yield* filesOf()
+  const existing = yield* readSignerFile(files.signer).pipe(
+    Effect.mapError(
+      () =>
+        new CacheUsage({
+          message: `no machine key at ${files.signer}`,
+          hint: 'Make one first: `node tooling/cache/main.ts keygen`, then enrol it.',
+        }),
+    ),
+  )
+  const stored = yield* Effect.fromNullishOr(existing).pipe(
+    Effect.mapError(() => new CacheUsage({ message: `no machine key at ${files.signer}`, hint: 'Run `node tooling/cache/main.ts keygen` first.' })),
+  )
+  const name = flag(args, '--name') ?? stored.value.name
+  const trusted = yield* fs.readFileString(files.trusted).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(TrustedKeys))),
+    Effect.orElseSucceed(() => ({ keys: [] })),
+  )
+  const verdict = enrollKey({ trusted, name, publicKey: stored.value.publicKey })
+  if ('refused' in verdict) return yield* new CacheUsage({ message: verdict.refused, hint: verdict.hint })
+  if (args.includes('--write') && verdict.changed) yield* fs.writeFileString(files.trusted, trustedKeysJson(verdict.trusted))
+  yield* report(args.includes('--write') ? { enrolled: name, changed: verdict.changed, file: files.trusted } : { enrolled: name, changed: verdict.changed })
+  if (verdict.changed)
+    yield* Console.error(`Commit ${path.relative(path.resolve(import.meta.dirname, '../..'), files.trusted)} to enrol ${name}; review it like code.`)
+  yield* host.setExitCode(0)
+})
 
 const program = Effect.gen(function* () {
   const host = yield* Host

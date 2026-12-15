@@ -40,6 +40,7 @@ export class LoadApprovals extends Command.Service<LoadApprovals>()('members/Loa
     Effect.gen(function* () {
       const client = yield* KernelClient
       const thread = (yield* IslandParams)['threadId'] ?? ''
+
       return () =>
         thread === ''
           ? Effect.succeed(ApprovalsMessage.Failed({ message: 'Open this from a thread’s menu: it sets who needs approval in that thread.' }))
@@ -61,6 +62,7 @@ export class SetApprovals extends Command.Service<SetApprovals>()('members/SetAp
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread, policy }: { readonly thread: string; readonly policy: ApprovalPolicy }) =>
         client.invoke(threadsApprovalsSet, { thread, policy }).pipe(
           Effect.match({
@@ -77,6 +79,7 @@ export class AskApprovals extends Command.Service<AskApprovals>()('members/AskAp
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return () =>
         askPerson<ApprovalsMessage>(dialogs, {
           plugin: 'members',
@@ -145,10 +148,9 @@ export const approvalsComponent = Html.component({ name: 'ThreadApprovals', mode
       .class(classes(panelClasses.pageLane, phoneTargets))
       .children(
         PanelParts.header(h, header),
-        model.error === '' ? null : h.p.attr('role', 'alert').class(panelClasses.error).children(model.error),
-        access === null || chosen === undefined
-          ? null
-          : !access.rights.includes('manage')
+        model.error !== '' && h.p.attr('role', 'alert').class(panelClasses.error).children(model.error),
+        !(access === null || chosen === undefined) &&
+          (!access.rights.includes('manage')
             ? h.p.class(panelClasses.note).children(`${chosen.label}: ${chosen.hint} Only someone who manages the thread changes it.`)
             : h.div
                 .attr('role', 'group')
@@ -166,7 +168,7 @@ export const approvalsComponent = Html.component({ name: 'ThreadApprovals', mode
                       .on('click', ApprovalsMessage.Picked({ policy: choice.policy }))
                       .children(h.span.class(styles.label).children(choice.label), h.span.class(styles.hint).children(choice.hint)),
                   ),
-                ),
+                )),
       )
   },
 })

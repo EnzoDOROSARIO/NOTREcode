@@ -1,15 +1,19 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
-import { usageReport } from '@notrecode/observability'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { runsGet, runsList, runsPause, runsRecord, runsResume, runsRetry, runsWatch } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Duration, Effect, Fiber, Option, Ref, Schedule, Schema, Stream, type Scope } from 'effect'
 import { ExternalReceipt, ExternalTurnReceipt } from '../src/external-receipt.ts'
-import { vibeProtocol, ExternalTurnOutput } from '../src/index.ts'
+import { ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
+import { vibeProtocol } from '../src/index.ts'
 import { messagesOf, scratch, session, textOf, type Scratch, type SessionOptions } from './harness.ts'
 import { RunStates } from '@notrecode/runs/contracts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The volatile half of a turn — the session the CLI opened, how many tools it called, the failure it reported — is
@@ -77,6 +81,7 @@ describe.concurrent('an external turn recovers a committed receipt without rerun
                 // A pause that cannot be recorded must not fail the post it rode in on: this is the fixture's lever, not
                 // the operation's contract.
                 yield* Effect.forEach(running, run => kernel.invoke(runsPause, { runId: run.runId }).pipe(Effect.ignore), { discard: true })
+
                 return output
               }),
           }),
@@ -93,6 +98,7 @@ describe.concurrent('an external turn recovers a committed receipt without rerun
           const thread = yield* kernel.invoke(threadsCreate, { title: 'receipt replay' })
           yield* post(thread.id, 'read the readme')
           const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'vibe', wait: true })
+
           return { threadId: thread.id, runId: run.runId, state: run.state }
         }),
       )
@@ -110,6 +116,7 @@ describe.concurrent('an external turn recovers a committed receipt without rerun
           const done = yield* settled(parked.runId)
           const usage = yield* kernel.invoke(usageReport, { groupBy: 'thread' })
           const record = yield* kernel.invoke(runsRecord, { runId: parked.runId })
+
           return { done, usage, record, messages: yield* messagesOf(parked.threadId) }
         }),
       )
@@ -135,7 +142,7 @@ describe.concurrent('an external turn recovers a committed receipt without rerun
   live('a drive lost after its dispatch reports the uncertainty instead of starting a second CLI', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      const runId = crypto.randomUUID()
+      const runId = WallClock.randomId()
 
       const crashed = yield* lifetime(
         dirs,
@@ -150,6 +157,7 @@ describe.concurrent('an external turn recovers a committed receipt without rerun
           yield* untilThreadShows(thread.id, 'working')
           const record = yield* kernel.invoke(runsRecord, { runId })
           yield* Fiber.interrupt(drive)
+
           return { threadId: thread.id, record, detail: yield* detailOf(runId) }
         }),
       )
@@ -173,6 +181,7 @@ describe.concurrent('an external turn recovers a committed receipt without rerun
           assert.isTrue(Option.isSome(resumed), 'the run a lost drive left is resumed, not dispatched again')
           const done = yield* detailOf(runId)
           const usage = yield* kernel.invoke(usageReport, { groupBy: 'thread' })
+
           return { done, usage, messages: yield* messagesOf(crashed.threadId) }
         }),
       )
@@ -208,6 +217,7 @@ describe('a turn whose CLI never started', () => {
           const thread = yield* kernel.invoke(threadsCreate, { title: 'never launched' })
           yield* post(thread.id, 'read the readme')
           const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+
           return { threadId: thread.id, runId: run.runId, detail: yield* detailOf(run.runId), record: yield* kernel.invoke(runsRecord, { runId: run.runId }) }
         }),
       )
@@ -223,6 +233,7 @@ describe('a turn whose CLI never started', () => {
           const kernel = yield* Kernel
           const summary = yield* kernel.invoke(runsRetry, { runId: failed.runId })
           const done = yield* settled(summary.runId)
+
           return { summary, done, record: yield* kernel.invoke(runsRecord, { runId: summary.runId }), messages: yield* messagesOf(failed.threadId) }
         }),
       )
@@ -251,6 +262,7 @@ describe('a turn whose CLI never started', () => {
           const thread = yield* kernel.invoke(threadsCreate, { title: 'fresh never launched' })
           yield* post(thread.id, 'read the readme')
           const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', freshSession: true, wait: true })
+
           return { threadId: thread.id, runId: run.runId, detail: yield* detailOf(run.runId) }
         }),
       )
@@ -279,6 +291,7 @@ describe('a turn whose CLI never started', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const summary = yield* kernel.invoke(runsRetry, { runId: failedAgain.runId })
+
           return { done: yield* settled(summary.runId), messages: yield* messagesOf(failed.threadId) }
         }),
       )

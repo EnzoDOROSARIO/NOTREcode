@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type KernelShape, makeKernel, type Plugin } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Deferred, Effect, Fiber, Layer } from 'effect'
 import { crashPoints, linesPlugin, platform, scratch, type Services } from './fixtures.ts'
@@ -9,33 +11,38 @@ import { recoverRuns, runsGet, runsPlugin, runsStart } from '../src/index.ts'
  * One process lifetime for `db`: its own kernel and SQLite connection on the shared journal, like a runtime after a
  * restart. Its crash point pauses the run before line `B`, so the drive can be interrupted there and leave it `running`.
  */
-const lifetime = (options: { readonly db: string; readonly maxRedrives?: number }) =>
+const lifetime = (options: { readonly db: string; readonly maxRedrives?: number; readonly pauseBefore?: string }) =>
   Effect.gen(function* () {
     const paused = yield* Deferred.make<void>()
     const crash = crashPoints({
       emit: event => (event.type === 'paused' ? Effect.asVoid(Deferred.succeed(paused, undefined)) : Effect.void),
-      pauseBefore: 'B',
+      pauseBefore: options.pauseBefore ?? 'B',
     })
     const context = yield* Layer.build(SqlitePlatform.node({ filename: options.db }))
     const runs = options.maxRedrives === undefined ? runsPlugin() : runsPlugin({ maxRedrives: options.maxRedrives })
     const plugins: ReadonlyArray<Plugin<Services>> = [runs, linesPlugin(), crash]
     const kernel = yield* makeKernel(plugins).pipe(Effect.provideContext(context))
+
     return { kernel, paused: Deferred.await(paused) }
   })
 
 /** Runs `effect` until its crash point pauses it, then interrupts it there: a crash, with the run left `running`. */
 const untilCrash = (effect: Effect.Effect<unknown, unknown>, paused: Effect.Effect<void>) =>
   Effect.gen(function* () {
-    const fiber = yield* Effect.forkChild(effect)
-    yield* paused
+    const fiber = yield* Effect.forkChild(Effect.result(effect))
+    const reached = yield* Effect.raceFirst(
+      Effect.as(paused, 'paused' as const),
+      Effect.map(Fiber.join(fiber), outcome => ({ _tag: 'settled' as const, outcome })),
+    )
+    if (reached !== 'paused') yield* Effect.die(new Error(`the effect settled before the crash point: ${JSON.stringify(reached)}`))
     yield* Fiber.interrupt(fiber)
   })
 
 /** The runtime's boot recovery for this kernel, as the daemon calls it: the invocation runs in the run's process. */
 const recover = (kernel: KernelShape) => recoverRuns().pipe(Effect.provideService(Kernel, kernel))
 
-const start = (kernel: KernelShape, file: string) =>
-  kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['A', 'B'] }, runId: 'run-1' })
+const start = (kernel: KernelShape, file: string, lines: ReadonlyArray<string> = ['A', 'B']) =>
+  kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines }, runId: 'run-1' })
 
 describe('bounded redrive of a stranded run', () => {
   it.live(
@@ -97,6 +104,37 @@ describe('bounded redrive of a stranded run', () => {
           assert.strictEqual(exhausted.state, 'failed')
           assert.strictEqual(exhausted.redrives, 4)
         }
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    20_000,
+  )
+
+  it.live(
+    'a redrive that made progress past the step it died at resets the streak instead of reaching the cap',
+    () =>
+      Effect.gen(function* () {
+        const { db, file } = yield* scratch
+        const lines = ['A', 'B', 'C', 'D']
+        const first = yield* lifetime({ db, maxRedrives: 1 })
+        yield* untilCrash(start(first.kernel, file, lines), first.paused)
+        const second = yield* lifetime({ db, maxRedrives: 1, pauseBefore: 'C' })
+        yield* untilCrash(recover(second.kernel), second.paused)
+        assert.strictEqual((yield* second.kernel.invoke(runsGet, { runId: 'run-1' })).redrives, 1)
+        // B committed on this drive, so the third restart is not the same point as the second.
+        const third = yield* lifetime({ db, maxRedrives: 1, pauseBefore: 'D' })
+        const thirdRecovery = yield* Effect.forkChild(Effect.result(recover(third.kernel)))
+        const reached = yield* Effect.raceFirst(
+          Effect.as(third.paused, 'paused' as const),
+          Effect.map(Fiber.join(thirdRecovery), () => 'done' as const),
+        )
+        assert.strictEqual(reached, 'paused', 'the third recovery failed at the cap instead of driving the run')
+        yield* Fiber.interrupt(thirdRecovery)
+        assert.strictEqual((yield* third.kernel.invoke(runsGet, { runId: 'run-1' })).state, 'running')
+        const fourth = yield* lifetime({ db, maxRedrives: 1, pauseBefore: 'none' })
+        const report = yield* recover(fourth.kernel)
+        assert.deepStrictEqual(report.failed, [])
+        const completed = yield* fourth.kernel.invoke(runsGet, { runId: 'run-1' })
+        assert.strictEqual(completed.state, 'completed')
+        assert.strictEqual(completed.redrives, 1)
       }).pipe(Effect.scoped, Effect.provide(platform)),
     20_000,
   )

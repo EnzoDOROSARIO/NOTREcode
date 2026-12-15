@@ -59,6 +59,7 @@ export const makeDiscoveryStore = (options: { readonly sql: SqlClient.SqlClient 
     counts: (now: number) =>
       Effect.gen(function* () {
         const rows = yield* sql`SELECT COUNT(*) AS count FROM discovery_entries WHERE expires_at > ${now}`.pipe(Effect.mapError(failure('counting entries')))
+
         return (yield* Schema.decodeUnknownEffect(CountRow)(rows[0]).pipe(Effect.mapError(decodeFailure('the entry count')))).count
       }),
     /** Every stored row, newest first; the caller verifies each one before using it. */
@@ -71,6 +72,7 @@ export const makeDiscoveryStore = (options: { readonly sql: SqlClient.SqlClient 
           Effect.gen(function* () {
             const decoded = yield* Schema.decodeUnknownEffect(EntryRow)(row).pipe(Effect.mapError(decodeFailure('an entry row')))
             const signed = yield* decodeEntry(decoded.entry).pipe(Effect.mapError(decodeFailure('a stored entry')))
+
             return signed
           }),
         )
@@ -80,6 +82,7 @@ export const makeDiscoveryStore = (options: { readonly sql: SqlClient.SqlClient 
         const rows = yield* sql`SELECT entry, signature FROM discovery_entries WHERE id = ${id}`.pipe(Effect.mapError(failure('reading the entry')))
         if (rows.length === 0) return Option.none<SignedEntry>()
         const decoded = yield* Schema.decodeUnknownEffect(EntryRow)(rows[0]).pipe(Effect.mapError(decodeFailure('an entry row')))
+
         return Option.some(yield* decodeEntry(decoded.entry).pipe(Effect.mapError(decodeFailure('a stored entry'))))
       }),
     saveRevocation: (signed: SignedDiscoveryRevocation) =>
@@ -104,6 +107,7 @@ export const makeDiscoveryStore = (options: { readonly sql: SqlClient.SqlClient 
     revokedAt: (id: string) =>
       Effect.gen(function* () {
         const rows = yield* sql`SELECT revoked_at FROM discovery_revocations WHERE entry = ${id}`.pipe(Effect.mapError(failure('reading a revocation')))
+
         if (rows.length === 0) return Option.none<number>()
         return Option.some((yield* Schema.decodeUnknownEffect(RevokedRow)(rows[0]).pipe(Effect.mapError(decodeFailure('a revocation row')))).revoked_at)
       }),
@@ -111,6 +115,7 @@ export const makeDiscoveryStore = (options: { readonly sql: SqlClient.SqlClient 
     pruneExpired: (now: number) =>
       Effect.gen(function* () {
         const rows = yield* sql`DELETE FROM discovery_entries WHERE expires_at <= ${now} RETURNING id`.pipe(Effect.mapError(failure('pruning entries')))
+
         return rows.length
       }),
   }

@@ -170,7 +170,9 @@ describe.concurrent('imports', () => {
         'repo/AGENTS.md': 'project @../outside.md @~/notes.md',
       })
       const home = `${root}/home`
-      const strict = yield* instructions({ home })
+      // The fixture's global root is the Linux layout (`~/.config/notrecode`): b5f383529623 made the default follow this
+      // runtime's platform, so the test names the platform whose layout it plants and asserts.
+      const strict = yield* instructions({ home, platform: 'linux' })
       const listed = yield* strict.list({ cwd: `${root}/repo` })
       assert.deepStrictEqual(
         listed.entries.map(entry => [entry.path.slice(root.length + 1), entry.status._tag]),
@@ -181,7 +183,7 @@ describe.concurrent('imports', () => {
           ['outside.md', 'Skipped'],
         ],
       )
-      const open = yield* instructions({ home, externalImports: 'allow' })
+      const open = yield* instructions({ home, platform: 'linux', externalImports: 'allow' })
       assert.include(
         (yield* open.resolve({ cwd: `${root}/repo` })).documents.map(document => document.content),
         'outside',

@@ -1,7 +1,10 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { makePresencePlugin, presenceChanged, presenceLeave, presenceList, presenceSetVisibility, presenceVisibility, presenceWatch } from '@notrecode/presence'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
@@ -20,6 +23,7 @@ const client = '203.0.113.9'
 const databaseFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped(), 'share-links.db')
 })
 
@@ -90,10 +94,10 @@ describe('share links', () => {
     Effect.gen(function* () {
       const thread = yield* createThread(kernel, '<script>alert(1)</script>')
       yield* post(kernel, thread.id, [
-        text('the key sk-proj-abcdefghijklmnop1234 lives in /Users/alex/x'),
+        text('the key sk-proj-abcdefghijklmnop1234 lives in /Users/mine/x'),
         { _tag: 'ToolCall', callId: 'c1', tool: 'shell_run', input: { command: 'rm -rf /' } },
         { _tag: 'ToolResult', callId: 'c1', output: { secret: 'zzz-output' }, isError: false },
-        { _tag: 'AttachmentRef', uri: 'file:///Users/alex/private.txt', mediaType: 'text/plain' },
+        { _tag: 'AttachmentRef', uri: 'file:///Users/mine/private.txt', mediaType: 'text/plain' },
       ])
       const link = yield* createLink(kernel, { thread: thread.id, include: 'text-and-tool-names' })
       const page = yield* open(kernel, { token: link.token })
@@ -101,7 +105,7 @@ describe('share links', () => {
       assert.include(page.html, '[REDACTED:api-key]')
       assert.notInclude(page.html, 'sk-proj-abcdefghijklmnop1234')
       assert.include(page.html, '~/x')
-      assert.notInclude(page.html, '/Users/alex')
+      assert.notInclude(page.html, '/Users/mine')
       assert.include(page.html, 'used tool shell_run')
       assert.notInclude(page.html, 'rm -rf')
       assert.notInclude(page.html, 'zzz-output')

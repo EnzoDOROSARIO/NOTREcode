@@ -1,4 +1,6 @@
-import { CurrentInvocation, defineOperation, Kernel, type KernelShape } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Option, Schema } from 'effect'
 import { Drop, DropFailure, DropId, DropKind, SealedEnvelope, textLimitBytes } from './contracts.ts'
 import { publishDropNotice } from './notification.ts'
@@ -172,24 +174,27 @@ const decodeSome = <A>(option: Option.Option<A>, what: string): Effect.Effect<A,
     : Effect.fail(storageOf(`${what} answered an unexpected shape`, `Check that the ${what} plugin is up to date, then retry.`))
 
 /** The bytes of a stored file, read here so the recipient re-stores them under its own artifact store. */
-const filePayload = (options: { readonly kernel: KernelShape; readonly row: StoredDrop }): Effect.Effect<PeerPayload, DropFailure> =>
-  Effect.gen(function* () {
-    if (options.row.artifact === null) return yield* failure('not-found', `drop ${options.row.id} carries no stored file any more`, 'Send the file again.')
-    const answer = yield* options.kernel
-      .invokeEncoded('artifacts.get', { id: options.row.artifact, include: 'base64' })
-      .pipe(
-        Effect.mapError(() =>
-          storageOf(
-            `the bytes of drop ${options.row.id} could not be read, so nothing was delivered`,
-            'Check the artifacts plugin and its storage (`notre doctor`), then run `notre drop outbox drain`.',
-          ),
+const filePayload = Effect.fn('file payload')(function* (options: {
+  readonly kernel: KernelShape
+  readonly row: StoredDrop
+}): Effect.fn.Return<PeerPayload, DropFailure> {
+  if (options.row.artifact === null) return yield* failure('not-found', `drop ${options.row.id} carries no stored file any more`, 'Send the file again.')
+  const answer = yield* options.kernel
+    .invokeEncoded('artifacts.get', { id: options.row.artifact, include: 'base64' })
+    .pipe(
+      Effect.mapError(() =>
+        storageOf(
+          `the bytes of drop ${options.row.id} could not be read, so nothing was delivered`,
+          'Check the artifacts plugin and its storage (`notre doctor`), then run `notre drop outbox drain`.',
         ),
-      )
-    const stored = yield* decodeSome(ArtifactGet(answer), 'artifacts.get')
-    if (stored.base64 === null)
-      return yield* failure('not-found', `the bytes of drop ${options.row.id} were pruned before they could be delivered`, 'Send the file again.')
-    return { kind: 'file', base64: stored.base64, mediaType: stored.artifact.mediaType }
-  })
+      ),
+    )
+  const stored = yield* decodeSome(ArtifactGet(answer), 'artifacts.get')
+  if (stored.base64 === null)
+    return yield* failure('not-found', `the bytes of drop ${options.row.id} were pruned before they could be delivered`, 'Send the file again.')
+
+  return { kind: 'file', base64: stored.base64, mediaType: stored.artifact.mediaType }
+})
 
 const payloadOf = (options: { readonly kernel: KernelShape; readonly row: StoredDrop }): Effect.Effect<PeerPayload, DropFailure> => {
   if (options.row.kind === 'text') return Effect.succeed({ kind: 'text', text: options.row.text ?? '' })
@@ -254,6 +259,7 @@ export const makeDropOutbox = (deps: OutboxDeps) => {
         }
       yield* store.setStatus({ id: row.id, status: 'delivered', clearPayload: false })
       yield* store.appendEvent({ drop: row.id, at: options.now, event: 'delivered', actor: row.sender, targetKind: 'peer' })
+
       return { status: 'delivered' as const }
     }).pipe(Effect.withSpan('drop outbox deliver', { attributes: { drop: options.id } }))
 
@@ -269,6 +275,7 @@ export const makeDropOutbox = (deps: OutboxDeps) => {
           outcome => ({ drop: row.id, outcome }),
         ),
       )
+
       const withStatus = (status: DeliverOutcome['status']) => outcomes.filter(each => each.outcome.status === status).map(each => each.drop)
       return {
         delivered: withStatus('delivered'),
@@ -376,6 +383,7 @@ export const makeDropOutbox = (deps: OutboxDeps) => {
         thread: stored.thread,
         drop: stored.id,
       })
+
       return { drop: viewOf(stored) }
     }).pipe(Effect.withSpan('drop peer receive', { attributes: { drop: input.id } }))
 

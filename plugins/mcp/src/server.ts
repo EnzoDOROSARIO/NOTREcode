@@ -1,23 +1,16 @@
-import {
-  type ApprovalIssuerShape,
-  CallerGrant,
-  CallerOwner,
-  type Invocation,
-  type KernelShape,
-  OperationDenied,
-  type Participant,
-  type ScopeChain,
-  WireError,
-  withApproval,
-  withInvocation,
-} from '@notrecode/kernel'
+import { type ApprovalIssuerShape, withApproval } from '@notrecode/kernel/approval'
+import { OperationDenied, WireError } from '@notrecode/kernel/errors'
+import { CallerGrant, CallerOwner, type Invocation, type Participant, type ScopeChain, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Authenticate, type Authenticated } from '@notrecode/transport'
 import { errorHint } from '@notrecode/runtime-contracts/error-hints'
-import { Cause, Context, Effect, Layer, Option, Predicate, Schema, Stream } from 'effect'
+import { Cause, Context, Effect, Layer, Match, Option, Predicate, Schema, Stream } from 'effect'
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 import { type Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { approvalIssuerFor } from './approval-issuer.ts'
-import { type ResourceDescriptor, type ToolDescriptor, toolsCall, toolsList, toolsSurface, type ToolsListInput } from './contracts.ts'
+import { type ResourceDescriptor, type ToolDescriptor, toolsList, type ToolsListInput } from '@notrecode/runtime-contracts/exposure'
+import { toolsCall, toolsSurface } from './contracts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface McpServeOptions {
   readonly kernel: KernelShape
@@ -68,31 +61,31 @@ interface Caller {
 }
 
 /** The invocation one MCP request runs as: the bearer token's participant over HTTP, the stdio caller otherwise. */
-const invocationOf = (options: McpServeOptions) =>
-  Effect.gen(function* () {
-    const context = yield* McpSchema.McpRequestContext
-    const headers = yield* CallerHeaders
-    const token = bearer(headers?.['authorization'])
-    const correlationId = `mcp:${crypto.randomUUID()}`
-    if (token === undefined)
-      return {
-        invocation: { participant: callerOf(options, context.clientInfo), scope: options.scope ?? {}, correlationId },
-        granted: undefined,
-        // A client that spawns the server is never the owner: no credential was authenticated, so nothing claims it.
-        owner: false,
-      } satisfies Caller
-    const authenticate = options.authenticate
-    if (authenticate === undefined) return yield* new McpSchema.InvalidParams({ message: 'this MCP endpoint does not accept bearer tokens' })
-    const authenticated: Authenticated = yield* authenticate
-      .authenticate(token)
-      .pipe(Effect.mapError(error => new McpSchema.InvalidParams({ message: `${error.reason}` })))
+const invocationOf = Effect.fn('invocation of')(function* (options: McpServeOptions) {
+  const context = yield* McpSchema.McpRequestContext
+  const headers = yield* CallerHeaders
+  const token = bearer(headers?.['authorization'])
+  const correlationId = `mcp:${WallClock.randomId()}`
+  if (token === undefined)
     return {
-      invocation: { participant: authenticated.participant, scope: authenticated.scope, correlationId },
-      // The token's grant travels with the call: an operation that starts work on the owner's behalf (runs.start) checks it.
-      granted: callerGrantOf(authenticated),
-      owner: authenticated.owner === true,
+      invocation: { participant: callerOf(options, context.clientInfo), scope: options.scope ?? {}, correlationId },
+      granted: undefined,
+      // A client that spawns the server is never the owner: no credential was authenticated, so nothing claims it.
+      owner: false,
     } satisfies Caller
-  })
+  const authenticate = options.authenticate
+  if (authenticate === undefined) return yield* new McpSchema.InvalidParams({ message: 'this MCP endpoint does not accept bearer tokens' })
+  const authenticated: Authenticated = yield* authenticate
+    .authenticate(token)
+    .pipe(Effect.mapError(error => new McpSchema.InvalidParams({ message: `${error.reason}` })))
+
+  return {
+    invocation: { participant: authenticated.participant, scope: authenticated.scope, correlationId },
+    // The token's grant travels with the call: an operation that starts work on the owner's behalf (runs.start) checks it.
+    granted: callerGrantOf(authenticated),
+    owner: authenticated.owner === true,
+  } satisfies Caller
+})
 
 /**
  * What the caller may use, exactly as the transport's `callerGrantOf` computes it: its grant narrowed by its own
@@ -188,22 +181,15 @@ const closestIds = (wanted: string, ids: Iterable<string>): ReadonlyArray<string
     .map(near => near.id)
 
 /** What went wrong, in the words each wire error's tag asks for; `failed` is the operation's own failure detail. */
-const whatOf = (error: WireError, failed: typeof Schema.Json.Type | undefined): string => {
-  switch (error._tag) {
-    case 'ApprovalRequired':
-      return `${error.operationId} needs a human's approval (${error.reason.replace(/\.+$/u, '')}).`
-    case 'OperationDenied':
-      return `${error.operationId} was denied by ${error.by}: ${error.reason}`
-    case 'InvalidInput':
-      return `invalid input for ${error.operationId}: ${error.message}`
-    case 'OperationFailed':
-      return `${error.operationId} failed: ${failed === undefined ? 'the failure carries no JSON detail' : failureText(failed)}`
-    case 'PlanDrift':
-      return 'the harness changed while this call was pinned; call the tool again'
-    case 'ResolutionError':
-      return `${error.operationId}: ${error.message}`
-  }
-}
+const whatOf = (error: WireError, failed: typeof Schema.Json.Type | undefined): string =>
+  Match.valueTags(error, {
+    ApprovalRequired: approval => `${approval.operationId} needs a human's approval (${approval.reason.replace(/\.+$/u, '')}).`,
+    OperationDenied: denied => `${denied.operationId} was denied by ${denied.by}: ${denied.reason}`,
+    InvalidInput: invalid => `invalid input for ${invalid.operationId}: ${invalid.message}`,
+    OperationFailed: failure => `${failure.operationId} failed: ${failed === undefined ? 'the failure carries no JSON detail' : failureText(failed)}`,
+    PlanDrift: () => 'the harness changed while this call was pinned; call the tool again',
+    ResolutionError: unresolved => `${unresolved.operationId}: ${unresolved.message}`,
+  })
 
 /**
  * What a failed call tells the model and the user: the cause, then the one next step — `errorHint`'s, the table every
@@ -257,25 +243,26 @@ const callTool = (options: McpServeOptions, tool: ToolDescriptor, payload: Schem
     const decoded = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(payload ?? {}).pipe(Effect.orDie)
     const by = invocation.participant.onBehalfOf?.id ?? invocation.participant.id
     const approved = yield* Effect.result(call.pipe(withApproval(issuer.issue({ operationId: tool.operation, input: decoded, by }))))
+
     return approved._tag === 'Success'
       ? toolResult(Option.getOrElse(jsonOf(approved.success), () => null))
       : errorResult(approved.failure, deferred, elicitation)
   }).pipe(Effect.withSpan('mcp tool serve', { attributes: { operation: tool.operation } }))
 
-const readResource = (options: McpServeOptions, resource: ResourceDescriptor) =>
-  Effect.gen(function* () {
-    const invocation = yield* invocationOf(options).pipe(
-      Effect.map(caller => caller.invocation),
-      Effect.mapError(error => new McpSchema.InternalError({ message: error.message })),
-    )
-    const output = yield* options.kernel.invokeEncoded(resource.read, resource.readInput).pipe(
-      withInvocation(invocation),
-      Effect.mapError(error => new McpSchema.InternalError({ message: `${resource.read}: ${error._tag}` })),
-    )
-    return McpSchema.ReadResourceResult.make({
-      contents: [McpSchema.TextResourceContents.make({ uri: resource.uri, mimeType: 'application/json', text: JSON.stringify(output, null, 2) })],
-    })
+const readResource = Effect.fn('resource read')(function* (options: McpServeOptions, resource: ResourceDescriptor) {
+  const invocation = yield* invocationOf(options).pipe(
+    Effect.map(caller => caller.invocation),
+    Effect.mapError(error => new McpSchema.InternalError({ message: error.message })),
+  )
+  const output = yield* options.kernel.invokeEncoded(resource.read, resource.readInput).pipe(
+    withInvocation(invocation),
+    Effect.mapError(error => new McpSchema.InternalError({ message: `${resource.read}: ${error._tag}` })),
+  )
+
+  return McpSchema.ReadResourceResult.make({
+    contents: [McpSchema.TextResourceContents.make({ uri: resource.uri, mimeType: 'application/json', text: JSON.stringify(output, null, 2) })],
   })
+})
 
 const MetaCall = Schema.Struct({ operation: Schema.String, input: Schema.optionalKey(Schema.Json) })
 const decodeMetaCall = Schema.decodeUnknownOption(MetaCall)
@@ -501,6 +488,7 @@ export const makeHttpApp = Effect.fn('mcp http app')(function* (options: McpServ
       registrations: registrations({ ...options, authenticate }),
     }),
   )
+
   return Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
     const token = bearer(request.headers['authorization'])

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { notreCli, openSession, platform, pressKey, fill, seeAttached, seeGone, seeVisible, type Viewport } from './dev-session.ts'
+import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeGone, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Rail round 31 (owner, 2026-12-05): the rail's icons as dense as DSH's and VS Code's activity bar, desktop and phone
@@ -85,7 +85,7 @@ describe('rail round 31', () => {
           yield* drag(
             page,
             yield* centerOf(page, `${railItems}[data-tip="Usage"]`),
-            yield* centerOf(page, `${railItems}[data-tip="VCS graph"]`),
+            yield* centerOf(page, `${railItems}[data-tip="VCS"]`),
             `${railItems}[data-fold-target="true"]`,
             Effect.void,
           )
@@ -96,7 +96,7 @@ describe('rail round 31', () => {
           const views = `${popover} [data-wb-folder-view]`
           yield* seeVisible(page, `${views} >> nth=1`, 30_000)
           const order = () => Effect.promise(() => page.locator(views).evaluateAll(items => items.map(item => item.textContent?.trim() ?? '')))
-          assert.deepStrictEqual(yield* order(), ['VCS graph', 'Usage'])
+          assert.deepStrictEqual(yield* order(), ['VCS', 'Usage'])
           const last = yield* centerOf(page, `${views} >> nth=1`)
           yield* drag(
             page,
@@ -114,7 +114,7 @@ describe('rail round 31', () => {
             }),
           )
           yield* seeVisible(page, popover)
-          assert.deepStrictEqual(yield* order(), ['Usage', 'VCS graph'])
+          assert.deepStrictEqual(yield* order(), ['Usage', 'VCS'])
           yield* paths.shoot(page, 'rail-r31/desktop-04-folder-reordered.png')
 
           // Its own icon and name (Arc's and Notion's icon picker): the tile wears the icon instead of the preview.

@@ -1,4 +1,4 @@
-import { fieldId } from '../src/web/views/setting-controls.ts'
+import { fieldId } from '@notrecode/web-plugin/settings-form/controls'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 // @vitest-environment happy-dom
 import { Html } from '@effect/ui/html'
@@ -31,9 +31,9 @@ import {
   outsideRows,
   SetConfigValue,
   UnsetConfigValue,
-} from '../src/web/views/config-component.ts'
-import { WebTheme } from '../src/web/theme.ts'
-import { ThemeCards } from '../src/web/views/theme-cards.ts'
+} from '@notrecode/config/settings-form'
+import { WebTheme } from '@notrecode/web-plugin/theme'
+import { ThemeCards } from '@notrecode/themes/theme-cards'
 import { themeCatalog } from '@notrecode/themes'
 
 /** The JSON Schema `config.schema` sends for an Effect Schema (the registry uses `toJsonSchemaDocument(...).schema`). */
@@ -451,16 +451,16 @@ describe('Settings › Config on Effect UI', () => {
           LoadSource,
           ConfigMessage.LoadedSource({
             key: JSON.stringify(['operations.list', null]),
-            items: ['agent.run', 'models.invoke', 'code.run'].map(id => ({ id, label: id })),
+            items: ['agent.run', 'models.invoke', 'codemode.run'].map(id => ({ id, label: id })),
           }),
         )
         .expect(Locator.attr('data-setting-pick', 'agent.run'))
         .toExist()
       // Every word the source knows but the value does not hold is one click away, under the name its declaration gives.
       const offered = s.all(Locator.attr('data-setting-offer')).length
-      assert.strictEqual(offered, 2, 'models.invoke and code.run are offered; agent.run is already a chip')
-      s.click(Locator.attr('data-setting-offer', 'code.run'))
-        .expectExact(SetConfigValue.make({ scope: null, key: 'budgets.operations', value: ['agent.run', 'code.run'] }))
+      assert.strictEqual(offered, 2, 'models.invoke and codemode.run are offered; agent.run is already a chip')
+      s.click(Locator.attr('data-setting-offer', 'codemode.run'))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'budgets.operations', value: ['agent.run', 'codemode.run'] }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'budgets.operations', message: 'scene' }))
       const again = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'budgets' })
       again
@@ -473,7 +473,7 @@ describe('Settings › Config on Effect UI', () => {
         .expect(Locator.attr('data-setting-pick', 'agent.run'))
         .toHaveText(/^Run an agentagent\.run/)
       s.click(HtmlLocator.role('button', { name: 'Remove agent.run' }))
-        .expectExact(SetConfigValue.make({ scope: null, key: 'budgets.operations', value: ['code.run'] }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'budgets.operations', value: ['codemode.run'] }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'budgets.operations', message: 'scene' }))
       const unreadable = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'budgets' })
       unreadable
@@ -1235,8 +1235,8 @@ describe('Settings › Config on Effect UI', () => {
 
     /** A control a test plugin contributes: a marker, so the form's draw decision reads in the DOM. */
     const fixtureControl = (id: string): Body<ShellBodyRequirements> => ({
-      component: Html.component({ name: `FixtureControl:${id}`, model: Schema.Struct({}), message: UiSchema.TaggedEnum({}) }).make({
-        init: () => ({}),
+      component: Html.component({ name: `FixtureControl:${id}`, model: Schema.Null, message: UiSchema.TaggedEnum({}) }).make({
+        init: () => null,
         update: {},
         view: h => h.span.attr('data-fixture-control', id),
       }),
@@ -1248,9 +1248,7 @@ describe('Settings › Config on Effect UI', () => {
       PluginUi.registerContributions({
         registry,
         entries,
-        builtins: Object.fromEntries(
-          entries.flatMap(entry => (entry._tag === 'SettingControl' ? [[entry.id, () => Promise.resolve(fixtureControl(entry.id))] as const] : [])),
-        ),
+        island: entry => Promise.resolve(fixtureControl(entry.id)),
         invoke: () => Effect.die('unused'),
       })
 
@@ -1317,7 +1315,7 @@ describe('Settings › Config on Effect UI', () => {
           id: 'fixture.model-control',
           kind: 'model',
           replace: settingControls.pickerId('model'),
-          source: { _tag: 'Builtin', id: 'fixture.model-control' },
+          source: { _tag: 'Island', module: 'fixture' },
         },
       ])
       return Effect.gen(function* () {
@@ -1349,7 +1347,7 @@ describe('Settings › Config on Effect UI', () => {
           plugin: 'fixture',
           id: 'fixture.theme-control',
           kind: 'theme',
-          source: { _tag: 'Builtin', id: 'fixture.theme-control' },
+          source: { _tag: 'Island', module: 'fixture' },
         },
       ])
       return Effect.gen(function* () {
@@ -1386,21 +1384,21 @@ describe('Settings › Config on Effect UI', () => {
           kind: 'color',
           requires: ['colors.list'],
           fallback: 'color-text',
-          source: { _tag: 'Builtin', id: 'fixture.color-picker' },
+          source: { _tag: 'Island', module: 'fixture' },
         },
         {
           _tag: 'SettingControl',
           plugin: 'fixture',
           id: 'fixture.color-text',
           kind: 'color-text',
-          source: { _tag: 'Builtin', id: 'fixture.color-text' },
+          source: { _tag: 'Island', module: 'fixture' },
         },
         {
           _tag: 'SettingControl',
           plugin: 'fixture',
           id: 'fixture.color-hex',
           kind: 'color-hex',
-          source: { _tag: 'Builtin', id: 'fixture.color-hex' },
+          source: { _tag: 'Island', module: 'fixture' },
         },
       ])
       return Effect.gen(function* () {
@@ -1472,7 +1470,7 @@ describe('Settings › Config on Effect UI', () => {
         value: 500,
         modified: true,
         source: 'profile',
-        note: 'Saved to the installation, but the alex profile sets it to 500, which wins: write it there instead.',
+        note: 'Saved to the installation, but the mine profile sets it to 500, which wins: write it there instead.',
       })
       s.resolve(
         LoadConfig,
@@ -1480,11 +1478,11 @@ describe('Settings › Config on Effect UI', () => {
           plugins: [{ id: 'x', description: '', settings: [poll] }],
           settings: [masked],
           themes: [],
-          profile: { name: 'alex', own: true },
+          profile: { name: 'mine', own: true },
         }),
       )
       s.expect(Locator.attr('data-save-to', 'auto'))
-        .toHaveText('alex profile')
+        .toHaveText('mine profile')
         .expect(Locator.attr('data-save-to', 'auto'))
         .toHaveAttribute('aria-pressed', 'true')
         .expect(Locator.attr('data-save-to', 'installation'))
@@ -1504,7 +1502,7 @@ describe('Settings › Config on Effect UI', () => {
             plugins: [{ id: 'x', description: '', settings: [poll] }],
             settings: [masked],
             themes: [],
-            profile: { name: 'alex', own: true },
+            profile: { name: 'mine', own: true },
           }),
         )
         .send(ConfigMessage.ChoseTarget({ target: 'installation' }))

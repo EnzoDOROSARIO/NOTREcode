@@ -70,13 +70,13 @@ describe('tui timeline model changes', () => {
   it('draws a silent remote turn as a notice row that names the worker and the next step', () => {
     const stalled: Message = {
       ...message(librarian, 'stall'),
-      parts: [{ _tag: 'Extension', kind: 'agent.remote-stall', data: { runId: 'r1', workerId: 'cachyos', silentForMs: 61_200 } }],
+      parts: [{ _tag: 'Extension', kind: 'agent.remote-stall', data: { runId: 'r1', workerId: 'build-box', silentForMs: 61_200 } }],
     }
     const rows = timelineItems({ ...items(), messages: [stalled] })
     assert.deepStrictEqual(rows[0], {
       _tag: 'Notice',
       key: `${stalled.id}:0`,
-      text: 'No output from cachyos for 1m 1s: its CLI may be waiting on something, or the link to cachyos stalled. Check the worker with `notre fleet workers`, or stop the turn.',
+      text: 'No output from build-box for 1m 1s: its CLI may be waiting on something, or the link to build-box stalled. Check the worker with `notre fleet workers`, or stop the turn.',
     })
   })
 

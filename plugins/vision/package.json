@@ -12,7 +12,6 @@
   "dependencies": {
     "@notrecode/artifacts": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
@@ -25,6 +24,14 @@
       "operations": [
         "vision.look"
       ]
-    }
+    },
+    "cliGroups": [
+      {
+        "path": [
+          "vision"
+        ],
+        "summary": "Images for models that cannot read them: `notre vision look <image>` has a model with vision describe it or answer a question."
+      }
+    ]
   }
 }

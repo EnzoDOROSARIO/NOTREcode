@@ -1,4 +1,4 @@
-$ mao plugins configure greeter '{"greeting":"","colour":"red"}'
+$ notre plugins configure greeter '{"greeting":"","colour":"red"}'
 error: the config of greeter is invalid: colour: Expected no excess property; greeting: Expected a value with a length of at least 1
-hint: `mao plugins info greeter --json` shows its configSchema; fix the reported keys and try again.
+hint: `notre plugins info greeter --json` shows its configSchema; fix the reported keys and try again.
 [exit 1]

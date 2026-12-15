@@ -20,6 +20,7 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
         [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
         { concurrency: 'unbounded' },
       )
+
       return { stdout, stderr, exitCode: Number(exitCode) }
     }),
   )
@@ -120,12 +121,13 @@ describe('bun dist/notre.mjs serve', () => {
                 HttpClientRequest.bodyText('{}', 'application/json'),
               )
               const response = yield* client.execute(request)
+
               return { status: Number(response.status), body: yield* response.text }
             })
 
           const authenticated = yield* invoke('token')
           assert.strictEqual(authenticated.status, 200, authenticated.body)
-          assert.strictEqual(authenticated.body, '{"threads":[],"next":null}')
+          assert.strictEqual(authenticated.body, '{"threads":[],"next":null,"empty":[]}')
           const refused = yield* invoke('not-the-token')
           assert.strictEqual(refused.status, 401, refused.body)
           assert.include(refused.body, 'Unauthenticated')

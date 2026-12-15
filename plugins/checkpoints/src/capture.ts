@@ -1,7 +1,9 @@
-import { CurrentInvocation, type InvokeError, Kernel, withInvocation } from '@notrecode/kernel'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesList, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { type WorkspaceRepo, workspacesGet, workspaceRepos } from '@notrecode/workspace-jj/contracts'
+import { type WorkspaceRepo, workspacesGet, workspaceRepos } from '@notrecode/workspace/contracts'
 import { Effect, Option } from 'effect'
 import { type BlobDeps, captureTree } from './blobs.ts'
 import {
@@ -15,6 +17,7 @@ import {
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
 import type { CheckpointStore, StoredBlob, StoredFile } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** Every failure a capture can produce, in the order the operations declare them. */
 export type CheckpointCaptureError =
@@ -55,35 +58,38 @@ const missingWorkspace = (threadId: string) =>
 const noRoot = (threadId: string) =>
   new CheckpointWorkspaceUnavailable({
     threadId,
-    hint: 'Load @notrecode/workspace-jj (per-thread JJ workspaces) or @notrecode/tools-core (workspace.root) so a checkpoint has a directory to cover.',
+    hint: 'Load @notrecode/workspace (per-thread JJ workspaces) or @notrecode/tools-core (workspace.root) so a checkpoint has a directory to cover.',
   })
 
 /** One repository's state: JJ metadata, or the commit a git working copy is at. */
-const captureRepo = (deps: Pick<RecorderDeps, 'jj' | 'git'>, repo: WorkspaceRepo): Effect.Effect<CheckpointRepo, CheckpointRepoFailed> =>
-  Effect.gen(function* () {
-    if (repo.vcs === 'git') {
-      const state = yield* deps.git.state(repo.path)
-      return {
-        name: repo.name,
-        project: repo.project,
-        workspacePath: repo.path,
-        vcs: 'git',
-        operationId: null,
-        changeId: state.changeId,
-        commitId: state.commitId,
-      }
-    }
-    const state = yield* deps.jj.state(repo.path)
+const captureRepo = Effect.fn('capture repo')(function* (
+  deps: Pick<RecorderDeps, 'jj' | 'git'>,
+  repo: WorkspaceRepo,
+): Effect.fn.Return<CheckpointRepo, CheckpointRepoFailed> {
+  if (repo.vcs === 'git') {
+    const state = yield* deps.git.state(repo.path)
     return {
       name: repo.name,
       project: repo.project,
       workspacePath: repo.path,
-      vcs: 'jj',
-      operationId: state.operationId,
+      vcs: 'git',
+      operationId: null,
       changeId: state.changeId,
       commitId: state.commitId,
     }
-  })
+  }
+  const state = yield* deps.jj.state(repo.path)
+
+  return {
+    name: repo.name,
+    project: repo.project,
+    workspacePath: repo.path,
+    vcs: 'jj',
+    operationId: state.operationId,
+    changeId: state.changeId,
+    commitId: state.commitId,
+  }
+})
 
 /** Content-addressed blob rows for one capture: a hash twice (same content in two files) stores once. */
 const blobsOf = (files: ReadonlyArray<{ readonly hash: string; readonly bytes: Uint8Array }>): ReadonlyArray<StoredBlob> => {
@@ -105,8 +111,15 @@ export const makeRecorder = (deps: RecorderDeps) => {
       // Newest message first: `messageSeq` is what the turn is about to answer, and where a rewind forks.
       const page = yield* kernel.invoke(messagesList, { thread: input.threadId, order: 'desc', limit: 1 })
       const messageSeq = page.messages[0]?.seq ?? 0
-      const createdAt = Date.now()
-      const base = { id: crypto.randomUUID(), threadId: input.threadId, messageSeq, runId: input.runId ?? null, label: input.label ?? null, createdAt } as const
+      const createdAt = WallClock.currentTimeMillis()
+      const base = {
+        id: WallClock.randomId(),
+        threadId: input.threadId,
+        messageSeq,
+        runId: input.runId ?? null,
+        label: input.label ?? null,
+        createdAt,
+      } as const
       const workspace = yield* Effect.option(kernel.invoke(workspacesGet, { thread: input.threadId }))
 
       if (Option.isSome(workspace)) {
@@ -177,6 +190,7 @@ export const makeRecorder = (deps: RecorderDeps) => {
       }
       const files: ReadonlyArray<StoredFile> = tree.files.map(file => ({ path: file.path, hash: file.hash, size: file.size }))
       yield* deps.store.insert({ checkpoint, files, blobs: blobsOf(tree.files) })
+
       return checkpoint
     }).pipe(Effect.withSpan('checkpoint capture', { attributes: { 'thread.id': input.threadId } }))
 
@@ -187,6 +201,7 @@ export const makeRecorder = (deps: RecorderDeps) => {
       const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 1 })
       const messageSeq = page.messages[0]?.seq ?? 0
       if (yield* deps.store.has(threadId, messageSeq)) return Option.none()
+
       return Option.some(yield* record({ threadId, label: undefined, runId }, true))
     })
 

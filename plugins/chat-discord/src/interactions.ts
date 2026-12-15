@@ -121,23 +121,28 @@ export interface InteractionReply {
 
 const defaultApiBaseUrl = 'https://discord.com/api/v10'
 
-const json = (value: unknown, status = 200): InteractionReply => ({ status, contentType: 'application/json', body: JSON.stringify(value) })
+const json = (value: Schema.Json, status = 200): InteractionReply => ({ status, contentType: 'application/json', body: JSON.stringify(value) })
 
 /** A reply only the person who triggered it sees, which is where a refusal goes. */
 const privately = (content: string): InteractionReply => json({ type: channelMessage, data: { content, flags: ephemeralFlag } })
+
+/** The message a follow-up writes into the placeholder: its text, and the flags that keep it private. */
+interface FollowUpBody {
+  readonly content: string
+  readonly flags?: number | undefined
+}
 
 /**
  * `POST` or `PATCH` of one follow-up: Discord hands back a token that addresses the placeholder the acknowledgement
  * created, and `@original` is that placeholder. A refused follow-up is logged, never retried blindly: a duplicate
  * answer in a thread is worse than a missing one the operator can see.
  */
-const followUp = (options: DiscordInteractionsOptions, token: string, body: unknown) =>
-  Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient
-    const url = `${options.apiBaseUrl ?? defaultApiBaseUrl}/webhooks/${options.applicationId}/${token}/messages/@original`
-    const response = yield* client.execute(HttpClientRequest.patch(url).pipe(HttpClientRequest.bodyJsonUnsafe(body)))
-    if (response.status >= 400) yield* Effect.logWarning('a discord follow-up was refused', { status: response.status })
-  })
+const followUp = Effect.fn('follow up')(function* (options: DiscordInteractionsOptions, token: string, body: FollowUpBody) {
+  const client = yield* HttpClient.HttpClient
+  const url = `${options.apiBaseUrl ?? defaultApiBaseUrl}/webhooks/${options.applicationId}/${token}/messages/@original`
+  const response = yield* client.execute(HttpClientRequest.patch(url).pipe(HttpClientRequest.bodyJsonUnsafe(body)))
+  if (response.status >= 400) yield* Effect.logWarning('a discord follow-up was refused', { status: response.status })
+})
 
 /** Discord's raw body already arrived; a body that is not JSON is not an interaction anyone signed. */
 const parse = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
@@ -191,64 +196,64 @@ const subcommandOf = (payload: Interaction) => {
  * `ask` is public in the thread it was typed in; the setup commands are private, because their answer is a link code,
  * a binding list or a status that is only the asker's business.
  */
-const runCommand = (options: DiscordInteractionsOptions, payload: Interaction) =>
-  Effect.gen(function* () {
-    const actor = actorOf(payload)
-    const subcommand = subcommandOf(payload)
-    const token = payload.token
-    if (actor === undefined || subcommand === undefined) {
-      return privately(`Pick one of /notre ask, /notre subscribe, /notre unsubscribe, /notre status, /notre link.`)
-    }
-    // Without a token Discord gave us nowhere to answer; a silent acknowledgement would leave the asker waiting.
-    if (token === undefined) return privately('Discord sent no follow-up token. Try /notre ask again, or ask in notrecode.')
-    const place = placeOf(options, payload)
-    const call: SlashCall = { command: subcommand.name, actor, place, ...(subcommand.prompt === undefined ? {} : { text: subcommand.prompt }) }
-    const isPrivate = subcommand.name !== 'ask'
-    const answer = options.chat.command(call).pipe(
-      Effect.map(text => ({ content: text.slice(0, maxContent), ...(isPrivate ? { flags: ephemeralFlag } : {}) })),
-      Effect.catchTag('ChatRefusal', refusal => Effect.succeed({ content: `${refusal.message}\n${refusal.hint}`.slice(0, maxContent), flags: ephemeralFlag })),
-      Effect.flatMap(body => followUp(options, token, body)),
-      Effect.catchCause(cause => Effect.logWarning('a discord follow-up could not be delivered', { cause })),
-    )
-    // Forked, so Discord receives its acknowledgement inside the three seconds whatever the bridge does.
-    yield* Effect.forkDetach(answer, { startImmediately: true })
-    return json(isPrivate ? { type: deferredMessage, data: { flags: ephemeralFlag } } : { type: deferredMessage })
-  })
+const runCommand = Effect.fn('command run')(function* (options: DiscordInteractionsOptions, payload: Interaction) {
+  const actor = actorOf(payload)
+  const subcommand = subcommandOf(payload)
+  const token = payload.token
+  if (actor === undefined || subcommand === undefined) {
+    return privately(`Pick one of /notre ask, /notre subscribe, /notre unsubscribe, /notre status, /notre link.`)
+  }
+  // Without a token Discord gave us nowhere to answer; a silent acknowledgement would leave the asker waiting.
+  if (token === undefined) return privately('Discord sent no follow-up token. Try /notre ask again, or ask in notrecode.')
+  const place = placeOf(options, payload)
+  const call: SlashCall = { command: subcommand.name, actor, place, ...(subcommand.prompt === undefined ? {} : { text: subcommand.prompt }) }
+  const isPrivate = subcommand.name !== 'ask'
+  const answer = options.chat.command(call).pipe(
+    Effect.map(text => ({ content: text.slice(0, maxContent), ...(isPrivate ? { flags: ephemeralFlag } : {}) })),
+    Effect.catchTag('ChatRefusal', refusal => Effect.succeed({ content: `${refusal.message}\n${refusal.hint}`.slice(0, maxContent), flags: ephemeralFlag })),
+    Effect.flatMap(body => followUp(options, token, body)),
+    Effect.catchCause(cause => Effect.logWarning('a discord follow-up could not be delivered', { cause })),
+  )
+  // Forked, so Discord receives its acknowledgement inside the three seconds whatever the bridge does.
+  yield* Effect.forkDetach(answer, { startImmediately: true })
+
+  return json(isPrivate ? { type: deferredMessage, data: { flags: ephemeralFlag } } : { type: deferredMessage })
+})
 
 /**
  * A button click on a run approval. `custom_id` is the approval id, optionally suffixed `:allow` or `:deny` (a bare id
  * allows, which is what the primary button carries). Only the requester answers: anyone else is told privately, and
  * nothing is decided, so the run keeps waiting for the person it asked.
  */
-const runButton = (options: DiscordInteractionsOptions, payload: Interaction) =>
-  Effect.gen(function* () {
-    const customId = payload.data?.custom_id
-    if (customId === undefined) return privately('This button carries no approval. Run `notre inbox` to answer it in notrecode.')
-    const separator = customId.lastIndexOf(':')
-    const suffix = customId.slice(separator + 1)
-    const decision = suffix === 'deny' ? 'deny' : 'allow'
-    const approvalId = suffix === 'allow' || suffix === 'deny' ? customId.slice(0, separator) : customId
-    const actor = actorOf(payload)
-    const token = payload.token
-    if (actor === undefined) return privately('Discord sent no user with this click. Answer the approval with `notre inbox` instead.')
-    if (token === undefined) return privately('Discord sent no follow-up token. Answer the approval with `notre inbox`.')
-    const approval = yield* options.chat.approval(approvalId)
-    if (approval === undefined || approval.status !== 'pending') {
-      return privately(`That approval is no longer waiting. Run \`notre inbox\` to see what is.`)
-    }
-    if (approval.requester !== actor) {
-      return privately(`Only ${approval.requester}, who asked for this run, can answer it. Nothing changed; ask them to answer it in notrecode.`)
-    }
-    const settled = options.chat.decide({ approvalId, actor, decision }).pipe(
-      Effect.flatMap(() => followUp(options, token, { content: decision === 'allow' ? 'Approved.' : 'Denied.' })),
-      Effect.catchTag('ChatRefusal', refusal =>
-        followUp(options, token, { content: `${refusal.message}\n${refusal.hint}`.slice(0, maxContent), flags: ephemeralFlag }),
-      ),
-      Effect.catchCause(cause => Effect.logWarning('an approval answer could not be delivered', { cause })),
-    )
-    yield* Effect.forkDetach(settled, { startImmediately: true })
-    return json({ type: deferredUpdate })
-  })
+const runButton = Effect.fn('button run')(function* (options: DiscordInteractionsOptions, payload: Interaction) {
+  const customId = payload.data?.custom_id
+  if (customId === undefined) return privately('This button carries no approval. Run `notre inbox` to answer it in notrecode.')
+  const separator = customId.lastIndexOf(':')
+  const suffix = customId.slice(separator + 1)
+  const decision = suffix === 'deny' ? 'deny' : 'allow'
+  const approvalId = suffix === 'allow' || suffix === 'deny' ? customId.slice(0, separator) : customId
+  const actor = actorOf(payload)
+  const token = payload.token
+  if (actor === undefined) return privately('Discord sent no user with this click. Answer the approval with `notre inbox` instead.')
+  if (token === undefined) return privately('Discord sent no follow-up token. Answer the approval with `notre inbox`.')
+  const approval = yield* options.chat.approval(approvalId)
+  if (approval === undefined || approval.status !== 'pending') {
+    return privately(`That approval is no longer waiting. Run \`notre inbox\` to see what is.`)
+  }
+  if (approval.requester !== actor) {
+    return privately(`Only ${approval.requester}, who asked for this run, can answer it. Nothing changed; ask them to answer it in notrecode.`)
+  }
+  const settled = options.chat.decide({ approvalId, actor, decision }).pipe(
+    Effect.flatMap(() => followUp(options, token, { content: decision === 'allow' ? 'Approved.' : 'Denied.' })),
+    Effect.catchTag('ChatRefusal', refusal =>
+      followUp(options, token, { content: `${refusal.message}\n${refusal.hint}`.slice(0, maxContent), flags: ephemeralFlag }),
+    ),
+    Effect.catchCause(cause => Effect.logWarning('an approval answer could not be delivered', { cause })),
+  )
+  yield* Effect.forkDetach(settled, { startImmediately: true })
+
+  return json({ type: deferredUpdate })
+})
 
 /**
  * One interaction: verify, then answer. The signature comes first and covers everything after it, so a forged body,

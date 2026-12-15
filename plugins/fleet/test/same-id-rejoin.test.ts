@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Deferred, Effect, Fiber, FileSystem, Option, Path, PubSub, Ref, Schedule, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { type CoordinatorEvent } from '../src/coordinator.ts'
@@ -10,7 +10,7 @@ import { live } from './cluster.ts'
 import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
- * A worker restarted under the same id (the dogfood's G17, step 11: `enrollment denied: worker id emi is already
+ * A worker restarted under the same id (the dogfood's G17, step 11: `enrollment denied: worker id wsl-box is already
  * connected`) has to take over the session it just left. Two worker ids are still an error — a second machine must not
  * take an id that is answering — so what admits the restart is silence, read two ways: a closed connection ends its
  * session at once, and a session silent for more than two heartbeats yields its id to the new connection.
@@ -25,6 +25,7 @@ const workerHome = (prefix: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const root = yield* fs.makeTempDirectoryScoped({ prefix })
+
     return path.join(root, 'worker')
   })
 
@@ -43,6 +44,7 @@ const joinWorker = (input: { readonly url: string; readonly token: string; reado
         Effect.asVoid,
       ),
     )
+
     return { running, settled: Deferred.await(outcome).pipe(Effect.timeoutOption('5 seconds')) }
   })
 

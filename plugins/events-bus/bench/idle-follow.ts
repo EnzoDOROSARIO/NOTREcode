@@ -179,6 +179,7 @@ export class BusWatch {
       const transport = yield* sqliteTransport(options).pipe(Effect.provideContext(context))
       const watch = BusWatch.of(transport, counters)
       const bus = yield* EventBuses.overTransport({ transport: watch.transport })
+
       return { sql, watch, bus }
     })
 }
@@ -186,6 +187,7 @@ export class BusWatch {
 const busFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-events-bus-idle-' }), 'bus.db')
 })
 
@@ -250,6 +252,7 @@ const idle = (label: string, options: SqliteTransportOptions, subscribers: numbe
         const cpuBefore = process.cpuUsage()
         const started = performance.now()
         yield* Effect.sleep(`${windowMs} millis`)
+
         const elapsed = performance.now() - started
         const cpu = process.cpuUsage(cpuBefore)
         const moved = between(before, counts(opened.watch))
@@ -285,6 +288,7 @@ const attach = (label: string, rows: number, resume: boolean) =>
         const subscription = yield* reader.bus.subscribe(markers, resume ? { after: 0 } : undefined)
         /** At the head there is nothing to replay: the attach is one `head` read, so only the resume case drains rows. */
         const seen = resume ? yield* Stream.runCollect(Stream.take(subscription, rows)) : []
+
         const elapsed = performance.now() - started
         const moved = between(before, counts(reader.watch))
         return {
@@ -322,6 +326,7 @@ const burst = (label: string, rows: number) =>
           Effect.map(deliveries => deliveries.map(delivery => (delivery._tag === 'Event' ? delivery.value.n : Number.NaN))),
         )
         const [seen] = yield* Effect.all([collect, seed(writer, rows)], { concurrency: 'unbounded' })
+
         const elapsed = performance.now() - started
         const moved = between(before, counts(reader.watch))
         return {
@@ -353,6 +358,7 @@ if (import.meta.main) {
     ]
     const attachRuns = [yield* attach('attach at the head, 10 000 rows', 10_000, false), yield* attach('attach replaying the table, 10 000 rows', 10_000, true)]
     const burstRuns = [yield* burst('another connection appends 500 markers', 500)]
+
     return { idle: idleRuns, attach: attachRuns, burst: burstRuns }
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
   console.log(JSON.stringify(await Effect.runPromise(program), null, 2))

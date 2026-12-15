@@ -1,7 +1,7 @@
 ---
 readme: plugins/runs/README.md
-screenshots: apps/web/artifacts/desktop-03-approval.png, apps/web/artifacts/phone-03-approval.png
-recordings: apps/cli/artifacts/runs-replay-session.txt, apps/cli/artifacts/runs-storage.txt
+screenshots: plugins/runs/artifacts/desktop-03-approval.png, plugins/runs/artifacts/phone-03-approval.png
+recordings: plugins/runs/artifacts/runs-replay-session.txt, plugins/runs/artifacts/runs-storage.txt
 ---
 
 Durable runs: an agent turn or a workflow survives crashes and restarts, waits for approvals, timers and events, and can be paused, cancelled, retried, forked or replayed.

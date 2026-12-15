@@ -4,7 +4,9 @@ import { BrowserHost, Html } from '@effect/ui/html'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { CurrentInvocation, definePlugin, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { threadsCreate } from '@notrecode/threads/contracts'
@@ -70,8 +72,8 @@ const HostMessage = UiSchema.TaggedEnum({ Emitted: {} })
 const twoPanels = (thread: string) => {
   const across = panelBody('p8', {})
   const pinned = panelBody('p9', { thread })
-  return Html.component({ name: 'TwoQuestionsPanels', model: Schema.Struct({}), message: HostMessage }).make({
-    init: () => ({}),
+  return Html.component({ name: 'TwoQuestionsPanels', model: Schema.Null, message: HostMessage }).make({
+    init: () => null,
     update: { Emitted: $ => $ },
     view: h =>
       h.div.children(

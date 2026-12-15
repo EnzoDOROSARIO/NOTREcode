@@ -1,6 +1,10 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { awaitApproval, runKind, runsPlugin } from '@notrecode/runs'
 import { NotificationKinds, notifyPublish, notifyResolve } from '@notrecode/runtime-contracts/notifications'
 import { type ApprovalView, contributeUi, uiContributions } from '@notrecode/runtime-contracts/ui'
@@ -232,6 +236,7 @@ describe('a row waiting on a tool that declares its answers', () => {
       yield* takeUntil(inbox.next, upsertedByKind('needsApproval'))
       assert.strictEqual((yield* ask(kernel, thread.id))._tag, 'Accepted')
       const [row] = (yield* listInbox(kernel, {})).items
+
       assert.strictEqual(row?.threadTitle, 'Docs style')
       return {
         choices: row?.choices?.map(choice => [choice.label, choice.command, choice.input]),
@@ -298,6 +303,7 @@ describe('a row waiting on a tool that declares its answers', () => {
       }
       yield* approve(kernel, run.runId)
       const finished = yield* takeUntil(inbox.next, upsertedByKind('finished'))
+
       return { status: finished._tag === 'Upserted' ? finished.item.status : undefined, unread: (yield* countsInbox(kernel)).unread }
     })
 

@@ -1,12 +1,12 @@
-import { CurrentInvocation } from '@notrecode/kernel'
-import { Clock, Effect, Schema } from 'effect'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type HistoryEntry, WorkstreamFailure } from './contracts.ts'
 import { WorkstreamHeadline } from './headline.ts'
 import { type WorkFile, WorkstreamMarkdown } from './markdown.ts'
 
 /**
- * The board's change history as the workstream operations make it (docs/research/workstream-history-2026-12-11.md):
+ * The board's change history as the workstream operations make it (plugins/workstream/README.md):
  * one row per changed field of one item, with who made it, from which surface, in which thread, old → new. The
  * operations append only after their write succeeded, so a preview or a refused call leaves nothing.
  */
@@ -154,6 +154,42 @@ const storageFailure = (cause: { readonly message: string }) =>
     hint: 'Check that the SQLite database file is writable and not locked by another process, then retry.',
   })
 
+/**
+ * The changes per trunk commit, kept by commit id: a landed commit never changes, so a history page parses it once per
+ * installation instead of once per run. It is a rebuildable projection, never the source of truth
+ * (`plugins/workstream/README.md`), and a row names the work roots it was read under, because another
+ * `workstream.roots` reads other paths.
+ */
+const cacheMigration = {
+  id: '004-workstream-commit-changes',
+  run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+    Effect.asVoid(
+      sql`CREATE TABLE workstream_commit_changes (
+        commit_id TEXT NOT NULL,
+        roots TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        changes TEXT NOT NULL,
+        PRIMARY KEY (commit_id, roots)
+      )`,
+    ),
+  ),
+}
+
+/** How long a parsed commit stays cached; an older one is re-diffed, which is the same answer at a bounded disk cost. */
+const cacheRetention = 90 * 24 * 3_600_000
+
+const decodeCachedRows = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ commit: Schema.String, changes: Schema.String })))
+const decodeCount = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ count: Schema.Int })))
+/** The changes a cached row holds, as JSON: one declaration decodes a row and writes it, so the two never drift. */
+const CachedChanges = Schema.fromJsonString(
+  Schema.Array(Schema.Struct({ item: Schema.String, field: Schema.String, before: Schema.NullOr(Schema.String), after: Schema.NullOr(Schema.String) })),
+)
+const decodeCachedChanges = Schema.decodeUnknownOption(CachedChanges)
+const encodeCachedChanges = Schema.encodeSync(CachedChanges)
+
+/** The cached changes a row holds, or none when the row is unreadable: the cache is never authoritative. */
+const cachedOf = (text: string): ReadonlyArray<FieldChange> => Option.getOrElse(decodeCachedChanges(text), () => [])
+
 const makeStore = (sql: SqlClient.SqlClient) => {
   /**
    * Appends what one call changed, as its caller: the participant, whoever it acts for, the surface and the thread. A
@@ -204,6 +240,7 @@ const makeStore = (sql: SqlClient.SqlClient) => {
           at: row.at,
           project: row.root,
           item: row.item,
+          title: null,
           field: row.field,
           before: row.before,
           after: row.after,
@@ -220,7 +257,57 @@ const makeStore = (sql: SqlClient.SqlClient) => {
   /** One recorded row by its sequence, or none. */
   const entry = (input: { readonly root: string; readonly seq: number }) =>
     Effect.map(list({ root: input.root, since: 0, limit: 1, seq: input.seq }), rows => rows[0])
-  return { record, list, entry }
+  /** How many recorded rows one repository holds in a window: `total` counts down from this, without reading them. */
+  const count = (input: { readonly root: string; readonly item?: string | undefined; readonly actor?: string | undefined; readonly since: number }) =>
+    sql`SELECT COUNT(*) AS "count"
+        FROM workstream_history
+        WHERE root = ${input.root} AND at >= ${input.since} ${input.item === undefined ? sql`` : sql`AND item = ${input.item}`}
+          ${input.actor === undefined ? sql`` : sql`AND (actor_id = ${input.actor} OR actor_kind = ${input.actor})`}`.pipe(
+      Effect.flatMap(decodeCount),
+      Effect.map(rows => rows[0]?.count ?? 0),
+      Effect.mapError(storageFailure),
+    )
+  /**
+   * What the cache already holds of these commits, as an earlier read parsed them. A read that fails (a database from
+   * before the table, a row another version wrote) reads as empty: the diffs are read again, and the answer is the same.
+   */
+  const cachedChanges = (input: { readonly roots: string; readonly commits: ReadonlyArray<string> }) =>
+    input.commits.length === 0
+      ? Effect.succeed(new Map<string, ReadonlyArray<FieldChange>>())
+      : Effect.option(
+          sql`SELECT commit_id AS "commit", changes FROM workstream_commit_changes WHERE roots = ${input.roots} AND ${sql.in('commit_id', input.commits)}`.pipe(
+            Effect.flatMap(decodeCachedRows),
+          ),
+        ).pipe(
+          Effect.map(
+            Option.match({
+              onNone: () => new Map<string, ReadonlyArray<FieldChange>>(),
+              onSome: rows => new Map(rows.map(row => [row.commit, cachedOf(row.changes)] as const)),
+            }),
+          ),
+        )
+  /** Keeps what a read parsed, so the next page over the same commits pays no diff: a write that fails changes nothing. */
+  const rememberChanges = (input: { readonly roots: string; readonly changes: ReadonlyArray<readonly [string, ReadonlyArray<FieldChange>]> }) =>
+    input.changes.length === 0
+      ? Effect.void
+      : Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          yield* sql.withTransaction(
+            Effect.forEach(
+              input.changes,
+              ([commit, changes]) =>
+                sql`INSERT OR REPLACE INTO workstream_commit_changes (commit_id, roots, at, changes)
+                  VALUES (${commit}, ${input.roots}, ${now}, ${encodeCachedChanges(changes)})`,
+              { discard: true },
+            ),
+          )
+          yield* sql`DELETE FROM workstream_commit_changes WHERE at < ${now - cacheRetention}`
+        }).pipe(
+          Effect.mapError(storageFailure),
+          // A cache write that fails costs the next read its diffs, never this page's answer: say so, and keep the page.
+          Effect.catchTag('WorkstreamFailure', failure => Effect.logWarning(`workstream history cache not written: ${failure.message}`)),
+        )
+  return { record, list, entry, count, cachedChanges, rememberChanges }
 }
 
 const decodeStoredRows = Schema.decodeUnknownEffect(
@@ -243,4 +330,4 @@ const decodeStoredRows = Schema.decodeUnknownEffect(
   ),
 )
 
-export const WorkstreamHistory = { askFields, itemFields, fieldChanges, diffChanges, itemLineWith, migration, makeStore }
+export const WorkstreamHistory = { askFields, itemFields, fieldChanges, diffChanges, itemLineWith, migration, cacheMigration, makeStore }

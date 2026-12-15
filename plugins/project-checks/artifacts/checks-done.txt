@@ -1,0 +1,2 @@
+$ notre checks done --thread t1
+not done (unknown): Unit tests failed; fix them, then run `notre checks run --thread t1`

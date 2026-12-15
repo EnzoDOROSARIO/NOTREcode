@@ -1,4 +1,4 @@
-import { Effect, type Layer, Schema } from 'effect'
+import { Clock, Effect, type Layer, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 
 import type { SqlError } from 'effect/sql/SqlError'
@@ -43,8 +43,9 @@ export const migrate = (options: { readonly plugin: string; readonly migrations:
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- order is the point
         for (const migration of pending) {
           yield* migration.run
-          yield* sql`INSERT INTO _migrations (plugin, id, applied_at) VALUES (${options.plugin}, ${migration.id}, ${Date.now()})`
+          yield* sql`INSERT INTO _migrations (plugin, id, applied_at) VALUES (${options.plugin}, ${migration.id}, ${yield* Clock.currentTimeMillis})`
         }
+
         return pending.map(migration => migration.id)
       }),
     )
@@ -87,27 +88,27 @@ export class StorageDriverAmbiguous extends Schema.TaggedError<StorageDriverAmbi
  * profile loaded, opened with that driver's own options. Boot fails clearly instead of guessing: an id no driver claims
  * names the ones the profile has, and an id several drivers claim refuses rather than taking whichever registered first.
  */
-export const openStorage = (options: {
+export const openStorage = Effect.fn('storage open')(function* (options: {
   readonly drivers: ReadonlyArray<StorageDriver>
   readonly filename: string
   readonly settings?: StorageSettings | undefined
   readonly readonly?: boolean | undefined
-}): Effect.Effect<Layer.Layer<SqlClient.SqlClient, unknown>, StorageDriverUnknown | StorageDriverAmbiguous> =>
-  Effect.gen(function* () {
-    const id = options.settings?.driver ?? 'sqlite'
-    const claiming = options.drivers.filter(candidate => candidate.id === id)
-    if (claiming.length > 1)
-      return yield* new StorageDriverAmbiguous({
-        driver: id,
-        registrations: claiming.length,
-        hint: `${claiming.length} loaded drivers advertise storage.driver '${id}', so the one that opened would depend on registration order. Keep one driver with id '${id}' and drop the other from runtimeProfile({ storageDrivers }), or give the other driver its own id.`,
-      })
-    const driver = claiming[0]
-    if (driver === undefined)
-      return yield* new StorageDriverUnknown({
-        driver: id,
-        known: options.drivers.map(candidate => candidate.id),
-        hint: `Set storage.driver to one of the loaded drivers (${options.drivers.map(candidate => candidate.id).join(', ')}), or load the plugin that provides it.`,
-      })
-    return driver.open({ filename: options.filename, readonly: options.readonly, synchronous: options.settings?.sqlite?.synchronous })
-  })
+}): Effect.fn.Return<Layer.Layer<SqlClient.SqlClient, unknown>, StorageDriverUnknown | StorageDriverAmbiguous> {
+  const id = options.settings?.driver ?? 'sqlite'
+  const claiming = options.drivers.filter(candidate => candidate.id === id)
+  if (claiming.length > 1)
+    return yield* new StorageDriverAmbiguous({
+      driver: id,
+      registrations: claiming.length,
+      hint: `${claiming.length} loaded drivers advertise storage.driver '${id}', so the one that opened would depend on registration order. Keep one driver with id '${id}' and drop the other from runtimeProfile({ storageDrivers }), or give the other driver its own id.`,
+    })
+  const driver = claiming[0]
+  if (driver === undefined)
+    return yield* new StorageDriverUnknown({
+      driver: id,
+      known: options.drivers.map(candidate => candidate.id),
+      hint: `Set storage.driver to one of the loaded drivers (${options.drivers.map(candidate => candidate.id).join(', ')}), or load the plugin that provides it.`,
+    })
+
+  return driver.open({ filename: options.filename, readonly: options.readonly, synchronous: options.settings?.sqlite?.synchronous })
+})

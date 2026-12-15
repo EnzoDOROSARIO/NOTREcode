@@ -24,11 +24,11 @@
           "file": "plugins/skills/test/skills.test.ts",
           "test": "parses SKILL.md front matter: scalars, lists and block text"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/skills-list.txt" },
+        { "kind": "cli", "recording": "plugins/skills/artifacts/skills-list.txt" },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/skills-01-list-desktop.png",
-          "phone": "apps/web/artifacts/skills-01-list-phone.png"
+          "desktop": "plugins/skills/artifacts/skills-01-list-desktop.png",
+          "phone": "plugins/skills/artifacts/skills-01-list-phone.png"
         }
       ]
     },
@@ -51,15 +51,15 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/skills-02-detail-desktop.png",
-          "phone": "apps/web/artifacts/skills-02-detail-phone.png"
+          "desktop": "plugins/skills/artifacts/skills-02-detail-desktop.png",
+          "phone": "plugins/skills/artifacts/skills-02-detail-phone.png"
         }
       ]
     },
     {
       "id": "import-from-other-harnesses",
       "title": "Bring over the skills another harness already keeps",
-      "summary": "`skills.importable` lists what Claude Code, Codex, opencode and pi keep under their home, with the status an import would have (`new`, `installed`, `differs`, `invalid`). `skills.import` installs them by copy or by link: a copy is a snapshot and refuses a folder over a skill's limits with a hint to link instead, while a link reads through to the source folder.",
+      "summary": "`skills.importable` lists what Claude Code, Codex, opencode, pi and the shared `~/.agents` keep under their home, with the status an import would have (`new`, `installed`, `differs`, `invalid`). `skills.import` installs them by copy or by link: a copy is a snapshot and refuses a folder over a skill's limits with a hint to link instead, while a link reads through to the source folder. `~/.agents` (managed by Nix) is linked, never copied, in the UI and TUI.",
       "surfaces": ["agent", "mcp"],
       "operations": ["skills.importable", "skills.import"],
       "proof": [
@@ -77,7 +77,23 @@
           "kind": "unit",
           "file": "plugins/skills/test/import.test.ts",
           "test": "refuses to copy a skill it cannot carry but links it, reading the source through the link"
-        }
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/skills/test/import.test.ts",
+          "test": "lists and links the shared ~/.agents skills, never copying them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/skills/test/skills-ui.effect.test.ts",
+          "test": "the import links a shared ~/.agents skill (Nix manages it) and copies any other harness"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/runtime-contracts/test/installation-directories.test.ts",
+          "test": "comes from its documented variable first, then its documented default"
+        },
+        { "kind": "cli", "recording": "plugins/skills/artifacts/skills-importable-agents.txt" }
       ]
     }
   ]

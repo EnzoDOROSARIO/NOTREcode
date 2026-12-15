@@ -1,13 +1,13 @@
-import { Kernel, WireError } from '@notrecode/kernel'
+import { WireError } from '@notrecode/kernel/errors'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Schema } from 'effect'
 import { listTools } from './catalog.ts'
+import type { ToolDescriptor, ToolsListInput } from '@notrecode/runtime-contracts/exposure'
 import {
   type SurfaceChannel,
-  type ToolDescriptor,
   ToolCallFailed,
   ToolNotExposed,
   type ToolSchema,
-  type ToolsListInput,
   type ToolSurface,
   type ToolsSurfaceInput,
   type ToolsSurfaceOutput,
@@ -132,14 +132,14 @@ const selectSurface = (options: {
 }
 
 /** `tools.surface`: the exposed list cut to what the channel lists now. */
-const surfaceOf = (input: ToolsSurfaceInput, configured: Partial<Record<SurfaceChannel, ToolSurface>>) =>
-  Effect.gen(function* () {
-    const filters: { -readonly [Key in 'include' | 'exclude']?: ToolsListInput[Key] } = {}
-    if (input.include !== undefined) filters.include = input.include
-    if (input.exclude !== undefined) filters.exclude = input.exclude
-    const { tools } = yield* listTools(filters)
-    return selectSurface({ channel: input.channel, tools, surface: input.surface ?? configured[input.channel], client: input.client, view: input.view })
-  })
+const surfaceOf = Effect.fn('surface of')(function* (input: ToolsSurfaceInput, configured: Partial<Record<SurfaceChannel, ToolSurface>>) {
+  const filters: { -readonly [Key in 'include' | 'exclude']?: ToolsListInput[Key] } = {}
+  if (input.include !== undefined) filters.include = input.include
+  if (input.exclude !== undefined) filters.exclude = input.exclude
+  const { tools } = yield* listTools(filters)
+
+  return selectSurface({ channel: input.channel, tools, surface: input.surface ?? configured[input.channel], client: input.client, view: input.view })
+})
 
 const schemaOf = (tool: ToolDescriptor): ToolSchema => {
   const optional: { -readonly [Key in 'title']?: ToolSchema[Key] } = {}
@@ -156,31 +156,29 @@ const schemaOf = (tool: ToolDescriptor): ToolSchema => {
 }
 
 /** `tools.describe`: the calling contract of exposed tools by id. */
-const describeTools = (operations: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const { tools } = yield* listTools({ operations })
-    const found = new Set(tools.map(tool => tool.operation))
-    return { tools: tools.map(schemaOf), missing: operations.filter(id => !found.has(id)) }
-  })
+const describeTools = Effect.fn('describe tools')(function* (operations: ReadonlyArray<string>) {
+  const { tools } = yield* listTools({ operations })
+
+  const found = new Set(tools.map(tool => tool.operation))
+  return { tools: tools.map(schemaOf), missing: operations.filter(id => !found.has(id)) }
+})
 
 const encodeWireError = Schema.encodeSync(Schema.toCodecJson(WireError))
 
 /** `tools.call`: one exposed tool by id, as the current caller; the tool's own guards and approvals decide. */
-const callTool = (input: { readonly operation: string; readonly input?: typeof Schema.Json.Type }) =>
-  Effect.gen(function* () {
-    const { tools } = yield* listTools({ operations: [input.operation] })
-    if (tools.length === 0) return yield* new ToolNotExposed({ operation: input.operation, message: `${input.operation} is not an exposed tool` })
-    const kernel = yield* Kernel
-    const output = yield* kernel
-      .invokeEncoded(input.operation, input.input ?? {})
-      .pipe(
-        Effect.mapError(
-          error => new ToolCallFailed({ operation: input.operation, message: `${input.operation}: ${error._tag}`, error: encodeWireError(error) }),
-        ),
-      )
-    // The kernel answered with the operation's JSON codec form.
-    return Option.getOrElse(toJson(output), () => null)
-  })
+const callTool = Effect.fn('call tool')(function* (input: { readonly operation: string; readonly input?: typeof Schema.Json.Type }) {
+  const { tools } = yield* listTools({ operations: [input.operation] })
+  if (tools.length === 0) return yield* new ToolNotExposed({ operation: input.operation, message: `${input.operation} is not an exposed tool` })
+  const kernel = yield* Kernel
+  const output = yield* kernel
+    .invokeEncoded(input.operation, input.input ?? {})
+    .pipe(
+      Effect.mapError(error => new ToolCallFailed({ operation: input.operation, message: `${input.operation}: ${error._tag}`, error: encodeWireError(error) })),
+    )
+
+  // The kernel answered with the operation's JSON codec form.
+  return Option.getOrElse(toJson(output), () => null)
+})
 
 const toJson = Schema.decodeUnknownOption(Schema.Json)
 

@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { HttpServer, HttpServerResponse } from 'effect/http'
+import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { DiscoverAnswer, DiscoverListing } from '@notrecode/plugin-manager/cli/discover'
 import { type CliResult, recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
 
@@ -27,6 +27,7 @@ const index = {
       pitch: 'Your Linear issues, mirrored into the backlog both ways.',
       source: 'npm:notrecode-linear-sync@1.2.0',
       version: '1.2.0',
+      integrity: 'sha256-2222222222222222222222222222222222222222222222222222222222222222',
       tags: ['integrations'],
       features: [{ id: 'mirror', title: 'Mirror issues', summary: 'Two-way sync of titles, states and comments.', surfaces: ['web', 'cli'] }],
     },
@@ -46,7 +47,7 @@ const installation = (dirs: Scratch) =>
         plugins: {
           builtin: {
             reviews: { enabled: false },
-            'plugin-manager': { config: { catalog: { url: `${HttpServer.formatAddress(server.address)}/notrecode.catalog.json` } } },
+            'plugin-manager': { config: { catalog: { sources: [{ url: `${HttpServer.formatAddress(server.address)}/notrecode.catalog.json` }] } } },
           },
         },
       })}\n`,
@@ -66,7 +67,7 @@ describe('notre plugins discover', () => {
       for (const line of every.stdout.trimEnd().split('\n')) assert.isAtMost(line.length, 80, `a row fits a pipe's 80 columns: ${line}`)
       assert.match(every.stdout, /^○ reviews +off /mu, `the installation turned reviews off: ${every.stdout.slice(0, 400)}`)
       assert.match(every.stdout, /^\+ linear-sync +get +Your Linear issues/mu)
-      assert.match(every.stderr, /\d+ of \d+ on, 1 in the public catalog/u)
+      assert.match(every.stderr, /\d+ of \d+ on, 1 in the catalogs/u)
 
       const matched = yield* run(dirs, ['plugins', 'discover', 'linear two-way'])
       assert.isTrue(matched.success, matched.output)
@@ -82,7 +83,10 @@ describe('notre plugins discover', () => {
       assert.include(remote.stdout, '+ Linear sync (linear-sync) 1.2.0 · get')
       assert.include(remote.stdout, 'signature unsigned')
       assert.include(remote.stdout, 'mirror  Mirror issues: Two-way sync')
-      assert.include(remote.stdout, 'next      notre plugins add npm:notrecode-linear-sync@1.2.0')
+      assert.include(
+        remote.stdout,
+        'next      notre plugins add npm:notrecode-linear-sync@1.2.0 --expected-integrity sha256-2222222222222222222222222222222222222222222222222222222222222222',
+      )
 
       const nothing = yield* run(dirs, ['plugins', 'discover', 'codegen'])
       assert.isTrue(nothing.success, nothing.output)
@@ -119,8 +123,8 @@ describe('notre plugins discover', () => {
       const listed = yield* run(dirs, ['plugins', 'discover', '--json'])
       assert.isTrue(listed.success, listed.output)
       const listing = Schema.decodeUnknownSync(Schema.fromJsonString(DiscoverListing))(listed.stdout)
-      assert.strictEqual(listing.catalog.state, 'fresh')
-      assert.strictEqual(listing.catalog.releases, 1)
+      assert.strictEqual(listing.sources[0]?.state, 'fresh')
+      assert.strictEqual(listing.sources[0]?.releases, 1)
       assert.deepInclude(
         listing.entries.find(row => row.id === 'linear-sync'),
         { state: 'available', kind: 'index', signature: 'unsigned' },
@@ -131,8 +135,93 @@ describe('notre plugins discover', () => {
       assert.isTrue(one.success, one.output)
       const answer = Schema.decodeUnknownSync(Schema.fromJsonString(DiscoverAnswer))(one.stdout)
       assert.deepStrictEqual(answer.entry.next, {
-        command: 'notre plugins add npm:notrecode-linear-sync@1.2.0',
-        why: 'the public catalog lists it and this installation does not have it',
+        command:
+          'notre plugins add npm:notrecode-linear-sync@1.2.0 --expected-integrity sha256-2222222222222222222222222222222222222222222222222222222222222222',
+        why: 'the catalog 127.0.0.1 lists it and this installation does not have it',
+      })
+    }),
+  )
+
+  live('`notre plugins catalog sources` lists every catalog source with its state, and add-source and remove-source change the list', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
+      // A second registry that answers: it lists the team's plugin again and one this installation does not have.
+      const next = { version: 1, plugins: [...index.plugins, { ...index.plugins[0], id: 'jira-sync', name: 'Jira sync', source: 'npm:jira-sync@1.0.0' }] }
+      // A version 2 registry: one release names a subdirectory, and a pack is listed beside the plugins.
+      const v2 = {
+        version: 2,
+        plugins: [{ ...index.plugins[0], id: 'mono', name: 'Mono', path: 'plugins/mono' }],
+        packs: [{ id: 'team-pack', name: 'Team pack', description: 'Our review setup.', source: 'github:ada/packs#v1', version: '1.0.0' }],
+      }
+      yield* server.serve(
+        Effect.map(HttpServerRequest.HttpServerRequest, request =>
+          request.url.startsWith('/down/')
+            ? HttpServerResponse.text('down', { status: 503 })
+            : HttpServerResponse.text(JSON.stringify(request.url.startsWith('/v2/') ? v2 : request.url.startsWith('/next/') ? next : index), {
+                contentType: 'application/json',
+              }),
+        ),
+      )
+      const host = HttpServer.formatAddress(server.address)
+      yield* fs.writeFileString(
+        path.join(dirs.home, 'config.json'),
+        `${JSON.stringify({ plugins: { builtin: { 'plugin-manager': { config: { catalog: { sources: [{ url: `${host}/team/notrecode.catalog.json`, name: 'team' }] } } } } } })}\n`,
+      )
+
+      const added = yield* run(dirs, ['plugins', 'catalog', 'add-source', `${host}/down/notrecode.catalog.json`, '--name', 'mirror'])
+      assert.isTrue(added.success, added.output)
+      // Preview first: what the address lists, what is new here, and what an earlier source already provides.
+      const preview = yield* run(dirs, ['plugins', 'catalog', 'check-source', `${host}/next/notrecode.catalog.json`])
+      assert.isTrue(preview.success, preview.output)
+      assert.match(preview.stdout, /^● fresh 2 plugins/mu)
+      assert.include(preview.stdout, '+ Jira sync (jira-sync)')
+      assert.include(preview.stdout, '= Linear sync (linear-sync) already here or listed earlier')
+      assert.include(preview.stderr, 'notre plugins catalog add-source <url> adds it')
+      const listed = yield* run(dirs, ['plugins', 'catalog', 'sources'])
+      assert.isTrue(listed.success, listed.output)
+      assert.match(listed.stdout, /^● team +fresh +1 plugins/mu)
+      assert.match(listed.stdout, /^○ mirror +unreachable +0 plugins/mu)
+      // One source fetched again, not every source: the positional names it and --refresh bypasses its age.
+      const refreshed = yield* run(dirs, ['plugins', 'catalog', 'sources', 'team', '--refresh'])
+      assert.isTrue(refreshed.success, refreshed.output)
+      assert.match(refreshed.stdout, /^● team +fresh +1 plugins/mu)
+      const removed = yield* run(dirs, ['plugins', 'catalog', 'remove-source', 'mirror'])
+      assert.isTrue(removed.success, removed.output)
+      const after = yield* run(dirs, ['plugins', 'catalog', 'sources'])
+      assert.notInclude(after.stdout, 'mirror')
+
+      // A version 2 registry lists its pack beside the plugins, and the release carries the path it installs from.
+      yield* run(dirs, ['plugins', 'catalog', 'add-source', `${host}/v2/notrecode.catalog.json`, '--name', 'v2'])
+      const packed = yield* run(dirs, ['plugins', 'catalog'])
+      assert.isTrue(packed.success, packed.output)
+      assert.include(packed.stdout, 'Team pack')
+      const packedJson = yield* run(dirs, ['plugins', 'catalog', '--json'])
+      assert.include(packedJson.stdout, '"packs": [')
+      assert.include(packedJson.stdout, '"id": "team-pack"')
+      assert.include(packedJson.stdout, '"path": "plugins/mono"')
+      yield* run(dirs, ['plugins', 'catalog', 'remove-source', 'v2'])
+
+      const line = (command: string, result: CliResult) => [`$ ${command}`, ...(result.output.trimEnd() === '' ? [] : [result.output.trimEnd()])].join('\n')
+      yield* recordOutput({
+        name: 'plugins-catalog-sources',
+        command: 'notre plugins catalog sources (one session: preview an address, add a source that is down, list, refresh one, remove it, list)',
+        text: [
+          line('notre plugins catalog check-source <host>/next/notrecode.catalog.json', preview),
+          line('notre plugins catalog add-source <host>/down/notrecode.catalog.json --name mirror', added),
+          line('notre plugins catalog sources', listed),
+          line('notre plugins catalog sources team --refresh', refreshed),
+          line('notre plugins catalog remove-source mirror', removed),
+          line('notre plugins catalog sources', after),
+          line('notre plugins catalog', packed),
+        ].join('\n\n'),
+        replace: [
+          [dirs.home, '<home>'],
+          [dirs.project, '<project>'],
+          [host, '<host>'],
+        ],
       })
     }),
   )

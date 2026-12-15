@@ -170,7 +170,7 @@
     },
     {
       "kind": "panel",
-      "plugin": "workspace-jj",
+      "plugin": "workspace",
       "id": "pull-request",
       "title": "Pull request",
       "threadView": true
@@ -240,6 +240,13 @@
     },
     {
       "kind": "panel",
+      "plugin": "threads",
+      "id": "threads.holds",
+      "title": "Archive holds",
+      "threadView": true
+    },
+    {
+      "kind": "panel",
       "plugin": "usage",
       "id": "usage",
       "title": "Usage",
@@ -247,7 +254,7 @@
     },
     {
       "kind": "panel",
-      "plugin": "workspace-jj",
+      "plugin": "workspace",
       "id": "vcs-history",
       "title": "VCS graph",
       "threadView": false
@@ -268,7 +275,7 @@
     },
     {
       "kind": "panel",
-      "plugin": "workspace-jj",
+      "plugin": "workspace",
       "id": "workspaces",
       "title": "Workspaces",
       "threadView": false
@@ -461,8 +468,8 @@
     "activity/panel": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-activity-desktop.png",
-          "apps/web/artifacts/generated/panel-activity-phone.png"
+          "apps/web/artifacts/generated/panel-activity-desktop.webp",
+          "apps/web/artifacts/generated/panel-activity-phone.webp"
         ],
         "from": [
           "panel:activity"
@@ -484,12 +491,16 @@
         "files": [
           "apps/cli/artifacts/generated/questions.ask.txt",
           "apps/cli/artifacts/generated/questions.answer.txt",
+          "apps/cli/artifacts/generated/questions.proposeAnswer.txt",
+          "apps/cli/artifacts/generated/questions.withdraw.txt",
           "apps/cli/artifacts/generated/questions.get.txt",
           "apps/cli/artifacts/generated/questions.list.txt"
         ],
         "from": [
           "op:questions.ask",
           "op:questions.answer",
+          "op:questions.proposeAnswer",
+          "op:questions.withdraw",
           "op:questions.get",
           "op:questions.list"
         ]
@@ -558,8 +569,8 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-agent-mail-messages-desktop.png",
-          "apps/web/artifacts/generated/panel-agent-mail-messages-phone.png"
+          "apps/web/artifacts/generated/panel-agent-mail-messages-desktop.webp",
+          "apps/web/artifacts/generated/panel-agent-mail-messages-phone.webp"
         ],
         "from": [
           "panel:agent-mail.messages"
@@ -613,8 +624,8 @@
     "agent-toolkit/panel": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-agent-toolkit-desktop.png",
-          "apps/web/artifacts/generated/panel-agent-toolkit-phone.png"
+          "apps/web/artifacts/generated/panel-agent-toolkit-desktop.webp",
+          "apps/web/artifacts/generated/panel-agent-toolkit-phone.webp"
         ],
         "from": [
           "panel:agent-toolkit"
@@ -638,8 +649,8 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-agents-desktop.png",
-          "apps/web/artifacts/generated/panel-agents-phone.png"
+          "apps/web/artifacts/generated/panel-agents-desktop.webp",
+          "apps/web/artifacts/generated/panel-agents-phone.webp"
         ],
         "from": [
           "panel:agents"
@@ -657,8 +668,8 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-agents-desktop.png",
-          "apps/web/artifacts/generated/panel-agents-phone.png"
+          "apps/web/artifacts/generated/panel-agents-desktop.webp",
+          "apps/web/artifacts/generated/panel-agents-phone.webp"
         ],
         "from": [
           "panel:agents"
@@ -680,10 +691,10 @@
     "ai-accounts/accounts-panel": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-ai-accounts-accounts-desktop.png",
-          "apps/web/artifacts/generated/settings-ai-accounts-accounts-phone.png",
-          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-desktop.png",
-          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-phone.png"
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-desktop.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-phone.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-desktop.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-phone.webp"
         ],
         "from": [
           "settings:ai-accounts.accounts",
@@ -712,10 +723,10 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-ai-accounts-accounts-desktop.png",
-          "apps/web/artifacts/generated/settings-ai-accounts-accounts-phone.png",
-          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-desktop.png",
-          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-phone.png"
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-desktop.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-phone.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-desktop.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-phone.webp"
         ],
         "from": [
           "settings:ai-accounts.accounts",
@@ -726,10 +737,10 @@
     "ai-accounts/detect-and-adopt": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-ai-accounts-accounts-desktop.png",
-          "apps/web/artifacts/generated/settings-ai-accounts-accounts-phone.png",
-          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-desktop.png",
-          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-phone.png"
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-desktop.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-phone.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-desktop.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-phone.webp"
         ],
         "from": [
           "settings:ai-accounts.accounts",
@@ -748,10 +759,10 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-ai-accounts-accounts-desktop.png",
-          "apps/web/artifacts/generated/settings-ai-accounts-accounts-phone.png",
-          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-desktop.png",
-          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-phone.png"
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-desktop.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-phone.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-desktop.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-phone.webp"
         ],
         "from": [
           "settings:ai-accounts.accounts",
@@ -762,10 +773,10 @@
     "ai-accounts/routing": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-ai-accounts-accounts-desktop.png",
-          "apps/web/artifacts/generated/settings-ai-accounts-accounts-phone.png",
-          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-desktop.png",
-          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-phone.png"
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-desktop.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-phone.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-desktop.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-phone.webp"
         ],
         "from": [
           "settings:ai-accounts.accounts",
@@ -776,10 +787,10 @@
     "ai-accounts/subscription-profiles": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-ai-accounts-accounts-desktop.png",
-          "apps/web/artifacts/generated/settings-ai-accounts-accounts-phone.png",
-          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-desktop.png",
-          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-phone.png"
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-desktop.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-phone.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-desktop.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-phone.webp"
         ],
         "from": [
           "settings:ai-accounts.accounts",
@@ -790,10 +801,10 @@
     "ai-accounts/thread-routes": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-ai-accounts-accounts-desktop.png",
-          "apps/web/artifacts/generated/settings-ai-accounts-accounts-phone.png",
-          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-desktop.png",
-          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-phone.png"
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-desktop.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-phone.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-desktop.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-phone.webp"
         ],
         "from": [
           "settings:ai-accounts.accounts",
@@ -804,8 +815,8 @@
     "annotations/annotate": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-annotations-desktop.png",
-          "apps/web/artifacts/generated/panel-annotations-phone.png"
+          "apps/web/artifacts/generated/panel-annotations-desktop.webp",
+          "apps/web/artifacts/generated/panel-annotations-phone.webp"
         ],
         "from": [
           "panel:annotations"
@@ -829,8 +840,8 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-annotations-desktop.png",
-          "apps/web/artifacts/generated/panel-annotations-phone.png"
+          "apps/web/artifacts/generated/panel-annotations-desktop.webp",
+          "apps/web/artifacts/generated/panel-annotations-phone.webp"
         ],
         "from": [
           "panel:annotations"
@@ -840,16 +851,18 @@
     "annotations/send": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/messages.send.txt"
+          "apps/cli/artifacts/generated/messages.send.txt",
+          "apps/cli/artifacts/generated/annotations.send.txt"
         ],
         "from": [
-          "op:messages.send"
+          "op:messages.send",
+          "op:annotations.send"
         ]
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-annotations-desktop.png",
-          "apps/web/artifacts/generated/panel-annotations-phone.png"
+          "apps/web/artifacts/generated/panel-annotations-desktop.webp",
+          "apps/web/artifacts/generated/panel-annotations-phone.webp"
         ],
         "from": [
           "panel:annotations"
@@ -859,10 +872,10 @@
     "artifacts/attachments": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-deliverables-desktop.png",
-          "apps/web/artifacts/generated/panel-deliverables-phone.png",
-          "apps/web/artifacts/generated/panel-media-desktop.png",
-          "apps/web/artifacts/generated/panel-media-phone.png"
+          "apps/web/artifacts/generated/panel-deliverables-desktop.webp",
+          "apps/web/artifacts/generated/panel-deliverables-phone.webp",
+          "apps/web/artifacts/generated/panel-media-desktop.webp",
+          "apps/web/artifacts/generated/panel-media-phone.webp"
         ],
         "from": [
           "panel:deliverables",
@@ -889,10 +902,10 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-deliverables-desktop.png",
-          "apps/web/artifacts/generated/panel-deliverables-phone.png",
-          "apps/web/artifacts/generated/panel-media-desktop.png",
-          "apps/web/artifacts/generated/panel-media-phone.png"
+          "apps/web/artifacts/generated/panel-deliverables-desktop.webp",
+          "apps/web/artifacts/generated/panel-deliverables-phone.webp",
+          "apps/web/artifacts/generated/panel-media-desktop.webp",
+          "apps/web/artifacts/generated/panel-media-phone.webp"
         ],
         "from": [
           "panel:deliverables",
@@ -907,6 +920,48 @@
         ],
         "from": [
           "op:checkpoints.diff"
+        ]
+      }
+    },
+    "cli-chat/chat-turn": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/messages.send.txt"
+        ],
+        "from": [
+          "op:messages.send"
+        ]
+      }
+    },
+    "cli-headless/headless-turn": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/messages.send.txt"
+        ],
+        "from": [
+          "op:messages.send"
+        ]
+      }
+    },
+    "cli-repl/model-routes": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/models.list.txt",
+          "apps/cli/artifacts/generated/messages.list.txt"
+        ],
+        "from": [
+          "op:models.list",
+          "op:messages.list"
+        ]
+      }
+    },
+    "cli-repl/resume-picker": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/messages.list.txt"
+        ],
+        "from": [
+          "op:messages.list"
         ]
       }
     },
@@ -925,10 +980,10 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-compositions-desktop.png",
-          "apps/web/artifacts/generated/panel-compositions-phone.png",
-          "apps/web/artifacts/generated/panel-compositions-operations-desktop.png",
-          "apps/web/artifacts/generated/panel-compositions-operations-phone.png"
+          "apps/web/artifacts/generated/panel-compositions-desktop.webp",
+          "apps/web/artifacts/generated/panel-compositions-phone.webp",
+          "apps/web/artifacts/generated/panel-compositions-operations-desktop.webp",
+          "apps/web/artifacts/generated/panel-compositions-operations-phone.webp"
         ],
         "from": [
           "panel:compositions",
@@ -955,10 +1010,10 @@
     "compositions/operations-panel": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-compositions-desktop.png",
-          "apps/web/artifacts/generated/panel-compositions-phone.png",
-          "apps/web/artifacts/generated/panel-compositions-operations-desktop.png",
-          "apps/web/artifacts/generated/panel-compositions-operations-phone.png"
+          "apps/web/artifacts/generated/panel-compositions-desktop.webp",
+          "apps/web/artifacts/generated/panel-compositions-phone.webp",
+          "apps/web/artifacts/generated/panel-compositions-operations-desktop.webp",
+          "apps/web/artifacts/generated/panel-compositions-operations-phone.webp"
         ],
         "from": [
           "panel:compositions",
@@ -999,12 +1054,12 @@
     "config/diff-from-defaults": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-history-desktop.png",
-          "apps/web/artifacts/generated/settings-history-phone.png",
-          "apps/web/artifacts/generated/settings-portable-desktop.png",
-          "apps/web/artifacts/generated/settings-portable-phone.png",
-          "apps/web/artifacts/generated/settings-profile-desktop.png",
-          "apps/web/artifacts/generated/settings-profile-phone.png"
+          "apps/web/artifacts/generated/settings-history-desktop.webp",
+          "apps/web/artifacts/generated/settings-history-phone.webp",
+          "apps/web/artifacts/generated/settings-portable-desktop.webp",
+          "apps/web/artifacts/generated/settings-portable-phone.webp",
+          "apps/web/artifacts/generated/settings-profile-desktop.webp",
+          "apps/web/artifacts/generated/settings-profile-phone.webp"
         ],
         "from": [
           "settings:history",
@@ -1016,12 +1071,12 @@
     "config/history": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-history-desktop.png",
-          "apps/web/artifacts/generated/settings-history-phone.png",
-          "apps/web/artifacts/generated/settings-portable-desktop.png",
-          "apps/web/artifacts/generated/settings-portable-phone.png",
-          "apps/web/artifacts/generated/settings-profile-desktop.png",
-          "apps/web/artifacts/generated/settings-profile-phone.png"
+          "apps/web/artifacts/generated/settings-history-desktop.webp",
+          "apps/web/artifacts/generated/settings-history-phone.webp",
+          "apps/web/artifacts/generated/settings-portable-desktop.webp",
+          "apps/web/artifacts/generated/settings-portable-phone.webp",
+          "apps/web/artifacts/generated/settings-profile-desktop.webp",
+          "apps/web/artifacts/generated/settings-profile-phone.webp"
         ],
         "from": [
           "settings:history",
@@ -1071,12 +1126,12 @@
     "config/settings-browser": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-history-desktop.png",
-          "apps/web/artifacts/generated/settings-history-phone.png",
-          "apps/web/artifacts/generated/settings-portable-desktop.png",
-          "apps/web/artifacts/generated/settings-portable-phone.png",
-          "apps/web/artifacts/generated/settings-profile-desktop.png",
-          "apps/web/artifacts/generated/settings-profile-phone.png"
+          "apps/web/artifacts/generated/settings-history-desktop.webp",
+          "apps/web/artifacts/generated/settings-history-phone.webp",
+          "apps/web/artifacts/generated/settings-portable-desktop.webp",
+          "apps/web/artifacts/generated/settings-portable-phone.webp",
+          "apps/web/artifacts/generated/settings-profile-desktop.webp",
+          "apps/web/artifacts/generated/settings-profile-phone.webp"
         ],
         "from": [
           "settings:history",
@@ -1088,12 +1143,12 @@
     "config/settings-shell": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-history-desktop.png",
-          "apps/web/artifacts/generated/settings-history-phone.png",
-          "apps/web/artifacts/generated/settings-portable-desktop.png",
-          "apps/web/artifacts/generated/settings-portable-phone.png",
-          "apps/web/artifacts/generated/settings-profile-desktop.png",
-          "apps/web/artifacts/generated/settings-profile-phone.png"
+          "apps/web/artifacts/generated/settings-history-desktop.webp",
+          "apps/web/artifacts/generated/settings-history-phone.webp",
+          "apps/web/artifacts/generated/settings-portable-desktop.webp",
+          "apps/web/artifacts/generated/settings-portable-phone.webp",
+          "apps/web/artifacts/generated/settings-profile-desktop.webp",
+          "apps/web/artifacts/generated/settings-profile-phone.webp"
         ],
         "from": [
           "settings:history",
@@ -1115,12 +1170,12 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-history-desktop.png",
-          "apps/web/artifacts/generated/settings-history-phone.png",
-          "apps/web/artifacts/generated/settings-portable-desktop.png",
-          "apps/web/artifacts/generated/settings-portable-phone.png",
-          "apps/web/artifacts/generated/settings-profile-desktop.png",
-          "apps/web/artifacts/generated/settings-profile-phone.png"
+          "apps/web/artifacts/generated/settings-history-desktop.webp",
+          "apps/web/artifacts/generated/settings-history-phone.webp",
+          "apps/web/artifacts/generated/settings-portable-desktop.webp",
+          "apps/web/artifacts/generated/settings-portable-phone.webp",
+          "apps/web/artifacts/generated/settings-profile-desktop.webp",
+          "apps/web/artifacts/generated/settings-profile-phone.webp"
         ],
         "from": [
           "settings:history",
@@ -1139,26 +1194,6 @@
           "op:agent.delegate",
           "op:agent.children"
         ]
-      },
-      "web": {
-        "files": [
-          "apps/web/artifacts/generated/panel-subagents-desktop.png",
-          "apps/web/artifacts/generated/panel-subagents-phone.png"
-        ],
-        "from": [
-          "panel:subagents"
-        ]
-      }
-    },
-    "delegation/report-notice": {
-      "web": {
-        "files": [
-          "apps/web/artifacts/generated/panel-subagents-desktop.png",
-          "apps/web/artifacts/generated/panel-subagents-phone.png"
-        ],
-        "from": [
-          "panel:subagents"
-        ]
       }
     },
     "delegation/running-rows": {
@@ -1168,26 +1203,6 @@
         ],
         "from": [
           "op:delegation.running"
-        ]
-      },
-      "web": {
-        "files": [
-          "apps/web/artifacts/generated/panel-subagents-desktop.png",
-          "apps/web/artifacts/generated/panel-subagents-phone.png"
-        ],
-        "from": [
-          "panel:subagents"
-        ]
-      }
-    },
-    "delegation/stack-rows": {
-      "web": {
-        "files": [
-          "apps/web/artifacts/generated/panel-subagents-desktop.png",
-          "apps/web/artifacts/generated/panel-subagents-phone.png"
-        ],
-        "from": [
-          "panel:subagents"
         ]
       }
     },
@@ -1199,22 +1214,13 @@
         "from": [
           "op:delegation.turnChildren"
         ]
-      },
-      "web": {
-        "files": [
-          "apps/web/artifacts/generated/panel-subagents-desktop.png",
-          "apps/web/artifacts/generated/panel-subagents-phone.png"
-        ],
-        "from": [
-          "panel:subagents"
-        ]
       }
     },
     "disk/panel": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-disk-desktop.png",
-          "apps/web/artifacts/generated/panel-disk-phone.png"
+          "apps/web/artifacts/generated/panel-disk-desktop.webp",
+          "apps/web/artifacts/generated/panel-disk-phone.webp"
         ],
         "from": [
           "panel:disk"
@@ -1236,10 +1242,12 @@
     "disk/usage": {
       "cli": {
         "files": [
+          "apps/cli/artifacts/generated/disk.usage.txt",
           "apps/cli/artifacts/generated/disk.scan.txt",
           "apps/cli/artifacts/generated/disk.headroom.txt"
         ],
         "from": [
+          "op:disk.usage",
           "op:disk.scan",
           "op:disk.headroom"
         ]
@@ -1278,8 +1286,8 @@
     "fork-sync/fork-sync": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-fork-sync-desktop.png",
-          "apps/web/artifacts/generated/settings-fork-sync-phone.png"
+          "apps/web/artifacts/generated/settings-fork-sync-desktop.webp",
+          "apps/web/artifacts/generated/settings-fork-sync-phone.webp"
         ],
         "from": [
           "settings:fork-sync"
@@ -1301,8 +1309,8 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-goals-desktop.png",
-          "apps/web/artifacts/generated/panel-goals-phone.png"
+          "apps/web/artifacts/generated/panel-goals-desktop.webp",
+          "apps/web/artifacts/generated/panel-goals-phone.webp"
         ],
         "from": [
           "panel:goals"
@@ -1312,8 +1320,8 @@
     "goals/goal-row": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-goals-desktop.png",
-          "apps/web/artifacts/generated/panel-goals-phone.png"
+          "apps/web/artifacts/generated/panel-goals-desktop.webp",
+          "apps/web/artifacts/generated/panel-goals-phone.webp"
         ],
         "from": [
           "panel:goals"
@@ -1323,8 +1331,8 @@
     "goals/pause-and-resume": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-goals-desktop.png",
-          "apps/web/artifacts/generated/panel-goals-phone.png"
+          "apps/web/artifacts/generated/panel-goals-desktop.webp",
+          "apps/web/artifacts/generated/panel-goals-phone.webp"
         ],
         "from": [
           "panel:goals"
@@ -1384,8 +1392,8 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-notification-inbox-desktop.png",
-          "apps/web/artifacts/generated/panel-notification-inbox-phone.png"
+          "apps/web/artifacts/generated/panel-notification-inbox-desktop.webp",
+          "apps/web/artifacts/generated/panel-notification-inbox-phone.webp"
         ],
         "from": [
           "panel:notification-inbox"
@@ -1395,8 +1403,8 @@
     "inbox/inbox-popover": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-notification-inbox-desktop.png",
-          "apps/web/artifacts/generated/panel-notification-inbox-phone.png"
+          "apps/web/artifacts/generated/panel-notification-inbox-desktop.webp",
+          "apps/web/artifacts/generated/panel-notification-inbox-phone.webp"
         ],
         "from": [
           "panel:notification-inbox"
@@ -1414,8 +1422,8 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-notification-inbox-desktop.png",
-          "apps/web/artifacts/generated/panel-notification-inbox-phone.png"
+          "apps/web/artifacts/generated/panel-notification-inbox-desktop.webp",
+          "apps/web/artifacts/generated/panel-notification-inbox-phone.webp"
         ],
         "from": [
           "panel:notification-inbox"
@@ -1425,8 +1433,8 @@
     "inbox/push-notifications": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-notification-inbox-desktop.png",
-          "apps/web/artifacts/generated/panel-notification-inbox-phone.png"
+          "apps/web/artifacts/generated/panel-notification-inbox-desktop.webp",
+          "apps/web/artifacts/generated/panel-notification-inbox-phone.webp"
         ],
         "from": [
           "panel:notification-inbox"
@@ -1436,8 +1444,8 @@
     "inbox/read-and-watch": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-notification-inbox-desktop.png",
-          "apps/web/artifacts/generated/panel-notification-inbox-phone.png"
+          "apps/web/artifacts/generated/panel-notification-inbox-desktop.webp",
+          "apps/web/artifacts/generated/panel-notification-inbox-phone.webp"
         ],
         "from": [
           "panel:notification-inbox"
@@ -1499,8 +1507,8 @@
     "launcher/count-badges": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-launcher-desktop.png",
-          "apps/web/artifacts/generated/panel-launcher-phone.png"
+          "apps/web/artifacts/generated/panel-launcher-desktop.webp",
+          "apps/web/artifacts/generated/panel-launcher-phone.webp"
         ],
         "from": [
           "panel:launcher"
@@ -1510,8 +1518,8 @@
     "launcher/new-tab-launcher": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-launcher-desktop.png",
-          "apps/web/artifacts/generated/panel-launcher-phone.png"
+          "apps/web/artifacts/generated/panel-launcher-desktop.webp",
+          "apps/web/artifacts/generated/panel-launcher-phone.webp"
         ],
         "from": [
           "panel:launcher"
@@ -1521,8 +1529,8 @@
     "launcher/rail-folders": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-launcher-desktop.png",
-          "apps/web/artifacts/generated/panel-launcher-phone.png"
+          "apps/web/artifacts/generated/panel-launcher-desktop.webp",
+          "apps/web/artifacts/generated/panel-launcher-phone.webp"
         ],
         "from": [
           "panel:launcher"
@@ -1532,8 +1540,8 @@
     "launcher/rail-polish": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-launcher-desktop.png",
-          "apps/web/artifacts/generated/panel-launcher-phone.png"
+          "apps/web/artifacts/generated/panel-launcher-desktop.webp",
+          "apps/web/artifacts/generated/panel-launcher-phone.webp"
         ],
         "from": [
           "panel:launcher"
@@ -1543,8 +1551,8 @@
     "launcher/sidebar-stack": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-launcher-desktop.png",
-          "apps/web/artifacts/generated/panel-launcher-phone.png"
+          "apps/web/artifacts/generated/panel-launcher-desktop.webp",
+          "apps/web/artifacts/generated/panel-launcher-phone.webp"
         ],
         "from": [
           "panel:launcher"
@@ -1554,8 +1562,8 @@
     "leftovers/panel": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-leftovers-settings-desktop.png",
-          "apps/web/artifacts/generated/settings-leftovers-settings-phone.png"
+          "apps/web/artifacts/generated/settings-leftovers-settings-desktop.webp",
+          "apps/web/artifacts/generated/settings-leftovers-settings-phone.webp"
         ],
         "from": [
           "settings:leftovers.settings"
@@ -1585,8 +1593,8 @@
     "leftovers/settings": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-leftovers-settings-desktop.png",
-          "apps/web/artifacts/generated/settings-leftovers-settings-phone.png"
+          "apps/web/artifacts/generated/settings-leftovers-settings-desktop.webp",
+          "apps/web/artifacts/generated/settings-leftovers-settings-phone.webp"
         ],
         "from": [
           "settings:leftovers.settings"
@@ -1597,6 +1605,7 @@
       "cli": {
         "files": [
           "apps/cli/artifacts/generated/tools.list.txt",
+          "apps/cli/artifacts/generated/tools.ids.txt",
           "apps/cli/artifacts/generated/tools.search.txt",
           "apps/cli/artifacts/generated/tools.describe.txt",
           "apps/cli/artifacts/generated/tools.call.txt",
@@ -1604,6 +1613,7 @@
         ],
         "from": [
           "op:tools.list",
+          "op:tools.ids",
           "op:tools.search",
           "op:tools.describe",
           "op:tools.call",
@@ -1672,10 +1682,10 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-thread-approvals-desktop.png",
-          "apps/web/artifacts/generated/panel-thread-approvals-phone.png",
-          "apps/web/artifacts/generated/settings-members-desktop.png",
-          "apps/web/artifacts/generated/settings-members-phone.png"
+          "apps/web/artifacts/generated/panel-thread-approvals-desktop.webp",
+          "apps/web/artifacts/generated/panel-thread-approvals-phone.webp",
+          "apps/web/artifacts/generated/settings-members-desktop.webp",
+          "apps/web/artifacts/generated/settings-members-phone.webp"
         ],
         "from": [
           "panel:thread-approvals",
@@ -1710,8 +1720,8 @@
     "memory/archive": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-memory-desktop.png",
-          "apps/web/artifacts/generated/settings-memory-phone.png"
+          "apps/web/artifacts/generated/settings-memory-desktop.webp",
+          "apps/web/artifacts/generated/settings-memory-phone.webp"
         ],
         "from": [
           "settings:memory"
@@ -1721,8 +1731,8 @@
     "memory/note": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-memory-desktop.png",
-          "apps/web/artifacts/generated/settings-memory-phone.png"
+          "apps/web/artifacts/generated/settings-memory-desktop.webp",
+          "apps/web/artifacts/generated/settings-memory-phone.webp"
         ],
         "from": [
           "settings:memory"
@@ -1732,8 +1742,8 @@
     "memory/panel": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-memory-desktop.png",
-          "apps/web/artifacts/generated/settings-memory-phone.png"
+          "apps/web/artifacts/generated/settings-memory-desktop.webp",
+          "apps/web/artifacts/generated/settings-memory-phone.webp"
         ],
         "from": [
           "settings:memory"
@@ -1743,8 +1753,8 @@
     "memory/review": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-memory-desktop.png",
-          "apps/web/artifacts/generated/settings-memory-phone.png"
+          "apps/web/artifacts/generated/settings-memory-desktop.webp",
+          "apps/web/artifacts/generated/settings-memory-phone.webp"
         ],
         "from": [
           "settings:memory"
@@ -1766,8 +1776,8 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-models-desktop.png",
-          "apps/web/artifacts/generated/settings-models-phone.png"
+          "apps/web/artifacts/generated/settings-models-desktop.webp",
+          "apps/web/artifacts/generated/settings-models-phone.webp"
         ],
         "from": [
           "settings:models"
@@ -1777,8 +1787,8 @@
     "notification-routing/settings": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-notification-routing-settings-desktop.png",
-          "apps/web/artifacts/generated/settings-notification-routing-settings-phone.png"
+          "apps/web/artifacts/generated/settings-notification-routing-settings-desktop.webp",
+          "apps/web/artifacts/generated/settings-notification-routing-settings-phone.webp"
         ],
         "from": [
           "settings:notification-routing.settings"
@@ -1788,10 +1798,14 @@
     "observability/usage": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/usage.report.txt"
+          "apps/cli/artifacts/generated/usage.report.txt",
+          "apps/cli/artifacts/generated/usage.requests.txt",
+          "apps/cli/artifacts/generated/usage.dashboard.txt"
         ],
         "from": [
-          "op:usage.report"
+          "op:usage.report",
+          "op:usage.requests",
+          "op:usage.dashboard"
         ]
       }
     },
@@ -1912,12 +1926,12 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-notrecode-update-desktop.png",
-          "apps/web/artifacts/generated/panel-notrecode-update-phone.png",
-          "apps/web/artifacts/generated/panel-packs-desktop.png",
-          "apps/web/artifacts/generated/panel-packs-phone.png",
-          "apps/web/artifacts/generated/panel-whats-new-desktop.png",
-          "apps/web/artifacts/generated/panel-whats-new-phone.png"
+          "apps/web/artifacts/generated/panel-notrecode-update-desktop.webp",
+          "apps/web/artifacts/generated/panel-notrecode-update-phone.webp",
+          "apps/web/artifacts/generated/panel-packs-desktop.webp",
+          "apps/web/artifacts/generated/panel-packs-phone.webp",
+          "apps/web/artifacts/generated/panel-whats-new-desktop.webp",
+          "apps/web/artifacts/generated/panel-whats-new-phone.webp"
         ],
         "from": [
           "panel:notrecode-update",
@@ -1941,12 +1955,12 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-notrecode-update-desktop.png",
-          "apps/web/artifacts/generated/panel-notrecode-update-phone.png",
-          "apps/web/artifacts/generated/panel-packs-desktop.png",
-          "apps/web/artifacts/generated/panel-packs-phone.png",
-          "apps/web/artifacts/generated/panel-whats-new-desktop.png",
-          "apps/web/artifacts/generated/panel-whats-new-phone.png"
+          "apps/web/artifacts/generated/panel-notrecode-update-desktop.webp",
+          "apps/web/artifacts/generated/panel-notrecode-update-phone.webp",
+          "apps/web/artifacts/generated/panel-packs-desktop.webp",
+          "apps/web/artifacts/generated/panel-packs-phone.webp",
+          "apps/web/artifacts/generated/panel-whats-new-desktop.webp",
+          "apps/web/artifacts/generated/panel-whats-new-phone.webp"
         ],
         "from": [
           "panel:notrecode-update",
@@ -1990,12 +2004,12 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-notrecode-update-desktop.png",
-          "apps/web/artifacts/generated/panel-notrecode-update-phone.png",
-          "apps/web/artifacts/generated/panel-packs-desktop.png",
-          "apps/web/artifacts/generated/panel-packs-phone.png",
-          "apps/web/artifacts/generated/panel-whats-new-desktop.png",
-          "apps/web/artifacts/generated/panel-whats-new-phone.png"
+          "apps/web/artifacts/generated/panel-notrecode-update-desktop.webp",
+          "apps/web/artifacts/generated/panel-notrecode-update-phone.webp",
+          "apps/web/artifacts/generated/panel-packs-desktop.webp",
+          "apps/web/artifacts/generated/panel-packs-phone.webp",
+          "apps/web/artifacts/generated/panel-whats-new-desktop.webp",
+          "apps/web/artifacts/generated/panel-whats-new-phone.webp"
         ],
         "from": [
           "panel:notrecode-update",
@@ -2007,12 +2021,12 @@
     "plugin-manager/marketplace": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-notrecode-update-desktop.png",
-          "apps/web/artifacts/generated/panel-notrecode-update-phone.png",
-          "apps/web/artifacts/generated/panel-packs-desktop.png",
-          "apps/web/artifacts/generated/panel-packs-phone.png",
-          "apps/web/artifacts/generated/panel-whats-new-desktop.png",
-          "apps/web/artifacts/generated/panel-whats-new-phone.png"
+          "apps/web/artifacts/generated/panel-notrecode-update-desktop.webp",
+          "apps/web/artifacts/generated/panel-notrecode-update-phone.webp",
+          "apps/web/artifacts/generated/panel-packs-desktop.webp",
+          "apps/web/artifacts/generated/panel-packs-phone.webp",
+          "apps/web/artifacts/generated/panel-whats-new-desktop.webp",
+          "apps/web/artifacts/generated/panel-whats-new-phone.webp"
         ],
         "from": [
           "panel:notrecode-update",
@@ -2034,12 +2048,12 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-notrecode-update-desktop.png",
-          "apps/web/artifacts/generated/panel-notrecode-update-phone.png",
-          "apps/web/artifacts/generated/panel-packs-desktop.png",
-          "apps/web/artifacts/generated/panel-packs-phone.png",
-          "apps/web/artifacts/generated/panel-whats-new-desktop.png",
-          "apps/web/artifacts/generated/panel-whats-new-phone.png"
+          "apps/web/artifacts/generated/panel-notrecode-update-desktop.webp",
+          "apps/web/artifacts/generated/panel-notrecode-update-phone.webp",
+          "apps/web/artifacts/generated/panel-packs-desktop.webp",
+          "apps/web/artifacts/generated/panel-packs-phone.webp",
+          "apps/web/artifacts/generated/panel-whats-new-desktop.webp",
+          "apps/web/artifacts/generated/panel-whats-new-phone.webp"
         ],
         "from": [
           "panel:notrecode-update",
@@ -2069,12 +2083,12 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-notrecode-update-desktop.png",
-          "apps/web/artifacts/generated/panel-notrecode-update-phone.png",
-          "apps/web/artifacts/generated/panel-packs-desktop.png",
-          "apps/web/artifacts/generated/panel-packs-phone.png",
-          "apps/web/artifacts/generated/panel-whats-new-desktop.png",
-          "apps/web/artifacts/generated/panel-whats-new-phone.png"
+          "apps/web/artifacts/generated/panel-notrecode-update-desktop.webp",
+          "apps/web/artifacts/generated/panel-notrecode-update-phone.webp",
+          "apps/web/artifacts/generated/panel-packs-desktop.webp",
+          "apps/web/artifacts/generated/panel-packs-phone.webp",
+          "apps/web/artifacts/generated/panel-whats-new-desktop.webp",
+          "apps/web/artifacts/generated/panel-whats-new-phone.webp"
         ],
         "from": [
           "panel:notrecode-update",
@@ -2098,12 +2112,12 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-notrecode-update-desktop.png",
-          "apps/web/artifacts/generated/panel-notrecode-update-phone.png",
-          "apps/web/artifacts/generated/panel-packs-desktop.png",
-          "apps/web/artifacts/generated/panel-packs-phone.png",
-          "apps/web/artifacts/generated/panel-whats-new-desktop.png",
-          "apps/web/artifacts/generated/panel-whats-new-phone.png"
+          "apps/web/artifacts/generated/panel-notrecode-update-desktop.webp",
+          "apps/web/artifacts/generated/panel-notrecode-update-phone.webp",
+          "apps/web/artifacts/generated/panel-packs-desktop.webp",
+          "apps/web/artifacts/generated/panel-packs-phone.webp",
+          "apps/web/artifacts/generated/panel-whats-new-desktop.webp",
+          "apps/web/artifacts/generated/panel-whats-new-phone.webp"
         ],
         "from": [
           "panel:notrecode-update",
@@ -2115,12 +2129,12 @@
     "plugin-manager/update-notrecode": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-notrecode-update-desktop.png",
-          "apps/web/artifacts/generated/panel-notrecode-update-phone.png",
-          "apps/web/artifacts/generated/panel-packs-desktop.png",
-          "apps/web/artifacts/generated/panel-packs-phone.png",
-          "apps/web/artifacts/generated/panel-whats-new-desktop.png",
-          "apps/web/artifacts/generated/panel-whats-new-phone.png"
+          "apps/web/artifacts/generated/panel-notrecode-update-desktop.webp",
+          "apps/web/artifacts/generated/panel-notrecode-update-phone.webp",
+          "apps/web/artifacts/generated/panel-packs-desktop.webp",
+          "apps/web/artifacts/generated/panel-packs-phone.webp",
+          "apps/web/artifacts/generated/panel-whats-new-desktop.webp",
+          "apps/web/artifacts/generated/panel-whats-new-phone.webp"
         ],
         "from": [
           "panel:notrecode-update",
@@ -2132,12 +2146,12 @@
     "plugin-manager/versions-and-revert": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-notrecode-update-desktop.png",
-          "apps/web/artifacts/generated/panel-notrecode-update-phone.png",
-          "apps/web/artifacts/generated/panel-packs-desktop.png",
-          "apps/web/artifacts/generated/panel-packs-phone.png",
-          "apps/web/artifacts/generated/panel-whats-new-desktop.png",
-          "apps/web/artifacts/generated/panel-whats-new-phone.png"
+          "apps/web/artifacts/generated/panel-notrecode-update-desktop.webp",
+          "apps/web/artifacts/generated/panel-notrecode-update-phone.webp",
+          "apps/web/artifacts/generated/panel-packs-desktop.webp",
+          "apps/web/artifacts/generated/panel-packs-phone.webp",
+          "apps/web/artifacts/generated/panel-whats-new-desktop.webp",
+          "apps/web/artifacts/generated/panel-whats-new-phone.webp"
         ],
         "from": [
           "panel:notrecode-update",
@@ -2146,27 +2160,13 @@
         ]
       }
     },
-    "presence/who-is-watching": {
-      "cli": {
-        "files": [
-          "apps/cli/artifacts/generated/presence.watch.txt",
-          "apps/cli/artifacts/generated/presence.list.txt",
-          "apps/cli/artifacts/generated/presence.leave.txt"
-        ],
-        "from": [
-          "op:presence.watch",
-          "op:presence.list",
-          "op:presence.leave"
-        ]
-      }
-    },
     "processes/logs": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-preview-desktop.png",
-          "apps/web/artifacts/generated/panel-preview-phone.png",
-          "apps/web/artifacts/generated/panel-processes-desktop.png",
-          "apps/web/artifacts/generated/panel-processes-phone.png"
+          "apps/web/artifacts/generated/panel-preview-desktop.webp",
+          "apps/web/artifacts/generated/panel-preview-phone.webp",
+          "apps/web/artifacts/generated/panel-processes-desktop.webp",
+          "apps/web/artifacts/generated/panel-processes-phone.webp"
         ],
         "from": [
           "panel:preview",
@@ -2177,10 +2177,10 @@
     "processes/preview": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-preview-desktop.png",
-          "apps/web/artifacts/generated/panel-preview-phone.png",
-          "apps/web/artifacts/generated/panel-processes-desktop.png",
-          "apps/web/artifacts/generated/panel-processes-phone.png"
+          "apps/web/artifacts/generated/panel-preview-desktop.webp",
+          "apps/web/artifacts/generated/panel-preview-phone.webp",
+          "apps/web/artifacts/generated/panel-processes-desktop.webp",
+          "apps/web/artifacts/generated/panel-processes-phone.webp"
         ],
         "from": [
           "panel:preview",
@@ -2191,10 +2191,10 @@
     "processes/stack-rows": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-preview-desktop.png",
-          "apps/web/artifacts/generated/panel-preview-phone.png",
-          "apps/web/artifacts/generated/panel-processes-desktop.png",
-          "apps/web/artifacts/generated/panel-processes-phone.png"
+          "apps/web/artifacts/generated/panel-preview-desktop.webp",
+          "apps/web/artifacts/generated/panel-preview-phone.webp",
+          "apps/web/artifacts/generated/panel-processes-desktop.webp",
+          "apps/web/artifacts/generated/panel-processes-phone.webp"
         ],
         "from": [
           "panel:preview",
@@ -2205,10 +2205,10 @@
     "processes/supervise": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-preview-desktop.png",
-          "apps/web/artifacts/generated/panel-preview-phone.png",
-          "apps/web/artifacts/generated/panel-processes-desktop.png",
-          "apps/web/artifacts/generated/panel-processes-phone.png"
+          "apps/web/artifacts/generated/panel-preview-desktop.webp",
+          "apps/web/artifacts/generated/panel-preview-phone.webp",
+          "apps/web/artifacts/generated/panel-processes-desktop.webp",
+          "apps/web/artifacts/generated/panel-processes-phone.webp"
         ],
         "from": [
           "panel:preview",
@@ -2233,10 +2233,10 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-review-desktop.png",
-          "apps/web/artifacts/generated/panel-review-phone.png",
-          "apps/web/artifacts/generated/panel-reviews-desktop.png",
-          "apps/web/artifacts/generated/panel-reviews-phone.png"
+          "apps/web/artifacts/generated/panel-review-desktop.webp",
+          "apps/web/artifacts/generated/panel-review-phone.webp",
+          "apps/web/artifacts/generated/panel-reviews-desktop.webp",
+          "apps/web/artifacts/generated/panel-reviews-phone.webp"
         ],
         "from": [
           "panel:review",
@@ -2247,10 +2247,10 @@
     "reviews/line-comments": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-review-desktop.png",
-          "apps/web/artifacts/generated/panel-review-phone.png",
-          "apps/web/artifacts/generated/panel-reviews-desktop.png",
-          "apps/web/artifacts/generated/panel-reviews-phone.png"
+          "apps/web/artifacts/generated/panel-review-desktop.webp",
+          "apps/web/artifacts/generated/panel-review-phone.webp",
+          "apps/web/artifacts/generated/panel-reviews-desktop.webp",
+          "apps/web/artifacts/generated/panel-reviews-phone.webp"
         ],
         "from": [
           "panel:review",
@@ -2275,10 +2275,10 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-review-desktop.png",
-          "apps/web/artifacts/generated/panel-review-phone.png",
-          "apps/web/artifacts/generated/panel-reviews-desktop.png",
-          "apps/web/artifacts/generated/panel-reviews-phone.png"
+          "apps/web/artifacts/generated/panel-review-desktop.webp",
+          "apps/web/artifacts/generated/panel-review-phone.webp",
+          "apps/web/artifacts/generated/panel-reviews-desktop.webp",
+          "apps/web/artifacts/generated/panel-reviews-phone.webp"
         ],
         "from": [
           "panel:review",
@@ -2301,10 +2301,10 @@
     "runs/approvals": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-elsewhere-desktop.png",
-          "apps/web/artifacts/generated/panel-elsewhere-phone.png",
-          "apps/web/artifacts/generated/panel-runs-desktop.png",
-          "apps/web/artifacts/generated/panel-runs-phone.png"
+          "apps/web/artifacts/generated/panel-elsewhere-desktop.webp",
+          "apps/web/artifacts/generated/panel-elsewhere-phone.webp",
+          "apps/web/artifacts/generated/panel-runs-desktop.webp",
+          "apps/web/artifacts/generated/panel-runs-phone.webp"
         ],
         "from": [
           "panel:elsewhere",
@@ -2367,8 +2367,8 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-improve-desktop.png",
-          "apps/web/artifacts/generated/settings-improve-phone.png"
+          "apps/web/artifacts/generated/settings-improve-desktop.webp",
+          "apps/web/artifacts/generated/settings-improve-phone.webp"
         ],
         "from": [
           "settings:improve"
@@ -2422,8 +2422,8 @@
     "server-clients/panel": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-server-clients-clients-desktop.png",
-          "apps/web/artifacts/generated/panel-server-clients-clients-phone.png"
+          "apps/web/artifacts/generated/panel-server-clients-clients-desktop.webp",
+          "apps/web/artifacts/generated/panel-server-clients-clients-phone.webp"
         ],
         "from": [
           "panel:server-clients.clients"
@@ -2443,8 +2443,8 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-past-sessions-desktop.png",
-          "apps/web/artifacts/generated/settings-past-sessions-phone.png"
+          "apps/web/artifacts/generated/settings-past-sessions-desktop.webp",
+          "apps/web/artifacts/generated/settings-past-sessions-phone.webp"
         ],
         "from": [
           "settings:past-sessions"
@@ -2470,8 +2470,8 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-past-sessions-desktop.png",
-          "apps/web/artifacts/generated/settings-past-sessions-phone.png"
+          "apps/web/artifacts/generated/settings-past-sessions-desktop.webp",
+          "apps/web/artifacts/generated/settings-past-sessions-phone.webp"
         ],
         "from": [
           "settings:past-sessions"
@@ -2493,8 +2493,8 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-side-chat-desktop.png",
-          "apps/web/artifacts/generated/panel-side-chat-phone.png"
+          "apps/web/artifacts/generated/panel-side-chat-desktop.webp",
+          "apps/web/artifacts/generated/panel-side-chat-phone.webp"
         ],
         "from": [
           "panel:side-chat"
@@ -2514,8 +2514,8 @@
     "skills/install-and-remove": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-skills-desktop.png",
-          "apps/web/artifacts/generated/settings-skills-phone.png"
+          "apps/web/artifacts/generated/settings-skills-desktop.webp",
+          "apps/web/artifacts/generated/settings-skills-phone.webp"
         ],
         "from": [
           "settings:skills"
@@ -2535,8 +2535,8 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-skills-desktop.png",
-          "apps/web/artifacts/generated/settings-skills-phone.png"
+          "apps/web/artifacts/generated/settings-skills-desktop.webp",
+          "apps/web/artifacts/generated/settings-skills-phone.webp"
         ],
         "from": [
           "settings:skills"
@@ -2558,8 +2558,8 @@
     "terminal/terminal-panel": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-terminal-desktop.png",
-          "apps/web/artifacts/generated/panel-terminal-phone.png"
+          "apps/web/artifacts/generated/panel-terminal-desktop.webp",
+          "apps/web/artifacts/generated/panel-terminal-phone.webp"
         ],
         "from": [
           "panel:terminal"
@@ -2586,6 +2586,20 @@
         ]
       }
     },
+    "threads/archive-holds-panel": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-threads-desktop.webp",
+          "apps/web/artifacts/generated/panel-threads-phone.webp",
+          "apps/web/artifacts/generated/panel-threads-holds-desktop.webp",
+          "apps/web/artifacts/generated/panel-threads-holds-phone.webp"
+        ],
+        "from": [
+          "panel:threads",
+          "panel:threads.holds"
+        ]
+      }
+    },
     "threads/branches": {
       "cli": {
         "files": [
@@ -2601,22 +2615,28 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-threads-desktop.png",
-          "apps/web/artifacts/generated/panel-threads-phone.png"
+          "apps/web/artifacts/generated/panel-threads-desktop.webp",
+          "apps/web/artifacts/generated/panel-threads-phone.webp",
+          "apps/web/artifacts/generated/panel-threads-holds-desktop.webp",
+          "apps/web/artifacts/generated/panel-threads-holds-phone.webp"
         ],
         "from": [
-          "panel:threads"
+          "panel:threads",
+          "panel:threads.holds"
         ]
       }
     },
     "threads/conversation": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-threads-desktop.png",
-          "apps/web/artifacts/generated/panel-threads-phone.png"
+          "apps/web/artifacts/generated/panel-threads-desktop.webp",
+          "apps/web/artifacts/generated/panel-threads-phone.webp",
+          "apps/web/artifacts/generated/panel-threads-holds-desktop.webp",
+          "apps/web/artifacts/generated/panel-threads-holds-phone.webp"
         ],
         "from": [
-          "panel:threads"
+          "panel:threads",
+          "panel:threads.holds"
         ]
       }
     },
@@ -2635,11 +2655,14 @@
     "threads/long-threads": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-threads-desktop.png",
-          "apps/web/artifacts/generated/panel-threads-phone.png"
+          "apps/web/artifacts/generated/panel-threads-desktop.webp",
+          "apps/web/artifacts/generated/panel-threads-phone.webp",
+          "apps/web/artifacts/generated/panel-threads-holds-desktop.webp",
+          "apps/web/artifacts/generated/panel-threads-holds-phone.webp"
         ],
         "from": [
-          "panel:threads"
+          "panel:threads",
+          "panel:threads.holds"
         ]
       }
     },
@@ -2656,11 +2679,14 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-threads-desktop.png",
-          "apps/web/artifacts/generated/panel-threads-phone.png"
+          "apps/web/artifacts/generated/panel-threads-desktop.webp",
+          "apps/web/artifacts/generated/panel-threads-phone.webp",
+          "apps/web/artifacts/generated/panel-threads-holds-desktop.webp",
+          "apps/web/artifacts/generated/panel-threads-holds-phone.webp"
         ],
         "from": [
-          "panel:threads"
+          "panel:threads",
+          "panel:threads.holds"
         ]
       }
     },
@@ -2675,22 +2701,28 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-threads-desktop.png",
-          "apps/web/artifacts/generated/panel-threads-phone.png"
+          "apps/web/artifacts/generated/panel-threads-desktop.webp",
+          "apps/web/artifacts/generated/panel-threads-phone.webp",
+          "apps/web/artifacts/generated/panel-threads-holds-desktop.webp",
+          "apps/web/artifacts/generated/panel-threads-holds-phone.webp"
         ],
         "from": [
-          "panel:threads"
+          "panel:threads",
+          "panel:threads.holds"
         ]
       }
     },
     "threads/plain-chat": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-threads-desktop.png",
-          "apps/web/artifacts/generated/panel-threads-phone.png"
+          "apps/web/artifacts/generated/panel-threads-desktop.webp",
+          "apps/web/artifacts/generated/panel-threads-phone.webp",
+          "apps/web/artifacts/generated/panel-threads-holds-desktop.webp",
+          "apps/web/artifacts/generated/panel-threads-holds-phone.webp"
         ],
         "from": [
-          "panel:threads"
+          "panel:threads",
+          "panel:threads.holds"
         ]
       }
     },
@@ -2711,11 +2743,14 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-threads-desktop.png",
-          "apps/web/artifacts/generated/panel-threads-phone.png"
+          "apps/web/artifacts/generated/panel-threads-desktop.webp",
+          "apps/web/artifacts/generated/panel-threads-phone.webp",
+          "apps/web/artifacts/generated/panel-threads-holds-desktop.webp",
+          "apps/web/artifacts/generated/panel-threads-holds-phone.webp"
         ],
         "from": [
-          "panel:threads"
+          "panel:threads",
+          "panel:threads.holds"
         ]
       }
     },
@@ -2730,11 +2765,14 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-threads-desktop.png",
-          "apps/web/artifacts/generated/panel-threads-phone.png"
+          "apps/web/artifacts/generated/panel-threads-desktop.webp",
+          "apps/web/artifacts/generated/panel-threads-phone.webp",
+          "apps/web/artifacts/generated/panel-threads-holds-desktop.webp",
+          "apps/web/artifacts/generated/panel-threads-holds-phone.webp"
         ],
         "from": [
-          "panel:threads"
+          "panel:threads",
+          "panel:threads.holds"
         ]
       }
     },
@@ -2749,11 +2787,14 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-threads-desktop.png",
-          "apps/web/artifacts/generated/panel-threads-phone.png"
+          "apps/web/artifacts/generated/panel-threads-desktop.webp",
+          "apps/web/artifacts/generated/panel-threads-phone.webp",
+          "apps/web/artifacts/generated/panel-threads-holds-desktop.webp",
+          "apps/web/artifacts/generated/panel-threads-holds-phone.webp"
         ],
         "from": [
-          "panel:threads"
+          "panel:threads",
+          "panel:threads.holds"
         ]
       }
     },
@@ -2798,8 +2839,8 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-triggers-desktop.png",
-          "apps/web/artifacts/generated/settings-triggers-phone.png"
+          "apps/web/artifacts/generated/settings-triggers-desktop.webp",
+          "apps/web/artifacts/generated/settings-triggers-phone.webp"
         ],
         "from": [
           "settings:triggers"
@@ -2809,16 +2850,20 @@
     "triggers/wake-me": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/wake.me.txt"
+          "apps/cli/artifacts/generated/wake.me.txt",
+          "apps/cli/artifacts/generated/triggers.list.txt",
+          "apps/cli/artifacts/generated/triggers.disable.txt"
         ],
         "from": [
-          "op:wake.me"
+          "op:wake.me",
+          "op:triggers.list",
+          "op:triggers.disable"
         ]
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-triggers-desktop.png",
-          "apps/web/artifacts/generated/settings-triggers-phone.png"
+          "apps/web/artifacts/generated/settings-triggers-desktop.webp",
+          "apps/web/artifacts/generated/settings-triggers-phone.webp"
         ],
         "from": [
           "settings:triggers"
@@ -2853,11 +2898,13 @@
       "cli": {
         "files": [
           "apps/cli/artifacts/generated/servers.check.txt",
-          "apps/cli/artifacts/generated/servers.add.txt"
+          "apps/cli/artifacts/generated/servers.add.txt",
+          "apps/cli/artifacts/generated/servers.suggest.txt"
         ],
         "from": [
           "op:servers.check",
-          "op:servers.add"
+          "op:servers.add",
+          "op:servers.suggest"
         ]
       }
     },
@@ -2876,14 +2923,14 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-access-requests-desktop.png",
-          "apps/web/artifacts/generated/panel-access-requests-phone.png",
-          "apps/web/artifacts/generated/panel-pair-phone-desktop.png",
-          "apps/web/artifacts/generated/panel-pair-phone-phone.png",
-          "apps/web/artifacts/generated/settings-session-desktop.png",
-          "apps/web/artifacts/generated/settings-session-phone.png",
-          "apps/web/artifacts/generated/settings-sessions-desktop.png",
-          "apps/web/artifacts/generated/settings-sessions-phone.png"
+          "apps/web/artifacts/generated/panel-access-requests-desktop.webp",
+          "apps/web/artifacts/generated/panel-access-requests-phone.webp",
+          "apps/web/artifacts/generated/panel-pair-phone-desktop.webp",
+          "apps/web/artifacts/generated/panel-pair-phone-phone.webp",
+          "apps/web/artifacts/generated/settings-session-desktop.webp",
+          "apps/web/artifacts/generated/settings-session-phone.webp",
+          "apps/web/artifacts/generated/settings-sessions-desktop.webp",
+          "apps/web/artifacts/generated/settings-sessions-phone.webp"
         ],
         "from": [
           "panel:access-requests",
@@ -2896,14 +2943,14 @@
     "web-auth/guest-login": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-access-requests-desktop.png",
-          "apps/web/artifacts/generated/panel-access-requests-phone.png",
-          "apps/web/artifacts/generated/panel-pair-phone-desktop.png",
-          "apps/web/artifacts/generated/panel-pair-phone-phone.png",
-          "apps/web/artifacts/generated/settings-session-desktop.png",
-          "apps/web/artifacts/generated/settings-session-phone.png",
-          "apps/web/artifacts/generated/settings-sessions-desktop.png",
-          "apps/web/artifacts/generated/settings-sessions-phone.png"
+          "apps/web/artifacts/generated/panel-access-requests-desktop.webp",
+          "apps/web/artifacts/generated/panel-access-requests-phone.webp",
+          "apps/web/artifacts/generated/panel-pair-phone-desktop.webp",
+          "apps/web/artifacts/generated/panel-pair-phone-phone.webp",
+          "apps/web/artifacts/generated/settings-session-desktop.webp",
+          "apps/web/artifacts/generated/settings-session-phone.webp",
+          "apps/web/artifacts/generated/settings-sessions-desktop.webp",
+          "apps/web/artifacts/generated/settings-sessions-phone.webp"
         ],
         "from": [
           "panel:access-requests",
@@ -2916,14 +2963,14 @@
     "web-auth/local-page": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-access-requests-desktop.png",
-          "apps/web/artifacts/generated/panel-access-requests-phone.png",
-          "apps/web/artifacts/generated/panel-pair-phone-desktop.png",
-          "apps/web/artifacts/generated/panel-pair-phone-phone.png",
-          "apps/web/artifacts/generated/settings-session-desktop.png",
-          "apps/web/artifacts/generated/settings-session-phone.png",
-          "apps/web/artifacts/generated/settings-sessions-desktop.png",
-          "apps/web/artifacts/generated/settings-sessions-phone.png"
+          "apps/web/artifacts/generated/panel-access-requests-desktop.webp",
+          "apps/web/artifacts/generated/panel-access-requests-phone.webp",
+          "apps/web/artifacts/generated/panel-pair-phone-desktop.webp",
+          "apps/web/artifacts/generated/panel-pair-phone-phone.webp",
+          "apps/web/artifacts/generated/settings-session-desktop.webp",
+          "apps/web/artifacts/generated/settings-session-phone.webp",
+          "apps/web/artifacts/generated/settings-sessions-desktop.webp",
+          "apps/web/artifacts/generated/settings-sessions-phone.webp"
         ],
         "from": [
           "panel:access-requests",
@@ -2936,14 +2983,14 @@
     "web-auth/login-link": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-access-requests-desktop.png",
-          "apps/web/artifacts/generated/panel-access-requests-phone.png",
-          "apps/web/artifacts/generated/panel-pair-phone-desktop.png",
-          "apps/web/artifacts/generated/panel-pair-phone-phone.png",
-          "apps/web/artifacts/generated/settings-session-desktop.png",
-          "apps/web/artifacts/generated/settings-session-phone.png",
-          "apps/web/artifacts/generated/settings-sessions-desktop.png",
-          "apps/web/artifacts/generated/settings-sessions-phone.png"
+          "apps/web/artifacts/generated/panel-access-requests-desktop.webp",
+          "apps/web/artifacts/generated/panel-access-requests-phone.webp",
+          "apps/web/artifacts/generated/panel-pair-phone-desktop.webp",
+          "apps/web/artifacts/generated/panel-pair-phone-phone.webp",
+          "apps/web/artifacts/generated/settings-session-desktop.webp",
+          "apps/web/artifacts/generated/settings-session-phone.webp",
+          "apps/web/artifacts/generated/settings-sessions-desktop.webp",
+          "apps/web/artifacts/generated/settings-sessions-phone.webp"
         ],
         "from": [
           "panel:access-requests",
@@ -2956,14 +3003,14 @@
     "web-auth/pair-phone": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-access-requests-desktop.png",
-          "apps/web/artifacts/generated/panel-access-requests-phone.png",
-          "apps/web/artifacts/generated/panel-pair-phone-desktop.png",
-          "apps/web/artifacts/generated/panel-pair-phone-phone.png",
-          "apps/web/artifacts/generated/settings-session-desktop.png",
-          "apps/web/artifacts/generated/settings-session-phone.png",
-          "apps/web/artifacts/generated/settings-sessions-desktop.png",
-          "apps/web/artifacts/generated/settings-sessions-phone.png"
+          "apps/web/artifacts/generated/panel-access-requests-desktop.webp",
+          "apps/web/artifacts/generated/panel-access-requests-phone.webp",
+          "apps/web/artifacts/generated/panel-pair-phone-desktop.webp",
+          "apps/web/artifacts/generated/panel-pair-phone-phone.webp",
+          "apps/web/artifacts/generated/settings-session-desktop.webp",
+          "apps/web/artifacts/generated/settings-session-phone.webp",
+          "apps/web/artifacts/generated/settings-sessions-desktop.webp",
+          "apps/web/artifacts/generated/settings-sessions-phone.webp"
         ],
         "from": [
           "panel:access-requests",
@@ -2984,14 +3031,14 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-access-requests-desktop.png",
-          "apps/web/artifacts/generated/panel-access-requests-phone.png",
-          "apps/web/artifacts/generated/panel-pair-phone-desktop.png",
-          "apps/web/artifacts/generated/panel-pair-phone-phone.png",
-          "apps/web/artifacts/generated/settings-session-desktop.png",
-          "apps/web/artifacts/generated/settings-session-phone.png",
-          "apps/web/artifacts/generated/settings-sessions-desktop.png",
-          "apps/web/artifacts/generated/settings-sessions-phone.png"
+          "apps/web/artifacts/generated/panel-access-requests-desktop.webp",
+          "apps/web/artifacts/generated/panel-access-requests-phone.webp",
+          "apps/web/artifacts/generated/panel-pair-phone-desktop.webp",
+          "apps/web/artifacts/generated/panel-pair-phone-phone.webp",
+          "apps/web/artifacts/generated/settings-session-desktop.webp",
+          "apps/web/artifacts/generated/settings-session-phone.webp",
+          "apps/web/artifacts/generated/settings-sessions-desktop.webp",
+          "apps/web/artifacts/generated/settings-sessions-phone.webp"
         ],
         "from": [
           "panel:access-requests",
@@ -3004,14 +3051,14 @@
     "web-auth/sign-in-off": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-access-requests-desktop.png",
-          "apps/web/artifacts/generated/panel-access-requests-phone.png",
-          "apps/web/artifacts/generated/panel-pair-phone-desktop.png",
-          "apps/web/artifacts/generated/panel-pair-phone-phone.png",
-          "apps/web/artifacts/generated/settings-session-desktop.png",
-          "apps/web/artifacts/generated/settings-session-phone.png",
-          "apps/web/artifacts/generated/settings-sessions-desktop.png",
-          "apps/web/artifacts/generated/settings-sessions-phone.png"
+          "apps/web/artifacts/generated/panel-access-requests-desktop.webp",
+          "apps/web/artifacts/generated/panel-access-requests-phone.webp",
+          "apps/web/artifacts/generated/panel-pair-phone-desktop.webp",
+          "apps/web/artifacts/generated/panel-pair-phone-phone.webp",
+          "apps/web/artifacts/generated/settings-session-desktop.webp",
+          "apps/web/artifacts/generated/settings-session-phone.webp",
+          "apps/web/artifacts/generated/settings-sessions-desktop.webp",
+          "apps/web/artifacts/generated/settings-sessions-phone.webp"
         ],
         "from": [
           "panel:access-requests",
@@ -3068,8 +3115,8 @@
     "webmcp/page-actions": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-webmcp-settings-desktop.png",
-          "apps/web/artifacts/generated/settings-webmcp-settings-phone.png"
+          "apps/web/artifacts/generated/settings-webmcp-settings-desktop.webp",
+          "apps/web/artifacts/generated/settings-webmcp-settings-phone.webp"
         ],
         "from": [
           "settings:webmcp.settings"
@@ -3103,8 +3150,8 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-webmcp-settings-desktop.png",
-          "apps/web/artifacts/generated/settings-webmcp-settings-phone.png"
+          "apps/web/artifacts/generated/settings-webmcp-settings-desktop.webp",
+          "apps/web/artifacts/generated/settings-webmcp-settings-phone.webp"
         ],
         "from": [
           "settings:webmcp.settings"
@@ -3114,8 +3161,8 @@
     "webmcp/point-at-ui": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-webmcp-settings-desktop.png",
-          "apps/web/artifacts/generated/settings-webmcp-settings-phone.png"
+          "apps/web/artifacts/generated/settings-webmcp-settings-desktop.webp",
+          "apps/web/artifacts/generated/settings-webmcp-settings-phone.webp"
         ],
         "from": [
           "settings:webmcp.settings"
@@ -3125,15 +3172,15 @@
     "webmcp/polyfill-switch": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/settings-webmcp-settings-desktop.png",
-          "apps/web/artifacts/generated/settings-webmcp-settings-phone.png"
+          "apps/web/artifacts/generated/settings-webmcp-settings-desktop.webp",
+          "apps/web/artifacts/generated/settings-webmcp-settings-phone.webp"
         ],
         "from": [
           "settings:webmcp.settings"
         ]
       }
     },
-    "workspace-jj/clone-repository": {
+    "workspace/clone-repository": {
       "cli": {
         "files": [
           "apps/cli/artifacts/generated/projects.clone.txt",
@@ -3146,15 +3193,15 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-vcs-history-desktop.png",
-          "apps/web/artifacts/generated/panel-vcs-history-phone.png"
+          "apps/web/artifacts/generated/panel-vcs-history-desktop.webp",
+          "apps/web/artifacts/generated/panel-vcs-history-phone.webp"
         ],
         "from": [
           "panel:vcs-history"
         ]
       }
     },
-    "workspace-jj/integrate": {
+    "workspace/integrate": {
       "cli": {
         "files": [
           "apps/cli/artifacts/generated/workspaces.snapshot.txt",
@@ -3167,26 +3214,26 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-vcs-history-desktop.png",
-          "apps/web/artifacts/generated/panel-vcs-history-phone.png"
+          "apps/web/artifacts/generated/panel-vcs-history-desktop.webp",
+          "apps/web/artifacts/generated/panel-vcs-history-phone.webp"
         ],
         "from": [
           "panel:vcs-history"
         ]
       }
     },
-    "workspace-jj/remove": {
+    "workspace/remove": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-vcs-history-desktop.png",
-          "apps/web/artifacts/generated/panel-vcs-history-phone.png"
+          "apps/web/artifacts/generated/panel-vcs-history-desktop.webp",
+          "apps/web/artifacts/generated/panel-vcs-history-phone.webp"
         ],
         "from": [
           "panel:vcs-history"
         ]
       }
     },
-    "workspace-jj/start-where": {
+    "workspace/start-where": {
       "cli": {
         "files": [
           "apps/cli/artifacts/generated/workspaces.startOptions.txt",
@@ -3201,26 +3248,26 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-vcs-history-desktop.png",
-          "apps/web/artifacts/generated/panel-vcs-history-phone.png"
+          "apps/web/artifacts/generated/panel-vcs-history-desktop.webp",
+          "apps/web/artifacts/generated/panel-vcs-history-phone.webp"
         ],
         "from": [
           "panel:vcs-history"
         ]
       }
     },
-    "workspace-jj/status": {
+    "workspace/status": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-vcs-history-desktop.png",
-          "apps/web/artifacts/generated/panel-vcs-history-phone.png"
+          "apps/web/artifacts/generated/panel-vcs-history-desktop.webp",
+          "apps/web/artifacts/generated/panel-vcs-history-phone.webp"
         ],
         "from": [
           "panel:vcs-history"
         ]
       }
     },
-    "workspace-jj/workspace": {
+    "workspace/workspace": {
       "cli": {
         "files": [
           "apps/cli/artifacts/generated/workspaces.create.txt",
@@ -3235,8 +3282,8 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-vcs-history-desktop.png",
-          "apps/web/artifacts/generated/panel-vcs-history-phone.png"
+          "apps/web/artifacts/generated/panel-vcs-history-desktop.webp",
+          "apps/web/artifacts/generated/panel-vcs-history-phone.webp"
         ],
         "from": [
           "panel:vcs-history"

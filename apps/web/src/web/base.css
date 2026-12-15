@@ -94,8 +94,8 @@
   overflow: hidden;
   pointer-events: none;
 }
-:root[data-decorated] [data-wb-root]:not([data-phone]),
-:root[data-decorated] [data-wb-root][data-phone]:has([data-wb-body] [data-thread-panel]) {
+/* A phone's conversation stays opaque (the dock's root keeps its background): the picture shows on a wide screen only. */
+:root[data-decorated] [data-wb-root]:not([data-phone]) {
   background-color: transparent;
 }
 :root[data-decorated] [data-wb-group]:has([data-thread-panel]),

@@ -1,16 +1,12 @@
-import {
-  CallerSession,
-  callerRootedAtOwner,
-  contribute,
-  CurrentInvocation,
-  definePlugin,
-  invoke,
-  type InvokeError,
-  type Kernel,
-  withInvocation,
-} from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { CallerSession, callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { invoke, type Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { type Process, processesInput, processesList, processesLogs, processesResize, processesStart, processesStop } from '@notrecode/processes/contracts'
 import { readLogFrom } from '@notrecode/processes/log'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { type Cause, Clock, Config, Duration, Effect, FileSystem, Option, Queue, Stream } from 'effect'
@@ -28,6 +24,7 @@ import {
   terminalOperations,
   terminalResize,
 } from './contracts.ts'
+import { entries as catalogRows } from './exposures.ts'
 import { foregroundCommands } from './foreground.ts'
 import { runCodeBlock, runInTerminalCommand, terminalPanel } from './ui-metadata.ts'
 
@@ -153,11 +150,13 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
               return yield* loop
             })
             yield* loop.pipe(Effect.matchEffect({ onFailure: error => Queue.fail(queue, error), onSuccess: () => Queue.end(queue) }), Effect.forkScoped)
+
             return Stream.fromQueue(queue)
           }).pipe(Effect.withSpan('terminal follow')),
         ).pipe(Stream.scoped)
 
       return [
+        whenLoaded(exposeTools({ name: 'terminal-catalog', defaults: true, entries: catalogRows })),
         contribute(terminalOpen).impl({
           name: 'processes',
           strength: 'default',
@@ -182,6 +181,7 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
                 cwd,
                 terminal: input.size,
               }).pipe(withInvocation(asThread))
+
               return terminalOf(started)
             }).pipe(Effect.withSpan('terminal open')),
         }),

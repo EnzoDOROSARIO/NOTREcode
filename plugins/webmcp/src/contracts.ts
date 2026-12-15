@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { ToolSurface } from '@notrecode/mcp/contracts'
 import { Result, Schema } from 'effect'
 
@@ -18,12 +18,12 @@ export const WebMcpOptions = Schema.Struct({
   /**
    * Origins whose page registers tools, as `scheme://host:port`; `*` as the port matches any port. The list replaces the
    * defaults: loopback and every origin this installation itself serves (`server.host:server.port`, a wildcard bind's LAN
-   * addresses, `federation.publicUrl`). Another origin (another machine's UI, a hosted build) is an explicit opt-in.
+   * addresses, `plugins.builtin.federation.config.publicUrl`). Another origin (another machine's UI, a hosted build) is an explicit opt-in.
    */
   origins: Schema.optionalKey(
     Schema.Array(OriginPattern).check(Schema.isMaxLength(64)).annotate({
       description:
-        'Origins whose page registers WebMCP tools, as `scheme://host[:port]` (`:*` matches any port). Replaces the defaults: loopback, and the origins this installation serves (server.host:server.port, a wildcard bind’s LAN addresses, federation.publicUrl). Add a hosted or foreign origin here.',
+        'Origins whose page registers WebMCP tools, as `scheme://host[:port]` (`:*` matches any port). Replaces the defaults: loopback, and the origins this installation serves (server.host:server.port, a wildcard bind’s LAN addresses, plugins.builtin.federation.config.publicUrl). Add a hosted or foreign origin here.',
     }),
   ),
   /** Register the exposed kernel operations as tools. Default true. */
@@ -225,6 +225,7 @@ export type PageAccess = typeof PageAccess.Type
 export const webmcpPage = defineOperation({
   id: 'webmcp.page',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'What the web UI served from `origin` registers as WebMCP tools: whether that origin is allowed (`webmcp.origins`, plus loopback and the origins this installation serves), whether the exposed operations and the page actions are on, and every pattern in effect. The page asks once when it finds `document.modelContext`. Read-only.',
   input: Schema.Struct({
@@ -236,6 +237,7 @@ export const webmcpPage = defineOperation({
 export const pageToolsOp = defineOperation({
   id: 'page.tools',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'The tools an open NOTREcode web page registered on `document.modelContext`: its page actions (`page.state`, `page.layout.open`, …) and the exposed operations. Takes the pairing id (`webmcp.pairings` lists yours; omit it when you have one paired tab), and an authenticated session with the same principal, scope and grant. Read-only.',
   input: PageChannel,
@@ -246,6 +248,7 @@ export const pageToolsOp = defineOperation({
 export const pageCallOp = defineOperation({
   id: 'page.call',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Calls one tool an open NOTREcode web page registered (`page.tools` lists them; `page.state`, `page.layout.*`, `page.palette.*` or an exposed operation id), through its explicitly paired session. `input` is the tool input: `{}` for `page.state` and most layout actions. A page action changes the UI exactly as a click or a key would; an operation runs with the intersection of the authenticated grants. Human decisions stay in the UI. Runs only when the user asked.',
   input: Schema.Struct({
@@ -282,6 +285,7 @@ export type TabResult = typeof TabResult.Type
 export const webmcpTab = defineOperation({
   id: 'webmcp.tab',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Manages a WebMCP pairing on the authenticated browser connection; it lasts while the paired tab keeps polling and ends when revoked or abandoned. Only that exact connection can listen, claim, finish or revoke its pairing. Runs only when the user pairs a browser tab.',
   input: Schema.Union([
@@ -320,6 +324,7 @@ export type PagePairing = typeof PagePairing.Type
 export const webmcpPairings = defineOperation({
   id: 'webmcp.pairings',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'The browser tabs paired with this server by the calling principal (the owner’s own loopback tab pairs itself on load): each pairing id, origin, participant, when it paired and whether it paired itself. Another person’s tabs are never listed. Pass an id to `page.tools` / `page.call`, or omit it there when exactly one is listed. Read-only.',
   input: Schema.Struct({}),

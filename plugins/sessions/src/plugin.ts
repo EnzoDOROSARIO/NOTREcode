@@ -1,6 +1,14 @@
-import { contribute, CurrentInvocation, definePlugin, Kernel, KernelHandle, type KernelShape, whenLoaded, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { Host } from '@notrecode/host'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { InstallationDirectories } from '@notrecode/runtime-contracts/installation-directories'
 import { migrate } from '@notrecode/storage'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { entries as catalogRows } from './exposures.ts'
 import { pastSessionsSettingsSection } from './ui-metadata.ts'
 import {
   type Message,
@@ -108,11 +116,14 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
       const discovery = yield* makeDiscovery
       const batchSize = settings.batchSize ?? 20
       const home = settings.home ?? Option.getOrUndefined(yield* Config.option(Config.String('HOME')))
-      // An explicit home is a whole user home: the environment's XDG data directory belongs to the real one.
-      const dataHome = settings.home === undefined ? Option.getOrUndefined(yield* Config.option(Config.String('XDG_DATA_HOME'))) : undefined
+      // An explicit home is a whole user home: the environment's XDG directories and another harness's variables belong
+      // to the real one, so a test that names a scratch home gets that scratch home's layout and nothing else.
+      const env = settings.home === undefined ? yield* InstallationDirectories.environment : { HOME: settings.home }
+      const platform = (yield* Host).platform
 
       const enabledOf = Effect.gen(function* () {
         const rows = yield* store.sources
+
         const chosen = new Map(rows.map(row => [row.source, row]))
         return (source: SessionSource) => {
           const row = chosen.get(source)
@@ -125,13 +136,14 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const configured = settings.sources?.[source]?.roots ?? []
-          const defaults = home === undefined ? [] : defaultRoots({ home, dataHome, path })[source]
+          const defaults = home === undefined ? [] : defaultRoots({ env, platform, path })[source]
           const accounts = Option.isNone(yield* Effect.option(kernel.operation('accounts.list')))
             ? []
             : yield* kernel.invokeEncoded('accounts.list', {}).pipe(
                 Effect.flatMap(decodeAccounts),
                 Effect.orElseSucceed((): ReadonlyArray<typeof Account.Type> => []),
               )
+
           const profiles = accounts.flatMap(account =>
             account.host !== 'local' || account.profileDir === null
               ? []
@@ -147,6 +159,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           const row = (yield* store.sources).find(entry => entry.source === source)
           const sessions = counts.find(entry => entry.source === source)?.total ?? 0
           const roots = isFileSource(source) ? yield* rootsOf(source) : []
+
           const hint = !enabled
             ? `Disabled: ${labels[source]} sessions are not read. Enable with \`notre sessions enable ${source}\` (sessions.enable), then \`notre sessions index\`.`
             : row?.last_indexed_at == null
@@ -274,6 +287,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
               if (input.rebuild === true) yield* store.clear(source, fts)
               yield* indexSource(source, report)
             }
+
             return report satisfies IndexReport
           }),
         )
@@ -319,6 +333,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           if (file === null || !isFileSource(summary.source)) return yield* notFound(id)
           const parsed = yield* discovery.loadOne(summary.source, file).pipe(Effect.mapError(() => notFound(id)))
           if (parsed === undefined) return yield* notFound(id)
+
           return { summary, parsed }
         })
 
@@ -328,6 +343,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           const matches = yield* store.match({ words, source, fts })
           const keys = [...new Set(matches.map(match => match.key))]
           const summaries = new Map((yield* store.summaries(keys)).map(summary => [summary.id, summary]))
+
           const ranked = rankSessions({ matches, words, updatedAt: key => summaries.get(key)?.updatedAt ?? 0 })
           const hits = ranked.slice(0, limit ?? 20).flatMap(entry => {
             const session = summaries.get(entry.key)
@@ -345,6 +361,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
         const candidates = yield* threadCandidates.pipe(Effect.orElseSucceed((): ReadonlyArray<Candidate> => []))
         if (candidates.length === 0) return false
         const known = new Map((yield* store.files('notrecode')).map(row => [row.path, row.fingerprint]))
+
         return candidates.some(candidate => known.get(candidate.path) !== candidate.fingerprint)
       })
 
@@ -427,6 +444,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
             },
           })
           yield* store.recordImport(summary.id, thread.id, now)
+
           return thread
         }).pipe(Effect.withSpan('sessions import'))
 
@@ -443,6 +461,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           const found = yield* Effect.forEach(sources, source =>
             Effect.gen(function* () {
               const discovered = yield* discovery.discover(source, yield* rootsOf(source))
+
               return { source, candidates: discovered.candidates }
             }),
           )
@@ -477,6 +496,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
             picked.add(key)
             read.push(key)
           }
+
           return read
         })
 
@@ -484,6 +504,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
         Effect.gen(function* () {
           const recent = yield* newestNeverImported({ limit: input.limit ?? 3, source: input.source })
           const imported = yield* Effect.forEach(recent, session => Effect.map(importSession({ id: session }), thread => ({ session, thread })))
+
           return { imported }
         }).pipe(Effect.withSpan('sessions import recent', { attributes: { limit: input.limit ?? 3 } }))
 
@@ -519,6 +540,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
 
       // `whenLoaded`: the archive loads without the threads plugin, as it always has (its file sources do not need it).
       return [
+        whenLoaded(exposeTools({ name: 'sessions-catalog', defaults: true, entries: catalogRows })),
         whenLoaded(
           contribute(threadsCreate).observe({
             name: 'sessions-index-new-thread',
@@ -553,6 +575,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           run: () =>
             Effect.gen(function* () {
               const sources = yield* Effect.forEach(sessionSources, statusOf)
+
               const external = sources.filter(source => source.source !== 'notrecode')
               return {
                 sources,
@@ -580,6 +603,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           run: input =>
             Effect.gen(function* () {
               const { summary, parsed } = yield* loadSession(input.id)
+
               const offset = input.offset ?? 0
               const limit = input.limit ?? 100
               const page = parsed.messages.slice(offset, offset + limit).map((message, index) => ({

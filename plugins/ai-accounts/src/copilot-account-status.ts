@@ -52,6 +52,7 @@ const read = Effect.fn('copilot account probe')(function* (input: {
   readonly profileDir: string
 }) {
   const text = yield* input.fs.readFileString(input.path.join(input.profileDir, 'config.json')).pipe(Effect.option)
+
   return Option.match(text, { onNone: () => noUser(input.profileDir), onSome: value => readingOf(value, input.profileDir) })
 })
 

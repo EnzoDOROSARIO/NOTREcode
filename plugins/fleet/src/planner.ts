@@ -7,7 +7,7 @@ export interface WorkerView {
 }
 
 /** One LPT bin: the files it holds and their estimated runtime, without transfer or startup. */
-export interface ShardBin {
+interface ShardBin {
   readonly files: ReadonlyArray<string>
   readonly runtimeMs: number
 }

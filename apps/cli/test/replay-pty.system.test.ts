@@ -86,6 +86,7 @@ const waitUntil = (session: PtySession, predicate: (text: string) => boolean, wh
       const seen = yield* session.text()
       return yield* Effect.fail(new Error(`${what}: the terminal never printed it; saw: ${seen.slice(-2000)}`))
     }
+
     return found.value
   })
 
@@ -95,6 +96,7 @@ const childrenOf = (pid: number) =>
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const child = yield* spawner.spawn(ChildProcess.make('ps', ['-A', '-o', 'pid=,ppid='], { stdin: 'ignore' }))
     const output = yield* child.stdout.pipe(Stream.decodeText(), Stream.mkString)
+
     return output
       .split('\n')
       .map(line =>
@@ -125,6 +127,7 @@ const entriesUnder = (directory: string) =>
           entry => walk(path.join(relative, entry.name)),
           { concurrency: 'unbounded' },
         )
+
         return [...here, ...deeper.flat()]
       })
     return yield* walk('')

@@ -2,18 +2,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { layoutActions } from '@notrecode/docklayout/actions'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Host } from '@notrecode/host'
-import {
-  CallerSession,
-  type CallerSessionShape,
-  contribute,
-  CurrentInvocation,
-  defineOperation,
-  definePlugin,
-  makeKernel as makeBareKernel,
-  OperationDenied,
-} from '@notrecode/kernel'
-import type { ToolDescriptor } from '@notrecode/mcp/contracts'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { CallerSession, type CallerSessionShape, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel as makeBareKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { type ToolDescriptor, toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { ToolSurfaces } from '@notrecode/mcp'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { human } from '@notrecode/kernel-test/invocation'
@@ -25,6 +20,7 @@ import { originAllowed } from '../src/origins.ts'
 import { makeWebMcpPlugin, settingsSection } from '../src/plugin.ts'
 import { Devtools } from '../src/devtools.ts'
 import { servedOriginPatterns } from '../src/served.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const { describeFailure, operationTool, pageTool } = WebMcpBridge
 
@@ -288,7 +284,7 @@ describe('current WebMCP authority', () => {
       for (const tool of [
         'page.approval.approve',
         'page.approval.reject',
-        'page.review.accept',
+        'page.reviews.accept',
         'runs.approve',
         'runs.reject',
         'reviews.reject',
@@ -296,7 +292,7 @@ describe('current WebMCP authority', () => {
         'questions.answer',
       ])
         assert.include(JSON.stringify(yield* refused(good, tool, { confirm: true })), 'A person must decide')
-      assert.include(JSON.stringify(yield* refused(good, 'page.state', {}, crypto.randomUUID())), 'pairing')
+      assert.include(JSON.stringify(yield* refused(good, 'page.state', {}, WallClock.randomId())), 'pairing')
       const substitute = yield* Effect.flip(
         withSession(
           credential(() => authority(), { pairedAt: 0 }),
@@ -505,6 +501,7 @@ describe('page reads', () => {
               Effect.forkScoped,
             )
           yield* answerOnce(kernel, pairing, { _tag: 'Listed', tools })
+
           return (yield* Fiber.join(pending)).tools.map(tool => tool.name)
         })
       const names = ['page.visibleErrors', 'page.accessibilitySnapshot', 'page.wait']

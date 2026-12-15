@@ -1,6 +1,9 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { errorHints, Kernel, type KernelShape, makeKernel, OperationDenied } from '@notrecode/kernel'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { errorHints } from '@notrecode/kernel/hints'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Deferred, type Duration, Effect, Exit, Fiber, Layer, Queue, Ref, Schedule, Scope, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { Socket } from 'effect/socket'
@@ -36,6 +39,7 @@ const start = (options: { readonly expose?: Exposure; readonly helloTimeout?: Du
     const fixtures = yield* makeFixtures
     const kernel = yield* makeKernel([fixtures.plugin])
     const server = yield* serveKernel({ kernel, ...options })
+
     return { ...fixtures, kernel, server }
   })
 
@@ -49,12 +53,14 @@ const post = (options: { readonly url: string; readonly operation: string; reado
     const response = yield* client.execute(
       options.token === undefined ? request : HttpClientRequest.setHeader(request, 'authorization', `Bearer ${options.token}`),
     )
+
     return { status: response.status, body: yield* response.json }
   }).pipe(Effect.orDie)
 
 const getStatus = (url: string) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
+
     return (yield* client.execute(HttpClientRequest.get(url))).status
   }).pipe(Effect.orDie)
 
@@ -72,6 +78,7 @@ const connectFollowing = (initial: RunningServer, options: Parameters<typeof con
     const client = yield* connect(initial.wsUrl, options).pipe(
       Effect.provideService(Socket.WebSocketConstructor, (_url: string, protocols?: Socket.WebSocketConstructorOptions) => dial(target.url, protocols)),
     )
+
     return { client, moveTo: (server: RunningServer) => Effect.sync(() => (target.url = server.wsUrl)) }
   })
 
@@ -91,6 +98,7 @@ describe('transport over a loopback socket', () => {
             yield* Effect.forEach(frames, frame => writer.write(frame), { discard: true })
             const [first] = yield* pull
             const closed = yield* Effect.flip(pull)
+
             return { first: yield* decodeServerFrame(first), closed: closed.reason }
           }).pipe(Effect.scoped)
         const early = yield* rawFirstFrame([encodeClientFrame({ _tag: 'Invoke', id: 'r1', operation: secretRead.id, input: {} })])

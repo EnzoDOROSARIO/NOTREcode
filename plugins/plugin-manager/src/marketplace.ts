@@ -1,8 +1,8 @@
 import { Effect, FileSystem, Path, Schema, Stream, Struct } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { type MarketEntry, MarketFeature, MarketScreenshot, type PluginOperationFailed, type PluginSummary } from './contracts.ts'
+import { type MarketEntry, MarketFeature, type MarketPack, MarketScreenshot, type PluginOperationFailed, type PluginSummary } from './contracts.ts'
 import { matchesMarketQuery } from './market-match.ts'
-import type { IndexedRelease } from './plugin-index.ts'
+import type { IndexedPack, IndexedRelease } from './plugin-index.ts'
 import { Store } from './store.ts'
 
 /** One line of `marketplace.gen.json` (`docs/src/marketplace-data.ts` writes it at `node --run regen`). */
@@ -59,8 +59,11 @@ const entryOf = (plugin: PluginSummary, line: MarketLine | undefined, indexed: I
     features: features.length > 0 ? features : (indexed?.release.features ?? []),
     screenshots: screenshots.length > 0 ? screenshots : screenshotsOf(indexed),
     install: null,
+    path: null,
+    integrity: plugin.kind === 'installed' ? (indexed?.release.integrity ?? null) : null,
     signature: plugin.kind === 'installed' ? (indexed?.signature ?? 'unsigned') : null,
     signer: plugin.kind === 'installed' ? (indexed?.signer ?? null) : null,
+    listedBy: indexed?.listedBy ?? null,
     recommended: line?.recommended === true || indexed?.release.recommended === true,
     updatedAt,
   }
@@ -85,22 +88,37 @@ const indexEntryOf = (indexed: IndexedRelease): MarketEntry => ({
   features: indexed.release.features ?? [],
   screenshots: screenshotsOf(indexed),
   install: indexed.release.source,
+  path: indexed.release.path ?? null,
+  integrity: indexed.release.integrity ?? null,
   signature: indexed.signature,
   signer: indexed.signer,
+  listedBy: indexed.listedBy,
   recommended: indexed.release.recommended === true,
   // Only a checkout's own plugins have a source history: a release the catalog lists has no commit here.
   updatedAt: null,
 })
 
+/** A pack release a version 2 catalog lists, as the marketplace shows it: what `packs.install` takes, and who listed it. */
+const packEntryOf = (indexed: IndexedPack): MarketPack => ({
+  id: indexed.pack.id,
+  name: indexed.pack.name,
+  description: indexed.pack.description,
+  source: indexed.pack.source,
+  version: indexed.pack.version ?? null,
+  integrity: indexed.pack.integrity ?? null,
+  path: indexed.pack.path ?? null,
+  listedBy: indexed.listedBy,
+})
+
 /**
  * The catalog's order, built once: `localeCompare` with options builds a collator per comparison, which was the largest
- * self time of `onboarding.status` (bench/recompute/plugins-list.ts).
+ * self time of `onboarding.status` (verification/bench/recompute/plugins-list.ts).
  */
 const byName = new Intl.Collator(undefined, { sensitivity: 'base' }).compare
 
 /**
- * Every plugin the installation lists, joined with what the build's catalog and the public catalog say about it, by id;
- * then every release of the index the installation does not have.
+ * Every plugin the installation lists, joined with what the build's catalog and the catalog sources say about it, by id;
+ * then every release of the catalogs the installation does not have. `releases` are already merged: one per id.
  */
 const catalog = (options: {
   readonly plugins: ReadonlyArray<PluginSummary>
@@ -163,11 +181,13 @@ const updatedDates = (options: { readonly root: string; readonly ids: ReadonlyAr
             }),
           )
           const [code, stdout] = yield* Effect.all([handle.exitCode, Stream.decodeText(handle.stdout).pipe(Stream.mkString)], { concurrency: 'unbounded' })
+
           const seconds = Number(stdout.trim())
           return Number(code) === 0 && Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null
         }),
       ).pipe(Effect.orElseSucceed(() => null))
     const dates = yield* Effect.forEach(options.ids, id => Effect.map(dateOf(id), at => [id, at] as const), { concurrency: 8 })
+
     return new Map(dates.filter((entry): entry is readonly [string, number] => entry[1] !== null))
   }).pipe(Effect.withSpan('marketplace updated dates'))
 
@@ -194,12 +214,14 @@ const builtinScreenshot = Effect.fn('marketplace screenshot locate')(function* (
   const real = yield* fs.realPath(path.join(root, input.file)).pipe(Effect.mapError(() => Store.failed(`${input.file} is not in this build`, notInBuildHint)))
   if (!real.startsWith(`${root}${path.sep}`))
     return yield* Store.failed(`${input.file} leads outside the checkout`, 'Name a screenshot file inside the repository in the catalog page or features.json.')
+
   return real
 })
 
 export class Marketplace {
   static readonly data = data
   static readonly catalog = catalog
+  static readonly packCatalog = (packs: ReadonlyArray<IndexedPack>) => packs.map(packEntryOf)
   static readonly builtinScreenshot = builtinScreenshot
   static readonly checkoutRoot = checkoutRoot
   static readonly updatedDates = updatedDates

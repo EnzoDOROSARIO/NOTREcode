@@ -42,6 +42,7 @@ export const supervisorBuild: Effect.Effect<string, never, FileSystem.FileSystem
   )
   const digest = yield* Digest.Digest
   const hash = yield* digest.digestHex(Digest.sha256, encoder.encode(texts.join('\0')))
+
   return `source-${hash.slice(0, 16)}`
 }).pipe(
   Effect.provide(Digest.layerWebCrypto),

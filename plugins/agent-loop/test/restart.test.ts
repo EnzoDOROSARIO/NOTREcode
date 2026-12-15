@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type KernelShape } from '@notrecode/kernel'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { runsGet, runsList } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Fiber, Option, type Scope } from 'effect'
@@ -68,6 +68,7 @@ describe('a question held across a restart', () => {
               yield* Fiber.interrupt(running)
               assert.deepStrictEqual(yield* askOutcomes(kernel, thread.id), [], 'the asking call never returned before the restart')
               if (asked === undefined) return yield* Effect.die('the asking call stored no question')
+
               return { threadId: thread.id, runId: run.runId, questionId: asked.id }
             }),
           ),

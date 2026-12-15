@@ -21,11 +21,11 @@ accounts and trust state this tool cannot guess.
 node --run fleet -- hosts                     # hosts, caps, gates and where the config came from
 node --run fleet -- hosts --json              # the decoded config
 node --run fleet -- queue list                # validate the queue file, one line per workspace
-node --run fleet -- queue add flash-2 apps/cli/test/chat.test.ts
+node --run fleet -- queue add flash-2 plugins/cli-chat/test/chat.test.ts
 node --run fleet -- place --need 6 --active alpha=2 --role linux
 node --run fleet -- relay gamma flash-2       # print the git argv that beams that branch home
 node --run fleet -- place --free-disk alpha=8589934592 # caller-supplied free bytes
-node --run fleet -- place --need 2 --quota-file ~/.config/notrecode-fleet/quota.json --route vibe # which account, too
+node --run fleet -- place --need 2 --quota-file "$XDG_CONFIG_HOME/notrecode-fleet/quota.json" --route vibe # which account, too
 node --run fleet -- bookmark-glob 'agent-*'  # print one safely encoded glob argument
 node --run fleet -- sweep worker dead 1200000 0 # print keep or eligible; never kill
 ```
@@ -35,7 +35,7 @@ Exit codes name the failure class: 2 usage, 3 config, 4 queue, 1 anything unexpe
 
 ## Config
 
-Resolution order: `--config <file>`, then `NOTRECODE_FLEET_CONFIG`, then `~/.config/notrecode-fleet/fleet.json`. It never
+Resolution order: `--config <file>`, then `NOTRECODE_FLEET_CONFIG`, then the platform config directory's `notrecode-fleet/fleet.json` (`$XDG_CONFIG_HOME`, `%APPDATA%` or `~/.config`). It never
 lives in this repository: [fleet.example.json](fleet.example.json) is a placeholder you copy and fill in.
 
 | Field                                 | Meaning                                                                                         |

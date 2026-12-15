@@ -1,6 +1,6 @@
 ---
 readme: plugins/participants/README.md
-recordings: apps/cli/artifacts/participants-session.txt
+recordings: plugins/participants/artifacts/participants-session.txt
 ---
 
 A display name, a kind badge, a color and an optional avatar for every identity this installation sees — the local person, agents, paired devices, peers and services — plus a nickname each viewer may set for itself. Every renderer reads the same resolved profile, so a thread shows "Ada Lovelace" instead of `agent:librarian` or a did tail. On by default; nothing is stored until a profile is read.

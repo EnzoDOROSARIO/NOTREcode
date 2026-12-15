@@ -51,7 +51,7 @@
         },
         {
           "kind": "unit",
-          "file": "plugins/agent-runtimes/test/attachment-prompt.test.ts",
+          "file": "plugins/vision/test/attachment-prompt.test.ts",
           "test": "points a blind runtime at vision_look for an image, with the uri to pass"
         }
       ]

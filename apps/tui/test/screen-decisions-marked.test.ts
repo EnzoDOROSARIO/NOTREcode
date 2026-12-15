@@ -31,6 +31,7 @@ const decisions = Effect.gen(function* () {
   const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'] })
   yield* Effect.addFinalizer(() => connection.close)
   const result = yield* connection.invokeEncoded('operations.list', {}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(decisionRows)))
+
   return new Set([
     ...result.operations.filter(operation => operation.approval).map(operation => operation.id),
     ...Policies.consentDecisions,
@@ -44,9 +45,8 @@ const decisions = Effect.gen(function* () {
   ])
 })
 
-/** Every registered screen's spec: the shell's own, and each plugin's module loaded as its first `/slash` would. */
-const everyScreen = (): Effect.Effect<ReadonlyArray<ScreenSpec>> =>
-  Effect.promise(async () => [...ScreenRegistry.core, ...(await Promise.all(contributedScreens.map(screen => screen.load())))])
+/** Every registered screen's spec: each plugin's module loaded as its first `/slash` would. */
+const everyScreen = (): Effect.Effect<ReadonlyArray<ScreenSpec>> => Effect.promise(() => Promise.all(contributedScreens.map(screen => screen.load())))
 
 const human: UiCaller = { _tag: 'human' }
 const paired: UiCaller = { _tag: 'agent', name: 'tui-mcp' }
@@ -107,6 +107,7 @@ const controller = (start: Model) =>
           }
         }),
     })
+
     return { control, commands }
   })
 

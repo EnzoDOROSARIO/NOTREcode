@@ -1,12 +1,21 @@
 // @vitest-environment happy-dom
 import { RevealListRow } from '@notrecode/web-plugin/keyboard-list'
-import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { themeCatalog } from '@notrecode/themes'
 import { Effect } from 'effect'
-import { LoadTools, PaletteEvents, PaletteMessage, PaletteNoDeps, type PaletteProps, ReadRows, ReadScopes } from '../src/web/views/palette-component.ts'
+import { HtmlCommand } from '@effect/ui/html'
+import {
+  FocusInput,
+  LoadTools,
+  PaletteEvents,
+  PaletteMessage,
+  PaletteNoDeps,
+  type PaletteProps,
+  ReadRows,
+  ReadScopes,
+} from '../src/web/views/palette-component.ts'
 import { loadShellActions, type PaletteContext } from '../src/web/views/palette.ts'
 import { loadPaletteTools } from '../src/web/views/palette-tools.ts'
 
@@ -23,7 +32,6 @@ const context: PaletteContext = {
   busy: false,
   runFailed: false,
   pendingApproval: null,
-  pendingReview: null,
   composerOpen: true,
   canSend: false,
   canAttach: true,
@@ -39,6 +47,7 @@ const props = (seed: Partial<PaletteProps> = {}): PaletteProps => ({
   object: null,
   objectOnly: false,
   sheet: false,
+  capture: null,
   ...seed,
 })
 
@@ -54,9 +63,10 @@ const opened = (query: string) =>
     yield* loadShellActions
     yield* loadPaletteTools
     const s = yield* HtmlScene.make(PaletteNoDeps, props({ query }))
+
     s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] }))
-      .resolve(HtmlCommand.Focus, { found: true })
-      .resolve(ReadScopes, PaletteMessage.ScopesFound({ query, read: { scopes: [], rows: {}, error: '' } }))
+      .resolve(FocusInput, PaletteMessage.Focused())
+      .resolve(ReadScopes, PaletteMessage.ScopesFound({ query, read: { scopes: [], rows: {}, error: '', failures: {} } }))
     return s
   })
 
@@ -64,10 +74,11 @@ const opened = (query: string) =>
 const openedPage = () =>
   Effect.gen(function* () {
     const s = yield* opened('theme')
+
     s.resolve(themeRead, PaletteMessage.RowsRead({ name: 'theme.choose', answer: themeCatalog }))
     s.click(row('action:theme.choose:page:pick'))
       .resolve(HtmlCommand.Focus, { found: true })
-      .resolve(ReadScopes, PaletteMessage.ScopesFound({ query: '', read: { scopes: [], rows: {}, error: '' } }))
+      .resolve(ReadScopes, PaletteMessage.ScopesFound({ query: '', read: { scopes: [], rows: {}, error: '', failures: {} } }))
     return s
   })
 
@@ -82,7 +93,7 @@ describe('the palette’s theme quick pick', () => {
       // Both open that page, and the contributed themes are its rows: a moving one says so.
       s.click(row('action:theme.choose:page:pick'))
         .resolve(HtmlCommand.Focus, { found: true })
-        .resolve(ReadScopes, PaletteMessage.ScopesFound({ query: '', read: { scopes: [], rows: {}, error: '' } }))
+        .resolve(ReadScopes, PaletteMessage.ScopesFound({ query: '', read: { scopes: [], rows: {}, error: '', failures: {} } }))
       s.expect(row('action:theme.choose:theme:koi-pond')).toHaveText(/Koi Pond.*Animated/u)
       s.expect(row('action:theme.choose:theme:neutral')).toHaveText(/Neutral/u)
       s.expect(row('action:theme.choose:light')).toHaveText(/Theme: light/u)

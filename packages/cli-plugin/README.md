@@ -2,7 +2,7 @@
 
 The public API a plugin's `notre` command is written against. A plugin declares its commands in its own manifest (`notrecode.cli`), the CLI generates one lazy loader per row, and the module itself is imported only when a person runs that command — so `notre --help` never boots a plugin ([plan 13](../../plans/13-cli.md)).
 
-`apps/cli` holds only the bootstrap: the entry point, the parsers, the shell, and the commands that must run before any plugin loads (`apps/cli/test/core-commands.test.ts` names each one and why).
+`apps/cli` holds only the bootstrap: the entry point, the parsers, the shell, and the commands that must run before any plugin loads (`node --run commands:check`, backed by `tooling/cli-commands/commands.ts`, names each one and why).
 
 ## Declaring a command
 

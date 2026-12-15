@@ -28,12 +28,14 @@ import { carrierLanPlugin } from '../src/plugin.ts'
 /** Only start the relay if LAN has already failed; don't turn test scheduling into a race. */
 const lanFirst: HeadStarts = { lan: Duration.zero, iroh: Duration.zero, relay: Duration.seconds(30) }
 
-const expandExposure = (entries: ReadonlyArray<string>) => entries.flatMap(entry => (entry === '@default' ? ['threads.list', 'devices.self'] : [entry]))
+const expandExposure = (options: { readonly expose: ReadonlyArray<string> }) =>
+  options.expose.flatMap(entry => (entry === '@default' ? ['threads.list', 'devices.self'] : [entry]))
 
 const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'lan.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -64,6 +66,7 @@ const installation = (options: { readonly relayUrl: string; readonly headStarts:
       Effect.forkScoped,
     )
     yield* Deferred.await(connected)
+
     return kernel
   })
 
@@ -73,6 +76,7 @@ type Kernel = Effect.Success<ReturnType<typeof installation>>
 const offerOn = (kernel: Kernel) =>
   Effect.gen(function* () {
     const offer = yield* kernel.invoke(pairingOffer, { method: 'code', grant: { expose: [] }, ttlSeconds: 600 })
+
     return { offer, code: offer.present.find(present => present.kind === 'code')?.value ?? '' }
   })
 
@@ -188,6 +192,7 @@ describe('the LAN carrier between two loopback installations', () => {
               pairingSecret: () => Effect.succeed(new Uint8Array(32).fill(7)),
             })
             yield* host.send(opened.reply)
+
             return { sas: yield* sasOf(opened.session.transcriptHash), session: opened.session }
           }),
         )

@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, FileSystem, Path } from 'effect'
 import { instructionsList, instructionsResolve } from '../src/contracts.ts'
 import { instructionsPlugin } from '../src/plugin.ts'

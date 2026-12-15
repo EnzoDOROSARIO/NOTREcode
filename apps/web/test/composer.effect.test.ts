@@ -3,10 +3,11 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { Composer, ComposerEvents, Editor, ComposerMessage, Mentions, SharedDraft, receive } from '../src/web/views/composer-component.ts'
-import { ComposerTray, ComposerTrayEvents, ComposerTrayMessage } from '../src/web/views/composer-tray-component.ts'
-import { type ComposerFacts, composerAnswers, composerChannels } from '../src/web/views/composer-facts.ts'
-import { runControlChannels } from '../src/web/views/run-control-facts.ts'
+import { Composer, ComposerEvents, Editor, ComposerMessage, Mentions, receive } from '@notrecode/threads/web/composer-component'
+import { ComposerTray, ComposerTrayEvents, ComposerTrayMessage } from '@notrecode/threads/web/composer-tray-component'
+import { type ComposerFacts, composerChannels } from '@notrecode/threads/web/composer-facts'
+import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
+import { runControlChannels } from '@notrecode/web-plugin/run-control'
 
 /**
  * A thread tab's composer field as an Effect UI component (`plans/30-effect-ui.md`, phase 3): its keys tell the
@@ -21,6 +22,7 @@ const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
   draft: '',
   recalling: false,
   busy: false,
+  subagentWorking: false,
   answerWait: false,
   runId: '',
   pending: [],
@@ -35,9 +37,8 @@ const opened = (panel: string, seed: Partial<ComposerFacts> = {}) =>
   Effect.gen(function* () {
     composerChannels.of(panel).publish(facts(seed))
     const s = yield* HtmlScene.make(Composer, { panel })
+
     s.expectMount(Mentions({}))
-    const threadId = seed.threadId ?? 't1'
-    if (threadId !== '') s.expectMount(SharedDraft({ threadId }))
     return s
   })
 
@@ -75,6 +76,15 @@ describe('the composer reports what the person does', () => {
       s.keydown(field, 'Enter', { meta: true }).emitted(ComposerEvents.SubmittedNow())
       s.keydown(field, 'Enter', { alt: true }).emitted(ComposerEvents.Submitted())
       s.keydown(field, 'Enter').emitted(ComposerEvents.SubmittedQueue())
+    }),
+  )
+
+  // Owner 2026-12-14: a running subagent's thread read an idle "Reply" while its rows arrived.
+  it.effect("while the subagent a thread mirrors works, the field says so, and Enter still sends a reply of the thread's own", () =>
+    Effect.gen(function* () {
+      const s = yield* opened('p-subagent', { subagentWorking: true, draft: 'a reply' })
+      s.expect(field).toHaveAttribute('placeholder', 'The subagent is working: a reply starts a turn of its own')
+      s.keydown(field, 'Enter').emitted(ComposerEvents.Submitted())
     }),
   )
 

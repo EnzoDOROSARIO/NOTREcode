@@ -37,6 +37,7 @@ export const runPython = Effect.fn('python run')(function* (options: {
         { concurrency: 'unbounded' },
       )
       if (exitCode !== 0) return yield* new PythonFailed({ exitCode, stderr })
+
       return stdout
     }),
   )

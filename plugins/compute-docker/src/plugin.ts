@@ -2,13 +2,13 @@ import { PortablePaths } from '@notrecode/host/paths'
 import { type ComputeAdapter, notConfigured, registerAdapter } from '@notrecode/compute/adapter'
 import { ComputeNotConfigured, type ComputeSpec, type ProviderInfo } from '@notrecode/compute/contracts'
 import { Shell } from '@notrecode/compute/shell'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, type Redacted } from 'effect'
 import type { DockerComputeOptions } from './options.ts'
 import type { ChildProcessSpawner } from 'effect/process'
 
 const configHint =
-  'Set fleet.compute.docker: { "enabled": true, "dockerPath": "/usr/local/bin/docker", "image": "<image with notre>" } (notre config edit), then retry.'
+  'Turn on compute-docker with { "dockerPath": "/usr/local/bin/docker", "image": "<image with notre>" } as its config (notre plugins configure compute-docker), then retry.'
 
 const describeInfo = (options: DockerComputeOptions, configured: boolean, hint: string | null): ProviderInfo => ({
   provider: 'docker',
@@ -121,6 +121,7 @@ export const dockerComputePlugin = (options: DockerComputeOptions = {}) =>
                 message: 'no image to run',
                 hint: `Pass spec.image, or set the image option. ${configHint}`,
               })
+
             return containerName(input.machineId)
           }),
         start: input =>

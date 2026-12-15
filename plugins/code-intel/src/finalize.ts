@@ -1,4 +1,6 @@
-import { contribute, type Contribution, invoke, type InvokeError, type Kernel } from '@notrecode/kernel'
+import { contribute, type Contribution } from '@notrecode/kernel/contribution'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { invoke, type Kernel } from '@notrecode/kernel/kernel-service'
 import { type Diagnostic, fsApplyPatch, fsEdit, fsRead, fsWrite } from '@notrecode/tools-core/contracts'
 import { ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Path } from 'effect'
@@ -50,53 +52,56 @@ const refreshReceipts = (deps: FinalizeDeps, files: ReadonlyArray<string>): Effe
     Effect.catchCause(cause => Effect.logDebug('could not refresh the read receipt after formatting', { cause: String(cause) })),
   )
 
-const formatTargets = (deps: FinalizeDeps, files: ReadonlyArray<string>): Effect.Effect<Extras, InvokeError, Kernel> =>
-  Effect.gen(function* () {
-    if (deps.settings.formatting?.enabled === false) return {}
-    const root = yield* WorkspacePaths.rootOf
-    const located = files.flatMap(file => {
-      const found = WorkspacePaths.locate({ root, path: deps.path, file })
-      return found === undefined ? [] : [found.absolute]
-    })
-    if (located.length === 0) return {}
-    const outcome = yield* Formatting.files({
-      fs: deps.fs,
-      path: deps.path,
-      spawner: deps.spawner,
-      root,
-      files: located,
-      configured: deps.formatters,
-      detect: deps.detect,
-      timeoutMs: formatTimeoutMs(deps),
-    })
-    if (outcome.formatted) yield* refreshReceipts(deps, files)
-    return formatExtras(outcome)
+const formatTargets = Effect.fn('format targets')(function* (deps: FinalizeDeps, files: ReadonlyArray<string>): Effect.fn.Return<Extras, InvokeError, Kernel> {
+  if (deps.settings.formatting?.enabled === false) return {}
+  const root = yield* WorkspacePaths.rootOf
+  const located = files.flatMap(file => {
+    const found = WorkspacePaths.locate({ root, path: deps.path, file })
+    return found === undefined ? [] : [found.absolute]
+  })
+  if (located.length === 0) return {}
+  const outcome = yield* Formatting.files({
+    fs: deps.fs,
+    path: deps.path,
+    spawner: deps.spawner,
+    root,
+    files: located,
+    configured: deps.formatters,
+    detect: deps.detect,
+    timeoutMs: formatTimeoutMs(deps),
+  })
+  if (outcome.formatted) yield* refreshReceipts(deps, files)
+
+  return formatExtras(outcome)
+})
+
+const diagnosticsTargets = Effect.fn('diagnostics targets')(function* (
+  deps: FinalizeDeps,
+  files: ReadonlyArray<string>,
+): Effect.fn.Return<Extras, InvokeError, Kernel> {
+  if (deps.settings.diagnostics?.enabled === false) return {}
+  const root = yield* WorkspacePaths.rootOf
+  const located = files.flatMap(file => {
+    const found = WorkspacePaths.locate({ root, path: deps.path, file })
+    return found === undefined ? [] : [found]
+  })
+  const maxFiles = deps.settings.diagnostics?.maxFiles ?? defaults.diagnosticsMaxFiles
+  const limited = located.slice(0, maxFiles)
+  if (limited.length === 0) return {}
+  const diagnosis = yield* Diagnostics.diagnoseFiles({
+    pool: deps.pool,
+    fs: deps.fs,
+    path: deps.path,
+    root,
+    files: limited,
+    timeoutMs: deps.settings.diagnostics?.timeoutMs ?? defaults.diagnosticsTimeoutMs,
+    limit: deps.settings.diagnostics?.limit ?? defaults.diagnosticsLimit,
   })
 
-const diagnosticsTargets = (deps: FinalizeDeps, files: ReadonlyArray<string>): Effect.Effect<Extras, InvokeError, Kernel> =>
-  Effect.gen(function* () {
-    if (deps.settings.diagnostics?.enabled === false) return {}
-    const root = yield* WorkspacePaths.rootOf
-    const located = files.flatMap(file => {
-      const found = WorkspacePaths.locate({ root, path: deps.path, file })
-      return found === undefined ? [] : [found]
-    })
-    const maxFiles = deps.settings.diagnostics?.maxFiles ?? defaults.diagnosticsMaxFiles
-    const limited = located.slice(0, maxFiles)
-    if (limited.length === 0) return {}
-    const diagnosis = yield* Diagnostics.diagnoseFiles({
-      pool: deps.pool,
-      fs: deps.fs,
-      path: deps.path,
-      root,
-      files: limited,
-      timeoutMs: deps.settings.diagnostics?.timeoutMs ?? defaults.diagnosticsTimeoutMs,
-      limit: deps.settings.diagnostics?.limit ?? defaults.diagnosticsLimit,
-    })
-    // Nothing answered: omit the field so "no diagnostics" never reads as "clean".
-    if (diagnosis.checked.length === 0) return {}
-    return { diagnostics: diagnosis.diagnostics }
-  })
+  // Nothing answered: omit the field so "no diagnostics" never reads as "clean".
+  if (diagnosis.checked.length === 0) return {}
+  return { diagnostics: diagnosis.diagnostics }
+})
 
 /**
  * Format-on-write and diagnostics as `finalize` contributions: the tool impl is untouched, the caller sees the same

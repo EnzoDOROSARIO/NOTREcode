@@ -2,18 +2,18 @@
 
 Skills: a folder with a `SKILL.md` (front matter `name` and `description`, then the instructions) and the files it refers to. An agent sees them only when it needs them: it finds one with `skills.list` or `tools.search` ("skill …") and reads it with `skills.get`, so an installed skill costs no context until a task matches its description.
 
-A runtime built-in (`skills`, on by default, imported lazily; nothing is read until a call). Packs install skills through `skills.add` and remove them through `skills.remove` ([plugin-manager](../plugin-manager/README.md#packs)). `skills.importable` and `skills.import` bring the skills another harness already keeps (Claude Code, Codex, opencode, pi) over, by copy or by link.
+A runtime built-in (`skills`, on by default, imported lazily; nothing is read until a call). Packs install skills through `skills.add` and remove them through `skills.remove` ([plugin-manager](../plugin-manager/README.md#packs)). `skills.importable` and `skills.import` bring the skills another harness already keeps (Claude Code, Codex, opencode, pi and the shared `~/.agents`) over, by copy or by link.
 
 ## Operations
 
-| Operation           | Kind     | What it does                                                                                                                                                 |
-| ------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `skills.list`       | query    | `{ query? }`: every skill with `name`, `description`, `origin` (`installed` or `project`), `path`, `files` and the `pack` that added it.                     |
-| `skills.get`        | query    | `{ name, files? }`: the SKILL.md body without front matter (`instructions`) and the file list; `files: true` adds every file's text (`contents`).            |
-| `skills.add`        | mutation | `{ name, files, pack?, replace? }`: writes `<home>/skills/<name>/` (staged beside it, renamed in). An existing name is `SkillConflict` unless `replace`.     |
-| `skills.remove`     | mutation | `{ name, confirm: true }`: deletes an installed skill (a linked one: its link only). Project skills are project files and stay (`SkillNotFound`).            |
-| `skills.importable` | query    | `{ source? }`: the skills Claude Code, Codex, opencode and pi keep, with `path`, `files` and `status` (`new`, `installed`, `differs`, `invalid` + `reason`). |
-| `skills.import`     | mutation | `{ source, names, mode: 'copy' \| 'link', replace? }`: installs those skills under `<home>/skills`, returning their summaries.                               |
+| Operation           | Kind     | What it does                                                                                                                                                              |
+| ------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `skills.list`       | query    | `{ query? }`: every skill with `name`, `description`, `origin` (`installed` or `project`), `path`, `files` and the `pack` that added it.                                  |
+| `skills.get`        | query    | `{ name, files? }`: the SKILL.md body without front matter (`instructions`) and the file list; `files: true` adds every file's text (`contents`).                         |
+| `skills.add`        | mutation | `{ name, files, pack?, replace? }`: writes `<home>/skills/<name>/` (staged beside it, renamed in). An existing name is `SkillConflict` unless `replace`.                  |
+| `skills.remove`     | mutation | `{ name, confirm: true }`: deletes an installed skill (a linked one: its link only). Project skills are project files and stay (`SkillNotFound`).                         |
+| `skills.importable` | query    | `{ source? }`: the skills Claude Code, Codex, opencode, pi and `~/.agents` keep, with `path`, `files` and `status` (`new`, `installed`, `differs`, `invalid` + `reason`). |
+| `skills.import`     | mutation | `{ source, names, mode: 'copy' \| 'link', replace? }`: installs those skills under `<home>/skills`, returning their summaries.                                            |
 
 All six are marked as tools (agents, MCP, `notre tool`); `skills.remove` is destructive. `skills.list` and `skills.get` are in the `@default` client exposure (the web Plugins page); the writes run only when the user asked. CLI: `notre skills list [query]`, `notre skills show <name> [--files]`, `notre skills importable`, `notre skills import <names…> --mode copy|link`.
 
@@ -40,4 +40,4 @@ The first root holding a name wins: an installed skill shadows a project skill o
 1. No `skills.update` from a source: a pack update replaces the folder.
 2. Skills are not versioned or content-hashed like plugins; the pack record holds the previous files for `packs.remove`.
 3. A linked skill is the other harness's folder: deleting it in that harness leaves a dangling link, which `skills.list` skips (no `SKILL.md` through it) and `skills.remove` reports as `SkillNotFound`.
-4. Import reads `~/.claude/skills`, `<CODEX_HOME>/skills`, `<XDG_CONFIG_HOME>/opencode/{skills,skill}` and `~/.pi/agent/skills`; a harness that moves its folder needs `harnessHome` set on the plugin (no per-source override yet).
+4. Import reads `~/.claude/skills`, `<CODEX_HOME>/skills`, `<XDG_CONFIG_HOME>/opencode/{skills,skill}`, `~/.pi/agent/skills` and `~/.agents/skills`; a harness that moves its folder needs `harnessHome` set on the plugin (no per-source override yet). `~/.agents/skills` is linked, never copied, in the UI and TUI, because Nix owns and rewrites it.

@@ -101,7 +101,7 @@ describe('notre fleet workers architecture', () => {
           `${dirs.home}/config.json`,
           JSON.stringify({
             // The coordinator rides on the running server: `fleet.workers` answers only where it is hosted.
-            fleet: { enabled: true },
+            plugins: { builtin: { fleet: { enabled: true } } },
             server: { tokens: [{ token: 'secret:T', participant: { id: 'me', kind: 'human' } }] },
           }),
         )

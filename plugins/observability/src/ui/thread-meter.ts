@@ -11,7 +11,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { ScrollToTurn } from '@notrecode/web-plugin/scroll-to-turn'
 import { TurnRef, turnList, turnName } from '@notrecode/web-plugin/turn-list'
 import { Effect, Schema, Stream } from 'effect'
-import { ThreadTiming, ThreadUsage, usageThread, usageThreadTiming } from '../contracts.ts'
+import { ThreadTiming, ThreadUsage, usageThread, usageThreadTiming } from '../usage-contracts.ts'
 
 /**
  * dshfiles' composer statistics (`@dshfiles/chat` `StatsPills`, MIT), on the meter line under the composer card
@@ -54,6 +54,7 @@ export class LoadUsage extends Command.Service<LoadUsage>()('thread-meter/LoadUs
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
+
       const thread = params.threadId ?? ''
       return () =>
         thread === ''
@@ -74,6 +75,7 @@ export class LoadTiming extends Command.Service<LoadTiming>()('thread-meter/Load
     Effect.gen(function* () {
       const client = yield* KernelClient
       const threadId = (yield* IslandParams).threadId ?? ''
+
       return () =>
         client
           .invoke(usageThreadTiming, { threadId })
@@ -90,6 +92,7 @@ export class LoadTurns extends Command.Service<LoadTurns>()('thread-meter/LoadTu
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const thread = (yield* IslandParams).threadId ?? ''
+
       return () => Effect.succeed(ThreadMeterMessage.TurnsRead({ turns: turnList.of(thread) }))
     }),
   )
@@ -382,7 +385,7 @@ const pill = (
                               h.span.class(classes(iconMasks[options.icon === 'gauge' ? 'gauge' : 'database'], styles.icon)).attr('aria-hidden', 'true'),
                               options.title,
                             ),
-                          options.titleValue === null ? false : h.span.children(options.titleValue),
+                          options.titleValue !== null && h.span.children(options.titleValue),
                         ),
                       ...options.body,
                     ),
@@ -527,16 +530,15 @@ export const ThreadMeterNoDeps = Def.make({
           titleValue: null,
           body: statsBody(h, model),
         }),
-        tokens === 0
-          ? false
-          : pill(h, model, {
-              popover: 'tokens',
-              segments: MeterReadings.tokens(usage),
-              icon: 'database',
-              title: 'Token usage',
-              titleValue: exact(tokens),
-              body: [rows(h, MeterReadings.usage(usage), 'tokens')],
-            }),
+        tokens !== 0 &&
+          pill(h, model, {
+            popover: 'tokens',
+            segments: MeterReadings.tokens(usage),
+            icon: 'database',
+            title: 'Token usage',
+            titleValue: exact(tokens),
+            body: [rows(h, MeterReadings.usage(usage), 'tokens')],
+          }),
       )
   },
 })

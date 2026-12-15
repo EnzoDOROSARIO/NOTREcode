@@ -9,10 +9,13 @@
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/runtime": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "@notrecode/triggers": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "happy-dom": "catalog:"
   }
 }

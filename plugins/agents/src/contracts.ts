@@ -1,5 +1,5 @@
 import { AgentRoute, AgentTone } from '@notrecode/agent-loop/contracts'
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { AccountChoice, ReasoningEffort } from '@notrecode/models/contracts'
 import { Schema } from 'effect'
 import { agentGlyphNames, AgentTemplate } from './options.ts'

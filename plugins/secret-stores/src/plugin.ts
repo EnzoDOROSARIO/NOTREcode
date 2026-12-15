@@ -1,6 +1,9 @@
 import { Host } from '@notrecode/host'
-import { contribute, contributeEach, definePlugin, invoke, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { invoke } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import {
   type BlockedBackend,
   type SecretBackend,
@@ -18,9 +21,12 @@ import {
   secretsSet,
 } from '@notrecode/runtime-contracts/secret-backends'
 import { SecretNotFound, secretVariable } from '@notrecode/runtime-contracts/secrets'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Config, Effect, Option, Path, Redacted } from 'effect'
 import { defaultBackends } from './backends.ts'
+import { entries as catalogRows } from './exposures.ts'
 import { orderBackends, registerSecretStores } from './register.ts'
+import { secretReferenceControl, secretsSettings } from './ui-metadata.ts'
 
 /** What the plugin factory takes. Tests pass a scratch home, a platform and backends; the builtin passes nothing. */
 export interface SecretStoresPluginOptions {
@@ -168,6 +174,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
             const value = yield* entryOf(row).get(alias)
             if (Option.isSome(value)) return { value: value.value, store: row.id, blocked }
           }
+
           return { value: null, store: null, blocked }
         }).pipe(Effect.withSpan('secret lookup', { attributes: { alias } }))
 
@@ -176,6 +183,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
         Effect.gen(function* () {
           const ready = report.backends.filter(row => row.state === 'ready')
           const lists = yield* Effect.forEach(ready, row => Effect.map(entryOf(row).names, names => ({ store: row.id, names })))
+
           const held = new Map<string, string>()
           for (const list of lists) for (const name of list.names) if (!held.has(name)) held.set(name, list.store)
           return held
@@ -276,6 +284,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
             }
           yield* Effect.annotateCurrentSpan({ alias, backend: target.id })
           const written = yield* targetSet({ alias, value: Redacted.make(raw) })
+
           return { alias, reference: `secret:${alias}`, store: target.id, location: written.location }
         }).pipe(Effect.withSpan('secret store'))
 
@@ -306,12 +315,14 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
             )
           yield* Effect.annotateCurrentSpan({ alias: input.alias, backend: first.id })
           yield* drop(input.alias)
+
           return { alias: input.alias, store: first.id }
         }).pipe(Effect.withSpan('secret store'))
 
       /** The doctor's own answer: which store a new key would land in, and whether that is worth a warning. */
       const doctorFinding = Effect.gen(function* () {
         const list = yield* probed
+
         const chosen =
           writeTo === undefined
             ? list.find(entry => entry.probe.state === 'ready' && entry.backend.set !== undefined)
@@ -359,6 +370,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
       })
 
       return [
+        whenLoaded(exposeTools({ name: 'secret-stores-catalog', defaults: true, entries: catalogRows })),
         ...registerSecretStores({ backends, order, writeTo }),
         contribute(secretBackends).impl({ name: 'rows', run: () => Effect.succeed(empty) }),
         contribute(secretsLookup).impl({ name: 'chain', run: input => lookup(input.alias) }),
@@ -425,6 +437,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
             ],
           }),
         ),
+        contributeUi({ plugin: 'secret-stores', entries: [secretsSettings, secretReferenceControl] }),
       ]
     }),
   })

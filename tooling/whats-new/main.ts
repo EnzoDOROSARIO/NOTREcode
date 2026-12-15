@@ -28,6 +28,7 @@ const capture = (args: ReadonlyArray<string>) =>
       )
       if (Number(code) !== 0)
         return yield* new WhatsNewFailed({ message: `jj ${args[0] ?? ''} failed: ${stderr.trim()}`, hint: 'Run it inside this repository’s jj workspace.' })
+
       return stdout
     }),
   )

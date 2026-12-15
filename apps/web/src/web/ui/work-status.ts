@@ -1,5 +1,5 @@
 import type { RunState } from '@notrecode/runs/contracts'
-import { css } from '../design/css.ts'
+import { css } from '@notrecode/design/css'
 
 /**
  * One status vocabulary for the surfaces that show what work is doing (plans, WW5): the thread header and the sidebar

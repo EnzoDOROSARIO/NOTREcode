@@ -57,59 +57,60 @@ export interface ResolveServersInput {
   readonly settings: CodeIntelSettings
 }
 
-const localBinaries = (input: ResolveServersInput): Effect.Effect<Readonly<Record<string, string>>> =>
-  Effect.gen(function* () {
-    const found = yield* Effect.forEach(
-      typescriptCandidates,
-      candidate =>
-        Effect.map(input.fs.exists(input.path.join(input.root, 'node_modules', '.bin', candidate.binary)).pipe(Effect.orElseSucceed(() => false)), exists => ({
-          ...candidate,
-          exists,
-        })),
-      { concurrency: 'unbounded' },
-    )
-    return Object.fromEntries(
-      found.flatMap(candidate =>
-        candidate.exists ? [[candidate.binary, input.path.join(input.root, 'node_modules', '.bin', candidate.binary)] as const] : [],
-      ),
-    )
-  })
+const localBinaries = Effect.fn('local binaries')(function* (input: ResolveServersInput): Effect.fn.Return<Readonly<Record<string, string>>> {
+  const found = yield* Effect.forEach(
+    typescriptCandidates,
+    candidate =>
+      Effect.map(input.fs.exists(input.path.join(input.root, 'node_modules', '.bin', candidate.binary)).pipe(Effect.orElseSucceed(() => false)), exists => ({
+        ...candidate,
+        exists,
+      })),
+    { concurrency: 'unbounded' },
+  )
 
-const resolveTypescript = (input: ResolveServersInput, spec: LanguageServerSpec | undefined): Effect.Effect<ResolvedServer> =>
-  Effect.gen(function* () {
-    if (spec?.command !== undefined)
-      return {
-        language: defaults.symbolsLanguage,
-        extensions: (spec.extensions ?? typescriptExtensions).map(normalizeExtension),
-        languageIds: spec.languageIds ?? typescriptLanguageIds,
-        command: spec.command,
-        environment: spec.environment,
-        initializationOptions: spec.initializationOptions ?? null,
-        source: 'configured',
-      }
-    const locals = yield* localBinaries(input)
-    const local = typescriptCandidates.find(candidate => locals[candidate.binary] !== undefined)
-    if (local !== undefined)
-      return {
-        language: defaults.symbolsLanguage,
-        extensions: (spec?.extensions ?? typescriptExtensions).map(normalizeExtension),
-        languageIds: spec?.languageIds ?? typescriptLanguageIds,
-        command: [locals[local.binary] ?? local.binary, ...local.args],
-        environment: spec?.environment,
-        initializationOptions: spec?.initializationOptions ?? null,
-        source: `local ${local.binary}`,
-      }
-    // No local binary: try the standard name from PATH once, so a machine-wide install still works.
+  return Object.fromEntries(
+    found.flatMap(candidate => (candidate.exists ? [[candidate.binary, input.path.join(input.root, 'node_modules', '.bin', candidate.binary)] as const] : [])),
+  )
+})
+
+const resolveTypescript = Effect.fn('typescript resolve')(function* (
+  input: ResolveServersInput,
+  spec: LanguageServerSpec | undefined,
+): Effect.fn.Return<ResolvedServer> {
+  if (spec?.command !== undefined)
+    return {
+      language: defaults.symbolsLanguage,
+      extensions: (spec.extensions ?? typescriptExtensions).map(normalizeExtension),
+      languageIds: spec.languageIds ?? typescriptLanguageIds,
+      command: spec.command,
+      environment: spec.environment,
+      initializationOptions: spec.initializationOptions ?? null,
+      source: 'configured',
+    }
+  const locals = yield* localBinaries(input)
+
+  const local = typescriptCandidates.find(candidate => locals[candidate.binary] !== undefined)
+  if (local !== undefined)
     return {
       language: defaults.symbolsLanguage,
       extensions: (spec?.extensions ?? typescriptExtensions).map(normalizeExtension),
       languageIds: spec?.languageIds ?? typescriptLanguageIds,
-      command: ['typescript-language-server', '--stdio'],
+      command: [locals[local.binary] ?? local.binary, ...local.args],
       environment: spec?.environment,
       initializationOptions: spec?.initializationOptions ?? null,
-      source: 'PATH typescript-language-server',
+      source: `local ${local.binary}`,
     }
-  })
+  // No local binary: try the standard name from PATH once, so a machine-wide install still works.
+  return {
+    language: defaults.symbolsLanguage,
+    extensions: (spec?.extensions ?? typescriptExtensions).map(normalizeExtension),
+    languageIds: spec?.languageIds ?? typescriptLanguageIds,
+    command: ['typescript-language-server', '--stdio'],
+    environment: spec?.environment,
+    initializationOptions: spec?.initializationOptions ?? null,
+    source: 'PATH typescript-language-server',
+  }
+})
 
 const resolveConfigured = (spec: LanguageServerSpec): Option.Option<ResolvedServer> => {
   if (spec.command === undefined) return Option.none()
@@ -129,28 +130,28 @@ const resolveConfigured = (spec: LanguageServerSpec): Option.Option<ResolvedServ
  * The effective servers: built-in defaults, each replaced by a configured entry with the same `language`. Resolution is
  * per workspace root and cached by the pool, so a project's own `node_modules/.bin` wins over PATH.
  */
-export const resolveServers = (input: ResolveServersInput): Effect.Effect<ServerSet> =>
-  Effect.gen(function* () {
-    const configured = input.settings.servers ?? []
-    const disabled = new Set(configured.filter(spec => spec.disabled === true).map(spec => spec.language))
-    const enabled = configured.filter(spec => spec.disabled !== true)
-    const typescriptSpec = enabled.find(spec => spec.language === defaults.symbolsLanguage)
-    const typescript = disabled.has(defaults.symbolsLanguage) ? [] : [yield* resolveTypescript(input, typescriptSpec)]
-    const others = yield* Effect.forEach(
-      enabled.filter(spec => spec.language !== defaults.symbolsLanguage),
-      spec => Effect.sync(() => resolveConfigured(spec)),
-      { concurrency: 'unbounded' },
-    )
-    const resolved = [...typescript, ...others.flatMap(Option.toArray)]
-    const unresolved = enabled.filter(spec => spec.language !== defaults.symbolsLanguage && !resolved.some(server => server.language === spec.language))
-    return {
-      servers: resolved,
-      unavailable: unresolved.map(spec => ({
-        language: spec.language,
-        reason: `the ${spec.language} server has no command: set servers[].command to the LSP executable and servers[].extensions to the files it handles`,
-      })),
-    }
-  })
+export const resolveServers = Effect.fn('servers resolve')(function* (input: ResolveServersInput): Effect.fn.Return<ServerSet> {
+  const configured = input.settings.servers ?? []
+  const disabled = new Set(configured.filter(spec => spec.disabled === true).map(spec => spec.language))
+  const enabled = configured.filter(spec => spec.disabled !== true)
+  const typescriptSpec = enabled.find(spec => spec.language === defaults.symbolsLanguage)
+  const typescript = disabled.has(defaults.symbolsLanguage) ? [] : [yield* resolveTypescript(input, typescriptSpec)]
+  const others = yield* Effect.forEach(
+    enabled.filter(spec => spec.language !== defaults.symbolsLanguage),
+    spec => Effect.sync(() => resolveConfigured(spec)),
+    { concurrency: 'unbounded' },
+  )
+
+  const resolved = [...typescript, ...others.flatMap(Option.toArray)]
+  const unresolved = enabled.filter(spec => spec.language !== defaults.symbolsLanguage && !resolved.some(server => server.language === spec.language))
+  return {
+    servers: resolved,
+    unavailable: unresolved.map(spec => ({
+      language: spec.language,
+      reason: `the ${spec.language} server has no command: set servers[].command to the LSP executable and servers[].extensions to the files it handles`,
+    })),
+  }
+})
 
 export interface ServerPool {
   /** Starts (once) or returns the server for a language under this workspace root. */
@@ -241,6 +242,7 @@ export const makeServerPool = (input: {
       const servers = yield* serversFor(root)
       const server = servers.servers.find(entry => entry.language === language)
       if (server !== undefined) return yield* outcome(servers, server, root)
+
       const missing = servers.unavailable.find(entry => entry.language === language)
       return {
         _tag: 'Unavailable' as const,

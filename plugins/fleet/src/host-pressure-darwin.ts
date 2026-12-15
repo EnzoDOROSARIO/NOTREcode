@@ -1,6 +1,7 @@
-import { Effect, type Option, Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { runProbe } from './host-reading.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The host-pressure sample H2 places work on, measured on macOS. Placement asks two questions of the machine a workspace
@@ -164,9 +165,7 @@ const unknownSample = (sampledAtMs: number, scratchPath: string, failure: Darwin
  */
 export class HostPressure {
   /** Decodes a sample that arrived over a process or machine boundary; a malformed one is unknown, never half trusted. */
-  static decode(raw: unknown): Option.Option<HostPressureSample> {
-    return Schema.decodeUnknownOption(HostPressureSample)(raw)
-  }
+  static readonly decode = Schema.decodeUnknownOption(HostPressureSample)
 
   /** One sample of the machine, from the injected probes; never fails, because an unreadable machine is `unknown`. */
   static measure(source: DarwinProbeSource, input: { readonly scratchPath: string }): Effect.Effect<HostPressureSample> {
@@ -175,6 +174,7 @@ export class HostPressure {
       const [memory, volume] = yield* Effect.all([Effect.result(source.readMemory()), Effect.result(source.readVolume(input.scratchPath))], {
         concurrency: 'unbounded',
       })
+
       if (memory._tag === 'Failure') return unknownSample(sampledAtMs, input.scratchPath, memory.failure)
       if (volume._tag === 'Failure') return unknownSample(sampledAtMs, input.scratchPath, volume.failure)
       return {
@@ -351,7 +351,7 @@ export class DarwinProbes {
   static readonly live: Effect.Effect<DarwinProbeSource, never, ChildProcessSpawner.ChildProcessSpawner> = Effect.map(
     ChildProcessSpawner.ChildProcessSpawner,
     spawner => ({
-      nowMs: () => Date.now(),
+      nowMs: () => WallClock.currentTimeMillis(),
       readMemory: () =>
         Effect.gen(function* () {
           const [levelText, installedText, vmStatText] = yield* Effect.all(
@@ -377,6 +377,7 @@ export class DarwinProbes {
               reason: 'vm_stat did not report its free, inactive and speculative pages',
               hint: unmeasurableHint,
             } satisfies DarwinProbeFailure)
+
           return { level, availableBytes, installedBytes }
         }).pipe(Effect.withSpan('fleet host-pressure darwin memory')),
       readVolume: (path: string) =>

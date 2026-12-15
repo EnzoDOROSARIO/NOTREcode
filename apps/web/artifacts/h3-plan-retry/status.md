@@ -1,6 +1,6 @@
 # Plan step › Retry: it reads the plan again, and a failed refresh keeps the plan
 
-The pinned plan chip (`plugins/agent-plan/src/ui/plan.ts`, drawn from `@maocode/agent-plan/ui/plan`) has one retry
+The pinned plan chip (`plugins/agent-plan/src/ui/plan.ts`, drawn from `@notrecode/agent-plan/ui/plan`) has one retry
 control for two failures, and it sent the same `Clicked` message as the chip itself. `Clicked` toggles the list, so a
 retry after a second failed read closed a list that was never opened and read nothing: the chip stayed on "Plan
 unavailable — retry" and pressing it did nothing. A failed refresh after a good read kept the plan in the model but drew

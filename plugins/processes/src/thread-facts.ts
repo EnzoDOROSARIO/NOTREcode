@@ -1,4 +1,6 @@
-import { contribute, Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { threadsFacts } from '@notrecode/threads/facts'
 import { Effect } from 'effect'
 import { processesList } from './contracts.ts'
@@ -11,6 +13,7 @@ export const threadFactsContribution = whenLoaded(
       Effect.gen(function* () {
         const kernel = yield* Kernel
         const processes = yield* kernel.invoke(processesList, {})
+
         const running = new Map<string, number>()
         for (const process of processes)
           if (process.status === 'running' && !process.terminal && process.thread !== null) running.set(process.thread, (running.get(process.thread) ?? 0) + 1)

@@ -1,33 +1,38 @@
-$ pnpm exec vitest run apps/cli/test/profiles.test.ts  # MAOCODE_SCREENSHOTS=1 refreshes this file
-$ mao config get backlog.enabled
+$ pnpm exec vitest run apps/cli/test/profiles.test.ts  # NOTRECODE_SCREENSHOTS=1 refreshes this file
+$ notre config get backlog.enabled
 backlog.enabled = true
-  source   project
-  default  false
-  applies  live, without a restart; scopes installation, project
-  project      true  (<project>/.maocode/config.json)
-  Load the backlog plugin. Backlog and kanban: items, claims, item → thread + workspace + agent run → review → done, b:<id> references, GitHub/Linear sync.
-$ mao config get backlog.enabled
-error: <project>/.maocode/config.json: Expected "ask" | "auto-edit" | "full-auto" | "full-access"
-  at ["approvals"]["mode"]. Fix or remove the reported keys; the runtime README lists every setting.
+  source  project
+  default false
+  applies live, without a restart; scopes installation, project
+  project true
+          (<tmp>/n
+          otrecode-cli-7Ur6AO/project/.notrecode/config.json)
+  Load the backlog plugin. Backlog and kanban: items, claims, item → thread +
+  workspace + agent run → review → done, b:<id> references, GitHub/Linear sync.
+$ notre config get backlog.enabled
+error: <project>/.notrecode/config.json: Expected "ask" | "auto-edit" | "full-auto" | "full-access" — at ["approvals"]["mode"]. Fix or remove the reported keys; the runtime README lists every setting.
 hint: Fix or remove the reported keys; the runtime README lists every setting.
-$ mao --safe config get backlog.enabled
-safe mode: core plugins only, no profile or project plugins (no profile settings, no project config, no plugin files). Drop --safe or unset MAOCODE_SAFE to boot normally.
+$ notre --safe config get backlog.enabled
+safe mode: core plugins only, no profile or project plugins (no profile settings, no project config, no plugin files). Drop --safe or unset NOTRECODE_SAFE to boot normally.
 backlog.enabled = false
-  source   default
-  default  false
-  applies  live, without a restart; scopes installation, project
-  Load the backlog plugin. Backlog and kanban: items, claims, item → thread + workspace + agent run → review → done, b:<id> references, GitHub/Linear sync.
-$ MAOCODE_SAFE=1 mao config get backlog.enabled
-safe mode: core plugins only, no profile or project plugins (no profile settings, no project config, no plugin files). Drop --safe or unset MAOCODE_SAFE to boot normally.
+  source  default
+  default false
+  applies live, without a restart; scopes installation, project
+  Load the backlog plugin. Backlog and kanban: items, claims, item → thread +
+  workspace + agent run → review → done, b:<id> references, GitHub/Linear sync.
+$ NOTRECODE_SAFE=1 notre config get backlog.enabled
+safe mode: core plugins only, no profile or project plugins (no profile settings, no project config, no plugin files). Drop --safe or unset NOTRECODE_SAFE to boot normally.
 backlog.enabled = false
-  source   default
-  default  false
-  applies  live, without a restart; scopes installation, project
-  Load the backlog plugin. Backlog and kanban: items, claims, item → thread + workspace + agent run → review → done, b:<id> references, GitHub/Linear sync.
-$ mao config get backlog.enabled --safe
-safe mode: core plugins only, no profile or project plugins (no profile settings, no project config, no plugin files). Drop --safe or unset MAOCODE_SAFE to boot normally.
+  source  default
+  default false
+  applies live, without a restart; scopes installation, project
+  Load the backlog plugin. Backlog and kanban: items, claims, item → thread +
+  workspace + agent run → review → done, b:<id> references, GitHub/Linear sync.
+$ notre config get backlog.enabled --safe
+safe mode: core plugins only, no profile or project plugins (no profile settings, no project config, no plugin files). Drop --safe or unset NOTRECODE_SAFE to boot normally.
 backlog.enabled = false
-  source   default
-  default  false
-  applies  live, without a restart; scopes installation, project
-  Load the backlog plugin. Backlog and kanban: items, claims, item → thread + workspace + agent run → review → done, b:<id> references, GitHub/Linear sync.
+  source  default
+  default false
+  applies live, without a restart; scopes installation, project
+  Load the backlog plugin. Backlog and kanban: items, claims, item → thread +
+  workspace + agent run → review → done, b:<id> references, GitHub/Linear sync.

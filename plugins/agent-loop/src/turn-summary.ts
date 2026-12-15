@@ -1,5 +1,8 @@
-import { contribute, Kernel, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { modelsInvoke } from '@notrecode/models/contracts'
 import { runsList, runsTimeline, type RunSummary, type TimelineEntry, RunStates } from '@notrecode/runs/contracts'
 import { type Migration, migrate } from '@notrecode/storage'
@@ -17,6 +20,7 @@ import {
   turnsTiming,
 } from './turn-summary-contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { toolTimingMeta, turnFooter } from './ui-metadata.ts'
 
 const migrations: ReadonlyArray<Migration> = [
   {
@@ -179,112 +183,120 @@ const exposures = exposeTools({
 /**
  * `turns.summary` and `turns.timing` over the thread's messages and the run journal. Part of the agent loop
  * (`turnSummary` in its config): it reads the step stamps and journal names the loop writes. Needs the `SqlClient`; it
- * reads threads, runs and, with `model` set, models. Its web views are contributed separately by the loaded web shell.
+ * reads threads, runs and, with `model` set, models. Its web views are the `turnFooter` and `toolTimingMeta` islands,
+ * each switched off by `footer: false` / `toolTiming: false`.
  */
-export const turnSummaryContributions = (options: TurnSummaryOptions = {}) =>
-  Effect.gen(function* () {
-    const settings = yield* Schema.decodeUnknownEffect(TurnSummaryOptions)(options)
-    const sql = yield* SqlClient.SqlClient
-    yield* migrate({ plugin: 'turn-summary', migrations })
+export const turnSummaryContributions = Effect.fn('turn summary contributions')(function* (options: TurnSummaryOptions = {}) {
+  const settings = yield* Schema.decodeUnknownEffect(TurnSummaryOptions)(options)
+  const sql = yield* SqlClient.SqlClient
+  yield* migrate({ plugin: 'turn-summary', migrations })
 
-    const unavailable = (cause: { readonly _tag: string; readonly message?: string }) =>
-      new TurnsUnavailable({
-        message: `the turns could not be read: ${cause.message === undefined || cause.message === '' ? cause._tag : cause.message}`,
-        hint: 'Check that the threads and runs plugins are loaded (notre plugins list) and the thread id is right.',
+  const unavailable = (cause: { readonly _tag: string; readonly message?: string }) =>
+    new TurnsUnavailable({
+      message: `the turns could not be read: ${cause.message === undefined || cause.message === '' ? cause._tag : cause.message}`,
+      hint: 'Check that the threads and runs plugins are loaded (notre plugins list) and the thread id is right.',
+    })
+
+  const turnsOf = (input: { readonly threadId: string; readonly runId?: string | undefined; readonly limit?: number | undefined }) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const runs = yield* kernel.invoke(runsList, {
+        kind: 'agent.turn',
+        threadId: input.threadId,
+        limit: input.runId === undefined ? (input.limit ?? 20) : 200,
       })
+      const selected = input.runId === undefined ? runs : runs.filter(run => run.runId === input.runId)
+      if (selected.length === 0) return []
+      const page = yield* kernel.invoke(messagesList, { thread: input.threadId, order: 'desc', limit: 500 })
+      const calls = callsByRun(page.messages.toReversed())
+      return yield* Effect.forEach(selected, run =>
+        Effect.map(kernel.invoke(runsTimeline, { runId: run.runId }), timeline => ({ run, calls: calls.get(run.runId) ?? [], entries: timeline.entries })),
+      )
+    }).pipe(Effect.mapError(unavailable))
 
-    const turnsOf = (input: { readonly threadId: string; readonly runId?: string | undefined; readonly limit?: number | undefined }) =>
-      Effect.gen(function* () {
-        const kernel = yield* Kernel
-        const runs = yield* kernel.invoke(runsList, {
-          kind: 'agent.turn',
-          threadId: input.threadId,
-          limit: input.runId === undefined ? (input.limit ?? 20) : 200,
+  const cached = (runId: string, model: string) =>
+    sql<{ readonly line: string }>`SELECT line FROM turn_summaries WHERE run_id = ${runId} AND model = ${model}`.pipe(
+      Effect.map(rows => Option.fromUndefinedOr(rows[0]?.line)),
+      Effect.orElseSucceed(() => Option.none<string>()),
+    )
+
+  /** A configured model's one line for a finished turn, cached per run; any failure falls back to the counts. */
+  const modelLine = (model: string, run: RunSummary, counts: TurnCounts, fallback: string) =>
+    Effect.gen(function* () {
+      const known = yield* cached(run.runId, model)
+      if (Option.isSome(known)) return Option.some(known.value)
+      const kernel = yield* Kernel
+      const text = yield* kernel
+        .stream(modelsInvoke, {
+          model,
+          system: 'Summarize an AI coding agent turn in one line of at most 12 words, past tense, no punctuation at the end.',
+          messages: [{ role: 'user', content: JSON.stringify({ outcome: run.state, counts, fallback }) }],
+          maxOutputTokens: 60,
+          purpose: 'summary',
         })
-        const selected = input.runId === undefined ? runs : runs.filter(run => run.runId === input.runId)
-        if (selected.length === 0) return []
-        const page = yield* kernel.invoke(messagesList, { thread: input.threadId, order: 'desc', limit: 500 })
-        const calls = callsByRun(page.messages.toReversed())
-        return yield* Effect.forEach(selected, run =>
-          Effect.map(kernel.invoke(runsTimeline, { runId: run.runId }), timeline => ({ run, calls: calls.get(run.runId) ?? [], entries: timeline.entries })),
-        )
-      }).pipe(Effect.mapError(unavailable))
-
-    const cached = (runId: string, model: string) =>
-      sql<{ readonly line: string }>`SELECT line FROM turn_summaries WHERE run_id = ${runId} AND model = ${model}`.pipe(
-        Effect.map(rows => Option.fromUndefinedOr(rows[0]?.line)),
-        Effect.orElseSucceed(() => Option.none<string>()),
-      )
-
-    /** A configured model's one line for a finished turn, cached per run; any failure falls back to the counts. */
-    const modelLine = (model: string, run: RunSummary, counts: TurnCounts, fallback: string) =>
-      Effect.gen(function* () {
-        const known = yield* cached(run.runId, model)
-        if (Option.isSome(known)) return Option.some(known.value)
-        const kernel = yield* Kernel
-        const text = yield* kernel
-          .stream(modelsInvoke, {
-            model,
-            system: 'Summarize an AI coding agent turn in one line of at most 12 words, past tense, no punctuation at the end.',
-            messages: [{ role: 'user', content: JSON.stringify({ outcome: run.state, counts, fallback }) }],
-            maxOutputTokens: 60,
-            purpose: 'summary',
-          })
-          .pipe(
-            Stream.runFold(
-              () => '',
-              (text, part) => (part._tag === 'TextDelta' ? text + part.delta : text),
-            ),
-          )
-        const line = text.trim().split('\n')[0]?.slice(0, 160) ?? ''
-        if (line === '') return Option.none<string>()
-        yield* sql`INSERT OR REPLACE INTO turn_summaries (run_id, model, line, created_at) VALUES (${run.runId}, ${model}, ${line}, ${run.updatedAt})`
-        return Option.some(line)
-      }).pipe(
-        Effect.withSpan('turn summarize', { attributes: { runId: run.runId } }),
-        Effect.catchCause(cause =>
-          Effect.as(Effect.logDebug(`turn ${run.runId}: the summary model failed; the counts line stands`, cause), Option.none<string>()),
-        ),
-      )
-
-    const summary = (input: typeof turnsSummary.input.Type) =>
-      Effect.gen(function* () {
-        const turns = yield* turnsOf(input)
-        return {
-          turns: yield* Effect.forEach(turns, turn =>
-            Effect.gen(function* () {
-              const counts = countsOf(turn.calls)
-              const done = RunStates.isTerminal(turn.run.state)
-              const durationMs = done ? Math.max(0, turn.run.updatedAt - turn.run.createdAt) : null
-              const fallback = lineOf(counts, durationMs)
-              const written = settings.model !== undefined && done ? yield* modelLine(settings.model, turn.run, counts, fallback) : Option.none<string>()
-              return {
-                runId: turn.run.runId,
-                threadId: input.threadId,
-                state: turn.run.state,
-                startedAt: turn.run.createdAt,
-                durationMs,
-                line: Option.match(written, {
-                  onNone: () => fallback,
-                  onSome: line => (durationMs === null ? line : `${line} · ${TextKit.duration({ millis: durationMs })}`),
-                }),
-                source: Option.isSome(written) ? 'model' : 'counts',
-                counts,
-              } satisfies TurnSummary
-            }),
+        .pipe(
+          Stream.runFold(
+            () => '',
+            (text, part) => (part._tag === 'TextDelta' ? text + part.delta : text),
           ),
-        }
-      })
+        )
+      const line = text.trim().split('\n')[0]?.slice(0, 160) ?? ''
+      if (line === '') return Option.none<string>()
+      yield* sql`INSERT OR REPLACE INTO turn_summaries (run_id, model, line, created_at) VALUES (${run.runId}, ${model}, ${line}, ${run.updatedAt})`
 
-    const timing = (input: typeof turnsTiming.input.Type) =>
-      Effect.map(turnsOf(input), turns => ({ calls: turns.flatMap(turn => timingsOf(turn.run.runId, turn.calls, turn.entries)) }))
+      return Option.some(line)
+    }).pipe(
+      Effect.withSpan('turn summarize', { attributes: { runId: run.runId } }),
+      Effect.catchCause(cause =>
+        Effect.as(Effect.logDebug(`turn ${run.runId}: the summary model failed; the counts line stands`, cause), Option.none<string>()),
+      ),
+    )
 
-    return [
-      contribute(turnsSummary).impl({ name: 'messages', strength: 'default', run: summary }),
-      contribute(turnsTiming).impl({ name: 'journal', strength: 'default', run: timing }),
-      whenLoaded(exposures),
-    ]
-  })
+  const summary = (input: typeof turnsSummary.input.Type) =>
+    Effect.gen(function* () {
+      const turns = yield* turnsOf(input)
+
+      return {
+        turns: yield* Effect.forEach(turns, turn =>
+          Effect.gen(function* () {
+            const counts = countsOf(turn.calls)
+            const done = RunStates.isTerminal(turn.run.state)
+            const durationMs = done ? Math.max(0, turn.run.updatedAt - turn.run.createdAt) : null
+            const fallback = lineOf(counts, durationMs)
+            const written = settings.model !== undefined && done ? yield* modelLine(settings.model, turn.run, counts, fallback) : Option.none<string>()
+
+            return {
+              runId: turn.run.runId,
+              threadId: input.threadId,
+              state: turn.run.state,
+              startedAt: turn.run.createdAt,
+              durationMs,
+              line: Option.match(written, {
+                onNone: () => fallback,
+                onSome: line => (durationMs === null ? line : `${line} · ${TextKit.duration({ millis: durationMs })}`),
+              }),
+              source: Option.isSome(written) ? 'model' : 'counts',
+              counts,
+            } satisfies TurnSummary
+          }),
+        ),
+      }
+    })
+
+  const timing = (input: typeof turnsTiming.input.Type) =>
+    Effect.map(turnsOf(input), turns => ({ calls: turns.flatMap(turn => timingsOf(turn.run.runId, turn.calls, turn.entries)) }))
+
+  return [
+    contribute(turnsSummary).impl({ name: 'messages', strength: 'default', run: summary }),
+    contribute(turnsTiming).impl({ name: 'journal', strength: 'default', run: timing }),
+    whenLoaded(exposures),
+    contributeUi({
+      plugin: 'agent-loop',
+      part: 'turn-summary',
+      entries: [...(settings.footer === false ? [] : [turnFooter]), ...(settings.toolTiming === false ? [] : [toolTimingMeta])],
+    }),
+  ]
+})
 
 export class TurnFold {
   static readonly countsOf = countsOf

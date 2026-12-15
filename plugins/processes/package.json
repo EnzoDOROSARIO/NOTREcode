@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./log": "./src/log.ts",
     "./names": "./src/names.ts",
@@ -66,6 +67,14 @@
         ],
         "json": "{process, text, cursor, truncated}; -f: JSONL ProcessLogEvent",
         "repl": false
+      }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "processes"
+        ],
+        "summary": "Long-running processes (dev servers, watchers) under a supervisor that survives restarts."
       }
     ],
     "tui": [

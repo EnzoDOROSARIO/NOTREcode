@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { KernelShape } from '@notrecode/kernel'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import type { TransportClient } from '@notrecode/transport/client'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { KernelClient } from '@notrecode/web-plugin/client'

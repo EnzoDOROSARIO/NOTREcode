@@ -1,8 +1,11 @@
 import { toolNameOf } from '@notrecode/agent-loop'
 import { agentContext } from '@notrecode/agent-loop/context'
 import { agentTools } from '@notrecode/agent-loop/contracts'
-import { CurrentInvocation, isUnaryOperation, Kernel } from '@notrecode/kernel'
-import { mcpServersList, toolsExposed } from '@notrecode/mcp/contracts'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { isUnaryOperation } from '@notrecode/kernel/operation-kind'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
+import { mcpServersList } from '@notrecode/mcp/contracts'
 import { memoryList } from '@notrecode/memory/contracts'
 import { skillsList } from '@notrecode/skills/contracts'
 import { threadsGet } from '@notrecode/threads/contracts'
@@ -130,6 +133,7 @@ const exposures = Effect.gen(function* () {
   if (!(yield* registered(toolsExposed.id))) return new Map<string, Exposed>()
   const kernel = yield* Kernel
   const entries = yield* kernel.invoke(toolsExposed, {}).pipe(Effect.orElseSucceed(() => []))
+
   return new Map(
     entries.flatMap(entry => (entry._tag === 'Tool' ? [[entry.operation, { readOnly: entry.readOnly, destructive: entry.destructive }] as const] : [])),
   )
@@ -166,7 +170,8 @@ const describeTools = Effect.fn('toolkit tools describe')(function* (input: Tool
       const operation = found.value
       // The plan's winner is `<plugin>/<name>`: the plugin whose implementation this caller reaches today.
       const plan = yield* Effect.option(kernel.explain(operation, invocation))
-      const owner = Option.match(plan, { onNone: () => null, onSome: explained => explained.impl.winner.split('/')[0] ?? null })
+
+      const owner = Option.getOrNull(Option.map(plan, explained => explained.impl.winner.split('/')[0] ?? null))
       const exposure = declared.get(operation.id)
       const kind = operation.kind === 'query' ? 'query' : 'mutation'
       const tool: ToolkitTool = {
@@ -184,6 +189,7 @@ const describeTools = Effect.fn('toolkit tools describe')(function* (input: Tool
       return [tool]
     }),
   )
+
   return rows.flat().sort((left, right) => left.name.localeCompare(right.name))
 })
 
@@ -193,6 +199,7 @@ const contextOf = Effect.fn('toolkit context read')(function* (request: Describe
     agentContext,
     request.agent === undefined ? { threadId: request.threadId } : { threadId: request.threadId, agent: request.agent },
   )
+
   const context: ToolkitContext = {
     agent: report.agent,
     model: report.model,
@@ -208,6 +215,7 @@ const contextOf = Effect.fn('toolkit context read')(function* (request: Describe
 const notesByKind = Effect.fn('toolkit notes count')(function* (project: string | null) {
   const kernel = yield* Kernel
   const notes = yield* kernel.invoke(memoryList, { limit: 200 })
+
   const counts = new Map<string, number>()
   for (const note of notes)
     if (note.scope !== 'project' || (project !== null && note.project === project)) counts.set(note.kind, (counts.get(note.kind) ?? 0) + 1)
@@ -307,5 +315,6 @@ export const describeToolkit = Effect.fn('toolkit describe')(function* (request:
     gaps: [plugins.gap, servers.gap, skills.gap, notes.gap, context.gap].filter(gap => gap !== null),
   }
   yield* Effect.annotateCurrentSpan({ tools: tools.length, gaps: report.gaps.length })
+
   return report
 })

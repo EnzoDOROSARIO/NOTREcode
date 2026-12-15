@@ -1,4 +1,5 @@
-import { contribute, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { leftoverFailure, leftoversReap, leftoversScan } from '@notrecode/leftovers/contracts'
 import type { Leftover, Outcome } from '@notrecode/leftovers/contracts'
 import { Clock, Effect } from 'effect'
@@ -22,6 +23,7 @@ const scan = (coordinator: Coordinator) => (criteria: Criteria) =>
     const now = yield* Clock.currentTimeMillis
     const cutoff = now - criteria.olderThanDays * dayMillis
     const workers = yield* coordinator.liveWorkers
+
     return workers.flatMap((worker): ReadonlyArray<Leftover> =>
       worker.runs
         .filter(run => !run.active && run.mtimeMs <= cutoff)

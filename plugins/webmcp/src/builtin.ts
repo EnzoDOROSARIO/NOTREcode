@@ -8,8 +8,8 @@ import { WebMcpOptions } from './contracts.ts'
  * `plugins.builtin.webmcp.config.origins` lists the origins allowed to register tools (loopback and this installation's
  * own served origins by default); `plugins disable webmcp` removes even the page's feature check.
  *
- * The entry lives in the package it loads rather than in the runtime's list: the runtime declares one row per package
- * that carries a `./builtin` module (`builtin-entries.gen.ts`), so a build without `@notrecode/webmcp` starts without it.
+ * The entry lives in the package it loads rather than in the runtime's list: the runtime imports the `./builtin`
+ * module of every package the distribution ships (`distribution-entries.ts`), so a build without `@notrecode/webmcp` starts without it.
  * It is a declaration, not a `BuiltinPlugin`: the runtime builds the registry entry from it with its own `builtin()`
  * helper, which is what keeps this module free of a runtime import — the runtime imports it.
  */

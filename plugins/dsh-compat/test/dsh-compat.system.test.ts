@@ -2,9 +2,13 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, layer } from '@effect/vitest'
 import { dshCompatPlugin, dshImport, dshInspect, dshProfile, type DshReport } from '@notrecode/dsh-compat'
 import { layerNode } from '@notrecode/host'
-import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { type LanguagePluginSpec, makeLanguageHost } from '@notrecode/language-host'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { Cause, Context, Effect, Exit, FileSystem, Layer, Option, Path, Schema } from 'effect'
 
 /** The real dshfiles checkout, read-only: nothing here writes under it. Without it the suite is skipped. */
@@ -115,10 +119,12 @@ const served = Layer.effect(
         const manifest = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ManifestCommand))(
           yield* fs.readFileString(path.join(root, 'notrecode.plugin.json')),
         )
+
         return { id: manifest.id, version: manifest.version, kind: 'stdio', root, entry: manifest.command, grant: noGrant } satisfies LanguagePluginSpec
       }),
     )
     const imported = yield* makeKernel([base, ...specs.map(spec => languages.plugin(spec))])
+
     return { compat, imported, home, profile, reports: new Map(results) }
   }),
 ).pipe(Layer.provideMerge(platform))

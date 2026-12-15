@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { backlogComment, backlogGet, backlogList, backlogMove, backlogReconcile, backlogSources, backlogSync, type TrackerSource } from '../src/contracts.ts'
 import { scratch, session } from './harness.ts'
@@ -58,6 +58,7 @@ const fakeGh = (initial: ReadonlyArray<GhIssue>) =>
     const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(GhState))
     yield* fs.writeFileString(file, yield* encode({ repo: 'acme/app', seq: 0, issues: initial, calls: [] }))
     const script = yield* path.fromFileUrl(new URL('./fixtures/fake-gh.mjs', import.meta.url))
+
     const source: TrackerSource = { id: 'gh', kind: 'github', repo: 'acme/app', command: globalThis.process.execPath, args: [script, '--state', file] }
     const read = Effect.flatMap(fs.readFileString(file), decode)
     const edit = (change: (state: GhState) => GhState) =>

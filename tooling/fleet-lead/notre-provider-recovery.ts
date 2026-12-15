@@ -21,23 +21,18 @@
  * starts an agent, resumes a session, replays a turn or calls `runs.retry`: the notice links the same thread's explicit
  * `agent.run` review and names the edits and effects to inspect.
  */
-import {
-  CallerGrant,
-  CallerOwner,
-  contribute,
-  CurrentInvocation,
-  defineOperation,
-  definePlugin,
-  Kernel,
-  type KernelShape,
-  OperationDenied,
-  whenLoaded,
-} from '../../packages/kernel/src/index.ts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { CallerGrant, CallerOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { backlogList } from '../../plugins/backlog/src/contracts.ts'
 import { notificationsSend } from '../../plugins/inbox/src/contracts.ts'
 import { activity, awaitTimer, runKind } from '../../plugins/runs/src/authoring.ts'
 import { runsGet, runsList, runsRecord, runsStart } from '../../plugins/runs/src/contracts.ts'
-import { workspacesRevision } from '../../plugins/workspace-jj/src/contracts.ts'
+import { workspacesRevision } from '../../plugins/workspace/src/contracts.ts'
 import { Effect, Option, Schema } from 'effect'
 import type { ParticipantRef } from '../../plugins/threads/src/contracts.ts'
 
@@ -175,6 +170,7 @@ const attemptOf = Effect.fn('fleet provider recovery attempt')(function* (
 ): Effect.fn.Return<Option.Option<{ readonly id: string; readonly status: string; readonly attention: boolean }>> {
   return yield* Effect.gen(function* () {
     const board = yield* kernel.invoke(backlogList, {}).pipe(Effect.option)
+
     if (Option.isNone(board)) return Option.none<{ readonly id: string; readonly status: string; readonly attention: boolean }>()
     const item = board.value.items.find(candidate => candidate.links.some(link => link.relation === 'attempt' && link.target === threadId))
     return item === undefined
@@ -212,6 +208,7 @@ const stateAtDue = Effect.fn('fleet provider recovery due state')(function* (
     if (input.revision !== null && (Option.isNone(revision) || revision.value.commitId !== input.revision))
       return { cancelled: true, reason: 'the workspace moved since the reviewed attempt' }
     const runs = yield* kernel.invoke(runsList, { threadId: input.threadId }).pipe(Effect.option)
+
     if (Option.isSome(runs)) {
       const newer = runs.value.find(candidate => {
         const active = candidate.state === 'running' || candidate.state === 'waiting' || candidate.state === 'waitingApproval' || candidate.state === 'queued'
@@ -258,6 +255,7 @@ const recoveryBody = Effect.fn('fleet provider recovery body')(function* (option
       )
       notices += 1
     }
+
     return { state: 'completed' as const, notices, reason: null } satisfies ProviderRecoveryOutcome
   })
 })
@@ -446,6 +444,7 @@ export const providerRecoveryPlugin = (options: ProviderRecoveryOptions) => {
                   }),
               ),
             )
+
             return {
               state: 'watching',
               failedRunId: input.runId,

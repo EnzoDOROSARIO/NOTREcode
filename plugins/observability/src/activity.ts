@@ -1,7 +1,9 @@
 import { type ActivityEntry, activityFailure, activityScan } from '@notrecode/activity/contracts'
-import { contribute, Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect } from 'effect'
-import { type DecisionEntry, decisionsRecent } from './contracts.ts'
+import { type DecisionEntry, decisionsRecent } from './decisions-contracts.ts'
 import { type HealthEntry, healthList } from './health-contracts.ts'
 import { type TraceSummary, tracesList } from './traces-contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -57,6 +59,7 @@ const scanDecisions = (input: ScanInput) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const { entries } = yield* kernel.invoke(decisionsRecent, { limit: input.limit })
+
     // decisions.recent answers oldest last: take the newest `limit` of the window.
     return inWindow(entries.toReversed(), input, entry => entry.at).map(decisionEntry)
   }).pipe(Effect.mapError(activityFailure))
@@ -77,6 +80,7 @@ const scanHealth = (input: ScanInput) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const { entries } = yield* kernel.invoke(healthList, { includeRecovered: true, limit: input.limit })
+
     return inWindow(entries, input, entry => entry.lastAt).map(healthEntry)
   }).pipe(Effect.mapError(activityFailure))
 
@@ -88,6 +92,7 @@ const scanTraces = (input: ScanInput) =>
     const kernel = yield* Kernel
     const query = { errors: true, limit: input.limit }
     const { traces } = yield* kernel.invoke(tracesList, input.since === null ? query : { ...query, since: input.since })
+
     return inWindow(traces, input, trace => trace.startedAt).map(traceEntry)
   }).pipe(Effect.mapError(activityFailure))
 

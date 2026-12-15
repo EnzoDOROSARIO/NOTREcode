@@ -4,12 +4,14 @@ import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
 import { fleetEnroll, runWorker } from '@notrecode/fleet'
-import { contribute, definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import type { Runtime } from '@notrecode/runtime'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Path, Schedule, type Scope } from 'effect'
-import { agentExternalAccount } from '../src/index.ts'
+import { agentExternalAccount } from '@notrecode/agent-runtime-contracts/accounts'
 import { scratch, session } from './harness.ts'
 import { hostedTestFleetPlugin } from '@notrecode/fleet/testing'
 
@@ -160,6 +162,7 @@ const joinWorker = (home: string) =>
       ).pipe(Effect.provide(platformLayer)),
     )
     yield* Deferred.await(joined).pipe(Effect.timeout('10 seconds'))
+
     return fiber
   })
 
@@ -173,6 +176,7 @@ const turn = (input: { readonly gate: string; readonly prompt: string; readonly 
     if (input.meanwhile !== undefined) yield* input.meanwhile
     const started = yield* Fiber.join(running)
     const detail = yield* kernel.invoke(runsGet, { runId: started.runId })
+
     return { started, reason: detail.reason ?? '' }
   })
 

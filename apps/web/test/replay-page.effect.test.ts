@@ -4,10 +4,10 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { CopyReplay, ReplayMessage, ReplayPageNoDeps, ShowWaypoint } from '../src/web/replay/replay-page.ts'
-import { ScrubberEvents } from '../src/web/replay/scrub.ts'
-import { Scrubber } from '../src/web/replay/scrubber.ts'
-import { Timeline, TimelineEvents } from '../src/web/views/timeline-component.ts'
-import type { TimelineFacts } from '../src/web/views/timeline-facts.ts'
+import { ScrubberEvents } from '@notrecode/threads/web/scrub'
+import { Scrubber } from '@notrecode/threads/web/scrubber'
+import { Timeline, TimelineEvents } from '@notrecode/threads/web/timeline-component'
+import type { TimelineFacts } from '@notrecode/threads/web/timeline-facts'
 
 /**
  * The replay page's player drawn by Effect UI: the banner that says the page is a replay, the controls over the

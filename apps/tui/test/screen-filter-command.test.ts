@@ -56,6 +56,7 @@ const terminal = (connection: Local, start: Model): Effect.Effect<Terminal> =>
       commands: TuiControl.commands,
       dispatch: messages => Effect.sync(() => apply(messages)),
     })
+
     const settle = () =>
       Effect.gen(function* () {
         while (pending.length > 0) {

@@ -1,2 +1,2 @@
-$ mao share-links list
+$ notre share-links list
 no share link.

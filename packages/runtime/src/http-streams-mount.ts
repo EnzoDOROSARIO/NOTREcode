@@ -1,8 +1,10 @@
-import { CurrentInvocation, isStreamingOperation, type KernelShape } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { isStreamingOperation } from '@notrecode/kernel/operation-kind'
 import { type HttpStream, httpStreamPrefix, httpStreams, passiveContentType } from '@notrecode/runtime-contracts/http-streams'
 import { Effect, Option, Schema, Sink, Stream } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
-import type { MountedRoute } from './server.ts'
+import type { MountedRoute } from '@notrecode/transport/http-mount'
 
 /** The URL is the credential the operation checks: the route runs it as a service, never as a person. */
 const linkInvocation = { participant: { id: 'http-stream-link', kind: 'service' as const }, scope: {}, correlationId: 'http-stream-link' }

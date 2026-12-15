@@ -3,6 +3,7 @@ import { Host, titleProcess } from '@notrecode/host'
 import { Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { homeFor, joinWorker, workerPidFile, workerPlatformLayer } from '../worker-main.ts'
 import { WorkerHomeLease, WorkerHomeLeaseError } from '../worker-home-lease.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** A boolean flag that is off unless passed, as `--no-keep-awake` is: the daemon holds unless it is told not to. */
 const toggle = (description: string) => Schema.optionalKey(Schema.Boolean.annotate({ description }))
@@ -21,8 +22,8 @@ const whenStopped = Effect.gen(function* () {
 })
 
 /**
- * The id a worker joins under when none is passed: the machine's own name, first label only (`m1-perso.local` is
- * `m1-perso`), so `fleet workers`, the Fleet panel and every recovery hint name a machine a person recognises. A host
+ * The id a worker joins under when none is passed: the machine's own name, first label only (`my-mac.local` is
+ * `my-mac`), so `fleet workers`, the Fleet panel and every recovery hint name a machine a person recognises. A host
  * whose name has no usable character falls back to a random id.
  */
 export const defaultWorkerId = (hostname: string | undefined) => {
@@ -31,7 +32,7 @@ export const defaultWorkerId = (hostname: string | undefined) => {
     ?.toLowerCase()
     .replaceAll(/[^a-z0-9-]+/gu, '-')
     .replaceAll(/^-+|-+$/gu, '')
-  return name === undefined || name === '' ? `worker-${crypto.randomUUID().slice(0, 8)}` : name
+  return name === undefined || name === '' ? `worker-${WallClock.randomId().slice(0, 8)}` : name
 }
 
 export interface JoinOptions {
@@ -48,6 +49,8 @@ export interface JoinOptions {
   readonly tools: ReadonlyArray<string> | undefined
   readonly labels: ReadonlyArray<string> | undefined
   readonly keepAwake: boolean
+  /** A worker a harness starts for one run: a drain ends it saying the run ended, not how to enroll this machine again. */
+  readonly oneShot: boolean
 }
 
 /** `notre worker join`'s flags, named so the mapping onto the daemon's options can be read on its own. */
@@ -66,6 +69,7 @@ const JoinFlags = Schema.Struct({
     Schema.String.annotate({ description: 'Comma-separated advertised labels (`gpu,region=eu`); `fleet.run --labels` matches them.' }),
   ),
   noKeepAwake: toggle('Let this machine sleep while it works. Default: it stays awake while a shard, a command or a turn runs here.'),
+  oneShot: toggle('A worker a harness starts for one run: a drain ends it saying the run ended, not how to enroll this machine again.'),
 })
 
 /**
@@ -81,6 +85,7 @@ export const joinOptionsOf = (input: { readonly url: string; readonly token: str
   tools: input.flags.tools === undefined ? undefined : commaList(input.flags.tools),
   labels: input.flags.labels === undefined ? undefined : commaList(input.flags.labels),
   keepAwake: input.flags.noKeepAwake !== true,
+  oneShot: input.flags.oneShot === true,
 })
 
 /**
@@ -88,35 +93,35 @@ export const joinOptionsOf = (input: { readonly url: string; readonly token: str
  * connection closes. It opens no port and needs no kernel, storage or server of its own — which is why the module
  * declares `boot: 'none'`: the CLI loads no profile around it, on this machine or on the one it dials out to.
  */
-const join = (options: JoinOptions) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    const workerId = options.id ?? defaultWorkerId(yield* (yield* Host).hostname)
-    // The coordinator's name for this worker is what an operator matches against `fleet workers`.
-    titleProcess(`notre worker ${workerId}`)
-    const worker = joinWorker(
-      {
-        url: options.url,
-        token: options.token,
-        workerId,
-        slots: options.slots,
-        home: options.home,
-        tools: options.tools,
-        labels: options.labels,
-        keepAwake: options.keepAwake,
-      },
-      {
-        onJoined: out.status(`joined ${options.url} as ${workerId}`),
-        onMessage: message =>
-          message._tag === 'RunShard'
-            ? out.status(`lease ${message.leaseId} running ${message.files.join(' ')}`)
-            : message._tag === 'RunCommand'
-              ? out.status(`command running ${message.command}`)
-              : Effect.void,
-      },
-    ).pipe(Effect.provide(workerPlatformLayer))
-    return yield* Effect.raceFirst(worker, Effect.scoped(whenStopped))
-  })
+const join = Effect.fn('fleet join')(function* (options: JoinOptions) {
+  const out = yield* Output
+  const workerId = options.id ?? defaultWorkerId(yield* (yield* Host).hostname)
+  // The coordinator's name for this worker is what an operator matches against `fleet workers`.
+  titleProcess(`notre worker ${workerId}`)
+  const worker = joinWorker(
+    {
+      url: options.url,
+      token: options.token,
+      workerId,
+      slots: options.slots,
+      home: options.home,
+      tools: options.tools,
+      labels: options.labels,
+      keepAwake: options.keepAwake,
+      oneShot: options.oneShot,
+    },
+    {
+      onJoined: out.status(`joined ${options.url} as ${workerId}`),
+      onMessage: message =>
+        message._tag === 'RunShard'
+          ? out.status(`lease ${message.leaseId} running ${message.files.join(' ')}`)
+          : message._tag === 'RunCommand'
+            ? out.status(`command running ${message.command}`)
+            : Effect.void,
+    },
+  ).pipe(Effect.provide(workerPlatformLayer))
+  return yield* Effect.raceFirst(worker, Effect.scoped(whenStopped))
+})
 
 /**
  * `--token` is the flag, `NOTRECODE_ENROLLMENT_TOKEN` is how a shell hands the same token over without putting it in
@@ -124,12 +129,12 @@ const join = (options: JoinOptions) =>
  * altogether is not an error either: a machine that already joined keeps its own credential in its worker home, and the
  * daemon presents it — which is what lets a rebooted worker come back with no token typed anywhere.
  */
-const tokenOf = (flag: string | undefined) =>
-  Effect.gen(function* () {
-    if (flag !== undefined) return flag
-    const fromEnvironment = yield* Config.option(Config.String('NOTRECODE_ENROLLMENT_TOKEN'))
-    return Option.getOrUndefined(fromEnvironment)
-  })
+const tokenOf = Effect.fn('token of')(function* (flag: string | undefined) {
+  if (flag !== undefined) return flag
+  const fromEnvironment = yield* Config.option(Config.String('NOTRECODE_ENROLLMENT_TOKEN'))
+
+  return Option.getOrUndefined(fromEnvironment)
+})
 
 export const workerJoinCommand = defineCliCommand({
   args: Schema.Struct({
@@ -155,22 +160,22 @@ const sizeLabel = (bytes: number) =>
   bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`
 
 /** Every byte of the regular files under `directory`, or 0 when it is not there: what `clear` removes, summed first. */
-const bytesUnder = (directory: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const entries = yield* fs.readDirectory(directory, { recursive: true }).pipe(Effect.orElseSucceed((): Array<string> => []))
-    const sizes = yield* Effect.forEach(
-      entries,
-      entry =>
-        fs.stat(path.join(directory, entry)).pipe(
-          Effect.map(info => (info.type === 'File' ? Number(info.size) : 0)),
-          Effect.orElseSucceed(() => 0),
-        ),
-      { concurrency: 16 },
-    )
-    return sizes.reduce((total, size) => total + size, 0)
-  })
+const bytesUnder = Effect.fn('bytes under')(function* (directory: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const entries = yield* fs.readDirectory(directory, { recursive: true }).pipe(Effect.orElseSucceed((): Array<string> => []))
+  const sizes = yield* Effect.forEach(
+    entries,
+    entry =>
+      fs.stat(path.join(directory, entry)).pipe(
+        Effect.map(info => (info.type === 'File' ? Number(info.size) : 0)),
+        Effect.orElseSucceed(() => 0),
+      ),
+    { concurrency: 16 },
+  )
+
+  return sizes.reduce((total, size) => total + size, 0)
+})
 
 /** What `notre worker cache clear` was asked for: the worker id or the home itself, and the confirmation. */
 interface CacheClearOptions {

@@ -1,4 +1,7 @@
-import { defineOperation, type Kernel, OperationDenied, PlanDrift, idempotencyKeyField } from '@notrecode/kernel'
+import { OperationDenied, PlanDrift } from '@notrecode/kernel/errors'
+import { idempotencyKeyField } from '@notrecode/kernel/idempotency-key'
+import { type Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { ApprovalRemember } from './approval.ts'
 import {
@@ -14,7 +17,7 @@ import {
   WaitReason,
 } from './run-schemas.ts'
 
-export { CompensationState, PendingApproval, PendingWait, RunState, RunWaits, StoppedBy, WaitReason }
+export { PendingApproval, PendingWait, RunState, RunWaits, StoppedBy, WaitReason }
 
 export class RunNotFound extends Schema.TaggedError<RunNotFound>()('RunNotFound', {
   runId: Schema.String,
@@ -135,7 +138,7 @@ export class ApprovalChanged extends Schema.TaggedError<ApprovalChanged>()('Appr
   ),
 }) {}
 
-export const RunPin = Schema.Struct({ identity: Schema.String, plugins: Schema.Array(Schema.String) })
+const RunPin = Schema.Struct({ identity: Schema.String, plugins: Schema.Array(Schema.String) })
 
 export const RunSummary = Schema.Struct({
   runId: Schema.String,
@@ -246,8 +249,9 @@ const rePin = Schema.optionalKey(Schema.Boolean)
 export const runsStart = defineOperation({
   id: 'runs.start',
   kind: 'mutation',
+  exposure: ['default'],
   description:
-    'Starts a durable run of a registered kind (see runs.kinds) and drives it until it completes, fails or parks; fork the call and use runs.watch to follow it. Idempotent on `runId`. `timeoutMillis` cancels the run when it runs out; its saga follows the kind’s compensateOn. Runs only when the user asked.',
+    'Starts a durable run of a registered kind (see runs.kinds) and drives it until it completes, fails or parks; fork the call and use runs.watch to follow it. Idempotent on `runId`. With `exclusiveKey`, at most one run per key is driven at a time: a start while one is queued or running answers that run instead; a parked or settled one frees the key. `timeoutMillis` cancels the run when it runs out; its saga follows the kind’s compensateOn. Runs only when the user asked.',
   input: Schema.Struct({
     kind: Schema.String,
     input: Schema.Json,
@@ -261,6 +265,12 @@ export const runsStart = defineOperation({
     parentRunId: Schema.optionalKey(Schema.String).annotate({
       description: 'Journals this run as a child of the named run: `runs.children` lists it and cancelling the parent cancels it.',
     }),
+    exclusiveKey: Schema.optionalKey(
+      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({
+        description:
+          'At most one driven run per key (one sync pass per binding): a start while one is queued or running answers that run; a parked or settled one frees the key.',
+      }),
+    ),
     timeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 * 24 * 3_600_000 }))).annotate({
       description: 'Cancels the run once this long passed since it started (default: its kind’s timeout).',
     }),
@@ -278,9 +288,40 @@ export const runsStart = defineOperation({
   error: RunError,
 })
 
+const RunLease = Schema.Struct({
+  runId: Schema.String,
+  state: RunState,
+  /** Bumped by every claim; a consumer fences its own writes on the epoch its drive read, so a superseded drive writes nothing. */
+  epoch: Schema.Int,
+  /** The process driving the run and until when; null when no process holds it. */
+  owner: Schema.NullOr(Schema.String),
+  leaseUntil: Schema.NullOr(Schema.Number),
+})
+
+export const runsLease = defineOperation({
+  id: 'runs.lease',
+  kind: 'query',
+  description:
+    'Who drives a run and under which epoch: the claim epoch, the owning process and its lease end. A plugin that keeps its own state for a run passes the epoch to runs.fence before each write. Read-only.',
+  input: Schema.Struct({ runId: Schema.String }),
+  output: RunLease,
+  error: RunError,
+})
+
+export const runsFence = defineOperation({
+  id: 'runs.fence',
+  kind: 'mutation',
+  description:
+    'Checks that `epoch` (read with runs.lease) is still a run’s claim, in one conditional write: of two drives racing, only the one holding the current claim gets `held: true`. A plugin keeping its own state for a run calls it before each write and writes nothing when it is false. Runs only from a run’s own drive.',
+  input: Schema.Struct({ runId: Schema.String, epoch: Schema.Int }),
+  output: Schema.Struct({ held: Schema.Boolean }),
+  error: RunError,
+})
+
 export const runsResume = defineOperation({
   id: 'runs.resume',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Resumes a run from its journal on the plugins it was pinned to: after a crash or restart, or to continue a paused run. On PlanDrift, reinstall the `removed` plugin versions, or pass `rePin: true` to resume on the current plugins. Runs only when the user asked.',
   input: Schema.Struct({ runId: Schema.String, rePin }),
@@ -291,6 +332,7 @@ export const runsResume = defineOperation({
 export const runsRetry = defineOperation({
   id: 'runs.retry',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Retries a failed run: committed activities are skipped, the failed one runs again, a rejection that failed the run is asked again. `rePin: true` retries on the current plugins. Runs only when the user asked.',
   input: Schema.Struct({ runId: Schema.String, rePin }),
@@ -301,6 +343,7 @@ export const runsRetry = defineOperation({
 export const runsPause = defineOperation({
   id: 'runs.pause',
   kind: 'mutation',
+  exposure: ['default'],
   description: 'Pauses a running run at its next activity boundary; runs.resume continues it. Runs only when the user asked.',
   input: Schema.Struct({ runId: Schema.String }),
   output: Signalled,
@@ -310,9 +353,18 @@ export const runsPause = defineOperation({
 export const runsCancel = defineOperation({
   id: 'runs.cancel',
   kind: 'mutation',
+  exposure: ['default'],
   description:
-    'Cancels a run. A parked run is cancelled at once; a running one at its next activity boundary (an in-flight activity finishes first). Idempotent. Runs only when the user asked.',
-  input: Schema.Struct({ runId: Schema.String, reason: Schema.optionalKey(Schema.String) }),
+    "Cancels a run. A parked run is cancelled at once; a running one at its next activity boundary (an in-flight activity finishes first), and a body that watches `stopRequested` (an agent turn's model call) is cut at once. `force` stops a running run whose drive never reaches a boundary: the run is taken from its drive and cancelled now. Idempotent. Runs only when the user asked.",
+  input: Schema.Struct({
+    runId: Schema.String,
+    reason: Schema.optionalKey(Schema.String),
+    force: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: 'Take a running run from its drive and cancel it now, without waiting for its next activity boundary (a hung turn).',
+      }),
+    ),
+  }),
   output: Signalled,
   error: RunError,
 })
@@ -322,6 +374,7 @@ const approvalKey = Schema.optionalKey(Schema.String).annotate({ description: 'T
 export const runsApprove = defineOperation({
   id: 'runs.approve',
   kind: 'mutation',
+  exposure: ['default', 'guest'],
   approval: true,
   description:
     'Approves the approval a run waits for and resumes it. Recorded once per wait, so a repeated delivery returns `recorded: false`. Without `runId`, answers the only run waiting for approval. With `request`, the approval holds only for the call whose digest it names: a wait that now asks for another call is refused with ApprovalChanged and nothing is recorded. The approver is the calling participant. Runs only when the user asked.',
@@ -349,6 +402,7 @@ export const runsApprove = defineOperation({
 export const runsReject = defineOperation({
   id: 'runs.reject',
   kind: 'mutation',
+  exposure: ['default', 'guest'],
   description:
     'Rejects the approval a run waits for. A body that asked to handle rejections gets `{ _tag: "Rejected", by, reason? }` and continues; otherwise the run fails with the reason and runs.retry asks again. Idempotent. Runs only when the user asked.',
   input: Schema.Struct({
@@ -365,6 +419,7 @@ export const runsReject = defineOperation({
 export const runsGet = defineOperation({
   id: 'runs.get',
   kind: 'query',
+  exposure: ['default', 'guest'],
   description: 'One run: lifecycle state, pending approval, input, output, pin and committed activities.',
   input: Schema.Struct({ runId: Schema.String }),
   output: RunDetail,
@@ -374,6 +429,7 @@ export const runsGet = defineOperation({
 export const runsList = defineOperation({
   id: 'runs.list',
   kind: 'query',
+  exposure: ['default', 'guest'],
   description: 'Runs, most recently updated first, filtered by state, kind, thread or project.',
   input: Schema.Struct({
     /** Repeatable; `parked` selects the runs waiting for approval or paused, the two states nothing drives on its own. */
@@ -391,6 +447,7 @@ export const runsList = defineOperation({
 export const runsWatch = defineOperation({
   id: 'runs.watch',
   kind: 'subscription',
+  exposure: ['default', 'guest'],
   description:
     'Lifecycle and activity events of one run (or of all runs), oldest first, then live. Pass the last `cursor` you saw as `after` to resume without gaps or repeats.',
   input: Schema.Struct({
@@ -417,6 +474,7 @@ export type SignalDelivery = typeof SignalDelivery.Type
 export const runsSignal = defineOperation({
   id: 'runs.signal',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Delivers a named event to runs parked in awaitEvent(event): one run (`runId`) or every run waiting for it. Each wait takes one delivery, so a redelivery returns `recorded: false`; a run not waiting for the event is skipped. Runs only when the user or an automation asked.',
   input: Schema.Struct({
@@ -429,7 +487,7 @@ export const runsSignal = defineOperation({
 })
 
 /** The terminal states that start a run's compensation on their own; `runs.compensate` works in any of them regardless. */
-export const CompensateOn = Schema.Array(Schema.Literals(['failed', 'cancelled']))
+const CompensateOn = Schema.Array(Schema.Literals(['failed', 'cancelled']))
 
 export const RunKindInfo = Schema.Struct({
   kind: Schema.String,
@@ -453,6 +511,7 @@ export const RunKindInfo = Schema.Struct({
 export const runsKinds = defineOperation({
   id: 'runs.kinds',
   kind: 'query',
+  exposure: ['default'],
   description: 'The run kinds plugins registered, which runs.start accepts.',
   input: Schema.Struct({}),
   output: Schema.Array(RunKindInfo),
@@ -544,6 +603,7 @@ export const runsReconcile = defineOperation({
 export const runsCompensate = defineOperation({
   id: 'runs.compensate',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Undoes a failed, cancelled or completed run: replays its journal and runs the `compensate` effect of every committed activity, newest first, each journaled once (a repeat or a restart continues where it stopped). Completed child runs are compensated too. A compensated run cannot be retried. Requires `confirm: true`. Runs only when the user asked.',
   input: Schema.Struct({
@@ -563,6 +623,7 @@ export type RunTreeEntry = typeof RunTreeEntry.Type
 export const runsChildren = defineOperation({
   id: 'runs.children',
   kind: 'query',
+  exposure: ['default'],
   description: 'The child runs a run started with runChild, and theirs, depth first in creation order (`depth` 1 is a direct child).',
   input: Schema.Struct({ runId: Schema.String }),
   output: Schema.Array(RunTreeEntry),
@@ -574,6 +635,7 @@ const runsSkipError = Schema.Union([RunNotFound, UnknownRunKind, RunStateConflic
 export const runsSkip = defineOperation({
   id: 'runs.skip',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     "Skips the failed activity of a failed run: `value` becomes its committed result (decoded with the activity's output Schema; a mismatch is SkipRejected and the run stays failed) and the run continues after it. Runs only when the user asked.",
   input: Schema.Struct({
@@ -641,6 +703,7 @@ export type RunTimeline = typeof RunTimeline.Type
 export const runsTimeline = defineOperation({
   id: 'runs.timeline',
   kind: 'query',
+  exposure: ['default', 'guest'],
   description:
     'The inspector view of one run, oldest first: lifecycle states, activities (attempts, skips), approvals, timer/event/child waits, signals, compensations and child runs, each with start, end and duration. Repeated failures of one step for one reason are one entry with a count, and `failures` keeps each group apart by kind (a non-zero exit code, a silent failure, a denial).',
   input: Schema.Struct({ runId: Schema.String }),
@@ -693,6 +756,7 @@ export type RecordDiff = typeof RecordDiff.Type
 export const runsRecord = defineOperation({
   id: 'runs.record',
   kind: 'query',
+  exposure: ['default'],
   description:
     'The reproducible record of a run: the plugins loaded when it started (version and content hash), its pin, an input fingerprint, and per step what it depended on (for an agent turn: model and parameters, system prompt hash and artifact, tool definition hashes, the tool each call resolved to, the workspace revision).',
   input: Schema.Struct({ runId: Schema.String }),
@@ -703,6 +767,7 @@ export const runsRecord = defineOperation({
 export const runsDiffRecords = defineOperation({
   id: 'runs.diffRecords',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Explains why two runs differ: plugins added, removed or changed (version or hash), a different kind or input, and per step the fields that differ (model, system prompt, a tool definition by name, workspace revision).',
   input: Schema.Struct({ a: Schema.String.annotate({ description: 'The first run id.' }), b: Schema.String.annotate({ description: 'The second run id.' }) }),
@@ -764,6 +829,7 @@ export type ReplayReport = typeof ReplayReport.Type
 export const runsReplay = defineOperation({
   id: 'runs.replay',
   kind: 'query',
+  exposure: ['default'],
   description:
     "Replays a run from its journal on the current plugins without repeating any effect: every model call, tool call, approval and wait is answered from the journal, nothing is written. Reports the first divergence (a different step, a changed prompt, tool definition or model, a different end) and the plan drift since the run's record. `until` stops after that many steps. Read-only.",
   input: Schema.Struct({
@@ -789,6 +855,7 @@ export type RunForked = typeof RunForked.Type
 export const runsFork = defineOperation({
   id: 'runs.fork',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'A "what if" branch of a run: a new run on the current plugins that keeps the first `through` journaled steps (answered from a copy of the journal, not repeated) and runs the rest live. The run kind decides what else forks: an agent turn continues in a fork of its thread (`threads.fork`, linked in `threads.tree`), so the original thread is never touched. Runs only when the user asked.',
   input: Schema.Struct({
@@ -828,6 +895,7 @@ export const runsForkInput = defineOperation({
 export const runsPrune = defineOperation({
   id: 'runs.prune',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Deletes settled runs (completed, failed or cancelled, no saga pending) with their journal, records and child runs: the runs named in `runIds`, or every one last updated more than `olderThanDays` ago except the `keepLatest` most recent settled ones. What they held (a recorded system prompt) is released and deleted once nothing else holds it. Cannot be undone: requires `confirm: true` and runs only when the user asked.',
   input: Schema.Struct({
@@ -855,6 +923,7 @@ export type RunStorage = typeof RunStorage.Type
 export const runsStorage = defineOperation({
   id: 'runs.storage',
   kind: 'query',
+  exposure: ['default'],
   description:
     'How much the run journal holds: run rows, settled runs that `runs.prune` could delete, and the artifacts (recorded system prompts) that run records keep alive, with their bytes.',
   input: Schema.Struct({}),
@@ -1107,6 +1176,7 @@ export const elsewhereProbed = (report: ElsewhereReport): boolean => report.runs
 export const runsElsewhere = defineOperation({
   id: 'runs.elsewhere',
   kind: 'query',
+  exposure: ['default'],
   description:
     'What runs somewhere other than this machine: the servers it pairs (names only), the machines it may coordinate, the connected fleet workers, and the shared and team threads it holds. Without `probe` nothing touches the network and the read is this installation’s own cache. With `probe` one bounded host schedule asks each thread this installation holds a live grant on through the signed peer route, each paired server once with its stored token, and each enrolled machine once with its recorded token: four hosts at a time, two seconds per host and five seconds in all, whatever answered keeps its answer and every row the cutoff left unfinished says `pending`. `probes` says what each check found, and `null` marks a place nothing checked — never that nothing runs.',
   input: Schema.Struct({
@@ -1115,6 +1185,29 @@ export const runsElsewhere = defineOperation({
     }),
   }),
   output: ElsewhereReport,
+})
+
+/** The rows a status block prints, each naming the command that shows more: `notre status` draws them under its heading. */
+const StatusLines = Schema.Struct({ lines: Schema.Array(Schema.String) })
+
+export const runsStatusLines = defineOperation({
+  id: 'runs.statusLines',
+  kind: 'query',
+  exposure: ['default'],
+  description:
+    'What runs on this machine, one row per thread (or per run that names no thread): the run that needs a person first, its state in words, its age and the command that attaches to it. The Activity rows of `notre status`. Read-only.',
+  input: Schema.Struct({}),
+  output: StatusLines,
+})
+
+export const runsElsewhereLines = defineOperation({
+  id: 'runs.elsewhereLines',
+  kind: 'query',
+  exposure: ['default'],
+  description:
+    'What `runs.elsewhere` reports, one row per server, machine, fleet worker and thread with the command that lists more, and how the check ended: the Elsewhere rows of `notre status`. `probe` asks the peers as `runs.elsewhere` does. Read-only.',
+  input: Schema.Struct({ probe: Schema.optionalKey(Schema.Boolean) }),
+  output: StatusLines,
 })
 
 /** Internal: drives a claimed run on its pin. Its version names the lifecycle machine, so a machine change is drift too. */

@@ -106,6 +106,7 @@ const notrecodeHomeOf = Effect.gen(function* () {
   const explicit = yield* homeVariable('NOTRECODE_HOME')
   if (Option.isSome(explicit)) return path.resolve(explicit.value)
   const userHome = yield* homeVariable('HOME')
+
   return Option.isSome(userHome) ? path.join(path.resolve(userHome.value), '.notrecode') : undefined
 })
 
@@ -180,6 +181,7 @@ const refuseOversize = Effect.fn('snapshot transfer caps')(function* (root: stri
 const listFiles = Effect.fn('snapshot list-files')(function* (root: string, inventory: ReadonlyArray<string> | undefined) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   const files = inventory === undefined ? undefined : new Set(inventory)
   const directories = new Set<string>()
   for (const file of files ?? []) {
@@ -225,6 +227,7 @@ export const takeSnapshot = Effect.fn('snapshot take')(function* (root: string, 
         const contentHash = yield* hash(content)
         // The mode travels with the content: a test that spawns a fixture CLI fails on the worker when it lands as 0600.
         const info = yield* fs.stat(path.join(root, relative)).pipe(Effect.mapError(error => failure(relative, error.message)))
+
         const entry: FileEntry = { path: relative, hash: contentHash, size: content.byteLength }
         if ((info.mode & 0o111) === 0) return entry
         const runnable: FileEntry = { ...entry, executable: true }
@@ -247,8 +250,10 @@ export const takeSnapshot = Effect.fn('snapshot take')(function* (root: string, 
         if (relative === undefined) return yield* failure(contentHash, 'blob is not part of this snapshot')
         const content = yield* readWorkspaceFile(relative)
         if ((yield* hash(content)) !== contentHash) return yield* failure(relative, 'file changed after the snapshot; take a new snapshot and retry')
+
         return content
       }),
   }
+
   return snapshot
 })

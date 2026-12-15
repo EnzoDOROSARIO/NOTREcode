@@ -67,6 +67,7 @@ export const runSession = (session: Session) =>
       // A grandchild that inherited the pipe (`pnpm dev` leaves vite holding it) would keep the pump open forever; the
       // scope's group termination closes it right after.
       yield* Fiber.await(pump).pipe(Effect.timeoutOption(Duration.millis(session.flushMs)))
+
       return Number(exitCode)
     }),
   )

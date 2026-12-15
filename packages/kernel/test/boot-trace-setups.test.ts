@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Ref } from 'effect'
-import { BootTrace, definePlugin, makeKernel } from '../src/index.ts'
+import { BootTrace } from '../src/boot-trace.ts'
+import { makeKernel } from '../src/kernel.ts'
+import { definePlugin } from '../src/plugin.ts'
 
 /**
  * A `plugin setup` row has to be its own setup's time. With the setups forked unbounded they overlap on one thread, so a
@@ -30,6 +32,7 @@ const probe = (id: string, overlap: Ref.Ref<Overlap>) =>
       yield* Effect.yieldNow
       yield* Effect.yieldNow
       yield* Ref.update(overlap, current => ({ ...current, inside: current.inside - 1 }))
+
       return []
     }),
   })
@@ -45,6 +48,7 @@ const boot = (traced: boolean) =>
     const overlap = yield* Ref.make<Overlap>({ inside: 0, highest: 0 })
     yield* Effect.scoped(makeKernel([probe('first', overlap), probe('second', overlap)]))
     const highest = (yield* Ref.get(overlap)).highest
+
     // Read before the finalizer drops the rows: the report is what that boot recorded, not what came after it.
     return { highest, report: BootTrace.report() }
   }).pipe(Effect.ensuring(Effect.sync(() => BootTrace.forget())))

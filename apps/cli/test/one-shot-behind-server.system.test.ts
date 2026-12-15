@@ -16,7 +16,7 @@ const commands = [['config', 'get', 'server.port'], ['doctor'], ['threads', 'lis
  * home database's write lock (migrating). node:sqlite waits on that lock synchronously, 5 s per statement, then fails,
  * so a one-shot that tried to write (or opened a transaction, which begins IMMEDIATE) while the lock is still held
  * would fail or report `database is locked`. Each command must answer while the lock is held, from the bundle, and
- * never open a connection to the server it did not ask for. The time each takes is in bench/one-shot-behind-writer.
+ * never open a connection to the server it did not ask for. The time each takes is in verification/bench/one-shot-behind-writer.
  */
 describe('one-shot commands behind a starting server, from the bundle', () => {
   it.live(

@@ -1,2 +1,2 @@
-$ mao setup --yes
-  · Step it: the step is still to do — stepper.done still answers false; mao config set stepper.done true
+$ notre setup --yes
+  · Step it: the step is still to do — stepper.done still answers false; notre config set stepper.done true

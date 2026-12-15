@@ -4,9 +4,9 @@ import { makeDialogHost } from '@notrecode/ui-control/dialog'
 import { createRegistry } from '@notrecode/docklayout/ui/body'
 import { decodeUiSnapshot, uiSnapshotFindings } from '@notrecode/ui-control'
 import { Effect } from 'effect'
-import { WebItems, WebOverlays, webPlaceOf, webUiSnapshot } from '../src/web/ui-control/snapshot.ts'
+import { WebItems, type WebListProvider, WebOverlays, webPlaceOf, webUiSnapshot } from '../src/web/ui-control/snapshot.ts'
 import { bootModel } from './fixtures/shell-root.ts'
-import { showThread, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
+import { showThread, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 import { makeShellActions, makeShellUpdate } from '../src/web/shell/shell-update.ts'
 
@@ -50,14 +50,14 @@ describe('the web surface as a snapshot', () => {
       frame.items.map(item => `${item.list}:${item.id}:${String(item.selected)}`),
       [
         'tabs:p1:true',
-        'effort:default:true',
-        'agent:default:true',
         'column:default:true',
         'turnScope:all:true',
         'turnScope:users:false',
         'turnScope:questions:false',
         'turnScope:errors:false',
         'turnScope:edits:false',
+        'effort:default:true',
+        'agent:default:true',
       ],
     )
   })
@@ -82,16 +82,16 @@ describe('the web surface as a snapshot', () => {
         'tabs:p1',
         `attachments:0`,
         `attachments:1`,
-        'approvals:a7',
         'runs:run-1',
-        'effort:default',
-        'agent:default',
         'column:default',
         'turnScope:all',
         'turnScope:users',
         'turnScope:questions',
         'turnScope:errors',
         'turnScope:edits',
+        'approvals:a7',
+        'effort:default',
+        'agent:default',
       ],
     )
   })
@@ -110,7 +110,7 @@ describe('the web surface as a snapshot', () => {
     )
   })
 
-  it('lists the starter tasks of the new-thread page, and no thread row, before a thread exists', () => {
+  it('lists no thread row before a thread exists', () => {
     const shell = bootModel()
     const panel = ThreadPanelPart.init().model
     const frame = webUiSnapshot(
@@ -118,7 +118,7 @@ describe('the web surface as a snapshot', () => {
         ...shell,
         currentPanel: 'p1',
         threads: {
-          p1: { ...panel, threadView: { ...panel.threadView, starters: [{ id: 'fix-tests' }] } },
+          p1: panel,
         },
       },
       place,
@@ -126,18 +126,30 @@ describe('the web surface as a snapshot', () => {
     )
     assert.deepEqual(
       frame.items.map(item => `${item.list}:${item.id}`),
-      [
-        'tabs:p1',
-        `${WebItems.starters}:fix-tests`,
-        `${WebItems.folder}:none`,
-        `${WebItems.where}:folder`,
-        `${WebItems.host}:local`,
-        'effort:default',
-        'agent:default',
-        'column:default',
-      ],
+      ['tabs:p1', 'column:default', `${WebItems.folder}:none`, `${WebItems.where}:folder`, `${WebItems.host}:local`, 'effort:default', 'agent:default'],
     )
     assert.equal(frame.composerLength, 0)
+  })
+
+  it("adds a plugin's list after the shell's rows, under the list its provider names, and only that list", () => {
+    const provider: WebListProvider = { plugin: 'demo', list: 'demo.picks', rows: () => [{ id: 'one', selected: true }, { id: 'two' }] }
+    const frame = webUiSnapshot(withThread(), place, 0, [provider])
+    assert.deepEqual(uiSnapshotFindings(frame), [])
+    assert.deepEqual(
+      frame.items.map(item => `${item.list}:${item.id}`),
+      [
+        'tabs:p1',
+        'column:default',
+        'turnScope:all',
+        'turnScope:users',
+        'turnScope:questions',
+        'turnScope:errors',
+        'turnScope:edits',
+        'demo.picks:one',
+        'demo.picks:two',
+      ],
+    )
+    assert.isTrue(frame.items.find(item => item.id === 'one')?.selected)
   })
 
   it('names no place of its own until the shell says where it is', () => {
@@ -165,14 +177,14 @@ describe('the web surface as a snapshot', () => {
       frame.items.map(item => `${item.list}:${item.id}`),
       [
         'tabs:p1',
-        'effort:default',
-        'agent:default',
         'column:default',
         'turnScope:all',
         'turnScope:users',
         'turnScope:questions',
         'turnScope:errors',
         'turnScope:edits',
+        'effort:default',
+        'agent:default',
       ],
     )
     assert.equal(frame.composerLength, 2)

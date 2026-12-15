@@ -1,5 +1,5 @@
 import { maxDraftCharacters } from '@notrecode/drafts/contracts'
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /**
@@ -255,6 +255,7 @@ const Body = Schema.Union([SpacesDependencyMissing, PageTooLarge, SpacesStorageF
 export const spacesCreate = defineOperation({
   id: 'spaces.create',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Create a space: a titled tree of Markdown pages scoped to a thread, a project or the team. The slug (its path segment) comes from the title and is made unique. Runs only when the user asked. Returns the space; add pages with `spaces_page_create`.',
   input: Schema.Struct({ title: Title, scope: SpaceScope }),
@@ -265,6 +266,7 @@ export const spacesCreate = defineOperation({
 export const spacesList = defineOperation({
   id: 'spaces.list',
   kind: 'query',
+  exposure: ['default'],
   description: 'List spaces, newest first, without their pages or bodies. `scope` keeps the spaces of one thread, project or the team. Read-only.',
   input: Schema.Struct({ scope: Schema.optionalKey(SpaceScope) }),
   output: Schema.Struct({ spaces: Schema.Array(SpaceSummary) }),
@@ -274,6 +276,7 @@ export const spacesList = defineOperation({
 export const spacesGet = defineOperation({
   id: 'spaces.get',
   kind: 'query',
+  exposure: ['default'],
   description: 'Read one space and its whole page tree, each page with its path, without any body. Use `spaces_page_read` for a body. Read-only.',
   input: Schema.Struct({ space: SpaceAddress }),
   output: Schema.Struct({ space: SpaceSummary, pages: Schema.Array(PageSummary) }),
@@ -283,6 +286,7 @@ export const spacesGet = defineOperation({
 export const spacesRemove = defineOperation({
   id: 'spaces.remove',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Delete a space, every page under it and their bodies. Runs only when the user asked. Irreversible: `confirm: true` is required. A failed read aborts the whole removal instead of deleting part of it.',
   input: Schema.Struct({ space: SpaceAddress, confirm: Schema.Literal(true) }),
@@ -293,6 +297,7 @@ export const spacesRemove = defineOperation({
 export const spacesPageCreate = defineOperation({
   id: 'spaces.page.create',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Create a page under a space, or under `parent` (a page path), with an optional starting Markdown text. Runs only when the user asked. The slug is derived from the title and made unique among its siblings. Returns the page, its path and its body at the first revision.',
   input: Schema.Struct({
@@ -308,6 +313,7 @@ export const spacesPageCreate = defineOperation({
 export const spacesPageRead = defineOperation({
   id: 'spaces.page.read',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Read one page by path (`launch/plan`) or uuid: its metadata, its whole Markdown body, the `version` a whole-body write must pass as `baseVersion`, and the newest revision. `maxChars` returns a prefix and sets `truncated`. Read-only.',
   input: Schema.Struct({
@@ -321,6 +327,7 @@ export const spacesPageRead = defineOperation({
 export const spacesPageWrite = defineOperation({
   id: 'spaces.page.write',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Replace the whole body of a page. Runs only when the user asked. Pass the `version` from `spaces_page_read` as `baseVersion`: when the page moved since (another edit, a person typing), the call fails `PageChangedSinceRead` and nothing changes, so a whole-body write never silently overwrites someone. Returns the body after the edit.',
   input: Schema.Struct({ page: PageAddress, text: PageText, baseVersion: Count }),
@@ -331,6 +338,7 @@ export const spacesPageWrite = defineOperation({
 export const spacesPageAppend = defineOperation({
   id: 'spaces.page.append',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Append Markdown to a page without reading it first. Runs only when the user asked. `under` names a heading (any level): the text lands at the end of that section instead of the end of the page. Merges with people typing, so it needs no `baseVersion`. Returns the body after the edit.',
   input: Schema.Struct({ page: PageAddress, text: PageText, under: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200))) }),
@@ -341,6 +349,7 @@ export const spacesPageAppend = defineOperation({
 export const spacesPagePatch = defineOperation({
   id: 'spaces.page.patch',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Replace exact text fragments in a page body without replacing the whole body. Runs only when the user asked. Each `find` must match exactly once, or the call fails `PatchAnchorFailed` and no edit of the call is applied: include enough surrounding text to be unambiguous. Merges with people typing. Returns the body after the edits.',
   input: Schema.Struct({
@@ -359,6 +368,7 @@ export const spacesPagePatch = defineOperation({
 export const spacesPageHistory = defineOperation({
   id: 'spaces.page.history',
   kind: 'query',
+  exposure: ['default'],
   description:
     'List a page’s revisions, newest first: one per agent edit, one per human checkpoint (at most every 60 seconds or when the author changes) and one per restore. Each carries its whole text, so a caller can restore any of them. Read-only.',
   input: Schema.Struct({
@@ -372,6 +382,7 @@ export const spacesPageHistory = defineOperation({
 export const spacesPageRestore = defineOperation({
   id: 'spaces.page.restore',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Rewind a page to an earlier revision by applying its text as a new edit, never by rewriting history. Runs only when the user asked. People editing the page at that moment keep their editors in sync: they receive the rewind as a normal update. Returns the restored body and the new revision number.',
   input: Schema.Struct({ page: PageAddress, rev: Count }),
@@ -382,6 +393,7 @@ export const spacesPageRestore = defineOperation({
 export const spacesPageRemove = defineOperation({
   id: 'spaces.page.remove',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Delete a page, every page under it and their bodies. Runs only when the user asked. Irreversible: `confirm: true` is required. A failed read aborts the whole removal instead of deleting part of it.',
   input: Schema.Struct({ page: PageAddress, confirm: Schema.Literal(true) }),
@@ -392,6 +404,7 @@ export const spacesPageRemove = defineOperation({
 export const spacesPageMove = defineOperation({
   id: 'spaces.page.move',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Move a page under another page of the same space, or back to the root when `parent` is omitted. Runs only when the user asked. The path changes; agents holding the old path get `PageNotFound` naming the new siblings. Returns the moved page.',
   input: Schema.Struct({ page: PageAddress, parent: Schema.optionalKey(PageAddress) }),
@@ -402,6 +415,7 @@ export const spacesPageMove = defineOperation({
 export const spacesPageRename = defineOperation({
   id: 'spaces.page.rename',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Change a page title. Runs only when the user asked. The slug and path stay as they are, so an address an agent or a person already holds keeps working. Returns the renamed page.',
   input: Schema.Struct({ page: PageAddress, title: Title }),
@@ -413,6 +427,7 @@ export const spacesPageRename = defineOperation({
 export const spacesMediaPut = defineOperation({
   id: 'spaces.media.put',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Store an image, a video or a file as an artifact and point the page at it. Runs only when the user asked. Exactly one of `path` (read on the server), `url` (fetched by the server) or `base64`. The artifact is pinned and held by the page (`space:<pageId>`), so it lives as long as the page; with `insert: "append"` (the default) the `![alt](artifact:…)` line lands at the end of the body as a normal edit, `"none"` stores the bytes and returns the Markdown for the caller to place. Returns the media, the Markdown and the body after the insert.',
   input: Schema.Struct({
@@ -431,6 +446,7 @@ export const spacesMediaPut = defineOperation({
 export const spacesSearch = defineOperation({
   id: 'spaces.search',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Search page titles and bodies across the spaces, one space with `space`. Read-only. Every query term must appear in the title or the body; a title hit weighs three times a body hit, and each hit carries a 200-character snippet around its first match.',
   input: Schema.Struct({
@@ -445,6 +461,7 @@ export const spacesSearch = defineOperation({
 export const spacesPin = defineOperation({
   id: 'spaces.pin',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Pin a page into a thread\'s instructions, so the agent of that thread starts every turn with it. Runs only when the user asked. `mode: "index"` (the default) gives a title, a path and a revision; `"inline"` also carries the page\'s text as of its last revision. Returns the pin.',
   input: Schema.Struct({ thread: Reference, page: PageAddress, mode: Schema.optionalKey(PinMode) }),
@@ -455,6 +472,7 @@ export const spacesPin = defineOperation({
 export const spacesUnpin = defineOperation({
   id: 'spaces.unpin',
   kind: 'mutation',
+  exposure: ['default'],
   description: 'Stop pinning a page into a thread. Runs only when the user asked. Returns the pins the thread keeps.',
   input: Schema.Struct({ thread: Reference, page: PageAddress }),
   output: Schema.Struct({ thread: Reference, pins: Schema.Array(SpacePin) }),
@@ -464,6 +482,7 @@ export const spacesUnpin = defineOperation({
 export const spacesPins = defineOperation({
   id: 'spaces.pins',
   kind: 'query',
+  exposure: ['default'],
   description: "The pages a thread pins into its agent's instructions, oldest first, each with its mode. Read-only.",
   input: Schema.Struct({ thread: Reference }),
   output: Schema.Struct({ thread: Reference, pins: Schema.Array(SpacePin) }),
@@ -473,6 +492,7 @@ export const spacesPins = defineOperation({
 export const spacesLink = defineOperation({
   id: 'spaces.link',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Record that a thread used a page, optionally naming the message that did. Runs only when the user asked: called once when an agent reads a page into its work, it is what the backlinks in `spaces.page.read` show. Returns the page and its links.',
   input: Schema.Struct({ page: PageAddress, thread: Reference, message: Schema.optionalKey(Reference) }),
@@ -483,6 +503,7 @@ export const spacesLink = defineOperation({
 export const spacesWatch = defineOperation({
   id: 'spaces.watch',
   kind: 'subscription',
+  exposure: ['default'],
   description:
     'Follow a space live: one element per change (a page created, moved, renamed or removed, media stored), carrying identities and a kind, never the text. Read-only. Reconnect and read the tree again (`spaces.get`) for the current state; the stream carries no cursor because nothing about a change is replayable.',
   input: Schema.Struct({ space: SpaceAddress }),

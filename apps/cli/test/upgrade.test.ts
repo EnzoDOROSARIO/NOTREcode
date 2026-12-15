@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
+import { notrecodeVersion } from '@notrecode/runtime-contracts/build-stamp'
 import { compareVersions, detectInstallation, type Installation } from '../src/lkg/install-kind.ts'
 import { presentation } from '../../../packages/cli-plugin/src/presentation.ts'
 import { runUpdate } from '../src/lkg/run-update.ts'
@@ -240,7 +241,7 @@ describe('notre upgrade: plan, preview and refusal', () => {
         const refused = yield* run('upgrade', '--from', dist)
         assert.isFalse(refused.success)
         assert.strictEqual(refused.failure?.code, 'not_applied')
-        assert.match(refused.failure?.message ?? '', /^refusing a downgrade to notre 0\.0\.1 \(running 0\.0\.\d+\)$/u)
+        assert.strictEqual(refused.failure?.message, `refusing a downgrade to notre 0.0.1 (running ${notrecodeVersion})`)
         assert.include(refused.failure?.hint ?? '', 'notre lkg rollback')
         assert.notInclude(refused.stderr, 'gating', 'the gate never sees a build the CLI already refuses')
         assert.isFalse(yield* promoted(), 'a refusal promotes nothing')

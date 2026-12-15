@@ -2,14 +2,17 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
-import { contribute, definePlugin, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesList, threadsArchiveHolds, threadsLink } from '@notrecode/threads/contracts'
-import { Deferred, Effect, Fiber, Schema, type Scope } from 'effect'
+import { Clock, Deferred, Effect, Fiber, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { makeInboxPlugin } from '@notrecode/inbox'
 import { inboxCounts, inboxList } from '@notrecode/inbox/contracts'
@@ -27,7 +30,6 @@ import {
 } from '../src/question-contracts.ts'
 import { questionNotificationKinds } from '../src/notification.ts'
 import { questionContributions } from '../src/questions.ts'
-import { viewsPlugin } from '../src/web-views.ts'
 
 const exposureBase = definePlugin({
   id: 'exposure-base',
@@ -54,16 +56,14 @@ const agentIn = (thread: string, runId = 'run-1'): Invocation =>
 
 const withQuestions = <A, E>(options: QuestionsOptions, body: (kernel: KernelShape) => Effect.Effect<A, E, Scope.Scope | SqlClient.SqlClient>) =>
   Effect.gen(function* () {
-    // `viewsPlugin` is the web shell's side of the loop: it serves the timeline card from the plugin's `ui/` folder.
     const kernel = yield* makeKernelWithBus([
       exposureBase,
-      layoutPlugin(),
+      uiHostPlugin(),
       threadsPlugin,
       runsPlugin(),
       // The kinds this writer publishes, registered by the center that stores them.
       makeInboxPlugin({ notificationKinds: [...questionNotificationKinds] }),
       questionsUnderTest(options),
-      viewsPlugin(NodeServices.layer),
     ])
     return yield* body(kernel)
   }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer))
@@ -150,6 +150,7 @@ describe('questions (ask the user)', () => {
             withInvocation(agentIn(thread.id)),
             Effect.forkScoped,
           )
+
           return { id: yield* Deferred.await(heard), asking }
         })
         const first = yield* askHeard()
@@ -234,13 +235,13 @@ describe('questions (ask the user)', () => {
     ),
   )
 
-  it.live('the card under the questions.ask tool row is an Effect UI module (drawn in apps/web/test/agent-loop-cards.effect.test.ts)', () =>
+  it.live('the card under the questions.ask tool row is an Effect UI island (drawn in test/question-card.effect.test.ts)', () =>
     withQuestions({}, kernel =>
       Effect.gen(function* () {
         const entries = yield* kernel.invoke(uiContributions, { slot: 'timeline.card:questions.ask' })
         assert.deepStrictEqual(
           entries.map(entry => [entry.id, 'source' in entry ? entry.source : null]),
-          [['questions.card', { _tag: 'Module', path: 'ui/question-card.js' }]],
+          [['questions.card', { _tag: 'Island', module: '@notrecode/agent-loop/ui/question-card' }]],
         )
       }),
     ),
@@ -354,6 +355,7 @@ describe('questions (ask the user)', () => {
             // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- waits for the second fiber's insert
             while ((yield* kernel.invoke(questionsList, {}).pipe(withInvocation(alice))).length < before + 2) yield* Effect.yieldNow
             const [newest, older] = yield* kernel.invoke(questionsList, {}).pipe(withInvocation(alice))
+
             assert.isDefined(newest)
             assert.isDefined(older)
             return { first, second, newest: newest?.id ?? '', older: older?.id ?? '' }
@@ -398,7 +400,7 @@ describe('questions (ask the user)', () => {
     withQuestions({ pollMillis: 10 }, kernel =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient
-        const at = Date.now()
+        const at = yield* Clock.currentTimeMillis
         const firstId = 'aaaaaaaa-1111-4111-8111-111111111111'
         const secondId = 'aaaaaaaa-2222-4222-8222-222222222222'
         const seeded = (id: string) =>

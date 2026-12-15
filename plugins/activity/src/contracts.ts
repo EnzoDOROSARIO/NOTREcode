@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Option, Schema } from 'effect'
 import { Since } from './since.ts'
 
@@ -34,8 +34,8 @@ export const ActivityEntry = Schema.Struct({
 export type ActivityEntry = typeof ActivityEntry.Type
 
 /** What `activity.list` says about one kind: listed, no owner, unreadable, or the caller may not read it. */
-export const KindState = Schema.Literals(['ok', 'unavailable', 'failed', 'withheld'])
-export type KindState = typeof KindState.Type
+const KindState = Schema.Literals(['ok', 'unavailable', 'failed', 'withheld'])
+type KindState = typeof KindState.Type
 
 /** What `activity.list` answers per configured kind, beside the entries: one kind never hides the others. */
 export const KindReport = Schema.Struct({
@@ -76,7 +76,7 @@ export const activityFailure = (error: unknown): ActivityFailure => {
  * forgetting to declare its read. Nested `kernel.invoke` does not re-check exposure, so without this `activity.list`
  * would launder an `@admin` read such as `server.history` to a `@default` caller.
  */
-export const activityKindReads = {
+const activityKindReads = {
   run: 'runs.list',
   decision: 'decisions.recent',
   trace: 'traces.list',
@@ -132,6 +132,9 @@ export const activityScan = defineOperation({
 export const activityList = defineOperation({
   id: 'activity.list',
   kind: 'query',
+  exposure: ['default'],
+  // Fans out over the seam implementations the loaded plugins register (the kinds it reports as unread otherwise).
+  readsSeams: true,
   description:
     'What happened recently in this installation: runs, guard decisions, traces, background failures, trigger fires, plugin generations and server sessions, one timeline newest first, with the kinds that could not be read. Read-only. Kinds you may not read are reported withheld.',
   input: Schema.Struct({

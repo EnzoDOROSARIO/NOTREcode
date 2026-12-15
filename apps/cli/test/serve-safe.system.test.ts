@@ -33,6 +33,7 @@ const servedRecord = (home: string) =>
         Effect.timeoutOption('10 seconds'),
         Effect.map(Option.flatten),
       )
+
     return Option.flatMap(text, body => Schema.decodeUnknownOption(Schema.fromJsonString(ServedAddress))(body))
   })
 
@@ -51,6 +52,7 @@ const brokenProject = Effect.gen(function* () {
     path.join(dirs.project, '.notrecode', 'plugins', 'never.plugin.ts'),
     "throw new Error('a project plugin must never load under --safe')\n",
   )
+
   return dirs
 })
 

@@ -1,6 +1,6 @@
 ---
 readme: plugins/pools/README.md
-recordings: apps/cli/artifacts/pools-session.txt
+recordings: plugins/pools/artifacts/pools-session.txt
 ---
 
 Compute and model capacity pools across installations: members offer capacity, leases bound its use, signed receipts feed a given/taken ledger with a reciprocity guard. Off by default.

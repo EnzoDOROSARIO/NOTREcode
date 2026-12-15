@@ -1,4 +1,4 @@
-import type { Invocation } from '@notrecode/kernel'
+import type { Invocation } from '@notrecode/kernel/invocation'
 import type { LeftoverOwner } from './contracts.ts'
 
 /**

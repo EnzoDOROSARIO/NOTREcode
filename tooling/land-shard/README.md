@@ -21,27 +21,43 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    `SHARD_EXCLUDE=<regex>` leaves hosts out; `SHARD_RESERVE=<regex>` keeps them in reserve, used only when the others'
    capacity is under `SHARD_MIN_CAPACITY` (main-check reserves the lander, so a run with emi down and cachyos loaded still
    completes; `test/reserve-stub.sh [<shard-unit.sh>]`).
-2. **Weights.** `vitest list --filesOnly --project unit` names the files; each file's duration comes from
-   `$SHARD_DURATIONS` (Vitest's `results.json` of the last full run, in reference-host milliseconds; an unknown file
-   counts as 3 s). Files go out longest first, each to the host whose least busy worker would finish it earliest
-   (`duration / speed`), so a slow host or a nine-minute file does not hold the rest.
+2. **One shared queue, longest first (2026-12-07).** `vitest list --filesOnly --project unit` names the files; each
+   file's duration comes from `$SHARD_DURATIONS` (Vitest's `results.json` of the last full run, in reference-host
+   milliseconds; an unknown file counts as 3 s). The plan packs the files longest first into chunks of about
+   `SHARD_CHUNK_SECONDS` (20 s; `SHARD_CHUNK_MIN_SECONDS` 10). Chunks are only the claim unit: each host claims its
+   share of the next round under one `mkdir` lock, runs every claimed chunk in ONE `vitest run`, measures what it did
+   (reference seconds per wall second), and claims its share of the next round; a round is about 1/3 of the remaining
+   wall time (`SHARD_ROUNDS`). A host whose `speed` overstates it therefore takes less work, and one whose run leaves
+   no Vitest summary (OOM, ssh drop) stops claiming — its chunks are retried at the end on a host that finished its own.
+   The first design ran one Vitest per chunk: it measured 11m19s against 9m06s for the static split, because Vitest's
+   startup was paid per chunk and every chunk ended waiting for its longest file.
 3. **Trees.** The lander runs its shard in `<tree>`. A remote host gets the tree by `rsync` (no `node_modules`, no
-   `.git`) into `<SHARD_REMOTE_ROOT>/shard-<tag>`, installs from the lockfile against its own pnpm store
-   (`--frozen-lockfile --prefer-offline`, 4–30 s warm), then runs `vitest run --project unit --maxWorkers=<w> <files>`.
-4. **Retry.** A shard is complete when its last `Test Files … (N)` line counts every file it was given (tests that spawn
-   Vitest print summaries of their own mid-log). An incomplete shard (OOM, ssh drop, failed install) reruns once on a
-   host that completed, or on its own host.
-5. **Answer.** `tests.log` holds every shard's output under `=== shard <host>`, so the lander's triage (known reds per
-   file, rerun alone, flakes) reads it unchanged. `rc` is 0 green, 1 a test failed, 75 a shard never completed (the
-   lander turns 75 into `HOST_FAILED`, which requeues instead of refusing). `shards.note` is one line the lander
-   prints in its VERDICT: `sharded 3m40s: m1 4w 803f i0s 2m31s; emi 8w 1189f i29s 3m38s; cachyos skipped (load-37…)`.
-6. **Record.** With `--record`, every shard runs with `--experimental.recordDependencies`; the per-host
+   `.git`) into `<SHARD_REMOTE_ROOT>/shard-<tag>`, the queue beside it in
+   `<SHARD_REMOTE_ROOT>/shard-<tag>.queue`, and installs from the lockfile against its own pnpm store
+   (`--frozen-lockfile --prefer-offline`, 4–30 s warm). Each round ships its claimed file list with the run, so a
+   missing list can never fall back to `vitest run` with no filter.
+4. **CPU class (2026-12-08).** On cachyos, `ananicy-cpp` puts every ssh-started process, and every `node`, in
+   `SCHED_IDLE`: the shard there shared the CPU evenly with every helper run and delivered 0.27 reference seconds per
+   worker-second against 1.0 for the same host alone (queue rates 16:30: cachyos 0.51 for 2 workers, m1 2.50). A remote
+   run now promotes its own session (the shell, Vitest and every test child, re-applied every 5 s because ananicy
+   re-idles each new exec) to `SCHED_OTHER` nice 0, which an unprivileged user may do there (`RLIMIT_NICE` 31), so the
+   shard wins over the idle helper runs; the idle-class runnable threads also come off the host's load1, so a host busy
+   with helpers still gives the shard its workers. `SHARD_PROMOTE=0` turns both off, and a host without `chrt` runs as
+   before.
+5. **Answer.** `tests.log` holds every shard's output under `=== shard <host>` (`=== batch N <host>` inside), so the
+   lander's triage (known reds per file, rerun alone, flakes) reads it unchanged. `rc` is 0 green, 1 a test failed, 75 a
+   chunk never completed (the lander turns 75 into `HOST_FAILED`, which requeues instead of refusing). `shards.note` is
+   one line the lander prints in its VERDICT: `sharded 3m40s: m1 4w 803f i0s 2m31s; emi 8w 1189f i29s 3m38s;
+   ends m1 2m31s emi 3m38s spread 1m07s; queue 222 chunks of ~20s (2035 files, 5171s, longest 86s)`.
+6. **Record.** With `--record`, the static split runs one Vitest per host with `--experimental.recordDependencies`
+   (a batched run would have to merge the dependency record and the read traces after every batch); the per-host
    `dependencies.json` files are merged (module lists re-interned) and so are the `results.json` durations, scaled by
    each host's speed so the next plan keeps one unit. Each shard also runs with `NOTRECODE_TRACE_READS=1` (off with
    `SHARD_TRACE=0`), and the per-file read traces it ships back are merged into `reads.json`, the trace
    [test-select](../test-select/README.md#read-traces-package-consumers-and-the-fallback) answers data paths from.
 
-Measured on 2026-12-07 (the lander m1-perso M1 Pro, emi-fixe Ryzen 7 3800X under WSL, cachyos Ryzen 5 2600):
+Measured on 2026-12-07 (the lander m1-perso M1 Pro, emi-fixe Ryzen 7 3800X under WSL, cachyos Ryzen 5 2600). These rows
+are the static split; the numbers of the queue are in [verification/bench/unit-speed](../../verification/bench/unit-speed/README.md):
 
 | Run                          | Total  | m1 (lander)          | emi                      | cachyos                      |
 | ---------------------------- | ------ | -------------------- | ------------------------ | ---------------------------- |
@@ -75,7 +91,7 @@ the previous version beside it as `<script>.bak-shard`.
 
 The same change made a conflict in the research index, the scene index, a `*.gen.json`, a `generated/` file or a capture
 stamp count as generated in a batch (take the incoming side, regenerate once): every line regenerates
-`docs/research/README.md`, so two lines in one batch always conflicted there. `test/land-git-batch-stub.sh [<land-git.sh>]`
+`research/README.md`, so two lines in one batch always conflicted there. `test/land-git-batch-stub.sh [<land-git.sh>]`
 stages two such lines through the lander's own `stage` in a scratch repository (5/5 on the new script, 0/5 on
 `land-git.sh.bak-shard`, which refuses the second line as CONFLICTS).
 

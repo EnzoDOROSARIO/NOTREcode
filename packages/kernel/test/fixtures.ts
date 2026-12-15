@@ -1,5 +1,7 @@
 import { Effect, Schema, Stream } from 'effect'
-import { contribute, defineOperation, definePlugin } from '../src/index.ts'
+import { contribute } from '../src/contribution.ts'
+import { defineOperation } from '../src/operation.ts'
+import { definePlugin } from '../src/plugin.ts'
 
 const Thread = Schema.Struct({ id: Schema.String, title: Schema.String, project: Schema.String })
 type Thread = typeof Thread.Type

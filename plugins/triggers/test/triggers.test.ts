@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { runsGet, runsStart, runsWatch } from '@notrecode/runs'
-import { Clock, Effect, Option, Queue, Ref, type Schema, Stream } from 'effect'
+import { Clock, Effect, Option, Queue, Ref, Schedule, type Schema, Stream } from 'effect'
 import {
   hmacHex,
   macLayer,
@@ -22,6 +22,9 @@ type Json = typeof Schema.Json.Type
 
 const recordAction = (note: Json = '{{event.data}}') => ({ _tag: 'Invoke' as const, operation: 'fixture.record', input: { note } })
 
+/** Publishes again every 20 ms until the caller's race ends it: the supervisor subscribes asynchronously and sends no ready signal. */
+const publishUntilHeard = <A, E, R>(publish: Effect.Effect<A, E, R>) => publish.pipe(Effect.repeat(Schedule.spaced('20 millis')), Effect.andThen(Effect.never))
+
 /** Pulls events from one source the way the supervisor does, so a test reads them in order. */
 const sourceEvents = (kernel: Effect.Success<ReturnType<typeof boot>>, type: string, config: Json) =>
   Effect.gen(function* () {
@@ -31,6 +34,7 @@ const sourceEvents = (kernel: Effect.Success<ReturnType<typeof boot>>, type: str
         Queue.offer(queue, event),
       ),
     )
+
     return { next: Queue.take(queue) }
   })
 
@@ -196,7 +200,7 @@ describe('triggers', () => {
         type: 'notifications/resources/updated',
         subject: 'repo://notrecode/issues/1',
       })
-      const fire = yield* Effect.raceFirst(fires.next, Effect.forever(Effect.andThen(publish, Effect.sleep('20 millis'))))
+      const fire = yield* Effect.raceFirst(fires.next, publishUntilHeard(publish))
       assert.strictEqual(fire.outcome, 'fired')
       assert.deepStrictEqual(fire.result, { delivered: [{ runId: 'await-1', recorded: true, state: 'completed' }] })
       const run = yield* kernel.invoke(runsGet, { runId: 'await-1' })
@@ -218,7 +222,7 @@ describe('triggers', () => {
       )
       const fires = yield* supervise(kernel)
       const publish = kernel.invokeEncoded('events.publish', { source: 'app', type: 'outside' })
-      const first = yield* Effect.raceFirst(fires.next, Effect.forever(Effect.andThen(publish, Effect.sleep('20 millis'))))
+      const first = yield* Effect.raceFirst(fires.next, publishUntilHeard(publish))
       assert.deepStrictEqual([first.outcome, first.depth], ['fired', 0])
       // The echo's own event comes back to it and is refused instead of fired again.
       const looped = yield* fires.next.pipe(Effect.repeat({ until: fire => fire.outcome === 'loop' }))
@@ -242,10 +246,7 @@ describe('triggers', () => {
         }),
       )
       const start = kernel.invokeEncoded('events.publish', { source: 'ping', type: 'start' })
-      const pinged = yield* Effect.raceFirst(
-        fires.next.pipe(Effect.repeat({ until: fire => fire.triggerId === ping.id })),
-        Effect.forever(Effect.andThen(start, Effect.sleep('20 millis'))),
-      )
+      const pinged = yield* Effect.raceFirst(fires.next.pipe(Effect.repeat({ until: fire => fire.triggerId === ping.id })), publishUntilHeard(start))
       assert.strictEqual(pinged.depth, 0)
       const ponged = yield* fires.next.pipe(Effect.repeat({ until: fire => fire.triggerId === pong.id }))
       assert.deepStrictEqual([ponged.outcome, ponged.depth], ['fired', 1])

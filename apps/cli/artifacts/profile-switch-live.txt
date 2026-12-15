@@ -1,10 +1,10 @@
-$ mao serve --port 0 (running, a thread open) while another shell runs mao profile use alex
-# mao serve boots on the defaults; a thread is opened and written to first.
+$ notre serve --port 0 (running, a thread open) while another shell runs notre profile use alex
+# notre serve boots on the defaults; a thread is opened and written to first.
 server: builtins=[threads,runs,inbox,notification-routing,mcp,usage,decisions,health,triggers,delegation,goals,handoff,reviews,agent-mail,thread-notify,skills,web-tools,artifacts,backup,doctor,secrets,secret-stores,drafts,members,presence,participants,server-clients,docklayout,webmcp,web,web-app,invites,compositions,agent-plan,self-improve,agent-presets,leftovers,activity,plugin-manager,models,tools,instructions,memory,workspace,checkpoints,processes,code-intel,agent-loop,watchtower,sessions,ai-accounts,config] (generation 2, pid <pid>)
-$ mao profile use alex
+$ notre profile use alex
 profile.default = alex
 server: builtins=[threads,runs,inbox,notification-routing,mcp,usage,decisions,health,triggers,delegation,goals,handoff,reviews,backlog,agent-mail,thread-notify,skills,web-tools,artifacts,backup,doctor,secrets,secret-stores,drafts,members,presence,participants,server-clients,docklayout,webmcp,web,web-app,invites,compositions,agent-plan,self-improve,agent-presets,leftovers,activity,plugin-manager,models,tools,instructions,memory,workspace,checkpoints,processes,code-intel,agent-loop,watchtower,sessions,ai-accounts,config] (generation 3, still pid <pid>)
 server: thread "open through the switch" still lists 1 message(s): "keep me"
-$ mao profile list
+$ notre profile list
 active: alex (installation, home)
 * alex	home	+backlog	

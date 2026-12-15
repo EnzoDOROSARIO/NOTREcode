@@ -67,6 +67,34 @@ base, publication included when it is configured. It is a duration, not a receip
   landed file and leaves every other ref alone; with publication off, the same timed landing leaves every remote ref
   where it was.
 
+## What a base-reds record answers
+
+`land-git.sh`'s `record_answer` asks main-check's record whether a gate's red test file is already red on main
+(`plugins/integration-queue/src/base-reds.ts`). The record was written on an older main, so it answers only when it was
+written on the base itself, or on an ancestor of it with no toolchain change since (`package.json`, the lockfile, the
+workspace file, `.node-version`, any `vitest` config, any `tsconfig*.json`) and for a file that is neither a tree guard
+nor one whose recorded modules, reads, probes and listed folders all stayed untouched. A red answer goes stale the same
+way. Anything else is `unknown`, and the base rerun decides; a file with no result row or no input row is `unknown`,
+never green.
+
+## The fleet queue's preflight stamp
+
+`notre landing enqueue <id12> <bookmark>` reads a preflight stamp before it hands the line to `qadd.sh`. A green
+`node --run test:remote -- preflight` writes `.notrecode/preflight/<merged tree>.json` in the workspace it ran from. The
+key is the tree the landing would test: `@` merged onto main@origin. The stamp also binds main@origin's commit, a hash of
+the check plan (the files `checks.select` picks, every tree guard and the static steps) and a hash of the toolchain
+(`pnpm-lock.yaml`, `.node-version`, `package.json`). The enqueue merges the commit onto today's main@origin in
+`integration-queue.fleet.repo` and accepts only a stamp for that exact tree. Otherwise the answer is "stale preflight,
+rerun" (or "does not merge cleanly"), with the one command to run: `node --run test:remote -- preflight`.
+
+`LANDQ_PREFLIGHT_STAMP` decides what that answer does:
+
+| Value           | What a missing or stale stamp does                                              |
+| --------------- | ------------------------------------------------------------------------------- |
+| unset, `shadow` | enqueues, and appends `would refuse: <why>` to `queue-ops.log` beside the queue |
+| `enforce`       | refuses the line; nothing is appended                                           |
+| `0`             | skips the check: the lead's bypass, not for helpers                             |
+
 ## Design
 
 1. **One batch per target is the invariant.** `integration_batches` holds one row per target (`target TEXT PRIMARY KEY`),
@@ -160,9 +188,104 @@ The recipe is not created for you: a wake spends model tokens, so it is yours to
 unless you set `rateLimit`) stops the waking. Leave `firstLine` in the message: it is the one line that answers "what do
 I fix", and the full check output stays in the thread and `notre checks get <id>`.
 
+## The landing queue CLI
+
+`tooling/land-queue/landq.sh` is a launcher: it finds landq.conf (`LANDQ_CONFIG`, default beside it) and the main
+checkout its `checkout=` key names (or `LANDQ_CHECKOUT`), then runs
+`node plugins/integration-queue/src/landing-ledger-main.ts --conf <landq.conf> <command>`. The tool reads landq.conf
+(`src/landing-config.ts`: the keys and host lines `setup-lander.sh --queue` writes, then each `LANDQ_*` override) and
+binds the consumer's host steps itself (`src/landing-host-steps.ts`: drift read and auto-deploy, lander choice, lanes,
+hooks, mirror). Every `host` line is a candidate, in order; there is no last resort.
+
+```text
+enqueue <branch>... [--by <who>]   `QUEUED <seq> <branch>`, or `QUEUED <seq> <branch> (already <state>)`; then starts
+                                   the consumer in the background (LANDQ_NO_START=1: not)
+cancel <seq|branch> [--by <who>]   `CANCELLED <seq> <branch>`; exit 1 when nothing is queued or it is running
+wait <seq> [--timeout <s>]         the final ledger row; exit 1 for an unknown entry, 2 on timeout
+status [--json] [--all]            the consumer, the lander it picked, each lane and the entries; a refused entry in
+                                   --json carries its last gate record's `repro` and `tail`
+unlock                             remove a consumer lock whose owner is gone; exit 1 while it is alive
+run                                the consumer: the lease and the loop (the launcher passes --pid, node's own); it
+                                   drains, then idles (LANDQ_STOP_WHEN_EMPTY=1 ends it once the queue is empty)
+landers                            each candidate probed now: can-land, stale (older land-git.sh), skipped, never-lands
+refused [<branch>]                 the branches with a refusal note, or one branch's note (its verdict, gate-log
+                                   directory and repro); exit 1 while any is unresolved
+stats [args]                       landq.conf's stats_cmd with the arguments appended
+```
+
+A refusal leaves `landq/refused/<branch>.txt` (F7, 2026-12-14): the verdict line, the gate's own log directory under
+`<state>/gate-logs/<ts>-<branch>/`, and the repro from `gates.jsonl`. Enqueuing the branch again or pushing it removes
+the file, so the directory only ever names lines that are stuck right now. About 15 lines sat refused for hours before
+it existed, because `landed.log`'s `rc=0` read as "landed" and no verdict file was there to contradict it.
+
+Exit 64 for a command line it cannot read, 78 for a landq.conf it cannot use (the message names the setup step).
+
+`enqueue` also runs the preflight stamp step before it starts the consumer, the same `preflightIntake` the
+`landing.enqueue` operation runs (`src/landing-preflight.ts`): with `queue=` in landq.conf it resolves the branch's tip
+in the queue repo and treats a line whose merged tree has no fresh stamp as `would refuse: …` in `queue-ops.log`
+(`LANDQ_PREFLIGHT_STAMP=shadow`, the default), refuses it (`enforce`) or skips the check (`0`). Helpers stamp with
+`node --run test:remote -- preflight`.
+
+### The flake decision (F1)
+
+`node plugins/integration-queue/src/flake-decision-main.ts decide --first <run.json> --quarantine <quarantine.json>
+[--retry <run.json>] [--base <run.json>] [--failures N --runs N] [--now YYYY-MM-DD]` answers what a failed test shard
+means, from the runs' own output (`src/flake-signature.ts`): the failed test ids, their first assertion and their frames.
+
+```text
+waived-rerun <signature> <test>       the same configuration rerun passed it: intermittent, recorded, the line is not refused
+waived-quarantine <signature> <test>  a quarantine entry covers that signature (owner, expiry, platform, ceiling, base evidence)
+already-red-on-base <test>            the base without the patch reproduces it: the main-red path decides
+refused <test>: <reason>              this line's own real red, or a new signature no earlier waiver covers
+verdict=waived|refused                the gate's answer for the shard
+```
+
+Exit 0 when nothing refuses, 1 when a test refuses, 64 for a call it cannot read. The retry command itself stays in the
+gate shell (the lead wires it): a different configuration can mask a failure, so the rerun repeats the failed command,
+environment, seed and order, and a red lint, typecheck, fmt, regen, map or generated diff is never rerun at all.
+
+A signature is the test id plus the first assertion normalized (durations, counts, ids, timestamps and line numbers
+folded away) plus the repo-relative frames plus the platform, hashed with `ContentHash.short`. A changed assertion, a
+changed frame or another platform is a new signature, and no earlier waiver covers it. A batch member leaves the batch
+only after three successive failures and never when a rerun passed it.
+
+### Base status and the hold on a red main
+
+Each consumer turn turns main-check's known reds (`<fleet>/known-reds.txt`) and the last gate's
+(`<state>/known-reds.txt`) into one record per main sha, `<state>/base-status/<sha>.json` (`src/base-status.ts`): the
+red test ids that ran on that sha (a red carried from the previous main is not one), static diagnostics without line
+numbers, and each red file's inputs from the test map (`dependencies.json` and `reads.json`). `node
+plugins/integration-queue/src/base-status-main.ts status --dir <state> --sha <sha>` prints `red <ids>`, `green` (the
+whole project ran there) or `unknown`; `write` adds what a writer saw (`--reds`, `--diagnostics` files).
+
+With `hold_on_red=on` in landq.conf (`shadow`: each decision is only logged once to land-queue.log as `hold (shadow): …`, the ledger and order unchanged; anything else: off), while the newest main is red on X a line dispatches only when it is a fix (an `l-fix-`
+branch, an enqueue `--by` detail that says `fix`, or a line that changes a red test file), which goes to the head of the
+queue, or when it touches none of X's inputs. Any other line moves to the ledger state `held`; it wakes once, oldest
+first, when a later sha ran its red files green, and dispatches anyway after `LANDQ_HOLD_MAX` seconds (7200) with a note.
+A line whose files no lander can answer, or a red file the test map does not know, holds.
+
+## The post-merge backstop (X1)
+
+X1 moves only checks whose red M1 can scope by dependency: the single moved-check plan is
+`src/post-merge-plan.ts` (one family at a time; global tree guards never appear there and stay pre-merge). The job
+reuses main-check's complete unit reds (`<fleet>/known-reds.txt`), subtracts the system baseline
+(`<fleet>/main-system/reds.txt`), and reads M1's base-status inputs (`<state>/base-status/<sha>.json`) and
+`<state>/test-map/tree-guards.txt`. A red file whose inputs are unknown, or that is a tree guard, is skipped with its
+reason rather than moved.
+
+The consumer tick starts `landq.sh post-merge` (`src/post-merge.ts`, `src/post-merge-plan.ts`); the job is
+`post_merge=shadow` by default: it confirms the culprit on its parent (green) and itself (red) from main-check's
+recorded runs, logs `post-merge (shadow): would revert <culprit> on <tip> for <check>` to `<fleet>/land-queue.log`
+and `<fleet>/post-merge.log`, and records the escape in `<state>/post-merge.jsonl` without calling a revert. A later
+commit touching the culprit's files blocks the revert, names the rotating owner (`main_check_leads`, else
+`main-check`) and says to hold dispatch for the check's inputs; a revert is never forced. `post_merge=revert` calls
+the conditional revert (worktree revert, moved checks on the reverted tip, `publish.ts`) and halts when the daily
+red-tree-minutes cap (`LANDQ_POST_MERGE_RED_MINUTES`, default 30) is reached; `post_merge=off` disables the tick.
+`tooling/land-queue/report.ts` reads the ledger into `postMerge.escaped/reverted/blocked/escapedPer100Landings`.
+
 ## Tests
 
-`pnpm exec vitest run plugins/integration-queue` (77): the exposure test pins all four tool ids; the system tests drive a
+`pnpm exec vitest run plugins/integration-queue` (77): the exposure test pins all four tool ids; the post-merge suite (`test/post-merge.test.ts`) pins the scoped selection, bisection, shadow logging, the blocked-revert hold and the revert-mode ledger; the system tests drive a
 real `jj` repository and the real runs engine — two threads land in order with `batchSize: 1` (the second's check sees the
 first's file, and `startedAt` of the second follows `settledAt` of the first), a conflicted thread parks with
 `notre integrations enqueue` in its thread while a clean sibling lands, a failing check refuses the landing with a `failed`

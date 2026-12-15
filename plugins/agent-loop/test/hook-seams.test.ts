@@ -1,6 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { runsTimeline } from '@notrecode/runs/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
@@ -23,6 +25,7 @@ const seamsPlugin = definePlugin({
           const feedback = yield* ToolFeedback
           yield* feedback.add({ source: 'fixture', kind: 'block', text: 'this file is generated; edit the template' })
           yield* feedback.add({ source: 'fixture', kind: 'context', text: 'the template is notes.tpl' })
+
           return output
         }),
     }),
@@ -102,6 +105,7 @@ describe('agent loop seams for hooks', () => {
                 const run = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
                 assert.deepInclude(run, { started: true, state: 'completed' })
                 const timeline = yield* kernel.invoke(runsTimeline, { runId: run.runId ?? '' })
+
                 return timeline.entries.filter(entry => entry.kind === 'activity' && entry.name.endsWith(':stop-check')).length
               }),
             )

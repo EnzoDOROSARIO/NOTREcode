@@ -1,11 +1,17 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, CallerOwner, contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CallerGrant, CallerOwner } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { layerStaticTokens, makeNodeHttpServer } from '@notrecode/transport'
 import { Deferred, Effect, Fiber, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { runsElsewhere } from '../../runs/src/contracts.ts'
+import { entries as runsRows } from '../../runs/src/exposures.ts'
 import { mcpServersAdd, toolsCall } from '../src/contracts.ts'
-import { exposeTools, makeHttpApp, mcpPlugin } from '../src/index.ts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { makeHttpApp, mcpPlugin } from '../src/index.ts'
 import { notesAdd, notesList, notesPlugin } from './fixtures/notes.ts'
 import { services } from './harness.ts'
 
@@ -83,6 +89,7 @@ const serving = (plugins: Parameters<typeof makeKernel>[0]) =>
           .pipe(Effect.scoped)
         // The endpoint answers only after it did the work, so a fault replaces its reply and never the work itself.
         const reply = yield* forwarded.text
+
         const issued = forwarded.headers['mcp-session-id']
         const fault = control.fault
         if (fault !== undefined) {
@@ -96,6 +103,7 @@ const serving = (plugins: Parameters<typeof makeKernel>[0]) =>
         return issued === undefined ? response : HttpServerResponse.setHeader('mcp-session-id', issued)(response)
       }).pipe(Effect.provide(FetchHttpClient.layer)),
     )
+
     return { kernel, url: `${HttpServer.formatAddress(hop.address)}/mcp`, upstreamUrl, control }
   })
 
@@ -110,6 +118,7 @@ const expire = (url: string, session: string) =>
         HttpClientRequest.bearerToken(token),
       ),
     )
+
     return response.status
   }).pipe(Effect.scoped)
 
@@ -119,6 +128,7 @@ const expiring = (remote: { readonly control: Control; readonly upstreamUrl: str
     assert.isAtLeast(remote.control.sessions.length, 1, 'no request carried a session id')
     const original = remote.control.sessions[0] ?? ''
     assert.strictEqual(yield* expire(remote.upstreamUrl, original), 204)
+
     return original
   })
 
@@ -129,6 +139,7 @@ const registering = (url: string) =>
     const status = yield* kernel.invoke(mcpServersAdd, {
       server: { name: 'remote', transport: { _tag: 'Http', url, headers: { authorization: 'secret:REMOTE_MCP' } } },
     })
+
     assert.strictEqual(status.state, 'connected', status.error ?? '')
     return kernel
   }).pipe(Effect.provide(services({ NOTRECODE_SECRET_REMOTE_MCP: `Bearer ${token}` })))
@@ -400,9 +411,16 @@ const elsewhereFixture = () => {
           Effect.gen(function* () {
             const owner = yield* CallerOwner
             served.push({ owner, grant: yield* CallerGrant })
+
             if (!owner) return elsewhereLocal
             return input.probe === true ? elsewhereProbed : elsewhereOwner
           }),
+      }),
+      // The row itself, from where wave 6c put it: the runs plugin's exposures, imported rather than copied.
+      exposeTools({
+        name: 'runs-elsewhere',
+        defaults: true,
+        entries: runsRows.filter(entry => entry._tag === 'Tool' && entry.operation === 'runs.elsewhere'),
       }),
     ]),
   })
@@ -464,6 +482,7 @@ const elsewhereServing = () =>
     )
     const upstream = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
     yield* upstream.serve(app)
+
     const url = `${HttpServer.formatAddress(upstream.address)}/mcp`
     const post = (bearer: string, session: string | undefined, message: typeof Schema.Json.Type) =>
       Effect.gen(function* () {
@@ -481,6 +500,7 @@ const elsewhereServing = () =>
         const addressed = session === undefined ? request : HttpClientRequest.setHeader('mcp-session-id', session)(request)
         const response = yield* client.execute(addressed).pipe(Effect.scoped)
         const body = yield* response.text
+
         return { status: response.status, body, session: response.headers['mcp-session-id'] }
       }).pipe(Effect.provide(FetchHttpClient.layer))
     /** A fresh session for one credential: the handshake, then the calls it makes. */
@@ -494,6 +514,7 @@ const elsewhereServing = () =>
           return undefined
         }
         yield* post(bearer, session, initialized)
+
         return { session, send: (message: typeof Schema.Json.Type) => post(bearer, session, message) }
       })
     return { kernel, fixture, url, opening }

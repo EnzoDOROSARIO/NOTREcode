@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { ComposerEditor, defineComposerEditor } from '../src/web/views/composer-editor.ts'
+import { ComposerEditor, defineComposerEditor } from '@notrecode/threads/web/composer-editor'
 
 /**
  * Owner 2026-12-11: typing right next to an `@Image1` chip turned it back into text (`@Image1x` is no token), and the
@@ -98,5 +98,48 @@ describe('a reference that starts a line', () => {
 describe('a picture chip', () => {
   it('reads as a mention of the picture it names', () => {
     assert.strictEqual(editor('see @Image1 ').querySelector('[data-image-reference]')?.textContent, '@ Image 1')
+  })
+})
+
+/**
+ * Lander 2026-12-15: an `@agent:p` typed in the middle of a draft was drawn as a chip on its first keystrokes, so the
+ * rest of the name landed after it as text and the `@` list had nothing to complete. A token is drawn once the caret
+ * leaves it, wherever in the draft it is typed.
+ */
+describe('a mention typed in the middle of the draft', () => {
+  const typeAtCaret = (field: ComposerEditor, text: string) => {
+    const selection = globalThis.getSelection()
+    const node = selection?.anchorNode ?? null
+    assert.instanceOf(node, Text)
+    const offset = selection?.anchorOffset ?? 0
+    node.textContent = `${node.textContent?.slice(0, offset)}${text}${node.textContent?.slice(offset)}`
+    selection?.setBaseAndExtent(node, offset + text.length, node, offset + text.length)
+    field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }))
+  }
+
+  const midLine = () => {
+    const field = editor('first line\nask  about it')
+    field.references = span => document.createTextNode(`@${span.kind}:${span.target}`)
+    field.focus()
+    field.setSelectionRange(15, 15)
+    typeAtCaret(field, '@agent:p')
+    return field
+  }
+
+  it('stays text while the caret stands right after it', () => {
+    const field = midLine()
+    assert.strictEqual(field.value, 'first line\nask @agent:p about it')
+    assert.isNull(reference(field))
+    typeAtCaret(field, 'lan')
+    assert.strictEqual(field.value, 'first line\nask @agent:plan about it')
+    assert.strictEqual(field.selectionEnd, 'first line\nask @agent:plan'.length)
+  })
+
+  it('is drawn as a reference once the caret moves on', () => {
+    const field = midLine()
+    field.setSelectionRange(0, 0)
+    globalThis.document.dispatchEvent(new Event('selectionchange'))
+    assert.strictEqual(reference(field)?.getAttribute('data-token'), '@agent:p')
+    assert.strictEqual(field.value, 'first line\nask @agent:p about it')
   })
 })

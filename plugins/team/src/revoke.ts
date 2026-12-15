@@ -1,5 +1,8 @@
 import { FederatedRequest } from '@notrecode/federation/contracts'
-import { contribute, CurrentInvocation, Kernel, OperationDenied } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesWatch } from '@notrecode/threads/contracts'
 import { Clock, Effect, Option, Schedule, Stream } from 'effect'
 import type { TeamGrantRow } from './store.ts'
@@ -61,6 +64,7 @@ export const revocationWatch = (options: { readonly rows: GrantRows; readonly po
           const grant = found.find(row => row.capabilityId === capability.capability.id)
           if (grant === undefined) return inner
           const invocation = yield* CurrentInvocation
+
           if (invocation.participant.id !== grant.grantee) return inner
           const check = Effect.gen(function* () {
             const at = yield* Clock.currentTimeMillis

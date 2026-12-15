@@ -1,8 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { openMenu, openSession, platform, seeAttached, seeVisible, type Viewport, webmcpBrowser } from './dev-session.ts'
-import { pairedTools } from './paired-page.ts'
+import { openMenu, openSession, pairedTools, platform, seeAttached, seeVisible, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
 import { jjIdentity, makeProject, pluginsOffByDefault } from './all-kinds-session.ts'
 
 /**
@@ -89,6 +88,7 @@ const typeIntoAll = (page: Page, label: string, container: string) =>
       yield* tagFields(page, container)
       lost.push(...(yield* typeKeepingFocus(page, label, index)))
     }
+
     return { fields, lost }
   })
 
@@ -126,6 +126,7 @@ describe('web: fields keep focus while typing', () => {
             const answer = yield* call('page.state')
             if (!answer.isError) return stateOf(answer)
             tools = yield* pairedTools(page, desktop)
+
             return stateOf(yield* call('page.state'))
           })
           const invoke = (operation: string, input: Schema.Json) =>

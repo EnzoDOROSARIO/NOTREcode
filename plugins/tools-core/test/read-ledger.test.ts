@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -28,6 +28,7 @@ const twoProcesses = Effect.gen(function* () {
   yield* fs.writeFileString(file, 'goodbye world\n')
   const written = yield* fs.stat(file)
   yield* elsewhere.record(file, written).pipe(withInvocation(thread))
+
   return { here, file, written }
 })
 

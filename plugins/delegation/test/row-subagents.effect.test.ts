@@ -38,7 +38,11 @@ const rows: ReadonlyArray<TurnChild> = [
 const loaded = (input: { readonly working: boolean; readonly rows: ReadonlyArray<TurnChild> }) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(RowSubagentsNoDeps, {})
-    s.expectHas(LoadRowSubagents.make()).resolve(LoadRowSubagents, RowSubagentsMessage.Loaded({ threadId: 'parent', working: input.working, rows: input.rows }))
+
+    s.expectHas(LoadRowSubagents.make()).resolve(
+      LoadRowSubagents,
+      RowSubagentsMessage.Loaded({ threadId: 'parent', working: input.working, rows: input.rows, now: 0 }),
+    )
     return s
   })
 
@@ -69,11 +73,31 @@ describe('the running subagents under a thread row', () => {
     }),
   )
 
-  it.effect('a delegation opens its own thread; a CLI subagent opens the parent thread, where its call is a row', () =>
+  it.effect('a delegation opens its own thread; a CLI subagent too old to name its turn opens the parent thread', () =>
     Effect.gen(function* () {
       const s = yield* loaded({ working: true, rows })
       s.click(row('apples')).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'child-apples' } }))
       s.click(row('cli-map')).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'parent' } }))
+    }),
+  )
+
+  // Owner 2026-12-14: a CLI subagent opens as any other thread, the one it is mirrored into, never a panel of its own.
+  it.effect('a CLI subagent with a thread of its own opens that thread in a tab', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded({ working: true, rows: [child('cli-map', { source: 'cli', threadId: 'sub-map', callId: 'cli-map', turnRunId: 'turn-1' })] })
+      s.click(row('cli-map')).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'sub-map' } }))
+    }),
+  )
+
+  // Owner 2026-12-13: "claude-code/claude-opus-5-5" read as a path, and the row said nothing of how long it ran.
+  it.effect('names the model without its runtime prefix, and how long each subagent has run', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded({
+        working: true,
+        rows: [child('long', { model: 'claude-code/claude-opus-5-5', state: 'finished', startedAt: 0, finishedAt: 125_000 })],
+      })
+      s.expect(Locator.inside(row('long'), Locator.attr('data-part', 'model'))).toHaveText('claude-opus-5-5')
+      s.expect(Locator.inside(row('long'), Locator.attr('data-part', 'duration'))).toHaveText('2m 05s')
     }),
   )
 

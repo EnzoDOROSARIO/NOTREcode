@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { fill, openSession, platform, press, seeText, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, press, seeText, type Viewport } from '@notrecode/web-testing'
 
 /**
  * DSH's minimap on the thread's right edge (owner round 3, r3-img14): a mark per turn on a pill, the turn in view marked;
@@ -31,39 +31,38 @@ describe('web: the turn rail (minimap)', () => {
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#messages', `Answer ${index + 1}.`)
           }
-          const filter = (tab: typeof page) => tab.getByRole('button', { name: 'User messages only' })
           const menu = (tab: typeof page) => tab.getByRole('button', { name: /^Turn scopes:/u })
-          yield* Effect.promise(() => filter(page).click())
-          yield* Effect.promise(() =>
-            page
-              .locator('#messages')
-              .getByText(/Answer 3\./u)
-              .waitFor({ state: 'detached' }),
-          )
+          const active = '[data-part="turn-scopes"][data-active]'
+          // One filter control (owner 2026-12-14): the scope menu. "User/Agent messages" keeps the agent's answers.
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="turn-filter"]').count()), 0)
+          yield* Effect.promise(() => menu(page).click())
+          yield* Effect.promise(() => page.getByRole('menuitemradio', { name: /^User\/Agent messages/u }).click())
           yield* Effect.promise(() => page.waitForURL(/turnScope=users/u))
+          yield* seeText(page, '#messages', 'Answer 3.')
           const location = new URL(page.url())
           yield* Effect.promise(() => page.reload())
           yield* seeText(page, '#messages', 'Draft the release checklist')
-          yield* Effect.promise(() => page.locator('[data-part="turn-filter"][aria-pressed="true"]').waitFor())
+          yield* Effect.promise(() => page.locator(active).waitFor())
           yield* Effect.promise(() => page.locator('[data-turn-mark]').last().hover())
           yield* Effect.promise(() => page.locator('[data-turn-mark]').last().locator('[data-part="turn-card"] time').waitFor())
           yield* paths.shoot(page, 'turn-rail/desktop-scope-timestamp.png')
           yield* Effect.promise(() => menu(page).press('Enter'))
           yield* Effect.promise(() => page.keyboard.press('ArrowDown'))
-          yield* Effect.promise(() => page.getByRole('menuitemradio', { name: /^User messages/u }).waitFor())
+          yield* Effect.promise(() => page.getByRole('menuitemradio', { name: /^User\/Agent messages/u }).waitFor())
           yield* paths.shoot(page, 'turn-rail/desktop-scope-menu.png')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
           assert.isTrue(yield* Effect.promise(() => menu(page).evaluate(node => document.activeElement === node)))
-          yield* Effect.promise(() => filter(page).click())
-          yield* seeText(page, '#messages', 'Answer 3.')
+          yield* Effect.promise(() => menu(page).click())
+          yield* Effect.promise(() => page.getByRole('menuitemradio', { name: /^All turns/u }).click())
+          yield* Effect.promise(() => page.locator(active).waitFor({ state: 'detached' }))
           yield* Effect.promise(() => page.goBack())
-          yield* Effect.promise(() => page.locator('[data-part="turn-filter"][aria-pressed="true"]').waitFor())
+          yield* Effect.promise(() => page.locator(active).waitFor())
           yield* Effect.promise(() => page.close())
 
           const phone = yield* openAt({ name: 'phone', width: 390, height: 844, touch: true }, `${location.pathname}${location.search}`)
           yield* seeText(phone, '#messages', 'Draft the release checklist')
-          yield* Effect.promise(() => phone.locator('[data-part="turn-filter"][aria-pressed="true"]').waitFor({ timeout: 5_000 }))
-          assert.isAtLeast(yield* Effect.promise(() => filter(phone).evaluate(node => node.getBoundingClientRect().height)), 44)
+          yield* Effect.promise(() => phone.locator(active).waitFor({ timeout: 5_000 }))
+          assert.isAtLeast(yield* Effect.promise(() => menu(phone).evaluate(node => node.getBoundingClientRect().height)), 44)
           yield* Effect.promise(() => menu(phone).click())
           yield* Effect.promise(() => phone.getByRole('menuitemradio', { name: /^Questions/u }).waitFor())
           yield* paths.shoot(phone, 'turn-rail/phone-scope-menu.png')
@@ -138,10 +137,7 @@ describe('web: the turn rail (minimap)', () => {
               },
             ),
           )
-          assert.isFalse(
-            yield* Effect.promise(() => page.locator('[data-part="turn-filter"]').isDisabled()),
-            'the user-messages shortcut works even with no edits',
-          )
+          assert.isFalse(yield* Effect.promise(() => page.locator('[data-part="turn-scopes"]').isDisabled()), 'the scope menu works even with no edits')
           yield* Effect.promise(() => page.mouse.move(10, 10))
           yield* paths.shoot(page, 'turn-rail/desktop-02-jumped.png')
 

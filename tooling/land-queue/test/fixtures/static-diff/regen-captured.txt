@@ -1,0 +1,3 @@
+packages/sdk: current
+stale: packages/sdk/src/generated/operations.ts
+[00:19:55.022] ERROR (#1): RegenFailed: stale: packages/sdk/src/generated/operations.ts

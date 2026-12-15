@@ -48,6 +48,7 @@ const scratchProject = (config: Schema.Json) =>
     const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tui-project-' })
     yield* fs.makeDirectory(path.join(project, '.notrecode'), { recursive: true })
     yield* fs.writeFileString(path.join(project, '.notrecode', 'config.json'), JSON.stringify(config))
+
     return project
   })
 
@@ -93,6 +94,7 @@ const start = (fixture: Fixture) =>
     yield* term.press('return')
     yield* frameMatching(frames, seen => inScreen(seen) && keys(seen).length > 0, 'the config rows')
     const path = yield* Path.Path
+
     return { home, project, term, frames, tui, path }
   })
 
@@ -135,6 +137,7 @@ const unsetRefused = (term: Term, frames: Frames) =>
   Effect.gen(function* () {
     yield* term.type('u')
     const refused = yield* frameMatching(frames, seen => answered(seen) && errorOf(seen) !== '', 'the refusal')
+
     assert.isNull(screen(refused)?.confirming ?? null, 'a refused unset never arms')
     return refused
   })

@@ -1,4 +1,5 @@
-import { contribute, type Contribution, type Kernel } from '@notrecode/kernel'
+import { contribute, type Contribution } from '@notrecode/kernel/contribution'
+import { type Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Schema, Stream } from 'effect'
 import { InvalidTrigger, type SourceEvent, type SourceFailed, triggersCheck, triggersSource, triggersSources } from './contracts.ts'
 import type { Json } from './template.ts'
@@ -81,6 +82,7 @@ export const triggerSource = <C>(definition: SourceDefinition<C>): ReadonlyArray
               message: `invalid ${definition.type} source config: ${problem}`,
               hint: `Fix source.config; triggers.sources lists what ${definition.type} accepts.`,
             })
+
           const described = definition.describe(config)
           return {
             summary: described.summary,

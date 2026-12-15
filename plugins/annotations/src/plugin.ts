@@ -1,5 +1,7 @@
 import { agentQueueAdd, agentQueueRemove, QueueFailure } from '@notrecode/agent-loop/queue'
-import { contribute, definePlugin, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { MessageAttachmentFailed, messagesSend, Quotes } from '@notrecode/threads/contracts'
@@ -35,6 +37,7 @@ export const annotationsPlugin = () =>
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'annotations', migrations })
       const changes = yield* PubSub.unbounded<DraftChange>()
+
       const drafts = makeDrafts({ store: makeStore(sql), changes })
       return [
         contribute(annotationsList).impl({ name: 'sqlite', strength: 'default', run: drafts.list }),

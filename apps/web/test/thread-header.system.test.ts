@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, type Viewport, waitStep } from './dev-session.ts'
+import { notreCli, openSession, platform, type Viewport, waitStep } from '@notrecode/web-testing'
 
 /**
  * A phone's thread header keeps its title and its model chip readable, and a failed turn's line keeps its own space
@@ -37,7 +37,9 @@ describe('the thread header on a phone', () => {
       () =>
         Effect.gen(function* () {
           // One scripted answer, then a provider failure: the second turn ends the run failed, with its reason drawn.
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }, { fail: 'server' }]))
+          const { paths, open, pageErrors, home } = yield* openSession(JSON.stringify([{ text: ['Done.'] }, { fail: 'server' }]))
+          // Presence is off in the shipped profile (fdd717fa76f6); its chip is the action a phone header keeps pinned.
+          yield* notreCli(home, ['plugins', 'enable', 'presence'])
           const page = yield* open(desktop)
           yield* ready(page)
           yield* type(page, 'A second thread with a title long enough to truncate')
@@ -70,6 +72,17 @@ describe('the thread header on a phone', () => {
           assert.isAtLeast(Math.round(label.width), 40, 'the model name is drawn inside the chip')
           assert.isAtLeast(Math.round(chip.y), Math.round(title.y + title.height), 'the controls sit under the title, not beside it')
           yield* paths.shoot(page, 'thread-header-02-phone.png')
+
+          // The usage ⓘ left the row (its 28 px are the name's): the composer's ⋯ carries the same toggle, and it turns the
+          // meter line on over the card, so nothing a phone could do before is gone.
+          yield* Effect.promise(() => page.locator('#composer-more').click())
+          yield* Effect.promise(() => page.locator('[data-more-entry="page:usage"]').waitFor({ state: 'visible', timeout: 10_000 }))
+          yield* Effect.promise(() => page.locator('[data-more-entry="page:usage"]').click())
+          yield* Effect.promise(() => page.locator('[data-part="meter-line"]').waitFor({ state: 'visible', timeout: 10_000 }))
+          yield* Effect.promise(() => page.locator('#composer-more').click())
+          yield* Effect.promise(() => page.locator('[data-more-entry="page:usage"]').waitFor({ state: 'visible', timeout: 10_000 }))
+          yield* Effect.promise(() => page.locator('[data-more-entry="page:usage"]').click())
+          yield* Effect.promise(() => page.locator('[data-part="meter-line"]').waitFor({ state: 'hidden', timeout: 10_000 }))
 
           yield* type(page, 'A second message')
           yield* Effect.promise(() => page.locator('#run-reason').waitFor({ timeout: 30_000 }))

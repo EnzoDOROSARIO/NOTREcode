@@ -59,10 +59,12 @@ const session = Effect.gen(function* () {
         Effect.catchTag('TimeoutError', () => Effect.die(new Error(`the MCP server did not answer ${method} in 60 s`))),
       )
       if (response.error !== undefined) return yield* Effect.die(new Error(`${method}: ${JSON.stringify(response.error)}`))
+
       return response.result ?? null
     })
   yield* request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'obvious', version: '1.0.0' } })
   yield* Queue.offer(requests, JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }))
+
   return {
     tools: Effect.flatMap(request('tools/list', {}), payload => Schema.decodeUnknownEffect(ToolsList)(payload).pipe(Effect.orDie)).pipe(
       Effect.map(listed => listed.tools.map(tool => tool.name)),
@@ -72,6 +74,7 @@ const session = Effect.gen(function* () {
         const result = yield* Effect.flatMap(request('tools/call', { name, arguments: args }), payload =>
           Schema.decodeUnknownEffect(CallResult)(payload).pipe(Effect.orDie),
         )
+
         return { isError: result.isError === true, text: result.content.map(block => block.text ?? '').join('') }
       }),
   }

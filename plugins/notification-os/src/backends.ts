@@ -1,5 +1,6 @@
 import type { NotificationAction } from '@notrecode/runtime-contracts/notifications'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { Match } from 'effect'
 
 /**
  * What one OS notification shows: plain text only. Built from the event's title and subject label, never its body or
@@ -44,35 +45,35 @@ export const invocationOf = (backend: Backend, notice: OsNotice): Invocation => 
   const title = TextKit.clip({ text: notice.title, max: 200 })
   const message = TextKit.clip({ text: notice.message, max: 400 })
   const seconds = notice.timeoutMillis === undefined ? undefined : Math.max(1, Math.ceil(notice.timeoutMillis / 1000))
-  switch (backend._tag) {
-    case 'NotifySend': {
-      const actions = backend.actions ? notice.actions.map(action => `--action=${action.id}=${action.label}`) : []
+  return Match.valueTags(backend, {
+    NotifySend: (notifySend): Invocation => {
+      const actions = notifySend.actions ? notice.actions.map(action => `--action=${action.id}=${action.label}`) : []
       const expire = notice.timeoutMillis === undefined ? [] : [`--expire-time=${String(Math.max(1000, notice.timeoutMillis))}`]
       // `--` ends the options: a title starting with `-` is a title, not a flag.
       return {
-        command: backend.command,
+        command: notifySend.command,
         args: ['--app-name=notrecode', '--urgency=critical', ...expire, ...actions, '--', title, markupText(message)],
       }
-    }
-    case 'TerminalNotifier': {
+    },
+    TerminalNotifier: (terminalNotifier): Invocation => {
       const actions =
         notice.actions.length === 0 ? [] : ['-action', notice.actions.map(action => buttonLabel(action.label)).join(','), '-timeout', String(seconds ?? 300)]
       const sound = notice.sound === undefined || notice.sound === null ? [] : ['-sound', plistText(notice.sound)]
-      return { command: backend.command, args: ['-title', plistText(title), '-message', plistText(message), ...actions, ...sound] }
-    }
-    case 'Osascript': {
+      return { command: terminalNotifier.command, args: ['-title', plistText(title), '-message', plistText(message), ...actions, ...sound] }
+    },
+    Osascript: (osascript): Invocation => {
       const sound = notice.sound === undefined || notice.sound === null ? '' : ` sound name "${appleScriptText(notice.sound)}"`
-      return { command: backend.command, args: ['-e', `display notification "${appleScriptText(message)}" with title "${appleScriptText(title)}"${sound}`] }
-    }
-    case 'Command': {
+      return { command: osascript.command, args: ['-e', `display notification "${appleScriptText(message)}" with title "${appleScriptText(title)}"${sound}`] }
+    },
+    Command: (custom): Invocation => {
       // One pass over the arguments: a title that itself contains `{message}` stays literal.
-      const [command, ...rest] = backend.argv
+      const [command, ...rest] = custom.argv
       return {
         command,
         args: rest.map(arg => arg.replace(/\{(title|message)\}/gu, (_, key: string) => (key === 'title' ? title : message))),
       }
-    }
-  }
+    },
+  })
 }
 
 /**

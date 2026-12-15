@@ -3,7 +3,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
 import { inboxList, makeInboxPlugin, notificationsSend } from '@notrecode/inbox'
-import { definePlugin, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { awaitApproval, runKind, runsPlugin, runsStart } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
@@ -28,6 +30,7 @@ const fakeForward = () =>
     const file = path.join(bin, 'forward')
     yield* fs.writeFileString(file, script)
     yield* fs.chmod(file, 0o755)
+
     const calls = fs.readFileString(log).pipe(
       Effect.map(text => text.split('\n').filter(line => line !== '')),
       Effect.catchTag('PlatformError', () => Effect.succeed([])),
@@ -49,6 +52,7 @@ const approvalRunKind = () =>
         run: input =>
           Effect.gen(function* () {
             yield* awaitApproval(`approve ${input.label}`)
+
             return input
           }),
       }),

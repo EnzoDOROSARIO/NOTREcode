@@ -5,7 +5,9 @@ import { Socket } from 'effect/socket'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { TestClock } from 'effect/testing'
-import { Kernel, makeKernel, type Participant } from '@notrecode/kernel'
+import { type Participant } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { makeConnectionRegistry, type ConnectionRegistry, type SessionRecord } from '../src/connections.ts'
 import { connect } from '../src/client.ts'
 import { layerStaticTokens, serve, serveSocket } from '../src/index.ts'
@@ -20,6 +22,7 @@ const tokens = new Map([['alice-token', { participant: alice, scope: {} }]])
 const socketPair = Effect.gen(function* () {
   const toServer = yield* Queue.unbounded<string, Cause.Done>()
   const toClient = yield* Queue.unbounded<string, Cause.Done>()
+
   const closed = new Socket.SocketError({ reason: new Socket.SocketCloseError({ code: 1000 }) })
   const upgrade = () => Effect.fail(new Socket.SocketError({ reason: new Socket.SocketUpgradeError({}) }))
   const reader = (inbox: Queue.Queue<string, Cause.Done>) =>
@@ -61,6 +64,7 @@ const servePair = (options: { readonly connections?: ConnectionRegistry; readonl
       connections: options.connections,
       remoteAddress: options.remoteAddress,
     }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(tokens)), Effect.forkScoped)
+
     return { ...pair, fixtures }
   })
 

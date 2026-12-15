@@ -1,0 +1,41 @@
+import { Effect } from 'effect'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { distributionBuiltins } from '@notrecode/runtime'
+import { assert, describe, it } from '@effect/vitest'
+import { capabilities, entriesOf } from '../src/capabilities.ts'
+import { cliBuiltins } from '../src/profile.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
+
+/** Entries a command never turns on by capability: codemode spends a process, agent-runtimes a subscription. */
+const optIn = new Set(['codemode', 'agent-runtimes'])
+
+const switched = new Set(capabilities.flatMap(entriesOf))
+
+describe("the CLI's capability switches", () => {
+  it('declares an entry for every capability, each with a description and a config Schema', () => {
+    const entries = cliBuiltins({ enabled: new Set(), scripted: undefined, autoWorkspace: false })(builtinPlugins)
+    const ids = new Set(entries.map(entry => entry.id))
+    for (const id of switched) assert.isTrue(ids.has(id), `${id} is declared`)
+    for (const entry of entries.filter(each => switched.has(each.id))) {
+      assert.isNotEmpty(entry.description, `${entry.id} says what it is for`)
+      assert.isDefined(entry.configSchema, `${entry.id} has a config Schema, which the settings registry reads`)
+    }
+  })
+
+  it('turns on exactly the capabilities a command names, and keeps every other entry declared and off', () => {
+    const all = cliBuiltins({ enabled: new Set(capabilities), scripted: undefined, autoWorkspace: false })(builtinPlugins)
+    for (const entry of all.filter(each => switched.has(each.id))) assert.isTrue(entry.enabledByDefault, `${entry.id} is on when its capability is`)
+    assert.isTrue(
+      all.filter(entry => optIn.has(entry.id)).every(entry => !entry.enabledByDefault),
+      'codemode and agent-runtimes stay off until a plugin entry or setup turns them on',
+    )
+    const none = cliBuiltins({ enabled: new Set(), scripted: undefined, autoWorkspace: false })(builtinPlugins)
+    assert.deepStrictEqual(
+      none.filter(entry => entry.enabledByDefault && (switched.has(entry.id) || optIn.has(entry.id))).map(entry => entry.id),
+      [],
+      'an empty enabled set turns no capability on',
+    )
+  })
+})

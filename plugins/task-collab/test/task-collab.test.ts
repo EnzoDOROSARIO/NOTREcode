@@ -2,15 +2,19 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin } from '@notrecode/agent-loop'
 import { backlogCreate, backlogDone, backlogGet, backlogList, backlogMove, backlogPlugin, backlogUpdate } from '@notrecode/backlog'
-import { contribute, CurrentInvocation, definePlugin, Kernel, type Participant, type Plugin, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { builtin, builtinPlugins, local, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { human } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Path, Ref, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { tasksClaim, tasksContribute, tasksGet, tasksList, tasksPublish, tasksReceipts, tasksVerify, taskCollabPlugin } from '../src/index.ts'
+import { tasksClaim, tasksContribute, tasksGet, tasksList, tasksPublish, tasksReceipts, tasksVerify } from '../src/contracts.ts'
+import { taskCollabPlugin } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -47,8 +51,8 @@ const session = <A, E>(
     const runtime = local({
       project: null,
       pluginLoad: 'off',
-      builtins: [
-        ...builtinPlugins.filter(each => !['backlog', 'task-collab'].includes(each.id)),
+      builtins: distribution => [
+        ...distribution.filter(each => !['backlog', 'task-collab'].includes(each.id)),
         entry('models', () => [modelsPlugin(), scriptedModels({ turns: [reviewer], repeat: true })]),
         entry('tools', () => [tools]),
         entry('agent-loop', () => [

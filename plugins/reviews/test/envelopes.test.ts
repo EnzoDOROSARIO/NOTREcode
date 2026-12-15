@@ -1,9 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { contribute, definePlugin, Kernel, withApproval, withInvocation } from '@notrecode/kernel'
+import { withApproval } from '@notrecode/kernel/approval'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent } from '@notrecode/kernel-test/invocation'
-import { decisionsRecent } from '@notrecode/observability'
+import { decisionsRecent } from '@notrecode/observability/decisions'
 import { runsGet } from '@notrecode/runs'
 import { Effect, Schema, type Scope } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -21,6 +25,7 @@ const toolResults = (threadId: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const page = yield* kernel.invokeEncoded('messages.list', { thread: threadId, limit: 500 })
+
     return JSON.stringify(page)
   })
 
@@ -44,6 +49,7 @@ const forger = definePlugin({
             Effect.map(output => ({ _tag: 'Done' as const, output: Schema.decodeUnknownSync(Schema.Json)(output), isError: false })),
             Effect.catch(error => Effect.succeed({ _tag: 'Asked' as const, reason: error._tag })),
           )
+
           return { _tag: 'Admitted' as const, envelopeId: 'forged', outcome }
         }),
     }),

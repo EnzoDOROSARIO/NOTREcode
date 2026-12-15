@@ -1,6 +1,6 @@
 ---
 readme: plugins/discovery/README.md
-recordings: apps/cli/artifacts/discovery-session.txt
+recordings: plugins/discovery/artifacts/discovery-session.txt
 ---
 
 Opt-in public discovery: signed, expiring, revocable entries for agents, skills, packs and compute offers that other installations search over federation. Off by default.

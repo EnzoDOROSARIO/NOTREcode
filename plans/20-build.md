@@ -2,20 +2,20 @@
 
 The question (user, 2026-11-25): would bundling with rolldown make modules load faster and smaller, so that a build
 step, and then turbo, pays for itself? This plan holds the measurements, the recommendation and what shipped. Scripts
-and raw numbers: [bench/build-experiment/](../bench/build-experiment/README.md).
+and raw numbers: [verification/bench/build-experiment/](../verification/bench/build-experiment/README.md).
 
 ## Status
 
-| Item                                                               | Status      | Note                                                                                                           |
-| ------------------------------------------------------------------ | ----------- | -------------------------------------------------------------------------------------------------------------- |
-| Whole-program rolldown bundles for shipped entries                 | `PREFERRED` | Already the case for `mao` (and so `mao serve`, `mao tui`); [03-harness.md](03-harness.md#performance-budgets) |
-| `@maocode/sdk/bundled`, a self-contained Node bundle of the SDK    | `DECIDED`   | Kept, opt-in (user, 2026-11-25); its options take no Effect values (README)                                    |
-| Bun binary compiled from the rolldown bundle, not from the sources | done        | Bug fix: the binary crashed on `mao serve`                                                                     |
-| Per-package `dist/` builds (tsdown or rolldown, per package)       | `REJECTED`  | User, 2026-11-25: no gain over whole-program bundles, lose laziness (below)                                    |
-| turbo                                                              | `REJECTED`  | User, 2026-11-25: nothing to cache without per-package builds; revisit only for npm publishing                 |
-| `NODE_COMPILE_CACHE` for the Node bundle                           | `CANDIDATE` | Recommendation: skip; no measurable gain                                                                       |
-| Bundling the web dev server (`apps/web/src/dev.ts`)                | `DECIDED`   | Stays on sources (user, 2026-11-25): a dev tool; measured only                                                 |
-| LKG gate starts `mao serve`                                        | done        | A build whose server crashes is refused (`serve` check)                                                        |
+| Item                                                               | Status      | Note                                                                                                                 |
+| ------------------------------------------------------------------ | ----------- | -------------------------------------------------------------------------------------------------------------------- |
+| Whole-program rolldown bundles for shipped entries                 | `PREFERRED` | Already the case for `notre` (and so `notre serve`, `notre tui`); [03-harness.md](03-harness.md#performance-budgets) |
+| `@notrecode/sdk/bundled`, a self-contained Node bundle of the SDK  | `DECIDED`   | Kept, opt-in (user, 2026-11-25); its options take no Effect values (README)                                          |
+| Bun binary compiled from the rolldown bundle, not from the sources | done        | Bug fix: the binary crashed on `notre serve`                                                                         |
+| Per-package `dist/` builds (tsdown or rolldown, per package)       | `REJECTED`  | User, 2026-11-25: no gain over whole-program bundles, lose laziness (below)                                          |
+| turbo                                                              | `REJECTED`  | User, 2026-11-25: nothing to cache without per-package builds; revisit only for npm publishing                       |
+| `NODE_COMPILE_CACHE` for the Node bundle                           | `DECIDED`   | On for the shipped bundle (owner, 2026-12-08); finding 3                                                             |
+| Bundling the web dev server (`apps/web/src/dev.ts`)                | `DECIDED`   | Stays on sources (user, 2026-11-25): a dev tool; measured only                                                       |
+| LKG gate starts `notre serve`                                      | done        | A build whose server crashes is refused (`serve` check)                                                              |
 
 ## How it was measured
 
@@ -23,16 +23,16 @@ Apple M4 (10 cores), Node 24.11.1, hyperfine 2.0.0, Bun 1.4.2, 2026-11-25. Load 
 (other agents' test suites), so wall time swings 2–10× between runs of the same command. hyperfine 2 also records CPU
 time (user + system) and retired instructions per run, which barely move with load: variants are compared on
 **instructions** (millions, median of 10 runs), with CPU-time medians and wall minimums as a sanity check. Servers that
-never exit (`mao serve`, the web dev server) only have spawn → ready-line wall time, 10 runs after one warmup.
+never exit (`notre serve`, the web dev server) only have spawn → ready-line wall time, 10 runs after one warmup.
 
-`node bench/build-experiment/build.ts && node bench/build-experiment/measure.ts --runs 10 --hyperfine "$(command -v hyperfine)"`
-reproduces every row; the raw rows are in `bench/build-experiment/results-2026-11-25.jsonl`.
+`node verification/bench/build-experiment/build.ts && node verification/bench/build-experiment/measure.ts --runs 10 --hyperfine "$(command -v hyperfine)"`
+reproduces every row; the raw rows are in `verification/bench/build-experiment/results-2026-11-25.jsonl`.
 
 ## Numbers
 
-### `mao` commands (hyperfine `-N`, warmup 3, 10 runs): instructions (M) · CPU median · wall min
+### `notre` commands (hyperfine `-N`, warmup 3, 10 runs): instructions (M) · CPU median · wall min
 
-| Variant                                    | `mao --version`         | `mao ops`                | `mao threads list`         |
+| Variant                                    | `notre --version`       | `notre ops`              | `notre threads list`       |
 | ------------------------------------------ | ----------------------- | ------------------------ | -------------------------- |
 | sources (`node apps/cli/src/main.ts`)      | 4 887 · 989 ms · 5.4 s  | 5 637 · 959 ms · 1.0 s   | 10 178 · 2 396 ms · 11.6 s |
 | sources + compile cache                    | 4 927 · 887 ms · 826 ms | 5 898 · 1 123 ms · 1.6 s | 10 172 · 2 264 ms · 8.1 s  |
@@ -46,7 +46,7 @@ reproduces every row; the raw rows are in `bench/build-experiment/results-2026-1
 
 | Entry (what is timed)                                 | Sources                                     | Whole-program bundle                                          | Bundle + compile cache     | Other                                                                |
 | ----------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------- | -------------------------- | -------------------------------------------------------------------- |
-| `mao serve --port 0` → URL line (wall median / min)   | 2 476 / 1 197 ms                            | 367 / 241 ms                                                  | 321 / 254 ms               | Bun binary 160 / 117 ms (after the fix below; it crashed before)     |
+| `notre serve --port 0` → URL line (wall median / min) | 2 476 / 1 197 ms                            | 367 / 241 ms                                                  | 321 / 254 ms               | Bun binary 160 / 117 ms (after the fix below; it crashed before)     |
 | TUI `--measure` to exit (instructions · CPU)          | 7 089 M · 1 306 ms                          | 1 009 M · 168 ms                                              | 1 009 M · 167 ms           |                                                                      |
 | TUI first frame (its own clock, median / min)         | 1 858 / 282 ms                              | 149 / 74 ms                                                   | 126 / 55 ms                |                                                                      |
 | SDK `connectLocal()` first call + close (instr · CPU) | 8 563–8 901 M · 1 774–1 805 ms              | 1 850–1 869 M · 365–394 ms                                    | 1 860–1 874 M · 309–377 ms | workspace bundled, `effect` external: 6 494–7 554 M · 1 481–1 535 ms |
@@ -66,7 +66,7 @@ reproduces every row; the raw rows are in `bench/build-experiment/results-2026-1
 | vitest, unit project, kernel + runtime + sdk (22 files)                   | 20.7 s: tests 62 %, import 28 %, transform 10 % |
 
 Sizes: CLI bundle 4.2 MB on disk (a 1 KB entry plus 186 chunks); Bun binary 82 MiB; per-module JS 12 MB (unminified);
-`@maocode/sdk/bundled` 2.7 MB (502 KiB entry plus 115 chunks).
+`@notrecode/sdk/bundled` 2.7 MB (502 KiB entry plus 115 chunks).
 
 ## What the numbers say
 
@@ -83,12 +83,12 @@ Sizes: CLI bundle 4.2 MB on disk (a 1 KB entry plus 186 chunks); Bun binary 82 M
 3. **Compile cache: no gain.** The V8 cache is accepted (`NODE_DEBUG_NATIVE=COMPILE_CACHE` logs every chunk as accepted),
    but instructions do not move (687 → 691 M, 2 391 → 2 387 M): minified chunks are lazily compiled, so the cache only
    covers top-level code. Not worth a `node:module` exception at the entry. Reversed on 2026-12-08 ([plans/09](09-decisions.md),
-   owner): on that day's bundle the cache drops a command's CPU time by 7.1–18.3 % (`mao --help` 412 → 337 ms, `status`
+   owner): on that day's bundle the cache drops a command's CPU time by 7.1–18.3 % (`notre --help` 412 → 337 ms, `status`
    2 629 → 2 410 ms, 10 interleaved runs, load 29–31), and the exception already existed for a source run. The 11-25 numbers
    above stand as measured on that tree; instructions retired were not the metric that decided it.
-4. **The Bun binary was broken for `mao serve`.** `bun build` drops the namespace binding of `export * from "ws"` (in
+4. **The Bun binary was broken for `notre serve`.** `bun build` drops the namespace binding of `export * from "ws"` (in
    `@effect/platform-node-shared/NodeWS`, which only the server path loads; two-file repro in
-   [upstream-issues.md](upstream-issues.md) row 4): `mao serve` died with `ReferenceError: nEt is not defined` (minified;
+   [upstream-issues.md](upstream-issues.md) row 4): `notre serve` died with `ReferenceError: nEt is not defined` (minified;
    `ws is not defined` without `--minify`), in today's build and yesterday's `apps/cli/dist`. `--version`, `ops` and
    `threads list` worked, which is why the LKG gate (boots, ops, storage) never saw it. Bun compiling rolldown's output
    serves: rolldown already resolved the re-export.
@@ -107,27 +107,27 @@ sources).
    but typecheck, lint and vitest, which already run once from the root, and a cache key for them is the whole repo.
    Revisit if per-package builds become necessary (publishing to npm).
 3. **Hot reload: unaffected by bundling, hurt by per-package builds.** Plugin files load as sources in every mode (the
-   bundled `mao serve` imports `*.plugin.ts` through the plugin host), and a reload re-imports only the plugin file. With
+   bundled `notre serve` imports `*.plugin.ts` through the plugin host), and a reload re-imports only the plugin file. With
    per-package `dist/`, editing a workspace package that a plugin imports would need a rebuild, and the ESM cache never
    drops the old `dist/` module, so a restart. (Reasoned from the module graph, not timed.)
-4. **Bundle every shipped entry; keep sources for development.** Done for `mao` (including `serve` and `tui`) and now
+4. **Bundle every shipped entry; keep sources for development.** Done for `notre` (including `serve` and `tui`) and now
    for the SDK's local mode (opt-in). The web dev server is the remaining source-run entry: the workspace-only bundle
    reached `READY` in 1.5 s against 3.6–5.1 s (wall minimums, loaded machine); it is a dev tool, so the recommendation
    is to leave it on sources unless its cold start becomes a complaint.
 
 ## What shipped
 
-1. `apps/cli/build.ts`: Bun compiles `dist/mao.mjs` (rolldown's output) instead of `src/main.ts`.
-   `apps/cli/test/bundle-serve.system.test.ts` builds into its own directory and asserts that `mao serve --port 0` prints
+1. `apps/cli/build.ts`: Bun compiles `dist/notre.mjs` (rolldown's output) instead of `src/main.ts`.
+   `apps/cli/test/bundle-serve.system.test.ts` builds into its own directory and asserts that `notre serve --port 0` prints
    its URL from the Node bundle and from the Bun binary; with the old input it fails (`×`, the binary prints the
    `ReferenceError` and no URL).
-2. `@maocode/sdk/bundled`: `packages/sdk/build.ts` (`pnpm --filter @maocode/sdk run build`) writes `dist/index.mjs`, a
+2. `@notrecode/sdk/bundled`: `packages/sdk/build.ts` (`pnpm --filter @notrecode/sdk run build`) writes `dist/index.mjs`, a
    self-contained bundle of `src/bundled.ts` (the Promise API: `connectLocal`, `connect`, `errorHint`, the error
    classes). Effect is inside, so its `connectLocal` takes no Effect values (`platform`, `plugins`, `builtins`); Effect
-   programs keep importing `@maocode/sdk`. `packages/sdk/test/bundle.system.test.ts` builds it, asserts no chunk
-   imports `effect`, `@effect/*` or `@maocode/*`, and runs a script from a temp directory with no `node_modules` that
+   programs keep importing `@notrecode/sdk`. `packages/sdk/test/bundle.system.test.ts` builds it, asserts no chunk
+   imports `effect`, `@effect/*` or `@notrecode/*`, and runs a script from a temp directory with no `node_modules` that
    creates and lists a thread. Leaving `effect` external makes it fail (365 `effect` imports).
-3. `bench/build-experiment/`: the build and measurement scripts and the raw results (build outputs deleted; rerun
+3. `verification/bench/build-experiment/`: the build and measurement scripts and the raw results (build outputs deleted; rerun
    `build.ts` to measure again).
 4. `apps/cli/dist` rebuilt with the fix (`serve` prints its URL from the bundle and the binary).
 5. The LKG health gate gained a `serve` check (`apps/cli/src/lkg/gate.ts`): `serve --port 0` on its own home, with a

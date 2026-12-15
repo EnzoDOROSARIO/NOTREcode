@@ -1,6 +1,6 @@
 import type { Command } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
-import { openThread, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '../src/web/shell/thread/thread-view-part.ts'
+import { openThread, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 
 /**
  * A message with pictures sent while a turn runs (plans/work/claude-runtime.md S6): a steer carries text only, so the
@@ -89,5 +89,24 @@ describe('a message with pictures sent while a turn runs', () => {
         { uri: 'artifact:1', threadId: 't1' },
       ],
     )
+  })
+
+  // Owner 2026-12-14: a draft of one annotation and no words could not be queued while a turn ran.
+  it('a draft of annotations alone is queued while a turn runs, by Enter, Now and the queue button', () => {
+    const annotated: ThreadViewModel = { ...running(), draft: '', pending: [], sendable: [{ threadId: 't1', item: 'annotations', count: 1 }] }
+    for (const message of [ThreadViewMessage.Submitted({}), ThreadViewMessage.SubmittedNow(), ThreadViewMessage.SubmittedQueue()]) {
+      const step = send(annotated, message)
+      assert.strictEqual(step.commands[0]?.name, 'QueueTurn', `${message._tag} queues the annotations`)
+      assert.deepInclude(argsOf(step.commands[0]), { threadId: 't1', text: '', files: [] })
+    }
+  })
+
+  // dshfiles: Cmd/Ctrl+Enter on an empty draft over a running turn steers every queued message into it.
+  it('Cmd+Enter on an empty draft steers the whole queue into the running turn', () => {
+    const empty: ThreadViewModel = { ...running(), draft: '', pending: [] }
+    const step = send(empty, ThreadViewMessage.SubmittedNow())
+    assert.strictEqual(step.commands[0]?.name, 'SteerQueued')
+    assert.deepInclude(argsOf(step.commands[0]), { threadId: 't1' })
+    assert.lengthOf(send({ ...empty, busy: false, runId: '' }, ThreadViewMessage.SubmittedNow()).commands, 0, 'nothing runs: nothing to steer into')
   })
 })

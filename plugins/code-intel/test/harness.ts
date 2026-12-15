@@ -1,5 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { type ApprovalIssuerShape, type Invocation, type KernelShape, makeApprovalIssuer, makeKernel } from '@notrecode/kernel'
+import { type ApprovalIssuerShape, makeApprovalIssuer } from '@notrecode/kernel/approval'
+import { type Invocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type ApprovalsOptions, approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { type CodeIntelSettings } from '../src/contracts.ts'
@@ -82,5 +85,6 @@ export const testWorkspace = (options: TestWorkspaceOptions = {}) =>
     const services = yield* Layer.build(Layer.merge(Workspace.layer(root), ShellJobs.layer))
     const issuer = makeApprovalIssuer()
     const kernel = yield* makeKernel(plugins, { approvalIssuer: issuer, approvalIssuers: options.issuers ?? ['code-intel'] }).pipe(Effect.provide(services))
+
     return { kernel, issuer, root, fs, path, formatter, lsp, execPath } satisfies TestWorkspace
   }).pipe(Effect.provide(NodeServices.layer))

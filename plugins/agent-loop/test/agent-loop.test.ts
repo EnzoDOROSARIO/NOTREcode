@@ -1,12 +1,16 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, beforeAll, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, errorHints, Kernel, Verdict, withInvocation } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { errorHints } from '@notrecode/kernel/hints'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { fsRead } from '@notrecode/tools-core/contracts'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { offlineReply } from '@notrecode/models'
-import { usageReport } from '@notrecode/observability'
-import { runsApprove, runsGet, runsReject } from '@notrecode/runs'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
+import { runsApprove, runsCancel, runsGet, runsReject } from '@notrecode/runs'
 import { Runtime } from '@notrecode/runtime'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { memoryNote } from '@notrecode/memory/contracts'
@@ -21,6 +25,7 @@ const startThread = (text: string) =>
     const kernel = yield* Kernel
     const thread = yield* kernel.invoke(threadsCreate, { title: 'task' })
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+
     return thread.id
   })
 
@@ -151,8 +156,7 @@ describe('agent loop', () => {
                 // Agent messages (agent-mail) are on by default too.
                 'agents_send',
                 'agents_read',
-                // The scripted model reads no images, so the vision plugin leaves it its way to look at one.
-                'vision_look',
+                // Vision is off in the shipped default (it needs a model account), so it adds no tool here.
                 'tools_search',
               ],
               'the exposed tools are deferred behind tools_search',
@@ -254,7 +258,6 @@ describe('agent loop', () => {
               'wake_me',
               'agents_send',
               'agents_read',
-              'vision_look',
               'tools_search',
             ],
             'the default allowlist gains the memory tools only because the plugin is loaded',
@@ -620,6 +623,37 @@ describe('agent loop', () => {
     }),
   )
 
+  live('runs.cancel cuts a model call in flight', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const reached = yield* Deferred.make<void>()
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { defaultModel: model },
+          plugins: [modelHold({ holdOnCall: 1, reached })],
+          turns: [{ text: ['partial answer'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('long task')
+          const run = yield* kernel.invoke(agentRun, { threadId })
+          yield* Deferred.await(reached)
+          yield* kernel.invoke(runsCancel, { runId: run.runId, reason: 'user stopped it' })
+          const final = yield* settled(run.runId)
+          assert.deepInclude(final, { state: 'cancelled', reason: 'user stopped it' })
+          const messages = yield* messagesOf(threadId)
+          assert.deepStrictEqual(
+            messages.findLast(message => message.parts.some(part => part._tag === 'Text'))?.parts.filter(part => part._tag === 'Text'),
+            [{ _tag: 'Text', text: 'partial answer' }],
+            'the partial text is kept',
+          )
+        }),
+      )
+    }),
+  )
+
   live('a restart on the same home resumes the turn without re-running the committed edit', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
@@ -648,6 +682,7 @@ describe('agent loop', () => {
           yield* Deferred.await(reached)
           // The process dies while the second model call is in flight: the run stays `running` in the journal.
           yield* Fiber.interrupt(run)
+
           return id
         }),
       )

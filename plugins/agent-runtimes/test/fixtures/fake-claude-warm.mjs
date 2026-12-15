@@ -7,11 +7,17 @@
 // FAKE_WARM_GATE=<file>   when set, each result waits until this file exists (a turn held running)
 // FAKE_WARM_START_GATE=<file> when set, each read message stays queued until this file exists (nothing printed for it yet)
 // FAKE_WARM_INPUTS=<file> one line per user message read: its uuid, so a test sees nothing was sent twice
+// FAKE_WARM_SUBAGENT_GATE=<file> a message containing SUBAGENT launches a background subagent (`Agent` call, then its
+//                         `task_started`) before its result; the subagent prints a line of its own once this file exists,
+//                         while no turn of the CLI runs, and keeps running
+// FAKE_WARM_IMAGES=<file> one line per user message read: its uuid and the base64 of each image block it carries
 // FAKE_WARM_TASK_GATE=<file> a message containing BACKGROUND starts a background task (`task_started`) before its result;
 //                         the task reports once this file exists: its output, `task_notification`, and the CLI's own
 //                         result answering no message (background-agent-late.ndjson, claude 2.1.332); a message
 //                         containing BACKGROUND2 starts two, and the second reports once `<file>-2` exists, in a second
 //                         turn of the CLI's own (incident 2026-12-12-warm-unposted)
+// FAKE_WARM_REPORT_GATE=<file> holds the report's own output lines (assistant text and result) after its
+//                         `task_notification` until this file exists, so a wake turn can be caught waiting for them
 //
 // A line read while a turn runs waits its turn (`command_lifecycle` queued). An interrupt `control_request` answers with
 // the messages still queued (`still_queued`), ends the running turn `aborted_tools` and goes on with the queue, as
@@ -67,6 +73,12 @@ const next = async () => {
   const text = line.message.content.find(block => block.type === 'text')?.text ?? ''
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-5' })
   write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: `echo: ${text}` }] } })
+  const subagent = text.includes('SUBAGENT')
+  if (subagent) {
+    const input = { description: 'helper', prompt: 'look around', run_in_background: true }
+    write({ type: 'assistant', session_id: session, message: { content: [{ type: 'tool_use', id: 'toolu-sub', name: 'Agent', input }] } })
+    write({ type: 'system', subtype: 'task_started', task_id: 'task-sub', tool_use_id: 'toolu-sub', task_type: 'local_agent', is_backgrounded: true })
+  }
   const tasks = text.includes('BACKGROUND2') ? ['task-1', 'task-2'] : text.includes('BACKGROUND') ? ['task-1'] : []
   for (const task of tasks) {
     write({ type: 'system', subtype: 'task_started', task_id: task, tool_use_id: `toolu-${task}`, description: 'background task' })
@@ -88,10 +100,20 @@ const next = async () => {
   lifecycle(line.uuid, 'completed')
   running = null
   for (const task of tasks) void reportLater(task)
+  if (subagent) void subagentSaysLater()
   void next()
 }
 
 const backgroundTasks = new Set()
+const subagentSaysLater = async () => {
+  await gated(process.env.FAKE_WARM_SUBAGENT_GATE)
+  write({
+    type: 'assistant',
+    session_id: session,
+    parent_tool_use_id: 'toolu-sub',
+    message: { content: [{ type: 'text', text: 'subagent says hi between turns' }] },
+  })
+}
 const reportLater = async task => {
   const gate = process.env.FAKE_WARM_TASK_GATE
   await gated(task === 'task-1' || gate === undefined ? gate : `${gate}-2`)
@@ -99,6 +121,7 @@ const reportLater = async task => {
   write({ type: 'system', subtype: 'task_notification', task_id: task, tool_use_id: `toolu-${task}`, status: 'completed', summary: 'background done' })
   backgroundTasks.delete(task)
   write({ type: 'system', subtype: 'background_tasks_changed', tasks: [...backgroundTasks].map(task_id => ({ task_id })) })
+  await gated(process.env.FAKE_WARM_REPORT_GATE)
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-5' })
   const noted = task === 'task-1' ? 'noted the background result' : 'noted the second background result'
   write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: noted }] } })
@@ -139,6 +162,11 @@ process.stdin.on('data', chunk => {
     }
     if (line.type !== 'user') continue
     if (inputs !== undefined) appendFileSync(inputs, `${line.uuid}\n`)
+    const images = process.env.FAKE_WARM_IMAGES
+    if (images !== undefined) {
+      const data = line.message.content.filter(block => block.type === 'image').map(block => block.source.data)
+      appendFileSync(images, `${[line.uuid, ...data].join(' ')}\n`)
+    }
     if (read.has(line.uuid)) continue
     read.add(line.uuid)
     queue.push(line)

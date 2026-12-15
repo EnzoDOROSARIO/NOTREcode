@@ -1,5 +1,8 @@
-import { contribute, defineOperation, definePlugin, invoke } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp'
+import { contribute } from '@notrecode/kernel/contribution'
+import { invoke } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Schema } from 'effect'
 
 class NoteNotFound extends Schema.TaggedError<NoteNotFound>()('NoteNotFound', { id: Schema.String, hint: Schema.String }) {}
@@ -122,6 +125,7 @@ export const reloadUnsafePlugin = definePlugin({
   operations: [ping],
   setup: Effect.gen(function* () {
     if (registered.has('flaky')) return yield* Effect.fail(new Error('flaky is already registered'))
+
     registered.add('flaky')
     return [
       contribute(ping).impl({ name: 'ping', run: () => Effect.succeed('pong') }),

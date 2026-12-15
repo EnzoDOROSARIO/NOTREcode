@@ -14,7 +14,7 @@ import { Clock, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { InstallationVersion, installationVersion, type IncomingRevision, UpdateApplied, UpdateStatus } from '../contracts.ts'
 import { UpdateCalls } from './update-calls.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import { serveRestart, ServeRestarted } from '@notrecode/runtime-contracts/serve-restart'
+import { RestartFailure, serveRestart, ServeRestarted } from '@notrecode/runtime-contracts/serve-restart'
 
 /**
  * Update NOTREcode (owner round 9, ported from dshfiles' Settings › Update DSH): the revisions the checkout notrecode runs
@@ -23,7 +23,7 @@ import { serveRestart, ServeRestarted } from '@notrecode/runtime-contracts/serve
  * itself: once updated, the panel names the install and restart that finish the update, and Restart server
  * (`serve.restart`, VS Code's "Restart to Update") hands the port to the new build without cutting a turn.
  *
- * Laid out after VS Code's and Raycast's update panes (docs/research/panels-n8-2026-12-06.md): what this installation
+ * Laid out after VS Code's and Raycast's update panes (plugins/plugin-manager/README.md): what this installation
  * runs leads (`installation.version`: the version, the commit linked, its age), then whether it is up to date. A checkout
  * the panel cannot read is one line under that with Retry, and git's own words stay behind a Details disclosure.
  */
@@ -45,6 +45,8 @@ export const UpdateMessage = UiSchema.TaggedEnum({
   Applied: { applied: UpdateApplied, now: Schema.Int },
   ClickedRestart: {},
   Restarted: { restarted: ServeRestarted },
+  /** `serve.restartFailure`: the last restart whose next server stopped before it served, or `null`. */
+  LoadedRestartFailure: { failure: Schema.NullOr(RestartFailure) },
 })
 
 type Message = typeof UpdateMessage.Type
@@ -63,6 +65,18 @@ const statusAnswers = queryAnswers({ operation: 'installation.updates' }).pipe(
   Stream.mapEffect(status => Effect.map(Clock.currentTimeMillis, now => UpdateMessage.Refreshed({ status, now }))),
 )
 
+const decodeFailure = Schema.decodeUnknownOption(Schema.NullOr(RestartFailure))
+
+/**
+ * `serve.restartFailure` as it changes: a restart pressed here answers once the next server is started, and the old server
+ * records that it stopped only afterwards, so the panel reads it again while open (owner 2026-12-14: a failed restart
+ * left the panel saying "restart the server to run it").
+ */
+const failureAnswers = queryAnswers({ operation: 'serve.restartFailure' }).pipe(
+  Stream.flatMap(answer => Stream.fromIterable(Option.toArray(decodeFailure(answer)))),
+  Stream.map(failure => UpdateMessage.LoadedRestartFailure({ failure })),
+)
+
 /** `installation.updates`: what the checkout is behind, as last fetched. */
 export class LoadStatus extends Command.Service<LoadStatus>()('update-island/LoadStatus', {
   args: {},
@@ -72,6 +86,7 @@ export class LoadStatus extends Command.Service<LoadStatus>()('update-island/Loa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         UpdateCalls.read(client).pipe(
           Effect.flatMap(answer),
@@ -89,6 +104,7 @@ export class LoadVersion extends Command.Service<LoadVersion>()('update-island/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(installationVersion, {}).pipe(
           Effect.map(version => UpdateMessage.LoadedVersion({ version })),
@@ -107,6 +123,7 @@ export class FetchUpdates extends Command.Service<FetchUpdates>()('update-island
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         UpdateCalls.check(client).pipe(
           Effect.flatMap(answer),
@@ -124,6 +141,7 @@ export class AskUpdate extends Command.Service<AskUpdate>()('update-island/AskUp
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ behind, branch }: { readonly behind: number; readonly branch: string }) =>
         UpdateCalls.ask<Message>(dialogs, {
           behind,
@@ -144,6 +162,7 @@ export class ApplyUpdate extends Command.Service<ApplyUpdate>()('update-island/A
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         UpdateCalls.apply(client).pipe(
           Effect.flatMap(applied => Effect.map(Clock.currentTimeMillis, now => UpdateMessage.Applied({ applied, now }))),
@@ -161,6 +180,7 @@ export class RestartServer extends Command.Service<RestartServer>()('update-isla
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(serveRestart, {}).pipe(
           Effect.map(restarted => UpdateMessage.Restarted({ restarted })),
@@ -171,6 +191,19 @@ export class RestartServer extends Command.Service<RestartServer>()('update-isla
 }
 
 const styles = {
+  failed: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    marginTop: 1,
+    padding: 1.25,
+    borderRadius: 'md',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'danger',
+    backgroundColor: 'danger-subtle',
+  }),
+  failedTitle: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'medium', color: 'danger', overflowWrap: 'anywhere' }),
   // The dock draws a panel edge to edge: the panel keeps its own margin.
   card: css.class({
     display: 'flex',
@@ -230,7 +263,17 @@ const styles = {
   id: css.class({ flex: 'none', fontFamily: 'mono', color: 'fg-muted' }),
   idLink: css.class({ flex: 'none', fontFamily: 'mono', color: 'accent-ink', textUnderlineOffset: '2px' }),
   subject: css.class({ flex: '1 1 auto', minWidth: 0 }),
-  author: css.class({ flex: 'none', color: 'fg-muted', phone: { display: 'none' } }),
+  author: css.class({
+    flex: '0 1 auto',
+    minWidth: 0,
+    overflow: 'hidden',
+    whiteSpace: 'nowrap',
+    textOverflow: 'ellipsis',
+    color: 'fg-muted',
+    phone: { display: 'none' },
+  }),
+  // The row's date sits at its right end and gives way to nothing: the subject, then the author, truncate before it.
+  age: css.class({ flex: 'none', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', cursor: 'default' }),
   // A pair list like DSH's update card; a sidebar-wide pane stacks each pair, or the label column leaves the value 18 ch.
   impact: css.class({
     display: 'grid',
@@ -265,6 +308,7 @@ const UpdateModel = Schema.Struct({
   error: Schema.String,
   applied: Schema.NullOr(UpdateApplied),
   restarted: Schema.NullOr(ServeRestarted),
+  restartFailure: Schema.NullOr(RestartFailure),
 })
 
 type UpdateModel = typeof UpdateModel.Type
@@ -312,7 +356,7 @@ const blockedOf = (status: UpdateStatus): string | null => {
 }
 
 /** The incoming revisions, newest first, then what taking them changes. */
-const incomingView = UpdateDef.fragment((h, _model: UpdateModel, status: UpdateStatus) => {
+const incomingView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateStatus) => {
   // Each id opens the revision on the remote this checkout follows; another remote's page is nobody's to guess.
   const repository = status.checkout?.repositoryUrl ?? null
   const idOf = (revision: IncomingRevision) =>
@@ -339,7 +383,15 @@ const incomingView = UpdateDef.fragment((h, _model: UpdateModel, status: UpdateS
             .children(
               idOf(revision),
               h.span.class(`${styles.subject} ${truncate}`).attr('data-tip', revision.subject).attr('data-tip-when', 'cut').children(revision.subject),
-              h.span.class(styles.author).children(revision.author),
+              h.span.class(styles.author).attr('data-tip', revision.author).attr('data-tip-when', 'cut').children(revision.author),
+              // `now` is the answer's clock, so every row reads its age against the same moment, and the tip is the whole local stamp.
+              h.time
+                .attr('datetime', new Date(revision.at).toISOString())
+                .attr('data-part', 'revision-age')
+                .attr('data-tip', TextKit.fullDate({ at: revision.at }))
+                .attr('aria-label', TextKit.fullDate({ at: revision.at }))
+                .class(styles.age)
+                .children(TextKit.age({ now: model.now, at: revision.at, style: 'row' })),
             ),
         ),
       ),
@@ -370,11 +422,34 @@ const checkoutAhead = (model: UpdateModel, version: InstallationVersion): string
   return version.commit.startsWith(head) || head.startsWith(version.commit) ? null : head
 }
 
+/** The last restart stopped before it served: what it said, what to do, and a Retry that restarts again. */
+const restartFailedView = UpdateDef.fragment((h, model: UpdateModel, failure: RestartFailure) => {
+  const target = failure.target ?? model.status?.checkout?.head ?? null
+  return h.div
+    .class(styles.failed)
+    .attr('id', 'update-restart-failed')
+    .attr('role', 'alert')
+    .children(
+      h.p.class(styles.failedTitle).children(`Restart${target === null ? '' : ` to ${target}`} failed: ${failure.error}`),
+      failure.hint === '' ? [] : h.p.class(panelClasses.note).children(failure.hint),
+      h.div.class(styles.head).children(
+        Button(h, { props: { type: 'button', disabled: model.busy !== '' }, onPress: UpdateMessage.ClickedRestart() })
+          .attr('data-update-action', 'retry-restart')
+          .class(buttonClasses.secondarySm)
+          .children(model.busy === 'restart' ? 'Restarting…' : 'Retry restart'),
+        h.span
+          .class(styles.versionFact)
+          .children(`${TextKit.age({ now: model.now === 0 ? failure.at : model.now, at: failure.at, style: 'detail' })} · ${failure.log}`),
+      ),
+    )
+})
+
 /** What this installation runs, VS Code's About line: the version, the commit it was built from (linked), and its age. */
 const versionView = UpdateDef.fragment((h, model: UpdateModel, version: InstallationVersion) => {
   const ahead = checkoutAhead(model, version)
   return h.div.children(
     versionLine(h, model, version),
+    model.restartFailure === null ? [] : restartFailedView(h, model, model.restartFailure),
     ahead === null
       ? []
       : h.div
@@ -382,8 +457,8 @@ const versionView = UpdateDef.fragment((h, model: UpdateModel, version: Installa
           .attr('id', 'update-restart-needed')
           .children(
             h.p.class(panelClasses.note).attr('role', 'status').children(`The checkout is at ${ahead}: restart the server to run it.`),
-            // An update applied here offers its own Restart server below.
-            model.restarted === null && model.applied === null
+            // An update applied here offers its own Restart server below, and a failed restart its Retry.
+            model.restarted === null && model.applied === null && model.restartFailure === null
               ? Button(h, { props: { type: 'button', disabled: model.busy !== '' }, onPress: UpdateMessage.ClickedRestart() })
                   .attr('data-update-action', 'restart-running')
                   .class(buttonClasses.secondarySm)
@@ -500,7 +575,11 @@ const appliedView = UpdateDef.fragment((h, model: UpdateModel, applied: UpdateAp
 )
 
 export const UpdateNotrecodeNoDeps = UpdateDef.make({
-  init: $ => $.set({ version: null, status: null, now: 0, busy: 'read', error: '', applied: null, restarted: null }).run(LoadVersion.make(), LoadStatus.make()),
+  init: $ =>
+    $.set({ version: null, status: null, now: 0, busy: 'read', error: '', applied: null, restarted: null, restartFailure: null }).run(
+      LoadVersion.make(),
+      LoadStatus.make(),
+    ),
   update: {
     LoadedVersion: ($, { version }) => $.evolve({ version }),
     Loaded: ($, { status, now }) => $.evolve({ status, now, busy: '', error: '' }),
@@ -520,9 +599,11 @@ export const UpdateNotrecodeNoDeps = UpdateDef.make({
     CancelledUpdate: $ => $.evolve({ busy: '' }),
     Applied: ($, { applied, now }) => $.evolve({ applied, status: applied.status, now, busy: '', error: '' }),
     ClickedRestart: $ => $.evolve({ busy: 'restart', error: '' }).run(RestartServer.make()),
-    Restarted: ($, { restarted }) => $.evolve({ restarted, busy: '', error: '' }),
+    Restarted: ($, { restarted }) => $.evolve({ restarted, busy: '', error: '', restartFailure: null }),
+    // A new failure clears the "took over" line it contradicts.
+    LoadedRestartFailure: ($, { failure }) => (failure === null ? $.evolve({ restartFailure: null }) : $.evolve({ restartFailure: failure, restarted: null })),
   },
-  subscriptions: () => [Subscription.make('status', statusAnswers)],
+  subscriptions: () => [Subscription.make('status', statusAnswers), Subscription.make('restart-failure', failureAnswers)],
   view: (h, model) =>
     h.div.children(
       h.section

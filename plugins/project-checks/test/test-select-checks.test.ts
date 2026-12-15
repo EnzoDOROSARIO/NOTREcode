@@ -1,7 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { describe, it } from '@effect/vitest'
-import { contribute, definePlugin, type KernelShape, makeKernel } from '@notrecode/kernel'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
@@ -74,7 +77,7 @@ describe('checks.select', () => {
           root: yield* fs.realPath(fixture.root),
           base: '@-',
           changed: ['a.ts'],
-          selection: { _tag: 'Selected', files: ['a.test.ts'], recorded: 1, unrecorded: [] },
+          selection: { _tag: 'Selected', files: ['a.test.ts'], recorded: 1, unrecorded: [], why: { 'a.test.ts': ['imports a.ts'] } },
         })
       }).pipe(Effect.provide(NodeServices.layer)),
     120_000,

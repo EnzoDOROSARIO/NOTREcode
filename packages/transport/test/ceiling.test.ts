@@ -1,6 +1,12 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, contribute, defineOperation, definePlugin, Kernel, type KernelShape, makeKernel, OperationDenied } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { CallerGrant } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Layer, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { Socket } from 'effect/socket'
@@ -90,6 +96,7 @@ const start = () =>
   Effect.gen(function* () {
     const kernel = yield* makeKernel([plugin])
     const server = yield* serveKernel({ kernel })
+
     return { kernel, server }
   })
 
@@ -101,6 +108,7 @@ const post = (options: { readonly url: string; readonly operation: string; reado
       HttpClientRequest.setHeader('authorization', `Bearer ${options.token}`),
     )
     const response = yield* client.execute(request)
+
     return { status: response.status, body: yield* response.json }
   }).pipe(Effect.orDie)
 
@@ -113,6 +121,7 @@ const welcomeContracts = (url: string, token: string) =>
     yield* writer.write(encodeClientFrame({ _tag: 'Hello', token, protocol: supportedProtocol }))
     const [first] = yield* pull
     const frame = yield* decodeServerFrame(first)
+
     return frame._tag === 'Welcome' ? frame.contracts : undefined
   }).pipe(Effect.scoped)
 

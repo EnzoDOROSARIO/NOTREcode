@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Tracer } from 'effect'
 import { onboardingStatus, pluginsList } from '../src/contracts.ts'
 import { scratch, session } from './harness.ts'
@@ -85,19 +85,23 @@ describe('onboarding commands', () => {
           profile: { project: dirs.project },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
-            const names: Array<string> = []
+            const spans: Array<Tracer.NativeSpan> = []
             const tracer = Tracer.make({
               span: options => {
-                names.push(options.name)
-                return new Tracer.NativeSpan(options)
+                const span = new Tracer.NativeSpan(options)
+                spans.push(span)
+                return span
               },
             })
             const traced = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.provideService(effect, Tracer.Tracer, tracer)
             yield* kernel.invoke(onboardingStatus, {})
-            const before = names.length
+            const before = spans.length
             yield* traced(kernel.invoke(onboardingStatus, {}))
-            const reads = names.slice(before).filter(name => name === 'config file read').length
-            const lists = names.slice(before).filter(name => name === 'plugins collect').length
+            const seen = spans.slice(before)
+            // The models step's `plugins.info` reads the installation's own settings once per call; the state file is the
+            // read a plugin's steps could multiply.
+            const reads = seen.filter(span => span.name === 'config file read' && String(span.attributes.get('file')).endsWith('onboarding.json')).length
+            const lists = seen.filter(span => span.name === 'plugins collect').length
             assert.strictEqual(reads, 1, 'onboarding.json once for every plugin of the call')
             assert.strictEqual(lists, 1, "the recommended-plugins check reuses the call's collect")
 

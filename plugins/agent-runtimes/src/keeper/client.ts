@@ -1,7 +1,7 @@
 import { PortablePaths } from '@notrecode/host/paths'
-import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts'
+import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
 import { Host } from '@notrecode/host'
-import { Cause, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Schedule, type Scope, Stream } from 'effect'
+import { Cause, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schedule, type Scope, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import {
   decodeKeeperFrame,
@@ -58,6 +58,7 @@ const keeperCommand = Effect.gen(function* () {
   const host = yield* Host
   const source = yield* path.fromFileUrl(new URL('./keeper-main.ts', import.meta.url)).pipe(Effect.option)
   if (Option.isSome(source) && (yield* fs.exists(source.value).pipe(Effect.orElseSucceed(() => false)))) return [host.execPath, source.value]
+
   if (host.script === undefined) return undefined
   if (PortablePaths.isInsideBinary(host.script)) return [host.execPath, '__keeper']
   if (host.script.endsWith('.mjs')) return [host.execPath, host.script, '__keeper']
@@ -76,6 +77,7 @@ const find = Effect.fn('keeper find')(function* (options: { readonly home: strin
   const path = yield* Path.Path
   const host = yield* Host
   const text = yield* fs.readFileString(recordOf({ path, home: options.home, runId: options.runId })).pipe(Effect.option)
+
   const record = Option.flatMap(text, decodeKeeperRecord)
   if (Option.isNone(record)) return Option.none<KeeperRecord>()
   return (yield* host.isAlive(record.value.pid)) ? record : Option.none<KeeperRecord>()
@@ -109,6 +111,7 @@ const start = Effect.fn('keeper start')(function* (
       )
       yield* Stream.run(Stream.make(new TextEncoder().encode(`${encodeKeeperSpec({ ...rest, record, spool })}\n`)), child.stdin)
       yield* child.unref
+
       return child.pid
     }),
   ).pipe(Effect.mapError(error => keeperFailure(`the keeper for this turn could not be started: ${error.message}`)))
@@ -128,6 +131,7 @@ const start = Effect.fn('keeper start')(function* (
       hint: 'Retry the run. On a loaded host, give keepers longer with `notre config set agent-runtimes.keeperAttachTimeoutMs <ms>`.',
     })
   }
+
   return listening.value
 })
 
@@ -156,76 +160,153 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
   readonly after?: number | null | undefined
   /** A warm session's turn ends at the line that answers it, not at its CLI's end: the CLI keeps running for the next. */
   readonly until?: ((text: string) => Effect.Effect<boolean>) | undefined
+  /** False for a reader that never writes to the CLI's stdin (a wake turn, a background watcher), so it takes no control. */
+  readonly control?: boolean | undefined
 }) {
   const { dialKeeper } = yield* Effect.promise(() => import('./node.ts'))
-  const socket = yield* dialKeeper(options.record.port)
-  const conn = yield* socketLines(socket)
-  const frames = yield* Queue.unbounded<string, Cause.Done>()
-  const ended = yield* Deferred.make<void>()
-  yield* conn.lines.pipe(
-    Stream.runForEach(line => Queue.offer(frames, line)),
-    // End, not shut down: a frame that arrived just before the peer closed (a Kill) is still read.
-    Effect.ensuring(Effect.andThen(Queue.end(frames), Deferred.succeed(ended, undefined))),
-    Effect.forkScoped,
-  )
-  const closed = keeperFailure('the keeper of this turn closed the connection before the CLI ended')
-  const next: Effect.Effect<KeeperFrame, ExternalAgentFailure> = Effect.gen(function* () {
-    const line = yield* Queue.take(frames).pipe(Effect.option)
-    const frame = Option.flatMap(line, decodeKeeperFrame)
-    if (Option.isNone(frame)) return yield* closed
-    return frame.value
-  })
-  yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: options.record.token, after: options.after === undefined ? 0 : options.after }))
-  const welcome = yield* next
-  if (welcome._tag !== 'Welcome') return yield* keeperFailure('the keeper of this turn did not answer as a keeper')
-  const kill = conn.write(encodeClientFrame({ _tag: 'Kill' }))
-  if (welcome.childPid === null) {
-    yield* options.authorize
-    yield* conn.write(encodeClientFrame({ _tag: 'Launch', input: options.launch.input, end: options.launch.end }))
-  }
-  // After the Launch, so a line written now follows the CLI's first input; still before `Launched`, so a server that
-  // leaves from here on stops what it launched.
-  if (options.onConnected !== undefined)
-    yield* options.onConnected({
-      printed: welcome.printed,
-      kill,
-      write: text => conn.write(encodeClientFrame({ _tag: 'Write', text })),
-      endInput: conn.write(encodeClientFrame({ _tag: 'EndInput' })),
-      ended: Deferred.await(ended),
-    })
-  if (welcome.childPid !== null) yield* options.onAttached({ childPid: welcome.childPid, kill })
-  // A connection that closes before the CLI's `Exit` is either this server leaving (a hand-over: the keeper lives on) or a
-  // keeper that died. A dead keeper's CLI has no owner left: it is stopped here by its process group, or it would run on
-  // unseen (golden rule 13; runtime-hardening R4). A keeper still alive after a moment keeps its CLI.
   const host = yield* Host
-  let child = welcome.childPid
-  const keeperDead = host.isAlive(options.record.pid).pipe(
-    Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive, times: 20 }),
-    Effect.map(alive => !alive),
-  )
-  const orphaned = Effect.suspend(() =>
-    child === null
-      ? Effect.void
-      : Effect.flatMap(keeperDead, dead => (dead && child !== null ? Effect.ignore(host.signalGroup({ pid: child, signal: 'SIGKILL' })) : Effect.void)),
-  )
+  const closed = keeperFailure('the keeper of this turn closed the connection before the CLI ended')
+  const done = yield* Deferred.make<void>()
+  const writers = yield* Ref.make({
+    kill: Effect.void,
+    write: (_: string): Effect.Effect<void> => Effect.void,
+    endInput: Effect.void,
+  })
+  const currentKill = Ref.get(writers).pipe(Effect.flatMap(current => current.kill))
+  let started = false
+  let attached = false
+  let child: number | null = null
+  let cursor: number | null = options.after === undefined ? 0 : options.after
+  const orphaned = Effect.suspend(() => (child === null ? Effect.void : Effect.ignore(host.signalGroup({ pid: child, signal: 'SIGKILL' }))))
   while (true) {
-    const frame = yield* next.pipe(Effect.onError(() => orphaned))
-    if (frame._tag === 'Launched' && welcome.childPid === null) {
-      child = frame.childPid
-      yield* options.onAttached({ childPid: frame.childPid, kill })
-      continue
+    const outcome = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const socket = yield* dialKeeper(options.record.port)
+        const conn = yield* socketLines(socket)
+        const frames = yield* Queue.unbounded<string, Cause.Done>()
+        const closed = yield* Deferred.make<void>()
+        yield* conn.lines.pipe(
+          Stream.runForEach(line => Queue.offer(frames, line)),
+          // End, not shut down: a frame that arrived just before the peer closed (a Kill) is still read.
+          Effect.ensuring(Effect.andThen(Queue.end(frames), Deferred.succeed(closed, undefined))),
+          Effect.forkScoped,
+        )
+        // A connection that closed with its keeper dead: the CLI can read nothing more, so an ask waiting on the
+        // person settles as delivery uncertain and the orphaned CLI's group is stopped here.
+        yield* Effect.forkScoped(
+          Effect.gen(function* () {
+            yield* Deferred.await(closed)
+            const dead = yield* host.isAlive(options.record.pid).pipe(
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive, times: 20 }),
+              Effect.map(alive => !alive),
+            )
+            if (!dead) return
+            yield* Deferred.succeed(done, undefined)
+            yield* orphaned
+          }).pipe(Effect.ignore),
+        )
+        const next: Effect.Effect<Option.Option<KeeperFrame>> = Effect.gen(function* () {
+          const line = yield* Queue.take(frames).pipe(Effect.option)
+
+          return Option.flatMap(line, decodeKeeperFrame)
+        })
+        yield* conn.write(
+          encodeClientFrame({
+            _tag: 'Hello',
+            token: options.record.token,
+            after: cursor,
+            ...(options.control === false ? { control: false } : {}),
+          }),
+        )
+        const welcome = yield* next
+        if (Option.isNone(welcome) || welcome.value._tag !== 'Welcome') return yield* keeperFailure('the keeper of this turn did not answer as a keeper')
+        const w = welcome.value
+        if (cursor === null) cursor = w.printed
+        // Kill on a fresh connection: an interrupted drive's own connection may close before its finalizer sends this.
+        const kill = Effect.suspend(() =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const socket = yield* dialKeeper(options.record.port)
+              const killing = yield* socketLines(socket)
+              const ended = yield* killing.lines.pipe(
+                Stream.map(line => decodeKeeperFrame(line)),
+                Stream.takeUntil(frame => Option.exists(frame, each => each._tag === 'Exit')),
+                Stream.runDrain,
+                Effect.forkScoped,
+              )
+              yield* killing.write(encodeClientFrame({ _tag: 'Hello', token: options.record.token, after: 0 }))
+              yield* killing.write(encodeClientFrame({ _tag: 'Kill' }))
+              yield* Fiber.join(ended)
+            }),
+          ).pipe(Effect.timeout('10 seconds'), Effect.ignore),
+        )
+        const write = (text: string) => conn.write(encodeClientFrame({ _tag: 'Write', text }))
+        const endInput = conn.write(encodeClientFrame({ _tag: 'EndInput' }))
+        yield* Ref.set(writers, { kill, write, endInput })
+        if (!started) {
+          started = true
+          if (w.childPid === null) {
+            yield* options.authorize
+            yield* conn.write(encodeClientFrame({ _tag: 'Launch', input: options.launch.input, end: options.launch.end }))
+          }
+          // After the Launch, so a line written now follows the CLI's first input; still before `Launched`, so a server
+          // that leaves from here on stops what it launched.
+          if (options.onConnected !== undefined)
+            yield* options.onConnected({
+              printed: w.printed,
+              kill: currentKill,
+              write: text => Ref.get(writers).pipe(Effect.flatMap(current => current.write(text))),
+              endInput: Ref.get(writers).pipe(Effect.flatMap(current => current.endInput)),
+              ended: Deferred.await(done),
+            })
+          if (w.childPid !== null) {
+            child = w.childPid
+            attached = true
+            yield* options.onAttached({ childPid: w.childPid, kill: currentKill })
+          }
+        }
+        while (true) {
+          const maybe = yield* next
+          if (Option.isNone(maybe)) return { _tag: 'closed' as const }
+          const frame = maybe.value
+          if (frame._tag === 'Launched' && !attached) {
+            attached = true
+            child = frame.childPid
+            yield* options.onAttached({ childPid: frame.childPid, kill: currentKill })
+            continue
+          }
+          if (frame._tag === 'Line') {
+            yield* Effect.uninterruptible(
+              Effect.andThen(
+                options.onLine({ seq: frame.seq, text: frame.text, replay: frame.seq <= w.acked }),
+                Effect.andThen(
+                  Effect.sync(() => {
+                    cursor = Math.max(cursor ?? 0, frame.seq)
+                  }),
+                  conn.write(encodeClientFrame({ _tag: 'Ack', seq: frame.seq })),
+                ),
+              ),
+            )
+            if (options.until !== undefined && (yield* options.until(frame.text)))
+              return { _tag: 'done' as const, result: { exitCode: 0, signal: null, stderr: '' } }
+            continue
+          }
+          if (frame._tag === 'Exit') {
+            yield* Deferred.succeed(done, undefined)
+            return { _tag: 'done' as const, result: { exitCode: frame.exitCode, signal: frame.signal, stderr: frame.stderr.join('\n') } }
+          }
+        }
+      }),
+    )
+    if (outcome._tag === 'done') return outcome.result
+    // A closed connection while the keeper lives is a hiccup, not the turn's failure: reconnect from the last line
+    // handled. Only a dead keeper ends this attach, and its CLI has no owner left: stop it here by its process group.
+    if (!(yield* host.isAlive(options.record.pid))) {
+      yield* orphaned
+      yield* Deferred.succeed(done, undefined)
+      return yield* closed
     }
-    if (frame._tag === 'Line') {
-      yield* Effect.uninterruptible(
-        Effect.andThen(
-          options.onLine({ seq: frame.seq, text: frame.text, replay: frame.seq <= welcome.acked }),
-          conn.write(encodeClientFrame({ _tag: 'Ack', seq: frame.seq })),
-        ),
-      )
-      if (options.until !== undefined && (yield* options.until(frame.text))) return { exitCode: 0, signal: null, stderr: '' }
-      continue
-    }
-    if (frame._tag === 'Exit') return { exitCode: frame.exitCode, signal: frame.signal, stderr: frame.stderr.join('\n') }
+    yield* Effect.sleep(Duration.millis(50))
   }
 })
 
@@ -267,6 +348,7 @@ const readSpool = Effect.fn('keeper spool read')(function* (options: { readonly 
 const readSpoolFile = Effect.fn('keeper spool file read')(function* (file: string) {
   const fs = yield* FileSystem.FileSystem
   const text = yield* fs.readFileString(file).pipe(Effect.option)
+
   if (Option.isNone(text)) return Option.none<Spooled>()
   const lines: Array<{ readonly seq: number; readonly text: string }> = []
   let acked = 0

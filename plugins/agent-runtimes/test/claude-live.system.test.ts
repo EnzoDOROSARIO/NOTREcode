@@ -1,15 +1,19 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun, agentSteer } from '@notrecode/agent-loop'
-import { Kernel } from '@notrecode/kernel'
-import { runsGet, runsList, runsRecord, runsRecover, runsResume } from '@notrecode/runs'
+import { agentQueueAdd } from '@notrecode/agent-loop/queue'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { runsGet, runsList, runsRecord, runsRecover, runsResume, runsStart } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, Fiber, FileSystem, Option, Path, Schedule, Schema, type Scope } from 'effect'
-import { ExternalTurnOutput } from '@notrecode/agent-runtime-contracts'
+import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, Schema, type Scope } from 'effect'
+import { ExternalTurnInput, ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
 import { KeeperClient } from '../src/keeper/client.ts'
 import { KeeperTurns } from '../src/keeper/turns.ts'
 import { Host } from '@notrecode/host'
 import { ClaudeSessions } from '../src/claude-session.ts'
+import { steeredPartKind } from '../src/history.ts'
 import { agentExternalSessionsUnposted, agentExternalSessionsWake } from '../src/warm-unposted.ts'
 import { messagesOf, scratch, session, textOf, type Scratch } from './harness.ts'
 
@@ -39,6 +43,7 @@ const shim = (dirs: Scratch, fake: 'replay' | 'warm', environment: Readonly<Reco
       .join('')
     yield* fs.writeFileString(file, `#!/bin/sh\nexec env ${exports}'${process.execPath}' '${script}' "$@"\n`)
     yield* fs.chmod(file, 0o755)
+
     return file
   })
 
@@ -81,6 +86,7 @@ const sessionsOf = (home: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const names = yield* fs.readDirectory(path.join(home, 'agent-runtimes', 'keepers')).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+
     return names.filter(name => name.startsWith('session-') && name.endsWith('.json'))
   })
 
@@ -221,6 +227,91 @@ describe('warm Claude Code sessions', () => {
   )
 })
 
+describe('a background subagent between two turns of a warm Claude Code session', () => {
+  // Incident 2026-12-14 (sub-thread 1ce3d28e, seq 28 to 29): a background subagent worked on while no parent turn read
+  // the session, and nothing it printed then reached its own thread; the next turn read only from its own first line.
+  live('what it printed while no turn read the session reaches its own thread once, with the next turn', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const gate = path.join(path.dirname(dirs.home), 'subagent-gate')
+      const claude = yield* shim(dirs, 'warm', { FAKE_WARM_SUBAGENT_GATE: gate })
+      const outcome = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'background subagent' })
+          const first = yield* turn(thread.id, 'SUBAGENT start a helper')
+          assert.strictEqual(first.state, 'completed', first.reason ?? '')
+          yield* fs.writeFileString(gate, '')
+          // The subagent's line is in the session's spool: printed after the first turn settled, before the second.
+          const [name] = (yield* sessionsOf(dirs.home)).filter(each => !each.endsWith('.wake.json'))
+          yield* KeeperClient.readSpool({ home: dirs.home, runId: (name ?? '').slice(0, -'.json'.length) }).pipe(
+            Effect.map(spool => Option.exists(spool, each => each.lines.some(line => line.text.includes('between turns')))),
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: printed => printed }),
+            Effect.timeout('15 seconds'),
+          )
+          const second = yield* turn(thread.id, 'second message')
+          assert.strictEqual(second.state, 'completed', second.reason ?? '')
+          const links = (yield* messagesOf(thread.id))
+            .flatMap(message => message.parts)
+            .flatMap(part => (part._tag === 'Extension' && part.kind === 'agent.subagent-thread' ? [part.data] : []))
+          const own = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.String }))(links[0])
+
+          return { links: links.length, own: Option.isSome(own) ? textOf(yield* messagesOf(own.value.threadId)) : '' }
+        }),
+      )
+      assert.strictEqual(outcome.links, 1, 'the subagent got one thread of its own')
+      assert.strictEqual(outcome.own.split('subagent says hi between turns').length - 1, 1, 'its line between the turns reached its thread once')
+    }),
+  )
+})
+
+describe('pictures on a warm Claude Code turn', () => {
+  // Incident 2026-12-14 (thread dbe0ea6f, seq 260 and 261): two messages with a picture each went out in one turn, and
+  // only the last stdin line carried pictures, so the CLI read 260's "@Image1" as bare text.
+  live('each message written to the CLI carries its own pictures', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const images = path.join(path.dirname(dirs.home), 'images.log')
+      const claude = yield* shim(dirs, 'warm', { FAKE_WARM_IMAGES: images })
+      const outcome = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'two pictures' })
+          const post = (text: string, base64: string) =>
+            Effect.gen(function* () {
+              const stored = Schema.decodeUnknownSync(Schema.Struct({ uri: Schema.String, size: Schema.Number }))(
+                yield* kernel.invokeEncoded('artifacts.put', { base64, name: 'shot.png', thread: thread.id }),
+              )
+              return yield* kernel.invoke(messagesSend, {
+                thread: thread.id,
+                parts: [
+                  { _tag: 'Text', text },
+                  { _tag: 'AttachmentRef', uri: stored.uri, mediaType: 'image/png', name: 'shot.png', size: stored.size },
+                ],
+              })
+            })
+          const first = yield* post('first picture @Image1', 'AAEC')
+          const second = yield* post('second picture @Image1', 'AwQF')
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+
+          return { first: first.id, second: second.id, settled: yield* kernel.invoke(runsGet, { runId: run.runId }) }
+        }),
+      )
+      assert.strictEqual(outcome.settled.state, 'completed', outcome.settled.reason ?? '')
+      const lines = (yield* fs.readFileString(images)).split('\n').filter(Boolean)
+      assert.deepStrictEqual(lines, [`${outcome.first} AAEC`, `${outcome.second} AwQF`], 'each stdin line carries its own message’s picture')
+    }),
+  )
+})
+
 /** A recorded session replayed by the fake claude, a turn started on it, and a steer written while it runs. */
 const steered = (input: { readonly capture: string; readonly prompt: string; readonly steer: string; readonly mode: 'next-step' | 'now' }) =>
   Effect.gen(function* () {
@@ -249,9 +340,11 @@ const steered = (input: { readonly capture: string; readonly prompt: string; rea
             Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: detail => detail.state === 'completed' || detail.state === 'failed' }),
             Effect.timeout('20 seconds'),
           )
+
         return { steer, settled, text: textOf(yield* messagesOf(thread.id)) }
       }),
     )
+
     return { ...outcome, spawns: yield* spawnsOf(spawns) }
   })
 
@@ -327,18 +420,67 @@ describe('background tasks of a warm Claude Code session', () => {
           const record = yield* kernel.invoke(runsRecord, { runId: wake?.runId ?? '' })
           // While the task ran the thread had a run of its own saying so; the task's end settled it.
           const background = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code.background', threadId: thread.id })
+
+          // Owner 2026-12-14: the subagent opens as any other thread, the one its work is mirrored into, linked under this one.
+          const mirrored = (yield* messagesOf(thread.id))
+            .flatMap(message => message.parts)
+            .flatMap(part => (part._tag === 'Extension' && part.kind === 'agent.subagent-thread' ? [part.data] : []))
+          const ownThread = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.String }))(mirrored[0])
+          const ownMessages = Option.isSome(ownThread) ? yield* messagesOf(ownThread.value.threadId) : []
+          const posted = JSON.stringify(yield* messagesOf(thread.id))
+
           // The subagent's answer is the `Agent` call's tool result, posted by the wake run.
           return {
-            posted: JSON.stringify(yield* messagesOf(thread.id)),
+            posted,
             wakeEntry: record.entries.find(entry => entry.name === 'external-wake'),
             background: background.map(run => run.state),
+            mirrored: mirrored.length,
+            ownMessages: ownMessages.length,
           }
         }),
       )
       assert.include(outcome.posted, 'subagent finished its task', "the subagent's late result is on the thread")
+      assert.strictEqual(outcome.mirrored, 1, 'the subagent got one thread of its own')
+      assert.isAbove(outcome.ownMessages, 0, 'its work reads in its own thread')
+      // The wake turn says what started it, so the timeline draws it apart from the turn before (owner 2026-12-13).
+      assert.include(outcome.posted, '"kind":"agent.turn-trigger","data":{"source":"task","text":"subagent finished its task"}')
       assert.deepInclude(outcome.wakeEntry?.data, { taskIds: ['a882e6aa1e60086d9'] })
       assert.deepStrictEqual(outcome.background, ['completed'], 'the background work showed as its own run until the task reported')
       assert.lengthOf(yield* spawnsOf(spawns), 1, 'the same claude answered both')
+    }),
+  )
+
+  // Owner 2026-12-14: a subagent's own command ending woke the parent thread, whose wake turn read "Background task
+  // finished" with that command, then "Working · Thinking" for minutes: the CLI starts no turn for a subagent's own task.
+  live("a subagent's own command ending neither wakes the thread nor names the turn the subagent's end starts", () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const path = yield* Path.Path
+      const spawns = path.join(path.dirname(dirs.home), 'spawns.log')
+      const capture = yield* path.fromFileUrl(new URL('./fixtures/claude-live/subagent-own-command-late.ndjson', import.meta.url))
+      const claude = yield* shim(dirs, 'replay', { FAKE_CLAUDE_CAPTURE: capture, FAKE_CLI_SPAWNS: spawns })
+      const outcome = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'subagent command' })
+          const first = yield* turn(thread.id, 'BG-AGENT start the background task')
+          assert.strictEqual(first.state, 'completed', first.reason ?? '')
+          const wake = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code' }).pipe(
+            Effect.map(runs => runs.find(run => run.runId !== first.runId && run.threadId === thread.id && run.state === 'completed')),
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: run => run !== undefined }),
+            Effect.timeout('20 seconds'),
+          )
+          const record = yield* kernel.invoke(runsRecord, { runId: wake?.runId ?? '' })
+
+          return { posted: JSON.stringify(yield* messagesOf(thread.id)), wakeEntry: record.entries.find(entry => entry.name === 'external-wake') }
+        }),
+      )
+      assert.include(outcome.posted, '"kind":"agent.turn-trigger","data":{"source":"task","text":"subagent finished its task"}')
+      assert.notInclude(outcome.posted, '"text":"jj workspace add --name legacy-config"', "the subagent's command is not the parent's trigger")
+      // The wake is the subagent's end: the parent turn never waited on the subagent's own command.
+      assert.deepInclude(outcome.wakeEntry?.data, { taskIds: ['a882e6aa1e60086d9'] })
     }),
   )
 
@@ -418,6 +560,7 @@ describe('Now on a warm Claude Code turn', () => {
               Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: detail => detail.state === 'completed' || detail.state === 'failed' }),
               Effect.timeout('20 seconds'),
             )
+
           return { queued, now, settled, text: textOf(yield* messagesOf(thread.id)) }
         }),
       )
@@ -433,12 +576,135 @@ describe('Now on a warm Claude Code turn', () => {
   )
 })
 
+describe('a message that arrives as a warm Claude Code turn ends', () => {
+  // Incident 2026-12-14 (thread dbe0ea6f, seq 260): the queue sent its row the moment the turn completed; agent.run found
+  // the finished turn's claim still recorded, joined it and started nothing, so the message sat unanswered.
+  live('a message the queue sends when the turn completes starts the next turn, answered once', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_GATE: files.gate, FAKE_WARM_INPUTS: files.inputs })
+      const outcome = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'queued at the end' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'held turn' }] })
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code' })
+          yield* Effect.sync(() => ClaudeSessions.turnOf(run.runId)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn !== undefined }),
+            Effect.timeout('15 seconds'),
+          )
+          const queued = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'queued while the turn ran' })
+          assert.isNull(queued.sent, 'the turn still ran: the message waits in the queue')
+          yield* fs.writeFileString(files.gate, '')
+          const text = yield* messagesOf(thread.id).pipe(
+            Effect.map(textOf),
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: each => each.includes('echo: queued while the turn ran') }),
+            Effect.timeout('20 seconds'),
+            Effect.catchTag('TimeoutError', () => Effect.map(messagesOf(thread.id), textOf)),
+          )
+          const turns = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code', threadId: thread.id, limit: 10 })
+
+          return { text, turns }
+        }),
+      )
+      assert.include(outcome.text, 'echo: queued while the turn ran', 'a turn answered the queued message')
+      assert.strictEqual(outcome.text.split('echo: queued while the turn ran').length - 1, 1, 'its answer was posted once')
+      assert.lengthOf(outcome.turns, 2, 'the queued message started a turn of its own')
+      const read = (yield* fs.readFileString(files.inputs)).split('\n').filter(Boolean)
+      assert.strictEqual(read.length, new Set(read).size, 'no message was written to the CLI twice')
+    }),
+  )
+
+  live('a steer still posting when the turn reads its last result is answered by that turn, once', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const posting = yield* Deferred.make<void>()
+      const posted = yield* Deferred.make<void>()
+      // Holds the steer's post, so the turn reads its last result while the steer is between its check and its write.
+      const heldSteerPost = definePlugin({
+        id: 'test-held-steer-post',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(messagesSend).around({
+            name: 'hold-steer-post',
+            wrap: next => input =>
+              input.parts.some(part => part._tag === 'Extension' && part.kind === steeredPartKind)
+                ? Effect.andThen(Effect.andThen(Deferred.succeed(posting, undefined), Deferred.await(posted)), next(input))
+                : next(input),
+          }),
+        ]),
+      })
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_GATE: files.gate, FAKE_WARM_INPUTS: files.inputs })
+      const outcome = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true }, plugins: [heldSteerPost] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'steer at the end' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'held turn' }] })
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code' })
+          yield* Effect.sync(() => ClaudeSessions.turnOf(run.runId)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn !== undefined }),
+            Effect.timeout('15 seconds'),
+          )
+          const steer = yield* Effect.forkChild(kernel.invoke(agentSteer, { runId: run.runId, text: 'late steer', mode: 'next-step' }))
+          yield* Deferred.await(posting)
+          yield* fs.writeFileString(files.gate, '')
+          // The turn has read its own answer; before the fix it then settled and stopped following its CLI.
+          yield* messagesOf(thread.id).pipe(
+            Effect.map(textOf),
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: each => each.includes('echo: held turn') }),
+            Effect.timeout('15 seconds'),
+          )
+          const followedThrough = yield* Effect.sync(() => ClaudeSessions.turnOf(run.runId)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn === undefined }),
+            Effect.timeout('2 seconds'),
+            Effect.as(false),
+            Effect.catchTag('TimeoutError', () => Effect.succeed(true)),
+          )
+          yield* Deferred.succeed(posted, undefined)
+          // Before the fix the steer wrote to the connection the settled turn had closed, and never returned.
+          const steered = yield* Fiber.join(steer).pipe(Effect.timeout('10 seconds'), Effect.option)
+          assert.isTrue(Option.isSome(steered), 'the steer returned')
+          const text = yield* messagesOf(thread.id).pipe(
+            Effect.map(textOf),
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: each => each.includes('echo: late steer') }),
+            Effect.timeout('20 seconds'),
+            Effect.catchTag('TimeoutError', () => Effect.map(messagesOf(thread.id), textOf)),
+          )
+          const settled = yield* kernel
+            .invoke(runsGet, { runId: run.runId })
+            .pipe(
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: detail => detail.state === 'completed' || detail.state === 'failed' }),
+              Effect.timeout('20 seconds'),
+            )
+
+          return { text, settled, followedThrough }
+        }),
+      )
+      assert.isTrue(outcome.followedThrough, 'the turn kept following its CLI while the steer was posting')
+      assert.strictEqual(outcome.settled.state, 'completed', outcome.settled.reason ?? '')
+      assert.include(outcome.text, 'echo: late steer', 'a turn read and posted the steer’s answer')
+      assert.strictEqual(outcome.text.split('echo: late steer').length - 1, 1, 'its answer was posted once')
+      const read = (yield* fs.readFileString(files.inputs)).split('\n').filter(Boolean)
+      assert.strictEqual(read.length, new Set(read).size, 'no message was written to the CLI twice')
+    }),
+  )
+})
+
 /** Files beside a scratch home the warm fake reads and writes. */
 const filesOf = (dirs: Scratch) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
+
     const beside = (name: string) => path.join(path.dirname(dirs.home), name)
-    return { spawns: beside('spawns.log'), gate: beside('gate'), tasks: beside('task-gate'), inputs: beside('inputs.log') }
+    return { spawns: beside('spawns.log'), gate: beside('gate'), tasks: beside('task-gate'), report: beside('report-gate'), inputs: beside('inputs.log') }
   })
 
 /**
@@ -460,6 +726,7 @@ const serverDiesMidTurn = (threadTitle: string, text: string) =>
     // its session's keeper, or the drain waits out its cap (incident 2026-12-12-stuck-warm).
     assert.include(KeeperTurns.handOver(), runId)
     yield* Fiber.interrupt(drive)
+
     return { threadId: thread.id, runId }
   })
 
@@ -479,6 +746,7 @@ const sessionKeeper = (home: string) =>
     const live = Option.getOrThrow(record)
     // A signal to process group 0 would be this test's own: no CLI pid is a failure, never a fallback.
     if (live.childPid === null) return yield* Effect.die('the session keeper never named its CLI')
+
     return { ...live, childPid: live.childPid }
   })
 
@@ -499,6 +767,7 @@ describe('a warm Claude Code turn across a server crash', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const run = yield* kernel.invoke(runsResume, { runId: crashed.runId })
+
           return { run, text: textOf(yield* messagesOf(crashed.threadId)) }
         }),
       )
@@ -534,6 +803,7 @@ describe('a warm Claude Code turn across a server crash', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const run = yield* kernel.invoke(runsResume, { runId: crashed.runId })
+
           return { run, text: textOf(yield* messagesOf(crashed.threadId)) }
         }),
       )
@@ -564,6 +834,57 @@ describe('a warm Claude Code turn across a server crash', () => {
     }),
   )
 
+  live('a steer during the turn survives a takeover: the next drive re-attaches and the turn settles, answering once', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_GATE: files.gate, FAKE_WARM_INPUTS: files.inputs })
+      const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } }
+      const crashed = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'steer across a takeover' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          const runId = globalThis.crypto.randomUUID()
+          const drive = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', runId, wait: true }))
+          yield* Effect.sync(() => ClaudeSessions.turnOf(runId)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn !== undefined }),
+            Effect.timeout('15 seconds'),
+          )
+          yield* kernel.invoke(agentSteer, { runId, text: 'STEER also mention this', mode: 'next-step' })
+          // The CLI read the steer's line (it joined the running turn) before this server left.
+          yield* fs.readFileString(files.inputs).pipe(
+            Effect.map(text => text.split('\n').filter(Boolean)),
+            Effect.orElseSucceed((): ReadonlyArray<string> => []),
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: lines => lines.length === 2 }),
+            Effect.timeout('15 seconds'),
+          )
+          assert.include(KeeperTurns.handOver(), runId)
+          yield* Fiber.interrupt(drive)
+
+          return { threadId: thread.id, runId }
+        }),
+      )
+      // The CLI answers both lines while no server listens; the next server adopts the turn from its keeper.
+      yield* fs.writeFileString(files.gate, '')
+      const resumed = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const run = yield* kernel.invoke(runsResume, { runId: crashed.runId }).pipe(Effect.timeout('30 seconds'))
+
+          return { run, text: textOf(yield* messagesOf(crashed.threadId)) }
+        }),
+      )
+      assert.strictEqual(resumed.run.state, 'completed', resumed.run.reason ?? '')
+      assert.strictEqual(resumed.text.split('echo: first').length - 1, 1, 'the answer was posted once')
+      assert.strictEqual(resumed.text.split('echo: STEER also mention this').length - 1, 1, "the steer's answer was posted once")
+    }),
+  )
+
   live('a wake pending when the server stopped is followed by the next server', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
@@ -586,6 +907,7 @@ describe('a warm Claude Code turn across a server crash', () => {
           assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
           // The pending wake is written down before this server stops.
           yield* wakesOf.pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: names => names.length > 0 }), Effect.timeout('10 seconds'))
+
           return thread.id
         }),
       )
@@ -631,6 +953,7 @@ describe('a warm Claude Code turn across a server crash', () => {
           const thread = yield* kernel.invoke(threadsCreate, { title: 'unposted' })
           assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
           yield* wakesOf.pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: names => names.length > 0 }), Effect.timeout('10 seconds'))
+
           return thread.id
         }),
       )
@@ -848,10 +1171,9 @@ describe('warm sessions with a process killed', () => {
     }),
   )
 
-  // Incident 2026-12-12-stuck-warm: a wake's drive attached to the session (the newest wins), the turn it cut off failed,
-  // the wake read that turn's answer, and the next run wrote the same message again; claude dropped it, and the run stayed
-  // `running` for an hour.
-  live('a turn cut off by a newer attach fails once, and the next run settles from the answer the session already gave', () =>
+  // Incident 2026-12-12-stuck-warm, fixed 2026-12-15: a second reader (a wake turn's attach) cut off the live turn's
+  // connection, failing it. Several readers now share the session's lines; the live turn completes, answering once.
+  live('a reader attaching beside a live turn reads the same lines without cutting the turn off', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* reapedAtEnd(dirs.home)
@@ -862,7 +1184,7 @@ describe('warm sessions with a process killed', () => {
         { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const thread = yield* kernel.invoke(threadsCreate, { title: 'cut off by a newer attach' })
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'read beside a live turn' })
           yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
           const runId = globalThis.crypto.randomUUID()
           const drive = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', runId, wait: true }))
@@ -871,31 +1193,281 @@ describe('warm sessions with a process killed', () => {
             Effect.timeout('15 seconds'),
           )
           const record = yield* sessionKeeper(dirs.home)
-          // Another drive attaches, as a wake does: the turn's connection closes before claude printed anything for its
-          // message, and the answer comes while only the newcomer reads.
-          yield* Effect.scoped(
-            KeeperClient.attach({
-              record,
-              authorize: Effect.void,
-              launch: { input: null, end: false },
-              after: null,
-              onLine: () => Effect.void,
-              onAttached: () => Effect.void,
-              onConnected: () => fs.writeFileString(files.gate, '').pipe(Effect.orDie),
-              until: text => Effect.succeed(text.includes('"type":"result"')),
-            }),
-          )
-          const cut = yield* Fiber.join(drive).pipe(Effect.flatMap(run => kernel.invoke(runsGet, { runId: run.runId })))
-          assert.strictEqual(cut.state, 'failed', 'the turn whose connection closed fails')
-          const next = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true }).pipe(
-            Effect.timeout('15 seconds'),
-            Effect.flatMap(run => kernel.invoke(runsGet, { runId: run.runId })),
-          )
-          assert.strictEqual(next.state, 'completed', next.reason ?? '')
+          // Another reader attaches beside the turn and reads to the result while opening the gate.
+          const reader = yield* KeeperClient.attach({
+            record,
+            authorize: Effect.void,
+            launch: { input: null, end: false },
+            after: null,
+            control: false,
+            onLine: () => Effect.void,
+            onAttached: () => Effect.void,
+            onConnected: () => fs.writeFileString(files.gate, '').pipe(Effect.orDie),
+            until: text => Effect.succeed(text.includes('"type":"result"')),
+          }).pipe(Effect.scoped)
+          assert.strictEqual(reader.exitCode, 0)
+          const done = yield* Fiber.join(drive).pipe(Effect.flatMap(run => kernel.invoke(runsGet, { runId: run.runId })))
+          assert.strictEqual(done.state, 'completed', done.reason ?? '')
+          assert.strictEqual(textOf(yield* messagesOf(thread.id)).split('echo: first').length - 1, 1, 'the answer was posted once')
         }),
       )
       assert.lengthOf(yield* spawnsOf(files.spawns), 1, 'the session kept its one claude')
       assert.lengthOf(yield* spawnsOf(files.inputs), 1, 'the message was written to claude once')
+    }),
+  )
+
+  // Bug B (2026-12-15 11:12): a background task of the session reported while a live turn of the thread was attached;
+  // the wake run that started attached over that turn and failed it. The live turn already reads the session, so the
+  // wake does not start beside it, and the background result reaches the thread through the live turn.
+  live('a background task that reports during a live turn folds into that turn: no wake run and no failure', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', {
+        FAKE_CLI_SPAWNS: files.spawns,
+        FAKE_WARM_GATE: files.gate,
+        FAKE_WARM_TASK_GATE: files.tasks,
+        FAKE_WARM_INPUTS: files.inputs,
+      })
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'background during a live turn' })
+          yield* fs.writeFileString(files.gate, '')
+          assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
+          // The next turn is held before its result, while the background task still runs.
+          yield* fs.remove(files.gate)
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'second' }] })
+          const runId = globalThis.crypto.randomUUID()
+          const live = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', runId, wait: true }))
+          yield* Effect.sync(() => ClaudeSessions.turnOf(runId)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: each => each !== undefined }),
+            Effect.timeout('15 seconds'),
+          )
+          yield* Effect.sync(() => spawnsOf(files.inputs)).pipe(
+            Effect.flatten,
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: lines => lines.length >= 2 }),
+            Effect.timeout('15 seconds'),
+          )
+          // The background task reports while the live turn is attached.
+          yield* fs.writeFileString(files.tasks, '')
+          yield* messagesOf(thread.id).pipe(
+            Effect.map(messages => textOf(messages)),
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: text => text.includes('noted the background result') }),
+            Effect.timeout('15 seconds'),
+          )
+          yield* fs.writeFileString(files.gate, '')
+          const done = yield* Fiber.join(live).pipe(Effect.flatMap(run => kernel.invoke(runsGet, { runId: run.runId })))
+          assert.strictEqual(done.state, 'completed', done.reason ?? '')
+          const wakes = (yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code', limit: 50 })).filter(run => run.runId.startsWith('wake-'))
+          assert.deepStrictEqual(
+            wakes.map(run => run.runId),
+            [],
+            'a wake run started beside the live turn on the same session',
+          )
+          const text = textOf(yield* messagesOf(thread.id))
+          assert.strictEqual(text.split('echo: second').length - 1, 1)
+          assert.strictEqual(text.split('noted the background result').length - 1, 1)
+        }),
+      )
+    }),
+  )
+
+  // Bug B, a wake run started while a live turn already reads the session (2026-12-15 11:12: wake-session-…-366): the
+  // wake attached over the live turn's connection and one of them failed. A wake now folds into the live turn: it
+  // completes quietly, the live turn posts what is left once, and no connection is closed under anyone.
+  live('a wake run started while a live turn reads the session folds into it, nothing failing and nothing twice', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', {
+        FAKE_CLI_SPAWNS: files.spawns,
+        FAKE_WARM_GATE: files.gate,
+        FAKE_WARM_TASK_GATE: files.tasks,
+        FAKE_WARM_REPORT_GATE: files.report,
+        FAKE_WARM_INPUTS: files.inputs,
+      })
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'wake run beside a live turn' })
+          yield* fs.writeFileString(files.gate, '')
+          assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
+          const record = yield* sessionKeeper(dirs.home)
+          const first = (yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code', threadId: thread.id, limit: 20 })).find(
+            run => !run.runId.startsWith('wake-'),
+          )
+          const firstDetail = yield* kernel.invoke(runsGet, { runId: first?.runId ?? '' })
+          const after = Option.getOrElse(
+            yield* KeeperClient.readSpool({ home: dirs.home, runId: record.runId }).pipe(Effect.map(spool => Option.map(spool, each => each.lines.length))),
+            () => 0,
+          )
+          // The live turn starts and is held before its result.
+          yield* fs.remove(files.gate)
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'second' }] })
+          const runId = globalThis.crypto.randomUUID()
+          const live = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', runId, wait: true }))
+          yield* Effect.sync(() => ClaudeSessions.turnOf(runId)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: each => each !== undefined }),
+            Effect.timeout('15 seconds'),
+          )
+          // A wake run for the session starts while the live turn is attached: it folds instead of attaching over it.
+          const base = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(firstDetail.input)
+          const wakeInput = Schema.decodeUnknownSync(ExternalTurnInput)({ ...base, wake: { keeperId: record.runId, after } })
+          const wakeRun = yield* kernel.invoke(runsStart, {
+            kind: 'agent.external.claude-code',
+            runId: 'wake-while-live',
+            input: wakeInput,
+            threadId: thread.id,
+          })
+          assert.strictEqual(wakeRun.state, 'completed', wakeRun.reason ?? '')
+          // The background task reports while the live turn is attached; its answer reaches the thread once.
+          yield* fs.writeFileString(files.tasks, '')
+          yield* fs.writeFileString(files.report, '')
+          yield* messagesOf(thread.id).pipe(
+            Effect.map(messages => textOf(messages)),
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: text => text.includes('noted the background result') }),
+            Effect.timeout('15 seconds'),
+          )
+          yield* fs.writeFileString(files.gate, '')
+          const done = yield* Fiber.join(live).pipe(Effect.flatMap(run => kernel.invoke(runsGet, { runId: run.runId })))
+          assert.strictEqual(done.state, 'completed', done.reason ?? '')
+          const text = textOf(yield* messagesOf(thread.id))
+          assert.strictEqual(text.split('echo: second').length - 1, 1)
+          assert.strictEqual(text.split('noted the background result').length - 1, 1)
+        }),
+      )
+    }),
+  )
+})
+
+describe('a wake run across a server stop', () => {
+  /** Starts a BACKGROUND task, lets it report through `task_notification`, and leaves its wake run waiting for the result. */
+  const wakeWaitingAtStop = (options: { readonly dirs: Scratch; readonly claude: string; readonly fs: FileSystem.FileSystem; readonly tasks: string }) =>
+    session(
+      {
+        ...options.dirs,
+        mode: 'claude' as const,
+        keepers: true,
+        claudeBinary: options.claude,
+        runtimeOptions: { claudeSessions: true },
+      },
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'wake across a stop' })
+        assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
+        yield* options.fs.writeFileString(options.tasks, '')
+        yield* Effect.repeat(
+          Effect.gen(function* () {
+            const runs = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code', threadId: thread.id, limit: 20 })
+
+            return runs.find(run => run.runId.startsWith('wake-'))
+          }),
+          { schedule: Schedule.spaced('50 millis'), until: wake => wake !== undefined },
+        ).pipe(Effect.timeout('15 seconds'))
+        KeeperTurns.handOver()
+
+        return thread.id
+      }),
+    )
+
+  // Bug A (2026-12-15 01:43): the keeper outlived the server, yet the next server failed the wake run instead of
+  // re-attaching to the live session from the wake's `after` line.
+  live('the next server adopts a wake run running at the stop from its live keeper, answering once', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks, FAKE_WARM_REPORT_GATE: files.report })
+      const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } }
+      const threadId = yield* wakeWaitingAtStop({ dirs, claude, fs, tasks: files.tasks })
+      // The CLI prints the late answer while no server listens; the live keeper holds it.
+      yield* fs.writeFileString(files.report, '')
+      const adopted = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* messagesOf(threadId).pipe(
+            Effect.map(messages => textOf(messages)),
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: text => text.includes('noted the background result') }),
+            Effect.timeout('20 seconds'),
+          )
+          const runs = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code', threadId, limit: 20 })
+          const wake = runs.find(run => run.runId.startsWith('wake-'))
+          const detail = yield* Effect.repeat(
+            Effect.gen(function* () {
+              const found = yield* kernel.invoke(runsGet, { runId: wake?.runId ?? '' }).pipe(Effect.option)
+
+              return Option.getOrUndefined(found)
+            }),
+            { schedule: Schedule.spaced('50 millis'), until: run => run !== undefined && run.state !== 'running' },
+          ).pipe(Effect.timeout('20 seconds'))
+
+          return { detail, text: textOf(yield* messagesOf(threadId)) }
+        }),
+      )
+      assert.strictEqual(adopted.detail?.state, 'completed', adopted.detail?.reason ?? '')
+      assert.strictEqual(adopted.text.split('noted the background result').length - 1, 1, 'the late answer was posted once')
+      assert.lengthOf(yield* spawnsOf(files.spawns), 1, 'the adopted wake read the session keeper, not a second claude')
+    }),
+  )
+
+  // Bug A, keeper gone too: the wake settles quietly from its spool's unposted lines, never a scary failure.
+  live('a wake run whose keeper is gone settles quietly and posts the spool answer once, not failed', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const host = yield* Host
+      const path = yield* Path.Path
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks, FAKE_WARM_REPORT_GATE: files.report })
+      const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } }
+      const threadId = yield* wakeWaitingAtStop({ dirs, claude, fs, tasks: files.tasks })
+      const record = yield* sessionKeeper(dirs.home)
+      // The CLI prints the late answer into the spool while no server reads; then keeper and CLI die (a reboot).
+      yield* fs.writeFileString(files.report, '')
+      yield* KeeperClient.readSpool({ home: dirs.home, runId: record.runId }).pipe(
+        Effect.map(spool => Option.exists(spool, each => each.lines.some(line => line.text.includes('noted the background result')))),
+        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: done => done }),
+        Effect.timeout('15 seconds'),
+      )
+      yield* host.signalGroup({ pid: record.childPid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+      yield* host.signal({ pid: record.pid, signal: 'SIGKILL' })
+      yield* host.isAlive(record.pid).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }), Effect.timeout('10 seconds'))
+      const settled = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* messagesOf(threadId).pipe(
+            Effect.map(messages => textOf(messages)),
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: text => text.includes('noted the background result') }),
+            Effect.timeout('20 seconds'),
+          )
+          const runs = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code', threadId, limit: 20 })
+          const wake = runs.find(run => run.runId.startsWith('wake-'))
+          const detail = yield* Effect.repeat(
+            Effect.gen(function* () {
+              const found = yield* kernel.invoke(runsGet, { runId: wake?.runId ?? '' }).pipe(Effect.option)
+
+              return Option.getOrUndefined(found)
+            }),
+            { schedule: Schedule.spaced('50 millis'), until: run => run !== undefined && run.state !== 'running' },
+          ).pipe(Effect.timeout('20 seconds'))
+
+          return { detail, text: textOf(yield* messagesOf(threadId)) }
+        }),
+      )
+      assert.strictEqual(settled.detail?.state, 'completed', settled.detail?.reason ?? '')
+      assert.strictEqual(settled.text.split('noted the background result').length - 1, 1, 'the spool answer was posted once')
+      assert.isFalse(yield* fs.exists(KeeperClient.spoolOf({ path, home: dirs.home, runId: record.runId })), 'the settled wake cleaned its keeper spool')
     }),
   )
 })

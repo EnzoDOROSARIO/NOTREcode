@@ -127,6 +127,7 @@ export class LoadProviders extends Command.Service<LoadProviders>()('add-account
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       // An installation without the models plugin offers the subscriptions alone.
       return () =>
         client.invoke(modelsProviders, {}).pipe(
@@ -146,6 +147,7 @@ export class Prepare extends Command.Service<Prepare>()('add-account/Prepare', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: { readonly kind: CliKind; readonly name: string; readonly profileDir: string; readonly replaces: string; readonly intent: string }) => {
         const idempotencyKey = input.intent === '' ? Intent.fresh() : input.intent
         return Effect.gen(function* () {
@@ -153,6 +155,7 @@ export class Prepare extends Command.Service<Prepare>()('add-account/Prepare', {
           const fields = { kind: input.kind, enabled: false, displayName: input.name, idempotencyKey }
           const account = yield* client.invoke(accountsAdd, input.profileDir === '' ? fields : { ...fields, profileDir: input.profileDir })
           const login = yield* client.invoke(accountsLogin, { account: account.id })
+
           return AddAccountMessage.Prepared({ account: account.id, shell: login.shell, profileDir: input.profileDir })
           // The account it added stays (a failed sign-in line is read again), so a retry with the same key finds it.
         }).pipe(Effect.catch(error => Effect.succeed(AddAccountMessage.Failed({ message: describeError(error), intent: idempotencyKey }))))
@@ -169,6 +172,7 @@ export class Discard extends Command.Service<Discard>()('add-account/Discard', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ account, close }: { readonly account: string; readonly close: boolean }) =>
         client.invoke(accountsRemove, { account, confirm: true, deleteProfile: true }).pipe(
           Effect.as(AddAccountMessage.Discarded({ close })),
@@ -187,10 +191,12 @@ export class Verify extends Command.Service<Verify>()('add-account/Verify', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ account, name }: { readonly account: string; readonly name: string }) =>
         Effect.gen(function* () {
           yield* client.invoke(accountsUpdate, { account, displayName: name })
           yield* client.invoke(accountsEnable, { account, verify: true })
+
           return AddAccountMessage.Verified({ account })
         }).pipe(Effect.catch(failed))
     }),
@@ -205,6 +211,7 @@ export class AddKey extends Command.Service<AddKey>()('add-account/AddKey', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: { readonly provider: string; readonly name: string; readonly key: Redacted.Redacted<string>; readonly intent: string }) => {
         const idempotencyKey = input.intent === '' ? Intent.fresh() : input.intent
         return Effect.gen(function* () {
@@ -225,6 +232,7 @@ export class AddKey extends Command.Service<AddKey>()('add-account/AddKey', {
           yield* client
             .invoke(accountsEnable, { account: account.id, verify: true })
             .pipe(Effect.tapError(() => client.invoke(accountsRemove, { account: account.id, confirm: true }).pipe(Effect.ignore)))
+
           return AddAccountMessage.Verified({ account: account.id })
           // A key that did not verify removed its account: the next try is a new add, with a new key.
         }).pipe(Effect.catch(failed))
@@ -567,16 +575,15 @@ export const AddAccountDialogNoDeps = AddAccountDef.make({
                 .on('blur', AddAccountMessage.FinishedName())
                 .on('keydown', ({ key }) => (key === 'Enter' || key === 'Escape' ? AddAccountMessage.FinishedName() : undefined))
             : h.p.class(styles.name).attr('data-add-name', '').children(model.name),
-          model.editingName
-            ? null
-            : h.button
-                .attr('type', 'button')
-                .attr('aria-label', 'Rename account')
-                .attr('data-tip', 'Rename')
-                .attr('data-add-rename', '')
-                .class(buttonClasses.iconSm)
-                .on('click', AddAccountMessage.PressedEditName())
-                .children(h.span.class(panelGlyphs.pencil).attr('aria-hidden', 'true')),
+          !model.editingName &&
+            h.button
+              .attr('type', 'button')
+              .attr('aria-label', 'Rename account')
+              .attr('data-tip', 'Rename')
+              .attr('data-add-rename', '')
+              .class(buttonClasses.iconSm)
+              .on('click', AddAccountMessage.PressedEditName())
+              .children(h.span.class(panelGlyphs.pencil).attr('aria-hidden', 'true')),
         )
       const modes =
         kind === null || !keyProviders.has(kind)
@@ -682,16 +689,15 @@ export const AddAccountDialogNoDeps = AddAccountDef.make({
           modes,
           ...(model.mode === 'subscription' && kind !== null ? subscription(kind) : apiKey),
           fold({ name: 'how', label: 'How this works', open: model.howOpen, onToggle: AddAccountMessage.ToggledHow() }),
-          model.howOpen
-            ? h.p
-                .attr('id', id('how'))
-                .class(styles.note)
-                .children(
-                  model.mode === 'subscription'
-                    ? "The sign-in runs in the provider's official CLI, inside this account's own private profile, and notrecode never reads its tokens. Verify asks that CLI whether it is signed in and adds the account only then; Cancel removes the profile again."
-                    : 'The key goes to the first ready secret store on this machine and is resolved on the server when a model is called. The account holds only its secret: reference and is added once that reference resolves.',
-                )
-            : null,
+          model.howOpen &&
+            h.p
+              .attr('id', id('how'))
+              .class(styles.note)
+              .children(
+                model.mode === 'subscription'
+                  ? "The sign-in runs in the provider's official CLI, inside this account's own private profile, and notrecode never reads its tokens. Verify asks that CLI whether it is signed in and adds the account only then; Cancel removes the profile again."
+                  : 'The key goes to the first ready secret store on this machine and is resolved on the server when a model is called. The account holds only its secret: reference and is added once that reference resolves.',
+              ),
         )
     }
     return Dialog(h, {
@@ -730,19 +736,18 @@ export const AddAccountDialogNoDeps = AddAccountDef.make({
                         .children(h.span.class(panelGlyphs.close).attr('aria-hidden', 'true')),
                     ),
                   step._tag === 'choose' ? chooser() : connect(step.choice),
-                  model.busy === 'preparing' ? h.p.class(styles.note).attr('role', 'status').children('Preparing a private profile…') : null,
-                  model.error === '' ? null : h.p.attr('role', 'alert').attr('data-add-error', '').class(inlineError).children(model.error),
+                  model.busy === 'preparing' && h.p.class(styles.note).attr('role', 'status').children('Preparing a private profile…'),
+                  model.error !== '' && h.p.attr('role', 'alert').attr('data-add-error', '').class(inlineError).children(model.error),
                   h.div
                     .class(styles.footer)
                     .children(
-                      step._tag === 'connect'
-                        ? h.button
-                            .attr('type', 'button')
-                            .attr('data-add-back', '')
-                            .class(buttonClasses.ghost)
-                            .on('click', AddAccountMessage.PressedBack())
-                            .children('Back')
-                        : null,
+                      step._tag === 'connect' &&
+                        h.button
+                          .attr('type', 'button')
+                          .attr('data-add-back', '')
+                          .class(buttonClasses.ghost)
+                          .on('click', AddAccountMessage.PressedBack())
+                          .children('Back'),
                       h.button
                         .attr('type', 'button')
                         .attr('data-add-cancel', '')

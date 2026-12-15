@@ -14,6 +14,7 @@ const workspace = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(root, 'kept.md'), 'kept base\n')
   yield* fs.writeFileString(path.join(root, 'same.md'), 'same base\n')
   yield* fs.writeFileString(path.join(root, 'gone.md'), 'gone base\n')
+
   return root
 })
 

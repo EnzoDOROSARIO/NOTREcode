@@ -1,7 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, CallerOwner, definePlugin, type KernelShape, type Participant, withInvocation } from '@notrecode/kernel'
+import { CallerGrant, CallerOwner, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
-import { awaitEvent, runChild, runKind, runsChildren, runsGet, runsKinds, runsList, runsResume, runsStart } from '../src/index.ts'
+import { awaitEvent, runChild, runKind } from '../src/authoring.ts'
+import { runsChildren, runsGet, runsKinds, runsList, runsResume, runsStart } from '../src/index.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 
 const ownerKind = 'fixture.owner-only'

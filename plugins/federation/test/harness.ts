@@ -1,13 +1,14 @@
-import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { messagesWatch, type MessagesEvent, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
-import { type InvokeError } from '@notrecode/kernel'
+import { type InvokeError } from '@notrecode/kernel/errors'
 import { Context, Effect, FileSystem, Layer, Path, Queue, Schema, type Cause, type Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import type { FederatedParticipant, SignedCapability } from '../src/contracts.ts'
 import { type Installation, startInstallation } from '../src/node.ts'
 import { type RequestPayload, RequestWire } from '../src/wire.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export { startInstallation, type Installation } from '../src/node.ts'
 
@@ -24,6 +25,7 @@ export const startPair = Effect.gen(function* () {
   const directory = yield* temporaryDirectory
   const a = yield* startNamed(path, directory, 'a')
   const b = yield* startNamed(path, directory, 'b')
+
   return { directory, a, b, pathOf: (name: string) => path.join(directory, `${name}.sqlite`) }
 })
 
@@ -34,6 +36,7 @@ export const startTrio = Effect.gen(function* () {
   const a = yield* startNamed(path, directory, 'a')
   const b = yield* startNamed(path, directory, 'b')
   const c = yield* startNamed(path, directory, 'c')
+
   return { directory, a, b, c, pathOf: (name: string) => path.join(directory, `${name}.sqlite`) }
 })
 
@@ -84,6 +87,7 @@ export const watchMessages = (
       Effect.catch(error => Queue.fail(queue, error)),
       Effect.forkScoped,
     )
+
     const seqsUntil = (count: number) =>
       Effect.gen(function* () {
         const seqs: Array<number> = []
@@ -91,6 +95,7 @@ export const watchMessages = (
           const event = yield* Queue.take(queue)
           seqs.push(...seqsOf(event))
         }
+
         return seqs
       })
     const textsUntil = (count: number) =>
@@ -100,6 +105,7 @@ export const watchMessages = (
           const event = yield* Queue.take(queue)
           values.push(...textsOf(event))
         }
+
         return values
       })
     const messagesUntil = (count: number) =>
@@ -111,6 +117,7 @@ export const watchMessages = (
           for (const message of messages)
             delivered.push({ seq: message.seq, text: message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('') })
         }
+
         return delivered
       })
     return { take: Queue.take(queue), seqsUntil, textsUntil, messagesUntil }
@@ -157,8 +164,9 @@ export const requestPayload = (options: RawRequestOptions): RequestPayload => ({
   capability: options.capability,
   audience: options.audience,
   correlationId: options.correlationId ?? 'raw-correlation',
-  nonce: options.nonce ?? crypto.randomUUID(),
-  issuedAt: options.issuedAt ?? Date.now(),
+  nonce: options.nonce ?? WallClock.randomId(),
+  // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- sync helper (protocol.test.ts calls it outside an Effect); the live server checks freshness against real time
+  issuedAt: options.issuedAt ?? WallClock.currentTimeMillis(),
 })
 
 export interface SignedCall {
@@ -175,6 +183,7 @@ export const postEnvelope = (options: {
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
     const response = yield* client.execute(HttpClientRequest.post(`${options.url}${options.path}`).pipe(HttpClientRequest.bodyJsonUnsafe(options.body)))
+
     return { status: response.status, json: yield* response.json }
   }).pipe(Effect.orDie)
 

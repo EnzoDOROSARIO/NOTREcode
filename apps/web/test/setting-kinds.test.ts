@@ -1,8 +1,12 @@
-import { builtinPlugins } from '../../../packages/runtime/src/builtins.ts'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { distributionBuiltins } from '../../../packages/runtime/src/builtins.ts'
 import { declaredKind, inferredKind } from '../../../packages/runtime/src/setting-kinds.ts'
 import { settingKindKey, settingRequiresKey } from '@notrecode/runtime-contracts/settings'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /**
  * Every model, secret and account setting declares what it holds (`x-kind`, `@notrecode/runtime-contracts/settings`), so a
@@ -100,6 +104,20 @@ describe('a setting that holds a model, a secret or an account declares it (x-ki
         'evals: tasks[].tasks.tokenGuess',
         'secret-vaults: secret-cli',
         'pools: rates.token',
+        // A count of tries, not a model.
+        'models: attemptsPerModel',
+        // Lists that define names rather than pick them: what a custom server serves, what the scripted provider
+        // answers as, what a CLI's own picker shows.
+        'models: accounts[].accounts.models[].models',
+        'models: scripted.models[].models',
+        'ai-accounts: cli.claude.models[].models',
+        'ai-accounts: cli.codex.models[].models',
+        'ai-accounts: cli.opencode.models[].models',
+        'ai-accounts: cli.copilot.models[].models',
+        'ai-accounts: cli.vibe.models[].models',
+        'ai-accounts: vibeAppServer.models[].models',
+        // A switch: whether to read DSH's stored keys, not a credential.
+        'ai-accounts: dshCredentials',
       ])
       for (const entry of builtinPlugins) {
         if (entry.configSchema === undefined) continue

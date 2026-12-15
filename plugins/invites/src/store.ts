@@ -185,6 +185,7 @@ export const makeInviteStore = Effect.fn('invites store open')(function* (sql: S
       Effect.gen(function* () {
         const rows = yield* sql`SELECT ${sql.literal(columns)} FROM invites WHERE id = ${id}`
         const decoded = yield* decodeRawInvites(rows)
+
         const raw = decoded[0]
         return raw === undefined ? null : yield* toStored(raw)
       }),

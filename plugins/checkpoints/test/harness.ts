@@ -1,5 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { definePlugin, type Invocation, Kernel, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { human } from '@notrecode/kernel-test/invocation'
 import { runKind, runsStart } from '@notrecode/runs'
@@ -8,6 +10,7 @@ import { fsRead, fsWrite } from '@notrecode/tools-core/contracts'
 import { ShellJobs, Workspace } from '@notrecode/tools-core'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** A fresh SQLite file per test. */
 const database = temporaryDatabase('checkpoints.db')
@@ -39,6 +42,7 @@ const turnBody = (input: { readonly threadId: string; readonly path: string; rea
     const kernel = yield* Kernel
     yield* kernel.invoke(fsRead, { path: input.path }).pipe(Effect.catchTag('FileNotFound', () => Effect.void))
     yield* kernel.invoke(fsWrite, { path: input.path, content: input.content })
+
     return { path: input.path }
   })
 
@@ -61,7 +65,7 @@ export const turnPlugin = definePlugin({
 })
 
 export const runTurn = (kernel: KernelShape, input: { readonly threadId: string; readonly path: string; readonly content: string }) =>
-  kernel.invoke(runsStart, { kind: 'agent.turn', threadId: input.threadId, runId: crypto.randomUUID(), input }).pipe(withInvocation(asThread(input.threadId)))
+  kernel.invoke(runsStart, { kind: 'agent.turn', threadId: input.threadId, runId: WallClock.randomId(), input }).pipe(withInvocation(asThread(input.threadId)))
 
 export const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
@@ -86,6 +90,7 @@ const git = (args: ReadonlyArray<string>, cwd: string) =>
           { concurrency: 'unbounded' },
         )
         if (exitCode !== 0) return yield* Effect.fail(new Error(`git ${args.join(' ')} failed in ${cwd}: ${stderr}`))
+
         return stdout
       }),
     )
@@ -115,6 +120,7 @@ const jj = (args: ReadonlyArray<string>, cwd: string) =>
           { concurrency: 'unbounded' },
         )
         if (exitCode !== 0) return yield* Effect.fail(new Error(`jj ${args.join(' ')} failed in ${cwd}: ${stderr}`))
+
         return stdout
       }),
     )
@@ -125,6 +131,7 @@ export const initRepo = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const root = yield* fs.makeTempDirectory()
   yield* initRepoAt(root)
+
   return root
 })
 

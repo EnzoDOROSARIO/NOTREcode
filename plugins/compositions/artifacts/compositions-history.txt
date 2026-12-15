@@ -1,0 +1,3 @@
+$ notre compositions history
+VERSION  AUTHOR       RULES  MESSAGE
+v1       human:local  2      review comments first, no mention pings

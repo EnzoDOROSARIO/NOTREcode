@@ -9,3 +9,14 @@ export const keepAwakeChip = {
   title: 'Keeping awake',
   source: { _tag: 'Island', module: '@notrecode/keep-awake/ui/chip' },
 } satisfies UiContribution
+
+/** What holds this machine awake (`keepAwake.status`), for `notre status`: the holders counted and the inhibitor named. */
+export const keepAwakeStatusItem = {
+  _tag: 'StatusItem',
+  plugin: 'keep-awake',
+  id: 'holders',
+  title: 'Keeping awake',
+  query: { operation: 'keepAwake.status', field: 'holders' },
+  label: ['keep awake {count} holding · {inhibitor}'],
+  hiddenByDefault: true,
+} satisfies UiContribution

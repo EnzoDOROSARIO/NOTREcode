@@ -1,6 +1,7 @@
+import type { ConfigTarget } from '@notrecode/runtime-contracts/services'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Queue, Stream } from 'effect'
-import { ConfigStores, type ConfigTarget } from '../src/config-store.ts'
+import { ConfigStores } from '../src/config-store.ts'
 import { platform, scratch } from './harness.ts'
 
 /**

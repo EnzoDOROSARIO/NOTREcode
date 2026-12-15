@@ -1,6 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsBody } from '@notrecode/runs/contracts'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { human } from '@notrecode/kernel-test/invocation'
@@ -61,6 +64,7 @@ describe('agent.run and a turn whose journal ended', () => {
             const texts = (yield* kernel.invoke(messagesList, { thread: thread.id, limit: 50 })).messages.flatMap(message =>
               message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])),
             )
+
             return { first, second, texts }
           }),
         )

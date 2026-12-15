@@ -68,11 +68,12 @@ export interface HarnessRead {
 const emptySettings: HarnessSettings = { mcpServers: [], deny: [], allowAsk: [], mode: undefined, sandbox: undefined, model: undefined }
 
 const JsonObject = Schema.Record(Schema.String, Schema.Json)
+const decodeJsonArray = Schema.decodeUnknownOption(Schema.Array(Schema.Json))
 const asObject = (value: Schema.Json | undefined): Readonly<Record<string, Schema.Json>> | undefined =>
   value === undefined ? undefined : Option.getOrUndefined(Schema.decodeUnknownOption(JsonObject)(value))
 
 const asArray = (value: Schema.Json | undefined): ReadonlyArray<Schema.Json> | undefined =>
-  value === undefined ? undefined : Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Array(Schema.Json))(value))
+  value === undefined ? undefined : Option.getOrUndefined(decodeJsonArray(value))
 
 const asString = (value: Schema.Json | undefined): string | undefined => (typeof value === 'string' ? value : undefined)
 

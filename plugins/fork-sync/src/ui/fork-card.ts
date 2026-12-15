@@ -41,6 +41,7 @@ export class LoadFork extends Command.Service<LoadFork>()('fork-card/Load', { ar
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(forkStatus, {}).pipe(
           Effect.map(status => ForkCardMessage.Loaded({ status })),
@@ -54,6 +55,7 @@ export class FetchUpstream extends Command.Service<FetchUpstream>()('fork-card/F
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(forkFetch, {}).pipe(
           Effect.map(status => ForkCardMessage.Loaded({ status })),
@@ -67,6 +69,7 @@ export class PreviewSync extends Command.Service<PreviewSync>()('fork-card/Previ
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(forkPreview, {}).pipe(
           Effect.map(preview => ForkCardMessage.Previewed({ preview })),
@@ -84,6 +87,7 @@ export class AskSync extends Command.Service<AskSync>()('fork-card/Ask', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return (input: { readonly behind: number; readonly onto: string; readonly method: string }) =>
         askPerson<Message>(dialogs, {
           plugin: 'fork-sync',
@@ -103,6 +107,7 @@ export class RunSync extends Command.Service<RunSync>()('fork-card/Sync', { args
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(forkSync, { confirm: true }).pipe(
           Effect.map(done => ForkCardMessage.Synced({ done })),

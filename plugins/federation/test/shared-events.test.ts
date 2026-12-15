@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CurrentInvocation, type Invocation, type InvokeError } from '@notrecode/kernel'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { messagesSend, threadsCreate, threadsRename } from '@notrecode/threads/contracts'
 import { Cause, Clock, Deferred, Effect, Fiber, FileSystem, Path, PubSub, Queue, Ref, Schema, Scope, Stream } from 'effect'
 import { type HostRecord, capabilitiesAccept, capabilitiesGrant, resourcesAnnounce } from '../src/contracts.ts'
@@ -39,7 +40,7 @@ interface SharedWatch {
 }
 
 /**
- * Subscribes to the shared topics of one resource the way a caller's view does, through `events.sharedWatch`: on this
+ * Subscribes to the shared topics of one resource the way a caller's view does, through `federation.events.watch`: on this
  * installation that routes to the peer hosting the resource, and the elements are the typed invalidations.
  */
 const watchShared = (
@@ -57,11 +58,13 @@ const watchShared = (
       Effect.catch(error => Queue.fail(queue, error)),
       Effect.forkScoped,
     )
+
     const until = (count: number) =>
       Effect.gen(function* () {
         const seen: Array<SharedEvent> = []
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- reads the stream in delivery order
         while (seen.length < count) seen.push(yield* Queue.take(queue))
+
         return seen
       })
     return { take: Queue.take(queue), until, close: Fiber.interrupt(fiber) }
@@ -82,6 +85,7 @@ const temporaryDirectory = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-shared-events-' })
+
   return { path, directory }
 })
 
@@ -103,6 +107,7 @@ const startSharedTrio = (options: Parameters<typeof SharedEvents.plugin>[0] = {}
     const a = yield* start('a')
     const b = yield* start('b')
     const c = yield* start('c')
+
     return { a, b, c }
   })
 

@@ -1,6 +1,11 @@
+import { Effect } from 'effect'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { distributionBuiltins } from '@notrecode/runtime'
 import { assert, describe, it } from '@effect/vitest'
 import { SettingsCatalog, withConfigBuiltin } from '@notrecode/config'
-import { builtinPlugins } from '@notrecode/runtime'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /**
  * `notre config` and the web Settings page both render whatever `config.schema` serves, and that registry is built from

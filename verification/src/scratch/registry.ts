@@ -66,6 +66,7 @@ export class Registry {
       ],
       { concurrency: 2 },
     )
+
     return [...new Set([...contracts.map(entry => entry.id), ...served.tools.map(tool => tool.operation)])].sort()
   })
 
@@ -80,6 +81,7 @@ export class Registry {
         error => new ScratchFailure({ message: `${file} is not an operation listing: ${error.message}`, hint: 'Pass `[{ "id": "<operation>" }, …]`.' }),
       ),
     )
+
     return listing.map(entry => entry.id)
   })
 

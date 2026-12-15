@@ -2,7 +2,11 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import type { Diagnostic } from '@notrecode/tools-core/contracts'
 import { Effect, Schema } from 'effect'
 import { codeIntelPlugin } from '../src/plugin.ts'
@@ -92,6 +96,7 @@ const checked = (diagnostics: ReadonlyArray<Diagnostic>, over: Partial<Parameter
 const opened = (answer: ReturnType<typeof checked> = checked([boom, warn]), listed = listedBoth()) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(ProblemsNoDeps, {})
+
     return s.resolve(problemsUrl.reading, problemsUrl.defaults).resolve(ListFiles, listed).resolve(CheckFiles, answer)
   })
 

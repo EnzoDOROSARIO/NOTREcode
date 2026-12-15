@@ -1,11 +1,10 @@
 import { registryInputs } from '../gate-cache/inputs.ts'
 import { aliasLevelsFile } from './alias-levels.ts'
 import { researchIndexFile } from './research-index.ts'
-import { kitSourcesFile, pluginIslandsFile, themeDecorationsFile } from '../plugin-islands/generate.ts'
+import { kitSourcesFile, pageRoutesFile, pluginIslandsFile, themeDecorationsFile } from '../plugin-islands/generate.ts'
 import { surfaceFiles } from '../plugin-surfaces/generate.ts'
 import { pluginLoadersFile } from '../composition/loaders.ts'
 import { contractLoadersFile } from '../plugin-contracts/generate.ts'
-import { builtinEntriesFile } from '../composition/builtins.ts'
 
 /**
  * The generated files, as one list every tool reads. `regen` writes them from source, the land tool restores them from
@@ -73,8 +72,9 @@ export const generated: ReadonlyArray<Generated> = [
   },
   {
     name: 'plugin-islands',
-    paths: [pluginIslandsFile, themeDecorationsFile, kitSourcesFile],
-    inputs: ['plugins/*/package.json', 'packages/*/package.json'],
+    paths: [pluginIslandsFile, themeDecorationsFile, kitSourcesFile, pageRoutesFile],
+    // The distribution decides which plugin packages the tables hold, so a build that ships a different set reruns this.
+    inputs: ['plugins/*/package.json', 'packages/*/package.json', 'packages/runtime/distribution.json'],
     regenerate: root => ['node', 'tooling/plugin-islands/main.ts', root],
     verify: root => ['node', 'tooling/plugin-islands/main.ts', root, '--check'],
   },
@@ -110,14 +110,6 @@ export const generated: ReadonlyArray<Generated> = [
     verify: root => ['node', 'tooling/plugin-contracts/main.ts', root, '--check'],
   },
   {
-    // The packages that carry their own built-in entry: the core's half of `./builtin`, answered by the distribution.
-    name: 'builtin-entries',
-    paths: [builtinEntriesFile],
-    inputs: ['packages/runtime/distribution.json', 'packages/*/package.json', 'plugins/*/package.json'],
-    regenerate: root => ['node', 'tooling/composition/builtins.ts', root],
-    verify: root => ['node', 'tooling/composition/builtins.ts', root, '--check'],
-  },
-  {
     // The marketplace data `plugins.catalog` serves: pitch, use cases, features and screenshots per plugin, so a build
     // carries its own catalog (plans/work/marketplace-plan.md D1).
     name: 'marketplace',
@@ -130,7 +122,7 @@ export const generated: ReadonlyArray<Generated> = [
     // The research index: one row per note from its first heading and dated file name, so no helper edits a shared table.
     name: 'research-index',
     paths: [researchIndexFile],
-    inputs: ['docs/research/*.md'],
+    inputs: ['research/*.md'],
     regenerate: root => ['node', 'tooling/regen/research-index.ts', root],
     verify: root => ['node', 'tooling/regen/research-index.ts', root, '--check'],
   },

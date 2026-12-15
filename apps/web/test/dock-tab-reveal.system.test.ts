@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, type Viewport } from './dev-session.ts'
+import { openSession, platform, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The shown tab stays in view (plans/work/w07-dock-tabs.md, from dshfiles PR 271's tab reveal): a strip narrower than
@@ -22,7 +22,7 @@ const ready = (page: Page) => Effect.promise(() => page.locator('#thread-view [d
  */
 const railOffered = (page: Page) =>
   Effect.promise(async () => {
-    for (const title of ['Usage', 'VCS graph']) await page.locator('[data-wb-switch]', { hasText: title }).waitFor({ timeout: 0 })
+    for (const title of ['Usage', 'VCS']) await page.locator('[data-wb-switch]', { hasText: title }).waitFor({ timeout: 0 })
   })
 
 /** More than a strip holds: eleven New thread tabs beside the one the default layout opens. */

@@ -1,4 +1,4 @@
-$ mao runs watch <id>
+$ notre runs watch <id>
 run <run> · agent.turn · thread <thread>
 13:00:00  queued
 13:00:00  running

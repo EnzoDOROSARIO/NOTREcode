@@ -3,7 +3,7 @@ import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { Schema } from 'effect'
 
-import { css } from '../design/css.ts'
+import { css } from '@notrecode/design/css'
 import { overlayStyles } from './overlay-styles.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
 import { pageRegistry } from '../shell/page-registry.ts'

@@ -9,6 +9,7 @@ export const projectPath = Effect.gen(function* () {
   const path = yield* Path.Path
   const configured = yield* Config.option(Config.String('NOTRECODE_PROJECT'))
   const fromTurn = yield* Config.option(Config.String('NOTRE_PROJECT'))
+
   return path.resolve(
     Option.getOrElse(
       Option.orElse(configured, () => fromTurn),

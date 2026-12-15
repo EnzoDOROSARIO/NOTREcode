@@ -8,7 +8,7 @@ import { recordOutput } from './harness.ts'
 
 /**
  * Two real `notre serve` processes, one loopback relay, neither with a public URL: B publishes the `relay://` address
- * `notre relay status` prints as its `federation.publicUrl`, A pairs with it through the documented peer path
+ * `notre relay status` prints as its `plugins.builtin.federation.config.publicUrl`, A pairs with it through the documented peer path
  * (`notre devices pair --peer` here, `notre relay pair --link` there) and reaches B's federation app over the relay.
  *
  * The sibling `relay-peers.system.test.ts` runs the same pairing in this process, against a stand-in for `notre serve`;
@@ -67,6 +67,7 @@ const freePort = Effect.scoped(
     const server = yield* NodeSocketServer.makeWebSocket({ port: 0, host: '127.0.0.1' })
     const address = server.address
     if (address._tag !== 'InetAddressV4') return yield* Effect.die(new Error(`expected an IPv4 bound address, got ${address._tag}`))
+
     return address.port
   }),
 )
@@ -79,9 +80,13 @@ const configOf = (options: {
   readonly participant: { readonly id: string; readonly kind: string }
 }) => ({
   server: { host: '127.0.0.1', port: options.port, tokens: [] },
-  federation: { enabled: true, publicUrl: options.publicUrl },
   participant: options.participant,
-  plugins: { builtin: { relay: { enabled: true, config: { url: options.relayUrl } } } },
+  plugins: {
+    builtin: {
+      federation: { enabled: true, config: { publicUrl: options.publicUrl } },
+      relay: { enabled: true, config: { url: options.relayUrl } },
+    },
+  },
 })
 
 /** The settings file the next `notre` process on this installation reads, written from the values as they stand. */
@@ -123,6 +128,7 @@ const notre = (options: { readonly installation: Installation; readonly args: Re
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode: Number(exitCode) } satisfies Spawned
       }),
     )
@@ -209,12 +215,14 @@ const session = (options: {
           settings: { port, publicUrl: `http://127.0.0.1:${yield* freePort}` },
         }
         yield* writeConfig(installation)
+
         return installation
       })
     /** One command on one installation, rendered into the transcript when the caller keeps one. */
     const run = (who: 'A' | 'B', installation: Installation, args: ReadonlyArray<string>, record = true) =>
       Effect.gen(function* () {
         const result = yield* notre({ installation, args })
+
         if (record)
           options.transcript?.push(
             `[${who}] $ notre ${args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${result.exitCode === 0 ? result.stdout : `${result.stdout}${result.stderr}`}`,

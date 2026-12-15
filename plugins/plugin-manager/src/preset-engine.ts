@@ -1,4 +1,4 @@
-import { PluginControl } from '@notrecode/runtime'
+import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type {
@@ -54,26 +54,27 @@ const documentLocations = Effect.gen(function* () {
   const installation: DocumentLocation = { source: 'installation', file: path.join(control.home, 'presets.json') }
   const projectFile: string | null = control.files.project
   if (projectFile === null || !(yield* control.projectTrusted)) return [installation]
+
   return [installation, { source: 'project' as const, file: path.join(path.dirname(projectFile), 'presets.json') }]
 })
 
 const decodeDocument = Schema.decodeUnknownEffect(Schema.fromJsonString(PresetDocument))
 
 /** One file's presets, as the engine plans them; a file that does not decode says what to write instead. */
-const readLayer = (entry: DocumentLocation) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    if (!(yield* fs.exists(entry.file))) return []
-    const document = yield* decodeDocument(yield* fs.readFileString(entry.file)).pipe(
-      Effect.mapError(error =>
-        failed(
-          `${entry.file} is not a preset document: ${error.message}`,
-          `Fix ${entry.file}: it holds a presets list, each preset with an id, a one-line sentence saying what it is for, and its plugins, each switched true (on) or false (off) — rename or remove whatever the message above refuses — then run notre presets catalog.`,
-        ),
+const readLayer = Effect.fn('layer read')(function* (entry: DocumentLocation) {
+  const fs = yield* FileSystem.FileSystem
+  if (!(yield* fs.exists(entry.file))) return []
+  const document = yield* decodeDocument(yield* fs.readFileString(entry.file)).pipe(
+    Effect.mapError(error =>
+      failed(
+        `${entry.file} is not a preset document: ${error.message}`,
+        `Fix ${entry.file}: it holds a presets list, each preset with an id, a one-line sentence saying what it is for, and its plugins, each switched true (on) or false (off) — rename or remove whatever the message above refuses — then run notre presets catalog.`,
       ),
-    )
-    return document.presets.map(declared => presetOfUser({ declared, source: entry.source }))
-  })
+    ),
+  )
+
+  return document.presets.map(declared => presetOfUser({ declared, source: entry.source }))
+})
 
 /**
  * Every preset a person declared, with the file it came from. A name this build already has is refused, naming the file:
@@ -97,23 +98,23 @@ const declaredPresets = Effect.gen(function* () {
       )
     seen.set(preset.name, file)
   }
+
   return layers.flat()
 })
 
 /** The preset by name, this build's own first, or the failure naming what the caller can do next. */
-const presetOrFail = (name: string) =>
-  Effect.gen(function* () {
-    const builtin = Presets.byName(name)
-    if (builtin !== undefined) return builtin
-    const declared = yield* declaredPresets
-    const found = declared.find(entry => entry.preset.name === name)
-    if (found !== undefined) return found.preset
-    const known = [...Presets.all.map(preset => preset.name), ...declared.map(entry => entry.preset.name)]
-    return yield* failed(
-      `no preset named ${name}: the presets are ${known.join(', ')}`,
-      'For any other pack use `notre packs preview <name>` then `notre packs install <name>`, a built-in pack such as coding-default included. A preset of your own is listed from <home>/presets.json, or .notrecode/presets.json in a trusted project: each preset there has an id, a one-line sentence and its plugin switches, and notre presets catalog lists it once it reads.',
-    )
-  })
+const presetOrFail = Effect.fn('preset or fail')(function* (name: string) {
+  const builtin = Presets.byName(name)
+  if (builtin !== undefined) return builtin
+  const declared = yield* declaredPresets
+  const found = declared.find(entry => entry.preset.name === name)
+  if (found !== undefined) return found.preset
+  const known = [...Presets.all.map(preset => preset.name), ...declared.map(entry => entry.preset.name)]
+  return yield* failed(
+    `no preset named ${name}: the presets are ${known.join(', ')}`,
+    'For any other pack use `notre packs preview <name>` then `notre packs install <name>`, a built-in pack such as coding-default included. A preset of your own is listed from <home>/presets.json, or .notrecode/presets.json in a trusted project: each preset there has an id, a one-line sentence and its plugin switches, and notre presets catalog lists it once it reads.',
+  )
+})
 
 /**
  * A preset plan lists every plugin the preset names, `unchanged` ones included: the answer to "what does this preset
@@ -145,6 +146,7 @@ const tokenOf = (preset: Preset, scope: ConfigScope, fingerprint: string | undef
   Effect.gen(function* () {
     const digest = yield* Digest.Digest
     const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(`${preset.name}@${preset.version}/${scope}/${fingerprint ?? ''}`))
+
     return `preset-${hash.slice(0, 32)}`
   }).pipe(Effect.provide(Digest.layerWebCrypto))
 
@@ -188,6 +190,7 @@ export const makePresets = <E, R>(deps: PresetDeps<E, R>) => {
     const builtin = yield* Effect.forEach(Presets.all, preset => Effect.map(deps.applied(preset.name), applied => summaryOf(preset, applied)))
     const declared = yield* declaredPresets
     const custom = yield* Effect.forEach(declared, entry => Effect.map(appliedOf(entry.preset), applied => summaryOf(entry.preset, applied)))
+
     return [...builtin, ...custom]
   })
 
@@ -233,6 +236,7 @@ export const makePresets = <E, R>(deps: PresetDeps<E, R>) => {
           plugins: preset.pack.plugins.map(plugin => plugin.id),
           token: yield* tokenOf(preset, state.scope, state.fingerprint),
         }
+
         const items = plan.items.filter(item => item.action === 'add' || item.action === 'change')
         return {
           preset: record,

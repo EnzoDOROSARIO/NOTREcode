@@ -1,28 +1,22 @@
 import { type AgentEvent, AgentLoopFailure, agentEvents, agentInterrupt, agentRun, agentSteer, isAgentProgress } from '@notrecode/agent-loop/contracts'
 import { hostWhere } from '@notrecode/host-open/contracts'
-import {
-  callerRootedAtOwner,
-  contribute,
-  type Contribution,
-  type InvokeError,
-  OperationDenied,
-  type OperationDef,
-  StreamStopped,
-  type UnaryKind,
-} from '@notrecode/kernel'
+import { contribute, type Contribution } from '@notrecode/kernel/contribution'
+import { type InvokeError, OperationDenied, StreamStopped } from '@notrecode/kernel/errors'
+import { callerRootedAtOwner } from '@notrecode/kernel/invocation'
+import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
 import { MembersFailure, threadsAccess } from '@notrecode/members/contracts'
 import type { WebServer } from '@notrecode/runtime-contracts/servers'
-import { usageThreadRoutes } from '@notrecode/observability/contracts'
+import { usageThreadRoutes } from '@notrecode/observability/usage'
 import { presenceList, PresenceStorageFailure } from '@notrecode/presence/contracts'
 import { UsageStoreError } from '@notrecode/runtime-contracts/usage'
 import { FsFailure } from '@notrecode/tools-core/contracts'
 import { JournalError, runsApprove, runsGet, runsList, runsReject, runsWatch } from '@notrecode/runs/contracts'
 import { type Message, type MessagesEvent, messagesList, messagesSend, messagesWatch, threadsGet, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { encodedOperation } from '@notrecode/transport/client'
-import { Duration, Effect, Exit, Option, Schedule, Schema, Stream } from 'effect'
+import { Duration, Effect, Exit, Option, Record, Schedule, Schema, Stream } from 'effect'
 import { webServerTurns } from './contracts.ts'
 import type { ServerLinks } from './server-links.ts'
-import { ServerThreadIds } from './server-threads.ts'
+import { ServerThreadIds } from './server-thread-ids.ts'
 
 /** Fields that name a thread or a run of the server that answered; payload fields pass through as that server wrote them. */
 const idKeys = new Set(['thread', 'threadId', 'parent', 'runId', 'parentRunId'])
@@ -30,10 +24,12 @@ const opaqueKeys = new Set(['input', 'output', 'pin'])
 
 type Json = Schema.Json
 
+const isJsonArray = (json: Json): json is Schema.JsonArray => Array.isArray(json)
+
 const walk = (json: Json, field: (key: string, value: Json) => Json): Json => {
-  if (Array.isArray(json)) return json.map(each => walk(each, field))
+  if (isJsonArray(json)) return json.map(each => walk(each, field))
   if (json === null || typeof json !== 'object') return json
-  return Object.fromEntries(Object.entries(json).map(([key, value]) => [key, opaqueKeys.has(key) ? value : field(key, value)]))
+  return Record.map(json, (value, key) => (opaqueKeys.has(key) ? value : field(key, value)))
 }
 
 /** An input in the server's own terms: each `server:<name>/<id>` of that server becomes its plain id. */
@@ -176,6 +172,7 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
           )
           const client = yield* options.links.client(server).pipe(Effect.mapError(failure => fallback({ message: failure.message, hint: failure.hint })))
           const forwarded = strip(server.name, yield* asJson(encoded, () => fallback(unreadable(server, contract.id))))
+
           return client.stream(encodedOperation(contract.id, 'subscription'), forwarded).pipe(
             Stream.mapError(error => (isDenied(error) ? deniedThere(server, error) : fallback(unreachable(server)))),
             Stream.mapEffect(answer =>
@@ -228,6 +225,7 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
           watchLive(server, from).pipe(Stream.tap(event => Effect.sync(() => remember(input.thread, event))))
         const known = lastScreen.get(input.thread)
         if (known === undefined || Exit.isSuccess(yield* Effect.exit(online(server)))) return live(input)
+
         const shown = input.tail === undefined ? known.messages : known.messages.slice(-input.tail)
         const snapshot: MessagesEvent = { _tag: 'Snapshot', thread: input.thread, messages: [...shown], cursor: known.cursor }
         // The last screen now; the rest once the machine answers, from where that screen ended.

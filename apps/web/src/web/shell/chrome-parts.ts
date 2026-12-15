@@ -1,9 +1,8 @@
 import { Command, Subscription, UiSchema } from '@effect/ui'
 import { viewer } from '@notrecode/web-plugin/viewer'
-import { type Context, Effect, Schema, Stream } from 'effect'
+import { type Context, Effect, Match, Schema, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { PageUrl } from '../url-state.ts'
 import { editable } from './key-sequence.ts'
 
 /**
@@ -17,7 +16,6 @@ export const EmptyModel = Schema.Struct({})
 const Params = Schema.Record(Schema.String, Schema.Json)
 
 export const ConfigMessage = UiSchema.TaggedEnum({ Load: {} })
-export const PluginsMessage = UiSchema.TaggedEnum({ Install: {} })
 /** An island asks the shell to open the panel it names. */
 export const IslandHostMessage = UiSchema.TaggedEnum({ OpenPanel: { kind: Schema.String, params: Params }, Loaded: {} })
 export type IslandHostMessage = typeof IslandHostMessage.Type
@@ -29,22 +27,6 @@ export const SettingsDialogMessage = UiSchema.TaggedEnum({ RequestedOpen: {}, Re
 export type SettingsDialogMessage = typeof SettingsDialogMessage.Type
 
 /**
- * What the shell asks of the plugin manager: its install form open (the Plugins panel's empty list), or one plugin
- * turned off through its own impact dialog and Undo (`page.plugins.disable`, Inspect's Disable plugin). `asks` counts
- * the disable requests, so each one mounts the manager afresh.
- */
-export const PluginManagerModel = Schema.Struct({ installOpen: Schema.Boolean, disable: Schema.String, asks: Schema.Number })
-export type PluginManagerModel = typeof PluginManagerModel.Type
-export const PluginManagerMessage = UiSchema.TaggedEnum({ Load: {}, InstallClosed: {}, AskedDisable: { id: Schema.String } })
-export type PluginManagerMessage = typeof PluginManagerMessage.Type
-
-const pluginManagerUpdate = (model: PluginManagerModel, message: PluginManagerMessage): PluginManagerModel => {
-  if (message._tag === 'InstallClosed') return { ...model, installOpen: false }
-  if (message._tag === 'AskedDisable') return { installOpen: false, disable: message.id, asks: model.asks + 1 }
-  return model
-}
-
-/**
  * The `?` sheet: open or not, and the id of the control that had the focus when `?` opened it (`''` for a command), which
  * gets the focus back as the sheet closes. Its list and component load on the first open.
  */
@@ -54,14 +36,11 @@ export const ShortcutsMessage = UiSchema.TaggedEnum({ Toggled: { from: Schema.St
 export type ShortcutsMessage = typeof ShortcutsMessage.Type
 
 const shortcutsUpdate = (model: ShortcutsModel, message: ShortcutsMessage): ShortcutsModel => {
-  switch (message._tag) {
-    case 'Toggled':
-      return { open: !model.open, from: model.open ? model.from : message.from }
-    case 'Opened':
-      return { open: true, from: model.open ? model.from : '' }
-    case 'Closed':
-      return { ...model, open: false }
-  }
+  return Match.valueTags(message, {
+    Toggled: (message): ShortcutsModel => ({ open: !model.open, from: model.open ? model.from : message.from }),
+    Opened: (): ShortcutsModel => ({ open: true, from: model.open ? model.from : '' }),
+    Closed: (): ShortcutsModel => ({ ...model, open: false }),
+  })
 }
 
 /** `?` anywhere outside a field, and Escape while the sheet is open (also from its own search field). */
@@ -121,11 +100,8 @@ export type OnboardingMessage = typeof OnboardingMessage.Type
 const openSetupOnFirstVisit = (client: Context.Service.Shape<typeof KernelClient>, complete: boolean) =>
   complete || viewer.remote
     ? Effect.void
-    : Effect.promise(() => import('../setup-first-visit.ts')).pipe(
-        Effect.flatMap(({ SetupFirstVisit }) =>
-          SetupFirstVisit.check(client, { complete, remote: viewer.remote, owner: SetupFirstVisit.owner(viewer.participant) }),
-        ),
-        Effect.flatMap(opens => (opens ? Effect.sync(() => PageUrl.go({ setup: '' }, 'replace')).pipe(Effect.andThen(Effect.never)) : Effect.void)),
+    : Effect.promise(() => import('@notrecode/plugin-manager/web/setup-first-visit')).pipe(
+        Effect.flatMap(({ SetupFirstVisit }) => SetupFirstVisit.handOver(client, { complete, remote: viewer.remote, participant: viewer.participant })),
       )
 
 /**
@@ -136,6 +112,7 @@ class LoadOnboarding extends Command.Service<LoadOnboarding>()('LoadOnboarding',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.promise(() => import('@notrecode/plugin-manager/contracts')).pipe(
           Effect.flatMap(({ onboardingStatus }) => client.invoke(onboardingStatus, {})),
@@ -157,24 +134,20 @@ class LoadOnboarding extends Command.Service<LoadOnboarding>()('LoadOnboarding',
 }
 
 const onboardingUpdate = (model: OnboardingModel, message: OnboardingMessage): OnboardingModel => {
-  switch (message._tag) {
-    case 'Loaded':
-      return {
-        ...model,
-        report: message.report,
-        blocking: message.blocking,
-        visible: model.dismissed ? false : message.blocking !== null,
-        placed: model.placed + 1,
-      }
-    case 'Failed':
-      return { ...model, error: message.message }
-    case 'Dismissed':
-      return { ...model, dismissed: true, visible: false }
-    case 'Refresh':
-    case 'Refreshed':
-    case 'Placed':
-      return model
-  }
+  return Match.valueTags(message, {
+    Loaded: (message): OnboardingModel => ({
+      ...model,
+      report: message.report,
+      blocking: message.blocking,
+      visible: model.dismissed ? false : message.blocking !== null,
+      placed: model.placed + 1,
+    }),
+    Failed: (message): OnboardingModel => ({ ...model, error: message.message }),
+    Dismissed: (): OnboardingModel => ({ ...model, dismissed: true, visible: false }),
+    Refresh: (): OnboardingModel => model,
+    Refreshed: (): OnboardingModel => model,
+    Placed: (): OnboardingModel => model,
+  })
 }
 
 /**
@@ -190,7 +163,6 @@ export class ChromeParts {
   static readonly loadOnboarding = LoadOnboarding.make
   static readonly onboardingInitial: OnboardingModel = { placed: 0, report: 'null', dismissed: false, visible: false, blocking: null, error: '' }
   static readonly lookInitial: PageLook = { owner: '', theme: null, layout: null }
-  static readonly pluginManagerUpdate = pluginManagerUpdate
   static readonly shortcutsUpdate = shortcutsUpdate
   static readonly shortcutsSubscriptions = shortcutsSubscriptions
   static readonly onboardingUpdate = onboardingUpdate

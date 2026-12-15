@@ -1,5 +1,7 @@
 import { type ActivityEntry, activityFailure, activityScan } from '@notrecode/activity/contracts'
-import { contribute, Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect } from 'effect'
 import { type HistorySession, serverHistory } from './contracts.ts'
 
@@ -33,6 +35,7 @@ const scanSessions = (input: typeof activityScan.input.Type) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const { sessions } = yield* kernel.invoke(serverHistory, { limit: Math.min(input.limit, historyLimit) })
+
     return sessions
       .filter(session => input.since === null || session.openedAt >= input.since)
       .slice(0, input.limit)

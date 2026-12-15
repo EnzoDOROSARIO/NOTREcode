@@ -44,6 +44,7 @@ const scratchHome = (name: string) =>
     yield* fs.makeDirectory(runtime, { recursive: true })
     const home = yield* fs.makeTempDirectoryScoped({ directory: runtime, prefix: `${name}-` })
     yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })
+
     return home
   })
 

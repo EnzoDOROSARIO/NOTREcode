@@ -1,12 +1,61 @@
 import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
-import type { InstallationVersion, UpdateStatus } from '../src/contracts.ts'
+import type { InstallationVersion, MarketEntry, PluginSummary, UpdateStatus } from '../src/contracts.ts'
 
 /**
  * The Update NOTREcode panel's scenes (`plugins/plugin-manager/src/ui/update.ts`): a checkout that is up to date, the first
  * read in flight, a checkout the panel cannot read, and one behind its remote with the revisions it would take, on a
  * desktop and on a phone. A scene answers `installation.version` and `installation.updates`, so the viewer and the
- * capture runner draw the real panel. The plugin's other islands (plugins, packs) have no scene yet.
+ * capture runner draw the real panel.
+ *
+ * Discover's scenes (`plugins/plugin-manager/src/ui/discover/discover.ts`, ids `plugin-manager-discover-*`): an empty
+ * catalog, the first read in flight, a catalog the panel cannot read, and three plugins on a desktop and on a phone. They
+ * answer `plugins.catalog` and `onboarding.status`; no entry carries a screenshot, so no `plugins.asset` read is made.
+ *
+ * Settings › Plugins (`src/ui/manager.ts`): no plugin loaded yet, the first read in flight, a list the page cannot read,
+ * and a list across three Settings headings with one plugin off, one failing and one installed, on a desktop and on a
+ * phone. A scene answers `plugins.list` and `profiles.list`. The packs panel has no scene yet.
  */
+
+const plugin = (over: Partial<PluginSummary> & Pick<PluginSummary, 'id' | 'name'>): PluginSummary => ({
+  description: '',
+  kind: 'builtin',
+  status: 'enabled',
+  version: '0.3.0',
+  source: 'builtin',
+  exposes: [],
+  calls: [],
+  permissions: [],
+  missing: [],
+  placement: 'local',
+  configurable: false,
+  area: 'general',
+  icon: null,
+  screenshots: 0,
+  core: false,
+  hosts: [],
+  tags: [],
+  onboarding: 0,
+  diagnostics: [],
+  ...over,
+})
+
+const plugins: ReadonlyArray<PluginSummary> = [
+  plugin({ id: 'threads', name: 'Threads', description: 'Conversations with agents, one per task.', core: true, tags: ['collaboration'] }),
+  plugin({ id: 'inbox', name: 'Inbox', description: 'What needs you, across threads.', status: 'disabled', configurable: true, tags: ['collaboration'] }),
+  plugin({ id: 'usage', name: 'Usage', description: 'Tokens and spend per model and thread.', area: 'data', tags: ['observability'] }),
+  plugin({
+    id: 'budgets',
+    name: 'Budgets',
+    description: 'Spend limits per window.',
+    area: 'advanced',
+    status: 'failed',
+    diagnostics: ['budgets is enabled but serves nothing'],
+    tags: ['observability'],
+  }),
+  plugin({ id: 'greeter', name: 'Greeter', description: 'Greets people.', kind: 'installed', source: '/home/pat/greeter', area: null, version: '1.0.0' }),
+]
+
+const noProfile = { operation: 'profiles.list', reply: { ok: true as const, output: { active: null } } }
 
 const version: InstallationVersion = {
   version: '0.3.0',
@@ -37,16 +86,23 @@ const upToDate: UpdateStatus = {
   unavailable: null,
 }
 
-const revision = (short: string, subject: string, author: string) => ({ commit: `${short}${'0'.repeat(32)}`, short, subject, author, at: 1_764_000_000_000 })
+const revision = (short: string, subject: string, author: string, hoursAgo: number) => ({
+  commit: `${short}${'0'.repeat(32)}`,
+  short,
+  subject,
+  author,
+  // Fixed, so the scene index regenerates the same data: a day and a year fall out of the age the viewer renders.
+  at: 1_797_200_000_000 - hoursAgo * 60 * 60_000,
+})
 
 const behind: UpdateStatus = {
   ...upToDate,
   behind: 4,
   incoming: [
-    revision('yxvllqnt', 'feat(portals): list listening ports with Share instead of a raw port form', 'pat'),
-    revision('tnwrytty', 'fix(ui): align the backdrop fade', 'neolectron'),
-    revision('kqzmpors', 'feat(agent-browser): draw the page as a browser window', 'pat'),
-    revision('wlxnvuts', 'docs(research): panel audit re-score', 'Josselin'),
+    revision('yxvllqnt', 'feat(portals): list listening ports with Share instead of a raw port form', 'pat', 3),
+    revision('tnwrytty', 'fix(ui): align the backdrop fade', 'neolectron', 26),
+    revision('kqzmpors', 'feat(agent-browser): draw the page as a browser window', 'pat', 50),
+    revision('wlxnvuts', 'docs(research): panel audit re-score', 'Josselin', 200),
   ],
   files: 23,
   installs: true,
@@ -55,9 +111,88 @@ const behind: UpdateStatus = {
 
 const answered = <A>(output: A) => ({ ok: true as const, output })
 
+const market = (id: string, extra: Partial<MarketEntry>): MarketEntry => ({
+  id,
+  name: id.charAt(0).toUpperCase() + id.slice(1),
+  description: `${id} for this installation`,
+  kind: 'builtin',
+  status: 'enabled',
+  version: '0.3.0',
+  source: 'builtin',
+  area: 'general',
+  tags: [],
+  icon: null,
+  core: false,
+  onboarding: 0,
+  pitch: null,
+  useCases: [],
+  features: [],
+  screenshots: [],
+  install: null,
+  path: null,
+  integrity: null,
+  signature: null,
+  signer: null,
+  listedBy: null,
+  recommended: false,
+  updatedAt: null,
+  ...extra,
+})
+
+const catalog = {
+  entries: [
+    market('backlog', {
+      status: 'disabled',
+      tags: ['collaboration', 'agents'],
+      pitch: 'A kanban board shared by people and agents.',
+      features: [{ id: 'board', title: 'The board', summary: 'Columns of items you move with the keyboard.', surfaces: ['web', 'cli'] }],
+    }),
+    market('goals', { tags: ['agents'], pitch: 'Keep a goal in view while you work.' }),
+    market('threads', { core: true, tags: ['collaboration'] }),
+  ],
+  sources: [],
+}
+
+const noSteps = { operation: 'onboarding.status', reply: answered({ complete: true, steps: [] }) }
+
 export default defineScenes({
   plugin: 'plugin-manager',
   scenes: [
+    {
+      id: 'plugin-manager-plugins-empty',
+      label: 'No plugin loaded yet',
+      state: 'empty',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'plugins.list', reply: answered([]) }, noProfile],
+    },
+    {
+      id: 'plugin-manager-plugins-loading',
+      label: 'Reading the plugins',
+      state: 'loading',
+      viewport: 'desktop',
+      fixtures: [noProfile],
+    },
+    {
+      id: 'plugin-manager-plugins-error',
+      label: 'A list the page cannot read',
+      state: 'error',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'plugins.list', reply: { ok: false, error: 'Disconnected' } }, noProfile],
+    },
+    {
+      id: 'plugin-manager-plugins-populated',
+      label: 'Five plugins under three headings',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'plugins.list', reply: answered(plugins) }, noProfile],
+    },
+    {
+      id: 'plugin-manager-plugins-phone',
+      label: 'Five plugins under three headings, on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [{ operation: 'plugins.list', reply: answered(plugins) }, noProfile],
+    },
     {
       id: 'plugin-manager-update-empty',
       label: 'Up to date with its remote',
@@ -107,6 +242,41 @@ export default defineScenes({
         { operation: 'installation.version', reply: answered(version) },
         { operation: 'installation.updates', reply: answered(behind) },
       ],
+    },
+    {
+      id: 'plugin-manager-discover-empty',
+      label: 'Discover with nothing to list',
+      state: 'empty',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'plugins.catalog', reply: answered({ entries: [], sources: [] }) }, noSteps],
+    },
+    {
+      id: 'plugin-manager-discover-loading',
+      label: 'Discover reading the plugins',
+      state: 'loading',
+      viewport: 'desktop',
+      fixtures: [noSteps],
+    },
+    {
+      id: 'plugin-manager-discover-error',
+      label: 'Discover when the catalog cannot be read',
+      state: 'error',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'plugins.catalog', reply: { ok: false, error: 'plugins.catalog is not served by this installation' } }, noSteps],
+    },
+    {
+      id: 'plugin-manager-discover-populated',
+      label: 'Discover with three plugins',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'plugins.catalog', reply: answered(catalog) }, noSteps],
+    },
+    {
+      id: 'plugin-manager-discover-phone',
+      label: 'Discover with three plugins, on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [{ operation: 'plugins.catalog', reply: answered(catalog) }, noSteps],
     },
   ],
 })

@@ -1,5 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { type Invocation, makeKernel, type Plugin } from '@notrecode/kernel'
+import { type Invocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { type ApprovalsOptions, approvalsPlugin, ShellJobs, type ToolsCoreOptions, toolsCorePlugin, Workspace } from '../src/index.ts'
 import { human } from '@notrecode/kernel-test/invocation'
@@ -41,5 +43,6 @@ export const workspace = (
     // Built in the test scope, as an entry point would: background jobs outlive the call that started them.
     const services = yield* Layer.build(Layer.merge(Workspace.layer(root), ShellJobs.layer))
     const kernel = yield* makeKernel(plugins).pipe(Effect.provide(services))
+
     return { kernel, root, fs, path }
   }).pipe(Effect.provide(NodeServices.layer))

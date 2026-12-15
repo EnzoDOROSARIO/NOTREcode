@@ -1,8 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { distributionBuiltins } from '@notrecode/runtime'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { runtimeContracts } from '../src/contracts.ts'
 import { capabilities, cliBuiltins } from '../src/profile.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /** `agent-presets` → `agentPresets`: operation ids spell a plugin id in camel case. */
 const camel = (id: string) => id.replace(/-([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase())
@@ -13,7 +17,7 @@ const namespaceOf = (operationId: string) => operationId.split('.')[0] ?? operat
  * Namespaces several plugins define operations in on purpose, each with the entries allowed to and why. Any other
  * namespace two entries claim (one is named after it, defines operations in it or declares `<namespace>.*`) is a clash:
  * a generic id such as `tools.list` or `messages.send` that a second plugin would also want, so one of them takes its
- * own prefix or a narrower declared one. Names worth a rename are listed in docs/research/backend-without-ui-2026-12-06.md.
+ * own prefix or a narrower declared one. The renames are a row of plans/09-decisions.md.
  */
 const sharedNamespaces: ReadonlyArray<{ readonly namespace: string; readonly entries: ReadonlyArray<string>; readonly reason: string }> = [
   {
@@ -26,7 +30,11 @@ const sharedNamespaces: ReadonlyArray<{ readonly namespace: string; readonly ent
     entries: ['agent-loop', 'agent-mail', 'agents'],
     reason: 'agent definitions (loop and catalog) and the mailbox verbs agent mail adds',
   },
-  { namespace: 'code', entries: ['code-intel', 'codemode'], reason: 'code-intel owns `code.*`; codemode adds `code.run` and `code.api`' },
+  {
+    namespace: 'compute',
+    entries: ['compute', 'compute-microvm'],
+    reason: 'compute owns the pool; the microVM backend adds its image and probe verbs (`compute.microvm.*`)',
+  },
   {
     namespace: 'harness',
     entries: ['ai-accounts', 'host-monitor'],
@@ -41,6 +49,11 @@ const sharedNamespaces: ReadonlyArray<{ readonly namespace: string; readonly ent
   { namespace: 'notifications', entries: ['inbox', 'notification-routing'], reason: 'one notification center: the inbox delivers, routing decides where' },
   { namespace: 'notify', entries: ['inbox', 'notification-routing'], reason: 'the publish seam the inbox owns and routing extends with `notify.route`' },
   { namespace: 'operations', entries: ['compositions', 'runtime'], reason: 'the runtime describes the registry; compositions configures one operation of it' },
+  {
+    namespace: 'peers',
+    entries: ['federation', 'host-monitor'],
+    reason: 'federation owns the peer verbs; the host monitor answers what a peer machine runs (`peers.host.metrics`, `peers.host.processes`)',
+  },
   { namespace: 'presence', entries: ['presence', 'threads'], reason: 'the threads store answers who is in a thread; the presence plugin streams it' },
   { namespace: 'processes', entries: ['processes', 'processes-supervisor'], reason: 'one process table, served in-process or by the supervisor daemon' },
   { namespace: 'projects', entries: ['threads', 'workspace'], reason: 'projects are listed by the thread store; the workspace adds their VCS checkouts' },
@@ -60,13 +73,22 @@ const sharedNamespaces: ReadonlyArray<{ readonly namespace: string; readonly ent
     entries: ['mcp', 'tools'],
     reason: 'the tools entry contributes file and shell tools; mcp serves the tool surface (`tools.list`, `tools.call`) over all of them',
   },
-  { namespace: 'ui', entries: ['docklayout', 'inspect'], reason: 'the web shell surface: status items and the element inspector' },
+  { namespace: 'ui', entries: ['inspect', 'ui-host'], reason: 'the web shell surface: status items and the element inspector' },
   {
     namespace: 'web',
     entries: ['web', 'web-app', 'web-auth', 'web-tools'],
     reason: 'the web channel (open, sign in) and, for now, the agent web tools (`web.fetch`, `web.search`)',
   },
-  { namespace: 'workspace', entries: ['tools', 'workspace'], reason: '`workspace.root` is where the file tools resolve, which the workspace entry decides' },
+  {
+    namespace: 'workspace',
+    entries: ['tools', 'workspace'],
+    reason: 'tools defines `workspace.root`, the root the file and shell tools scope to; the workspace plugin implements it and adds `workspace.readRoots`',
+  },
+  {
+    namespace: 'workstream',
+    entries: ['workstream', 'workstream-github'],
+    reason: 'workstream-github implements the workstream tracker backend seam (`workstream.backend.*`) for GitHub Issues',
+  },
 ]
 
 interface Declaration {
@@ -83,15 +105,13 @@ interface Declaration {
  * operations the CLI serves itself, which no manifest declares: the registry, trust and the secret references.
  */
 const declarations = Effect.map(
-  Effect.forEach(
-    cliBuiltins({ project: '/nonexistent', enabled: new Set(capabilities), platform: NodeServices.layer, scriptedTurns: undefined, autoWorkspace: false }),
-    entry =>
-      Effect.map(Effect.orDie(entry.resolve({})), (plugins): Declaration => ({
-        entry: entry.id,
-        names: new Set([camel(entry.id), ...plugins.map(plugin => camel(plugin.id))]),
-        declared: (entry.manifest?.capabilities?.operations ?? []).filter(pattern => pattern.endsWith('.*')).map(pattern => pattern.slice(0, -2)),
-        operations: [...new Set(plugins.flatMap(plugin => (plugin.operations ?? []).map(operation => operation.id)))],
-      })),
+  Effect.forEach(cliBuiltins({ enabled: new Set(capabilities), scripted: undefined, autoWorkspace: false })(builtinPlugins), entry =>
+    Effect.map(Effect.orDie(entry.resolve({})), (plugins): Declaration => ({
+      entry: entry.id,
+      names: new Set([camel(entry.id), ...plugins.map(plugin => camel(plugin.id))]),
+      declared: (entry.manifest?.capabilities?.operations ?? []).filter(pattern => pattern.endsWith('.*')).map(pattern => pattern.slice(0, -2)),
+      operations: [...new Set(plugins.flatMap(plugin => (plugin.operations ?? []).map(operation => operation.id)))],
+    })),
   ),
   (entries): ReadonlyArray<Declaration> => [
     ...entries,

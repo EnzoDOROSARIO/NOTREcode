@@ -6,7 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./config": "./src/config.ts"
+    "./builtin": "./src/builtin.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -17,6 +17,8 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/members": "workspace:*",
     "@notrecode/pairing": "workspace:*",

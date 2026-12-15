@@ -1,6 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Duration, Effect, Option, Queue, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
 import { threadsArchive, threadsArchiveHolds, threadsHousekeeping } from '../src/contracts.ts'

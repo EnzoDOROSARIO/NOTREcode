@@ -1,7 +1,7 @@
 # Fleet landing queue panel: captures
 
 The `integration-queue-fleet` panel (`plugins/integration-queue/src/ui/landing-fleet.ts`) drawn from one scratch
-`mao serve --port 0` instance, with a fixture copy of the fleet's two files — never the live `land-queue.txt`/`ledger.tsv`.
+`notre serve --port 0` instance, with a fixture copy of the fleet's two files — never the live `land-queue.txt`/`ledger.tsv`.
 
 | File                                   | Viewport | Pixels   | Scheme | Fixture                                            | Path to the panel                                            | `--expect`     |
 | -------------------------------------- | -------- | -------- | ------ | -------------------------------------------------- | ------------------------------------------------------------ | -------------- |
@@ -18,8 +18,8 @@ The `integration-queue-fleet` panel (`plugins/integration-queue/src/ui/landing-f
 | `landing-fleet-queue-refused-390.png`  | `47dd77ec9bcfd4c4e8f09570b377cb1e3e5268230796f4dd66fae029ff8936ee` |
 
 Instance: `node verification/src/scratch/main.ts up --evidence …`, then
-`mao plugins enable integration-queue`, then
-`mao config set integration-queue.fleet '{"queue":"…/land-queue.txt","ledger":"…/ledger.tsv"}'` (the fixture copy), then
+`notre plugins enable integration-queue`, then
+`notre config set integration-queue.fleet '{"queue":"…/land-queue.txt","ledger":"…/ledger.tsv"}'` (the fixture copy), then
 `shot --at '/?view=integration-queue-fleet' --expect l-r124-alpha --viewport both`, then `down` by its recorded process
 group. Scripted model, sealed home: no tokens, no live queue read. The `refused` pair adds
 `--select '[data-fleet-check="l-r124-delta"]'`, the only way to reach the opened state from a URL: the toggle is the row's

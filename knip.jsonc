@@ -9,21 +9,33 @@
   "includeEntryExports": true,
   "workspaces": {
     ".": {
-      // `node bench/<experiment>/<script>.ts`; the experiment bundles each file under entries/ by path.
+      // `node verification/bench/<experiment>/<script>.ts`; the experiment bundles each file under entries/ by path.
       // `vitest.config.ts` names the global teardown by path, so it is an entry, not dead code.
       // `node tooling/ui-scenes/main.ts` prints the scene index, and a plugin's `ui/scenes.ts` is imported by path by
       // that discovery: a declaration is data for the tooling, never a module the UI registers.
       // `node tooling/plugin-islands/main.ts` regenerates the island import table the web app ships.
       "entry": [
-        "bench/*/*.ts",
-        // `node bench/forge/f1-f5/measure-boot.ts`: one experiment may hold more than one script.
-        "bench/*/*/*.ts",
-        "bench/*/entries/*.{ts,mjs}",
+        "verification/bench/*/*.ts",
+        // `node verification/bench/forge/f1-f5/measure-boot.ts`: one experiment may hold more than one script.
+        "verification/bench/*/*/*.ts",
+        // `node verification/bench/unit-speed/queue/imbalance.mjs <gates.jsonl> <results.json>` replays every recorded unit run's
+        // static shard plan (verification/bench/unit-speed/README.md): a measurement someone runs by path, so no module imports it.
+        "verification/bench/unit-speed/queue/imbalance.mjs",
+        "verification/bench/*/entries/*.{ts,mjs}",
         "tooling/test-leaks/global.ts",
         // `node --run test:select` answers from Vitest's record, and nothing imports the command.
         "tooling/test-select/main.ts",
         // `node --run burst:plan|precheck|tally` is the burst kit's one command: the skill and the workflow template run it by path.
         "tooling/burst/main.ts",
+        // `node tooling/codemods/web-testing-imports.ts [--write]` moved the web test harness's imports onto its package once;
+        // kept for the branches still carrying the old relative imports.
+        "tooling/codemods/web-testing-imports.ts",
+        // `node tooling/codemods/kernel-subpaths.ts [--write]` moved every kernel root import onto its subpath when the root
+        // was deleted; kept for the branches still carrying a root import.
+        "tooling/codemods/kernel-subpaths.ts",
+        // `node tooling/codemods/exposure-sdk.ts [--write]` moved the exposure SDK imports off the mcp plugin onto
+        // runtime-contracts; kept for the branches still importing it from `@notrecode/mcp`.
+        "tooling/codemods/exposure-sdk.ts",
         // `node tooling/vitest/load-sensitive-main.ts <log>…` (verification/README.md) reads saved run logs.
         "tooling/vitest/load-sensitive-main.ts",
         // vitest.config.ts adds `tooling/vitest/trace-reads.ts` to setupFiles only when NOTRECODE_TRACE_READS=1 (main-check's
@@ -34,6 +46,9 @@
         // `node tooling/land-queue/verdict-notes.ts` is `land-git.sh`'s verdict helper (the verdict's untested and test
         // lock clauses): the lander runs it by path, from the gated tree.
         "tooling/land-queue/verdict-notes.ts",
+        // `node tooling/land-queue/static-diff-main.ts` is the gate's M3 static decision: the lander runs it by path, from
+        // the gated tree, and compares a step's output with the base-status record.
+        "tooling/land-queue/static-diff-main.ts",
         "tooling/ui-scenes/main.ts",
         "plugins/*/ui/scenes.ts",
         "tooling/plugin-islands/main.ts",
@@ -65,16 +80,25 @@
         // tooling/cache/test/build-bundle-stores.test.ts).
         "tooling/cache/build-bundle.ts",
       ],
-      "project": ["bench/**/*.{ts,mjs}", "tooling/**/*.{ts,mjs}", "*.ts"],
+      "project": ["verification/bench/**/*.{ts,mjs}", "tooling/**/*.{ts,mjs}", "*.ts"],
       // tooling/lint-ratchet spawns node_modules/.bin/oxlint by path, and tooling/typecheck spawns
       // node_modules/tsrs/bin/tsrs by path.
-      // `bench/schema-compilers` measures Zod 4 against Effect Schema without depending on Zod: it resolves the copy
+      // `verification/bench/schema-compilers` measures Zod 4 against Effect Schema without depending on Zod: it resolves the copy
       // `apps/cli` already installs, so a second copy never enters the comparison. The dependency is absent on purpose.
       "ignoreDependencies": ["oxlint", "tsrs", "zod"],
-      // `bench/schema-compilers` generates `.generated/decoders.js` (gitignored) and imports it from the AOT variants.
-      // It exists only after `node bench/schema-compilers/run.ts` compiles it, so the specifier resolves on a run and
+      // `verification/bench/schema-compilers` generates `.generated/decoders.js` (gitignored) and imports it from the AOT variants.
+      // It exists only after `node verification/bench/schema-compilers/run.ts` compiles it, so the specifier resolves on a run and
       // never in a fresh checkout.
       "ignoreUnresolved": ["./.generated/decoders.js"],
+    },
+    "verification": {
+      // The repository-wide experiments live inside this package now: each script runs by path
+      // (`node verification/bench/<experiment>/<script>.ts`), and `.generated/decoders.js` only exists after a run.
+      "entry": ["bench/*/*.ts", "bench/*/*/*.ts", "bench/*/entries/*.{ts,mjs}", "bench/unit-speed/queue/imbalance.mjs"],
+      // The hard-task fixtures are data a verifier reads, not modules anything imports.
+      // The unit-speed boot config is loaded by `--config` and its default export is what vitest reads, not a module API.
+      "ignore": ["bench/evals/hard-tasks/fixtures/**", "bench/unit-speed/boot/vitest.config.ts"],
+      "ignoreUnresolved": ["bench/schema-compilers/.generated/decoders.js"],
     },
     "packages/*": {
       // `node <pkg>/bench/<name>.ts`: speed claims live in bench scripts (AGENTS.md "Performance").
@@ -85,11 +109,11 @@
       // so no module imports them.
       "entry": ["fixtures/*.mjs"],
     },
-    "packages/chat-bridge-worker": {
+    "apps/chat-bridge-worker": {
       // `alchemy deploy alchemy.run.ts` loads the stack by path.
       "entry": ["alchemy.run.ts"],
     },
-    "packages/docklayout": {
+    "plugins/docklayout": {
       // The bundle-size script and budget test bundle test/bundle-entry.ts by path.
       "entry": ["bench/*.ts", "test/bundle-entry.ts", "test/print-bundle-size.ts"],
     },
@@ -111,8 +135,24 @@
       "entry": ["bench/*.ts", "scripts/*.ts", "smoke*.ts", "test/smoke.ts", "ui/*.js", "test/fixtures/*.{ts,mjs}"],
     },
     "plugins/*/test": {
-      // `node plugins/<id>/test/smoke.ts`: opt-in checks against a real provider CLI, spawned by verification/.
-      "entry": ["smoke.ts"],
+      // `node plugins/<id>/test/smoke.ts`: opt-in checks against a real provider CLI, spawned by verification/; a test
+      // package's `fixtures/*.{ts,mjs}` are processes its tests spawn by path (fake MCP servers).
+      "entry": ["smoke.ts", "fixtures/*.{ts,mjs}"],
+    },
+    "plugins/integration-queue": {
+      // `node plugins/integration-queue/src/landing-ledger-main.ts --dir <state> <command>` is landq.sh's intake and status
+      // under LANDQ_TS=1; base-status-main.ts answers what main is red on (refusal-drop C1); `src/base-reds-main.ts`
+      // is land-git.sh's record_answer; flake-decision-main.ts is F1's decision, run by the gate shell after a test
+      // shard failed; the fixtures keep the plugins/* entry this specific config replaces.
+      "entry": [
+        "src/landing-ledger-main.ts",
+        "src/landing-regate-main.ts",
+        "src/landing-preflight-main.ts",
+        "src/base-status-main.ts",
+        "src/base-reds-main.ts",
+        "src/flake-decision-main.ts",
+        "test/fixtures/*.{ts,mjs}",
+      ],
     },
     "plugins/codemode": {
       // Preserve the bench entry when the specific workspace config takes precedence over plugins/*.
@@ -126,7 +166,11 @@
     },
     "apps/cli": {
       // `node apps/cli/build.ts` bundles `notre`; bench/*.ts are its startup and table benchmarks.
-      "entry": ["build.ts", "bench/*.ts"],
+      // `test/cli-boot.ts` is loaded by path on the first CLI test boot (`@notrecode/cli-plugin/testing`): the app
+      // registers the harness's boot there, and no module imports it, which keeps the package free of a dependency on
+      // the app.
+      // `test/fixtures/*.ts` are processes tests spawn (a server's stop, for the exit grace).
+      "entry": ["build.ts", "bench/*.ts", "test/cli-boot.ts", "test/fixtures/*.ts"],
       // A bundle external (tooling/build-externals.ts): the bundle in apps/cli/dist imports it at run time, and only
       // apps/cli/node_modules puts its platform package within reach of that import.
       "ignoreDependencies": ["@lydell/node-pty"],
@@ -147,6 +191,9 @@
         "test/fixtures/*.ts",
         "test/fixtures/build-skew/entry.ts",
         "test/fixtures/build-skew-offers/entry.ts",
+        // `test/web-boot.ts` is loaded by path on the first `@notrecode/web-plugin/testing` import: the app registers the
+        // browser harness's boot there, and nothing imports it, which keeps the plugin package free of a dependency on the app.
+        "test/web-boot.ts",
         "sandbox/main.ts",
         "sandbox/viewer.ts",
       ],
@@ -182,14 +229,16 @@
     // both entries re-export it (`export *` from `remote.ts`).
     "packages/sdk/src/{index,bundled,errors}.ts": ["exports", "types"],
     "plugins/*/ui/*.js": ["exports"],
-    "packages/runtime/ui/*.js": ["exports"],
+    // A plugin's `./builtin` entry is loaded by path: boot imports the file its plugin index row names
+    // (`packages/runtime/src/distribution-entries.ts`), so nothing imports its declarations by name.
+    "plugins/*/src/builtin.ts": ["exports"],
     "docs/guide/*/ui/*.js": ["exports"],
     "apps/web/test/fixtures/*.ts": ["exports"],
     // A Worker entry's declarations are its API: `wrangler.cache.jsonc` bundles `src/cache-worker.ts` by path, so nothing
     // imports its handler or its binding types (knip's `includeEntryExports` reports every entry's own exports).
     "deploy/src/cache-worker.ts": ["exports", "types"],
     // The Alchemy CLI imports the stack module's default export (`alchemy deploy alchemy.run.ts`); nothing else does.
-    "packages/chat-bridge-worker/alchemy.run.ts": ["exports"],
+    "apps/chat-bridge-worker/alchemy.run.ts": ["exports"],
     "plugins/*/test/fixtures/*.ts": ["exports", "types"],
     // Vendored upstream source (koipond, dshfiles' scene and pond stage), kept as upstream wrote it so an update stays a
     // diff against upstream: its own exports the themes' adapters do not call are upstream's API, not dead code here.
@@ -198,5 +247,7 @@
   // Lint rule fixtures are data: check-fixtures.ts feeds each file to oxlint and nothing imports them.
   // `packages/runtime/src/plugin-api-child.ts` is build input: `apps/cli/build.ts` bundles it into
   // dist/isolation/plugin-api.mjs, which an isolated plugin child loads by path, so no module in the tree imports it.
-  "ignore": ["tooling/antislop/*/fixtures/**", "packages/runtime/src/plugin-api-child.ts"],
+  // `verification/bench/unit-speed/boot/vitest.config.ts` is a Vitest config loaded by `--config`, and `includeEntryExports` would
+  // otherwise report its required `default` export as dead code.
+  "ignore": ["tooling/antislop/*/fixtures/**", "packages/runtime/src/plugin-api-child.ts", "verification/bench/unit-speed/boot/vitest.config.ts"],
 }

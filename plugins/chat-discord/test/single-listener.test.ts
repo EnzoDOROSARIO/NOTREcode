@@ -36,6 +36,7 @@ const server = (options: { readonly channel: FakeChannel; readonly home: string;
         press: () => Effect.succeed({ _tag: 'Reply', text: '' }),
       })
       .pipe(Scope.provide(options.scope))
+
     /** The first connection state that matches, bounded so a state that never comes fails instead of hanging. */
     const reaches = (matches: (connection: ChatConnection) => boolean) =>
       adapter.connectionChanges.pipe(Stream.filter(matches), Stream.runHead, Effect.timeout('4 seconds'), Effect.map(Option.getOrThrow))

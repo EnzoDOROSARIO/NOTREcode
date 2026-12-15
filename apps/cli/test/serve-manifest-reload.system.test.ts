@@ -5,6 +5,7 @@ import { runChild } from '@notrecode/kernel-test/child'
 import { connect } from '@notrecode/transport/client'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, Ref, Schedule, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * plans/17 T8: `notre serve` wires the `kernel.generations` follower (`apps/cli/src/exposed/manifest.ts`), so a hot reload
@@ -39,7 +40,7 @@ describe('a hot reload under notre serve rewrites the generated command manifest
         const entry = path.join(packageDirectory, 'src', 'main.ts')
         // Inside the package, as `serve.system.test.ts` keeps it: a plugin file resolves its bare imports from the shims
         // the host writes beside it, and anything left over from this checkout's own `node_modules`.
-        const home = path.join(import.meta.dirname, '..', '.runtime', `serve-manifest-reload-${crypto.randomUUID()}`)
+        const home = path.join(import.meta.dirname, '..', '.runtime', `serve-manifest-reload-${WallClock.randomId()}`)
         const plugins = path.join(home, 'plugins')
         const plugin = path.join(plugins, 'greet.plugin.ts')
         const fixtures = path.join(import.meta.dirname, 'fixtures', 'manifest-reload')

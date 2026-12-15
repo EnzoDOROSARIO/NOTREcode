@@ -1,6 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, CurrentInvocation, definePlugin, type KernelShape, makeKernel, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { type NotificationEvent, notifyPublish, notifyResolve, type ResolveEvent } from '@notrecode/runtime-contracts/notifications'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
@@ -40,6 +44,7 @@ const recordingReceiver = (received: Received) =>
           Effect.gen(function* () {
             const invocation = yield* CurrentInvocation
             yield* Ref.update(received.published, all => [...all, { event, by: invocation.participant.id }])
+
             return { _tag: 'Accepted' as const }
           }),
       }),
@@ -71,6 +76,7 @@ const onlyEvent = (received: Received) =>
     assert.strictEqual(published.length, 1)
     const first = published[0]
     if (first === undefined) return yield* Effect.die('nothing published')
+
     return first
   })
 

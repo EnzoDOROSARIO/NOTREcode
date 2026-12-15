@@ -88,6 +88,7 @@ const make = Effect.gen(function* () {
 
   const identityFromPrivateKey = Effect.fn('identity restore')(function* (privateKey: Signature.PrivateKey<Signature.Ed25519>) {
     const multibase = multibaseFromRaw(yield* Signature.toBytes(yield* signature.publicKeyOf(privateKey)))
+
     return {
       did: didFromMultibase(multibase),
       multibase,

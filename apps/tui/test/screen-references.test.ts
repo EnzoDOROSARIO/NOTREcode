@@ -27,6 +27,7 @@ const scratch = Effect.gen(function* () {
   const vendor = path.join(root, 'src', 'vendor', 'api')
   yield* fs.makeDirectory(path.join(upstream, 'lib'), { recursive: true })
   yield* fs.makeDirectory(path.join(vendor, 'rest'), { recursive: true })
+
   return { root, upstream, vendor }
 })
 

@@ -1,4 +1,4 @@
-import { Duration, Effect, Option, Redacted, Schema, Stream } from 'effect'
+import { Duration, Effect, Match, Option, Redacted, Schema, Stream } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import { DiscordMessagePayload, isHumanMessage } from './message.ts'
 
@@ -62,17 +62,16 @@ const actionRow = (buttons: ReadonlyArray<MessageButton>) => [
 ]
 
 const interactionCallback = (answer: InteractionAnswer) => {
-  switch (answer._tag) {
-    case 'Reply':
-      return { type: channelMessage, data: { content: clip(answer.text, maxContent), flags: ephemeral, allowed_mentions: { parse: [] } } }
-    case 'Update':
-      return { type: updateMessage, data: { content: clip(answer.text, maxContent), components: [], allowed_mentions: { parse: [] } } }
-    case 'Choices':
+  return Match.valueTags(answer, {
+    Reply: answer => ({ type: channelMessage, data: { content: clip(answer.text, maxContent), flags: ephemeral, allowed_mentions: { parse: [] } } }),
+    Update: answer => ({ type: updateMessage, data: { content: clip(answer.text, maxContent), components: [], allowed_mentions: { parse: [] } } }),
+    Choices: answer => {
       return {
         type: autocompleteResult,
         data: { choices: answer.choices.slice(0, maxChoices).map(choice => ({ name: clip(choice, 100), value: clip(choice, 100) })) },
       }
-  }
+    },
+  })
 }
 
 /** How often one call waits out a 429 before giving up: Discord's buckets reset in seconds, not minutes. */
@@ -257,6 +256,7 @@ export const makeDiscordRest = Effect.fn('discord rest make')(function* (options
       const channels = yield* call(HttpClientRequest.get(`/guilds/${id}/channels`), 'read a Discord server’s channels').pipe(
         Effect.flatMap(value => decodeChannels(value).pipe(Effect.mapError(() => unexpected('read a Discord server’s channels')))),
       )
+
       const roles = new Map(guild.roles.map(role => [role.id, BigInt(role.permissions)]))
       const needed = viewChannel | sendMessages
       return channels
@@ -291,6 +291,7 @@ export const makeDiscordRest = Effect.fn('discord rest make')(function* (options
         Effect.flatMap(value => decodeGuilds(value).pipe(Effect.mapError(() => unexpected('list the bot’s servers')))),
       )
       const perGuild = yield* Effect.forEach(guilds, guild => guildChannels({ guild, botId: me.id }))
+
       return perGuild.flat().toSorted((left, right) => left.guildName.localeCompare(right.guildName))
     }),
     history: (input: { readonly channelId: string; readonly guildId: string; readonly after: string }) =>
@@ -320,6 +321,7 @@ export const makeDiscordRest = Effect.fn('discord rest make')(function* (options
                 }),
             ),
           )
+
           // Discord returns each `after` page newest first. Even a bot-only page must advance the scan.
           const next = page.length === historyPageSize ? page[0]?.id : undefined
           const messages = page

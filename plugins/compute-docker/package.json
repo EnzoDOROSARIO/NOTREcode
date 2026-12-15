@@ -6,7 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./options": "./src/options.ts"
+    "./builtin": "./src/builtin.ts"
   },
   "dependencies": {
     "@notrecode/compute": "workspace:*",
@@ -15,6 +15,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@effect/vitest": "catalog:"
+    "@effect/vitest": "catalog:",
+    "@notrecode/fleet": "workspace:*"
   }
 }

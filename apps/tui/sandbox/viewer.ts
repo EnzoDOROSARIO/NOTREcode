@@ -97,7 +97,7 @@ const pick = (options: SandboxOptions & { readonly chunks: Queue.Queue<string, C
       { concurrency: 'unbounded' },
     )
     const screens = Sandbox.screens({
-      screens: Sandbox.openable([...declared.flat(), ...ScreenRegistry.core], { channel: 'local', selected: null, tools: null }),
+      screens: Sandbox.openable(declared.flat(), { channel: 'local', selected: null, tools: null }),
       index: options.index,
     })
     const rows = Sandbox.rows(screens)

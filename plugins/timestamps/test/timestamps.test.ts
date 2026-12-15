@@ -1,7 +1,9 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
@@ -13,7 +15,7 @@ import { Configure, StampMessage, stampComponent } from '../src/ui/stamp.ts'
 /**
  * The timestamps plugin: the time beside every message, tool call and turn card, drawn by an island in the timeline's
  * meta slots (`timeline.message.meta`, `timeline.tool.meta`, `timeline.rail.meta`); `show` picks absolute, relative or
- * nothing at all. The page proof is `apps/web/test/timeline-long.system.test.ts`.
+ * nothing at all. The page proof is `plugins/timestamps/test/timeline-long.system.test.ts`.
  */
 
 const at = new Date(2026, 11, 3, 21, 40).getTime()

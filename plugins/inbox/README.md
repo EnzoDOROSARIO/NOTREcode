@@ -8,12 +8,16 @@ Ported from the first milestone's gap rows M6–M8 / G19 ([plan 14](../../plans/
 
 ## What it provides
 
-| Entry                        | Exports                                                                                                                                                                                                                                   |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@notrecode/inbox`           | `inboxPlugin`, `makeInboxPlugin(options?)`, `parseMentions`, `resolveMentions`, every contract                                                                                                                                            |
-| `@notrecode/inbox/contracts` | Operation definitions, Schemas (`AttentionItem`, `InboxEvent`, `InboxCounts`, `AttentionKind`, `ItemStatus`, `NotificationSource`, `NotificationCategory`, `NotificationChannel`, `NotificationRoute`, `SoundName`), errors, `operations` |
-| `@notrecode/inbox/osc`       | `makeOscScanner`, `scanOsc`: the terminal notification escape parser (OSC 9, 99, 777) other plugins run over program output                                                                                                               |
-| `@notrecode/inbox/web-push`  | The `push.*` operation definitions and their views/errors, for a plugin implementing or exposing them                                                                                                                                     |
+| Entry                        | Exports                                                                                                                                                                                                                      |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@notrecode/inbox`           | `inboxPlugin`, `makeInboxPlugin(options?)`, `parseMentions`, `resolveMentions`, every contract                                                                                                                               |
+| `@notrecode/inbox/contracts` | Operation definitions, Schemas (`AttentionItem`, `InboxEvent`, `InboxCounts`, `AttentionKind`, `ItemStatus`, `NotificationSource`, `NotificationCategory`, `NotificationChannel`, `NotificationRoute`), errors, `operations` |
+| `@notrecode/inbox/osc`       | `makeOscScanner`, `scanOsc`: the terminal notification escape parser (OSC 9, 99, 777) other plugins run over program output                                                                                                  |
+| `@notrecode/inbox/web-push`  | The `push.*` operation definitions and their views/errors, for a plugin implementing or exposing them                                                                                                                        |
+| `@notrecode/inbox/tui/inbox` | The TUI's Inbox screen (`/inbox`): Enter opens the row's thread, `r` reads it, `a`/`d` answer a notice's one-press action, `u` runs its confirmed action on the second press                                                 |
+
+The status-line badge is two `StatusItem`s on `inbox.counts` (`✉ {unread}`, `!{needsYou}`), drawn by the TUI and
+`notre status`; hidden on the web, where the rail's bell counts the same rows.
 
 Other plugins import `contracts` only; they never import the implementation. Delivery plugins observe
 `notifications.deliver`; mention routing can reuse `parseMentions`/`resolveMentions`.
@@ -106,7 +110,8 @@ in code. The desktop channel has one delivery system, `@notrecode/notification-o
 ## Use
 
 ```ts
-import { CurrentInvocation, type Invocation, makeKernel, withInvocation } from '@notrecode/kernel'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'

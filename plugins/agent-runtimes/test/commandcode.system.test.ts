@@ -1,13 +1,18 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe } from '@effect/vitest'
 import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
-import { contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 
-import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
 import { messagesList, messagesSend, threadsArchive, threadsCreate, type Message } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
-import { agentExternalAccount, commandcodeAgentId, commandcodeRuntime } from '../src/index.ts'
+import { agentExternalAccount } from '@notrecode/agent-runtime-contracts/accounts'
+import { commandcodeAgentId, commandcodeRuntime } from '../src/index.ts'
 import { detailOf, live, scratch, spawns, threadWith, type Scratch } from './harness.ts'
 
 const NoConfig = Schema.Struct({})
@@ -136,7 +141,7 @@ const boot = <A, E>(options: BootOptions, use: Effect.Effect<A, E, Kernel | Runt
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [...builtinPlugins, agentLoop],
+    builtins: distribution => [...distribution, agentLoop],
     plugins: [
       fixtureWorkspace({ root: options.dirs.workspace, withoutThread: options.dirs.home }),
       options.runtime,
@@ -206,6 +211,7 @@ const writeFake = (dirs: Scratch) =>
     yield* fs.makeDirectory(dirs.home, { recursive: true })
     const file = path.join(dirs.home, 'fake-cmd.mjs')
     yield* fs.writeFileString(file, fakeCmd)
+
     return { binary: process.execPath, args: [file] }
   })
 

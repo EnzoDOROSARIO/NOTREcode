@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsGet, runsList, runsWatch, RunStates } from '@notrecode/runs'
 import { type SourceEvent, SourceFailed, triggerSource } from '@notrecode/triggers'
 import { Effect, Option, Schema, Stream } from 'effect'
@@ -42,6 +42,7 @@ export const goalTurnsSource = (store: Store) =>
           const stored = yield* store.byId(config.goalId).pipe(Effect.orElseSucceed(() => Option.none()))
           if (Option.isNone(stored) || stored.value.goal.phase !== 'active') return Stream.empty
           const [latest] = yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId: config.threadId, limit: 1 })
+
           const missed =
             latest !== undefined &&
             RunStates.isTerminal(latest.state) &&
@@ -58,6 +59,7 @@ export const goalTurnsSource = (store: Store) =>
             if (event.event._tag !== 'Lifecycle' || !RunStates.isTerminal(event.event.state))
               return { key: null, subject: null, summary: '', data: null, cursor, checkpoint: true } satisfies SourceEvent
             const run = yield* (yield* Kernel).invoke(runsGet, { runId: event.runId })
+
             if (run.kind !== 'agent.turn' || run.threadId !== config.threadId)
               return { key: null, subject: null, summary: '', data: null, cursor, checkpoint: true } satisfies SourceEvent
             return { ...turnEnded({ runId: run.runId, state: event.event.state }), cursor } satisfies SourceEvent

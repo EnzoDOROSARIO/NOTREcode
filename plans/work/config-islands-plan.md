@@ -64,7 +64,7 @@ UI islands, same contract) as the recommendation and the render-data path as the
 Declared in the same scripts file as hooks and operations (`ui:`), under the plugin id `scripts:<scope>/<file>`:
 
 ```ts
-import { scripts, button, status, resultPanel, formPanel } from 'maocode:scripts'
+import { scripts, button, status, resultPanel, formPanel } from 'notrecode:scripts'
 
 export default scripts({
   ui: [
@@ -97,7 +97,7 @@ export default scripts({
 
 ```ts
 // <home>/scripts/pr-board.island.ts — default export follows IslandModule
-import { island } from 'maocode:scripts/ui'
+import { island } from 'notrecode:scripts/ui'
 export default island({ component: /* Effect UI component reading KernelClient */, events: /* Schema */ })
 ```
 

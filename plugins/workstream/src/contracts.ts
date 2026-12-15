@@ -1,4 +1,5 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { PullPage, Plan, Written, WriteRequest } from '@notrecode/sync/contracts'
 import { Effect, Schema } from 'effect'
 import { FilterFields, WorkstreamFilters } from './filters.ts'
 import { Audience, AskOwner, AskQuestion, AskState, WorkId, WorkKind } from './markdown.ts'
@@ -80,6 +81,7 @@ const CheckIssue = Schema.Struct({
     'dangling-workstream',
     'dangling-phase',
     'phase-in-another-workstream',
+    'bad-link',
     'unknown-id',
     'missing-changelog',
     'landed-not-on-trunk',
@@ -193,7 +195,11 @@ export const WorkBackend = Schema.Struct({
 export type WorkBackend = typeof WorkBackend.Type
 
 /** One checklist item of a projection: the work file's item id, its words, and whether the work reads it done. */
-const ProjectionItem = Schema.Struct({ id: WorkId, text: Schema.String, checked: Schema.Boolean })
+export const ProjectionItem = Schema.Struct({ id: WorkId, text: Schema.String, checked: Schema.Boolean })
+export type ProjectionItem = typeof ProjectionItem.Type
+
+/** A node's status, folded from its items: what the tracker's issue or milestone reads. */
+const ProjectionStatus = Schema.Literals(['open', 'partial', 'done', 'reverted'])
 
 /**
  * One work node (a workstream, phase or plan file) as a tracker holds it: the tracker's object is the node, its task list
@@ -201,50 +207,19 @@ const ProjectionItem = Schema.Struct({ id: WorkId, text: Schema.String, checked:
  */
 export const Projection = Schema.Struct({
   nodeId: WorkId,
+  kind: Schema.Literals(['milestone', 'issue']).annotate({
+    description: 'The object the tracker holds for the node: a phase is a milestone, a plan an issue (owner decision 2).',
+  }),
   title: Schema.String,
   checklist: Schema.Array(ProjectionItem),
-  status: Schema.Literals(['open', 'partial', 'done', 'reverted']).annotate({
+  status: ProjectionStatus.annotate({
     description: 'Folded from the node items: done when every one is, partial when some are, reverted after a landed revert.',
   }),
 })
 export type Projection = typeof Projection.Type
 
-/**
- * What a tracker holds for one node, read back and never written from here (WH28: assignee, priority and comments belong
- * to the tracker; a title, checklist or status edit there becomes a proposed work-file change, never an overwrite).
- */
-const RemoteState = Schema.Struct({
-  remoteId: Schema.String.annotate({ description: "The tracker's immutable id: a GitHub issue `node_id`, a Linear issue `id`." }),
-  url: Schema.String,
-  assignee: Schema.NullOr(Schema.String),
-  priority: Schema.NullOr(Schema.Int),
-  title: Schema.String,
-  checklistText: Schema.String.annotate({ description: 'The checklist as the tracker reads it back, a task list in the issue body.' }),
-})
-
-/** One write a sync would make: the tracker, the work node and the action its remote object takes. */
-const SyncCall = Schema.Struct({
-  backend: Schema.NonEmptyString,
-  nodeId: WorkId,
-  action: Schema.Literals(['create', 'update', 'tombstone']),
-  remoteId: Schema.NullOr(Schema.String),
-})
-
-/** What one backend answers: the calls it made (or, dry, would make) and the remote state it read. */
-export const BackendSync = Schema.Struct({
-  calls: Schema.Array(SyncCall),
-  remote: Schema.Array(RemoteState),
-})
-export type BackendSync = typeof BackendSync.Type
-
-/** What one backend gets: the window's changed nodes and whether it may write (`false` only from a sync asked for). */
-export const BackendApplyInput = Schema.Struct({
-  backend: Schema.NonEmptyString,
-  kind: WorkBackendKind,
-  projections: Schema.Array(Projection),
-  dryRun: Schema.Boolean,
-})
-export type BackendApplyInput = typeof BackendApplyInput.Type
+/** What one backend's read is: one page of its objects, a cursor that resumes it, and whether that was everything. */
+export type BackendPull = typeof PullPage.Type
 
 /** The trackers plugins registered: `[]` when none is, which a sync reports without failing. Read-only. */
 export const workstreamBackends = defineOperation({
@@ -256,22 +231,53 @@ export const workstreamBackends = defineOperation({
   output: Schema.Array(WorkBackend),
 })
 
-/** One sync window: the changed nodes, the one line each backend syncs, and whether it wrote. */
+/** One backend's pass: the plan a preview would write there, or the run a real sync started for it. */
+const PassView = Schema.Struct({
+  backend: WorkBackend,
+  /** The level-triggered three-way plan: creates, updates, archives, applies, proposals, settles, adoptions. */
+  plan: Plan,
+  /** The durable run a real pass started (`runs.watch` follows it); null on a preview. */
+  runId: Schema.NullOr(Schema.String),
+})
+
+/** One sync window: the changed nodes, one pass per backend, and whether it wrote. */
 const SyncView = Schema.Struct({
   ...Window,
-  /** `true`: nothing was written and `calls` is the preview. */
+  /** `true`: nothing was written and each pass's `plan` is the preview. */
   dryRun: Schema.Boolean,
   backends: Schema.Array(WorkBackend),
   projections: Schema.Array(Projection),
-  calls: Schema.Array(SyncCall),
-  remote: Schema.Array(RemoteState),
+  /** Changed nodes left off every tracker because they, or their workstream, are `audience: internal`. */
+  skipped: Schema.Int,
+  passes: Schema.Array(PassView),
 })
+
+/** What one backend's durable pass answers: how many writes it made and how many tracker edits it turned into proposals. */
+export const SyncPassResult = Schema.Struct({
+  backend: Schema.String,
+  creates: Schema.Int,
+  updates: Schema.Int,
+  archives: Schema.Int,
+  proposals: Schema.Int,
+  written: Schema.Int,
+})
+export type SyncPassResult = typeof SyncPassResult.Type
+
+/** The input of the `workstream.sync` run kind: one binding and the window whose tracker it reads. */
+export const SyncPassInput = Schema.Struct({
+  root: Root,
+  backend: Schema.NonEmptyString,
+  kind: WorkBackendKind,
+  from: Revision,
+  to: Schema.optionalKey(Revision),
+})
+export type SyncPassInput = typeof SyncPassInput.Type
 
 export const workstreamSync = defineOperation({
   id: 'workstream.sync',
   kind: 'mutation',
   description:
-    'Project the work nodes the window `from..to` changed onto the registered tracker backends: each backend gets one Projection per changed node (its title, checklist and status folded from the items) and names the calls it would make. Previews by default: `dryRun` defaults to true and writes nothing; pass `dryRun: false` to write. The work files stay the source of truth, so a tracker edit turns into a proposed work-file change rather than an overwrite, and the sync runs from the main line, never from an agent. Runs only when the user asked.',
+    'Sync the work files onto the registered tracker backends: each backend gets one pass that reads the tracker, reconciles it against the work files with per-field ownership, and names the writes it would make (create a milestone for a phase and an issue for a plan, update the fields that moved, tombstone a node the files no longer hold). Previews by default: `dryRun` defaults to true, reads only and writes nothing; pass `dryRun: false` to run the pass for real, which runs it as a durable run fenced on its claim. The work files stay the source of truth: a tracker edit to a repository-owned field becomes a proposed work-file change rather than an overwrite, and the sync runs from the main line, never from an agent. Runs only when the user asked.',
   input: Schema.Struct({
     root: Root,
     from: Revision.annotate({ description: 'The older tip: a tag, a revision or a revset naming one commit on the line of `to`.' }),
@@ -279,7 +285,7 @@ export const workstreamSync = defineOperation({
     backend: Schema.optionalKey(Schema.Trimmed.check(Schema.isNonEmpty()).annotate({ description: 'Only this backend id; default every registered backend.' })),
     dryRun: Schema.optionalKey(
       Schema.Boolean.annotate({
-        description: 'true (default): list what each backend would do and write nothing. false: write, the only way a sync changes a tracker.',
+        description: 'true (default): list what each pass would do and write nothing. false: write, the only way a sync changes a tracker.',
       }),
     ),
   }),
@@ -288,18 +294,35 @@ export const workstreamSync = defineOperation({
 })
 
 /**
- * The half of the seam each tracker plugin implements: one registered backend, matched on its id, turns the window's
- * Projections into tracker writes and answers the calls it made (`dryRun` answers the calls it would make and writes
- * nothing). Internal: a person or an agent calls `workstream.sync`, never this.
+ * The half of the seam each tracker plugin implements: one registered backend, matched on its id, reads its objects one
+ * page at a time and sends one frozen write. The engine (packages/sync) decides what to write; the backend only speaks
+ * the tracker's protocol, so guards, approvals and observers see every remote call. Internal: a person or an agent calls
+ * `workstream.sync`, never these.
  */
-export const workstreamBackendApply = defineOperation({
-  id: 'workstream.backend.apply',
+export const workstreamBackendPull = defineOperation({
+  id: 'workstream.backend.pull',
+  kind: 'query',
+  seam: true,
+  description:
+    "Internal seam: one registered tracker backend reads a page of its objects (its issue or milestone per work node, with the tracker's change marker), and says whether that page is everything. A read narrowed by a cursor is never complete. Runs only from `workstream.sync`, which is read-only in its preview.",
+  input: Schema.Struct({
+    backend: Schema.NonEmptyString,
+    kind: WorkBackendKind,
+    cursor: Schema.NullOr(Schema.String).annotate({ description: 'Where the previous page ended; null reads from the start.' }),
+  }),
+  output: PullPage,
+  error: WorkstreamFailure,
+  matchKey: input => input.backend,
+})
+
+export const workstreamBackendWrite = defineOperation({
+  id: 'workstream.backend.write',
   kind: 'mutation',
   seam: true,
   description:
-    'Internal seam: one registered tracker backend creates, updates or tombstones its remote object for these projections and returns the calls it made; `dryRun` returns the calls it would make and writes nothing. workstream.sync fans out over the registered backends. Runs only from workstream.sync.',
-  input: BackendApplyInput,
-  output: BackendSync,
+    'Internal seam: one registered tracker backend sends one frozen write (create under the idempotency key, update the given fields, archive) and answers the object as the tracker stored it. Runs only from a `workstream.sync` a person asked for (`dryRun: false`).',
+  input: Schema.Struct({ backend: Schema.NonEmptyString, kind: WorkBackendKind, request: WriteRequest }),
+  output: Written,
   error: WorkstreamFailure,
   matchKey: input => input.backend,
 })
@@ -693,6 +716,11 @@ export const HistoryEntry = Schema.Struct({
   at: Schema.Int,
   project: Schema.String,
   item: Schema.String,
+  /**
+   * The item's words as the work files hold them now (``^<id>`` when they no longer name it), so a row reads as work
+   * rather than a handle; null when the read did not resolve them.
+   */
+  title: Schema.NullOr(Schema.String),
   /** `created`, `removed`, `file`, or the field that changed (`state`, `status`, `text`, `done`, `thread`, `reason`, …). */
   field: Schema.String,
   before: Schema.NullOr(Schema.String),
@@ -711,7 +739,7 @@ export const workstreamHistory = defineOperation({
   id: 'workstream.history',
   kind: 'query',
   description:
-    'What changed on the board, newest first: each field a workstream operation changed (who called it, person or agent, from which surface and thread, old → new), merged with the lines the trunk commits touching the work files added, moved, reworded or dropped (marked `commit`, with the commit and its author). Narrow by item, by actor (participant id, kind or author) and by a start time. Read-only.',
+    'What changed on the board, newest first: each field a workstream operation changed (who called it, person or agent, from which surface and thread, old → new), merged with the lines the trunk commits touching the work files added, moved, reworded or dropped (marked `commit`, with the commit and its author). Cheap by default: the newest 25 trunk commits in the window (widened until a page fills) and every recorded change, with `total`, `more` and the `commits` walked; `all` reads the whole window (up to 200 commits). Narrow by item, by actor (participant id, kind or author) and by a start time. Read-only.',
   input: Schema.Struct({
     root: Root,
     item: Schema.optionalKey(WorkId.annotate({ description: 'Only the changes of this work item or ask (`^id`).' })),
@@ -722,10 +750,25 @@ export const workstreamHistory = defineOperation({
     ),
     since: Schema.optionalKey(Schema.Int.annotate({ description: 'Only changes at or after this time in ms; default 7 days ago.' })),
     limit: Schema.optionalKey(
-      Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(500)).annotate({ description: 'The most entries to return; default 100.' }),
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(500)).annotate({
+        description: 'The most entries to return; default 15, or 500 with `all`.',
+      }),
+    ),
+    all: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: 'Read the whole window (up to 200 trunk commits) instead of the newest 15, and return its 500 newest entries.',
+      }),
     ),
   }),
-  output: Schema.Struct({ entries: Schema.Array(HistoryEntry) }),
+  output: Schema.Struct({
+    entries: Schema.Array(HistoryEntry),
+    /** How many changes the read found, before `limit`: what `more` counts down from. */
+    total: Schema.Int,
+    /** How many the read found beyond `entries`: `--all` and a wider `since` read them. */
+    more: Schema.Int,
+    /** How many trunk commits of work files the read walked, which is what `more` counts within. */
+    commits: Schema.Int,
+  }),
   error: WorkstreamFailure,
 })
 
@@ -757,11 +800,98 @@ export const workstreamRestore = defineOperation({
   error: WorkstreamFailure,
 })
 
+/** What a landing's sync started, and what it could not do: a failed sync warns, it never fails the landing. */
+const AfterLandingView = Schema.Struct({
+  from: Schema.String,
+  to: Schema.String,
+  started: Schema.Array(Schema.Struct({ backend: Schema.String, runId: Schema.NullOr(Schema.String) })),
+  warnings: Schema.Array(Schema.Struct({ backend: Schema.String, message: Schema.String })),
+})
+
+/**
+ * The sync a landing runs (B8): the window a push landed is synced onto every registered backend, as the pass run, and
+ * the answer says what started and what failed. It never fails: a tracker that is down, out of quota or misconfigured
+ * warns here and leaves the landing alone, because a landing that already pushed must not be failed by its tracker.
+ */
+export const workstreamSyncAfterLanding = defineOperation({
+  id: 'workstream.syncAfterLanding',
+  kind: 'mutation',
+  description:
+    'Run the tracker sync for a window a landing pushed: every registered backend gets its pass run for `from..to`, and a backend that fails is a warning rather than a failure, so a landing is never failed by its tracker. With no backend registered it starts nothing. Runs only from a landing hook or a sync a person asked for.',
+  input: Schema.Struct({
+    root: Root,
+    from: Revision.annotate({ description: 'The base the landing moved from.' }),
+    to: Schema.optionalKey(Revision.annotate({ description: 'The landed tip; default `trunk()`.' })),
+    backend: Schema.optionalKey(Schema.Trimmed.check(Schema.isNonEmpty()).annotate({ description: 'Only this backend id; default every registered backend.' })),
+  }),
+  output: AfterLandingView,
+  error: WorkstreamFailure,
+})
+
+/** One tracker edit waiting on a person: which field of which work node the tracker moved, and to what. */
+const ProposalView = Schema.Struct({
+  backend: Schema.String,
+  id: Schema.String,
+  localId: WorkId,
+  remoteId: Schema.String,
+  field: Schema.String,
+  from: Schema.Json,
+  to: Schema.Json,
+  remoteVersion: Schema.String,
+  state: Schema.Literals(['open', 'accepted', 'applied', 'rejected', 'withdrawn']),
+  generation: Schema.Int,
+})
+
+/** The tracker edits waiting on a person, across the registered backends. Read-only. */
+export const workstreamProposals = defineOperation({
+  id: 'workstream.proposals',
+  kind: 'query',
+  description:
+    'The tracker edits a sync turned into proposals: a field the repository owns (a title, a checklist or a status) that a person changed in the tracker, waiting for someone to accept it into the work file or reject it. Read-only.',
+  input: Schema.Struct({
+    root: Root,
+    backend: Schema.optionalKey(Schema.Trimmed.check(Schema.isNonEmpty()).annotate({ description: 'Only this backend id; default every registered backend.' })),
+  }),
+  output: Schema.Array(ProposalView),
+  error: WorkstreamFailure,
+})
+
+/** What one intake window wrote: the work files it touched and the single revision that holds them. */
+const IntakeView = Schema.Struct({
+  files: Schema.Array(Schema.String),
+  /** The `notre-sync` revision the window wrote or amended; null when nothing was proposed. */
+  revision: Schema.NullOr(Schema.String),
+  /** `true`: the revision is the open window's own, amended instead of adding a second one. */
+  amended: Schema.Boolean,
+})
+
+export const workstreamIntake = defineOperation({
+  id: 'workstream.intake',
+  kind: 'mutation',
+  description:
+    'Write the tracker edits waiting on a person into their work files as a `proposals:` front-matter block, in ONE revision authored `notre-sync` per window (ten minutes by default): a repeat of the same tracker version writes the same lines, an open window amends its own revision, and a working copy with changes of its own is refused. The field itself is never overwritten. Runs only when the user asked (a sync they started or scheduled).',
+  input: Schema.Struct({
+    root: Root,
+    backend: Schema.optionalKey(Schema.Trimmed.check(Schema.isNonEmpty()).annotate({ description: 'Only this backend id; default every registered backend.' })),
+    windowMillis: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 24 * 3_600_000 })).annotate({
+        description: 'How long one intake revision stays open for more proposals; default 600000 (ten minutes).',
+      }),
+    ),
+  }),
+  output: IntakeView,
+  error: WorkstreamFailure,
+})
+
 export const operations = [
   workstreamBoard,
   workstreamBackends,
   workstreamSync,
-  workstreamBackendApply,
+  workstreamBackendPull,
+  workstreamBackendWrite,
+  workstreamProposals,
+  workstreamIntake,
+  workstreamSyncAfterLanding,
   workstreamHistory,
   workstreamRestore,
   workstreamRecap,

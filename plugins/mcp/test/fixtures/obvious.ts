@@ -1,6 +1,8 @@
-import { contribute, defineOperation, definePlugin, Verdict } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
-import { exposeTools } from '../../src/index.ts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 
 /** An operation's own typed failure, with the hint an agent needs to recover from it. */
 export class NoteMissing extends Schema.TaggedError<NoteMissing>()('NoteMissing', {

@@ -2,7 +2,8 @@
 import { Component, UiSchema } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
-import { CurrentInvocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { IslandInstance, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Layer, Schema, Stream } from 'effect'
@@ -49,8 +50,8 @@ const HostMessage = UiSchema.TaggedEnum({ Emitted: {} })
 const twoFilesPanels = (thread: string) => {
   const left = panelIn('p8', thread)
   const right = panelIn('p9', thread)
-  return Html.component({ name: 'TwoFilesPanels', model: Schema.Struct({}), message: HostMessage }).make({
-    init: () => ({}),
+  return Html.component({ name: 'TwoFilesPanels', model: Schema.Null, message: HostMessage }).make({
+    init: () => null,
     update: { Emitted: $ => $ },
     view: h =>
       h.div.children(

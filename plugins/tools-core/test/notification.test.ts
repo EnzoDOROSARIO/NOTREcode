@@ -3,18 +3,14 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeInboxPlugin } from '@notrecode/inbox'
 import { inboxList } from '@notrecode/inbox/contracts'
-import { contribute, definePlugin, type Invocation, Kernel, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { notificationRoutingPlugin } from '@notrecode/notification-routing'
-import {
-  notificationsMute,
-  notificationsSetQuietHours,
-  notificationsUnmute,
-  notifyRoute,
-  type RouteOutcome,
-  type RouteRequest,
-} from '@notrecode/notification-routing/contracts'
+import { notificationsMute, notificationsSetQuietHours, notificationsUnmute } from '@notrecode/notification-routing/contracts'
 import { runsPlugin } from '@notrecode/runs'
-import { notifyPublish, PublishReceipt } from '@notrecode/runtime-contracts/notifications'
+import { notifyPublish, notifyRoute, PublishReceipt, type RouteOutcome, type RouteRequest } from '@notrecode/runtime-contracts/notifications'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate } from '@notrecode/threads/contracts'

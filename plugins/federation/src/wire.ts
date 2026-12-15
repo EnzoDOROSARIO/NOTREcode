@@ -1,6 +1,6 @@
-import { WireError } from '@notrecode/kernel'
+import { WireError } from '@notrecode/kernel/errors'
 import { negotiate, ProtocolRange } from '@notrecode/transport'
-import { Option, Schema } from 'effect'
+import { Match, Option, Schema } from 'effect'
 import { Did, FederatedParticipant, SignedBundle, SignedCapability, SignedHostRecord, SignedRevocation } from './contracts.ts'
 
 /**
@@ -72,18 +72,12 @@ export const decodeSignedBundle = Schema.decodeUnknownEffect(Schema.fromJsonStri
 export const encodeSignedRevocation = Schema.encodeSync(Schema.toCodecJson(SignedRevocation))
 export const decodeSignedRevocation = Schema.decodeUnknownEffect(Schema.fromJsonString(SignedRevocation))
 
-export const wireStatus = (error: WireError): number => {
-  switch (error._tag) {
-    case 'OperationDenied':
-    case 'ApprovalRequired':
-      return 403
-    case 'InvalidInput':
-      return 400
-    case 'ResolutionError':
-      return 404
-    case 'PlanDrift':
-      return 409
-    case 'OperationFailed':
-      return 422
-  }
-}
+export const wireStatus = (error: WireError): number =>
+  Match.valueTags(error, {
+    OperationDenied: () => 403,
+    ApprovalRequired: () => 403,
+    InvalidInput: () => 400,
+    ResolutionError: () => 404,
+    PlanDrift: () => 409,
+    OperationFailed: () => 422,
+  })

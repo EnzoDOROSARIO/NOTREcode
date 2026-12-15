@@ -1,7 +1,9 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { type Backlog, connect, type StreamLag } from '@notrecode/transport/client'
@@ -54,13 +56,14 @@ const burst = defineOperation({ id: 'test.burst', kind: 'stream', input: Schema.
 const seqs = (count: number) => Array.from({ length: count }, (_, index) => index + 1)
 
 /** `@default` reads threads; the fixture operations are granted by id. The runtime passes its real `exposureOf`. */
-const expandExposure = (entries: ReadonlyArray<string>) =>
-  entries.flatMap(entry => (entry === '@default' ? ['threads.list', 'threads.get', 'devices.self'] : [entry]))
+const expandExposure = (options: { readonly expose: ReadonlyArray<string> }) =>
+  options.expose.flatMap(entry => (entry === '@default' ? ['threads.list', 'threads.get', 'devices.self'] : [entry]))
 
 const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'relay.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -112,6 +115,7 @@ const installation = Effect.gen(function* () {
     Effect.forkScoped,
   )
   yield* Deferred.await(connected)
+
   /** A device paired with the two fixture operations, through a one-time link on this relay. */
   const pair = () =>
     Effect.gen(function* () {
@@ -157,6 +161,7 @@ const slowConsumer = (options: {
       Stream.runDrain,
       Effect.forkScoped,
     )
+
     return { seen, largest, fiber }
   })
 

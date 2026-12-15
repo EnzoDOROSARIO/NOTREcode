@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Effect, FileSystem, Layer, Path, Ref } from 'effect'
 import { fleetEnroll, fleetPlugin, fleetRun } from '../src/index.ts'
@@ -33,6 +33,7 @@ const makeWideWorkspace = Effect.fn('blob batches fixture')(function* () {
       ),
     { discard: true },
   )
+
   return root
 })
 
@@ -65,6 +66,7 @@ const startOne = Effect.fn('blob batches cluster')(function* () {
     ),
   )
   yield* coordinator.awaitWorkers(1)
+
   return { coordinator, kernel, batches }
 })
 

@@ -8,11 +8,12 @@ workers and ends its turn; the runtime wakes it when a worker reports" (OR2), DS
 
 ## Operations
 
-| Id                  | Kind     | What                                                                                                                                                                                                                        |
-| ------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agent.delegate`    | mutation | `{ threadId?, tasks: [{ task, title?, agent?, model? }] (1–8), workspace?: shared \| isolated, wake?: all \| each }` → `{ children: [{ threadId, runId, agent, title, depth }], triggerId, note }`. Returns at once.        |
-| `agent.children`    | query    | `{ threadId? }` → each child: run state, `reported`, latest result (its last agent message), depth, trigger.                                                                                                                |
-| `delegation.report` | mutation | Internal (the trigger's action): `{ parentThreadId, runIds }` posts one `Subagent results` message (text per child + `Extension delegation.results`), disables the trigger once every child reported, runs the coordinator. |
+| Id                   | Kind     | What                                                                                                                                                                                                                                                                                                                                     |
+| -------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent.delegate`     | mutation | `{ threadId?, tasks: [{ task, title?, agent?, model? }] (1–8), workspace?: shared \| isolated, wake?: all \| each }` → `{ children: [{ threadId, runId, agent, title, depth }], triggerId, note }`. Returns at once.                                                                                                                     |
+| `agent.children`     | query    | `{ threadId? }` → each child: run state, `reported`, latest result (its last agent message), depth, trigger.                                                                                                                                                                                                                             |
+| `delegation.report`  | mutation | Internal (the trigger's action): `{ parentThreadId, runIds }` posts one `Subagent results` message (text per child + `Extension delegation.results`), disables the trigger once every child reported, runs the coordinator.                                                                                                              |
+| `delegation.settled` | stream   | `{ threadId, after }` → `Delegated { children }` when the thread has subagents, then one `Woken { runId }` per coordinator turn their reports wake (pulled one at a time), ending once the tree is quiet (no run working, every ended child reported or 30 s overdue). `notre -p` follows it so a headless turn waits for its subagents. |
 
 `agent.delegate` and `agent.children` are exposed tools and in the default agent's allowlist (agent-loop
 `optionalDefaultTools`); a configured agent lists them in `tools`.
@@ -33,7 +34,7 @@ workers and ends its turn; the runtime wakes it when a worker reports" (OR2), DS
 
 Bounds: `maxDepth` (2: a coordinator's children are depth 1, theirs 2), `maxTasksPerCall` (8 tasks in one call) and
 `maxChildren` (8 unreported children per thread, so a full call fits); each refuses with `DelegationRefused` and a hint.
-The numbers come from [the delegation-limits evals](../../docs/research/delegation-limits-evals-2026-12-06.md); the
+The numbers come from [the delegation-limits evals](../../verification/evals/delegation-limits/README.md); the
 `coordinator` preset (agent-presets) is the role that delegates instead of editing.
 
 ## The batch is staggered on the previous child's response (`stagger`, on by default)
@@ -46,7 +47,7 @@ or a first call that fails, never holds the batch; a sibling whose previous chil
 interruptible — a cancelled `agent.delegate` stops it and disables the wake trigger, so no run is left half-started.
 `enabled: false` starts every child at once.
 
-The response is read from a `models.invoke` observer bound by operation id (`src/stagger.ts`), so delegation carries no
+The response is read from a `models.invoke` observer bound by operation id (`packages/fanout/src/stagger.ts`), so delegation carries no
 dependency on the models plugin and a kernel without it simply never staggers. Set it with
 `plugins.builtin.delegation.config.stagger` (`{ enabled, maxWaitMs }`), or `delegationPlugin({ stagger })`. Runtime
 built-in `delegation` (`plugins.builtin.delegation.config`). The supervisor (`triggers.run`) must run for the wake: `notre serve` or

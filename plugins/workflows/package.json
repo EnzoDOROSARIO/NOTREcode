@@ -6,13 +6,14 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts"
   },
   "dependencies": {
     "@notrecode/delegation": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/task-graph": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/triggers": "workspace:*",

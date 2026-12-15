@@ -5,10 +5,13 @@ import { evalsBuiltin, type EvalsOptions } from '@notrecode/evals/builtin'
 import { evalsEstimate, evalsHistory, evalsNew, evalsResults, evalsRun, evalsTasks, type EvalTask } from '@notrecode/evals/contracts'
 import { evalsPlugin } from '@notrecode/evals'
 import { Host } from '@notrecode/host'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
-import { builtin, builtinPlugins, local, type Runtime } from '@notrecode/runtime'
+import { builtin, local, type Runtime, distributionBuiltins } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /** The repository's own `notre`, so a run starts the code under test rather than an installed release. */
 const notre = new URL('../../../apps/cli/src/main.ts', import.meta.url).pathname
@@ -20,6 +23,7 @@ const scratch = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-evals-test-' })
   const runs = path.join(root, 'runs')
   yield* fs.makeDirectory(runs, { recursive: true })
+
   return { home: path.join(root, 'home'), runs, left: fs.readDirectory(runs) }
 })
 
@@ -47,7 +51,7 @@ const session = <A, E>(
       models,
       builtin({ ...evalsBuiltin, enabledByDefault: true, load: async () => [evalsPlugin(evals)] }),
     ]
-    const runtime = local({ project: null, pluginLoad: 'off', builtins: withConfigBuiltin(entries), plugins: [] })
+    const runtime = local({ project: null, pluginLoad: 'off', builtins: () => withConfigBuiltin(entries), plugins: [] })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
     return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
   })
@@ -94,7 +98,7 @@ const twoCalls: EvalTask = {
 }
 
 // Each run starts `notre` three times on its own scratch home (budget, turn, usage): about 3 s each on an Apple M4.
-// Measured 76.7 s on cachyos (12 cores, three system files in parallel) for the zero-token test that starts nine
+// Measured 76.7 s on build-box (12 cores, three system files in parallel) for the zero-token test that starts nine
 // `notre` processes; CircleCI's 4-vCPU runner hit the old 120 s cap (pipeline 1107, system-2). 240 s is that 76.7 s plus
 // the CI box's roughly 3x, so a machine that is merely slow reports nothing red and a hang still fails.
 const timeout = 240_000

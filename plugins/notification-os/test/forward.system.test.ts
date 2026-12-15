@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
 import { makeInboxPlugin } from '@notrecode/inbox'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { human } from '@notrecode/kernel-test/invocation'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
@@ -29,6 +29,7 @@ const fakeForward = (options: { readonly exit?: number }) =>
     const file = path.join(bin, 'forward')
     yield* fs.writeFileString(file, script)
     yield* fs.chmod(file, 0o755)
+
     const calls = fs.readFileString(log).pipe(
       Effect.map(text => text.split('\n').filter(line => line !== '')),
       Effect.catchTag('PlatformError', () => Effect.succeed([])),

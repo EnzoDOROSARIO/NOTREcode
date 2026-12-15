@@ -1,0 +1,19 @@
+$ notre participants get|set|avatar|resolve (one session)
+$ notre participants get
+local · human:local · default
+
+$ notre participants set --name "Alice B" --color green
+Alice B · human:local
+
+$ notre participants set --input '{"avatar":{"mediaType":"image/png","base64":"…"}}'   # a 1×1 PNG
+Alice B · human:local
+
+$ notre participants avatar <avatar-hash>
+image/png · iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAA…
+
+$ notre participants get
+Alice B · human:local · custom
+
+$ notre participants resolve --ids local --ids agent:librarian
+Alice B · human:local
+librarian · agent:agent:librarian

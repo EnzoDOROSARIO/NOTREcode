@@ -1,4 +1,6 @@
-import { type ApprovalIssuerShape, claimApprovalIssuer, KernelHandle, type KernelShape } from '@notrecode/kernel'
+import { type ApprovalIssuerShape } from '@notrecode/kernel/approval'
+import { claimApprovalIssuer } from '@notrecode/kernel/approval-claim'
+import { KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Option } from 'effect'
 
 /**

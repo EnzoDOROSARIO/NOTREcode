@@ -1,11 +1,16 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin, type AgentLoopSettings } from '@notrecode/agent-loop'
-import { contribute, CurrentInvocation, defineOperation, definePlugin, layer, makeApprovalIssuer, type Plugin, Verdict } from '@notrecode/kernel'
+import { makeApprovalIssuer } from '@notrecode/kernel/approval'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { layer } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
-import { builtin, builtinPlugins, local, type Runtime } from '@notrecode/runtime'
+import { builtin, local, type Runtime } from '@notrecode/runtime'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { approvalsPlugin, type ApprovalsOptions, ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
-import type { Kernel } from '@notrecode/kernel'
+import type { Kernel } from '@notrecode/kernel/kernel-service'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
@@ -113,6 +118,7 @@ export const fixtures = (ledger: Ledger) =>
           Effect.gen(function* () {
             const invocation = yield* CurrentInvocation
             yield* Ref.update(ledger.records, records => [...records, invocation.participant.id])
+
             return { participant: invocation.participant.id, note: input.note }
           }),
       }),
@@ -137,6 +143,7 @@ export const scratch = Effect.gen(function* () {
   const home = path.join(root, 'home')
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })
+
   return {
     root,
     home,
@@ -193,7 +200,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
       plugins: () => [codemode(options.codemode), codemodeToolModePlugin(options.codemode)],
     }),
   ]
-  const runtime = local({ project: null, pluginLoad: 'off', builtins: [...builtinPlugins, ...extra] })
+  const runtime = local({ project: null, pluginLoad: 'off', builtins: distribution => [...distribution, ...extra] })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
   return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
 }

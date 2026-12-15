@@ -24,24 +24,19 @@
  * Nothing here approves its own gate, starts an agent outside the plan, enqueues, pushes or moves a bookmark; an agent,
  * a guest, another peer or a restricted transport caller is denied before anything is created.
  */
-import {
-  CallerGrant,
-  CallerOwner,
-  contribute,
-  CurrentInvocation,
-  defineOperation,
-  definePlugin,
-  Kernel,
-  type KernelShape,
-  OperationDenied,
-  whenLoaded,
-} from '../../packages/kernel/src/index.ts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { CallerGrant, CallerOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { integrationsList, type IntegrationEntry } from '../../plugins/integration-queue/src/contracts.ts'
 import { plansStart } from '../../plugins/plans/src/contracts.ts'
 import { checksGet, type CheckRun } from '../../plugins/project-checks/src/contracts.ts'
 import { activity, runKind } from '../../plugins/runs/src/authoring.ts'
 import { runsGet, runsStart } from '../../plugins/runs/src/contracts.ts'
-import { workspacesRevision } from '../../plugins/workspace-jj/src/contracts.ts'
+import { workspacesRevision } from '../../plugins/workspace/src/contracts.ts'
 import { Effect, FileSystem, Option, Schema } from 'effect'
 import { proposalOf, type RepairProposal, RepairRefused, type RepairRequest, ReviewedHandback } from './repair-preview.ts'
 
@@ -166,6 +161,7 @@ const readRepairRecord = Effect.fn('fleet repair record read')(function* (fs: Fi
           }) satisfies RecordRead,
       ),
     )
+
     return decoded
   })
 })
@@ -174,6 +170,7 @@ const readRepairRecord = Effect.fn('fleet repair record read')(function* (fs: Fi
 const entryOf = Effect.fn('fleet repair queue row')(function* (kernel: KernelShape, reviewed: ReviewedHandback, entryId: string) {
   return yield* Effect.gen(function* () {
     const listed = yield* kernel.invoke(integrationsList, { thread: reviewed.thread })
+
     const entry = listed.find((candidate: IntegrationEntry) => candidate.id === entryId)
     if (entry === undefined)
       return hold({
@@ -198,6 +195,7 @@ const receiptOf = Effect.fn('fleet repair receipt')(function* (kernel: KernelSha
         hint: 'Run the checks for that entry (`notre checks run`) and let the queue refuse it again: a repair with no receipt has no failures to fix.',
       }) satisfies Hold
     const receipt = yield* kernel.invoke(checksGet, { runId: entry.checkRunId, threadId: reviewed.thread }).pipe(Effect.option)
+
     if (Option.isNone(receipt))
       return hold({
         orderKey: reviewed.key,
@@ -261,6 +259,7 @@ const planOfState = Effect.fn('fleet repair reviewed state')(function* (
         return hold({ orderKey: reviewed.key, receiptId: foundReceipt.value.id, message: refusal.message, hint: refusal.hint }) satisfies Hold
       return yield* Effect.fail(refusal)
     }
+
     return { _tag: 'Proposal' as const, proposal: proposal.success }
   })
 })
@@ -306,6 +305,7 @@ const repairBody = Effect.fn('fleet repair run body')(function* (options: NotreR
       ),
       { output: RepairPlanReceipt, idempotencyKey: `repair-plan:${input.record.reviewed.key}` },
     )
+
     if (started._tag === 'Ambiguous')
       return {
         state: 'hold' as const,
@@ -387,6 +387,7 @@ export const notreRepairPlugin = (options: NotreRepairOptions) =>
     operations: [fleetOrdersRepair],
     setup: Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
+
       return [
         contribute(fleetOrdersRepair).impl({
           name: 'owner-gated',
@@ -465,6 +466,7 @@ export const notreRepairPlugin = (options: NotreRepairOptions) =>
                     }),
                 ),
               )
+
               return { ...outcome, runId }
             }),
         }),

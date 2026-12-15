@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import type { TransportClient } from '@notrecode/transport/client'
 import { Effect, Stream } from 'effect'
 import { journalPlugin, journalTool } from '../../tui/test/fixtures/journal-formatter.ts'

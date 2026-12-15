@@ -1,5 +1,5 @@
 import { Context, Duration, Effect, Option, type Schedule, Schema } from 'effect'
-import type { OperationDenied } from '@notrecode/kernel'
+import type { OperationDenied } from '@notrecode/kernel/errors'
 import { type ApprovalDecision, ApprovalMode } from './approval.ts'
 import { ActivityTimedOut, type ChildRunFailed, type JournalError, RunSuspended, SkipRejected, type StaleEpoch, type WaitOutcome } from './contracts.ts'
 import { describe, isRunControl, type RunControl } from './run-control.ts'
@@ -25,6 +25,11 @@ export interface ChildStatus {
 export interface RunScopeShape {
   readonly runId: string
   /**
+   * The claim epoch this drive holds: a body that keeps its own state passes it to `runs.fence` inside each write's
+   * transaction, so a drive another process superseded writes nothing. 0 when nothing drives (a replay, a bench).
+   */
+  readonly epoch: number
+  /**
    * `forward` drives the run. `compensate` replays it for a saga: committed activities return their results and
    * register their compensations, and the first uncommitted step ends the replay (`RunSuspended`). `replay`
    * (`runs.replay`) answers every step from the journal in its committed order and never runs an effect: the first
@@ -45,6 +50,8 @@ export interface RunScopeShape {
   readonly lookup: (name: string) => Effect.Effect<Option.Option<string>, RunControl>
   /** Applies pending signals; fails with `RunSuspended` once the run is no longer running (paused, cancelled). */
   readonly boundary: Effect.Effect<void, RunControl>
+  /** Completes once a cancel is recorded for this run; a body cuts in-flight work with it. Never in replay or compensate. */
+  readonly stopRequested: Effect.Effect<void>
   readonly started: (name: string, idempotencyKey: string, attempt: number) => Effect.Effect<void, JournalError>
   readonly failed: (name: string, idempotencyKey: string, error: string, attempt: number) => Effect.Effect<void, JournalError>
   readonly commit: (name: string, idempotencyKey: string, result: string, compensable: boolean) => Effect.Effect<void, JournalError | StaleEpoch>
@@ -234,6 +241,7 @@ export const activity = <A, E, R, RC = never>(
     const result: A = options.retry === undefined ? yield* once : yield* Effect.retry(once, { schedule: options.retry, while: error => !isRunControl(error) })
     const encoded = yield* Effect.orDie(Effect.flatMap(Schema.encodeUnknownEffect(codec)(result), value => encodeEnvelope({ value })))
     yield* scope.commit(name, idempotencyKey, encoded, options.compensate !== undefined)
+
     return result
   }).pipe(Effect.withSpan('run activity', { attributes: { name } }))
 
@@ -299,6 +307,7 @@ export function awaitApproval(
     if (options.live === true && options.request !== undefined) return yield* scope.liveApproval(key, reason, options.request, options.settledElsewhere)
     const onReject = options.onReject ?? 'fail'
     const decision = yield* scope.approval(key, reason, onReject, options.request)
+
     if (onReject === 'return') return decision
     return decision._tag === 'Approved' ? { by: decision.by } : decision
   })

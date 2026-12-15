@@ -23,6 +23,7 @@ const fixture = () =>
     yield* fs.makeDirectory(home, { recursive: true })
     const script = path.join(dir, 'sleeper.mjs')
     yield* fs.writeFileString(script, sleeper)
+
     return { dir, home, script, fs, path }
   })
 
@@ -32,6 +33,7 @@ const directory = (fs: FileSystem.FileSystem, path: Path.Path, home: string, rel
     const root = path.join(home, relative)
     yield* fs.makeDirectory(root, { recursive: true })
     yield* fs.writeFileString(path.join(root, 'payload.txt'), relative)
+
     return root
   })
 
@@ -41,6 +43,7 @@ const handle = (fs: FileSystem.FileSystem, path: Path.Path, home: string, relati
     const file = path.join(home, relative)
     yield* fs.makeDirectory(path.dirname(file), { recursive: true })
     yield* fs.writeFileString(file, `${relative}\n`)
+
     return file
   })
 
@@ -51,6 +54,7 @@ const detached = (script: string) =>
     const handle = yield* spawner.spawn(
       ChildProcess.make(globalThis.process.execPath, [script], { detached: true, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' }),
     )
+
     return Number(handle.pid)
   })
 

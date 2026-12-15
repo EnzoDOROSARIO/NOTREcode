@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Config, ConfigProvider, Context, Effect, FileSystem, Layer, Option, Path, Redacted, Schema } from 'effect'
 
 // audit-justified error-hint: `message` names the variable to export and the config key to change, `hint` the one command
@@ -85,6 +85,7 @@ const readHomeSecret = (directory: string, alias: string) =>
     const path = yield* Effect.serviceOption(Path.Path)
     const file = Option.isSome(path) ? path.value.join(directory, alias) : homeSecretFile({ directory, alias })
     const text = yield* Effect.option(fs.value.readFileString(file))
+
     return Option.map(text, value => value.replace(/\r?\n$/u, ''))
   }).pipe(Effect.orElseSucceed(() => Option.none<string>()))
 
@@ -142,6 +143,7 @@ export const layerEnvSecrets = (
             const recorded = (value: Redacted.Redacted<string>) =>
               Effect.gen(function* () {
                 if (onResolved !== undefined && !(yield* SecretCheckOnly)) yield* onResolved(alias)
+
                 return value
               })
             return Config.Redacted(variable)
@@ -260,6 +262,7 @@ export const secretsUsed = defineOperation({
 export const secretsList = defineOperation({
   id: 'secrets.list',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Every secret:ALIAS the configuration and plugins reference, where, which config layer names it (global, project, local), and whether its variable is set on the server, plus every place that could not be read with how to fix it. Never returns a value, its length or a hash. Read-only.',
   input: SecretsProjectInput,

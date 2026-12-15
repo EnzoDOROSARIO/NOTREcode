@@ -1,5 +1,5 @@
 import { boundedOutput } from '@notrecode/kernel/bounded-output'
-import { redactText } from '@notrecode/memory/redaction'
+import { redactText } from '@notrecode/runtime-contracts/text'
 import { Clock, Duration, Effect, Option } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { CheckDefinition, CheckResult } from './contracts.ts'
@@ -51,6 +51,7 @@ export const runCheck = (input: {
         const [exitCode, stdout, stderr] = yield* Effect.all([handle.exitCode, window.capture(handle.stdout), window.capture(handle.stderr)], {
           concurrency: 'unbounded',
         })
+
         return { exitCode: Number(exitCode), output: [stdout, stderr].filter(text => text !== '').join('\n') }
       }),
     ).pipe(Effect.timeoutOption(Duration.millis(timeoutMs)), Effect.result)

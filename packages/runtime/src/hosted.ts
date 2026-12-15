@@ -1,5 +1,6 @@
 import type { EventBus } from '@notrecode/events-bus'
-import { layer, type Plugin } from '@notrecode/kernel'
+import { layer } from '@notrecode/kernel/kernel'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { Layer } from 'effect'
 import type { SqlClient } from 'effect/sql'
 

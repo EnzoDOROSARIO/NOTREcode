@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsGet } from '@notrecode/runs'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Ref, type Scope } from 'effect'
@@ -12,8 +14,8 @@ import {
   agentExternalRateLimits,
   ExternalAccountUnavailable,
   type ExternalRateLimitWindow,
-  sessionMarkerKind,
-} from '../src/index.ts'
+} from '@notrecode/agent-runtime-contracts/accounts'
+import { sessionMarkerKind } from '@notrecode/agent-runtime-contracts/ids'
 import { scratch, session } from './harness.ts'
 
 /** Two to three fake CLI starts per test, plus the real SQLite boot. */
@@ -98,6 +100,7 @@ const accountRouter = (input: {
                 message: `every account refused: ${[...refused].join(', ')}`,
                 hint: 'Add another account.',
               })
+
             return { account, environment: { CLAUDE_CONFIG_DIR: `${input.profiles}/${account}`, ANTHROPIC_API_KEY: null } }
           }),
       }),

@@ -43,6 +43,7 @@ const verdict = (status: 'passed' | 'failed') =>
 describe('the Checks card', () => {
   it('needs the person when the newest receipt failed, with one mark per check, and says when it arrived after the last look', () => {
     const failed = ContextCards.view({
+      now: 0,
       card: checksCard,
       answer: Schema.decodeUnknownSync(Schema.Json)(Schema.encodeSync(checksDone.output)(verdict('failed'))),
       threadId: 't1',
@@ -58,6 +59,7 @@ describe('the Checks card', () => {
       ],
     )
     const passed = ContextCards.view({
+      now: 0,
       card: checksCard,
       answer: Schema.decodeUnknownSync(Schema.Json)(Schema.encodeSync(checksDone.output)(verdict('passed'))),
       threadId: 't1',
@@ -66,7 +68,7 @@ describe('the Checks card', () => {
     assert.strictEqual(passed?.needs, null)
     assert.strictEqual(passed?.delta, null, 'seen already')
     assert.strictEqual(
-      ContextCards.view({ card: checksCard, answer: { done: false, freshness: 'unknown', reason: 'No run yet', run: null }, threadId: 't1' }),
+      ContextCards.view({ now: 0, card: checksCard, answer: { done: false, freshness: 'unknown', reason: 'No run yet', run: null }, threadId: 't1' }),
       null,
     )
   })

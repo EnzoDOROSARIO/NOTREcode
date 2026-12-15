@@ -1,4 +1,4 @@
-$ mao plugins install /Users/astahmer/dev/maocode-threads/thread-410c9f/apps/cli/.runtime/grants-1795531742405-sjpd95waqr/vault
+$ notre plugins install <workspace>/apps/cli/.runtime/grants-1795531742405-sjpd95waqr/vault
 vault asks for:
   fs.write:$data
   secret:TOKEN

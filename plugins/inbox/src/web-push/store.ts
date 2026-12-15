@@ -3,6 +3,7 @@ import { transaction } from '@notrecode/storage'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { PushStorageFailure } from './contracts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -112,13 +113,14 @@ export const makePushStore = (options: { readonly sql: SqlClient.SqlClient }) =>
         Effect.gen(function* () {
           const at = yield* Clock.currentTimeMillis
           const rows = yield* sql`INSERT INTO push_subscriptions (id, participant, endpoint, p256dh, auth, label, created_at, last_delivered_at, failures)
-            VALUES (${crypto.randomUUID()}, ${input.participant}, ${input.endpoint}, ${input.p256dh}, ${input.auth}, ${input.label}, ${at}, NULL, 0)
+            VALUES (${WallClock.randomId()}, ${input.participant}, ${input.endpoint}, ${input.p256dh}, ${input.auth}, ${input.label}, ${at}, NULL, 0)
             ON CONFLICT (endpoint) DO UPDATE SET participant = excluded.participant, p256dh = excluded.p256dh, auth = excluded.auth,
               label = excluded.label, created_at = excluded.created_at, last_delivered_at = NULL, failures = 0
             RETURNING ${sql.literal(columns)}`
           const decoded = yield* decodeRows(rows)
           const stored = decoded.map(toSubscription)[0]
           if (stored === undefined) return yield* new PushStorageFailure({ message: 'the subscription was not stored', hint: 'Retry push.subscribe.' })
+
           return stored
         }),
       ),

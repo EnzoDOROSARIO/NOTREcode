@@ -1,7 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { compositionsPlugin, operationsConfigure } from '@notrecode/compositions'
-import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent as agentCaller } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { agentStopCheck, ToolFeedback, type ToolFeedbackNote } from '@notrecode/agent-loop/seams'
@@ -90,6 +94,7 @@ const setup = (
       ...(options.settings === undefined ? {} : { settings: options.settings }),
     })
     const kernel = yield* makeKernel([tools, plugin])
+
     return { kernel, project, home, trusted }
   })
 

@@ -30,3 +30,110 @@ describe('ToolViews', () => {
     assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(grep), grep)
   })
 })
+
+/** Paths a Windows server writes: either separator, a drive letter, and a drive's case-insensitive name. */
+describe('ToolViews on Windows paths', () => {
+  const win = 'C:\\Users\\me\\app'
+  const writes: ToolView = {
+    _tag: 'ToolView',
+    plugin: 'demo',
+    id: 'demo.view.write',
+    tool: 'fs.write',
+    label: 'Write',
+    approval: {
+      verb: 'Write',
+      noun: 'a file',
+      target: [{ field: 'path', read: 'path' }],
+      risk: [{ when: 'outside-project', field: 'path', text: 'Outside the project' }],
+    },
+  }
+
+  it('a path inside the project reads relative and one outside it is flagged, in either separator', () => {
+    assert.strictEqual(ToolViews.shortPath({ path: 'C:\\Users\\me\\app\\src\\a.ts', cwd: win }), 'src/a.ts')
+    assert.strictEqual(ToolViews.shortPath({ path: 'c:/users/me/app/a.ts', cwd: win }), 'a.ts')
+    assert.strictEqual(ToolViews.shortPath({ path: 'C:\\Windows\\system32\\drivers\\x' }), '…/drivers/x')
+    const risk = (path: string) => ToolViews.approval({ view: writes, label: 'Write', input: { path, content: 'x' }, cwd: win }).risk
+    assert.strictEqual(risk('C:\\Windows\\system32\\x'), 'Outside the project')
+    assert.strictEqual(risk('..\\other\\x'), 'Outside the project')
+    assert.strictEqual(risk('src\\..\\..\\x'), 'Outside the project')
+    assert.isNull(risk('C:\\Users\\me\\app\\src\\x'))
+    assert.isNull(risk('src\\x'))
+  })
+})
+
+/** A tool whose view declares no approval reading: its title, its arguments, never a per-tool case in a shell. */
+describe('ToolViews.approval with no declared reading', () => {
+  it('a long working directory keeps its last two folders; a path inside it reads relative', () => {
+    const cwd = '/var/folders/_p/mx79mqqn6ss8755q205k8_340000gn/T/notrecode-multiplayer-composer-mhNLut/outside'
+    assert.strictEqual(ToolViews.shortPath({ path: cwd }), '…/notrecode-multiplayer-composer-mhNLut/outside')
+    assert.strictEqual(ToolViews.shortPath({ path: '/work/app' }), '/work/app')
+    assert.strictEqual(ToolViews.shortPath({ path: `${cwd}/src/a.ts`, cwd }), 'src/a.ts')
+    assert.strictEqual(ToolViews.shortPath({ path: 'notes.txt', cwd }), 'notes.txt')
+  })
+
+  it('another tool’s diff reads as its change and its command as the line it runs (Codex’s file_change and shell)', () => {
+    const diff = 'math.js\n@@ -1 +1,2 @@\n const add = (a, b) => a + b;\n+export const sub = (a, b) => a - b;\n'
+    const edit = ToolViews.approval({ view: undefined, label: 'Edit', input: { changes: [{ path: 'math.js', diff: '' }], diff }, cwd: null })
+    assert.deepStrictEqual(edit.lines, [
+      { sign: ' ', text: 'math.js' },
+      { sign: ' ', text: '@@ -1 +1,2 @@' },
+      { sign: ' ', text: ' const add = (a, b) => a + b;' },
+      { sign: '+', text: 'export const sub = (a, b) => a - b;' },
+    ])
+    const run = ToolViews.approval({ view: undefined, label: 'Run', input: { command: 'sleep 90 && echo SLEPT', description: 'wait' }, cwd: null })
+    assert.deepStrictEqual(run.lines, [
+      { sign: '$', text: 'sleep 90 && echo SLEPT' },
+      { sign: ' ', text: 'description: wait' },
+    ])
+  })
+
+  it('any other tool reads by its title with its arguments as lines, a url as Network; a redacted call previews nothing', () => {
+    const other = ToolViews.approval({ view: grep, label: 'Fixture journal', input: { note: 'one' }, cwd: null })
+    assert.deepInclude(other, { verb: 'Fixture journal', noun: '', target: '', risk: null })
+    assert.deepStrictEqual(other.lines, [{ sign: ' ', text: 'note: one' }])
+    assert.strictEqual(ToolViews.approval({ view: undefined, label: 'Open', input: { url: 'https://example.com' }, cwd: null }).risk, 'Network')
+    assert.deepStrictEqual(ToolViews.approval({ view: undefined, label: 'Fixture journal', input: '[redacted:arguments]', cwd: null }), {
+      verb: 'Fixture journal',
+      noun: '',
+      target: '',
+      risk: null,
+      lines: [],
+    })
+  })
+
+  it('a declared reading decodes as part of its ToolView', () => {
+    const declared: ToolView = {
+      ...grep,
+      approval: { verb: 'Grep', noun: 'files', target: [{ field: 'pattern', read: 'text' }], risk: [{ when: 'always', text: 'Reads files' }] },
+    }
+    assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(declared), declared)
+    assert.deepInclude(ToolViews.approval({ view: declared, label: 'Grep', input: { pattern: 'TODO' }, cwd: null }), {
+      verb: 'Grep',
+      target: 'TODO',
+      risk: 'Reads files',
+      lines: [],
+    })
+    assert.throws(() => Schema.decodeUnknownSync(UiContribution)({ ...grep, approval: { verb: 'Grep', noun: '', lines: { field: 'a.b', read: 'added' } } }))
+  })
+})
+
+/** A group's line (DSH's process groups): each tool counts under its view's `activity`, the most frequent first. */
+describe('ToolViews.groupLabel', () => {
+  const views: ReadonlyArray<ToolView> = [
+    { ...grep, tool: 'run', activity: { verb: 'Ran', one: 'command', many: 'commands' } },
+    { ...grep, tool: 'read', activity: { verb: 'Read', one: 'file', many: 'files' } },
+    { ...grep, tool: 'launch', activity: { verb: 'Coordinated', one: 'subagent', many: 'subagents', counted: false } },
+    { ...grep, tool: 'message', activity: { verb: 'Coordinated', one: 'subagent', many: 'subagents', counted: false } },
+  ]
+  const viewOf = (tool: string) => views.find(view => view.tool === tool)
+
+  it('counts each share, ranks the most frequent first, and counts an undescribed tool as a tool called', () => {
+    assert.strictEqual(ToolViews.groupLabel({ tools: ['read', 'run', 'run', 'demo.x'], viewOf }), 'Ran 2 commands, read 1 file, called 1 tool')
+  })
+
+  it('names an uncounted share without a number: calls to the same subagents are no count of them (dshfiles)', () => {
+    assert.strictEqual(ToolViews.groupLabel({ tools: ['run', 'launch', 'message', 'message'], viewOf }), 'Coordinated subagents, ran 1 command')
+    assert.strictEqual(ToolViews.groupLabel({ tools: ['run', 'run', 'launch'], viewOf }), 'Ran 2 commands, coordinated subagents')
+    assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(views[2]), views[2])
+  })
+})

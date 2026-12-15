@@ -1,9 +1,12 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { serveUiFolder } from '@notrecode/docklayout/serve-ui'
-import { contribute, CurrentInvocation, definePlugin, Kernel, KernelHandle, type KernelHandleShape, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, KernelHandle, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import type { ConnectionRegistry, SessionRecord } from '@notrecode/transport'
-import { Clock, Duration, Effect, Option, Path, Queue, Ref, Schema, Stream } from 'effect'
+import { Clock, Duration, Effect, Option, Queue, Ref, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { sessionActivity } from './activity.ts'
 import {
@@ -23,6 +26,7 @@ import {
 import { publishNewRemoteClient } from './notification.ts'
 import { ServerClientsOptions, type ServerClientsSettings, settingsOf } from './settings.ts'
 import { makeSessionStore, type SessionStore, type StoredSession } from './store.ts'
+import { clientsChip, clientsPanel } from './ui-metadata.ts'
 
 /**
  * The server's connected clients: the transport reports every session it opens and closes (chunk A's
@@ -43,12 +47,6 @@ const pruneEveryMillis = 3_600_000
 const millisPerDay = 86_400_000
 
 const OwnerInfo = Schema.decodeUnknownOption(Schema.Struct({ participant: Schema.Struct({ id: Schema.String }) }))
-
-/** The `ui/` folder next to `src/`, served to the page through `ui.module`. */
-const uiRoot = Effect.gen(function* () {
-  const path = yield* Path.Path
-  return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
-})
 
 /** Names a session gave itself (`clients.rename`), by `keyOf`: what each live session shows instead of its client's. */
 type Names = ReadonlyMap<string, string>
@@ -124,6 +122,7 @@ const renamesOf = (options: { readonly handle: KernelHandleShape; readonly known
     Effect.gen(function* () {
       const kernel = yield* options.handle.current
       if (Option.isNone(yield* Effect.option(kernel.operation('threads.watch')))) return Stream.empty
+
       return kernel.streamEncoded('threads.watch', {}).pipe(
         Stream.map(event =>
           Option.match(WatchedThreads(event), {
@@ -172,12 +171,13 @@ const titlesOf = (options: {
       ids.filter(id => !known.has(id)),
       id =>
         kernel.invokeEncoded('threads.get', { thread: id }).pipe(
-          Effect.map(thread => [id, Option.match(ThreadTitle(thread), { onNone: () => null, onSome: each => each.title || null })] as const),
+          Effect.map(thread => [id, Option.getOrNull(Option.map(ThreadTitle(thread), each => each.title || null))] as const),
           Effect.catchCause(() => Effect.succeed([id, null] as const)),
         ),
       { concurrency: 8 },
     )
     const all = yield* Ref.updateAndGet(options.known, before => new Map([...before, ...asked]))
+
     return Object.fromEntries(
       ids.flatMap(id => {
         const title = all.get(id)
@@ -225,6 +225,7 @@ const makeWriter = (options: {
     const found = yield* Effect.option(kernel.operation('runtime.info'))
     if (Option.isNone(found)) return Option.none<string>()
     const info = yield* kernel.invokeEncoded('runtime.info', {})
+
     return Option.map(OwnerInfo(info), each => each.participant.id)
   })
 
@@ -312,6 +313,7 @@ const personOnly = Effect.fn('clients caller check')(function* (options: { reado
  */
 const makeNames = Effect.fn('clients names open')(function* (store: SessionStore) {
   const held = yield* Ref.make<Names | null>(null)
+
   const current = Effect.gen(function* () {
     const known = yield* Ref.get(held)
     if (known !== null) return known
@@ -351,6 +353,7 @@ const clientActions = (options: {
           message: `no open session ${session}`,
           hint: 'It may have closed already: notre server clients lists the sessions open now.',
         })
+
       return { registry: options.registry, record }
     })
 
@@ -388,6 +391,7 @@ const clientActions = (options: {
   const loaded = (operation: string) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
+
       return Option.isSome(yield* Effect.option(kernel.operation(operation)))
     })
 
@@ -453,6 +457,7 @@ const clientActions = (options: {
         input: { id: found.target, confirm: true },
         hint: 'notre web sessions lists the browser logins; revoke it there.',
       })
+
       // The login's every socket would be refused on its next call; closing them now makes the revoke visible at once.
       for (const record of open.registry.snapshot()) if (record.login === found.target) open.registry.disconnect(record.id)
       return { ...answer, revoked: true }
@@ -477,6 +482,7 @@ const clientActions = (options: {
       const kept = keptKeyOf(record)
       if (kept !== undefined) yield* options.store.setName({ key: kept, name, at: yield* Clock.currentTimeMillis })
       yield* options.names.set({ key: keyOf(record), name })
+
       return { session: record.id, name, kept: kept !== undefined }
     })
 
@@ -581,36 +587,7 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
       const registry = yield* Effect.serviceOption(ServerConnections)
       // The chip is the phone's read of the same answer (a panel needs the layout); both hide themselves when the
       // caller lacks @admin or this process serves no server, so the status bar never shows an error.
-      const ui = settings.panel
-        ? [
-            yield* serveUiFolder({ plugin: 'server-clients', root: yield* uiRoot }),
-            contributeUi({
-              plugin: 'server-clients',
-              entries: [
-                {
-                  _tag: 'SlotItem',
-                  plugin: 'server-clients',
-                  slot: 'statusbar.items',
-                  id: 'server-clients.remote',
-                  title: 'Connected clients',
-                  source: { _tag: 'Module', path: 'ui/clients-chip.js' },
-                },
-                {
-                  _tag: 'PanelKind',
-                  plugin: 'server-clients',
-                  id: 'server-clients.clients',
-                  title: 'Clients',
-                  description: 'Who is connected to this server, and what each runs.',
-                  icon: 'users',
-                  multiple: true,
-                  // A machine this installation never met: the unread inbox notices the server already sends the owner.
-                  badge: { operation: 'inbox.list', input: { kind: 'server-clients.new', limit: 100 }, field: 'items', watch: 'inbox.watch', tone: 'accent' },
-                  source: { _tag: 'Module', path: 'ui/clients-panel.js' },
-                },
-              ],
-            }),
-          ]
-        : []
+      const ui = settings.panel ? [contributeUi({ plugin: 'server-clients', entries: [clientsChip, clientsPanel] })] : []
       const handle = yield* KernelHandle
       const sql = yield* SqlClient.SqlClient
       const store = yield* makeSessionStore(sql)
@@ -641,8 +618,10 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
         Effect.gen(function* () {
           const correlationId = (yield* CurrentInvocation).correlationId
           const known = yield* Ref.make<ReadonlyMap<string, string | null>>(new Map())
+
           const titled = Effect.gen(function* () {
             const view = viewOf(registry.value, correlationId, yield* names.current)
+
             return { ...view, threadTitles: yield* titlesOf({ handle, clients: view.clients, known }) }
           })
           const updates = Stream.merge(registry.value.changes, renamesOf({ handle, known })).pipe(
@@ -668,6 +647,7 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
             Effect.gen(function* () {
               const view = viewOf(registry.value, (yield* CurrentInvocation).correlationId, yield* names.current)
               const known = yield* Ref.make<ReadonlyMap<string, string | null>>(new Map())
+
               return { ...view, threadTitles: yield* titlesOf({ handle, clients: view.clients, known }) }
             }),
         }),

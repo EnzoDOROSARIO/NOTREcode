@@ -7,9 +7,9 @@ import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
 import { Effect, Layer, Schema } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
-import { showThread, ThreadPanelMessage, ThreadPanelModel, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
-import { Drafts } from '../src/web/views/draft-store.ts'
-import { threadHeaderChannels } from '../src/web/views/thread-header-facts.ts'
+import { showThread, ThreadPanelMessage, ThreadPanelModel, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
+import { Drafts } from '@notrecode/threads/web/draft-store'
+import { threadHeaderChannels } from '@notrecode/web-plugin/thread-header-channels'
 import { appeared } from './fixtures/appeared.ts'
 
 /**
@@ -46,22 +46,24 @@ const hostWith = (name: string, seed: (model: ThreadPanelModel) => ThreadPanelMo
         launchers: () => null,
         context: part => h.span.attr('data-context-part', part),
         contextColumn: 'column',
+        contextWidth: 320,
         lead: () =>
           h.button
             .attr('id', 'show-other')
             .on('click', HostMessage.Showed({ threadId: 't2', title: 'Other' }))
             .children('Other'),
-        model: () => h.span.attr('id', 'model-chip').children('scripted'),
         popover: () => null,
         headerSlot: () => null,
         headerLead: () => null,
         onboarding: () => null,
         landing: () => null,
-        showStarters: false,
         // The panel's three regions (`thread-regions.ts`), drawn as the shell draws them: each core item in its own wrapper.
         region: (name, core) =>
           h.div.attr('data-ui-region', name).children(Object.entries(core).map(([id, draw]) => h.div.key(id).attr('data-ui-item', id).children(draw()))),
         panel,
+        // The shell hands the bar the listed title and whether this page is a phone's; these tests draw neither door.
+        phone: false,
+        title: model.threadView.title,
         wrap: message => HostMessage.Panel({ message }),
       }),
   })
@@ -119,6 +121,7 @@ const mountWith = (host: typeof FailedHost, scene: string) =>
     document.body.append(element)
     yield* Effect.addFinalizer(() => Effect.sync(() => element.remove()))
     yield* BrowserHost.mountEffect(host, {}, element, { head: false }).pipe(Effect.provide(Layer.provideMerge(ThreadPanelPart.layer, kernel)))
+
     return element
   })
 
@@ -148,8 +151,9 @@ describe('the thread panel part drawn by an Effect UI host', () => {
       yield* appeared(element, '[data-thread-panel="t1"][data-thread-empty="false"]')
       yield* appeared(element, '[data-timeline-island] #messages[role="log"]')
       yield* appeared(element, '[data-part="composer-card"] [data-composer-island] [data-part="composer"]')
-      // DSH's control row inside the card: attach and plan at the start; the model, the context ring and Send at the end.
-      for (const control of ['[data-context-island="plus"]', '[data-context-island="plan"]', '#model-chip', '[data-context-island="meter"]', '#send']) {
+      // DSH's control row inside the card: attach and plan at the start; the context ring and Send at the end (the model
+      // seat is the models plugin's item).
+      for (const control of ['[data-context-island="plus"]', '[data-context-island="plan"]', '[data-context-island="meter"]', '#send']) {
         yield* appeared(element, `[data-part="composer-bar"] ${control}`)
       }
       yield* appeared(element, '[data-part="composer-dock"]')

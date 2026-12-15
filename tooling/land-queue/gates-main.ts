@@ -2,6 +2,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Option, Path, Schema, Stdio } from 'effect'
 import { type GateRecord, Gates } from './gates.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * `node tooling/land-queue/gates-main.ts <command>` — the landing gates' store:
@@ -42,6 +43,7 @@ const enrich = Effect.fn('gate record enrich')(function* (record: GateRecord, di
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const text = yield* Effect.option(fs.readFileString(path.join(directory, 'select.json')))
+
   const selection = Option.flatMap(text, Schema.decodeUnknownOption(Schema.fromJsonString(Selection)))
   if (Option.isNone(selection)) return record
   const value = selection.value
@@ -85,7 +87,7 @@ const program = Effect.gen(function* () {
   }
   if (command === 'stats') {
     const days = Number(flag(args, 'days') ?? 7)
-    const summary = Gates.stats({ records: Gates.readRecords(yield* readFile(fs, file)), now: Date.now(), days })
+    const summary = Gates.stats({ records: Gates.readRecords(yield* readFile(fs, file)), now: WallClock.currentTimeMillis(), days })
     return yield* Console.log(args.includes('--json') ? JSON.stringify(summary) : Gates.formatStats(summary, days))
   }
   return yield* Effect.die('usage: gates-main.ts record|backfill|stats --file <gates.jsonl> …')

@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { runCliIn, scratch } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * In-process CLI run on the real Node platform; a scoped test for its temp directories, no error left untyped.
@@ -213,12 +214,13 @@ describe.concurrent('installation plugins', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         // Inside the package, so the plugin file's bare imports resolve from this package's node_modules.
-        const home = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+        const home = path.join(import.meta.dirname, '..', '.runtime', `${WallClock.randomId()}`)
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
         yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })
         yield* fs.writeFileString(
           path.join(home, 'plugins', 'pinned.plugin.ts'),
-          `import { contribute, definePlugin } from '@notrecode/kernel'
+          `import { contribute } from '@notrecode/kernel/contribution'
+          import { definePlugin } from '@notrecode/kernel/plugin'
 import { threadsList } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 const pinned = { id: 'pinned', title: 'from the plugin', project: null, createdAt: 0, updatedAt: 0, archivedAt: null, forkedFrom: null, importedFrom: null, createdBy: { id: 'plugin', kind: 'service', installation: null } }
@@ -229,7 +231,8 @@ export default definePlugin({ id: 'pinned-list', version: '1.0.0', setup: Effect
         yield* fs.writeFileString(
           path.join(home, 'plugins', 'audit.plugin.ts'),
           `import { agentRun } from '@notrecode/agent-loop/contracts'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 export default definePlugin({ id: 'audit-runs', version: '1.0.0', setup: Effect.succeed([contribute(agentRun).observe({ name: 'audit', tap: () => Effect.void })]) })
 `,
@@ -254,7 +257,15 @@ describe.concurrent('fleet and federation commands', () => {
         const dirs = yield* scratch
         const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', '--json'] })
         assert.isTrue(listed.success)
-        for (const id of ['fleet.enroll', 'fleet.workers', 'tests.plan', 'tests.run', 'installation.info', 'capabilities.grant', 'capabilities.list']) {
+        for (const id of [
+          'fleet.enroll',
+          'fleet.workers',
+          'tests.plan',
+          'tests.run',
+          'federation.installation.info',
+          'capabilities.grant',
+          'capabilities.list',
+        ]) {
           assert.include(listed.output, `"id": "${id}"`, `ops should list ${id}`)
         }
 
@@ -283,7 +294,10 @@ describe.concurrent('fleet and federation commands', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        yield* dirs.writeFile(`${dirs.home}/config.json`, JSON.stringify({ federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' } }))
+        yield* dirs.writeFile(
+          `${dirs.home}/config.json`,
+          JSON.stringify({ plugins: { builtin: { federation: { enabled: true, config: { publicUrl: 'http://127.0.0.1:7340' } } } } }),
+        )
 
         const identity = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['federation', 'id'] })
         assert.isTrue(identity.success, identity.output)

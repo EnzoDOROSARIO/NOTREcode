@@ -5,8 +5,12 @@
  * never a raw delete of a folder another plugin tracks.
  */
 
-import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { NotificationKinds } from '@notrecode/runtime-contracts/notifications'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
@@ -40,6 +44,7 @@ import { diskUi } from './ui-metadata.ts'
 import { previewPrune } from './preview.ts'
 import { makeDiskStore, migrations, type DiskSnapshot } from './store.ts'
 import { walkRoots, type DiskRootUsage } from './walk.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface DiskPluginOptions extends DiskConfig {
   /** Publish `disk.lowSpace` and resolve it again when the volume recovers. Default true. */
@@ -154,6 +159,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
               ],
               { concurrency: 'unbounded' },
             ).pipe(Effect.option, Effect.scoped)
+
             if (Option.isNone(collected)) return undefined
             const [stdout, exitCode] = collected.value
             return Number(exitCode) === 0 ? stdout : undefined
@@ -174,6 +180,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
               message: 'the free space of this machine could not be read',
               hint: 'Load the host-monitor built-in (it answers `host.metrics`), or check that `df` answers in a shell on this machine.',
             })
+
           return { path: home, ...parsed }
         })
 
@@ -181,6 +188,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const answer = yield* kernel.invokeEncoded('threads.list', { includeArchived: true, limit: 200 }).pipe(Effect.option)
+
           const decoded = decodeOr(answer, ThreadListAnswer)
           return new Map((decoded?.threads ?? []).map(thread => [thread.id, thread.title]))
         })
@@ -218,6 +226,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
               hint: 'Node rebuilds it on the next run; deleting it costs one slower start.',
             })
           }
+
           return { roots, stores }
         })
 
@@ -225,6 +234,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const answer = yield* kernel.invokeEncoded('workspaces.list', {}).pipe(Effect.option)
+
           return decodeOr(answer, WorkspaceList) ?? []
         })
 
@@ -233,6 +243,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           const [workspaces, titles, caches, configured] = yield* Effect.all([workspaceRows(), titleMap(), knownCaches(), Ref.get(configuredRoots)], {
             concurrency: 'unbounded',
           })
+
           const workspaceRoots = workspaces.map((row): DiskRoot => ({
             id: `workspace:${row.thread}`,
             path: row.path,
@@ -267,6 +278,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const answer = yield* kernel.invokeEncoded('processes.list', {}).pipe(Effect.option)
+
           return decodeOr(answer, ProcessList) ?? []
         })
 
@@ -301,8 +313,8 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
               kind: lowSpaceKind,
               payload: { availableBytes: volumeValue.availableBytes, floorBytes: floor },
               audience: { _tag: 'Owner' },
-              eventId: `disk.lowSpace:${volumeValue.path}:${String(Date.now())}`,
-              occurredAt: Date.now(),
+              eventId: `disk.lowSpace:${volumeValue.path}:${String(WallClock.currentTimeMillis())}`,
+              occurredAt: WallClock.currentTimeMillis(),
               subject: { kind: 'volume', id: volumeValue.path, label: volumeValue.path },
               title: `Low disk space: ${readable(volumeValue.availableBytes)} free`,
               body:
@@ -316,7 +328,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           }
           if (!low && !armed) {
             yield* Ref.set(warningArmed, true)
-            yield* NotificationKinds.resolve({ kind: lowSpaceKind, dedupeKey, resolution: 'resolved', resolvedAt: Date.now() })
+            yield* NotificationKinds.resolve({ kind: lowSpaceKind, dedupeKey, resolution: 'resolved', resolvedAt: WallClock.currentTimeMillis() })
           }
         })
 
@@ -414,6 +426,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
               uncertainty: 'this volume can share bytes between copies (APFS clones), which a walk cannot see; unique sizes are an upper bound',
             }
           const text = yield* run('stat', ['-f', '-c', '%T', home])
+
           const type = text?.trim().toLowerCase() ?? ''
           return type.includes('btrfs') || type.includes('apfs') || type.includes('overlay')
             ? {
@@ -425,14 +438,14 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
 
       const runScan = () =>
         Effect.gen(function* () {
-          const startedAt = Date.now()
+          const startedAt = WallClock.currentTimeMillis()
           yield* Ref.set(scanState, { state: 'running', startedAt })
           const [roots, rows, titles, caches] = yield* Effect.all([resolveRoots(), processes(), titleMap(), knownCaches()], { concurrency: 'unbounded' })
           const walk = yield* walkRoots({ roots, maxFiles: settings.maxFiles }).pipe(
             Effect.provideService(FileSystem.FileSystem, fs),
             Effect.provideService(Path.Path, path),
           )
-          const now = Date.now()
+          const now = WallClock.currentTimeMillis()
           const accuracy = yield* accuracyOf()
           const snapshot: DiskSnapshot = {
             at: now,
@@ -465,10 +478,10 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           const busy = yield* Ref.get(scanning)
           if (busy) {
             const current = yield* Ref.get(scanState)
-            return { state: current.state, startedAt: current.startedAt ?? Date.now() }
+            return { state: current.state, startedAt: current.startedAt ?? WallClock.currentTimeMillis() }
           }
           yield* Ref.set(scanning, true)
-          const startedAt = Date.now()
+          const startedAt = WallClock.currentTimeMillis()
           yield* Ref.set(scanState, { state: 'queued', startedAt })
           if (options.inlineScan === true) {
             yield* runScan()
@@ -476,6 +489,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
             return { state: finished.state, startedAt: finished.startedAt ?? startedAt }
           }
           yield* Effect.forkIn(runScan(), forkScope)
+
           return { state: 'queued' as const, startedAt }
         })
 
@@ -516,11 +530,12 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
               roots,
             }
           }
-          const now = Date.now()
+          const now = WallClock.currentTimeMillis()
           const stale = now - snapshot.at > settings.staleAfterMs
           if (stale && settings.scan) yield* startScan()
           const rows = yield* processes()
           const current = yield* Ref.get(scanState)
+
           return {
             volume: { ...volumeValue, floorBytes: floorOf(volumeValue) },
             threads: withLiveness(snapshot.threads, rows, now),
@@ -554,6 +569,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
               message: 'nothing has been walked yet, so there is no preview to show',
               hint: 'Run `notre disk scan`, or open the Storage panel once so the first walk starts.',
             })
+
           return previewPrune({ ids, stores: snapshot.stores, scannedAt: snapshot.at, staleAfterMs: settings.staleAfterMs })
         })
 
@@ -604,7 +620,8 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           )
           const freedBytes = Math.max(0, after.availableBytes - before.availableBytes)
           const promisedBytes = receipt.expectedFreeBytes
-          yield* store.appendLedger({ at: Date.now(), kind: 'store-prune', items: removed.length, promisedBytes, freedBytes })
+          yield* store.appendLedger({ at: WallClock.currentTimeMillis(), kind: 'store-prune', items: removed.length, promisedBytes, freedBytes })
+
           const result: DiskReclaimResult = { kind: 'store-prune', removed, failed, promisedBytes, freedBytes }
           return result
         })
@@ -613,6 +630,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
       const sizesOf = (paths: ReadonlyArray<string>): Effect.Effect<{ sizes: ReadonlyArray<DiskSize> }, never, Kernel> =>
         Effect.gen(function* () {
           const snapshot = yield* store.load()
+
           const byPath = new Map((snapshot?.roots ?? []).map(usage => [usage.root.path, usage]))
           return {
             sizes: paths.map(path => {
@@ -635,14 +653,15 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           const holder = rows.find(row => row.status === 'running' && inside(row.cwd, at))
           if (holder !== undefined) return { state: 'in-use' as const, by: holder.name, pid: holder.pid }
           const snapshot = yield* store.load()
+
           if (snapshot === undefined) return { state: 'unknown' as const, by: null, pid: null }
           const thread = snapshot.threads.find(row => row.path === at)
           if (thread === undefined) return { state: 'idle' as const, by: null, pid: null }
-          const wroteRecently = thread.lastWriteAt !== null && Date.now() - thread.lastWriteAt < settings.liveWriteMs
+          const wroteRecently = thread.lastWriteAt !== null && WallClock.currentTimeMillis() - thread.lastWriteAt < settings.liveWriteMs
           if (wroteRecently)
             return {
               state: 'in-use' as const,
-              by: `written ${Math.max(1, Math.round((Date.now() - (thread.lastWriteAt ?? Date.now())) / 60_000))} minutes ago`,
+              by: `written ${Math.max(1, Math.round((WallClock.currentTimeMillis() - (thread.lastWriteAt ?? WallClock.currentTimeMillis())) / 60_000))} minutes ago`,
               pid: null,
             }
           return { state: 'idle' as const, by: null, pid: null }
@@ -652,6 +671,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
         Effect.gen(function* () {
           const volumeValue = yield* volume()
           const snapshot = yield* store.load()
+
           const floor = floorOf(volumeValue)
           const idle = (snapshot?.threads ?? []).filter(thread => thread.state === 'idle' || thread.state === 'stale')
           const reclaimableIdleBytes = (snapshot?.roots ?? [])
@@ -687,6 +707,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
               hint: 'Load the config built-in (it serves `config.set`), or run `notre config set disk.roots <json>` with the roots you want.',
             })
           yield* Ref.set(configuredRoots, next)
+
           return {
             root: {
               id: `config:${absolute}`,

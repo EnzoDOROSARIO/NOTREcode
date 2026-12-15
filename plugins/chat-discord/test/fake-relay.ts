@@ -12,6 +12,7 @@ type ObjectFrame = { readonly _tag: 'Frame'; readonly json: string } | { readonl
 export const fakeRelay = Effect.gen(function* () {
   const toServer = yield* Queue.unbounded<ObjectFrame>()
   const fromServer = yield* Queue.unbounded<RelayRequest>()
+
   const dials = { count: 0 }
   const socket = Socket.make({
     reader: Effect.sync(() => {

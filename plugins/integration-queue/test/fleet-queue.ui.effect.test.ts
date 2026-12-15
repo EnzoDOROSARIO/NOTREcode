@@ -28,7 +28,7 @@ const entry = (input: Partial<LandingQueueEntry> & Pick<LandingQueueEntry, 'posi
 
 const alpha = entry({ position: 3, id: '4f1c9a2b7d10', bookmark: 'l-r124-hmrb56', status: 'queued' })
 const beta = entry({ position: 4, id: '7b2e4c9d1a83', bookmark: 'l-r124-boardcli', status: 'queued' })
-const gamma = entry({ position: 1, id: 'd8162c4a9f70', bookmark: 'l-r124-alpha', status: 'running', lane: 1, lander: 'm1-perso' })
+const gamma = entry({ position: 1, id: 'd8162c4a9f70', bookmark: 'l-r124-alpha', status: 'running', lane: 1, lander: 'mac-1' })
 const delta = entry({
   position: 6,
   id: '8d9e0f1a2b34',
@@ -53,7 +53,7 @@ const pushed: LandingHistoryRow = {
   bookmark: 'l-r124-zeta',
   verdict: 'pushed',
   lane: 2,
-  lander: 'cachyos-x8664-alex',
+  lander: 'builder-1',
   gateSeconds: 142,
   gateText: '2m22s',
   gate: null,
@@ -68,7 +68,7 @@ const historyRefused: LandingHistoryRow = {
   bookmark: 'l-r124-delta',
   verdict: 'refused',
   lane: 2,
-  lander: 'cachyos-x8664-alex',
+  lander: 'builder-1',
   gateSeconds: null,
   gateText: null,
   gate: 'tests',
@@ -81,6 +81,7 @@ const historyRefused: LandingHistoryRow = {
 const opened = (entries: ReadonlyArray<LandingQueueEntry>, history: ReadonlyArray<LandingHistoryRow> = []) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(LandingFleetNoDeps, {})
+
     return s.resolve(LoadLandingFleet, LandingFleetMessage.Loaded({ entries: [...entries], history: [...history] }))
   })
 
@@ -118,12 +119,12 @@ describe('Fleet landing queue panel', () => {
       assert.deepStrictEqual(order(s), ['l-r124-alpha', 'l-r124-hmrb56', 'l-r124-boardcli', 'l-r124-zeta', 'l-r124-delta'])
       s.expect(Locator.attr('data-fleet-group', 'running')).toHaveText('Landing now1')
       s.expect(Locator.attr('data-fleet-group', 'queued')).toHaveText('Queued2')
-      s.expect(Locator.inside(row('l-r124-alpha'), Locator.attr('data-fleet-lane'))).toHaveText('· lane 1 · m1-perso')
+      s.expect(Locator.inside(row('l-r124-alpha'), Locator.attr('data-fleet-lane'))).toHaveText('· lane 1 · mac-1')
       s.expect(Locator.inside(row('l-r124-alpha'), Locator.attr('data-fleet-meta'))).toHaveText('2026-12-08 23:30:00')
       s.expect(Locator.inside(row('l-r124-alpha'), Locator.attr('data-fleet-verdict'))).toHaveText('Landing')
       s.expect(Locator.inside(row('l-r124-hmrb56'), Locator.attr('data-fleet-verdict'))).toHaveText('Queued #1')
       s.expect(Locator.inside(row('l-r124-boardcli'), Locator.attr('data-fleet-verdict'))).toHaveText('Queued #2')
-      s.expect(Locator.inside(row('l-r124-zeta'), Locator.attr('data-fleet-lane'))).toHaveText('· lane 2 · cachyos-x8664-alex')
+      s.expect(Locator.inside(row('l-r124-zeta'), Locator.attr('data-fleet-lane'))).toHaveText('· lane 2 · builder-1')
       s.expect(Locator.inside(row('l-r124-zeta'), Locator.attr('data-fleet-verdict'))).toHaveText('Pushed 3d9f1e0')
       // A settled verdict is not drawn twice when the file still holds its line.
       s.expect(row('l-r124-delta')).toHaveCount(1)
@@ -216,6 +217,7 @@ describe('Fleet landing queue panel', () => {
       empty.expect(Locator.attr('data-fleet-empty')).toHaveText(/The queue is empty[\s\S]*Nothing is queued to land yet/u)
       const failed = yield* Effect.gen(function* () {
         const s = yield* HtmlScene.make(LandingFleetNoDeps, {})
+
         return s.resolve(LoadLandingFleet, LandingFleetMessage.Failed({ message: 'integration-queue.fleet.queue is not set' }))
       })
       failed

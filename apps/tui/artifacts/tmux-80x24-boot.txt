@@ -1,4 +1,4 @@
-$ mao tui, in tmux at 80x24, on a fresh home (first frame)
+$ notre tui, in tmux at 80x24, on a fresh home (first frame)
 
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/ search              ││                                                      │

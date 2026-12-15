@@ -47,6 +47,7 @@ const releaseKey = () =>
   Effect.gen(function* () {
     const service = yield* Signature.Signature
     const pair = yield* service.generateKeyPair(Signature.ed25519)
+
     return { seed: yield* Signature.toBytes(pair.privateKey), publicKey: toBase64(yield* Signature.toBytes(pair.publicKey)) }
   })
 
@@ -55,6 +56,7 @@ const sign = (input: { readonly seed: Uint8Array; readonly text: string }) =>
   Effect.gen(function* () {
     const service = yield* Signature.Signature
     const privateKey = yield* Signature.privateKey(Signature.ed25519, input.seed)
+
     return `${toBase64(yield* service.sign(privateKey, encode(input.text)))}\n`
   })
 
@@ -73,6 +75,7 @@ const releaseServer = (options: { readonly sums: string; readonly signature?: st
           const request = yield* HttpServerRequest.HttpServerRequest
           const url = request.url
           if (url.endsWith('/releases')) return HttpServerResponse.text(yield* Ref.get(listings))
+
           if (url.endsWith('/cli-v0.0.2/SHA256SUMS')) return HttpServerResponse.text(options.sums)
           if (url.endsWith('/cli-v0.0.2/SHA256SUMS.sig') && options.signature !== undefined) return HttpServerResponse.text(options.signature)
           if (url.endsWith(`/cli-v0.0.2/notre-${hostAsset}`)) return HttpServerResponse.uint8Array(binary)
@@ -86,8 +89,10 @@ const releaseServer = (options: { readonly sums: string; readonly signature?: st
         ...(options.signature === undefined ? [] : [{ name: 'SHA256SUMS.sig', browser_download_url: `${address}/cli-v0.0.2/SHA256SUMS.sig` }]),
       ]
       yield* Ref.set(listings, JSON.stringify([{ tag_name: 'cli-v0.0.2', draft: false, prerelease: false, assets }]))
+
       return address
     }).pipe(Effect.provideContext(context))
+
     return { apiUrl: `${baseUrl}/releases`, sumsUrl: `${baseUrl}/cli-v0.0.2/SHA256SUMS` }
   })
 
@@ -110,6 +115,7 @@ const installation = () =>
     yield* fs.makeDirectory(path.dirname(target), { recursive: true })
     yield* fs.writeFileString(target, stub('0.0.1'))
     yield* fs.chmod(target, 0o755)
+
     return { scratch, target, store: path.join(scratch, 'lkg') }
   })
 

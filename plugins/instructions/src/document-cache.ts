@@ -71,6 +71,7 @@ export const makeDocumentCache = (options: DocumentCacheOptions) => {
         return { _tag: 'Read', realPath, bytes, document: slot.document, fromCache: true } satisfies FileRead
       }
       const text = yield* fs.readFileString(path)
+
       const parsed = parseDocument(text)
       const document: CachedDocument = { parsed, imports: extractImports(parsed.body), hash: contentHash(text) }
       slots.delete(realPath)

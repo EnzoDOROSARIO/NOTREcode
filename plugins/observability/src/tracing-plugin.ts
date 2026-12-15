@@ -1,4 +1,6 @@
-import { contribute, definePlugin, Kernel, KernelHandle, type Contribution, type EachContribution } from '@notrecode/kernel'
+import { contribute, type Contribution, type EachContribution } from '@notrecode/kernel/contribution'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -108,6 +110,7 @@ export const makeTracingPlugin = (options: TracingOptions = {}) => {
         const settings = { ...otlp, onOutcome: otlpHealth(report, otlp.endpoint) }
         exporters.push(yield* makeOtlpExporter(options.http === undefined ? settings : { ...settings, http: options.http }))
       }
+
       return [
         spanContribution(exportingTracer(fanOut(exporters, options.includeDatabase === true)), storeReads),
         ...contributions,

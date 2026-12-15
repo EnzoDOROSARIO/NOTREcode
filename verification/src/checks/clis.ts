@@ -28,6 +28,7 @@ export const claudeProbe: Check = {
         'the answer did not contain pong: the CLI answered, but not this prompt',
         Checks.quote(result.stdout),
       )
+
       return Checks.passed('claude -p answered "pong" on claude-haiku-4-5', Checks.quote(result.stdout, 3))
     }),
 }
@@ -49,6 +50,7 @@ export const codexProbe: Check = {
       })
       yield* Checks.requireThat(result.exitCode === 0, `codex exec exited ${result.exitCode}`, Checks.tail(result.stdout, result.stderr))
       yield* Checks.requireThat(result.stdout.toLowerCase().includes('pong'), 'the answer did not contain pong', Checks.quote(result.stdout))
+
       return Checks.passed('codex exec answered "pong" in a read-only sandbox', Checks.quote(result.stdout, 3))
     }),
 }
@@ -105,6 +107,7 @@ export const claudeRuntimeTurn: Check = {
         'the rate-limit reading predates the turn, so it came from stored state rather than this turn',
         Checks.quote(result.stdout),
       )
+
       return Checks.passed(
         `a real Claude Code turn reached completed with its output posted and ${observed.length} rate-limit reading(s) reported during it`,
         Checks.quote(result.stdout, 6),
@@ -140,6 +143,7 @@ export const warmNoOrphans: Check = {
         `the warm session check exited ${result.exitCode}`,
         Checks.tail(result.stdout, result.stderr),
       )
+
       return Checks.passed(
         'a warm Claude Code turn completed, its idle keeper ended it, and no process of the scratch home outlived `serve`',
         Checks.quote(result.stdout, 2),
@@ -166,6 +170,7 @@ export const codexRuntimeTurn: Check = {
       })
       yield* Checks.requireThat(result.exitCode === 0, `the Codex turn exited ${result.exitCode}`, Checks.tail(result.stdout, result.stderr))
       yield* Checks.requireThat(result.stdout.includes('"state": "completed"'), 'the turn did not reach completed', Checks.quote(result.stdout))
+
       return Checks.passed('a real Codex turn reached completed with its output posted', Checks.quote(result.stdout, 6))
     }),
 }

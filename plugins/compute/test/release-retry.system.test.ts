@@ -1,8 +1,17 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin } from '@notrecode/kernel'
-import { usageReport } from '@notrecode/observability'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { Deferred, Effect, FileSystem, Path, Ref } from 'effect'
-import { ComputeFailure, computeAdapterCreate, computeAdapterDestroy, computeAdapterStart, computeGet, computeProvision, computeRelease } from '../src/index.ts'
+import {
+  ComputeFailure,
+  computeAdapterCreate,
+  computeAdapterDestroy,
+  computeAdapterStart,
+  computeGet,
+  computeProvision,
+  computeRelease,
+} from '../src/contracts.ts'
 import { boot, coordinator, platformLayer, scratch } from './harness.ts'
 
 const live = <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.scoped(body).pipe(Effect.provide(platformLayer))

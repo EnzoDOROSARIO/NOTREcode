@@ -21,7 +21,7 @@ Hot plugin loading for the kernel, with a safety net: every version is kept by c
 
 ```ts
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { makePluginHost } from '@notrecode/plugin-host'
 import { Effect, Layer } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
@@ -52,7 +52,8 @@ Effect.runFork(Effect.scoped(program).pipe(Effect.provide(Layer.mergeAll(NodeSer
 A plugin file:
 
 ```ts
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 import { greet } from '../contracts.ts'
 
@@ -140,9 +141,8 @@ Median, range, and the ratio to the in-process floor of the same box:
 2. **A generation still costs about half a second to a second** (610–783 ms for spawn, import and setup of one child),
    unchanged in kind from the M4's 532 ms, so the reason to avoid one child per plugin is the generation restart, not
    the per-call bridge.
-3. **The raw transcript of the seven runs** is `verification/artifacts/reload-rss/bridge.log`, next to the 100-generation
-   reload measurement ([`verification/artifacts/reload-rss/README.md`](../../verification/artifacts/reload-rss/README.md),
-   plans/17 LH4).
+3. **The seven runs' transcript and the 100-generation reload measurement** are reproduced by
+   `verification/bench/reload-rss.ts` (plans/17 LH4).
 
 ### Isolation tests
 
@@ -171,7 +171,7 @@ compose: [apps/cli/README.md](../../apps/cli/README.md#last-known-good-build).
 
 ## Open
 
-1. **Node never unloads ES modules, so a trusted in-process plugin version cannot be unloaded: nothing else about a retired generation survives.** The module record and everything its module scope holds stay for the life of the process — that is the language's spec, not a holder in NOTREcode — which is also what makes an in-process revert free. What a generation allocates for itself is released when it drains: each setup's state, its contributions and their scopes. `test/generation-collect.system.test.ts` proves it up to that limit with the kernel and the host still serving: 50 swaps, 49 collected, the serving one kept. The host's plugin-object cache (`key@identity`) is not a generation holder, because it keeps each version's module-derived plugin object (which the module record already keeps) and never its contributions. Measured cost: 474 KiB retained per reload of a file with a 256 KiB payload (`packages/language-host/bench/reload-rss.ts ts`). Plugins outside the process do not have this cost: an isolated child and a polyglot process, WASM module or Lua VM belong to their generation's scope and are released when it drains (29–144 KiB per reload, an isolated child 72 KiB, history bookkeeping included; `packages/language-host/README.md`; re-measured over 100 generations, isolated 33–34 KiB: [verification/artifacts/reload-rss](../../verification/artifacts/reload-rss/README.md); `test/isolation.system.test.ts` "a reloaded isolated plugin" sees the retired child exit). Unloading trusted in-process modules would need each generation's hot modules in a worker terminated when the generation retires; that changes how contributions are called and stays open.
+1. **Node never unloads ES modules, so a trusted in-process plugin version cannot be unloaded: nothing else about a retired generation survives.** The module record and everything its module scope holds stay for the life of the process — that is the language's spec, not a holder in NOTREcode — which is also what makes an in-process revert free. What a generation allocates for itself is released when it drains: each setup's state, its contributions and their scopes. `test/generation-collect.system.test.ts` proves it up to that limit with the kernel and the host still serving: 50 swaps, 49 collected, the serving one kept. The host's plugin-object cache (`key@identity`) is not a generation holder, because it keeps each version's module-derived plugin object (which the module record already keeps) and never its contributions. Measured cost: 474 KiB retained per reload of a file with a 256 KiB payload (`packages/language-host/bench/reload-rss.ts ts`). Plugins outside the process do not have this cost: an isolated child and a polyglot process, WASM module or Lua VM belong to their generation's scope and are released when it drains (29–144 KiB per reload, an isolated child 72 KiB, history bookkeeping included; `packages/language-host/README.md`; re-measured over 100 generations, isolated 33–34 KiB; `test/isolation.system.test.ts` "a reloaded isolated plugin" sees the retired child exit). Unloading trusted in-process modules would need each generation's hot modules in a worker terminated when the generation retires; that changes how contributions are called and stays open.
 2. **Setup failures are detected after the swap.** The kernel commits a generation that excluded a failing plugin, then the host swaps back: for that moment the plugin is missing. A kernel option to reject a generation when a listed plugin fails its setup would remove the window.
 3. **Attribution limits.** A defect thrown by an unmetered (base) contribution that is reached through `Kernel.invoke` from inside a hot contribution, rather than through `next`, is charged to the calling hot plugin. Defects in a stream after its first element are charged when the stream fails, not per element. Contribution ids on failures (a kernel change) would make attribution exact.
 4. **Source precedence.** Two sources defining the same plugin id are rejected; an override rule (project shadows installation) is undecided.

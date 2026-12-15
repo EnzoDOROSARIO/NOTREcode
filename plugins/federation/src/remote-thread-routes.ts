@@ -1,5 +1,8 @@
 import { AgentLoopFailure, agentEvents, agentInterrupt, agentSteer } from '@notrecode/agent-loop/contracts'
-import { type Contribution, CurrentInvocation, type Invocation, type InvokeError, Kernel, OperationDenied, type WireError, contribute } from '@notrecode/kernel'
+import { type Contribution, contribute } from '@notrecode/kernel/contribution'
+import { type InvokeError, OperationDenied, type WireError } from '@notrecode/kernel/errors'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { JournalError, type RunSummary, runsApprove, runsGet, runsList, runsReject, runsWatch } from '@notrecode/runs'
 import {
   ThreadArchived,
@@ -15,7 +18,7 @@ import {
   threadsRename,
   threadsUnarchive,
 } from '@notrecode/threads/contracts'
-import { Effect, Option, Result, Schema, Stream } from 'effect'
+import { Effect, Match, Option, Result, Schema, Stream } from 'effect'
 import { FederatedRequest } from './contracts.ts'
 import { InvalidRecord, PeerCallFailed, UnknownResource } from './errors.ts'
 import type { KeyIdentity } from './identity.ts'
@@ -111,18 +114,14 @@ const asJson = (value: unknown): Effect.Effect<Json, InvalidRecord> =>
   )
 
 /** What a peer failure is, in words a caller of this installation can act on. */
-const describePeerError = (error: PeerError): string => {
-  switch (error._tag) {
-    case 'HostUnreachable':
-      return `the host ${error.url} could not be reached (${error.reason})`
-    case 'PeerCallFailed':
-      return `${error.operation} failed on ${error.host}`
-    case 'FederationStorageFailure':
-      return `${error._tag}: ${error.message}`
-    default:
-      return `${error._tag}: ${error.reason}`
-  }
-}
+const describePeerError = (error: PeerError): string =>
+  Match.valueTags(error, {
+    HostUnreachable: failure => `the host ${failure.url} could not be reached (${failure.reason})`,
+    PeerCallFailed: failure => `${failure.operation} failed on ${failure.host}`,
+    FederationStorageFailure: failure => `${failure._tag}: ${failure.message}`,
+    UnknownResource: failure => `${failure._tag}: ${failure.reason}`,
+    InvalidRecord: failure => `${failure._tag}: ${failure.reason}`,
+  })
 
 /** The operation's own error when the peer sent one this installation knows. */
 const decodedFailure = <E>(codec: Schema.Codec<E, unknown> | undefined, failure: PeerCallFailed): E | undefined =>
@@ -260,6 +259,7 @@ export const remoteThreadContributions = (options: {
           hint: `use a run of the shared thread (${runsList.id} on ${call.thread})`,
         })
       }
+
       return { operation: call.operation, input: fields.value }
     })
 
@@ -277,6 +277,7 @@ export const remoteThreadContributions = (options: {
       Effect.gen(function* () {
         const kernel = yield* Kernel
         const ready = yield* prepared(call)
+
         return OwnWork.stream(kernel.streamEncoded(ready.operation, ready.input)).pipe(Stream.mapError(failedWire(ready.operation)), Stream.mapEffect(asJson))
       }),
     )
@@ -289,6 +290,7 @@ export const remoteThreadContributions = (options: {
       if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return 'local' as const
       // A storage failure falls back to the owner check, like thread routing does: the call fails at the host either way.
       const known = yield* store.hostRecord(resource).pipe(Effect.orElseSucceed(() => undefined))
+
       if (known !== undefined) return known.record.installation === self.did ? ('local' as const) : ('remote' as const)
       return ResourceIds.ownerOf(resource) === self.did ? ('local' as const) : ('remote' as const)
     })
@@ -412,6 +414,7 @@ export const remoteThreadContributions = (options: {
         Effect.mapError(asThreadFailure({ operation: args.operation.id, error: args.operation.error })),
       )
       const managed = yield* decodeAnswer(args.operation.output, answer).pipe(Effect.mapError(unreadableThread(args.operation.id)))
+
       return { ...managed, id: args.resource }
     })
 
@@ -419,6 +422,7 @@ export const remoteThreadContributions = (options: {
     Stream.unwrap(
       Effect.gen(function* () {
         const stream = yield* watchPeer({ thread: args.resource, operation: runsWatch.id, input: encodeInput(runsWatch.input, args.input) })
+
         return stream.pipe(
           Stream.mapError(asRunFailure({ operation: runsWatch.id, error: runsWatch.error })),
           Stream.map(json => qualified(json, args.resource)),
@@ -452,6 +456,7 @@ export const remoteThreadContributions = (options: {
       if (fromRun !== undefined && (yield* routeOf(fromRun.resource)) === 'remote') return fromRun.resource
       const threadId = input.threadId
       if (threadId === undefined || (yield* routeOf(threadId)) !== 'remote') return undefined
+
       return threadId
     })
 
@@ -465,6 +470,7 @@ export const remoteThreadContributions = (options: {
     return Stream.unwrap(
       Effect.gen(function* () {
         const stream = yield* watchPeer({ thread: resource, operation: agentEvents.id, input: encodeInput(agentEvents.input, forwardedInput) })
+
         const decoded: Stream.Stream<typeof agentEvents.output.Type, PeerError | OperationDenied, Kernel> = stream.pipe(
           Stream.map(json => qualified(json, resource)),
           Stream.map(json => decodeOptional(agentEvents.output, json)),
@@ -507,6 +513,7 @@ export const remoteThreadContributions = (options: {
           yield* Effect.logWarning('a shared thread was listed from this installation only; its host did not answer', {
             cause: remote.failure,
           })
+
           return local
         }),
     }),
@@ -530,6 +537,7 @@ export const remoteThreadContributions = (options: {
           Effect.gen(function* () {
             const remote = input.runId === undefined ? undefined : RemoteRunIds.parse(input.runId)
             if (remote === undefined || (yield* routeOf(remote.resource)) !== 'remote') return next(input)
+
             return runsWatchRemote({ resource: remote.resource, input: { ...input, runId: remote.runId } })
           }),
         ),
@@ -586,6 +594,7 @@ export const remoteThreadContributions = (options: {
         Stream.unwrap(
           Effect.gen(function* () {
             const resource = yield* eventsResourceOf(input)
+
             if (resource === undefined) return next(input)
             return agentEventsRemote(input, resource)
           }),
@@ -640,6 +649,7 @@ export const remoteThreadContributions = (options: {
       wrap: next => input =>
         Effect.gen(function* () {
           if ((yield* routeOf(input.threadId)) !== 'remote') return yield* next(input)
+
           return sharedExport(yield* exportRemote({ resource: input.threadId, input }), input.threadId)
         }),
     }),
@@ -650,6 +660,7 @@ export const remoteThreadContributions = (options: {
       wrap: next => input =>
         Effect.gen(function* () {
           if ((yield* routeOf(input.thread)) !== 'remote') return yield* next(input)
+
           return sharedPresence(yield* presenceRemote({ resource: input.thread, input }), input.thread)
         }),
     }),

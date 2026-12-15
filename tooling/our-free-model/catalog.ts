@@ -243,6 +243,7 @@ const readBounded = Effect.fn('our free model read listing')(function* (response
       ),
     ),
   )
+
   const body = new Uint8Array(chunks.bytes)
   let offset = 0
   for (const part of chunks.parts) {
@@ -367,6 +368,7 @@ export const discoverFreeAccount: (input: SetupInput) => Effect.Effect<Discovery
         `This gateway is not on the audited roster (${upstream.repository} ${upstream.release}). Check its version and its lanes, and do not substitute a paid id.`,
       ),
     )
+
   return {
     account: { id: providerId, provider: providerId, apiKey: input.secretRef ?? defaultSecretRef, baseUrl, models: emitted.map(model => model.id) },
     served: emitted,

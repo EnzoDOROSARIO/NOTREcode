@@ -1,27 +1,24 @@
 import { Host } from '@notrecode/host'
-import {
-  type AnyOperation,
-  type ApprovalIssuerShape,
-  CurrentPin,
-  type Invocation,
-  Kernel,
-  ParticipantSchema,
-  type Participant,
-  WireError,
-  withApproval,
-  withInvocation,
-} from '@notrecode/kernel'
-import { invoke } from '@notrecode/kernel'
+import { type ApprovalIssuerShape, withApproval } from '@notrecode/kernel/approval'
+import { ParticipantSchema } from '@notrecode/kernel/delegation'
+import { WireError } from '@notrecode/kernel/errors'
+import { type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation } from '@notrecode/kernel/operation'
+import { CurrentPin } from '@notrecode/kernel/pin'
+import { invoke } from '@notrecode/kernel/kernel-service'
 import type { ApprovalGrantsShape } from '@notrecode/runs'
 import { activity, awaitApproval, awaitEvent, RunScope, StepRecords } from '@notrecode/runs/authoring'
 import { type AccountChoice, type Finish, type ModelRequest, ReasoningEffort, routeAttemptSink } from '@notrecode/models/contracts'
 import { modelsLimits } from '@notrecode/models'
 import { type MessagePart, type ModelChange, modelChangePartKind, messagesList } from '@notrecode/threads/contracts'
 import { Deferred, Duration, Effect, Ref, Schema } from 'effect'
-import { type Exposure, toolsExposed, toolsSearch } from '@notrecode/mcp/contracts'
+import { type Exposure, toolsExposed } from '@notrecode/runtime-contracts/exposure'
+import { toolsSearch } from '@notrecode/mcp/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { assemblePrompt } from './context.ts'
 import { StoredContextInjection } from './context-injection.ts'
+import { contextInjectionRecipient } from './context-injection-delta.ts'
 import { type AgentEvent, AgentLoopFailure, type AgentMode, contextCompact, ThreadModelRoute } from './contracts.ts'
 import { DeferredTools } from './deferred.ts'
 import { callModel, postOnce } from './engine.ts'
@@ -153,9 +150,6 @@ const agentInvocation = (input: {
 export interface TurnDeps {
   readonly settings: Settings
   readonly publish: (event: AgentEvent) => Effect.Effect<void>
-  /** In-process cut of a model call in flight; registered per drive, completed by agent.interrupt. */
-  readonly registerAbort: (runId: string) => Effect.Effect<Deferred.Deferred<void>>
-  readonly unregisterAbort: (runId: string) => Effect.Effect<void>
   /** Steering delivery states and the `now` cut (`agent.steer`). */
   readonly steering: Steering
   /** Mints the grant an approved tool call re-runs with; `undefined` when the kernel does not trust this plugin to approve. */
@@ -197,14 +191,14 @@ const steeredAway = (started: boolean): ToolOutcome => ({
 })
 
 /** True when someone other than the agent posted after `seenThrough`: the turn has input it has not answered. */
-export const hasPending = (input: { readonly threadId: string; readonly seenThrough: number; readonly selfId: string }) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const page = yield* kernel.invoke(messagesList, { thread: input.threadId, cursor: input.seenThrough, limit: 500 })
-    return page.messages.some(
-      message => StoredContextInjection.recipient(message) === undefined && !(message.author.kind === 'agent' && message.author.id === input.selfId),
-    )
-  })
+export const hasPending = Effect.fn('has pending')(function* (input: { readonly threadId: string; readonly seenThrough: number; readonly selfId: string }) {
+  const kernel = yield* Kernel
+  const page = yield* kernel.invoke(messagesList, { thread: input.threadId, cursor: input.seenThrough, limit: 500 })
+
+  return page.messages.some(
+    message => contextInjectionRecipient(message) === undefined && !(message.author.kind === 'agent' && message.author.id === input.selfId),
+  )
+})
 
 /**
  * The input a grant covers: the decoded input, whose key order is the schema's, not the model's. An undecodable input
@@ -229,6 +223,7 @@ const viaEnvelope = (call: ToolCallRecord, as: Invocation) =>
     const admission = decodeAdmission(
       yield* kernel.invokeEncoded('envelopes.invoke', { operationId: call.operationId, input: call.input }).pipe(withInvocation(as)),
     )
+
     if (admission._tag === 'None' || admission.value._tag === 'Outside' || admission.value.outcome._tag === 'Asked') return undefined
     return { _tag: 'Done', output: admission.value.outcome.output, isError: admission.value.outcome.isError } satisfies ToolOutcome
   }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('the approval envelope check failed; the call asks as usual', cause), undefined)))
@@ -254,40 +249,41 @@ const withFeedback = (outcome: ToolOutcome, notes: ReadonlyArray<ToolFeedbackNot
         },
       }
 
-const runTool = (call: ToolCallRecord, as: Invocation, agent: ResolvedAgent, mode: AgentMode) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    if (call.operationId === null)
-      return {
-        _tag: 'Done',
-        output: { error: `unknown tool ${call.toolName}; call one of the offered tools, or find it with tools_search when offered` },
-        isError: true,
-      } satisfies ToolOutcome
-    if (mode === 'plan') {
-      const operation = yield* Effect.option(kernel.operation(call.operationId))
-      if (operation._tag === 'None' || operation.value.kind !== 'query') return planRefusal(call.operationId)
-    }
-    const refused = AgentPresets.refusal(agent, call.operationId, call.input)
-    if (refused !== undefined) return { _tag: 'Done', output: { error: refused }, isError: true } satisfies ToolOutcome
-    const input = call.operationId === toolsSearch.id ? yield* DeferredTools.scopeSearch(agent, call.input) : call.input
-    const notes = yield* Ref.make<ReadonlyArray<ToolFeedbackNote>>([])
-    const feedback = { add: (note: ToolFeedbackNote) => Ref.update(notes, current => [...current, note]) }
-    const outcome = yield* kernel.invokeEncoded(call.operationId, input).pipe(
-      withInvocation(as),
-      Effect.provideService(ToolFeedback, feedback),
-      Effect.flatMap(toJson),
-      Effect.map((output): ToolOutcome => ({ _tag: 'Done', output, isError: false })),
-      Effect.catch(error =>
-        Effect.gen(function* () {
-          if (error._tag === 'ApprovalRequired') return { _tag: 'NeedsApproval', reason: error.reason } satisfies ToolOutcome
-          if (error._tag === 'SchemaError') return yield* Effect.die(error)
-          const output = yield* Effect.orDie(Effect.flatMap(encodeWireError(error), toJson))
-          return { _tag: 'Done', output, isError: true } satisfies ToolOutcome
-        }),
-      ),
-    )
-    return withFeedback(outcome, yield* Ref.get(notes))
-  })
+const runTool = Effect.fn('tool run')(function* (call: ToolCallRecord, as: Invocation, agent: ResolvedAgent, mode: AgentMode) {
+  const kernel = yield* Kernel
+  if (call.operationId === null)
+    return {
+      _tag: 'Done',
+      output: { error: `unknown tool ${call.toolName}; call one of the offered tools, or find it with tools_search when offered` },
+      isError: true,
+    } satisfies ToolOutcome
+  if (mode === 'plan') {
+    const operation = yield* Effect.option(kernel.operation(call.operationId))
+    if (operation._tag === 'None' || operation.value.kind !== 'query') return planRefusal(call.operationId)
+  }
+  const refused = AgentPresets.refusal(agent, call.operationId, call.input)
+  if (refused !== undefined) return { _tag: 'Done', output: { error: refused }, isError: true } satisfies ToolOutcome
+  const input = call.operationId === toolsSearch.id ? yield* DeferredTools.scopeSearch(agent, call.input) : call.input
+  const notes = yield* Ref.make<ReadonlyArray<ToolFeedbackNote>>([])
+  const feedback = { add: (note: ToolFeedbackNote) => Ref.update(notes, current => [...current, note]) }
+  const outcome = yield* kernel.invokeEncoded(call.operationId, input).pipe(
+    withInvocation(as),
+    Effect.provideService(ToolFeedback, feedback),
+    Effect.flatMap(toJson),
+    Effect.map((output): ToolOutcome => ({ _tag: 'Done', output, isError: false })),
+    Effect.catch(error =>
+      Effect.gen(function* () {
+        if (error._tag === 'ApprovalRequired') return { _tag: 'NeedsApproval', reason: error.reason } satisfies ToolOutcome
+        if (error._tag === 'SchemaError') return yield* Effect.die(error)
+        const output = yield* Effect.orDie(Effect.flatMap(encodeWireError(error), toJson))
+
+        return { _tag: 'Done', output, isError: true } satisfies ToolOutcome
+      }),
+    ),
+  )
+
+  return withFeedback(outcome, yield* Ref.get(notes))
+})
 
 /** A title set after `wants to`: `Write to the demo journal` reads as `write to the demo journal`. */
 const midSentence = (title: string) => title.charAt(0).toLowerCase() + title.slice(1)
@@ -297,14 +293,14 @@ const midSentence = (title: string) => title.charAt(0).toLowerCase() + title.sli
  * call the call by, or `undefined` when it gave none. Read from `tools.exposed`, the one exposure list, so the sentence
  * never invents a name of its own.
  */
-const toolTitle = (operationId: string) =>
-  Effect.gen(function* () {
-    if (!(yield* registered(toolsExposed.id))) return undefined
-    const kernel = yield* Kernel
-    const exposed = yield* kernel.invoke(toolsExposed, {}).pipe(Effect.orElseSucceed((): ReadonlyArray<Exposure> => []))
-    for (const entry of exposed) if (entry._tag === 'Tool' && entry.operation === operationId) return entry.title
-    return undefined
-  })
+const toolTitle = Effect.fn('tool title')(function* (operationId: string) {
+  if (!(yield* registered(toolsExposed.id))) return undefined
+  const kernel = yield* Kernel
+  const exposed = yield* kernel.invoke(toolsExposed, {}).pipe(Effect.orElseSucceed((): ReadonlyArray<Exposure> => []))
+
+  for (const entry of exposed) if (entry._tag === 'Tool' && entry.operation === operationId) return entry.title
+  return undefined
+})
 
 /**
  * The sentence a person reads before approving, and the only one: the web card and the TUI both print the run's parked
@@ -325,13 +321,17 @@ const callDirectory = Effect.fn('agent approval directory')(function* (input: ty
   return yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(as), Effect.match({ onFailure: (): string | null => null, onSuccess: root => root.root }))
 })
 
-const approvalSentence = (options: { readonly agent: ResolvedAgent; readonly operation: AnyOperation; readonly reason: string }) =>
-  Effect.gen(function* () {
-    const title = yield* toolTitle(options.operation.id)
-    const what = title === undefined ? `run ${options.operation.id}` : midSentence(title)
-    const who = options.agent.isDefault ? 'The agent' : `The ${options.agent.id} agent`
-    return `${who} wants to ${what} — ${options.reason}`
-  })
+const approvalSentence = Effect.fn('approval sentence')(function* (options: {
+  readonly agent: ResolvedAgent
+  readonly operation: AnyOperation
+  readonly reason: string
+}) {
+  const title = yield* toolTitle(options.operation.id)
+
+  const what = title === undefined ? `run ${options.operation.id}` : midSentence(title)
+  const who = options.agent.isDefault ? 'The agent' : `The ${options.agent.id} agent`
+  return `${who} wants to ${what} — ${options.reason}`
+})
 
 /**
  * The agent's own routes, when the turn runs on the agent's own model: its model and who pays for it, then its
@@ -383,10 +383,10 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
       frozen: cache.enabled ? deps.prefixes : undefined,
       forModel: true,
     }
-    // A replay never calls the model, and must not take over the abort a live drive of the same run registered.
+    // A replay never calls the model; a live drive cuts an in-flight call when a cancel is recorded for this run.
     const replaying = scope.mode === 'replay'
-    const abort = replaying ? yield* Deferred.make<void>() : yield* deps.registerAbort(runId)
-    if (!replaying) yield* Effect.addFinalizer(() => deps.unregisterAbort(runId))
+    const abort = yield* Deferred.make<void>()
+    if (!replaying) yield* Effect.forkScoped(Effect.andThen(scope.stopRequested, Deferred.succeed(abort, undefined)))
     const base = { runId, threadId: input.threadId }
     const recorder = makeStepRecorder()
     // Set once a compaction this turn could not bring the prompt under the threshold: a retry each step would only burn
@@ -403,6 +403,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         const change =
           next?.reason === 'initial' ? { ...next, via: { machine: (yield* (yield* Host).hostname) ?? 'this machine', account: finish.account } } : next
         yield* Ref.set(lastModel, change ?? last)
+
         return change
       })
     // The journal takes a JSON value: a step with no configured cap records `maxSteps: null`, never undefined.
@@ -578,6 +579,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           finishReason: answer.finishReason ?? (answer.steered ? 'steered' : 'interrupted'),
           messageSeq: posted?.seq ?? null,
         })
+
         return {
           interrupted: answer.interrupted,
           toolCalls,
@@ -623,6 +625,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
             yield* slot.ready(tried._tag === 'NeedsApproval')
             const outcome: ToolOutcome = tried._tag === 'NeedsApproval' ? ((yield* viaEnvelope(call, as)) ?? tried) : tried
             if (outcome._tag === 'NeedsApproval') yield* deps.publish({ _tag: 'ApprovalNeeded', ...base, step, callId: call.callId, reason: outcome.reason })
+
             return outcome
           }),
           { output: ToolOutcome },
@@ -662,6 +665,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         // The grant admits the guard's Ask for this exact call only, so the call keeps the agent as its participant.
         const grant = deps.approvals.issue({ operationId: operation.id, input: yield* grantInputOf(operation, call.input), by: approval.by })
         const second = yield* activity(`${name}:approved`, runTool(call, as, agent, mode).pipe(withApproval(grant)), { output: ToolOutcome })
+
         return second._tag === 'Done'
           ? second
           : { _tag: 'Done' as const, output: { error: `still not allowed after approval: ${second.reason}` }, isError: true }
@@ -760,7 +764,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
       const answer = yield* answeredStep(step)
       seenThrough = Math.max(seenThrough, answer.promptThrough)
       if (answer.interrupted) {
-        // The cancel recorded by agent.interrupt applies at this boundary and suspends the run as cancelled.
+        // The recorded cancel applies at this boundary and suspends the run as cancelled.
         yield* activity(`step:${step}:interrupted`, deps.publish({ _tag: 'TurnFinished', ...base, step, stopReason: 'interrupted' }).pipe(Effect.as({})), {
           output: Nothing,
         })
@@ -827,6 +831,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
               Effect.map(operation => operation.kind === 'query' && operation.approval !== true),
               Effect.catchTag('ResolutionError', () => Effect.succeed(false)),
             )
+
             return read && (yield* kernel.generation).id === generation.id
           }),
         run: (call, index, slot) =>

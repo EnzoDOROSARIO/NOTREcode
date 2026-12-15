@@ -2,7 +2,7 @@ import { LentModules } from '@notrecode/web-plugin/shared-modules'
 import { Effect, Schema } from 'effect'
 import { build, type Plugin } from 'vite'
 import { yumcssExtractVite } from 'yumcss/vite'
-import { css } from './web/design/css.ts'
+import { css } from '@notrecode/design/css'
 
 /**
  * Builds a plugin's Effect UI islands into its `ui/` folder, for a plugin the page does not bundle (one installed, or kept
@@ -203,6 +203,7 @@ const buildIsland = (options: { readonly root: string; readonly outDir: string; 
         }),
     })
     if (options.watch && 'close' in result) yield* Effect.addFinalizer(() => Effect.promise(() => result.close()))
+
     return { js: `${options.outDir}/${options.island.name}.js`, css: `${options.outDir}/${options.island.name}.css` }
   }).pipe(Effect.withSpan('island build', { attributes: { island: options.island.name, watch: options.watch } }))
 

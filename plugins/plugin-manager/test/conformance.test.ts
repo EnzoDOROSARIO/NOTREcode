@@ -1,7 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, Kernel } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { builtin } from '@notrecode/runtime'
 import { Effect, Path, Schema } from 'effect'
 import { type ConformanceResult, pluginsConformance, pluginsInstall } from '../src/contracts.ts'
@@ -52,7 +55,7 @@ describe('plugins.conformance', () => {
         const dirs = yield* scratch
         yield* session({
           home: dirs.home,
-          profile: { builtins: [...managerBuiltins, wiper] },
+          profile: { builtins: () => [...managerBuiltins, wiper] },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const inbox = yield* kernel.invoke(pluginsConformance, { plugin: 'inbox' })

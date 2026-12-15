@@ -6,15 +6,17 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts.ts",
+    "./decisions": "./src/decisions-contracts.ts",
     "./decisions-sql": "./src/decisions-sql.ts",
     "./health": "./src/health-contracts.ts",
     "./notification": "./src/notification.ts",
+    "./settings": "./src/settings.ts",
     "./traces": "./src/traces-contracts.ts",
     "./traces-schemas": "./src/traces-schemas.ts",
     "./tracing": "./src/tracing-entry.ts",
     "./tui/decisions": "./src/tui/decisions.ts",
     "./tui/traces": "./src/tui/traces.ts",
+    "./usage": "./src/usage-contracts.ts",
     "./usage-lines": "./src/usage-lines.ts",
     "./usage-store-sql": "./src/usage-store-sql.ts",
     "./cli/usage": "./src/cli/usage.ts",
@@ -22,8 +24,13 @@
     "./ui/usage": "./src/ui/usage.ts",
     "./ui/thread-meter": "./src/ui/thread-meter.ts",
     "./ui/traces": "./src/ui/traces.ts",
+    "./ui/health": "./src/ui/health.ts",
     "./tui/usage": "./src/tui/usage.ts",
-    "./tui/health": "./src/tui/health.ts"
+    "./tui/health": "./src/tui/health.ts",
+    "./decisions-exposures": "./src/decisions-exposures.ts",
+    "./health-exposures": "./src/health-exposures.ts",
+    "./tracing-exposures": "./src/tracing-exposures.ts",
+    "./usage-exposures": "./src/usage-exposures.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
@@ -49,6 +56,10 @@
   },
   "notrecode": {
     "id": "observability",
+    "extends": [
+      "./usage",
+      "./decisions"
+    ],
     "cli": [
       {
         "path": [
@@ -76,6 +87,20 @@
         ],
         "capabilities": [],
         "json": "UsageReport {groups: UsageGroup[]}"
+      }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "traces"
+        ],
+        "summary": "Traces the tracing plugin kept locally: list them, open one as a span tree; `notre traces list --run-id <run>` joins them with a run."
+      },
+      {
+        "path": [
+          "health"
+        ],
+        "summary": "Background failures that would otherwise only be logged, each with a recovery hint; dismiss one once fixed."
       }
     ],
     "tui": [

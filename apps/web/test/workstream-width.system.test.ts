@@ -24,6 +24,7 @@ const opened = (url: string, viewport: { readonly width: number; readonly height
     yield* Effect.promise(() => page.locator('#scene-frame').waitFor({ state: 'attached', timeout: 60_000 }))
     yield* Effect.promise(() => page.locator('#scene-frame[data-scene-mount="mounted"]').waitFor({ timeout: 60_000 }))
     yield* Effect.promise(() => page.locator('#scene-frame [data-work-body="list"]').first().waitFor({ state: 'visible', timeout: 30_000 }))
+
     return { page, errors }
   })
 

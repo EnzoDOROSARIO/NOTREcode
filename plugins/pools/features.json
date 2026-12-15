@@ -14,7 +14,7 @@
           "file": "plugins/pools/test/pools.test.ts",
           "test": "a non-member is refused with how to join; policies rank cheapest, least-loaded and owner-first"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/pools-session.txt" }
+        { "kind": "cli", "recording": "plugins/pools/artifacts/pools-session.txt" }
       ]
     },
     {
@@ -35,7 +35,7 @@
           "file": "plugins/pools/test/pools.test.ts",
           "test": "a compute lease runs the command through the owner's fleet.run and charges its duration as slot time"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/pools-session.txt" }
+        { "kind": "cli", "recording": "plugins/pools/artifacts/pools-session.txt" }
       ]
     },
     {

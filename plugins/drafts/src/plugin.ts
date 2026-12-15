@@ -1,7 +1,11 @@
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
-import { contribute, CurrentInvocation, definePlugin, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Clock, Effect, Result, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { Doc } from 'yjs'
@@ -26,6 +30,7 @@ import {
 import { defaultsOf, DraftsOptions, type DraftsOptions as DraftsOptionsType } from './settings.ts'
 import { DraftDocuments } from './document.ts'
 import { type DraftBounds, type DraftStore, makeStore, migrations } from './store.ts'
+import { composerBinder } from './ui-metadata.ts'
 
 /**
  * The drafts plugin: shared drafts several people and agents co-edit, with Yjs as the CRDT (adopted, see the README and
@@ -85,15 +90,15 @@ const maxLiveCursors = 512
 /** The bus for one database, kept across kernel reloads by the shared `SqlClient` (as the inbox does). */
 const buses = new WeakMap<SqlClient.SqlClient, EventBusShape>()
 
-const busFor = (sql: SqlClient.SqlClient) =>
-  Effect.gen(function* () {
-    const existing = buses.get(sql)
-    if (existing !== undefined) return existing
-    const created = yield* EventBus
-    const bus = buses.get(sql) ?? created
-    buses.set(sql, bus)
-    return bus
-  })
+const busFor = Effect.fn('bus for')(function* (sql: SqlClient.SqlClient) {
+  const existing = buses.get(sql)
+  if (existing !== undefined) return existing
+  const created = yield* EventBus
+
+  const bus = buses.get(sql) ?? created
+  buses.set(sql, bus)
+  return bus
+})
 
 const corrupt = (what: string) =>
   new DraftStorageFailure({
@@ -211,67 +216,71 @@ export interface Follower {
  * That position is the snapshot's own `seq`: the stream always opens on the whole state at the head, so a caller's
  * `after` never moves where it resumes.
  */
-export const makeFollower = (options: { readonly id: string; readonly store: DraftStore }): Effect.Effect<Follower, DraftNotFound | DraftStorageFailure> =>
-  Effect.gen(function* () {
-    const crdt = yield* DraftDocuments.load()
-    const initial = yield* options.store.get(options.id)
-    const state = crdt.state(initial.doc)
-    const opened: DraftEvent = { _tag: 'Snapshot', draft: initial.summary, text: crdt.text(initial.doc), state, seq: initial.summary.seq }
-    let cursor = initial.summary.seq
-    let local = crdt.empty()
-    const restored = crdt.apply(local, state)
-    if (Result.isFailure(restored)) return yield* Effect.fail(corrupt('snapshot'))
-    let title = initial.summary.title
-    let ended = false
-    const replace = (current: { readonly summary: DraftSummary; readonly doc: Doc }) => {
-      local.destroy()
-      local = crdt.empty()
-      const currentState = crdt.state(current.doc)
-      const applied = crdt.apply(local, currentState)
-      if (Result.isFailure(applied)) return undefined
-      title = current.summary.title
-      cursor = Math.max(cursor, current.summary.seq)
-      return {
-        _tag: 'Snapshot',
-        draft: current.summary,
-        text: crdt.text(current.doc),
-        state: currentState,
-        seq: current.summary.seq,
-      } satisfies DraftEvent
-    }
-    const catchUp = (): Effect.Effect<ReadonlyArray<DraftEvent>, DraftNotFound | DraftStorageFailure> =>
-      Effect.gen(function* () {
-        if (ended) return []
-        const head = yield* options.store.head(options.id)
-        if (head === undefined) {
-          ended = true
-          return [{ _tag: 'Removed', draftId: options.id } satisfies DraftEvent]
+export const makeFollower = Effect.fn('follower make')(function* (options: {
+  readonly id: string
+  readonly store: DraftStore
+}): Effect.fn.Return<Follower, DraftNotFound | DraftStorageFailure> {
+  const crdt = yield* DraftDocuments.load()
+  const initial = yield* options.store.get(options.id)
+  const state = crdt.state(initial.doc)
+  const opened: DraftEvent = { _tag: 'Snapshot', draft: initial.summary, text: crdt.text(initial.doc), state, seq: initial.summary.seq }
+  let cursor = initial.summary.seq
+  let local = crdt.empty()
+  const restored = crdt.apply(local, state)
+  if (Result.isFailure(restored)) return yield* Effect.fail(corrupt('snapshot'))
+
+  let title = initial.summary.title
+  let ended = false
+  const replace = (current: { readonly summary: DraftSummary; readonly doc: Doc }) => {
+    local.destroy()
+    local = crdt.empty()
+    const currentState = crdt.state(current.doc)
+    const applied = crdt.apply(local, currentState)
+    if (Result.isFailure(applied)) return undefined
+    title = current.summary.title
+    cursor = Math.max(cursor, current.summary.seq)
+    return {
+      _tag: 'Snapshot',
+      draft: current.summary,
+      text: crdt.text(current.doc),
+      state: currentState,
+      seq: current.summary.seq,
+    } satisfies DraftEvent
+  }
+  const catchUp = (): Effect.Effect<ReadonlyArray<DraftEvent>, DraftNotFound | DraftStorageFailure> =>
+    Effect.gen(function* () {
+      if (ended) return []
+      const head = yield* options.store.head(options.id)
+      if (head === undefined) {
+        ended = true
+        return [{ _tag: 'Removed', draftId: options.id } satisfies DraftEvent]
+      }
+      // The rows this cursor needs are folded into the snapshot: a fresh snapshot replaces the client's view.
+      if (cursor < head.compactedThrough) {
+        const current = yield* options.store.get(options.id)
+        const snapshot = replace(current)
+        if (snapshot === undefined) return yield* Effect.fail(corrupt('snapshot'))
+        return [snapshot]
+      }
+      const events: Array<DraftEvent> = []
+      let rows = yield* options.store.updatesAfter({ id: options.id, cursor, limit: readBatch })
+      while (rows.length > 0) {
+        // The deltas only merge in log order, and one bad row fails the feed.
+        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- log order is the contract here
+        for (const row of rows) {
+          const applied = crdt.apply(local, row.update_base64)
+          if (Result.isFailure(applied)) return yield* Effect.fail(corrupt('update'))
+          title = crdt.title(local, title)
+          events.push({ _tag: 'Updated', draftId: options.id, title, update: row.update_base64, text: crdt.text(local), seq: row.seq })
+          cursor = row.seq
         }
-        // The rows this cursor needs are folded into the snapshot: a fresh snapshot replaces the client's view.
-        if (cursor < head.compactedThrough) {
-          const current = yield* options.store.get(options.id)
-          const snapshot = replace(current)
-          if (snapshot === undefined) return yield* Effect.fail(corrupt('snapshot'))
-          return [snapshot]
-        }
-        const events: Array<DraftEvent> = []
-        let rows = yield* options.store.updatesAfter({ id: options.id, cursor, limit: readBatch })
-        while (rows.length > 0) {
-          // The deltas only merge in log order, and one bad row fails the feed.
-          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- log order is the contract here
-          for (const row of rows) {
-            const applied = crdt.apply(local, row.update_base64)
-            if (Result.isFailure(applied)) return yield* Effect.fail(corrupt('update'))
-            title = crdt.title(local, title)
-            events.push({ _tag: 'Updated', draftId: options.id, title, update: row.update_base64, text: crdt.text(local), seq: row.seq })
-            cursor = row.seq
-          }
-          rows = yield* options.store.updatesAfter({ id: options.id, cursor, limit: readBatch })
-        }
-        return events
-      })
-    return { opened, catchUp }
-  })
+        rows = yield* options.store.updatesAfter({ id: options.id, cursor, limit: readBatch })
+      }
+
+      return events
+    })
+  return { opened, catchUp }
+})
 
 /** Follows one draft: subscribe first, then snapshot, then every log row after the position reached, plus the live
  * carets of the other participants. */
@@ -289,6 +298,7 @@ const follow = (options: {
       const subscription = yield* options.bus.subscribe(draftsTopic)
       const cursorSubscription = yield* options.bus.subscribe(draftsCursorsTopic)
       const follower = yield* makeFollower({ id: options.id, store: options.store })
+
       const notices = subscription.pipe(
         Stream.filter(delivery => delivery._tag === 'Lagged' || delivery.value.draft === options.id),
         Stream.mapEffect(() => follower.catchUp()),
@@ -385,6 +395,7 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
             Effect.gen(function* () {
               const crdt = yield* DraftDocuments.load()
               const { summary, doc } = yield* store.get(input.draftId)
+
               return { draft: summary, text: crdt.text(doc), state: crdt.state(doc), seq: summary.seq }
             }),
         }),
@@ -411,6 +422,7 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
                     })
                     // Announcing only a creation keeps an open of an existing composer draft off the feed.
                     if (opened.created) yield* announce({ draft: opened.summary.id, seq: opened.summary.seq, removed: false })
+
                     return { draft: opened.summary, text: opened.text, state: opened.state, seq: opened.summary.seq }
                   }),
                 ),
@@ -482,6 +494,7 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
                   at,
                 })
                 yield* announce({ draft: created.summary.id, seq: created.summary.seq, removed: false })
+
                 return {
                   draft: created.summary,
                   text: input.text ?? '',
@@ -500,6 +513,7 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
                 const at = yield* Clock.currentTimeMillis
                 const applied = yield* store.applyUpdate({ id: input.draftId, update: input.update, at })
                 yield* announce({ draft: input.draftId, seq: applied.seq, removed: false })
+
                 return { draft: applied.summary, seq: applied.seq, compacted: applied.compacted }
               }),
             ),
@@ -523,6 +537,7 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
                 const compacted = yield* store.snapshot({ id: input.draftId })
                 // A lagging watcher has to learn that its cursor fell into the folded range, or it would stay stale.
                 yield* announce({ draft: input.draftId, seq: compacted.summary.seq, removed: false })
+
                 return {
                   draft: compacted.summary,
                   text: compacted.text,
@@ -542,6 +557,7 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
               Effect.gen(function* () {
                 const removed = yield* store.remove({ id: input.draftId })
                 yield* announce({ draft: removed.id, seq: removed.seq, removed: true })
+
                 return { removed }
               }),
             ),
@@ -559,6 +575,8 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
             }),
         }),
         whenLoaded(exposures),
+        // A composer that may not be shared draws no binder: the page never polls presence for it.
+        contributeUi({ plugin: 'drafts', entries: composer === 'off' ? [] : [composerBinder] }),
       ]
     }),
   })

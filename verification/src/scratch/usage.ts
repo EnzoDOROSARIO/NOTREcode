@@ -40,7 +40,7 @@ One scripted scratch notrecode instance: web + kernel on --port 0, its own NOTRE
   shot --dir <dir> --name <n> [--at /path] [--expect <text>] [--click <text>]
                                            [--select <css>] [--type <css>=<text>] [--role <role>:<name>] [--phone-tap <button>]
                                            [--viewport desktop|phone|both]
-                                           full-page screenshots <evidence>/<n>-<viewport>.png;
+                                           full-page screenshots <evidence>/<n>-<viewport>.webp;
                                            --click/--select/--type/--role run in the order given, on every viewport, before
                                            the shot; --click opens what that text names first (a sidebar thread, so its
                                            timeline is shown); --select clicks the one visible element that CSS selector
@@ -141,75 +141,75 @@ const splitType = (value: string) => {
   return Option.some([selector, quoted ? text.slice(1, -1) : text] as const)
 }
 
-export const parse = (args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const flags = new Map<string, string>()
-    const steps: Array<ShotStep> = []
-    const configs: Array<string> = []
-    const switches = new Set<string>()
-    const separator = args.indexOf('--')
-    const head = separator === -1 ? args : args.slice(0, separator)
-    const rest = separator === -1 ? [] : args.slice(separator + 1)
-    let command: string | undefined
-    for (let index = 0; index < head.length; index++) {
-      const arg = head[index] ?? ''
-      if (valued.has(arg)) {
-        const value = head[++index]
-        if (value === undefined) return yield* new UsageError({ message: `${arg} needs a value`, hint: usage })
-        if (arg === '--click') steps.push({ kind: 'text', text: value })
-        else if (arg === '--config') configs.push(value)
-        else if (arg === '--select') {
-          if (value.trim() === '')
-            return yield* new UsageError({
-              message: '--select needs a CSS selector',
-              hint: `Pass the selector as one quoted argument, like --select '#open-settings' or --select '[data-settings-panel]'. ${usage}`,
-            })
-          steps.push({ kind: 'select', selector: value })
-        } else if (arg === '--type') {
-          const split = splitType(value)
-          if (Option.isNone(split))
-            return yield* new UsageError({
-              message: `--type ${value} is not <selector>=<text>`,
-              hint: `Pass --type '<css>=<text>', like --type '#thread-search=typescript': the first = separates the CSS selector from the text typed into the one visible element it matches, and text that itself holds one is quoted, like --type '#thread-search=\\'a=b\\''. ${usage}`,
-            })
-          steps.push({ kind: 'type', selector: split.value[0], text: split.value[1] })
-        } else if (arg === '--role') {
-          const split = splitRole(value)
-          if (Option.isNone(split))
-            return yield* new UsageError({
-              message: `--role ${value} is not <role>:<name>`,
-              hint: `Pass --role 'tab:Usage': the part before the colon is the ARIA role, the part after is its exact accessible name. ${usage}`,
-            })
-          steps.push({ kind: 'role', role: split.value[0], name: split.value[1] })
-        } else flags.set(arg, value)
-      } else if (switched.has(arg) || arg === '-h') switches.add(arg === '-h' ? '--help' : arg)
-      else if (command === undefined && !arg.startsWith('-')) command = arg
-      else return yield* new UsageError({ message: `unknown argument ${arg}`, hint: usage })
-    }
-    const feature = flags.get('--feature')
-    if (feature !== undefined && Option.isNone(splitFeature(feature)))
+export const parse = Effect.fn('src parse')(function* (args: ReadonlyArray<string>) {
+  const flags = new Map<string, string>()
+  const steps: Array<ShotStep> = []
+  const configs: Array<string> = []
+  const switches = new Set<string>()
+  const separator = args.indexOf('--')
+  const head = separator === -1 ? args : args.slice(0, separator)
+  const rest = separator === -1 ? [] : args.slice(separator + 1)
+  let command: string | undefined
+  for (let index = 0; index < head.length; index++) {
+    const arg = head[index] ?? ''
+    if (valued.has(arg)) {
+      const value = head[++index]
+      if (value === undefined) return yield* new UsageError({ message: `${arg} needs a value`, hint: usage })
+      if (arg === '--click') steps.push({ kind: 'text', text: value })
+      else if (arg === '--config') configs.push(value)
+      else if (arg === '--select') {
+        if (value.trim() === '')
+          return yield* new UsageError({
+            message: '--select needs a CSS selector',
+            hint: `Pass the selector as one quoted argument, like --select '#open-settings' or --select '[data-settings-panel]'. ${usage}`,
+          })
+        steps.push({ kind: 'select', selector: value })
+      } else if (arg === '--type') {
+        const split = splitType(value)
+        if (Option.isNone(split))
+          return yield* new UsageError({
+            message: `--type ${value} is not <selector>=<text>`,
+            hint: `Pass --type '<css>=<text>', like --type '#thread-search=typescript': the first = separates the CSS selector from the text typed into the one visible element it matches, and text that itself holds one is quoted, like --type '#thread-search=\\'a=b\\''. ${usage}`,
+          })
+        steps.push({ kind: 'type', selector: split.value[0], text: split.value[1] })
+      } else if (arg === '--role') {
+        const split = splitRole(value)
+        if (Option.isNone(split))
+          return yield* new UsageError({
+            message: `--role ${value} is not <role>:<name>`,
+            hint: `Pass --role 'tab:Usage': the part before the colon is the ARIA role, the part after is its exact accessible name. ${usage}`,
+          })
+        steps.push({ kind: 'role', role: split.value[0], name: split.value[1] })
+      } else flags.set(arg, value)
+    } else if (switched.has(arg) || arg === '-h') switches.add(arg === '-h' ? '--help' : arg)
+    else if (command === undefined && !arg.startsWith('-')) command = arg
+    else return yield* new UsageError({ message: `unknown argument ${arg}`, hint: usage })
+  }
+  const feature = flags.get('--feature')
+  if (feature !== undefined && Option.isNone(splitFeature(feature)))
+    return yield* new UsageError({
+      message: `--feature ${feature} is not <plugin>/<id>`,
+      hint: 'Pass --feature <plugin>/<id>, like --feature backlog/board: the part before the slash is its features.json `plugin`, the part after is the feature `id`.',
+    })
+  const url = flags.get('--url')
+  const token = flags.get('--token')
+  if (url !== undefined && command !== undefined) {
+    if (localOnlyCommands.has(command))
       return yield* new UsageError({
-        message: `--feature ${feature} is not <plugin>/<id>`,
-        hint: 'Pass --feature <plugin>/<id>, like --feature backlog/board: the part before the slash is its features.json `plugin`, the part after is the feature `id`.',
+        message: `${command} only applies to a local scratch instance, so it refuses --url`,
+        hint: 'Pass --url to `smoke` or `shot` to drive a remote `notre serve`; up, down, doctor, notre and map own the local instance (drop --url for it).',
       })
-    const url = flags.get('--url')
-    const token = flags.get('--token')
-    if (url !== undefined && command !== undefined) {
-      if (localOnlyCommands.has(command))
-        return yield* new UsageError({
-          message: `${command} only applies to a local scratch instance, so it refuses --url`,
-          hint: 'Pass --url to `smoke` or `shot` to drive a remote `notre serve`; up, down, doctor, notre and map own the local instance (drop --url for it).',
-        })
-      if (command !== 'smoke' && command !== 'shot')
-        return yield* new UsageError({
-          message: `${command} has no remote mode, so it refuses --url`,
-          hint: 'Pass --url to `smoke` or `shot`; every other command owns a local scratch instance.',
-        })
-    }
-    if (token !== undefined && url === undefined)
+    if (command !== 'smoke' && command !== 'shot')
       return yield* new UsageError({
-        message: '--token only authenticates a remote installation',
-        hint: 'Pass --token secret:ALIAS together with --url <url>; export NOTRECODE_SECRET_ALIAS with a token from the remote server’s server.tokens. A local scratch instance needs no token.',
+        message: `${command} has no remote mode, so it refuses --url`,
+        hint: 'Pass --url to `smoke` or `shot`; every other command owns a local scratch instance.',
       })
-    return { command, flags, steps, configs, switches, rest } satisfies Parsed
-  })
+  }
+  if (token !== undefined && url === undefined)
+    return yield* new UsageError({
+      message: '--token only authenticates a remote installation',
+      hint: 'Pass --token secret:ALIAS together with --url <url>; export NOTRECODE_SECRET_ALIAS with a token from the remote server’s server.tokens. A local scratch instance needs no token.',
+    })
+
+  return { command, flags, steps, configs, switches, rest } satisfies Parsed
+})

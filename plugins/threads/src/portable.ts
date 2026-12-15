@@ -1,20 +1,27 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { messagesPaletteScope, phoneLandingThreads, threadBreadcrumb, threadListPanel, threadRowKind, threadsPaletteScope } from './ui-metadata.ts'
 import {
-  contribute,
-  contributeEach,
-  CurrentInvocation,
-  delegationChain,
-  definePlugin,
-  InvalidInput,
-  Kernel,
-  KernelHandle,
-  localParticipant,
-  type Participant,
-  Verdict,
-  whenLoaded,
-} from '@notrecode/kernel'
-import { leftoverFailure, leftoversOwnerGone } from '@notrecode/leftovers'
+  draftThreadFallback,
+  messagesPaletteScope,
+  phoneLandingThreads,
+  projectsMentionSource,
+  searchMessagesFallback,
+  threadBreadcrumb,
+  threadHoldsCommand,
+  threadHoldsPanel,
+  threadListPanel,
+  threadRowKind,
+  threadsMentionSource,
+  threadsPaletteScope,
+} from './ui-metadata.ts'
+import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { delegationChain } from '@notrecode/kernel/delegation'
+import { InvalidInput } from '@notrecode/kernel/errors'
+import { CurrentInvocation, localParticipant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { replayApprovals } from './replay-approvals.ts'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { leftoverFailure, leftoversOwnerGone } from '@notrecode/leftovers/contracts'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { migrate } from '@notrecode/storage'
 import { Clock, Context, Duration, Effect, Option, Semaphore, Stream, type Types } from 'effect'
@@ -69,6 +76,7 @@ import { ThreadSearch, ThreadSearchIndex } from './search.ts'
 import { makeStore, migrations } from './store.ts'
 import { checkRemoteProject, projectContributions, projectsMigrations } from './projects.ts'
 import { projectOperations } from './projects-contracts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const defaultPageSize = 50
 const defaultSearchLimit = 20
@@ -157,15 +165,15 @@ interface Live {
  */
 const lives = new WeakMap<SqlClient.SqlClient, Live>()
 
-const liveFor = (sql: SqlClient.SqlClient) =>
-  Effect.gen(function* () {
-    const existing = lives.get(sql)
-    if (existing) return existing
-    const created: Live = { bus: yield* EventBus, writes: yield* Semaphore.make(1), presence: makePresence() }
-    const live = lives.get(sql) ?? created
-    lives.set(sql, live)
-    return live
-  })
+const liveFor = Effect.fn('live for')(function* (sql: SqlClient.SqlClient) {
+  const existing = lives.get(sql)
+  if (existing) return existing
+  const created: Live = { bus: yield* EventBus, writes: yield* Semaphore.make(1), presence: makePresence() }
+
+  const live = lives.get(sql) ?? created
+  lives.set(sql, live)
+  return live
+})
 
 /**
  * Threads, messages, search, fork and export/import over SQLite. Setup needs the `SqlClient` the entry point provides
@@ -236,32 +244,15 @@ export const makePortableThreadsPlugin = (
             threadRowKind,
             phoneLandingThreads,
             threadBreadcrumb,
+            threadHoldsPanel,
+            threadHoldsCommand,
             threadsPaletteScope,
             messagesPaletteScope,
-            // The composer's `@t:` lists the other threads by title, with their project and age.
-            {
-              _tag: 'MentionSource',
-              plugin: 'threads',
-              id: 'threads.threads',
-              kind: 'thread',
-              alias: 't',
-              title: 'Threads and files',
-              icon: 'chat',
-              rank: 20,
-              operation: 'threads.list',
-              input: { limit: 100 },
-              list: 'threads',
-              target: 'id',
-              label: ['{title}'],
-              detail: ['{project|tail}', '{updatedAt|ago}'],
-              needsThread: true,
-              chip: {
-                read: { operation: 'threads.get', input: { thread: '{target}' } },
-                label: ['{title}'],
-                card: ['{project|tail}', 'Updated {updatedAt|ago}'],
-                open: { command: 'page.thread.open', input: { threadId: '{target}', newTab: true } },
-              },
-            },
+            // A query nothing matched: draft it in a new thread, or search the messages for it.
+            draftThreadFallback,
+            searchMessagesFallback,
+            threadsMentionSource,
+            projectsMentionSource,
             {
               _tag: 'ComposerCommand',
               plugin: 'threads',
@@ -290,6 +281,30 @@ export const makePortableThreadsPlugin = (
               opens: 'id',
               needsThread: true,
             },
+            {
+              _tag: 'ComposerCommand',
+              plugin: 'threads',
+              id: 'threads.tree',
+              slash: 'tree',
+              title: 'Branches',
+              description: 'The forks, imports, subagents and handoffs this thread belongs to, as one tree.',
+              icon: 'branch',
+              section: 'thread',
+              run: { _tag: 'Operation', operation: 'threads.tree', input: { threadId: '{threadId}' } },
+              needsThread: true,
+            },
+            {
+              _tag: 'ComposerCommand',
+              plugin: 'threads',
+              id: 'threads.diff',
+              slash: 'diff',
+              title: 'Compare with parent',
+              description: 'The messages this thread and its parent each have after the fork point.',
+              icon: 'branch',
+              section: 'thread',
+              run: { _tag: 'Operation', operation: 'threads.diff', input: { threadId: '{threadId}' } },
+              needsThread: true,
+            },
           ],
         }),
         contribute(threadsCreate).impl({
@@ -300,9 +315,9 @@ export const makePortableThreadsPlugin = (
               const invocation = yield* CurrentInvocation
               const project = options.checkProject === undefined ? input.project : yield* options.checkProject(input.project)
               yield* checkRemoteProject(projects, project)
-              return yield* changeThread(at => {
+              const created = yield* changeThread(at => {
                 const thread: Types.Mutable<Thread> = {
-                  id: crypto.randomUUID(),
+                  id: WallClock.randomId(),
                   title: input.title,
                   project: project ?? null,
                   archivedAt: null,
@@ -315,6 +330,25 @@ export const makePortableThreadsPlugin = (
                 if (project === undefined && input.folder === 'none') thread.folder = 'none'
                 return store.createThread(thread)
               })
+              // A thread an agent or MCP caller creates from another thread is that thread's sub-thread, linked like a CLI
+              // subagent's: the caller's scope thread (`fromThread`) is its parent, and a person's new thread stays a root.
+              const parent = invocation.scope.thread
+              if (parent !== undefined && parent !== created.id && (invocation.participant.kind === 'agent' || invocation.participant.kind === 'mcp'))
+                yield* Effect.gen(function* () {
+                  const found = yield* store.linkedThread(parent)
+                  if (found === undefined) return
+                  yield* ThreadLineage.refuseCycle(store, { thread: created.id, parent })
+                  yield* store.link({ thread: created.id, parent, kind: 'subagent', seq: null, at: created.createdAt })
+                }).pipe(
+                  Effect.catchTag('ThreadLinkCycle', () =>
+                    Effect.logDebug(`thread ${created.id}: caller thread ${parent} would cycle, so no parent was recorded`),
+                  ),
+                  Effect.catchTag('ThreadNotFound', () =>
+                    Effect.logDebug(`thread ${created.id}: caller thread ${parent} is not readable, so no parent was recorded`),
+                  ),
+                )
+
+              return created
             }),
         }),
         // A first message travels with the create (QA 2026-12-11 codex-b E): a page closed between two calls left a titled
@@ -335,6 +369,7 @@ export const makePortableThreadsPlugin = (
                     }),
                 ),
               )
+
               return thread
             }),
         }),
@@ -348,6 +383,7 @@ export const makePortableThreadsPlugin = (
               const thread = yield* store.resolveThread(input.thread)
               const invocation = yield* CurrentInvocation
               const seen = yield* store.seenOf({ thread: thread.id, participant: invocation.participant.id })
+
               return { thread: thread.id, ...seen }
             }),
         }),
@@ -359,6 +395,7 @@ export const makePortableThreadsPlugin = (
             Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
               const places = yield* store.seenOfMany({ threads: input.threads, participant: invocation.participant.id })
+
               return { seen: input.threads.map(thread => ({ thread, ...(places.get(thread) ?? { seq: 0, at: null }) })) }
             }),
         }),
@@ -381,6 +418,7 @@ export const makePortableThreadsPlugin = (
                   const sinceDone = marks.doneSeq === null ? [] : yield* store.latestMessages({ thread, after: marks.doneSeq, limit: 20 })
                   const [newest] = yield* store.latestMessages({ thread, after: 0, limit: 1 })
                   const updatedAt = yield* store.updatedAtOf(thread)
+
                   return {
                     ...emptyFacts(thread),
                     parent: yield* store.parentOf(thread),
@@ -393,6 +431,7 @@ export const makePortableThreadsPlugin = (
                   }
                 }).pipe(Effect.orElseSucceed(() => emptyFacts(thread))),
               )
+
               return { facts }
             }),
         }),
@@ -404,6 +443,7 @@ export const makePortableThreadsPlugin = (
               const invocation = yield* CurrentInvocation
               const now = yield* Clock.currentTimeMillis
               const counts = yield* store.counts({ participant: invocation.participant.id, project: input.project ?? null, settledBefore: now - settleMillis })
+
               return { ...counts, working: 0, attention: 0 }
             }),
         }),
@@ -431,6 +471,7 @@ export const makePortableThreadsPlugin = (
                 if (theirs !== undefined)
                   yield* store.placeAt({ thread: thread.id, participant, seq: Math.max(1, theirs.seq - 1), at: yield* Clock.currentTimeMillis })
               }
+
               return { thread: thread.id, pinned: next.pinned, done: next.doneSeq !== null, snoozedUntil: next.snoozedUntil }
             }),
         }),
@@ -443,6 +484,7 @@ export const makePortableThreadsPlugin = (
               const invocation = yield* CurrentInvocation
               const at = yield* Clock.currentTimeMillis
               yield* store.see({ thread: thread.id, participant: invocation.participant.id, seq: input.seq, at })
+
               return { thread: thread.id, ...(yield* store.seenOf({ thread: thread.id, participant: invocation.participant.id })) }
             }),
         }),
@@ -461,6 +503,7 @@ export const makePortableThreadsPlugin = (
                   Effect.map(Option.some),
                   Effect.catchTag('ThreadNotFound', () => Effect.succeed(Option.none())),
                 )
+
                 if (Option.isNone(thread)) return { state: 'gone' as const, reason: `thread ${owner.thread} no longer exists` }
                 const archivedAt = thread.value.archivedAt
                 return archivedAt === null
@@ -488,6 +531,7 @@ export const makePortableThreadsPlugin = (
               // The drafts on this page, read with it: a thread missing from the count has no message, so the list can
               // group it apart on the first draw instead of moving the row once its facts arrive.
               const counts = yield* store.messageCounts(page.threads.map(thread => thread.id))
+
               return { ...page, empty: page.threads.flatMap(thread => (counts.has(thread.id) ? [] : [thread.id])) }
             }),
         }),
@@ -518,6 +562,7 @@ export const makePortableThreadsPlugin = (
               const match = ThreadSearch.ftsMatchExpression(terms)
               if (match === undefined) return withNamed([])
               const rows = yield* store.searchFullText({ match, ...scope })
+
               return withNamed(ThreadSearch.rankHits({ rows, terms, limit }))
             }),
         }),
@@ -530,6 +575,7 @@ export const makePortableThreadsPlugin = (
                 // Subscribe before reading the snapshot so no change falls between the two; upserts are idempotent.
                 const changes = yield* live.bus.subscribe(threadsTopic)
                 const snapshot = yield* store.listThreads(input)
+
                 // A lagged watcher missed changes: a fresh snapshot replaces its list, as after a restart.
                 const deltas = changes.pipe(
                   Stream.filter(delivery => delivery._tag === 'Lagged' || input.project === undefined || delivery.value.project === input.project),
@@ -552,6 +598,7 @@ export const makePortableThreadsPlugin = (
             Effect.gen(function* () {
               const thread = yield* store.getThread(input.threadId)
               const messages = yield* store.listMessages({ thread: thread.id, cursor: undefined, order: 'asc', limit: -1 })
+
               return { format: threadExportFormat, version: 1, exportedAt: yield* Clock.currentTimeMillis, thread, messages }
             }),
         }),
@@ -563,7 +610,7 @@ export const makePortableThreadsPlugin = (
             Effect.gen(function* () {
               const document = input.document
               const thread: Thread = {
-                id: crypto.randomUUID(),
+                id: WallClock.randomId(),
                 title: document.thread.title,
                 project: document.thread.project,
                 createdBy: document.thread.createdBy,
@@ -577,7 +624,7 @@ export const makePortableThreadsPlugin = (
               const created = yield* store.createThreadWithMessages({
                 thread,
                 messages: document.messages.map(message => ({
-                  id: crypto.randomUUID(),
+                  id: WallClock.randomId(),
                   thread: thread.id,
                   seq: message.seq,
                   parts: message.parts,
@@ -607,7 +654,7 @@ export const makePortableThreadsPlugin = (
               const atSeq = input.atSeq
               const kept = atSeq === undefined ? all : all.filter(message => message.seq <= atSeq)
               const forkedAt = kept.at(-1)?.seq ?? 0
-              const id = identity?.threadId ?? crypto.randomUUID()
+              const id = identity?.threadId ?? WallClock.randomId()
               // A second delivery of the same authorized request lands on the child the first one made: no second copy
               // of the messages, no second change on the feed. Only a child of this exact source cut is reused.
               if (identity !== undefined) {
@@ -639,7 +686,7 @@ export const makePortableThreadsPlugin = (
               const created = yield* store.createThreadWithMessages({
                 thread,
                 messages: kept.map(message => ({
-                  id: crypto.randomUUID(),
+                  id: WallClock.randomId(),
                   thread: thread.id,
                   seq: message.seq,
                   parts: message.parts,
@@ -661,12 +708,14 @@ export const makePortableThreadsPlugin = (
               const seq = input.seq ?? null
               yield* ThreadLineage.refuseCycle(store, { thread: input.threadId, parent: input.parentId })
               yield* store.link({ thread: input.threadId, parent: input.parentId, kind: input.kind, seq, at: yield* Clock.currentTimeMillis })
+
               return { threadId: input.parentId, kind: input.kind, seq }
             }),
         }),
         contribute(threadsTree).impl({ name: 'sqlite', strength: 'default', run: input => ThreadLineage.tree(store, input) }),
         contribute(threadsModel).impl({ name: 'messages', strength: 'default', run: ThreadModels.report }),
         contribute(threadsReplay).impl({ name: 'messages', strength: 'default', run: ReplayIndex.read }),
+        replayApprovals,
         contribute(threadsDiff).impl({ name: 'sqlite', strength: 'default', run: input => ThreadLineage.diff(store, input) }),
         contribute(threadsRename).impl({
           name: 'sqlite',
@@ -685,12 +734,39 @@ export const makePortableThreadsPlugin = (
                 const thread = (yield* CurrentInvocation).scope.thread
                 if (thread === undefined) return Verdict.allow
                 const found = yield* store.resolveThread(thread).pipe(Effect.option)
+
                 return Option.isSome(found) && found.value.folder === 'none' && found.value.project === null
                   ? Verdict.deny(
                       `this thread has no folder yet: it started as a plain chat. Pick a folder for this thread: its folder chip in the web UI (page.thread.folder { project }), or \`notre threads set-project ${thread} <folder>\`; then ask again.`,
                     )
                   : Verdict.allow
               }),
+          }),
+        }),
+        // A thread started in a folder works in it, whoever asks for its root: an external CLI turn (scoped to the thread
+        // alone), `agent.context` (scoped to the reader) or a checkpoint. The impls below this wrapper still decide: a jj
+        // workspace recorded for the thread wins, and the installation's default answers the absolute project it finds in
+        // the scope. A recorded folder deleted since stays the answer, so the tools refuse instead of working elsewhere.
+        // Innermost, so guards and policies around the call still see the caller's own scope.
+        contributeEach({
+          select: operation => operation.id === 'workspace.root',
+          build: () => ({
+            phase: 'around',
+            name: 'thread-project-root',
+            band: 'innermost',
+            wrap: next => input => {
+              const run = next(input)
+              if (!Effect.isEffect(run)) return run
+              return Effect.gen(function* () {
+                const invocation = yield* CurrentInvocation
+                const thread = invocation.scope.thread
+                const found = thread === undefined ? Option.none() : yield* store.resolveThread(thread).pipe(Effect.option)
+                const project = Option.isSome(found) ? found.value.project : null
+                return yield* project === null || !project.startsWith('/')
+                  ? run
+                  : run.pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, project } }))
+              })
+            },
           }),
         }),
         contribute(threadsSetProject).impl({
@@ -726,6 +802,7 @@ export const makePortableThreadsPlugin = (
               const rows = yield* store.archivedBefore({ before, project: input.project, limit })
               const page = rows.slice(0, limit)
               const counts = yield* store.messageCounts(page.map((thread: Thread) => thread.id))
+
               return {
                 threads: page.map(thread => ({ thread, messages: counts.get(thread.id)?.messages ?? 0 })),
                 more: rows.length > limit,
@@ -747,6 +824,7 @@ export const makePortableThreadsPlugin = (
                 .filter(outcome => !outcome.result.purged)
                 .map(outcome => ({ thread: outcome.thread, reason: outcome.result.known ? ('not-archived' as const) : ('not-found' as const) }))
               yield* Effect.annotateCurrentSpan({ purged: purged.length, skipped: skipped.length })
+
               return { purged, skipped }
             }).pipe(Effect.withSpan('threads purge'), Semaphore.withPermit(live.writes)),
         }),
@@ -780,7 +858,7 @@ export const makePortableThreadsPlugin = (
               const invocation = yield* CurrentInvocation
               const onBehalfOf = invocation.participant.onBehalfOf
               const appended = yield* store.appendMessage({
-                id: crypto.randomUUID(),
+                id: WallClock.randomId(),
                 thread: input.thread,
                 parts: input.parts,
                 author: toRef(invocation.participant),
@@ -791,6 +869,7 @@ export const makePortableThreadsPlugin = (
               })
               yield* live.bus.publish(messagesTopic, appended.message)
               yield* live.bus.publish(threadsTopic, appended.thread)
+
               return appended.message
             }).pipe(Semaphore.withPermit(live.writes)),
         }),
@@ -809,6 +888,7 @@ export const makePortableThreadsPlugin = (
                 limit: limit + 1,
                 correlationId: input.correlationId,
               })
+
               const messages = rows.slice(0, limit)
               const last = messages.at(-1)
               return { messages, next: rows.length > limit && last ? last.seq : null }
@@ -845,11 +925,12 @@ export const makePortableThreadsPlugin = (
                 const messages = page.messages
                 const cursor = Math.max(after, messages.at(-1)?.seq ?? 0)
                 const invocation = yield* CurrentInvocation
-                const watcherId = crypto.randomUUID()
+                const watcherId = WallClock.randomId()
                 yield* Effect.acquireRelease(
                   Effect.sync(() => live.presence.watch(input.thread, { watcherId, participant: toRef(invocation.participant) })),
                   () => Effect.sync(() => live.presence.unwatch(input.thread, watcherId)),
                 )
+
                 // A seq jump means messages this process never saw (another process wrote to the same database without a
                 // shared bus) and a `Lagged` means the bus dropped some for this slow watcher: either way, read them from
                 // the store after the last delivered seq, so deltas stay contiguous and a resume cursor never skips one.

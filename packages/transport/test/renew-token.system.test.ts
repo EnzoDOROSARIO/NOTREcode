@@ -1,6 +1,7 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Exit, Option, Ref, Schedule, Scope, Stream } from 'effect'
 import { connect } from '../src/client.ts'
 import { type Authenticated, layerStaticTokens, serve } from '../src/index.ts'
@@ -44,6 +45,7 @@ const replaced = (renewToken: Effect.Effect<Option.Option<string>> | undefined) 
       Stream.filter(status => status !== 'reconnecting'),
       Stream.runHead,
     )
+
     return { client, status: Option.getOrUndefined(settled) }
   })
 

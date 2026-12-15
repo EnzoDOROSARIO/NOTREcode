@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { AgentLoopSettings } from '@notrecode/agent-loop'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { builtin } from '@notrecode/runtime'
 import { Effect, FileSystem, Path } from 'effect'
 import { type PackPlan, packsPreview } from '../src/contracts.ts'
@@ -16,7 +16,7 @@ const agentLoop = builtin({
   config: AgentLoopSettings,
   plugins: () => [],
 })
-const profile = { builtins: [...managerBuiltins, agentLoop] }
+const profile = { builtins: () => [...managerBuiltins, agentLoop] }
 
 const git = (cwd: string, ...args: ReadonlyArray<string>) =>
   Sources.runCommand({

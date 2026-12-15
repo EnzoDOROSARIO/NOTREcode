@@ -33,6 +33,7 @@ const caller = (id: string) => Locator.attr('data-decision-caller', id)
 
 const opened = Effect.gen(function* () {
   const s = yield* HtmlScene.make(DecisionsNoDeps, {})
+
   return s.resolve(decisionsUrl.reading, decisionsUrl.defaults).resolve(LoadDecisions, loaded)
 })
 

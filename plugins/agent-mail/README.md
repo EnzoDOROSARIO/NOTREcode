@@ -1,7 +1,7 @@
 # @notrecode/agent-mail
 
 Agents message each other directly. `agents.send` posts a message to the recipient's thread and wakes its turn through
-the primitives that already exist (`agent.steer`, `agent.run`, `agents.remote.run`, `notifications.send`); the message
+the primitives that already exist (`agent.steer`, `agent.run`, `federation.agents.remote.run`, `notifications.send`); the message
 then moves through **queued → delivered → read → answered**, and every hop is bounded by a loop guard and a rate limit.
 Closes VT5 in [plans/14-gap-audit.md](../../plans/14-gap-audit.md#18-recommendations-from-the-vision-intent-check-2026-11-24).
 
@@ -17,10 +17,12 @@ Closes VT5 in [plans/14-gap-audit.md](../../plans/14-gap-audit.md#18-recommendat
 Exposed once with `exposeTools`: agent tools `agents_send` / `agents_read` (the "send_message / read_messages" pair, in
 the default agent's allowlist through agent-loop's `optionalDefaultTools`), MCP tools, `notre agents send <to> --body …`,
 `notre agents read`, `notre agents mail <id>`, web palette actions, and `@default` client exposure
-([packages/runtime/src/exposure.ts](../../packages/runtime/src/exposure.ts)). The web panel "Agent messages" is a
-`contributeUi` `PanelKind` whose sandboxed frame ([ui/messages.html](ui/messages.html)) reads `agents.read` only.
+(the `default` audience each contract declares, `exposure`). The web panel "Agent messages" is a
+`contributeUi` `PanelKind` ([src/ui-metadata.ts](src/ui-metadata.ts)) drawn by the Effect UI island
+[src/ui/messages.ts](src/ui/messages.ts): it reads `agents.read` only, and each panel keeps its box (All, To me, From me)
+in its own URL state. Its scenes are in [ui/scenes.ts](ui/scenes.ts).
 
-Recorded CLI session: [apps/cli/artifacts/agents-send-tasks-session.txt](../../apps/cli/artifacts/agents-send-tasks-session.txt).
+Recorded CLI session: [plugins/agent-mail/artifacts/agents-send-tasks-session.txt](../../plugins/agent-mail/artifacts/agents-send-tasks-session.txt).
 
 ## Where a message goes and how it wakes
 
@@ -29,7 +31,7 @@ Recorded CLI session: [apps/cli/artifacts/agents-send-tasks-session.txt](../../a
 | `agent:<id>`                           | the agent's mailbox thread (one per agent, `Mailbox · <id>`)            | `agent.steer` on its last turn (a new turn when it ended), or `agent.run` with a run id chosen up front on a first | the steer's `SteerDelivery delivered` / the new run's first `StepStarted` (`agent.events`)           |
 | `thread:<id>`                          | that thread                                                             | same, with the thread's last agent; a thread no agent ever worked in only gets the post                            | same                                                                                                 |
 | `run:<id>`                             | the run's thread                                                        | same, with the run's agent                                                                                         | same                                                                                                 |
-| `notre://…/agent/<name>`               | this installation's mailbox thread for that shared agent                | `agents.remote.run { agent, thread }` (VT1): the loop runs on the peer over this thread                            | the remote run completed, or its `agents_send { replyTo }` was pushed to the peer and answered there |
+| `notre://…/agent/<name>`               | this installation's mailbox thread for that shared agent                | `federation.agents.remote.run { agent, thread }` (VT1): the loop runs on the peer over this thread                 | the remote run completed, or its `agents_send { replyTo }` was pushed to the peer and answered there |
 | `human:<id>`                           | the person's inbox (`notifications.send`)                               | none                                                                                                               | not tracked                                                                                          |
 | `notre://…/agent/<name>` + `via: peer` | the peer's own mailbox (`peers.call agents.send`, with a reply address) | the peer's turn there, on the peer                                                                                 | the peer's answer pushed back here (`answered` here, `replyTo` this mail)                            |
 
@@ -57,7 +59,7 @@ named a reply address (`mail.reply`), whether it came through the remote loop or
 ## Peers
 
 `allowPeerOperations` lets a peer call `agents.send` with `to` = an agent this installation shared with it (the grant
-`agents.remote.run` on that agent resource covers it), plus `agents.read` / `agents.mail`, which show a peer only the
+`federation.agents.remote.run` on that agent resource covers it), plus `agents.read` / `agents.mail`, which show a peer only the
 messages it sent or received. The send runs as the peer (`mail:<peer did>` on behalf of it), minus federation's
 request context (the grant was already checked, like sharing's own host-side work), so `members`' guards on
 `threads.create`, `messages.send` and `agent.run` decide: with membership on, a non-member peer is refused
@@ -116,7 +118,7 @@ by waking a turn, which an agent or person asked for.
 
 1. **Built on existing primitives, no second delivery system.** Steering already reports queued/delivered/applied for a
    message in a turn; mail reuses it (`agent.steer`), plus `agent.run`'s caller-chosen run id for a first turn. Remote
-   agents reuse VT1's `agents.remote.run`; people reuse the inbox.
+   agents reuse VT1's `federation.agents.remote.run`; people reuse the inbox.
 2. **State is durable, the read signal is live.** Rows live in SQLite (`agent_mail`, `agent_mailboxes`); `read` comes
    from `agent.events` (this process, or every process with `events.backend: sqlite`), followed by one detached fiber
    per woken message, bounded by `followMillis`. A process that dies first leaves the mail `delivered`.
@@ -159,11 +161,13 @@ by waking a turn, which an agent or person asked for.
    step check removed); a message to a person is `read` once its inbox item is marked read (fails with the tap removed).
 8. Budgets: alpha → beta → alpha is one `run`-window subject holding every model call (fails when the mail turn runs
    under another correlation id).
-9. CLI: [apps/cli/test/agent-collab.test.ts](../../apps/cli/test/agent-collab.test.ts) (`NOTRECODE_SCREENSHOTS=1` records);
-   a two-installation `notre agents send --via peer` recording is listed in [plans/17](../../plans/17-verification-debt.md).
+9. Web panel: [test/messages.effect.test.ts](test/messages.effect.test.ts) (rows and states, the box in the URL, a failed
+   read with Retry, two panels keep their own box).
+10. CLI: [apps/cli/test/agent-collab.test.ts](../../apps/cli/test/agent-collab.test.ts) (`NOTRECODE_SCREENSHOTS=1` records);
+    a two-installation `notre agents send --via peer` recording is listed in [plans/17](../../plans/17-verification-debt.md).
 
 ## Not built
 
 1. Per-thread visibility: `agents.read box: all` shows a person every message (VT3 membership will narrow it).
-2. Web panel screenshots: the panel is a `Frame` contribution, and the runtime does not map plugin folders to
-   `ui.module` roots yet ([plans/17-verification-debt.md](../../plans/17-verification-debt.md)).
+2. Web panel screenshots in `artifacts/` from the scenes (desktop and phone): not captured yet
+   ([plans/17-verification-debt.md](../../plans/17-verification-debt.md)).

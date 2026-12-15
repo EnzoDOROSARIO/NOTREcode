@@ -1,3 +1,3 @@
-$ mao plugins history
+$ notre plugins history
 #1	<time>	active
 

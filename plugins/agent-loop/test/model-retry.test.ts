@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { ModelError } from '@notrecode/models/contracts'
 import { runsApprove, runsSignal, runsWatch, RunWaits } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Option, Ref, Result, Stream } from 'effect'
@@ -72,6 +73,21 @@ describe('the retry plan', () => {
     assert.strictEqual(ModelRetry.plan({ limited: limited('rate-limited', 3_600_000), attempt: 1, settings: modelRetryDefaults, retryNow })._tag, 'Park')
   })
 
+  it('a stalled stream is a limited step that waits, labelled Provider stalled', () => {
+    const stalled = new ModelError({
+      model: 'opencode-go/glm',
+      provider: 'opencode-go',
+      reason: 'stalled',
+      message: 'opencode-go/glm sent nothing for 900s (idle between parts)',
+      hint: 'The step is retried; raise models.streamTimeouts if this model thinks silently for longer.',
+    })
+    const step = ModelRetry.limitedOf(stalled)
+    assert.deepInclude(step, { _tag: 'Limited', reason: 'stalled' })
+    if (step === undefined) return
+    const plan = ModelRetry.plan({ limited: step, attempt: 1, settings: modelRetryDefaults, retryNow })
+    assert.strictEqual(plan.reason.label, 'Provider stalled')
+  })
+
   it('a quota that names its reset waits for it however far; one that does not, and an auth failure, are no wait', () => {
     assert.deepInclude(ModelRetry.plan({ limited: limited('quota', 3_600_000), attempt: 1, settings: modelRetryDefaults, retryNow }), {
       _tag: 'Wait',
@@ -95,6 +111,7 @@ const nextIn = (runId: string, states: ReadonlyArray<string>, after: number) =>
       ),
       Stream.runHead,
     )
+
     return Option.getOrThrow(entry)
   })
 

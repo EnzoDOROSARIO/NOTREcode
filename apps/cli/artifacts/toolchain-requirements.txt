@@ -1,4 +1,4 @@
-$ mao toolchain requirements
+$ notre toolchain requirements
 node  99.1.0    required  raised by package.json engines.node
 pnpm  12.23.0   required
 git   2.45.0    optional

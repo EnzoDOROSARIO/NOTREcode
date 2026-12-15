@@ -147,6 +147,7 @@ const sweep = (scenario: Scenario) =>
       visited += 1
       if (violations.length > 0) found.push({ k, write: (outcome.crashedAt ?? '').slice(0, 40), ids: violations.map(violation => violation.slice(0, 2)) })
     }
+
     return { found, visited }
   })
 

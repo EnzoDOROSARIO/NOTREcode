@@ -8,7 +8,7 @@ import { nodeFederationLayer } from '../src/platform.ts'
 import { as } from './harness.ts'
 
 /**
- * Every request this installation makes to a peer has a deadline (`federation.peerTimeoutMs`, 10 000 ms by default).
+ * Every request this installation makes to a peer has a deadline (`plugins.builtin.federation.config.peerTimeoutMs`, 10 000 ms by default).
  * Without one, a peer that accepts the connection and never answers — wedged, out of memory, behind a black-holing
  * proxy — holds the caller's fiber for as long as the socket stays open: a `peers.ask`, a thread read, a watch.
  */
@@ -21,6 +21,7 @@ const wedgedPeer = Effect.gen(function* () {
   const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1', gracefulShutdownTimeout: 0 })
   const answered = yield* Deferred.make<void>()
   yield* Effect.forkScoped(server.serve(Effect.flatMap(Deferred.await(answered), () => Effect.succeed(HttpServerResponse.text('too late')))))
+
   return { url: HttpServer.formatAddress(server.address), answer: Deferred.succeed(answered, undefined) }
 })
 
@@ -42,6 +43,7 @@ const localDb = (name: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-peer-timeout-' })
+
     return path.join(directory, `${name}.sqlite`)
   })
 
@@ -60,7 +62,7 @@ describe.concurrent('federation: every peer request has a deadline', () => {
       assert.include(rejected.url, peer.url)
       assert.include(rejected.reason, '200 ms')
       assert.include(rejected.hint, 'running `notre serve`?')
-      assert.include(rejected.hint, 'Raise federation.peerTimeoutMs for slow links.')
+      assert.include(rejected.hint, 'Raise plugins.builtin.federation.config.peerTimeoutMs for slow links.')
     }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
   )
 

@@ -53,7 +53,7 @@ Mirror one notrecode thread into one Discord thread, both ways. Off by default.
 11. Approve from chat: a chat-started turn that parks for an approval posts its line (`notre runs approve <run>`, the web
     app, and what it asks) with **Approve** and **Deny** buttons. A press by someone allowed to prompt in that channel
     (`chat-bridge.prompters`) runs `runs.approve` / `runs.reject` as that person (`chat:discord:<user id>`), and the
-    message is rewritten for everyone as `✅ Approved by @alex` (or `❌ Denied by`) with its buttons gone, the way
+    message is rewritten for everyone as `✅ Approved by @sam` (or `❌ Denied by`) with its buttons gone, the way
     GitHub's and CircleCI's Slack deploy approvals settle in place. Anyone else is told privately and nothing changes;
     a press on a wait already answered says so. Each button names its run and wait, so it never answers a later one.
 
@@ -120,6 +120,20 @@ notre-live config set chat-bridge.discordChannel 1578827168488628244
 notre-live chat-bridge status --remote
 notre-live chat-bridge bind --thread <thread id> --remote
 ```
+
+## Design
+
+1. **Approve from the chat, in one press.** After GitHub's and CircleCI's Slack approvals: Approve and Deny buttons
+   under the run's own approval sentence; only someone `chat-bridge.prompters` allows may press (anyone else gets a
+   private line and the run keeps waiting); the same message is rewritten in place to `✅ Approved by @alex` and loses
+   its buttons. A button is bound to one approval wait (`notre:run:<run>:approve:<wait key>`), so a stale press never
+   approves a later call of the same run; it rewrites the message as answered instead (slack-approval's timeout).
+2. **Several servers on one bot need no lock on the relay transport.** The relay's Durable Object can keep
+   `thread → { server, epoch }`, send a mirrored thread's events only to its owner and give a new post to one eligible
+   server (the channel's pinned server, else the highest priority). The Gateway transport keeps the lock, because
+   Discord sends every Gateway event to every session. Until that routed protocol is deployed (owner table, per-owner
+   delivery, provisional binding of a new post, then skipping the lock), the lock stays
+   ([plans/work/chat-bots.md](../../plans/work/chat-bots.md)).
 
 ## Proof
 

@@ -10,14 +10,13 @@ import type { ConfirmOptions } from '@notrecode/cli-plugin'
  * Asks once before a state change the user must agree to: `--yes` answers it, a terminal shows `y/n`, anything else
  * (a pipe, `--json`) fails with the way out instead of hanging. `false` means the person said no.
  */
-export const confirm = (options: ConfirmOptions) =>
-  Effect.gen(function* () {
-    if (options.yes) return true
-    const settings = yield* CliSettings
-    const stdio = yield* Stdio.Stdio
-    const terminal = !settings.json && (yield* stdio.stdinIsTerminal)
-    if (!terminal) return yield* cliErrors.failure(options.unattended.message, options.unattended.hint)
-    const out = yield* Output
-    yield* out.status(options.question)
-    return yield* Prompt.run(Prompt.Confirm({ message: 'Continue?', initial: false })).pipe(Effect.catchTag('QuitError', () => Effect.succeed(false)))
-  })
+export const confirm = Effect.fn('cli confirm')(function* (options: ConfirmOptions) {
+  if (options.yes) return true
+  const settings = yield* CliSettings
+  const stdio = yield* Stdio.Stdio
+  const terminal = !settings.json && (yield* stdio.stdinIsTerminal)
+  if (!terminal) return yield* cliErrors.failure(options.unattended.message, options.unattended.hint)
+  const out = yield* Output
+  yield* out.status(options.question)
+  return yield* Prompt.run(Prompt.Confirm({ message: 'Continue?', initial: false })).pipe(Effect.catchTag('QuitError', () => Effect.succeed(false)))
+})

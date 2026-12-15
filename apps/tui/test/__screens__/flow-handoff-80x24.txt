@@ -1,20 +1,20 @@
 ┌─ threads <n> ──────────┐┌─ the handoff brief drops the last line of every to… ─┐
 │/ search              ││ you                                                  │
 │  the handoff brief d…││  the handoff brief drops the last line of every tool │
-│  the handoff brief d…││  result                                              │
-│                      ││                                                      │
-│ ┌─ Handoff · this thread · 2 ──────────────────────────────────────────────┐ │
+│ ┌─ Handoff · this thread · 10 ─────────────────────────────────────────────┐ │
 │ │ › ⇢ summarize → default <at> · ⏎ opens it                    │ │
 │ │   ◆ default             scripted/default · h hands off                   │ │
-│ │                                                                          │ │
+│ │   ◆ designer            scripted/default · h hands off                   │ │
+│ │   ◆ drawer              scripted/default · h hands off                   │ │
+│ │   ◆ executor            scripted/default · h hands off                   │ │
+│ │   ◆ planner             scripted/default · h hands off                   │ │
+│ │   ◆ qa-tester           scripted/default · h hands off                   │ │
+│ │   ◆ researcher          scripted/default · h hands off                   │ │
+│ │   ◆ reviewer            scripted/default · h hands off                   │ │
+│ │   ◆ didi                opencode-go/deepseek-v4.1-flash · h hands off    │ │
 │ │                                                                          │ │
 │ │ [b] Preview the brief  [h] Hand off twice  [esc] close                   │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
-│                      ││                                                      │
-│                      ││                                                      │
-│                      ││                                                      │
-│                      ││                                                      │
-│                      ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │
 │                      │└──────────────────────────────────────────────────────┘

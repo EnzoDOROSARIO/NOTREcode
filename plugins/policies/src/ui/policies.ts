@@ -13,11 +13,11 @@ import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/pane
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Layer, Schema } from 'effect'
-import { toolsList } from '@notrecode/mcp/contracts'
+import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { ListedRule, policiesCheck, policiesList, policiesRemove } from '../contracts.ts'
 
 /**
- * The Policies panel (`plans/work/plugin-ui.md` §7, row `policies`; rebuilt after `docs/research/policies-workspaces-2026-12-05.md`):
+ * The Policies panel (`plans/work/plugin-ui.md` §7, row `policies`; rebuilt after `plugins/policies/README.md`):
  * the deny rules in force, read with `policies.list`, drawn as Cloudflare's custom rules list draws its rules (the
  * condition in words, the action, on or off, where it comes from); a tester after Tailscale's policy preview that picks
  * the operation from every one the page can call and asks its input with the palette's own form (no id and no JSON
@@ -71,6 +71,7 @@ export class LoadPolicies extends Command.Service<LoadPolicies>()('policies-isla
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(policiesList, {}).pipe(
           Effect.match({
@@ -106,6 +107,7 @@ export class LoadOperations extends Command.Service<LoadOperations>()('policies-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.all({
           registry: client.invokeById('operations.list', {}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(RegistryRows))),
@@ -143,6 +145,7 @@ export class CheckPolicy extends Command.Service<CheckPolicy>()('policies-island
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ tool, input }: { readonly tool: string; readonly input: Schema.Json }) =>
         client.invoke(policiesCheck, { tool, arguments: input }).pipe(
           Effect.match({
@@ -162,6 +165,7 @@ export class AskRemovePolicy extends Command.Service<AskRemovePolicy>()('policie
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ name }: { readonly name: string }) =>
         askPerson<typeof PoliciesMessage.Type>(dialogs, {
           plugin: 'policies',
@@ -186,6 +190,7 @@ export class RemovePolicy extends Command.Service<RemovePolicy>()('policies-isla
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name }: { readonly name: string }) =>
         client.invoke(policiesRemove, { name, confirm: true }).pipe(
           Effect.match({
@@ -504,7 +509,7 @@ const pickerView = PoliciesDef.fragment((h, model: PoliciesModel) => {
             picked === undefined
               ? h.span.class(classes(styles.triggerLabel, styles.placeholder)).children('Pick an operation…')
               : h.span.class(styles.triggerLabel).children(picked.title),
-            picked === undefined ? null : h.span.class(styles.optionId).children(picked.operation),
+            picked !== undefined && h.span.class(styles.optionId).children(picked.operation),
             h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
           ),
         combobox.positioner(h.div.class(styles.positioner)).children(
@@ -533,7 +538,7 @@ const pickerView = PoliciesDef.fragment((h, model: PoliciesModel) => {
                       .children(h.span.class(styles.optionTitle).children(operation.title), h.span.class(styles.optionId).children(operation.operation)),
                   ]),
                 ),
-              note === '' ? null : h.p.class(styles.more).children(note),
+              note !== '' && h.p.class(styles.more).children(note),
             ),
         ),
       ),

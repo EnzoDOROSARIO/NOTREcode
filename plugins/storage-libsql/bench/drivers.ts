@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { local } from '@notrecode/runtime'
 import { openStorage, type StorageDriver } from '@notrecode/storage'
 import { sqliteDriver } from '@notrecode/storage-sqlite'
@@ -21,6 +21,7 @@ const timed = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const start = performance.now()
     yield* effect
+
     return performance.now() - start
   })
 
@@ -51,6 +52,7 @@ const bootTimes = (driver: StorageDriver, root: string) =>
       cold.push(yield* timed(boot({ driver, home, project })))
       warm.push(yield* timed(boot({ driver, home, project })))
     }
+
     return { cold: median(cold), warm: median(warm) }
   })
 
@@ -68,6 +70,7 @@ const statementTimes = (driver: StorageDriver, filename: string) =>
         sql.withTransaction(Effect.forEach(Array.from({ length: statements }), (_, index) => sql`INSERT INTO items (body) VALUES (${`batch ${index}`})`)),
       )
       const reads = yield* timed(Effect.forEach(Array.from({ length: statements }), (_, index) => sql`SELECT body FROM items WHERE id = ${index + 1}`))
+
       return { autocommit: perStatement(autocommit), batched: perStatement(batched), reads: perStatement(reads) }
     }),
   )

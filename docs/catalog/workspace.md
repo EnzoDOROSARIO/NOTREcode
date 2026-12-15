@@ -1,13 +1,14 @@
 ---
-readme: plugins/workspace-jj/README.md
+readme: plugins/workspace/README.md
 ---
 
-One Jujutsu workspace per thread beside the project, so parallel agents never edit the same checkout; snapshot, diff, integrate and remove each one.
+One workspace per thread beside the project, a jj workspace or a git worktree, so parallel agents never edit the same checkout; snapshot, diff, integrate and remove each one.
 
 ## Use cases
 
 1. **Run three agents on one repo**: each thread works in its own workspace; integrate the one you like.
 2. **See what a thread changed**: `workspaces.diff` shows the thread's changes against the base.
+3. **Isolate work without asking**: `workspace.autoWorkspace` creates a thread's workspace on its first file change.
 
 ## Key settings
 

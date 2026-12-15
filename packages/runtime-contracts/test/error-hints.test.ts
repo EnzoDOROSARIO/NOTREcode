@@ -1,4 +1,4 @@
-import { ApprovalRequired, InvalidInput, OperationDenied, OperationFailed, PlanDrift, ResolutionError } from '@notrecode/kernel'
+import { ApprovalRequired, InvalidInput, OperationDenied, OperationFailed, PlanDrift, ResolutionError } from '@notrecode/kernel/errors'
 import { describe, expect, it } from '@effect/vitest'
 import { errorHint, type HintChannel } from '../src/error-hints.ts'
 

@@ -1,20 +1,15 @@
-import {
-  CallerGrant,
-  contribute,
-  CurrentInvocation,
-  definePlugin,
-  type Invocation,
-  invoke,
-  Kernel,
-  type EachContribution,
-  type Participant,
-  withInvocation,
-} from '@notrecode/kernel'
+import { contribute, type EachContribution } from '@notrecode/kernel/contribution'
+import { CallerGrant, CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { reportHealth } from '@notrecode/observability/health'
 import { ApprovalQuestions } from '@notrecode/runtime-contracts/approval-buttons'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { type ApprovalView, ApprovalViews, contributeUi, type UiContribution, uiContributions } from '@notrecode/runtime-contracts/ui'
+import { entries as catalogRows } from './exposures.ts'
 import { threadFactsContribution } from './thread-facts.ts'
-import { notificationsLauncher, notificationsPanel, rowBadge } from './ui-metadata.ts'
+import { needsYouStatus, notificationsLauncher, notificationsPanel, rowBadge, unreadStatus } from './ui-metadata.ts'
 import { migrate } from '@notrecode/storage'
 import {
   type NotificationEvent,
@@ -87,6 +82,7 @@ import { CenterModel } from './center/model.ts'
 import { type AudienceResolver, routeRequestOf } from './center/storage-contract.ts'
 import { type InboxChange, type InboxRemoval, InboxStoreIdentity, type ItemFilter, makeStore, migrations, type RecipientChange } from './store.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** What a mention comes from: a message or a comment, in a thread, by an author (who is never notified of it). */
 interface MentionSource {
@@ -198,15 +194,15 @@ interface Live {
 
 const lives = new WeakMap<SqlClient.SqlClient, Live>()
 
-const liveFor = (sql: SqlClient.SqlClient) =>
-  Effect.gen(function* () {
-    const existing = lives.get(sql)
-    if (existing) return existing
-    const created: Live = { bus: yield* EventBus, writes: yield* Semaphore.make(1) }
-    const live = lives.get(sql) ?? created
-    lives.set(sql, live)
-    return live
-  })
+const liveFor = Effect.fn('live for')(function* (sql: SqlClient.SqlClient) {
+  const existing = lives.get(sql)
+  if (existing) return existing
+  const created: Live = { bus: yield* EventBus, writes: yield* Semaphore.make(1) }
+
+  const live = lives.get(sql) ?? created
+  lives.set(sql, live)
+  return live
+})
 
 const toRef = (participant: Participant): ParticipantRef => ({
   id: participant.id,
@@ -412,7 +408,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           const at = yield* Clock.currentTimeMillis
           const route = input.route ?? routeFor({ categories, kind: input.kind, source: input.source ?? null })
           const item: AttentionItem = {
-            id: crypto.randomUUID(),
+            id: WallClock.randomId(),
             participant: input.participant,
             thread: input.thread,
             runId: input.runId,
@@ -429,6 +425,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           const change = yield* store.insert({ item, dedupeKey: input.dedupeKey })
           yield* publish(change)
           yield* deliver(change.item, input.notify, route)
+
           return item
         })
 
@@ -488,6 +485,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             const seen = yield* store.settledNoticeSince({ participant: creator, thread: thread.id, since: run.createdAt })
             return [{ participant: creator, kind, title, body, notify: !watching.has(creator.id) && !seen, seen }] satisfies ReadonlyArray<RunRecipient>
           }
+
           const recipients = new Map<string, RunRecipient>()
           const actor = humanBehind(invocation.participant)
           if (actor !== undefined) recipients.set(recipientKey(actor), { participant: actor, kind, title, body, notify: true })
@@ -519,6 +517,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           )
           if (!held.includes(true)) return input.recipients
           if (!(yield* approvalViews).some(view => view.tool === input.tool)) return input.recipients
+
           return input.recipients.filter((_recipient, index) => held[index] !== true)
         })
 
@@ -580,7 +579,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               return Effect.void
             const route = routeFor({ categories, kind: recipient.kind, source: null })
             const row: AttentionItem = {
-              id: prior?.id ?? crypto.randomUUID(),
+              id: prior?.id ?? WallClock.randomId(),
               participant: recipient.participant,
               thread: run.threadId,
               runId: run.runId,
@@ -633,6 +632,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               Effect.map(Effect.logDebug('inbox: presence unreadable for mentions', { error: String(error) }), (): ReadonlyArray<ParticipantRef> => []),
             ),
           )
+
           for (const watcher of watching) addRef(watcher)
           return [...candidates.values()]
         })
@@ -693,6 +693,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         Effect.gen(function* () {
           const threads = [...new Set(items.map(item => item.thread))]
           const allowed = yield* Effect.forEach(threads, thread => Effect.map(threadVisible(thread), ok => ({ thread, ok })), { concurrency: 4 })
+
           const readable = new Set(allowed.filter(entry => entry.ok).map(entry => entry.thread))
           return items.filter(item => readable.has(item.thread))
         })
@@ -753,6 +754,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             { concurrency: 4, discard: true },
           )
           const asks = yield* Effect.forEach(asking, item => askOf(item), { concurrency: 4 })
+
           const askById = new Map(asking.map((item, index) => [item.id, asks[index]] as const))
           return items.map(item => {
             const asked = askedThrough(item)
@@ -807,6 +809,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             questionId === undefined || Option.isNone(yield* Effect.option(kernel.operation('questions.get')))
               ? Option.none()
               : yield* Effect.option(kernel.invokeEncoded('questions.get', { id: questionId }))
+
           const question = Option.flatMap(read, decodeAskedQuestion)
           const text = Option.getOrUndefined(Option.map(question, found => found.question))
           const choices = Option.match(question, {
@@ -832,6 +835,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
       const filterFor = (input: typeof inboxWatch.input.Type | typeof inboxList.input.Type) =>
         Effect.gen(function* () {
           const invocation = yield* CurrentInvocation
+
           return {
             participant: toRef(invocation.participant),
             status: input.status ?? 'unread',
@@ -847,6 +851,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
       const getOwned = (participant: ParticipantRef, id: string, now: number) =>
         Effect.gen(function* () {
           const item = yield* store.get(participant, id, now)
+
           return item !== undefined && (yield* threadVisible(item.thread)) ? item : undefined
         })
 
@@ -861,10 +866,12 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               if (missing.length !== 0) return yield* itemNotFound(missing)
               const changes = yield* store.changeRecipientState({ participant: filter.participant, ids: distinct, change, now: filter.now })
               yield* Effect.forEach(changes, publish, { discard: true })
+
               return { marked: changes.length, changes, at: filter.now }
             }),
           )
           yield* announceReads({ change, changes: committed.changes, at: committed.at })
+
           return { marked: committed.marked }
         })
 
@@ -924,6 +931,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               }),
             { concurrency: 4 },
           )
+
           return eligible.filter(participant => participant !== undefined)
         })
       const validEvent = (event: NotificationEvent) => {
@@ -976,6 +984,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             const answer = yield* Effect.result(policy.review(routeRequestOf(input.event)))
             if (Result.isSuccess(answer)) return answer.success
             yield* reportSuppressed(answer.failure)
+
             return Option.none<ReadonlyArray<ReviewedRecipient>>()
           })
           if (Option.isNone(reviewed)) {
@@ -1009,6 +1018,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
       }
 
       return [
+        // The harness catalog's rows moved here (composition wave 6c): `defaults: true` keeps `mcp.defaultExposures: false` dropping them.
+        whenLoaded(exposeTools({ name: 'inbox-catalog', defaults: true, entries: catalogRows })),
         contribute(inboxAct).impl({
           name: 'sqlite',
           strength: 'default',
@@ -1034,6 +1045,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                 Effect.gen(function* () {
                   const invocation = yield* CurrentInvocation
                   const item = yield* store.getByEvent(toRef(invocation.participant), input, now)
+
                   return item !== undefined && (yield* threadVisible(item.thread)) ? item : undefined
                 }),
             }).pipe(Effect.mapError(neutralRefusal)),
@@ -1066,10 +1078,12 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                   })
                   yield* Effect.forEach(accepted, publish, { discard: true })
                   yield* Effect.forEach(accepted, foldRunRows, { discard: true })
+
                   return accepted
                 }),
               )
               yield* emitAccepted({ event, changes })
+
               return receipt
             }).pipe(Effect.catchTag('InboxStorageFailure', reportStorage)),
         }),
@@ -1087,6 +1101,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                   return refused('Resolve with exactly one source key: dedupeKey or eventId.')
                 const changes = yield* store.resolve(owner, input, yield* Clock.currentTimeMillis)
                 yield* Effect.forEach(changes, publish, { discard: true })
+
                 return receipt
               }),
             ).pipe(Effect.catchTag('InboxStorageFailure', reportStorage)),
@@ -1098,6 +1113,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             Effect.gen(function* () {
               const filter = yield* filterFor({})
               const item = yield* getOwned(filter.participant, input.id, filter.now)
+
               return item === undefined ? yield* itemNotFound([input.id]) : item
             }),
         }),
@@ -1111,8 +1127,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           run: input => changeSelected(input.ids, { _tag: 'Snooze', snooze: input.snooze }),
         }),
         threadFactsContribution,
-        // The thread list's unread pill and the rail foot's Notifications: slot items, gone with the plugin.
-        contributeUi({ plugin: 'inbox', entries: [rowBadge, notificationsLauncher, notificationsPanel, inboxCommand] }),
+        // The thread list's unread pill, the rail foot's Notifications and the inbox's status items: gone with the plugin.
+        contributeUi({ plugin: 'inbox', entries: [rowBadge, notificationsLauncher, notificationsPanel, inboxCommand, unreadStatus, needsYouStatus] }),
         contribute(inboxList).impl({
           name: 'sqlite',
           strength: 'default',
@@ -1123,6 +1139,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               const candidates = yield* store.list({ ...filter, cursor: input.cursor, limit: limit + 1 })
               const nextCursor = candidates.length > limit ? candidates[limit - 1]?.id : undefined
               const items = yield* Effect.flatMap(visible(candidates.slice(0, limit)), withAnswers)
+
               const page = nextCursor === undefined ? { items } : { items, nextCursor }
               if (input.group !== true) return page
               const groups = new Map<string, Array<string>>()
@@ -1145,6 +1162,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                 const filter = yield* filterFor(input)
                 const snapshot = yield* store.snapshot(filter)
                 const initial = yield* visible(snapshot.items)
+
                 const shown = new Set(initial.map(item => item.id))
                 let seen = snapshot.cursor
                 const deltas = subscription.pipe(
@@ -1169,6 +1187,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                         shown.add(item.id)
                         return Result.succeed<InboxEvent>({ _tag: 'Upserted', item, cursor: seen })
                       }
+
                       return shown.delete(event.id) ? Result.succeed<InboxEvent>({ _tag: 'Removed', id: event.id, cursor: seen }) : Result.fail(undefined)
                     }),
                   ),
@@ -1201,10 +1220,12 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                       ),
                     )
                   yield* Effect.forEach(changes, publish, { discard: true })
+
                   return { marked: changes.length, changes, at: filter.now }
                 }),
               )
               yield* announceReads({ change, changes: committed.changes, at: committed.at })
+
               return { marked: committed.marked }
             })
           },
@@ -1216,6 +1237,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             Effect.gen(function* () {
               const filter = yield* filterFor({})
               const items = yield* visible(yield* store.list({ ...filter, status: 'all' }))
+
               const active = items.filter(item => item.archivedAt === null && item.snooze === null && item.resolvedAt === null)
               // A question asked again in one thread is one row on the page, so the badges count it once.
               const unread = RepeatedAsks.fold(active.filter(item => item.status === 'unread')).map(row => row.item)
@@ -1245,7 +1267,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                 url: input.url ?? null,
                 source: input.source ?? null,
                 route: input.route ?? null,
-                dedupeKey: `notification:${crypto.randomUUID()}`,
+                dedupeKey: `notification:${WallClock.randomId()}`,
                 notify: true,
               }),
             ),
@@ -1277,13 +1299,14 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                       body,
                       url: null,
                       source: input.source,
-                      dedupeKey: `terminal:${crypto.randomUUID()}`,
+                      dedupeKey: `terminal:${WallClock.randomId()}`,
                       notify: true,
                     })
                   },
                   { concurrency: 1 },
                 ),
               )
+
               return { items }
             }),
         }),

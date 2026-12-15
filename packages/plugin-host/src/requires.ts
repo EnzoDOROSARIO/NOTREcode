@@ -76,50 +76,52 @@ const unreadableIsAbsent = (read: Effect.Effect<boolean, PlatformError.PlatformE
  * The requirements of `options.requires` the machine does not meet, in declaration order: binaries first, then packages.
  * Reads the file system and nothing else — no spawn, no network, no install.
  */
-export const unmetRequires = (options: RequiresOptions): Effect.Effect<ReadonlyArray<UnmetRequirement>, never, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const fs = yield* FileSystem.FileSystem
-    const existsOrFalse = (file: string) => unreadableIsAbsent(fs.exists(file))
-    /** `stat` follows symlinks, so a link to a program counts as the program; a directory never does. */
-    const isFileOrFalse = (file: string) => unreadableIsAbsent(Effect.map(fs.stat(file), info => info.type === 'File'))
-    const onPath = (name: string) =>
-      path.isAbsolute(name)
-        ? isFileOrFalse(name)
-        : Effect.forEach(options.directories, directory => isFileOrFalse(path.join(directory, name)), { concurrency: 4 }).pipe(
-            Effect.map(found => found.some(Boolean)),
-          )
-    const providesPackage = (name: string) =>
-      Effect.forEach(options.packageRoots ?? [], root => existsOrFalse(path.join(root, 'node_modules', name, 'package.json')), { concurrency: 4 }).pipe(
-        Effect.map(found => found.some(Boolean)),
-      )
-
-    const binaries = yield* Effect.forEach(options.requires.binaries ?? [], binary => Effect.map(onPath(binary.name), present => ({ binary, present })), {
-      concurrency: 4,
-    })
-    const packages = yield* Effect.forEach(
-      options.requires.packages ?? [],
-      aPackage => Effect.map(providesPackage(aPackage.name), present => ({ aPackage, present })),
-      { concurrency: 4 },
+export const unmetRequires = Effect.fn('unmet requires')(function* (
+  options: RequiresOptions,
+): Effect.fn.Return<ReadonlyArray<UnmetRequirement>, never, FileSystem.FileSystem | Path.Path> {
+  const path = yield* Path.Path
+  const fs = yield* FileSystem.FileSystem
+  const existsOrFalse = (file: string) => unreadableIsAbsent(fs.exists(file))
+  /** `stat` follows symlinks, so a link to a program counts as the program; a directory never does. */
+  const isFileOrFalse = (file: string) => unreadableIsAbsent(Effect.map(fs.stat(file), info => info.type === 'File'))
+  const onPath = (name: string) =>
+    path.isAbsolute(name)
+      ? isFileOrFalse(name)
+      : Effect.forEach(options.directories, directory => isFileOrFalse(path.join(directory, name)), { concurrency: 4 }).pipe(
+          Effect.map(found => found.some(Boolean)),
+        )
+  const providesPackage = (name: string) =>
+    Effect.forEach(options.packageRoots ?? [], root => existsOrFalse(path.join(root, 'node_modules', name, 'package.json')), { concurrency: 4 }).pipe(
+      Effect.map(found => found.some(Boolean)),
     )
-    const unmetBinaries = binaries
-      .filter(binary => !binary.present)
-      .map(({ binary }): UnmetRequirement => {
-        const fix = `install ${wanted(binary)} and put it on the PATH notrecode starts with; needed because ${binary.why}`
-        return binary.version === undefined
-          ? { kind: 'binary', name: binary.name, why: binary.why, fix }
-          : { kind: 'binary', name: binary.name, version: binary.version, why: binary.why, fix }
-      })
-    const unmetPackages = packages
-      .filter(aPackage => !aPackage.present)
-      .map(({ aPackage }): UnmetRequirement => {
-        const fix = `install it where the plugin resolves its imports: pnpm add ${wanted(aPackage)}; needed because ${aPackage.why}`
-        return aPackage.version === undefined
-          ? { kind: 'package', name: aPackage.name, why: aPackage.why, fix }
-          : { kind: 'package', name: aPackage.name, version: aPackage.version, why: aPackage.why, fix }
-      })
-    return [...unmetBinaries, ...unmetPackages]
+
+  const binaries = yield* Effect.forEach(options.requires.binaries ?? [], binary => Effect.map(onPath(binary.name), present => ({ binary, present })), {
+    concurrency: 4,
   })
+  const packages = yield* Effect.forEach(
+    options.requires.packages ?? [],
+    aPackage => Effect.map(providesPackage(aPackage.name), present => ({ aPackage, present })),
+    { concurrency: 4 },
+  )
+
+  const unmetBinaries = binaries
+    .filter(binary => !binary.present)
+    .map(({ binary }): UnmetRequirement => {
+      const fix = `install ${wanted(binary)} and put it on the PATH notrecode starts with; needed because ${binary.why}`
+      return binary.version === undefined
+        ? { kind: 'binary', name: binary.name, why: binary.why, fix }
+        : { kind: 'binary', name: binary.name, version: binary.version, why: binary.why, fix }
+    })
+  const unmetPackages = packages
+    .filter(aPackage => !aPackage.present)
+    .map(({ aPackage }): UnmetRequirement => {
+      const fix = `install it where the plugin resolves its imports: pnpm add ${wanted(aPackage)}; needed because ${aPackage.why}`
+      return aPackage.version === undefined
+        ? { kind: 'package', name: aPackage.name, why: aPackage.why, fix }
+        : { kind: 'package', name: aPackage.name, version: aPackage.version, why: aPackage.why, fix }
+    })
+  return [...unmetBinaries, ...unmetPackages]
+})
 
 /** What an enable refuses with: every unmet requirement, and the one step that meets each. */
 export class PluginRequiresUnmet extends Schema.TaggedError<PluginRequiresUnmet>()('PluginRequiresUnmet', {

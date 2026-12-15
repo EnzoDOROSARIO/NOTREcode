@@ -1,10 +1,9 @@
-import { InboxActions } from '@notrecode/inbox/contracts'
+import { Match } from 'effect'
 import { ModelChanges } from '@notrecode/threads/contracts'
 import { type Cursor } from '../render/paint.ts'
 import { Canvas, type Rect, type Screen } from '../render/screen.ts'
 import type { Style } from '../render/style.ts'
 import { Text } from '../render/text.ts'
-import { contextChipText } from './context-chip.ts'
 import { Fuzzy } from './fuzzy.ts'
 import { Layout } from './layout.ts'
 import { Pastes } from './pastes.ts'
@@ -25,6 +24,7 @@ import { type FindMatch, TranscriptFind } from './transcript-find.ts'
 import { TranscriptViewport } from './transcript-viewport.ts'
 import { Update } from './update.ts'
 import { RunWaits } from '@notrecode/runs/contracts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** A drawn region a mouse event can land on. Later entries are drawn on top. */
 export interface Hit {
@@ -41,9 +41,9 @@ export interface Frame {
   readonly regions: ReadonlyArray<FrameRegion>
 }
 
-/** Records one region the frame just painted, under the item its built-in content is known by. */
-const named = (regions: Array<FrameRegion>, name: TuiRegion, rect: Rect): void => {
-  regions.push({ name, item: coreItemOf(name), rect })
+/** Records one region the frame just painted, under the items filling it: its built-in content unless contributions do. */
+const named = (regions: Array<FrameRegion>, name: TuiRegion, rect: Rect, items: ReadonlyArray<string> = [coreItemOf(name)]): void => {
+  regions.push({ name, items, rect })
 }
 
 /** The topmost target under a cell, or null. */
@@ -199,17 +199,45 @@ const drawSidebar = (screen: Screen, rect: Rect, model: Model, theme: Theme, hit
 }
 
 /**
- * The draft's starter tasks (`starters.list`), one row each, drawn right above the composer, each naming the key that
- * presses it. A row is a press target: picking it writes the prompt into the composer without sending. Open threads
- * never draw the block.
+ * The rows plugins suggest for the draft (`DraftSuggestion`), one each, drawn right above the composer under the first
+ * one's heading, each naming the key that presses it. A row is a press target: picking it writes its text into the
+ * composer without sending. Open threads never draw the block.
  */
-const drawStarters = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
-  Canvas.box(screen, rect, theme.border, 'starter tasks')
-  Layout.starterTasks(model).forEach((task, index) => {
+const drawSuggestions = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
+  const rows = Layout.suggestions(model)
+  Canvas.box(screen, rect, theme.border, rows[0]?.title ?? '')
+  rows.forEach((row, index) => {
     const y = rect.y + 1 + index
-    Canvas.put(screen, rect.x + 2, y, Text.truncate(`ctrl+${index + 1} ${task.title}`, Math.max(1, rect.width - 4)), theme.muted, rect.x + rect.width - 2)
-    hits.push({ rect: { x: rect.x + 1, y, width: rect.width - 2, height: 1 }, target: { _tag: 'Starter', index } })
+    Canvas.put(screen, rect.x + 2, y, Text.truncate(`ctrl+${index + 1} ${row.label}`, Math.max(1, rect.width - 4)), theme.muted, rect.x + rect.width - 2)
+    hits.push({ rect: { x: rect.x + 1, y, width: rect.width - 2, height: 1 }, target: { _tag: 'Suggestion', index } })
   })
+}
+
+/** The other cards of the open thread, one `title · summary` line each, right above the composer: the phone strip's lines. */
+const drawAboveCards = (screen: Screen, rect: Rect, model: Model, theme: Theme) => {
+  Canvas.box(screen, rect, theme.border, 'context')
+  Layout.aboveCards(model).forEach((card, index) => {
+    const line = [card.title, card.summary, card.delta].filter(part => part !== null && part !== '').join(' · ')
+    Canvas.put(screen, rect.x + 2, rect.y + 1 + index, Text.truncate(line, Math.max(1, rect.width - 4)), theme.muted, rect.x + rect.width - 2)
+  })
+}
+
+/** The card that needs the person now: why, its first rows, and its actions on ctrl+1..4. */
+const drawThreadCard = (screen: Screen, rect: Rect, model: Model, theme: Theme) => {
+  const card = Layout.threadCard(model)
+  if (card === null) return
+  Canvas.box(screen, rect, theme.focusBorder, card.title)
+  const width = Math.max(1, rect.width - 4)
+  const maxX = rect.x + rect.width - 2
+  Canvas.put(screen, rect.x + 2, rect.y + 1, Text.truncate(card.needs ?? card.summary ?? '', width), theme.warn, maxX)
+  const rows = card.rows.slice(0, rect.height - 3 - (card.actions.length > 0 ? 1 : 0))
+  rows.forEach((row, index) => {
+    const line = [row.label, row.detail, row.value].filter(part => part !== null && part !== '').join(' · ')
+    Canvas.put(screen, rect.x + 2, rect.y + 2 + index, Text.truncate(line, width), theme.text, maxX)
+  })
+  if (card.actions.length === 0) return
+  const actions = card.actions.map((action, index) => `ctrl+${index + 1} ${action.title}`).join('  ')
+  Canvas.put(screen, rect.x + 2, rect.y + rect.height - 2, Text.truncate(actions, width), theme.accent, maxX)
 }
 
 const composerTitle = (model: Model): string => {
@@ -276,7 +304,8 @@ const runLabel = (model: Model): RunLabel => {
   if (model.run !== null) {
     if (model.run.state === 'waitingApproval') return { text: '⏸ approval', style: 'warn' }
     const reason = model.run.state === 'waiting' ? model.run.wait?.reason : undefined
-    if (reason !== undefined) return { text: `⏳ ${RunWaits.line({ reason, until: model.run.wait?.until ?? null, now: Date.now() })}`, style: 'warn' }
+    if (reason !== undefined)
+      return { text: `⏳ ${RunWaits.line({ reason, until: model.run.wait?.until ?? null, now: WallClock.currentTimeMillis() })}`, style: 'warn' }
     if (model.run.state === 'running') return { text: `▶ step ${model.run.step}`, style: 'accent' }
     return { text: `▶ ${model.run.state}`, style: 'accent' }
   }
@@ -316,24 +345,12 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits
   const running = ModelChanges.currentOf(model.messages)
   const shownModel = model.choice.model ?? (running === null ? null : ModelChanges.label(running))
   const choice = `${model.choice.agent ?? 'default'}${shownModel === null ? '' : ` · ${shownModel}`}`
-  // Null when it has no share to report (`context-chip.ts`): a number that rounds to nothing does not draw a chip.
-  const contextChip = model.context === null ? null : contextChipText(model.context)
   // What the user can act on, and the mode they are in: drawn before any chip that only reports a number.
   const standing: ReadonlyArray<StatusChip> = [
     { text: ` ${model.place} `, style: clickable(theme.statusKey), action: 'connection' },
     { text: ` ${label.text} `, style: clickable(bar(theme[label.style])), action: 'connection' },
     { text: ` ${choice} `, style: clickable(theme.statusBar), action: 'picker' },
     ...(model.context?.mode === 'plan' ? [{ text: ' plan ', style: clickable(bar(theme.warn)), action: 'mode' as const }] : []),
-    // An unread row, or one nobody has seen yet: the badge shows at 0 too, because something is waiting to be opened.
-    ...(model.inbox !== null && (model.inbox.unread > 0 || (model.inbox.unseen ?? 0) > 0)
-      ? [
-          {
-            text: ` ✉ ${model.inbox.unread}${model.inbox.needsYou > 0 ? ` !${model.inbox.needsYou}` : ''} `,
-            style: clickable(theme.badge),
-            action: 'inbox' as const,
-          },
-        ]
-      : []),
     ...(model.pairing === null ? [] : [{ text: ` pair ${model.pairing.id.slice(0, 8)} `, style: clickable(theme.statusKey), action: 'pairing' as const }]),
     ...(model.notice === '' ? [] : [{ text: ` ${model.notice} `, style: bar(theme.accent), action: null }]),
   ]
@@ -344,35 +361,13 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits
     const shown = KeyHelp.footer(model, Math.max(0, room))
     return { shown, text: shown.length === 0 ? '' : KeyHelp.footerText(shown) }
   }
-  const metrics: ReadonlyArray<StatusChip> = [
-    // The plugins' status items, as their declarations fill them (`StatusItem`): the web status bar's, in the same words.
-    ...model.statusItems.map(item => ({
-      text: ` ${item.text} `,
-      style: bar(theme[statusTones[item.tone ?? 'muted']]),
-      action: null,
-    })),
-    ...(model.budget === null
-      ? []
-      : [{ text: ` budget ${model.budget.percent}% `, style: bar(model.budget.state === 'ok' ? theme.muted : theme.warn), action: null }]),
-    ...(contextChip === null
-      ? []
-      : [
-          {
-            text: contextChip,
-            style: bar(theme.muted),
-            action: null,
-          },
-        ]),
-    ...(model.goal === null
-      ? []
-      : [
-          {
-            text: ` goal ${model.goal.rounds}/${model.goal.maxRounds}${model.goal.phase === 'active' ? '' : ` ${model.goal.phase}`} `,
-            style: bar(model.goal.phase === 'active' || model.goal.phase === 'complete' ? theme.muted : theme.warn),
-            action: null,
-          },
-        ]),
-  ]
+  // The plugins' status items, as their declarations fill them (`StatusItem`): the budget, the context share, the web
+  // status bar's items, in the same words.
+  const metrics: ReadonlyArray<StatusChip> = model.statusItems.map(item => ({
+    text: ` ${item.text} `,
+    style: bar(theme[statusTones[item.tone ?? 'muted']]),
+    action: null,
+  }))
   for (const chip of metrics) {
     if (column + Text.width(chip.text) > rect.x + rect.width - 1 - Text.width(hintText(rect.x + rect.width - column - 2).text) - 1) break
     put(chip)
@@ -475,60 +470,35 @@ interface OverlayDraw {
   readonly rect: Rect | null
 }
 
+/** The palette and the picker: a query line over a list of rows, in one box. */
+const drawRowsOverlay = (options: {
+  readonly screen: Screen
+  readonly model: Model
+  readonly theme: Theme
+  readonly hits: Array<Hit>
+  readonly overlay: { readonly query: Field; readonly index: number }
+  readonly rows: ReadonlyArray<Row<unknown>>
+  readonly title: string
+}): OverlayDraw => {
+  const { screen, model, theme, hits, overlay, rows } = options
+  const rect = overlayRect(model, { width: 76, height: Math.min(18, Math.max(6, rows.length + 3)) })
+  overlayBox(screen, rect, theme, hits)
+  Canvas.box(screen, rect, theme.focusBorder, options.title)
+  const inner = { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 3 }
+  const cursor = drawQueryLine(screen, { ...inner, height: 1 }, '› ', overlay.query, theme)
+  drawList(screen, { ...inner, y: inner.y + 1, height: inner.height }, rows, overlay.index, theme, hits, 'overlay', overlay.query.text)
+  return { cursor, rect }
+}
+
 const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit>): OverlayDraw => {
   const overlay = model.overlay
-  switch (overlay._tag) {
-    case 'None':
-      return { cursor: undefined, rect: null }
-    case 'Palette':
-    case 'Picker': {
-      const rows: ReadonlyArray<Row<unknown>> = overlay._tag === 'Palette' ? Lists.palette(model, overlay.query.text) : Lists.picker(model, overlay.query.text)
-      const rect = overlayRect(model, { width: 76, height: Math.min(18, Math.max(6, rows.length + 3)) })
-      overlayBox(screen, rect, theme, hits)
-      Canvas.box(screen, rect, theme.focusBorder, overlay._tag === 'Palette' ? 'palette' : 'agent · model')
-      const inner = { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 3 }
-      const cursor = drawQueryLine(screen, { ...inner, height: 1 }, '› ', overlay.query, theme)
-      drawList(screen, { ...inner, y: inner.y + 1, height: inner.height }, rows, overlay.index, theme, hits, 'overlay', overlay.query.text)
-      return { cursor, rect }
-    }
-    case 'Inbox': {
-      const rect = overlayRect(model, { width: 76, height: 16 })
-      overlayBox(screen, rect, theme, hits)
-      Canvas.box(screen, rect, theme.focusBorder, `inbox ${model.inbox?.unread ?? 0}`)
-      const rows: ReadonlyArray<Row<string>> = model.inboxItems.map(item => ({
-        key: item.id,
-        label: `${item.needsYou ? '!' : ' '} ${item.title}`,
-        // Who asks comes first, as the web row's reason does (`codex asked you`).
-        detail: [item.reason, item.body.replace(/\s+/gu, ' ')].filter(part => part !== undefined && part !== '').join(' · '),
-        action: item.id,
-      }))
-      const selected = model.inboxItems[overlay.index]
-      const now = Date.now()
-      // `a`/`d` are the sign-in answer; a confirmed action takes `u`, and only the first one, so the single key the card
-      // shows is the single action the key asks its own dialog for (`update.ts`).
-      const confirmed = selected === undefined ? [] : InboxActions.confirmed(selected, now).slice(0, 1)
-      const keys =
-        selected === undefined
-          ? []
-          : [
-              ...InboxActions.oneClick(selected, now).flatMap(action =>
-                action.id === 'approve' ? [`a ${action.label}`] : action.id === 'deny' ? [`d ${action.label}`] : [],
-              ),
-              ...confirmed.map(action => `u ${action.label}`),
-            ]
-      const inner = { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 2 }
-      if (keys.length === 0) {
-        drawList(screen, inner, rows, overlay.index, theme, hits)
-        return { cursor: null, rect }
-      }
-      const code = selected?.notification?.kind === 'web.access-request' ? (selected.notification.subject.label ?? '') : ''
-      drawList(screen, { ...inner, height: inner.height - (1 + (code === '' ? 0 : 1)) }, rows, overlay.index, theme, hits)
-      const bottom = inner.y + inner.height
-      Canvas.put(screen, inner.x, bottom - 1, keys.join('   '), theme.overlay, inner.x + inner.width)
-      if (code !== '') Canvas.put(screen, inner.x, bottom - 2, `Match code: ${code}`, { ...theme.overlay, bold: true }, inner.x + inner.width)
-      return { cursor: null, rect }
-    }
-    case 'Dialog': {
+  return Match.valueTags(overlay, {
+    None: (): OverlayDraw => ({ cursor: undefined, rect: null }),
+    Palette: (overlay): OverlayDraw =>
+      drawRowsOverlay({ screen, model, theme, hits, overlay, rows: Lists.palette(model, overlay.query.text), title: 'palette' }),
+    Picker: (overlay): OverlayDraw =>
+      drawRowsOverlay({ screen, model, theme, hits, overlay, rows: Lists.picker(model, overlay.query.text), title: 'agent · model' }),
+    Dialog: (overlay): OverlayDraw => {
       // A request asked as data: the title on the border, the body wrapped under it, and one row of buttons -- Cancel
       // first, then the request's own choices, the one holding the keys inverted. Never wider than 60 cells, so a box on
       // a wide terminal still reads as a question rather than as a page.
@@ -560,8 +530,8 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         column = Canvas.put(screen, column, rect.y + rect.height - 2, Text.truncate(`[ ${button.label} ]`, inner.width), style, inner.x + inner.width)
       })
       return { cursor: null, rect }
-    }
-    case 'Help': {
+    },
+    Help: (overlay): OverlayDraw => {
       // The rectangle is as tall as the page it holds, and never taller than the terminal: four rows of keys under a
       // full-height box hide the screen they describe, while a page longer than a short terminal still fills it and
       // scrolls (60×20 keeps its last rows instead of losing them).
@@ -582,8 +552,8 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         Canvas.put(screen, rect.x + 2 + KeyHelp.keysWidth, rect.y + 1 + index, Text.truncate(entry.what, whatWidth), theme.overlay, rect.x + rect.width - 2)
       })
       return { cursor: null, rect }
-    }
-    case 'OpForm': {
+    },
+    OpForm: (overlay): OverlayDraw => {
       const rect = overlayRect(model, { width: 76, height: 12 })
       overlayBox(screen, rect, theme, hits)
       Canvas.box(screen, rect, theme.focusBorder, overlay.tool.operation)
@@ -603,8 +573,8 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         overlay.confirming ? { ...theme.overlay, ...theme.warn, bg: theme.overlay.bg } : theme.overlay,
       )
       return { cursor, rect }
-    }
-    case 'Screen': {
+    },
+    Screen: (overlay): OverlayDraw => {
       const spec = ScreenRegistry.of(overlay.id)
       const sections = ScreenSpecs.sections(overlay.rows)
       const section = sections[overlay.section] ?? sections[0] ?? ''
@@ -623,12 +593,21 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         Canvas.put(screen, inner.x, inner.y, Text.fit(line, inner.width), style)
       }
       const rows: ReadonlyArray<Row<number>> = overlay.rows.map((row, index) => ({ key: row.key, label: row.label, detail: row.detail, action: index }))
+      // A failure's recovery path is a hint, and a hint is longer than the footer: it wraps over the rows above the keys
+      // instead of being cut mid-command (a command a person cannot read is a dead end). The list leaves it that room.
+      const errorRows = overlay.error === '' ? [] : Text.wrap(` ! ${overlay.error}`, inner.width)
+      // A screen that filters spends its first inner row on the query line: the list gets what is left, or its last row
+      // draws one row below the box and a reader who pressed down to the end sees nothing move.
+      const rowsTop = inner.height - (filter === undefined ? 0 : 1) - errorRows.length
       // An empty list says what fills it: the screen's own sentence names the key or command, where a kept query that
       // matched nothing keeps the list's own line instead of promising that nothing exists yet.
       const narrowed = overlay.query.text.trim() !== ''
       const emptyLine = overlay.loading ? 'loading…' : spec?.empty !== undefined && !narrowed ? spec.empty : 'nothing yet'
-      drawList(screen, list, rows, overlay.index, theme, hits, 'overlay', '', emptyLine)
+      drawList(screen, { ...list, height: Math.max(1, rowsTop) }, rows, overlay.index, theme, hits, 'overlay', '', emptyLine)
       const footer = rect.y + rect.height - 2
+      errorRows.forEach((row, index) =>
+        Canvas.put(screen, inner.x, footer - errorRows.length + index, row, { ...theme.overlay, ...theme.error, bg: theme.overlay.bg }),
+      )
       // With no row to act on, the footer offers only the keys that run without one (a create form, a wider read); a key
       // that reads the picked row has nothing to read, so it is not promised. A row action that does not apply to the row
       // under the cursor is not offered either: no pointless key to press.
@@ -650,11 +629,11 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         Text.fit(footerText, inner.width),
         overlay.confirming === null ? { ...theme.overlay, ...theme.muted, bg: theme.overlay.bg } : { ...theme.overlay, ...theme.warn, bg: theme.overlay.bg },
       )
-      if (overlay.error !== '')
+      if (overlay.error !== '' && errorRows.length === 0)
         Canvas.put(screen, inner.x, footer, Text.fit(` ! ${overlay.error}`, inner.width), { ...theme.overlay, ...theme.error, bg: theme.overlay.bg })
       return { cursor, rect }
-    }
-    case 'OpResult': {
+    },
+    OpResult: (overlay): OverlayDraw => {
       const rect = overlayRect(model, { width: 90, height: model.height - 4 })
       overlayBox(screen, rect, theme, hits)
       const rows = Results.layout(model, overlay).rows
@@ -678,8 +657,8 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         rect.x + rect.width - 2,
       )
       return { cursor: null, rect }
-    }
-  }
+    },
+  })
 }
 
 /**
@@ -768,9 +747,20 @@ export const view = (drawn: Model, theme: Theme): Frame => {
   }
   drawTimeline(screen, layout.timeline, model, theme, hits)
   named(regions, 'tui.timeline', layout.timeline)
-  if (layout.starters !== null) {
-    drawStarters(screen, layout.starters, model, theme, hits)
-    named(regions, 'tui.starters', layout.starters)
+  if (layout.card !== null) {
+    drawThreadCard(screen, layout.card, model, theme)
+    named(regions, 'tui.thread.card', layout.card, [Layout.threadCard(model)?.id ?? coreItemOf('tui.thread.card')])
+  }
+  if (layout.above !== null) {
+    const suggested = Layout.suggestions(model)
+    if (suggested.length > 0) drawSuggestions(screen, layout.above, model, theme, hits)
+    else drawAboveCards(screen, layout.above, model, theme)
+    named(
+      regions,
+      'tui.composer.above',
+      layout.above,
+      suggested.length > 0 ? [...new Set(suggested.map(row => row.source))] : Layout.aboveCards(model).map(card => card.id),
+    )
   }
   const composerCursor = drawComposer(screen, layout.composer, model, theme, hits)
   named(regions, 'tui.composer', layout.composer)
@@ -779,7 +769,7 @@ export const view = (drawn: Model, theme: Theme): Frame => {
   const mentions = drawMentions(screen, layout.composer, model, theme, hits)
   if (mentions !== null) named(regions, 'tui.mentions', mentions)
   drawStatus(screen, layout.status, model, theme, hits)
-  named(regions, 'tui.status', layout.status)
+  named(regions, 'tui.status', layout.status, [coreItemOf('tui.status'), ...model.statusItems.map(item => item.id)])
   const overlay = drawOverlay(screen, model, theme, hits)
   if (overlay.rect !== null) named(regions, 'tui.overlay', overlay.rect)
   // An overlay owns the screen: the frame it sits on steps back instead of showing through around it.

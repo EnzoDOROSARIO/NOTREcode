@@ -1,4 +1,4 @@
-$ mao packs preview <repo>/plugins/plugin-manager/test/fixtures/claude-marketplace/plugins/review-kit
+$ notre packs preview <repo>/plugins/plugin-manager/test/fixtures/claude-marketplace/plugins/review-kit
 install Claude Code plugin review-kit@1.2.0 from <repo>/plugins/plugin-manager/test/fixtures/claude-marketplace/plugins/review-kit
   + files   copy <repo>/plugins/plugin-manager/test/fixtures/claude-marketplace/plugins/review-kit to <tmp>/home/packs/files/review-kit (MCP and hook commands run from it)
   ~ plugin  plugin prompt-stash (builtin), enabled  [plugins.enable]
@@ -18,19 +18,19 @@ install Claude Code plugin review-kit@1.2.0 from <repo>/plugins/plugin-manager/t
       Set the values the plugin reads by hand (environment variables or secret:ALIAS references).
   ? commands/review.md allowed-tools: a saved prompt carries no tool permissions
       Send the prompt to an agent with that model and those tools (the pack can define one).
-  ? agents/reviewer.md tools: WebFetch: no maocode operation does what these tools do
-      Add operations to the agent's tools by hand (mao agents show reviewer; tools.search finds candidates).
+  ? agents/reviewer.md tools: WebFetch: no notrecode operation does what these tools do
+      Add operations to the agent's tools by hand (notre agents show reviewer; tools.search finds candidates).
   ? agents/reviewer.md model: sonnet: a Claude Code model alias, not a provider/model id; the agent uses the default model
       Set one in plugins.builtin.agent-loop.config.agents (id reviewer), e.g. "anthropic/claude-sonnet-4-5".
   ? skills/changelog/logo.png: a binary file; skills carry text files
       Copy it next to the installed skill by hand if the skill needs it.
   ? .mcp.json linter API_KEY: a literal credential: packs carry secret references only, so it was not imported
-      Store it as a secret and reference it: API_KEY=secret:<ALIAS> (mao mcp add).
-  ? .mcp.json docs Authorization: a value with an embedded ${VAR}: maocode resolves whole secret:ALIAS values only
-      Put the whole value in a secret (MAOCODE_SECRET_AUTHORIZATION) and set Authorization to secret:AUTHORIZATION.
-  ? .mcp.json events: the sse transport: maocode connects over stdio or streamable HTTP
-      If the server also serves streamable HTTP, add it with mao mcp add <name> --url <url>.
+      Store it as a secret and reference it: API_KEY=secret:<ALIAS> (notre mcp add).
+  ? .mcp.json docs Authorization: a value with an embedded ${VAR}: notrecode resolves whole secret:ALIAS values only
+      Put the whole value in a secret (NOTRECODE_SECRET_AUTHORIZATION) and set Authorization to secret:AUTHORIZATION.
+  ? .mcp.json events: the sse transport: notrecode connects over stdio or streamable HTTP
+      If the server also serves streamable HTTP, add it with notre mcp add <name> --url <url>.
   ? hooks/hooks.json SessionStart: a "prompt" hook asks a model or runs inside Claude Code; triggers run commands and operations
-      Recreate it as a trigger whose action wakes an agent (mao wake …).
-  warning: 3 hooks became disabled triggers running shell.run without Claude Code's JSON input on stdin: review each (mao triggers show <id>), then enable it (mao triggers enable <id>).
-  warning: 1 hook run unmodified through the external-hooks plugin, each once a person approves it: mao hooks list, then mao hooks approve <id>.
+      Recreate it as a trigger whose action wakes an agent (notre wake …).
+  warning: 3 hooks became disabled triggers running shell.run without Claude Code's JSON input on stdin: review each (notre triggers show <id>), then enable it (notre triggers enable <id>).
+  warning: 1 hook run unmodified through the external-hooks plugin, each once a person approves it: notre hooks list, then notre hooks approve <id>.

@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 const Millis = Schema.Int
@@ -270,6 +270,7 @@ export type RetroSkip = typeof RetroSkip.Type
 export const improveReview = defineOperation({
   id: 'improve.review',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Turn recurring friction signals into reviewable proposals (an AGENTS.md rule, a skill update, a config change, a test, a plugin fix). Deterministic rules always run; the configured review model refines them only when `review.enabled` is set, which spends money. Writes proposals only, never files: `improve.apply` does that. A dismissed key is proposed again only after new evidence. Runs only when the user asked.',
   input: Schema.Struct({ since: Schema.optionalKey(Millis), limit: Limit }),
@@ -306,6 +307,7 @@ export const improveRetros = defineOperation({
 export const improveProposals = defineOperation({
   id: 'improve.proposals',
   kind: 'query',
+  exposure: ['ui'],
   description: 'Improvement proposals, newest first: open ones by default, or every status with `status: "all"`.',
   input: Schema.Struct({ status: Schema.optionalKey(Schema.Literals([...proposalStatuses, 'all'])), limit: Limit }),
   output: Schema.Struct({ proposals: Schema.Array(Proposal) }),
@@ -315,6 +317,7 @@ export const improveProposals = defineOperation({
 export const improveApply = defineOperation({
   id: 'improve.apply',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Apply one open proposal that carries a proof. With a patch, it is written through `fs.applyPatch` (approval guards apply) into the caller’s working copy, where `jj diff` shows it and `jj restore <paths>` reverses it; without one, the proposal is marked accepted as tracked work. A proposal with no before/after proof is refused, never applied. `confirm: true` is required. Runs only when the user asked.',
   input: Schema.Struct({
@@ -328,6 +331,7 @@ export const improveApply = defineOperation({
 export const improveDismiss = defineOperation({
   id: 'improve.dismiss',
   kind: 'mutation',
+  exposure: ['admin'],
   description: 'Dismiss one open proposal with a reason. Its key is proposed again only after new evidence arrives. Runs only when the user asked.',
   input: Schema.Struct({ id: Schema.String, reason: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(500)) }),
   output: Proposal,

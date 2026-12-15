@@ -8,19 +8,13 @@ import { measureBuild, webBudgets } from '../src/bundle-size.ts'
  * Settings panels and each thread tab's timeline, composer and header controls.
  */
 const lazyComponents = [
-  'plugin-manager-component',
-  'config-component',
-  'plugins-component',
-  'onboarding-component',
+  'settings-form',
+  'onboarding',
   'timeline-component',
   'composer-component',
-  'review-card-component',
   'run-control-component',
   'thread-context-component',
-  'thread-holds-component',
   'turn-rail-component',
-  'live-work-component',
-  'reminders-component',
   'setup-notice-component',
   'page-dialog-view',
   'column-handle-component',
@@ -43,7 +37,7 @@ describe('web bundle budget', () => {
           assert.notInclude(initialModules.join('\n'), `/views/${component}.ts`, `${component} is loaded with the page`)
         }
         assert.deepStrictEqual(
-          initialModules.filter(id => id.endsWith('/web/pair.ts') || id.includes('/relay/src/client.ts')),
+          initialModules.filter(id => /\/relay\/src\/(client|web\/pairing|web\/pair-page)\.ts$/u.test(id)),
           [],
           'the pairing page and the relay client load only when used',
         )
@@ -52,8 +46,8 @@ describe('web bundle budget', () => {
         assert.deepStrictEqual(
           initialModules.filter(
             id =>
-              /\/web\/(page-agent|page-actions|shell-actions)\.ts$/u.test(id) ||
-              id.includes('/plugins/webmcp/src/bridge.ts') ||
+              /\/web\/(page-agent-host|page-actions|shell-actions)\.ts$/u.test(id) ||
+              /\/plugins\/webmcp\/src\/(bridge|web\/page-agent|web\/pairing-strip)\.ts$/u.test(id) ||
               /\/node_modules\/(@mcp-b|@modelcontextprotocol|zod)\//u.test(id),
           ),
           [],
@@ -64,7 +58,7 @@ describe('web bundle budget', () => {
         assert.deepStrictEqual(
           initialModules.filter(
             id =>
-              /\/views\/(palette-tools-body|draft-sync)\.ts$/u.test(id) ||
+              /\/(views\/palette-tools-body|plugins\/drafts\/src\/ui\/draft-sync)\.ts$/u.test(id) ||
               /\/(packages\/runtime-contracts\/src\/(render|schema-fields)|plugins\/(plugin-manager|config|backlog|drafts)\/src\/contracts)\.ts$/u.test(id) ||
               /\/node_modules\/(yjs|lib0)\//u.test(id),
           ),

@@ -81,14 +81,14 @@ const entry = (id: string, text: string) => Catalog.parseEntry({ id, text })
 describe('catalog entries', () => {
   const goals = entry(
     'goals',
-    '---\nreadme: plugins/goals/README.md\nscreenshots: a.png, b.png\nrecordings: apps/cli/artifacts/goals-session.txt\n---\n\nKeep going.\n\n## Use cases\n\n1. **Overnight**: it runs.\n\n## Key settings\n\n1. `goals.defaultMaxRounds`: rounds per goal.\n',
+    '---\nreadme: plugins/goals/README.md\nscreenshots: a.png, b.png\nrecordings: plugins/goals/artifacts/goals-session.txt\n---\n\nKeep going.\n\n## Use cases\n\n1. **Overnight**: it runs.\n\n## Key settings\n\n1. `goals.defaultMaxRounds`: rounds per goal.\n',
   )
 
   it('parses the front matter, the body and the key settings', () => {
     assert.notInstanceOf(goals, CatalogInvalid)
     if (goals instanceof CatalogInvalid) return
     assert.deepStrictEqual(goals.screenshots, ['a.png', 'b.png'])
-    assert.deepStrictEqual(goals.recordings, ['apps/cli/artifacts/goals-session.txt'])
+    assert.deepStrictEqual(goals.recordings, ['plugins/goals/artifacts/goals-session.txt'])
     assert.deepStrictEqual(goals.keySettings, [['goals.defaultMaxRounds', 'rounds per goal.']])
     assert.match(goals.body, /^Keep going\./u)
   })
@@ -178,7 +178,7 @@ describe('profile builder', () => {
 
   it.effect('writes a profile file that decodes with the runtime UserProfileFile schema', () =>
     Effect.gen(function* () {
-      const file = profileFile({ catalog, state, name: 'alex', description: 'Mine.' })
+      const file = profileFile({ catalog, state, name: 'mine', description: 'Mine.' })
       const decoded = yield* Schema.decodeUnknownEffect(UserProfileFile)(file, { onExcessProperty: 'error' })
       assert.deepStrictEqual(decoded.config, {
         plugins: { builtin: { backlog: { enabled: true, config: { reviewMode: 'human' } }, goals: { enabled: false } } },

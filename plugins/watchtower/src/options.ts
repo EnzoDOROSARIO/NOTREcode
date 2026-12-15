@@ -51,7 +51,9 @@ export const defaultSources: ReadonlyArray<Source> = [
     localPath:
       '~/.local/share/pnpm/global/v11/f168-18e759269c376b78-0/node_modules/.pnpm/@deepseek-ai+dsh-harness-dev-context@0.2.2-rc.2_@deepseek-ai+cordis@4.1.0_@deepseek-ai+_b18c3472807daeb7b82fb5fb158c59fc/node_modules/@deepseek-ai',
     docs: ['cordis/README.md', 'dsh-agent/README.md', 'dsh-harness-dev-context/README.md', 'dsh-session/README.md', 'dsh-system-prompt/README.md'],
-    packageDirs: ['.', '~/.dsh/plugins'],
+    packageDirs: ['.'],
+    // A person who wants DSH's own plugin folder adds it through `sources`: this installation names no other product's
+    // directory by default (the store above is DSH's release, not its home).
     // The install above is a package store with no git history or changelog; DSH's changes are its release notes.
     feeds: ['https://github.com/deepseek-ai/deepseek-harness/releases.atom'],
   },
@@ -60,7 +62,8 @@ export const defaultSources: ReadonlyArray<Source> = [
     name: 'dshfiles',
     cohort: harnesses,
     repo: 'https://github.com/astahmer/dshfiles.git',
-    localPath: '~/dev/dshfiles',
+    // No `localPath`: a checkout lives wherever a person keeps theirs (`sources[].localPath` names it), and watchtower's
+    // own clone in its home is read when none is named.
     // `docs/` holds competitor research whose headings name other projects' features; the plugin list is the evidence.
     docs: ['README.md', 'DESIGN.md'],
     packageDirs: ['plugins', 'tooling'],

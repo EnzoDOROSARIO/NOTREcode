@@ -1,5 +1,8 @@
-import { contribute, definePlugin, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { Dns } from 'effect/net'
@@ -10,6 +13,7 @@ import { WebToolsConfig } from './config.ts'
 import { guardedLookup, type NodeLookup } from './pinned-lookup.ts'
 import { builtinProviderPlan, builtinProviders, type ResolveSecret } from './providers.ts'
 import { makeSearch, orderProviders } from './search.ts'
+import { webToolViews } from './ui-metadata.ts'
 
 export interface WebToolsOptions {
   readonly config?: WebToolsConfig
@@ -123,6 +127,7 @@ export const webToolsPlugin = (options: WebToolsOptions = {}) => {
         cacheMillis: (settings.fetch?.cacheSeconds ?? 900) * 1_000,
         userAgent: settings.fetch?.userAgent ?? defaultUserAgent,
       }).pipe(Effect.provideContext(context))
+
       const search = makeSearch({ defaultLimit: settings.search?.maxResults ?? defaultSearchResults })
       const order = orderProviders({ order: (settings.search?.providers ?? []).map(each => each.id), builtins: builtinProviders.map(each => each.id) })
       const contributions = [
@@ -131,6 +136,7 @@ export const webToolsPlugin = (options: WebToolsOptions = {}) => {
         contribute(webProviders).impl({ name: 'registry', run: () => Effect.succeed([]) }),
         contribute(webProviders).finalize({ name: 'order', band: 'outermost', map: providers => Effect.succeed(order(providers)) }),
         ...providers.contributions({ resolveSecret: options.resolveSecret, http }),
+        contributeUi({ plugin: 'web-tools', entries: webToolViews }),
       ]
       if (options.expose === false) return contributions
       return [

@@ -1,7 +1,12 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Effect } from 'effect'
 import { assert, describe, it } from '@effect/vitest'
-import { builtinPlugins } from '@notrecode/runtime'
+import { distributionBuiltins } from '@notrecode/runtime'
 import marketplace from '../src/marketplace.gen.json' with { type: 'json' }
 import { pluginManagerBuiltin } from '../src/builtin.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /**
  * Owner round 35 (image 12): a plugin's page must say what it is for, with real-world examples. Every built-in's catalog

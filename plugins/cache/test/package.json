@@ -5,12 +5,15 @@
   "license": "MIT",
   "type": "module",
   "devDependencies": {
+    "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/cache": "workspace:*",
+    "@notrecode/deploy": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
-    "effect": "catalog:"
+    "@notrecode/transport": "workspace:*",
+    "effect": "catalog:",
+    "wrangler": "catalog:"
   }
 }

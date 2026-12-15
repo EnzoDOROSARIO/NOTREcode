@@ -15,7 +15,10 @@ const specifiers = (text: string): ReadonlyArray<string> => [...text.matchAll(/(
 
 /** What each command module may no longer name: one row per module, the packages it reads through the kernel instead. */
 const readsById: ReadonlyArray<{ readonly module: string; readonly packages: ReadonlyArray<string> }> = [
-  { module: 'status.ts', packages: ['@notrecode/inbox', '@notrecode/models'] },
+  {
+    module: 'status.ts',
+    packages: ['@notrecode/inbox', '@notrecode/models', '@notrecode/runs', '@notrecode/processes', '@notrecode/keep-awake', '@notrecode/leftovers'],
+  },
   { module: 'completions.ts', packages: ['@notrecode/agent-loop', '@notrecode/runs', '@notrecode/threads'] },
 ]
 
@@ -25,6 +28,9 @@ const named = (options: { readonly text: string; readonly packages: ReadonlyArra
 
 const StatusJson = Schema.Record(Schema.String, Schema.Unknown)
 const decodeStatusJson = Schema.decodeUnknownSync(Schema.fromJsonString(StatusJson))
+
+/** The ids of the status items `--json` carries: one per plugin item with a text now. */
+const itemIds = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ statusItems: Schema.Array(Schema.Struct({ id: Schema.String })) })))
 
 describe('a command reads a plugin by operation id, not by import', () => {
   live(
@@ -46,7 +52,7 @@ describe('a command reads a plugin by operation id, not by import', () => {
   )
 
   live(
-    'status reads the inbox and the model as absent when those two plugins are off, and prints the same keys',
+    'status prints no inbox or model item when those two plugins are off, and the same keys',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -54,22 +60,19 @@ describe('a command reads a plugin by operation id, not by import', () => {
         const path = yield* Path.Path
         const notre = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
-        // Both plugins on: the fields are there, the inbox counted and the model named — the baseline the next run is
-        // compared with, so a field that merely moved shows up as a difference.
+        // Both plugins on: the model is named (a fresh inbox counts nothing, so it has no item) — the baseline the next
+        // run is compared with, so a key that merely moved shows up as a difference.
         const on = yield* notre(['status', '--json'])
         assert.isTrue(on.success, on.output)
         const enabled = decodeStatusJson(on.stdout)
-        assert.isNotNull(enabled.inbox, 'the inbox counts are served while the inbox is on')
-        assert.isString(enabled.model, 'the model is named while the models plugin is on')
-        // `--json` carries each source's answer whole, never only the two counts the Activity block prints: `inbox.counts`
-        // answers `byKind` (and `unseen`), and a script reading `notre status --json` gets the same shape the operation does.
-        const counts = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ inbox: Schema.Struct({ byKind: Schema.Array(Schema.Json) }) })))(
-          on.stdout,
+        assert.include(
+          itemIds(on.stdout).statusItems.map(item => item.id),
+          'models.model',
+          'the model is named while the models plugin is on',
         )
-        assert.isTrue(Array.isArray(counts.inbox.byKind), 'the inbox counts carry the per-kind rows inbox.counts answers')
 
-        // The installation turns both off: the two fields read `null` — the reading `readRunning` already gives an
-        // unserved operation — and every other key stays exactly where it was.
+        // The installation turns both off: their items are gone, never zeroed counts or an empty model, and every key
+        // stays exactly where it was.
         yield* fs.writeFileString(
           path.join(dirs.home, 'config.json'),
           JSON.stringify({ plugins: { builtin: { inbox: { enabled: false }, models: { enabled: false } } } }),
@@ -77,8 +80,11 @@ describe('a command reads a plugin by operation id, not by import', () => {
         const off = yield* notre(['status', '--json'])
         assert.isTrue(off.success, off.output)
         const disabled = decodeStatusJson(off.stdout)
-        assert.isNull(disabled.inbox, 'an inbox nobody serves is null, never zeroed counts')
-        assert.isNull(disabled.model, 'a model plugin nobody serves is null, never a model')
+        assert.deepStrictEqual(
+          itemIds(off.stdout).statusItems.filter(item => item.id.startsWith('inbox.') || item.id.startsWith('models.')),
+          [],
+          'a plugin nobody serves contributes no item',
+        )
         assert.deepStrictEqual(Object.keys(disabled).sort(), Object.keys(enabled).sort(), 'the same reading, missing nothing else')
 
         // And the screen a person reads leaves both rows out rather than printing an empty value.

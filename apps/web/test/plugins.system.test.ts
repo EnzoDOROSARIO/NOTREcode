@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { click, fill, openSession, openSettings, platform, pressKey, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
+import { click, fill, openSession, openSettings, platform, pressKey, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -48,8 +48,10 @@ const writeGreeter = (directory: string) =>
     yield* fs.writeFileString(
       path.join(directory, 'src', 'greeter.ts'),
       `import { Effect, Schema } from '${import.meta.resolve('effect')}'
-import { contribute, defineOperation, definePlugin } from '${import.meta.resolve('@notrecode/kernel')}'
-import { PluginControl } from '${import.meta.resolve('@notrecode/runtime')}'
+import { contribute } from '${import.meta.resolve('@notrecode/kernel/contribution')}'
+import { defineOperation } from '${import.meta.resolve('@notrecode/kernel/operation')}'
+import { definePlugin } from '${import.meta.resolve('@notrecode/kernel/plugin')}'
+import { PluginControl } from '${import.meta.resolve('@notrecode/runtime-contracts/services')}'
 export const configSchema = Schema.Struct({
   greeting: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
   loud: Schema.optionalKey(Schema.Boolean),

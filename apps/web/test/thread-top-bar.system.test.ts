@@ -1,10 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import { jj } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, foldContextColumn, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 
 /**
- * DSH's top bar over the thread (owner round 4, r4-img8): the workspace chip (workspace-jj's header item) names where the
+ * DSH's top bar over the thread (owner round 4, r4-img8): the workspace chip (workspace's header item) names where the
  * thread works and opens its history; the bar ends with the right panel's toggle.
  */
 
@@ -20,6 +20,7 @@ const makeProject = Effect.gen(function* () {
   yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
   yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@'], cwd: project })
   yield* jj({ args: ['new'], cwd: project })
+
   return project
 })
 
@@ -32,13 +33,16 @@ describe("web: DSH's top bar over the thread", () => {
           const project = yield* makeProject
           const { open, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), { devArgs: ['--project', project] })
           const page = yield* open(desktop)
+          // The chip is hidden while the context column is on screen, and whether a card answered before the first paint is
+          // a race on a loaded host: this device folds the column, so the header's own bar is what the test reads.
+          yield* foldContextColumn(page)
           yield* fill(page, '#message-draft', 'First')
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#messages', 'Hi.')
           // The header names the model the thread runs on (owner round 8; ai-accounts' route chip), re-read once the answer landed.
           yield* Effect.promise(() => page.locator('[data-route-chip="scripted/default"]').waitFor({ timeout: 15_000 }))
-          // A thread with no workspace of its own (it works in the project): workspace-jj's chip draws nothing.
-          yield* seeAttached(page, '[data-wb-slot-item="workspace-jj.chip"] [data-workspace-chip="none"]')
+          // A thread with no workspace of its own (it works in the project): workspace's chip draws nothing.
+          yield* seeAttached(page, '[data-wb-slot-item="workspace.chip"] [data-workspace-chip="none"]')
           yield* paths.shoot(page, 'web-thread-ux/top-bar-desktop.png')
 
           // The ⋯ opens the thread tab's own menu (pin, rename, status, copy, mention…) under itself.

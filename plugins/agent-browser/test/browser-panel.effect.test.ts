@@ -3,7 +3,9 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Schema, Stream } from 'effect'
 import { browserStatus } from '../src/contracts.ts'
@@ -65,6 +67,7 @@ const layoutBase = definePlugin({
 const opened = (answered: typeof BrowserPanelMessage.Type = loaded()) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(BrowserPanelNoDeps, {})
+
     return s.resolve(LoadFrame, answered)
   })
 

@@ -12,10 +12,10 @@
 │ │   Revoke the terminal pairing an agent loses access                      │ │
 │ │   Keys                        f1                                         │ │
 │ │   Quit                        ctrl+q                                     │ │
-│ │   Open Plugins                /plugins · plugins.list                    │ │
 │ │   Open Activity               /activity · activity.list                  │ │
 │ │   Open Mail                   /mail · agents.read                        │ │
 │ │   Open Plan                   /plan · todos.get                          │ │
+│ │   Open Agents                 /agents · agentPresets.list                │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ steer · enter next step · meta+enter now ───────────┐

@@ -1,4 +1,4 @@
-import { exposeTools, type ToolExposure } from '@notrecode/mcp/contracts'
+import { exposeTools, type ToolExposure } from '@notrecode/runtime-contracts/exposure'
 import { workflowsRun } from './contracts.ts'
 
 const stepLine = '{id}  {state}  {thread|default:-}[[  {answer|firstLine|head:120}]][[  {reason}]]'

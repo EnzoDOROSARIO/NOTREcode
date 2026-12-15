@@ -15,23 +15,18 @@
           "test": "encodes the link as a QR code a scanner reads back exactly"
         },
         {
-          "kind": "unit",
-          "file": "plugins/relay/test/pairing-methods.test.ts",
-          "test": "lists both methods, and offers a link whose QR is only a rendering of it"
-        },
-        {
           "kind": "system",
-          "file": "apps/web/test/relay-pair.system.test.ts",
+          "file": "plugins/relay/test/pair-browser.system.test.ts",
           "test": "the pairing page pairs in the browser (WebCrypto), then the app lists threads over relays://"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/relay-desktop-01-pair.png",
-          "phone": "apps/web/artifacts/relay-phone-01-pair.png"
+          "desktop": "plugins/relay/artifacts/relay-desktop-01-pair.png",
+          "phone": "plugins/relay/artifacts/relay-phone-01-pair.png"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/relay-pair.txt"
+          "recording": "plugins/relay/artifacts/relay-pair.txt"
         }
       ]
     },
@@ -53,18 +48,13 @@
           "test": "a relay that splices two handshakes gives the two sides two different codes, and no working session"
         },
         {
-          "kind": "unit",
-          "file": "plugins/relay/test/pairing-methods.test.ts",
-          "test": "a link offer with grant.confirm holds the device until the owner confirms the code both screens show"
-        },
-        {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/relay-desktop-01-pair.png",
-          "phone": "apps/web/artifacts/relay-phone-02-paired.png"
+          "desktop": "plugins/relay/artifacts/relay-desktop-01-pair.png",
+          "phone": "plugins/relay/artifacts/relay-phone-02-paired.png"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/relay-pair.txt"
+          "recording": "plugins/relay/artifacts/relay-pair.txt"
         }
       ]
     },
@@ -103,7 +93,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/relay-pair.txt"
+          "recording": "plugins/relay/artifacts/relay-pair.txt"
         }
       ]
     },
@@ -126,7 +116,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/relay-pair.txt"
+          "recording": "plugins/relay/artifacts/relay-pair.txt"
         }
       ]
     },
@@ -165,17 +155,17 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/relay-pair.system.test.ts",
+          "file": "plugins/relay/test/pair-browser.system.test.ts",
           "test": "the pairing page pairs in the browser (WebCrypto), then the app lists threads over relays://"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/relay-desktop-01-pair.png",
-          "phone": "apps/web/artifacts/relay-phone-03-threads.png"
+          "desktop": "plugins/relay/artifacts/relay-desktop-01-pair.png",
+          "phone": "plugins/relay/artifacts/relay-phone-03-threads.png"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/relay-pair.txt"
+          "recording": "plugins/relay/artifacts/relay-pair.txt"
         }
       ]
     },
@@ -193,12 +183,12 @@
         },
         {
           "kind": "system",
-          "file": "apps/cli/test/relay-peers.system.test.ts",
+          "file": "plugins/relay/test/cli-relay-peers.system.test.ts",
           "test": "two installations with no public URL pair through a real relay from the CLI; each sees the other by did"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/relay-peers-pair.txt"
+          "recording": "plugins/relay/artifacts/relay-peers-pair.txt"
         }
       ]
     },

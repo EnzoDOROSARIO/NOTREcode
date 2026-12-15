@@ -4,14 +4,14 @@ import type { Html } from '@effect/ui/html'
 import type { BadgeCount, DockHeads } from '@notrecode/docklayout/ui/view'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { identity, type Schema } from 'effect'
-import { classes } from '../design/common.ts'
-import { buttonClasses } from '../ui/button-classes.ts'
-import { css } from '../design/css.ts'
-import { scopedId } from '../id-scope.ts'
+import { classes } from '@notrecode/web-plugin/design'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { css } from '@notrecode/design/css'
+import { scopedId } from '@notrecode/web-plugin/id-scope'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { themeFacts } from '../views/theme-facts.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
-import { pageCommandId } from '../ui-control/palette-command.ts'
+import { pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import type { KernelClient } from '../kernel-client.ts'
 import type { HistoryMenuNode } from './history-menu.ts'
@@ -45,7 +45,26 @@ const connectionDot = (status: string): string =>
 
 export const shellStyles = {
   // The main area, then the status bar under it when a plugin fills it.
-  app: css.class({ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'minmax(0, 1fr)', gridAutoRows: 'auto', height: '100dvh' }),
+  // On a phone the app starts under the status bar (viewport-fit=cover draws under it, and iOS blurs what sits there);
+  // a theme's decoration, fixed behind the page, still fills it.
+  app: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr)',
+    gridTemplateRows: 'minmax(0, 1fr)',
+    gridAutoRows: 'auto',
+    height: '100dvh',
+    // The insets sit inside the 100dvh, never on top of it: added to it they made the whole page scroll on an iPhone.
+    boxSizing: 'border-box',
+    phone: {
+      $raw: { paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' },
+      // Whatever iOS leaves under the shell is the theme's background, and a theme's picture shows on a wide screen only.
+      backgroundColor: 'bg',
+      // iOS 26's home-screen app (measured on an iPhone 17 Pro: window 812, screen 874, insets 62/34) only paints the
+      // 812-point window; the band under it, where the home indicator sits, belongs to iOS and no box reaches it (a shell
+      // pinned to 100lvh was cut at 812). `theme-boot.js` marks that window short: the shell then adds no bottom inset.
+      ':root[data-ios-short] &': { paddingBottom: 0 },
+    },
+  }),
   drawerOnly: css.class({ display: 'none', phone: { display: 'inline-flex' } }),
   scrim: css.class({
     display: 'none',
@@ -162,6 +181,20 @@ export const shellStyles = {
       '& :is(button, a, [role="button"])': { minWidth: '44px', minHeight: '44px' },
       '& > [data-ui-region]': { display: 'flex', flexWrap: 'wrap', flex: '1 1 0', minWidth: 0, height: '44px', overflow: 'hidden' },
       '& > [data-ui-region] > [data-ui-item]': { flexShrink: 0, minHeight: '44px' },
+      // A phone leaves the bar out, unless it carries the WebMCP chip: a page an agent can drive says so on every screen.
+      '&:not([data-webmcp])': { '[data-sidebar="closed"] &': { display: 'none' } },
+      // Its items (AI accounts, Layout, the host) are the open drawer's foot.
+      '[data-sidebar="open"] &': {
+        flexWrap: 'wrap',
+        position: 'fixed',
+        left: 0,
+        bottom: 0,
+        zIndex: 21,
+        boxSizing: 'border-box',
+        width: 'min(300px, 85vw)',
+        paddingTop: 1,
+        $raw: { paddingBottom: 'max(8px, env(safe-area-inset-bottom))' },
+      },
     },
   }),
   // The status bar's items menu (VS Code's status bar menu): a quiet 20 px icon at the bar's end.
@@ -220,60 +253,8 @@ export const shellStyles = {
   }),
   drawerEmpty: css.class({ paddingInline: 1.5, paddingBlock: 1 }),
   landing: css.class({ display: 'flex', flexDirection: 'column', minHeight: 0, marginBottom: 2 }),
-  // The agent/model choice reads as a quiet control: an icon and the model's name, a surface only on hover or open.
-  chip: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 0.75,
-    minWidth: 0,
-    maxWidth: '320px',
-    height: '32px',
-    paddingInline: 1,
-    borderWidth: 0,
-    borderRadius: 'md',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg', '&[aria-expanded="true"]': { backgroundColor: 'bg-active' } },
-    '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
-    phone: { height: '44px', maxWidth: '148px' },
-    paneNarrow: { maxWidth: '148px' },
-  }),
-  /** The chip's box in the composer row: the picker it opens is positioned on the card, not on this. */
-  chipHost: css.class({ display: 'contents' }),
-  /** The open picker's island: out of the row's flow, so opening it adds no gap and moves no chip (owner round 17). */
+  /** The open composer popover's island: out of the row's flow, so opening it adds no gap and moves nothing (owner round 17). */
   pickerIsland: css.class({ position: 'absolute', width: 0, height: 0 }),
-  chipLabel: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg', paneTight: { display: 'none' } }),
-  chipAccount: css.class({
-    // The account gives way before the model's name.
-    flex: '0 10 auto',
-    minWidth: '2ch',
-    maxWidth: '16ch',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    color: 'fg-muted',
-    // A 148 px chip read `Claude… hai…` (QA 2026-12-12): narrow, the model keeps the room and the tip names the account.
-    phone: { display: 'none' },
-    paneNarrow: { display: 'none' },
-  }),
-  // The short name a tight pane draws instead: whole up to about twelve letters, never cut to one.
-  chipShort: css.class({
-    display: 'none',
-    // The start group's chips give way first (they scroll); inside the chip's 112 px it shrinks to six letters, never one.
-    flex: '0 1 auto',
-    minWidth: '6ch',
-    maxWidth: '12ch',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    color: 'fg',
-    paneTight: { display: 'block' },
-  }),
-  // Narrow, the model's name keeps the room (`gpt-6.3… · Low`, QA rerun 2026-12-12 N7): the tip and the picker name the effort.
-  chipEffort: css.class({ flex: 'none', whiteSpace: 'nowrap', phone: { display: 'none' }, paneNarrow: { display: 'none' }, paneTight: { display: 'none' } }),
   /** A view drawn on the shared panel page (`@notrecode/web-plugin/panel`) owns its inset, so the host adds none. */
   panelPadding: css.class({
     boxSizing: 'border-box',

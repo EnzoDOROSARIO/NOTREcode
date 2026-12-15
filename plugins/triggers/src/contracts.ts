@@ -1,4 +1,5 @@
-import { defineOperation, ParticipantSchema } from '@notrecode/kernel'
+import { ParticipantSchema } from '@notrecode/kernel/delegation'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /**
@@ -186,6 +187,7 @@ const Id = Schema.Struct({ id: Schema.NonEmptyString })
 export const triggersCreate = defineOperation({
   id: 'triggers.create',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Creates a trigger: when the source emits an event matching `where` (`any` for OR, `not` to invert, every entry ANDed), run the action (wake a thread’s agent, start a run, invoke an operation, signal a waiting run, or `Steps` to run several in order). Deduplicated, rate limited and loop protected; see triggers.history for why it fired. Runs only when the user asked.',
   input: Schema.Struct({ ...TriggerSpec.fields, id: Schema.optionalKey(Schema.NonEmptyString) }),
@@ -196,6 +198,7 @@ export const triggersCreate = defineOperation({
 export const triggersList = defineOperation({
   id: 'triggers.list',
   kind: 'query',
+  exposure: ['default'],
   description: 'Triggers, newest first; filter by enabled state or by the thread a wake action targets.',
   input: Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean), threadId: Schema.optionalKey(Schema.String) }),
   output: Schema.Array(Trigger),
@@ -205,6 +208,7 @@ export const triggersList = defineOperation({
 export const triggersGet = defineOperation({
   id: 'triggers.get',
   kind: 'query',
+  exposure: ['ui'],
   description: 'One trigger with its fire count and last fire.',
   input: Id,
   output: Trigger,
@@ -214,6 +218,7 @@ export const triggersGet = defineOperation({
 export const triggersUpdate = defineOperation({
   id: 'triggers.update',
   kind: 'mutation',
+  exposure: ['admin'],
   description: 'Changes a trigger (any field of triggers.create); the source restarts with the new settings. Runs only when the user asked.',
   input: Schema.Struct({
     id: Schema.NonEmptyString,
@@ -232,6 +237,7 @@ export const triggersUpdate = defineOperation({
 export const triggersEnable = defineOperation({
   id: 'triggers.enable',
   kind: 'mutation',
+  exposure: ['default'],
   description: 'Enables a trigger (triggers.disable reverses it). Runs only when the user asked.',
   input: Id,
   output: Trigger,
@@ -241,6 +247,7 @@ export const triggersEnable = defineOperation({
 export const triggersDisable = defineOperation({
   id: 'triggers.disable',
   kind: 'mutation',
+  exposure: ['default'],
   description: 'Disables a trigger without deleting it or its history (triggers.enable reverses it). Runs only when the user asked.',
   input: Id,
   output: Trigger,
@@ -250,6 +257,7 @@ export const triggersDisable = defineOperation({
 export const triggersRemove = defineOperation({
   id: 'triggers.remove',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Deletes a trigger (`notre triggers remove <id> --yes`); its history stays, and creating it again undoes it. An unknown id refuses with the list command. Runs only when the user asked.',
   input: Schema.Struct({ id: Schema.NonEmptyString, confirm: Schema.Literal(true) }),
@@ -260,6 +268,7 @@ export const triggersRemove = defineOperation({
 export const triggersFire = defineOperation({
   id: 'triggers.fire',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Fires a trigger now with a test event (`data`, `summary`), through the same filter, dedup, rate limit and loop checks. `dryRun: true` reports what would happen without running the action. Runs only when the user asked.',
   input: Schema.Struct({
@@ -276,6 +285,7 @@ export const triggersFire = defineOperation({
 export const triggersHistory = defineOperation({
   id: 'triggers.history',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Fires, newest first, with the event, the outcome and why: fired, failed, deduped, rateLimited, loop, rejected (webhook signature), skipped (a guard such as a budget refused it) or dryRun.',
   input: Schema.Struct({
@@ -290,6 +300,7 @@ export const triggersHistory = defineOperation({
 export const triggersSources = defineOperation({
   id: 'triggers.sources',
   kind: 'query',
+  exposure: ['ui'],
   description: 'The registered source types a trigger can watch, with their config JSON Schema.',
   input: Schema.Struct({}),
   output: Schema.Array(SourceInfo),
@@ -396,6 +407,7 @@ export type WakeInput = typeof WakeInput.Type
 export const wakeMe = defineOperation({
   id: 'wake.me',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Schedules a wake-up of a thread’s agent: `on` timer (`target: "30m"`), cron, run (finished), thread (message), process (exit/output), tests (finished), event, poll (output changed), script (stdout line), pr (`owner/repo#12`, `event: "merged"`), webhook. Creates a trigger whose action posts a message and runs the agent; end your turn after calling it. Runs only when the user or agent asked.',
   input: WakeInput,

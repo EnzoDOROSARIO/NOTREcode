@@ -1,13 +1,14 @@
+import { RuntimeConfig, TrustStore } from '@notrecode/runtime-contracts/services'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { configPlugin, configGet } from '@notrecode/config'
-import type { KernelShape } from '@notrecode/kernel'
-import { withInvocation } from '@notrecode/kernel'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { human } from '@notrecode/kernel-test/invocation'
 import { mcpPlugin } from '@notrecode/mcp'
 import { policiesPlugin } from '@notrecode/policies'
-import { loadConfig, makeProjectTrust, RuntimeConfig, TrustStore, layerEnvSecrets } from '@notrecode/runtime'
+import { loadConfig, makeProjectTrust, layerEnvSecrets } from '@notrecode/runtime'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
@@ -301,7 +302,12 @@ describe('settings plan', () => {
 
 /** A fake home and project with every harness's files, and a kernel with threads, policies, config and the import. */
 const withKernel = <A, E>(
-  options: { readonly mcp?: boolean; readonly config?: boolean; readonly brokenClaudeJson?: boolean },
+  options: {
+    readonly mcp?: boolean
+    readonly config?: boolean
+    readonly brokenClaudeJson?: boolean
+    readonly platform?: string | undefined
+  },
   use: (input: { readonly kernel: KernelShape; readonly home: string; readonly project: string }) => Effect.Effect<A, E>,
 ) =>
   Effect.gen(function* () {
@@ -330,7 +336,8 @@ const withKernel = <A, E>(
           threadsPlugin,
           policiesPlugin(),
           ...(options.config === false ? [] : [configPlugin({ builtins: [] })]),
-          settingsImportPlugin({ home }),
+          // The fixtures lay every harness out the unix way, whatever machine runs them.
+          settingsImportPlugin({ home, platform: options.platform ?? 'linux' }),
           ...(options.mcp === true ? [mcpPlugin({ connectTimeout: '300 millis' })] : []),
         ])
         return yield* use({ kernel, home, project: fixture.project }).pipe(withInvocation(alice))
@@ -345,6 +352,23 @@ const statusOf = (output: { readonly items: ReadonlyArray<{ readonly id: string;
 
 describe('settings import', () => {
   // Real file system and three plugin setups per boot; the plan's default 2 s is not enough on a loaded machine.
+  for (const platform of ['linux', 'darwin', 'win32']) {
+    it.live(
+      `reads OpenCode settings from ~/.config/opencode on ${platform}, where OpenCode keeps them on every OS`,
+      () =>
+        withKernel({ config: false, platform }, ({ kernel, home }) =>
+          Effect.gen(function* () {
+            const opencode = yield* preview(kernel, { source: 'opencode' })
+            assert.deepInclude(
+              opencode.files.map(file => ({ path: file.path, status: file.status })),
+              { path: `${home}/.config/opencode/opencode.jsonc`, status: 'read' },
+            )
+          }),
+        ),
+      10_000,
+    )
+  }
+
   it.live(
     'previews every source with per-item statuses and no secret value (mcp and config absent)',
     () =>

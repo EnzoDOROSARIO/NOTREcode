@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Layer, Schema } from 'effect'
 import { builtin, local, type ProfileOptions, runtimeInfo } from '../src/index.ts'
-import { importIfInstalled } from '../src/not-installed.ts'
+import { importIfInstalled } from '@notrecode/runtime-contracts/not-installed'
 import { environment, platform, scratch } from './harness.ts'
 
 const NoConfig = Schema.Struct({})
@@ -24,6 +24,7 @@ const fixture = (options: { readonly id: string; readonly requires?: ReadonlyArr
 const boot = (options: { readonly home: string; readonly profile: ProfileOptions }) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
+
     return (yield* kernel.invoke(runtimeInfo, {})).plugins.builtin
   }).pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home })))))
 
@@ -41,7 +42,7 @@ describe('a built-in whose package is not installed', () => {
         fixture({ id: 'fixture-gone', load: () => Promise.reject(notInstalled('@notrecode/fixture-gone')) }),
         fixture({ id: 'fixture-dependent', requires: ['fixture-gone'] }),
       ]
-      const ids = yield* boot({ home: dirs.home, profile: { project: dirs.project, pluginLoad: 'off', builtins } })
+      const ids = yield* boot({ home: dirs.home, profile: { project: dirs.project, pluginLoad: 'off', builtins: () => builtins } })
       assert.deepStrictEqual(ids, ['fixture-present'])
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
@@ -50,7 +51,7 @@ describe('a built-in whose package is not installed', () => {
     Effect.gen(function* () {
       const dirs = yield* scratch
       const builtins = [fixture({ id: 'fixture-broken', load: () => Promise.reject(new Error('fixture-broken threw while loading')) })]
-      const exit = yield* Effect.exit(boot({ home: dirs.home, profile: { project: dirs.project, pluginLoad: 'off', builtins } }))
+      const exit = yield* Effect.exit(boot({ home: dirs.home, profile: { project: dirs.project, pluginLoad: 'off', builtins: () => builtins } }))
       assert.isTrue(exit._tag === 'Failure')
       assert.include(String(exit), 'fixture-broken threw while loading')
     }).pipe(Effect.scoped, Effect.provide(platform)),

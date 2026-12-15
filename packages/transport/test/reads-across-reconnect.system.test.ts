@@ -1,6 +1,10 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, Kernel, type KernelShape, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, Exit, Fiber, Ref, Schedule, Schema, Scope, Stream } from 'effect'
 import { connect } from '../src/client.ts'
 import { type Authenticated, layerStaticTokens, serve } from '../src/index.ts'
@@ -22,6 +26,7 @@ const set = defineOperation({ id: 'test.reconnect.set', kind: 'mutation', idempo
 const makePlugin = Effect.gen(function* () {
   const calls = yield* Ref.make(0)
   const inFlight = yield* Deferred.make<void>()
+
   const answer = Ref.updateAndGet(calls, count => count + 1).pipe(
     Effect.flatMap(count => (count === 1 ? Deferred.succeed(inFlight, undefined).pipe(Effect.andThen(Effect.never)) : Effect.succeed(count))),
   )

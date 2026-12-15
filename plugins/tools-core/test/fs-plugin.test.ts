@@ -1,8 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { assertBrowserSafe, repositoryRootOf } from '@notrecode/kernel-test/browser-safe'
+import { assertBrowserSafe } from '@notrecode/kernel-test/browser-safe'
+import { repositoryRootOf } from '@notrecode/kernel-test/repository-root'
 import { fsRead } from '../src/contracts.ts'
 import { toolsCoreFsPlugin } from '../src/fs-plugin.ts'
 import { agentIn } from './harness.ts'
@@ -75,6 +77,9 @@ describe('toolsCoreFsPlugin', () => {
         )
         assert.deepStrictEqual(manifest.exports, {
           '.': './src/index.ts',
+          // The `tools` built-in entry, as data beside its operations (`builtin.ts`): the harness catalog's row lives
+          // with the plugin, so a composition ships it from here.
+          './builtin': './src/builtin.ts',
           './context-env': './src/context-env.ts',
           './contracts': './src/contracts.ts',
           './fs': './src/fs-plugin.ts',

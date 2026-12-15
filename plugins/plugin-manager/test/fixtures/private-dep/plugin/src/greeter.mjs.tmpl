@@ -1,6 +1,8 @@
 // Plain JavaScript on purpose: `notrecode-private-greeting` is installed only where this plugin runs
 // (`<home>/plugins/<id>/node_modules`), and the repository's typecheck cannot resolve a package no registry publishes.
-import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 import { greeting } from 'notrecode-private-greeting'
 

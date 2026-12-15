@@ -1,5 +1,8 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, type EachContribution, Kernel, Verdict } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute, contributeEach, type EachContribution, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { type Migration, migrate } from '@notrecode/storage'
 import { Clock, Effect, FileSystem, Path, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
@@ -170,6 +173,7 @@ export const externalHooksPlugin = (options: ExternalHooksPluginOptions) => {
           if (!(yield* fs.exists(file.path).pipe(Effect.orElseSucceed(() => false)))) return { file, state: 'missing' } satisfies Read
           if (file.scope === 'project' && !trusted) return { file, state: 'untrusted' } satisfies Read
           const decoded = yield* Effect.result(Effect.flatMap(fs.readFileString(file.path), decodeHooks))
+
           return decoded._tag === 'Failure'
             ? ({ file, state: 'invalid', why: decoded.failure.message } satisfies Read)
             : ({ file, state: 'loaded', hooks: decoded.success } satisfies Read)
@@ -318,6 +322,7 @@ export const externalHooksPlugin = (options: ExternalHooksPluginOptions) => {
             Effect.gen(function* () {
               const kernel = yield* Kernel
               const loaded = (yield* kernel.operations).map(operation => operation.id).sort()
+
               return {
                 hooks: listed
                   .filter(each => input.status === undefined || each.status === input.status)
@@ -355,6 +360,7 @@ export const externalHooksPlugin = (options: ExternalHooksPluginOptions) => {
                 id => sql`INSERT INTO external_hook_approvals (id, approved_by, approved_at) VALUES (${id}, ${by}, ${at}) ON CONFLICT (id) DO NOTHING`,
                 { discard: true },
               ).pipe(Effect.mapError(storeFailure))
+
               return { approved: input.ids, generation: yield* refresh }
             }),
         }),
@@ -373,6 +379,7 @@ export const externalHooksPlugin = (options: ExternalHooksPluginOptions) => {
                 yield* Effect.logWarning(
                   `hooks ${preapproved.join(', ')} come from the installation's hooks.json and keep running; remove them from that file to stop them`,
                 )
+
               return { revoked: input.ids, generation: yield* refresh }
             }),
         }),

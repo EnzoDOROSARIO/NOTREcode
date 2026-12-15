@@ -60,6 +60,7 @@ export const runHook = (options: {
       )
       const finished = Effect.all([handle.exitCode, collect(handle.stdout, maxStdout), collect(handle.stderr, maxStderr)], { concurrency: 'unbounded' })
       const outcome = yield* Effect.timeoutOption(finished, Duration.millis(options.timeoutMs))
+
       if (Option.isNone(outcome)) return { exitCode: null, timedOut: true, stdout: '', stderr: '', output: Option.none() } satisfies HookRun
       const [exitCode, stdout, stderr] = outcome.value
       const code = Number(exitCode)

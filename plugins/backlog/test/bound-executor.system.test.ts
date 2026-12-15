@@ -3,13 +3,17 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin } from '@notrecode/agent-loop'
-import { contribute, CurrentInvocation, definePlugin, Kernel, type Participant, type Plugin, Verdict } from '@notrecode/kernel'
-import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
+import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
 import { runsGet } from '@notrecode/runs'
 import { type Message, messagesList, threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Clock, ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Ref, Schema, type Scope } from 'effect'
-import { agentExternalAccount, type ExternalAccountLease, ExternalAccountUnavailable, vibeRuntime } from '../../agent-runtimes/src/index.ts'
+import { agentExternalAccount, type ExternalAccountLease, ExternalAccountUnavailable } from '@notrecode/agent-runtime-contracts/accounts'
+import { vibeRuntime } from '../../agent-runtimes/src/index.ts'
 import { fleetEnroll, runWorker } from '../../fleet/src/index.ts'
 import { backlogCreate, backlogGet, backlogStart } from '../src/contracts.ts'
 import { backlogPlugin, type BacklogPluginOptions } from '../src/plugin.ts'
@@ -177,8 +181,8 @@ const boot = <A, E>(
     const runtime = local({
       project: null,
       pluginLoad: 'off',
-      builtins: [
-        ...builtinPlugins.filter(entry => entry.id !== 'backlog'),
+      builtins: distribution => [
+        ...distribution.filter(entry => entry.id !== 'backlog'),
         builtin({
           id: 'agent-loop',
           description: 'The native agent loop; every case here starts an external CLI turn instead.',
@@ -221,10 +225,12 @@ const joinWorkers = (home: string) =>
           ).pipe(Effect.provide(platformLayer)),
         )
         yield* Deferred.await(joined).pipe(Effect.timeout('20 seconds'))
+
         return fiber
       })
     const w1 = yield* join('w1')
     const w2 = yield* join('w2')
+
     return [w1, w2] as const
   })
 

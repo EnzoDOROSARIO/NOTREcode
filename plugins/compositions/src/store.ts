@@ -62,12 +62,14 @@ const versionOf = (row: VersionRow) =>
 export const makeVersionStore = (sql: SqlClient.SqlClient) => {
   const latest = Effect.gen(function* () {
     const rows = yield* sql<VersionRow>`SELECT version, document, author, message, created_at FROM composition_versions ORDER BY version DESC LIMIT 1`
+
     const [row] = rows
     return row === undefined ? Option.none<CompositionVersion>() : Option.some(yield* versionOf(row))
   })
   const get = (version: number) =>
     Effect.gen(function* () {
       const rows = yield* sql<VersionRow>`SELECT version, document, author, message, created_at FROM composition_versions WHERE version = ${version}`
+
       const [row] = rows
       return row === undefined ? Option.none<CompositionVersion>() : Option.some(yield* versionOf(row))
     })
@@ -83,6 +85,7 @@ export const makeVersionStore = (sql: SqlClient.SqlClient) => {
         const version = (top?.version ?? 0) + 1
         const document = yield* encodeDocument(entry.document)
         yield* sql`INSERT INTO composition_versions (version, document, author, message, created_at) VALUES (${version}, ${document}, ${entry.author}, ${entry.message}, ${entry.at})`
+
         return version
       }),
     ).pipe(Effect.provideService(SqlClient.SqlClient, sql))
@@ -106,6 +109,7 @@ export const makeProposalStore = <A, I>(sql: SqlClient.SqlClient, schema: Schema
   const get = (id: string) =>
     Effect.gen(function* () {
       const [row] = yield* sql<{ readonly data: string }>`SELECT data FROM composition_proposals WHERE id = ${id}`
+
       return row === undefined ? Option.none<A>() : Option.some(yield* decode(row.data))
     })
   const list = (status: string | undefined) =>

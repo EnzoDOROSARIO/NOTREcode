@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 
@@ -199,6 +199,7 @@ export const checkpointsCreate = defineOperation({
 export const checkpointsList = defineOperation({
   id: 'checkpoints.list',
   kind: 'query',
+  exposure: ['ui'],
   description: "A thread's checkpoints, newest first: the rewind points the thread can return to.",
   input: Schema.Struct({ threadId: ThreadId, limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))) }),
   output: Schema.Array(Checkpoint),
@@ -241,6 +242,7 @@ const DiffSince = Schema.Struct({
 export const checkpointsDiff = defineOperation({
   id: 'checkpoints.diff',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'What changed since a checkpoint, a message or an agent turn: the changed files with line counts, the bounded unified patch, and the messages posted after it. `since` resolves to the checkpoint taken at or before that message (the turn it started) or turn; `maxBytes` bounds the patch. Read-only.',
   input: Schema.Struct({
@@ -300,6 +302,7 @@ export type RewindResult = typeof RewindResult.Type
 export const checkpointsRewind = defineOperation({
   id: 'checkpoints.rewind',
   kind: 'mutation',
+  exposure: ['admin'],
   description: `Returns a thread to a checkpoint. \`files\` restores the workspace (JJ: the working copy to the recorded commit; several repositories: every member in one call; fallback: writes the recorded blobs back and removes files added later); \`conversation\` forks the thread at the checkpoint's message seq (needs \`threads.fork\`), the source thread keeps its history. Requires \`confirm: true\`; nothing is deleted without it. ${mutates}`,
   input: Schema.Struct({
     checkpointId: CheckpointId,

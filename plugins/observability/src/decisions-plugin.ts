@@ -1,7 +1,8 @@
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 import { decisionsActivity } from './activity.ts'
-import { decisionsRecent } from './contracts.ts'
+import { decisionsRecent } from './decisions-contracts.ts'
 import { type AllowedPolicy, DecisionRing } from './decisions.ts'
 
 export interface DecisionsOptions {
@@ -18,6 +19,7 @@ export const makeDecisionsPlugin = (options: DecisionsOptions = {}) =>
     setup: Effect.gen(function* () {
       const ring = yield* DecisionRing
       if (options.allowed !== undefined) yield* ring.allowAllowed(options.allowed)
+
       const persisted = ring.persisted
       return [
         contribute(decisionsRecent).impl({

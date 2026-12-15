@@ -1,7 +1,7 @@
-import { type Decision, DecisionLog } from '@notrecode/kernel'
+import { type Decision, DecisionLog } from '@notrecode/kernel/explain'
 import { ContentHash } from '@notrecode/kernel/hash'
 import { Clock, Context, Effect, Layer, type Scope } from 'effect'
-import type { DecisionEntry } from './contracts.ts'
+import type { DecisionEntry } from './decisions-contracts.ts'
 
 /** Which allowed verdicts to keep besides denials, asks and approvals: off by default, sampled per call. */
 export interface AllowedPolicy {

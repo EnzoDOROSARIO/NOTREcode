@@ -80,6 +80,7 @@ const loaded = (list: ReadonlyArray<Leftover> = items) =>
 const opened = (list: ReadonlyArray<Leftover> = items) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(PanelNoDeps, {})
+
     return s.resolve(url.reading, url.defaults).resolve(LoadLeftovers, loaded(list))
   })
 

@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, defineOperation } from '@notrecode/kernel'
-import { Effect, Ref, Schema, Stream, Tracer } from 'effect'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { Effect, Record, Ref, Schema, Stream, Tracer } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { accountsAdd, accountsList, accountsLogin, accountsQuota, accountsRefresh, accountsSelect, accountsStatus } from '../src/contracts.ts'
 import { accountsKernel, fakeCli, type FakeProfiles, type KernelOptions, recordingTracer, scratch } from './harness.ts'
@@ -310,6 +312,7 @@ const fakeExec = (pids: Ref.Ref<ReadonlyArray<number>>) =>
     operations: [fleetExec],
     setup: Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+
       return [
         contribute(fleetExec).impl({
           name: 'here',
@@ -320,7 +323,7 @@ const fakeExec = (pids: Ref.Ref<ReadonlyArray<number>>) =>
                   Effect.gen(function* () {
                     const handle = yield* spawner.spawn(
                       ChildProcess.make(input.binary, [...input.args], {
-                        env: Object.fromEntries(Object.entries(input.env ?? {}).map(([name, value]) => [name, value ?? undefined])),
+                        env: Record.map(input.env ?? {}, value => value ?? undefined),
                         extendEnv: true,
                         stdin: 'pipe',
                         stdout: 'pipe',
@@ -330,6 +333,7 @@ const fakeExec = (pids: Ref.Ref<ReadonlyArray<number>>) =>
                     )
                     yield* Ref.update(pids, kept => [...kept, Number(handle.pid)])
                     if (input.stdin !== undefined) yield* Stream.run(Stream.make(new TextEncoder().encode(input.stdin)), handle.stdin)
+
                     return Stream.orDie(
                       Stream.merge(
                         Stream.merge(
@@ -379,6 +383,7 @@ const fakeFleet = definePlugin({
   operations: [fleetRun],
   setup: Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+
     const run = (command: string) =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -387,6 +392,7 @@ const fakeFleet = definePlugin({
             [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
             { concurrency: 'unbounded' },
           )
+
           return { exitCode: Number(exitCode), stdout, stderr }
         }),
       ).pipe(Effect.orDie)

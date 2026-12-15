@@ -9,11 +9,11 @@ import { AccountNames } from '../src/account-names.ts'
 describe('AccountNames', () => {
   it('names an account from its id: the provider, then what tells it apart, without a route hash', () => {
     assert.strictEqual(AccountNames.fromId({ kind: 'claude', id: 'claude-work', provider: null }), 'Claude work')
-    assert.strictEqual(AccountNames.fromId({ kind: 'codex', id: 'codex-alex2', provider: null }), 'Codex alex2')
+    assert.strictEqual(AccountNames.fromId({ kind: 'codex', id: 'codex-work', provider: null }), 'Codex work')
     assert.strictEqual(AccountNames.fromId({ kind: 'copilot', id: 'copilot', provider: null }), 'Copilot')
     assert.strictEqual(AccountNames.fromId({ kind: 'claude', id: 'claude_work_c956f3cb410d4f93a9ea563e5c29c236', provider: null }), 'Claude work')
     assert.strictEqual(AccountNames.fromId({ kind: 'api', id: 'mistral_work_858bd4df88114fc0810d1586724df7e6', provider: 'mistral' }), 'Mistral work')
-    assert.strictEqual(AccountNames.fromId({ kind: 'api', id: 'opencode-go_mathias', provider: 'opencode-go' }), 'OpenCode Go mathias')
+    assert.strictEqual(AccountNames.fromId({ kind: 'api', id: 'opencode-go-work', provider: 'opencode-go' }), 'OpenCode Go work')
   })
 
   it('keeps a name a person gave, and replaces one that is a sentence about the account', () => {

@@ -107,6 +107,7 @@ export const makeReferenceStore = (sql: SqlClient.SqlClient) => {
         Effect.gen(function* () {
           yield* sql`DELETE FROM references_attached WHERE name = ${name}`
           const deleted = yield* sql`DELETE FROM references_saved WHERE name = ${name} RETURNING name`
+
           return deleted.length > 0
         }),
       )

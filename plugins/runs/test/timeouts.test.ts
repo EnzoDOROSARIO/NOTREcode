@@ -1,8 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, invoke, type KernelShape } from '@notrecode/kernel'
+import { invoke, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, Fiber, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { activity, awaitApproval, runChild, runKind, runsGet, runsKinds, runsReject, runsRetry, runsStart, runsTimeline, runsWatch } from '../src/index.ts'
+import { activity, awaitApproval, runChild, runKind } from '../src/authoring.ts'
+import { runsGet, runsKinds, runsReject, runsRetry, runsStart, runsTimeline, runsWatch } from '../src/index.ts'
 import { fileLines, fixtureAppend, platform, restart, scratch } from './fixtures.ts'
 import { RunStates } from '../src/contracts.ts'
 
@@ -26,6 +28,7 @@ const slowBody = (input: typeof PathInput.Type) =>
     })
     yield* awaitApproval('go?')
     yield* activity('step:b', append(input.path, 'b'), { output: AppendResult })
+
     return {}
   })
 
@@ -62,6 +65,7 @@ const timeoutPlugin = (reached: Deferred.Deferred<void>) =>
           Effect.gen(function* () {
             yield* activity('hang', Effect.andThen(Deferred.succeed(reached, undefined), Effect.never), { output: Empty })
             yield* activity('after', append(input.path, 'after'), { output: AppendResult })
+
             return {}
           }),
       }),
@@ -73,6 +77,7 @@ const timeoutPlugin = (reached: Deferred.Deferred<void>) =>
         run: input =>
           Effect.gen(function* () {
             yield* runChild('fixture.hang', { path: input.path }, { input: PathInput, output: Empty })
+
             return {}
           }),
       }),
@@ -172,6 +177,7 @@ describe('run timeouts', () => {
             const result = yield* Fiber.join(started)
             const run = yield* session.kernel.invoke(runsGet, { runId: 't-3' })
             const timeline = yield* session.kernel.invoke(runsTimeline, { runId: 't-3' })
+
             return { result, run, timeline, appended: session.appended(), lines: yield* linesOf(file) }
           }),
       })
@@ -203,6 +209,7 @@ describe('run timeouts', () => {
               runId: 't-4b',
               timeoutMillis: 1000,
             })
+
             return { kinds, byDefault, overridden }
           }),
       })
@@ -256,6 +263,7 @@ describe('run timeouts', () => {
             const result = yield* Fiber.join(started)
             const parent = yield* session.kernel.invoke(runsGet, { runId: 't-6' })
             const child = yield* session.kernel.invoke(runsGet, { runId: 't-6/child:1' })
+
             return { result, parent, child }
           }),
       })

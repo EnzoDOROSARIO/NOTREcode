@@ -1,7 +1,7 @@
 import { PortablePaths } from '@notrecode/host/paths'
 import { Host, type HostShape } from '@notrecode/host'
 import { hotSinceVariable, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
-import { Clock, Config, Effect, FileSystem, Option, Path } from 'effect'
+import { Clock, Config, Effect, FileSystem, Option, Path, Record } from 'effect'
 
 /** Node launches the source or bundle entry; a compiled binary (`/snapshot/` for an older Bun) launches itself. */
 const entryWords = (host: HostShape) =>
@@ -26,7 +26,7 @@ export const startSuccessor = Effect.fn('serve restart start')(
       address.hostname.replace(/^\[|\]$/gu, ''),
       ...(options.hot ? ['--hot'] : []),
     ]
-    const env = Object.fromEntries(Object.entries(yield* host.env).flatMap(([key, value]) => (value === undefined ? [] : [[key, value] as const])))
+    const env = Record.filter(yield* host.env, (value): value is string => value !== undefined)
     env['NOTRECODE_HOME'] = options.home
     for (const key of ['NOTRECODE_PROFILE', 'NOTRECODE_SAFE']) {
       const value = yield* Config.option(Config.String(key)).pipe(Effect.orElseSucceed(() => Option.none<string>()))
@@ -43,6 +43,7 @@ export const startSuccessor = Effect.fn('serve restart start')(
       log,
       stdin: options.ownerPipe ? 'inherit' : 'ignore',
     })
+
     return { previousPid: options.previousPid, nextPid: pid, url: options.url, log }
   },
   Effect.mapError(

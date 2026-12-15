@@ -27,7 +27,11 @@ import {
  * clashes with its neighbour fails here instead of shipping a key that does nothing.
  */
 
-const registered = new Set(WebCommands.of((await Effect.runPromise(loadShellActions))()).map(command => command.id))
+const actions = (await Effect.runPromise(loadShellActions))()
+const registered = new Set(WebCommands.of(actions).map(command => command.id))
+
+/** The keys the shell binds: the ones each action declares, then the ones that always run. */
+const shellKeys = WebCommands.keys(actions)
 
 /** The sheet's own list with one more row in a group: the clash a copy of the list can carry, which the real one cannot. */
 const plusRow = (title: string, shortcut: Shortcut): ReadonlyArray<ShortcutGroup> =>
@@ -43,10 +47,10 @@ const sheetCommands = (keys: string): ReadonlySet<string> =>
   )
 
 /** The commands the shell binds to one key, in the same grammar: a key it answers in two states has two commands. */
-const shellCommands = (keys: string): ReadonlySet<string> => new Set(WebCommands.keys.filter(binding => binding.keys === keys).map(binding => binding.command))
+const shellCommands = (keys: string): ReadonlySet<string> => new Set(shellKeys.filter(binding => binding.keys === keys).map(binding => binding.command))
 
 /**
- * The rows whose key no entry of `WebCommands.keys` binds: none, since the sheet's own `?` joined the key table
+ * The rows whose key no entry of `WebCommands.keys(actions)` binds: none, since the sheet's own `?` joined the key table
  * (`ui-control/commands.ts`). Written out on purpose: a row that newly bypasses the key table fails here.
  */
 const outsideTheKeyTable: ReadonlyArray<string> = []
@@ -81,7 +85,7 @@ describe('the shortcut sheet’s bindings', () => {
   it('names, for every key the shell binds, the command that key runs', () => {
     // The shell's key table and the sheet are two statements of one fact: what a key runs. A key that moves to another
     // command in the table while the sheet still prints the old one is a sheet that teaches a key doing nothing.
-    for (const keys of new Set(WebCommands.keys.map(binding => binding.keys))) {
+    for (const keys of new Set(shellKeys.map(binding => binding.keys))) {
       const onTheSheet = sheetCommands(keys)
       const inTheShell = shellCommands(keys)
       assert.isTrue(
@@ -93,7 +97,7 @@ describe('the shortcut sheet’s bindings', () => {
       // An unconditional binding runs whatever the frame shows, so the sheet has to name it. A conditional one (Escape
       // closes the overlay or, from the drawer's own button, the drawer) shares that row: the sheet may fold two states
       // into one line, but it may not teach a command the key does not run, which the loop above refuses.
-      for (const binding of WebCommands.keys.filter(entry => entry.keys === keys && entry.when === undefined))
+      for (const binding of shellKeys.filter(entry => entry.keys === keys && entry.when === undefined))
         assert.isTrue(onTheSheet.has(binding.command), `the sheet names ${binding.command}, which is what ${keys} runs.`)
     }
     // The other direction, in the group that promises a key works anywhere: every row names a command the shell binds to

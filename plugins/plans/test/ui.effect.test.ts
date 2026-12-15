@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Effect, FileSystem, Path } from 'effect'
 import type { PlanDefinition, PlanDetail, PlanStepView, PlanSummary } from '../src/contracts.ts'
@@ -109,6 +109,7 @@ const parked = detail(
 const opened = (plan: PlanDetail) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(PlansNoDeps, {})
+
     return s
       .resolve(LoadPlans, PlansMessage.Loaded({ rows: [summary(plan.plan.id, { state: plan.run.state })] }))
       .resolve(ReadClock, PlansMessage.Ticked({ now: 1_700_000_400_000 }))

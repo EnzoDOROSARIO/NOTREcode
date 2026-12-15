@@ -43,6 +43,7 @@ const provisionStore = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-provision-list-' })
   const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: path.join(root, 'db.sqlite') })))
   for (const migration of provisionMigrations) yield* migration.run.pipe(Effect.provideContext(services))
+
   return makeProvisionStore(Context.get(services, SqlClient.SqlClient))
 }).pipe(Effect.provide(NodeServices.layer))
 

@@ -33,6 +33,7 @@ const query = Effect.fn('harness registry lookup')(function* (options: {
       return { latest: parsed.version, latestState: 'fresh' } as const
     }
     const parsed = yield* Schema.decodeUnknownEffect(PythonVersion)(document)
+
     return { latest: parsed.info.version, latestState: 'fresh' } as const
   }).pipe(
     Effect.scoped,
@@ -79,6 +80,7 @@ export const makeVersionRegistry = (options: { readonly ttlMs: number; readonly 
             Effect.annotateSpans({ registry: registry.kind, package: registry.pkg }),
           )
           const observedAt = yield* Clock.currentTimeMillis
+
           if ('latest' in answer) {
             entry.result = {
               ...answer,

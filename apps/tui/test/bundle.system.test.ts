@@ -14,6 +14,7 @@ const readBundle = (fs: FileSystem.FileSystem, path: Path.Path, directory: strin
       const file = path.join(directory, name)
       return Effect.flatMap(fs.stat(file), info => (info.type === 'Directory' ? readBundle(fs, path, file) : fs.readFileString(file)))
     })
+
     return parts.join('\n')
   })
 
@@ -26,6 +27,7 @@ const run = (args: ReadonlyArray<string>, options: { readonly cwd: string; reado
         [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
         { concurrency: 'unbounded' },
       )
+
       return { stdout, stderr, exitCode: Number(exitCode) }
     }),
   )

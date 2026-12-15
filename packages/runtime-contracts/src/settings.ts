@@ -99,17 +99,6 @@ export const runtimeSettings: RuntimeSettingTable = {
   'server.expose': live,
   // Read by `notre serve --restart` on each run, so a longer boot wait applies to the next restart.
   'server.restartReadyMs': live,
-  'fleet.enabled': reconnect,
-  'fleet.listen': reconnect,
-  'fleet.leaseTtlMs': reconnect,
-  'fleet.heartbeatMs': reconnect,
-  // The three below reach the hosted plugin (`profiles.ts`), which a change rebuilds like the rest of `fleet.*`.
-  'fleet.commandTimeoutMs': reconnect,
-  'fleet.testCommand': reconnect,
-  'fleet.minFreeDiskMb': reconnect,
-  'federation.enabled': live,
-  'federation.publicUrl': live,
-  'federation.redaction': live,
   dataDir: {
     apply: 'restart',
     restart: {

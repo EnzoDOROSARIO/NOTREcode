@@ -1,4 +1,6 @@
-import { type KernelShape, makeKernel, type Plugin } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { memoryUsageStore, usagePlugin } from '@notrecode/observability'
 import { Effect, Layer, Stream, Tracer } from 'effect'
 import { FetchHttpClient, type HttpClient } from 'effect/http'

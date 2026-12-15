@@ -2,12 +2,12 @@ import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { Schema } from 'effect'
-import { buttonClasses } from '../ui/button-classes.ts'
-import { classes, truncate } from '../design/common.ts'
-import { css } from '../design/css.ts'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { classes, truncate } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
 import { gripGlyph } from '@notrecode/web-plugin/grip'
-import { PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
-import { styles as settingStyles } from '../views/setting-styles.ts'
+import { PaletteCommand, pageCommandId } from '@notrecode/web-plugin/palette-command'
+import { styles as settingStyles } from '@notrecode/web-plugin/settings-form/styles'
 
 /**
  * Organize rail (owner round 11): every view of a sidebar's rail and its folders in one list, as VS Code's activity bar
@@ -285,12 +285,10 @@ export const RailOrganizeView = RailOrganizeDef.make({
           .class(styles.list)
           .attr('aria-label', side === 'left' ? 'Left rail' : 'Right rail')
           .children(rows.filter(entry => entry.section === 'top').map(row)),
-        foot.length === 0
-          ? null
-          : [
-              h.h3.class(styles.heading).attr('id', `rail-bottom-${side}`).children('Bottom'),
-              h.ul.class(styles.list).attr('aria-labelledby', `rail-bottom-${side}`).attr('data-rail-section', 'foot').children(foot.map(row)),
-            ],
+        foot.length !== 0 && [
+          h.h3.class(styles.heading).attr('id', `rail-bottom-${side}`).children('Bottom'),
+          h.ul.class(styles.list).attr('aria-labelledby', `rail-bottom-${side}`).attr('data-rail-section', 'foot').children(foot.map(row)),
+        ],
       )
   },
 })

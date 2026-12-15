@@ -44,6 +44,7 @@ const open = MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: 'pla
 const loaded = (answer: typeof Message.Type) =>
   Effect.gen(function* () {
     const scene = yield* HtmlScene.make(PlanProgressNoDeps, {})
+
     return scene.resolve(Load, answer)
   })
 

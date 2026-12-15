@@ -1,6 +1,9 @@
 import { Host } from '@notrecode/host'
 import { type AttentionItem, notificationsDeliver } from '@notrecode/inbox/contracts'
-import { CallerGrant, contribute, definePlugin, Kernel, type KernelShape, type Participant, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CallerGrant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { type NotificationEvent, notifyAct, notifyPublish, notifyResolve } from '@notrecode/runtime-contracts/notifications'
 import { Clock, Effect, Fiber, Option, Ref, Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -84,6 +87,7 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
           Effect.gen(function* () {
             const handle = yield* spawner.spawn(ChildProcess.make(command, [...args], { env, extendEnv: false, stdin: 'ignore' }))
             const [stdout, code] = yield* Effect.all([Stream.decodeText(handle.stdout).pipe(Stream.mkString), handle.exitCode], { concurrency: 'unbounded' })
+
             return { code: Number(code), stdout }
           }),
         ).pipe(Effect.withSpan('os notification run', { attributes: { command } }))
@@ -109,6 +113,7 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
           if (help?.includes('-action') === true) return { _tag: 'TerminalNotifier' as const, command }
           return { _tag: 'Osascript' as const, command: commands.osascript ?? 'osascript' }
         }
+
         return null
       })
 
@@ -117,6 +122,7 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
         if (Option.isSome(known)) return known.value
         const found = yield* probe
         yield* Ref.set(backend, Option.some(found))
+
         return found
       })
 

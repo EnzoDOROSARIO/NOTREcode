@@ -1,6 +1,6 @@
 import { PluginComposer } from '@notrecode/web-plugin/composer'
 import { Effect, Stream } from 'effect'
-import { composerRequest } from './composer-requests.ts'
+import { composerRequest } from '@notrecode/web-plugin/composer-requests'
 
 /**
  * The thread composer, lent to every plugin island (`@notrecode/web-plugin/composer`): the field's element and its `@` and
@@ -10,7 +10,7 @@ export const lendComposer = () =>
   PluginComposer.lend({
     complete: element =>
       Stream.unwrap(
-        Effect.promise(() => Promise.all([import('./composer-editor.ts'), import('./mention-composer.ts')])).pipe(
+        Effect.promise(() => Promise.all([import('@notrecode/threads/web/composer-editor'), import('@notrecode/threads/web/mention-composer')])).pipe(
           Effect.map(([editor, mentions]) => {
             editor.defineComposerEditor()
             return mentions.compose({ element })

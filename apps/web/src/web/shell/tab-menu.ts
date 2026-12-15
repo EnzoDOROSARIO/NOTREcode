@@ -5,14 +5,14 @@ import { Bodies } from '@notrecode/docklayout/ui/body'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { toasts } from '@notrecode/web-plugin/toast'
-import { Effect, Layer, Schema } from 'effect'
+import { Effect, Layer, Match, Schema } from 'effect'
 import { describeError } from '../errors.ts'
-import { css } from '../design/css.ts'
+import { css } from '@notrecode/design/css'
 import { KernelClient } from '../kernel-client.ts'
 import { ShellLayout, shellKinds } from './shell-layout.ts'
 import { pageRegistry } from './page-registry.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
-import type { TabFacts } from './tab-menu-view.ts'
+import type { TabFacts } from '@notrecode/web-plugin/tab-menu-view'
 import { ThreadAct } from './thread-tab-act.ts'
 
 /**
@@ -67,6 +67,7 @@ const factsOf = (model: ShellModel, panel: Panel, anchor: string): TabFacts | nu
     place: dock ?? (Layouts.isFloating(layout, group.id) ? 'floating' : 'main'),
     maximized: layout.maximized === group.id,
     copiable: Bodies.copiable(pageRegistry.kind(panel.kind), panel.params),
+    shown: group.active === panel.id && (dock === undefined || !Layouts.docksOf(layout)[dock].collapsed),
     pluginEntries: pageMenuItems.entries({ menu: 'tab', facts: { panel: panel.id, threadId } }),
   }
 }
@@ -74,7 +75,7 @@ const factsOf = (model: ShellModel, panel: Panel, anchor: string): TabFacts | nu
 type H = Html.H<ShellMessage>
 
 /** ui-kit's Menu and its modal machinery load with the first menu a person opens, not with the page. */
-const TabMenuChild = Component.lazy('TabMenu', () => import('./tab-menu-view.ts').then(module => module.TabMenuView))
+const TabMenuChild = Component.lazy('TabMenu', () => import('@notrecode/web-plugin/tab-menu-view').then(module => module.TabMenuView))
 
 /**
  * The open tab's menu, against its tab; nothing while no tab's menu is open. Opened from the thread's ⋯ in its header, it
@@ -91,14 +92,11 @@ const view = (h: H, model: ShellModel, options: { readonly chips: (panel: string
     props: { facts, submenu: model.tabSubmenu, header: fromHeader },
     slots: fromHeader ? { chips: options.chips(facts.panel, facts.threadId) } : {},
     onEmit: event => {
-      switch (event._tag) {
-        case 'Ran':
-          return ShellMessage.RanTabMenu({ panel: facts.panel, command: event.command })
-        case 'ToggledSubmenu':
-          return ShellMessage.ToggledTabSubmenu({ submenu: event.value })
-        case 'Closed':
-          return ShellMessage.ClosedTabMenu({ panel: facts.panel })
-      }
+      return Match.valueTags(event, {
+        Ran: event => ShellMessage.RanTabMenu({ panel: facts.panel, command: event.command }),
+        ToggledSubmenu: event => ShellMessage.ToggledTabSubmenu({ submenu: event.value }),
+        Closed: () => ShellMessage.ClosedTabMenu({ panel: facts.panel }),
+      })
     },
   })
 }
@@ -171,6 +169,7 @@ class ActOnThread extends Command.Service<ActOnThread>()('shell/ActOnThread', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId, act }) =>
         Effect.promise(() => import('./thread-tab-acts.ts')).pipe(
           Effect.flatMap(acts => acts.runThreadAct({ client, threadId, act })),
@@ -191,6 +190,7 @@ class SavePanelNames extends Command.Service<SavePanelNames>()('shell/SavePanelN
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ names }) =>
         configContracts.pipe(
           Effect.flatMap(contracts => client.invoke(contracts.configSet, { key: 'web.panelNames', value: names })),

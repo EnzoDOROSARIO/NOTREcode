@@ -75,6 +75,7 @@ export class LoadChildren extends Command.Service<LoadChildren>()('subagents-isl
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
+
       const threadId = threadOf(params)
       return () =>
         threadId === ''
@@ -102,6 +103,7 @@ export class AskStop extends Command.Service<AskStop>()('subagents-island/AskSto
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ runId, title }: { readonly runId: string; readonly title: string }) =>
         askPerson<typeof SubagentsMessage.Type>(dialogs, {
           plugin: 'delegation',
@@ -124,6 +126,7 @@ export class StopChild extends Command.Service<StopChild>()('subagents-island/St
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ runId }: { readonly runId: string }) =>
         client.invokeById('agent.interrupt', { runId, reason: 'Stopped from the Subagents panel.' }).pipe(
           Effect.flatMap(value => decodeInterrupted(value)),

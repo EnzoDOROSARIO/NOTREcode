@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 
 /**
- * One measured scenario in the committed ledger (`bench/memory/results/ledger.jsonl`). Results are committed here, unlike
+ * One measured scenario in the committed ledger (`verification/bench/memory/results/ledger.jsonl`). Results are committed here, unlike
  * the other verification runs: the row is keyed by commit and machine, so a later run on the same machine can compare
  * against the last one without a database, and the history says when a regression entered.
  *

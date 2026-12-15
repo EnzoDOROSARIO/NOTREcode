@@ -14,6 +14,7 @@ const run = (args: ReadonlyArray<string>, options: { readonly cwd: string; reado
         [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
         { concurrency: 'unbounded' },
       )
+
       return { stdout, stderr, exitCode }
     }),
   )

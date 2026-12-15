@@ -76,6 +76,7 @@ describe('leaving the thin REPL', () => {
             args: ['repl'],
           })
           yield* session.waitFor('Ctrl-D to leave', 'the REPL printed its banner')
+
           return session
         })
 

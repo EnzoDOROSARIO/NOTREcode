@@ -1,5 +1,7 @@
 import { activityFailure, activityScan, type ActivityEntry, type ActivityLevel } from '@notrecode/activity/contracts'
-import { contribute, Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect } from 'effect'
 import { type RunSummary, runsList } from './contracts.ts'
 
@@ -24,6 +26,7 @@ const scan = (input: typeof activityScan.input.Type) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const runs = yield* kernel.invoke(runsList, { limit: input.limit })
+
     return runs
       .filter(run => input.since === null || run.updatedAt >= input.since)
       .map((run): ActivityEntry => ({

@@ -1,5 +1,6 @@
 import { turnRunKind } from '@notrecode/agent-loop'
-import { type InvokeError, Kernel } from '@notrecode/kernel'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsGet } from '@notrecode/runs/contracts'
 import { messagesList, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
@@ -82,11 +83,10 @@ const messagePages = 20
 const pageLimit = 500
 
 /** Messages posted after the checkpoint's seq, in order, one page. */
-const messagesAfter = (threadId: string, seq: number) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    return yield* kernel.invoke(messagesList, { thread: threadId, cursor: seq, order: 'asc', limit: pageLimit })
-  })
+const messagesAfter = Effect.fn('messages after')(function* (threadId: string, seq: number) {
+  const kernel = yield* Kernel
+  return yield* kernel.invoke(messagesList, { thread: threadId, cursor: seq, order: 'asc', limit: pageLimit })
+})
 
 /** Existence check with the plugin's error type: a raw `PlatformError` never leaks out of a checkpoint operation. */
 const fileExists = (deps: Pick<BlobDeps, 'fs'>, absolute: string) =>
@@ -126,25 +126,24 @@ const changedFiles = (
  * A message's seq in its thread. No operation reads a message by id, so this pages newest first over a bounded number of
  * pages; a message older than that is refused with the recovery rather than guessed.
  */
-const messageSeq = (threadId: string, messageId: string): Effect.Effect<number, CheckpointDiffError, Kernel> =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    let cursor: number | undefined
-    for (let page = 0; page < messagePages; page += 1) {
-      const next = { thread: threadId, order: 'desc' as const, limit: pageLimit }
-      const result = yield* kernel.invoke(messagesList, cursor === undefined ? next : { ...next, cursor })
-      const found = result.messages.find(message => message.id === messageId)
-      if (found !== undefined) return found.seq
-      if (result.next === null) break
-      cursor = result.next
-    }
-    return yield* new CheckpointSinceUnavailable({
-      since: 'message',
-      reference: messageId,
-      message: `message ${messageId} is not in thread ${threadId}`,
-      hint: 'Check the id (`notre threads export <thread>` lists message ids), or pass a checkpoint id from `checkpoints.list`.',
-    })
+const messageSeq = Effect.fn('message seq')(function* (threadId: string, messageId: string): Effect.fn.Return<number, CheckpointDiffError, Kernel> {
+  const kernel = yield* Kernel
+  let cursor: number | undefined
+  for (let page = 0; page < messagePages; page += 1) {
+    const next = { thread: threadId, order: 'desc' as const, limit: pageLimit }
+    const result = yield* kernel.invoke(messagesList, cursor === undefined ? next : { ...next, cursor })
+    const found = result.messages.find(message => message.id === messageId)
+    if (found !== undefined) return found.seq
+    if (result.next === null) break
+    cursor = result.next
+  }
+  return yield* new CheckpointSinceUnavailable({
+    since: 'message',
+    reference: messageId,
+    message: `message ${messageId} is not in thread ${threadId}`,
+    hint: 'Check the id (`notre threads export <thread>` lists message ids), or pass a checkpoint id from `checkpoints.list`.',
   })
+})
 
 const noBaseline = () =>
   new CheckpointDiffInvalid({
@@ -236,6 +235,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
                 })
               const changes = repo.vcs === 'git' ? yield* deps.git.diff(repo.workspacePath, commit) : yield* deps.jj.diff(repo.workspacePath, commit)
               const raw = repo.vcs === 'git' ? yield* deps.git.patch(repo.workspacePath, commit) : yield* deps.jj.patch(repo.workspacePath, commit)
+
               const clipped = clipPatch(raw, maxBytes)
               return { name: repo.name, files: diffFiles(changes, clipped.patch), patch: clipped.patch, truncated: clipped.truncated }
             }),
@@ -274,6 +274,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
       if (!exists) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
       const changes = yield* deps.jj.diff(path, commit)
       const clipped = clipPatch(yield* deps.jj.patch(path, commit), maxBytes)
+
       return { files: diffFiles(changes, clipped.patch), patch: clipped.patch, patchTruncated: clipped.truncated }
     })
 
@@ -335,6 +336,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
           message: `no checkpoint was taken at or before turn ${turnId}`,
           hint: 'Checkpoints begin at the first agent turn start: run one, or pass a checkpoint id from `checkpoints.list`.',
         })
+
       return fallback.value
     })
 
@@ -343,6 +345,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
       const checkpoint = yield* resolveBaseline(input)
       const content = yield* fileDiff(checkpoint, input.maxBytes ?? defaultMaxPatchBytes)
       const page = yield* messagesAfter(checkpoint.threadId, checkpoint.messageSeq)
+
       return {
         checkpointId: checkpoint.id,
         threadId: checkpoint.threadId,
@@ -370,6 +373,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
 
       const files = input.files ? yield* rewindFiles(checkpoint) : null
       const conversation = input.conversation ? yield* rewindConversation(checkpoint) : null
+
       return { checkpointId: checkpoint.id, files, conversation }
     })
 
@@ -419,6 +423,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
               yield* deps.jj.restore(repo.workspacePath, commit)
               const after = yield* deps.jj.diff(repo.workspacePath, commit)
               if (after.length > 0) return yield* stuck(after)
+
               return {
                 name: repo.name,
                 restored: before.filter(entry => entry.change !== 'added').length,
@@ -474,6 +479,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
         recorded: recorded.map(file => ({ path: file.path, hash: file.hash })),
         readBlob: hash => deps.store.blob(hash),
       })
+
       return {
         threadId: checkpoint.threadId,
         kind: 'blobs',
@@ -514,6 +520,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
             }),
         ),
       )
+
       return { sourceThreadId: checkpoint.threadId, threadId: forked.id, messageSeq: checkpoint.messageSeq }
     })
 

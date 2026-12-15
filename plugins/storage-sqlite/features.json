@@ -60,17 +60,17 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "packages/storage/test/substitution.test.ts",
+          "file": "plugins/storage-sqlite/test/substitution.test.ts",
           "test": "the kernel runs the same read/write paths on the SQLite driver and on an in-memory driver"
         },
         {
           "kind": "unit",
-          "file": "packages/storage/test/substitution.test.ts",
+          "file": "plugins/storage-sqlite/test/substitution.test.ts",
           "test": "the driver suite observes the same thing on both, so a third party can run it on their own"
         },
         {
           "kind": "unit",
-          "file": "packages/storage/test/substitution.test.ts",
+          "file": "plugins/storage-sqlite/test/substitution.test.ts",
           "test": "an unknown storage.driver stops the boot, naming the drivers that were loaded"
         }
       ]

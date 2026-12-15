@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Fiber } from 'effect'
 import type { IntegrationEntry } from '../src/contracts.ts'
 import { integrationsEnqueue, integrationsList } from '../src/contracts.ts'
@@ -9,6 +10,7 @@ import { asThread, boot, collect, database, initRepo, platform, preparedThread }
 const entriesOf = (kernel: KernelShape, thread: string) =>
   Effect.gen(function* () {
     const entries = yield* kernel.invoke(integrationsList, { thread, limit: 10 })
+
     return entries satisfies ReadonlyArray<IntegrationEntry>
   })
 

@@ -19,7 +19,7 @@
  *
  * Numbers and the decision: `apps/cli/bench/ops-registry-profile.md`.
  */
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path, Schema, Stdio, Stream } from 'effect'
@@ -128,13 +128,13 @@ const emptyShare = (): Share => ({ samples: 0, micros: 0 })
  */
 export const attributeProfile = (profile: CpuProfile): Attribution => {
   const declared = new Map(profile.nodes.map(node => [node.id, node]))
-  const shares: Record<Bucket, Share> = {
+  const shares = {
     registry: emptyShare(),
     'module-load': emptyShare(),
     runtime: emptyShare(),
     other: emptyShare(),
     unassigned: emptyShare(),
-  }
+  } satisfies Record<Bucket, Share>
   const perNode = new Map<number, Share>()
   let totalMicros = 0
   for (const [index, id] of profile.samples.entries()) {
@@ -236,6 +236,7 @@ const runChild = (command: string, args: ReadonlyArray<string>, options: { reado
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode }
       }),
     )
@@ -276,6 +277,7 @@ const sampleOnce = (options: {
       options.profileDir === undefined
         ? undefined
         : attributeProfile(decodeProfile(yield* fs.readFileString(path.join(options.profileDir, 'profile.cpuprofile'))))
+
     return { rows, wallMs, attribution } satisfies Sample
   })
 
@@ -323,6 +325,7 @@ const countContracts = (passes: number) =>
       Effect.gen(function* () {
         const kernel = yield* makeKernel([yield* contractsPlugin])
         const operations = yield* kernel.operations
+
         return [...operations].length
       }),
     )

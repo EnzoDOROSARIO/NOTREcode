@@ -2,7 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { capabilitiesAccept, capabilitiesGrant, installationInfo, ResourceIds } from '@notrecode/federation/contracts'
 import { startInstallation } from '@notrecode/federation/node'
-import { contributeEach, definePlugin, Kernel } from '@notrecode/kernel'
+import { contributeEach } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { layerEnvSecrets } from '@notrecode/runtime-contracts/secrets'
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
 import { secretsMachines } from '../src/contracts.ts'
@@ -34,6 +36,7 @@ const listsItself = definePlugin({
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const self = yield* kernel.invoke(installationInfo, {})
+
             return [...machines, { did: self.did, name: 'me', kind: 'peer', online: true }]
           }),
       }),

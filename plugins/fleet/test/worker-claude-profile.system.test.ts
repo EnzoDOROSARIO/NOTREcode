@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { ConfigProvider, Deferred, Effect, FileSystem, Path, Ref, Stream } from 'effect'
 import { type FleetExecEvent, fleetExec } from '../src/contracts.ts'
 import { fleetEnroll, fleetPlugin } from '../src/index.ts'
@@ -80,6 +80,7 @@ const makeFixture = Effect.fn('claude profile fixture')(function* (input: {
       yield* fs.chmod(registryFile, 0o600)
     }
   }
+
   return { home, profileDir, bin, registryFile }
 })
 
@@ -112,6 +113,7 @@ const startProfileWorker = Effect.fn('claude profile worker')(function* (input: 
     ).pipe(Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env: { PATH: input.trustedPath } }))),
   )
   yield* Deferred.await(joined)
+
   return { coordinator, kernel, frames }
 })
 

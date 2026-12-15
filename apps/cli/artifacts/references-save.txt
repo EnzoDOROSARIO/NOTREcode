@@ -1,2 +1,0 @@
-$ mao references save docs <tmp>/docs
-saved docs	directory	<tmp>/docs	(<tmp>/docs)

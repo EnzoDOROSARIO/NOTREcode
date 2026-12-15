@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -44,6 +45,7 @@ const recorded = await Effect.runPromise(
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const file = yield* path.fromFileUrl(new URL('./fixtures/gh-recorded/merged-pr.json', import.meta.url))
+
     return (yield* fs.exists(file)) ? yield* fs.readFileString(file) : null
   }).pipe(
     Effect.catch(() => Effect.succeed(null)),
@@ -68,6 +70,7 @@ const replayGh = (text: string) =>
     const lines = ['#!/bin/sh', `cat "${printed}"`, '']
     yield* fs.writeFileString(script, lines.join('\n'))
     yield* fs.chmod(script, 0o755)
+
     return script
   })
 
@@ -87,6 +90,7 @@ const ask = (pr: { readonly repo: string; readonly number: number }) =>
         { concurrency: 'unbounded' },
       )
       if (Number(exitCode) !== 0) return yield* Effect.die(`gh pr view exited ${exitCode}: ${stderr.slice(0, 300)} (is gh signed in?)`)
+
       return stdout
     }),
   )
@@ -99,6 +103,7 @@ const observation = Effect.gen(function* () {
     return { gh: 'gh', text: yield* ask({ repo, number: Number(number) }) }
   }
   if (recorded === null) return yield* Effect.die(`no recording and no NOTRECODE_VERIFY_GH_PR: ${absent ?? ''}`)
+
   return { gh: yield* replayGh(recorded), text: recorded }
 })
 

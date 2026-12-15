@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Effect, Schema } from 'effect'
 
@@ -245,6 +245,7 @@ const WriteError = Schema.Union([ItemNotFound, ItemInvalid, RevisionConflict, Tr
 export const backlogList = defineOperation({
   id: 'backlog.list',
   kind: 'query',
+  exposure: ['default'],
   description:
     'The board: configured columns and the items, highest priority then most recently updated first. Filters: `status` (column ids), `tag`, `assignee` (participant id), `attention` (true: only items asking for a person), `ready` (true: open items nobody claims, whose blockers — `depends-on` links, and `blocks` links other items hold on them — are all done, and whose children are all closed; backlog.ready says why an item is not), `search` (title and body, case-insensitive). Read-only.',
   input: Schema.Struct({
@@ -263,6 +264,7 @@ export const backlogList = defineOperation({
 export const backlogGet = defineOperation({
   id: 'backlog.get',
   kind: 'query',
+  exposure: ['default'],
   description: 'One item (`b:<id>` or the bare id) with its comments, activity, receipts (what each attempt spent) and children. Read-only.',
   input: Schema.Struct({ id: Schema.String }),
   output: ItemDetail,
@@ -304,6 +306,7 @@ export const backlogSplit = defineOperation({
 export const backlogCreate = defineOperation({
   id: 'backlog.create',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Add an item. ${userAsked} It lands in the first column (or \`status\`), created by the caller; \`b:<id>\` references in the body become item links.`,
   input: Schema.Struct({
     title: Title,
@@ -324,6 +327,7 @@ export const backlogCreate = defineOperation({
 export const backlogUpdate = defineOperation({
   id: 'backlog.update',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Edit an item's fields; omitted fields stay. ${userAsked} \`null\` clears assignee, parent, attention note, budget, estimate or due day; \`addLinks\` / \`removeLinks\` edit links by type and target. With \`expectedRevision\` a write over a change you did not see is refused.`,
   input: Schema.Struct({
     id: Schema.String,
@@ -349,6 +353,7 @@ export const backlogUpdate = defineOperation({
 export const backlogMove = defineOperation({
   id: 'backlog.move',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Move an item to a column. ${userAsked} Only a person may move an item to a done column unless its last review was accepted; an item whose review is still pending moves to done only with \`acceptReview: true\`, which accepts that review (the accept then moves it, after integration when the board's doneWhen is integrated). Moving to a done or dropped column releases its claim and clears a tracker attention.`,
   input: Schema.Struct({
     id: Schema.String,
@@ -365,6 +370,7 @@ export const backlogMove = defineOperation({
 export const backlogCapture = defineOperation({
   id: 'backlog.capture',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Capture a brain dump as inbox items. ${userAsked} A list (every line starting with -, *, 1. or [ ]) is one item per entry; any other text is one item, its first line the title. In each title \`bug:\`, \`idea:\`, \`note:\`, \`question:\`, \`task:\` set a kind tag, \`!1\`–\`!4\` the priority (urgent to low) and \`#tag\` a tag; \`b:<id>\` links an item. With the board's \`triage\` setting on, the new items are triaged right away.`,
   input: Schema.Struct({
     text: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(20_000)),
@@ -382,6 +388,7 @@ export type TriageEntry = typeof TriageEntry.Type
 export const backlogTriage = defineOperation({
   id: 'backlog.triage',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Triage inbox items, Linear's way. ${userAsked} A suspected duplicate (an open item with the same title) is linked and flagged needs-input, never closed; a prioritised bug or task moves to the todo column; anything else stays in the inbox. With the board's \`triage\` setting on \`decide\`, the judge (decide.ask) is asked whether a kept item is actionable work and accepts it when it is. Items outside the inbox are skipped. Default: every inbox item. \`mode: preview\` answers what the rules would do and writes nothing (the board's inline suggestions); \`mode: dismiss\` turns those suggestions down, recorded on the item, until the item changes again.`,
   input: Schema.Struct({
     ids: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(200))),
@@ -397,6 +404,7 @@ export const backlogTriage = defineOperation({
 export const backlogReorder = defineOperation({
   id: 'backlog.reorder',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Change the board's shared manual order (Linear's "Manual" ordering): the items in \`ids\` move, in that order, right after \`after\` (null: to the top). ${userAsked} Status and every other field stay; returns every item whose rank changed.`,
   input: Schema.Struct({
     ids: Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(200)),
@@ -432,6 +440,7 @@ export const backlogDone = defineOperation({
 export const backlogComment = defineOperation({
   id: 'backlog.comment',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Add a comment to an item as the caller. ${userAsked} A sync posts it to the item's tracker issue.`,
   input: Schema.Struct({ id: Schema.String, body: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(20_000)) }),
   output: Comment,
@@ -452,6 +461,7 @@ export const backlogRemove = defineOperation({
 export const backlogClaim = defineOperation({
   id: 'backlog.claim',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Take an item for \`holder\` (default: the caller) for \`leaseMinutes\` (default from config). ${userAsked} The same holder renews its lease; anyone else gets ClaimConflict until the lease ends: do not retry, pick other work (backlog.list ready: true).`,
   input: Schema.Struct({
     id: Schema.String,
@@ -465,6 +475,7 @@ export const backlogClaim = defineOperation({
 export const backlogRelease = defineOperation({
   id: 'backlog.release',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Give up a claim. ${userAsked} Only the holder or a person can release it.`,
   input: Schema.Struct({ id: Schema.String }),
   output: Item,
@@ -487,7 +498,7 @@ export const StartResult = Schema.Struct({
   item: Item,
   threadId: Schema.String,
   runId: Schema.String,
-  /** The JJ workspace directory the attempt works in; null without workspace-jj or a project. */
+  /** The JJ workspace directory the attempt works in; null without workspace or a project. */
   workspace: Schema.NullOr(Schema.String),
   /** Where the attempt's review gate came from: always on for item runs unless config sets `reviewMode: off`. */
   reviewMode: Schema.String,
@@ -497,14 +508,15 @@ export type StartResult = typeof StartResult.Type
 export const backlogStart = defineOperation({
   id: 'backlog.start',
   kind: 'mutation',
-  description: `Start work on an item: claim it for the agent, create a thread (and a JJ workspace when \`project\` is given and workspace-jj is loaded), post the item as the prompt (the project's WORKFLOW.md body is the template when present), run the agent, and move the item to the doing column. ${userAsked} Spends model tokens. The run ends in a review gate; accepting the review moves the item to done. Refused while the item is blocked or has open children (backlog.ready says why) unless \`ignoreReadiness: true\`.`,
+  exposure: ['default'],
+  description: `Start work on an item: claim it for the agent, create a thread (and a JJ workspace when \`project\` is given and workspace is loaded), post the item as the prompt (the project's WORKFLOW.md body is the template when present), run the agent, and move the item to the doing column. ${userAsked} Spends model tokens. The run ends in a review gate; accepting the review moves the item to done. Refused while the item is blocked or has open children (backlog.ready says why) unless \`ignoreReadiness: true\`.`,
   input: Schema.Struct({
     id: Schema.String,
     agent: Schema.optionalKey(Schema.NonEmptyString),
     model: Schema.optionalKey(Schema.NonEmptyString),
     /** Absolute path of the project's JJ repository; the attempt gets its own workspace there. */
     project: Schema.optionalKey(Schema.NonEmptyString),
-    /** `false` keeps the attempt in the project directory even with workspace-jj loaded. Default true. */
+    /** `false` keeps the attempt in the project directory even with workspace loaded. Default true. */
     workspace: Schema.optionalKey(Schema.Boolean),
     base: Schema.optionalKey(Schema.NonEmptyString),
     /** Added under the item text. */
@@ -560,6 +572,7 @@ export type ReconcileReport = typeof ReconcileReport.Type
 export const backlogReconcile = defineOperation({
   id: 'backlog.reconcile',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Bring the board in line with reality: items whose run failed or ended without a review get attention, expired claims are released, and every configured tracker is synced (backlog.sync). ${userAsked} Never marks an item done.`,
   input: Schema.Struct({ sources: Schema.optionalKey(Schema.Boolean) }),
   output: ReconcileReport,
@@ -617,6 +630,8 @@ export const TrackerIssue = Schema.Struct({
   title: Schema.String,
   body: Schema.String,
   state: Schema.Literals(['open', 'closed']),
+  /** Why a closed issue closed, when the tracker says: `done`, or `canceled` (won't do), which is never done; null when open or unsaid. */
+  resolution: Schema.NullOr(Schema.Literals(['done', 'canceled'])),
   labels: Schema.Array(Schema.String),
   /** Opaque change marker (GitHub `updatedAt`); a different value means the issue changed since the last sync. */
   version: Schema.String,
@@ -629,10 +644,21 @@ export type TrackerIssue = typeof TrackerIssue.Type
 export const backlogTrackerFetch = defineOperation({
   id: 'backlog.tracker.fetch',
   kind: 'query',
-  description: 'Internal: the issues of one tracker source, open and closed. Implemented per source `kind`.',
+  description:
+    'Internal: the issues of one tracker source, open and closed, and whether that is all of them (`complete`): only a complete read may count an issue as gone. Implemented per source `kind`.',
   seam: true,
-  input: Schema.Struct({ source: TrackerSource }),
-  output: Schema.Struct({ issues: Schema.Array(TrackerIssue) }),
+  input: Schema.Struct({
+    source: TrackerSource,
+    updatedSince: Schema.optionalKey(
+      Schema.String.annotate({ description: 'Only issues changed at or after this ISO time (a pull cursor minus an overlap); such a read is never complete.' }),
+    ),
+  }),
+  output: Schema.Struct({
+    issues: Schema.Array(TrackerIssue),
+    complete: Schema.Boolean,
+    /** The tracker's immutable id of what the source names (Linear's team id): a sync binding is keyed on it, never on a key a person can rename. */
+    scope: Schema.optionalKey(Schema.Struct({ id: Schema.String, key: Schema.String })),
+  }),
   error: TrackerFailure,
   matchKey: input => input.source.kind,
 })
@@ -640,6 +666,14 @@ export const backlogTrackerFetch = defineOperation({
 export const TrackerChange = Schema.Union([
   Schema.TaggedStruct('Comment', { body: Schema.String }),
   Schema.TaggedStruct('SetState', { state: Schema.Literals(['open', 'closed']), comment: Schema.NullOr(Schema.String) }),
+  /** A new issue under the caller's UUID (the push `key`): a create whose answer was lost is read back by it, never sent twice. */
+  Schema.TaggedStruct('Create', { title: Schema.String, body: Schema.String, status: Schema.Literals(['open', 'done']) }),
+  /** A field patch of an existing issue; only the fields given are written. */
+  Schema.TaggedStruct('Update', {
+    title: Schema.optionalKey(Schema.String),
+    body: Schema.optionalKey(Schema.String),
+    status: Schema.optionalKey(Schema.Literals(['open', 'done'])),
+  }),
 ])
 export type TrackerChange = typeof TrackerChange.Type
 
@@ -647,11 +681,11 @@ export const backlogTrackerPush = defineOperation({
   id: 'backlog.tracker.push',
   kind: 'mutation',
   description:
-    'Internal: write one change to a tracker issue (comment, close, reopen). Implemented per source `kind`; called by backlog.sync. Runs only when the user asked (a sync they started or scheduled).',
+    'Internal: write one change to a tracker issue (comment, close, reopen, create under a caller UUID, field update). Implemented per source `kind`; called by backlog.sync and the workstream sync. Runs only when the user asked (a sync they started or scheduled).',
   seam: true,
   input: Schema.Struct({ source: TrackerSource, key: Schema.NonEmptyString, change: TrackerChange }),
-  /** The tracker's id of a created comment. */
-  output: Schema.Struct({ externalId: Schema.NullOr(Schema.String) }),
+  /** The tracker's id of a created comment; the issue as the tracker stored it after a create or an update. */
+  output: Schema.Struct({ externalId: Schema.NullOr(Schema.String), issue: Schema.optionalKey(TrackerIssue) }),
   error: TrackerFailure,
   matchKey: input => input.source.kind,
 })
@@ -659,6 +693,7 @@ export const backlogTrackerPush = defineOperation({
 export const backlogSync = defineOperation({
   id: 'backlog.sync',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Two-way sync with the configured trackers (or one \`source\`): pushes local closes, reopens and comments, then imports new open issues, mirrors remote edits and comments, and flags (never applies) a remote close, reopen or deletion. ${userAsked}`,
   input: Schema.Struct({ source: Schema.optionalKey(Schema.String) }),
   output: Schema.Array(SyncReport),
@@ -668,6 +703,7 @@ export const backlogSync = defineOperation({
 export const backlogSources = defineOperation({
   id: 'backlog.sources',
   kind: 'query',
+  exposure: ['default'],
   description: 'The configured tracker sources and when each last synced. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Array(Schema.Struct({ source: TrackerSource, lastSync: Schema.NullOr(Count), lastError: Schema.NullOr(Schema.String) })),
@@ -687,6 +723,7 @@ export type BacklogChange = typeof BacklogChange.Type
 export const backlogWatch = defineOperation({
   id: 'backlog.watch',
   kind: 'subscription',
+  exposure: ['default'],
   description: 'Item changes from now on, for live boards. Read-only.',
   input: Schema.Struct({}),
   output: BacklogChange,

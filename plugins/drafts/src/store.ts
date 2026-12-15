@@ -5,6 +5,7 @@ import { SqlClient } from 'effect/sql'
 import type { Doc } from 'yjs'
 import { composerDraftTitle, DraftInputInvalid, DraftLimitReached, DraftNotFound, DraftStorageFailure, type DraftSummary, DraftTooLarge } from './contracts.ts'
 import { type DraftCrdt, DraftDocuments } from './document.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Drafts in SQLite, following `@notrecode/storage-sqlite`: one migration set owned by this plugin, WAL and a busy timeout
@@ -251,6 +252,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           return yield* Effect.fail(storageCorrupt())
         }
       }
+
       return doc
     })
 
@@ -325,7 +327,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             }),
           )
         const title = input.title ?? DraftDocuments.titleFromText(text)
-        const id = crypto.randomUUID()
+        const id = WallClock.randomId()
         const crdt = yield* DraftDocuments.load()
         const doc = crdt.of({ text, title })
         const state = crdt.state(doc)
@@ -347,6 +349,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           yield* sql`INSERT INTO draft_documents (id, title, thread, message, owner, project, created_by, created_at, updated_at, characters, seq, compacted_through)
             VALUES (${id}, ${title}, ${input.thread ?? null}, ${input.message ?? null}, ${input.owner ?? null}, ${input.project ?? null}, ${input.createdBy}, ${input.at}, ${input.at}, ${text.length}, 0, 0)`
           yield* writeSnapshot(id, 0, state)
+
           return {
             summary: {
               id,
@@ -380,7 +383,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       Effect.gen(function* () {
         const crdt = yield* DraftDocuments.load()
         return yield* Effect.gen(function* () {
-          const id = crypto.randomUUID()
+          const id = WallClock.randomId()
           const inserted =
             yield* sql`INSERT INTO draft_documents (id, title, thread, message, created_by, created_at, updated_at, characters, seq, compacted_through, purpose)
             VALUES (${id}, ${composerDraftTitle}, ${input.thread}, ${null}, ${input.createdBy}, ${input.at}, ${input.at}, 0, 0, 0, ${input.purpose})
@@ -407,6 +410,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             return { summary: toSummary(row), text: '', state, created: true }
           }
           const current = yield* documentFor(row, crdt)
+
           return { summary: current.summary, text: crdt.text(current.doc), state: crdt.state(current.doc), created: false }
         }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage))
       }),
@@ -476,6 +480,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             compactedThrough = next.seq
             yield* sql`UPDATE draft_documents SET compacted_through = ${compactedThrough} WHERE id = ${input.id}`.pipe(Effect.mapError(storageFailure))
           }
+
           remember(input.id, { doc, seq: next.seq, compactedThrough })
           return {
             summary: toSummary({
@@ -516,6 +521,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             Effect.mapError(storageFailure),
           )
           yield* sql`UPDATE draft_documents SET compacted_through = ${row.seq} WHERE id = ${input.id}`.pipe(Effect.mapError(storageFailure))
+
           remember(input.id, { doc, seq: row.seq, compactedThrough: row.seq })
           return { summary: { ...toSummary(row), compactedThrough: row.seq }, text, state, removedUpdates: removed.length }
         }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage))
@@ -530,6 +536,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           yield* sql`DELETE FROM draft_claims WHERE draft_id = ${input.id}`.pipe(Effect.mapError(storageFailure))
           yield* sql`DELETE FROM draft_snapshots WHERE draft_id = ${input.id}`.pipe(Effect.mapError(storageFailure))
           yield* sql`DELETE FROM draft_documents WHERE id = ${input.id}`.pipe(Effect.mapError(storageFailure))
+
           forget(input.id)
           return toSummary(row)
         }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage))
@@ -559,6 +566,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           Effect.flatMap(decodeClaims),
           Effect.mapError(storageFailure),
         )
+
         const winner = rows[0]
         return winner === undefined ? { claimed: false, by: '', at: 0 } : { claimed: false, by: winner.claimed_by, at: winner.at }
       }),

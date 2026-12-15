@@ -1,7 +1,10 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, CurrentInvocation, definePlugin, type KernelShape, type Plugin, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
@@ -78,6 +81,7 @@ describe('the scheduled index', () => {
         Effect.gen(function* () {
           const seen = yield* Queue.unbounded<Run>()
           const done = yield* Queue.unbounded<Run>()
+
           return { seen, done }
         }),
         ({ seen, done }) =>
@@ -136,6 +140,7 @@ describe('the scheduled index', () => {
         Effect.gen(function* () {
           const seen = yield* Queue.unbounded<Run>()
           const done = yield* Queue.unbounded<Run>()
+
           return { seen, done }
         }),
         ({ seen, done }) =>

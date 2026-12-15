@@ -54,63 +54,90 @@ export type MicrovmHost = typeof MicrovmHost.Type
 
 export const MicrovmComputeOptions = Schema.Struct({
   /** Absolute path of the ssh client (`/usr/bin/ssh`). A bare name is refused: PATH lookups are not trusted here. */
-  sshPath: Schema.optionalKey(Schema.String),
-  hosts: Schema.optionalKey(Schema.Array(MicrovmHost)),
+  sshPath: Schema.optionalKey(Schema.String).annotate({
+    description: 'Absolute path of the ssh client (`/usr/bin/ssh`). A bare name is refused: PATH lookups are not trusted here.',
+  }),
+  hosts: Schema.optionalKey(Schema.Array(MicrovmHost)).annotate({
+    description: 'The machines that run microVMs or isolated containers, reached over ssh or this machine itself.',
+  }),
   /** Seconds ssh waits to connect. Default 10. */
-  connectTimeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600 }))),
+  connectTimeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600 }))).annotate({
+    description: 'Seconds ssh waits to connect to a microVM host. Default 10.',
+  }),
   /**
    * The engines to consider, in order of preference; the first one the host fully supports wins. Default
    * `firecracker, smolvm, microsandbox, gvisor, docker` (strongest isolation first).
    */
-  engines: Schema.optionalKey(Schema.Array(EngineId)),
+  engines: Schema.optionalKey(Schema.Array(EngineId)).annotate({
+    description: 'The isolation engines to consider, in order of preference; the first one the host supports wins. Default strongest first.',
+  }),
   /** `auto` (default): any engine in `engines`. `microvm`: refuse rather than fall back to a container. `container`: containers only. */
-  isolation: Schema.optionalKey(Schema.Literals(['auto', 'microvm', 'container'])),
+  isolation: Schema.optionalKey(Schema.Literals(['auto', 'microvm', 'container'])).annotate({
+    description: 'auto (default) takes any engine in engines; microvm refuses rather than fall back to a container; container uses containers only.',
+  }),
   /**
    * Opt in to a plain docker container (shared kernel) as the last resort. Default false: secure by default, a host
    * with neither a microVM engine nor gVisor refuses with a hint; when true the machine carries a WEAK ISOLATION warning.
    */
-  allowPlainDocker: Schema.optionalKey(Schema.Boolean),
+  allowPlainDocker: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Allow a plain docker container (shared kernel) as the last resort, with a weak isolation warning. Default false.',
+  }),
   /**
    * smolvm warm pool: already-booted branches (their inherited worker stopped) kept per fork source, so `compute.fork`
    * hands one out instead of booting a branch. Filled on a source's first fork, refilled after each. Default 0 (off:
    * each slot holds RAM and its state is the source's at refill time).
    */
-  warmPool: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 16 }))),
+  warmPool: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 16 }))).annotate({
+    description: 'smolvm warm pool: booted branches kept per fork source so compute.fork hands one out. Default 0 (off).',
+  }),
   /**
    * How many warm-pool refills run at once across all sources (each boots branches on its host). Refills run after the
    * fork returned; a failed one is reported to `health.list`. Default 2.
    */
-  warmPoolRefills: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 16 }))),
+  warmPoolRefills: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 16 }))).annotate({
+    description: 'How many warm-pool refills run at once across all sources. Default 2.',
+  }),
   /**
    * Firecracker networking. `sudo`: a tap device and NAT made with `sudo -n` (the guest reaches the network). `rootless`:
    * the tap lives in a private user and network namespace (`unshare`), and the guest reaches only the coordinator through
    * the host's relay (`relayCommand`); no sudo, no jailer. `auto` (default): sudo when `sudo -n` works, else rootless.
    */
-  firecrackerNetwork: Schema.optionalKey(Schema.Literals(['auto', 'sudo', 'rootless'])),
+  firecrackerNetwork: Schema.optionalKey(Schema.Literals(['auto', 'sudo', 'rootless'])).annotate({
+    description: 'Firecracker networking: sudo (tap and NAT), rootless (private namespace and relay) or auto (sudo when `sudo -n` works). Default auto.',
+  }),
   /** Run Firecracker under its `jailer` (chroot, own uid, cgroups) when the host has it. Default true. */
-  jailer: Schema.optionalKey(Schema.Boolean),
+  jailer: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Run Firecracker under its jailer (chroot, own uid, cgroups) when the host has it. Default true.',
+    default: true,
+  }),
   /** The KVM device the probe checks. Default `/dev/kvm`. */
   kvmDevice: Schema.optionalKey(HostPath),
   /** Firecracker: the first two octets of the per-machine /24 tap networks (`<prefix>.<slot>.0/24`). Default `172.30`. */
-  networkPrefix: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\d{1,3}\.\d{1,3}$/))),
+  networkPrefix: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\d{1,3}\.\d{1,3}$/))).annotate({
+    description: 'Firecracker: the first two octets of the per-machine /24 tap networks. Default `172.30`.',
+  }),
   /** The worker command inside an OCI-image machine, as words; `{url}` becomes the coordinator URL. Default `["notre", "worker", "join", "{url}"]`. */
-  workerCommand: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
+  workerCommand: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)).annotate({
+    description: 'The worker command inside an OCI-image machine as words; `{url}` becomes the coordinator URL. Default `notre worker join {url}`.',
+  }),
   /** The worker's directory inside the machine. Default `/tmp/notrecode-worker`. */
-  workerHome: Schema.optionalKey(Schema.String),
+  workerHome: Schema.optionalKey(Schema.String).annotate({ description: "The worker's directory inside a microVM machine. Default `/tmp/notrecode-worker`." }),
   /** Tools the worker advertises. Default `node`. */
-  tools: Schema.optionalKey(Schema.Array(Schema.String)),
+  tools: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: 'Tools the worker in a microVM machine advertises. Default `node`.' }),
   /**
    * `compute.microvm.image.build`: a prebuilt fleet worker bundle on this machine (one ESM file). Default: bundle
    * `@notrecode/fleet/worker-main` with rolldown when an image is built.
    */
-  workerBundle: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\//))),
+  workerBundle: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\//))).annotate({
+    description: 'A prebuilt fleet worker bundle (one ESM file) for compute.microvm.image.build. Default: bundle it when an image is built.',
+  }),
 })
 export type MicrovmComputeOptions = typeof MicrovmComputeOptions.Type
 
 /**
- * `fleet.compute.microvmCloud`: provider `microvm-cloud`, libkrun microVMs on Microsandbox's managed cloud, driven through
- * its pinned CLI. Off unless `enabled`. It spends money on someone else's hardware and holds a credential, so every value
- * is explicit: no image, binary, key or coordinator URL is ever guessed, and nothing falls back to a local sandbox.
+ * `compute-microvm.cloud`: provider `microvm-cloud`, libkrun microVMs on Microsandbox's managed cloud, driven through
+ * its pinned CLI. Off until `cloud` is set. It spends money on someone else's hardware and holds a credential, so every
+ * value is explicit: no image, binary, key or coordinator URL is ever guessed, and nothing falls back to a local sandbox.
  *
  * The shapes below are plain strings on purpose: an installation that gets one wrong is told which setting to fix by the
  * plugin (`compute.providers` shows the hint), instead of by a Schema error it cannot act on.
@@ -144,3 +171,15 @@ export const MicrovmCloudOptions = Schema.Struct({
   callTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 3_600_000 }))),
 })
 export type MicrovmCloudOptions = typeof MicrovmCloudOptions.Type
+
+/**
+ * `plugins.builtin.compute-microvm.config`: provider `microvm` on the hosts above, plus provider `microvm-cloud` once
+ * `cloud` is set (it spends money on someone else's hardware, so it stays off until then).
+ */
+export const MicrovmSettings = Schema.Struct({
+  ...MicrovmComputeOptions.fields,
+  cloud: Schema.optionalKey(MicrovmCloudOptions).annotate({
+    description: 'Provider microvm-cloud: microVMs on Microsandbox managed cloud through its pinned CLI. Off until set; it spends money.',
+  }),
+})
+export type MicrovmSettings = typeof MicrovmSettings.Type

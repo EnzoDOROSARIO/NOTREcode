@@ -1,11 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { startInstallation } from '@notrecode/federation/node'
-import type { Participant } from '@notrecode/kernel'
+import type { Participant } from '@notrecode/kernel/invocation'
 import { modelsPlugin } from '@notrecode/models'
-import { usageReport } from '@notrecode/observability'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { Effect, Exit, FileSystem, Path } from 'effect'
-import { poolsCreate, poolsInvite, poolsJoin, poolsLease, poolsLedger, poolsList, poolsOffer, poolsPlugin, poolsReceipts, poolsUse } from '../src/index.ts'
+import { poolsCreate, poolsInvite, poolsJoin, poolsLease, poolsLedger, poolsList, poolsOffer, poolsReceipts, poolsUse } from '../src/contracts.ts'
+import { poolsPlugin } from '../src/index.ts'
 import { as, ask, memoryUsage, scripted } from './harness.ts'
 
 const scriptedOffer = { capacity: { _tag: 'Model' as const, provider: 'scripted', model: 'scripted/*', billing: 'api' as const } }
@@ -20,6 +21,7 @@ const startPair = Effect.gen(function* () {
     startInstallation({ databasePath: path.join(directory, `${name}.sqlite`), plugins: [memoryUsage, modelsPlugin(), scripted(name), poolsPlugin()] })
   const a = yield* start('A')
   const b = yield* start('B')
+
   return { a, b }
 })
 
@@ -34,6 +36,7 @@ const sharedPool = (options: { readonly reciprocity?: { readonly k: number; read
     const invite = yield* a.kernel.invoke(poolsInvite, { pool: 'team', grantee: bob.id }).pipe(as(alice))
     yield* b.kernel.invokeEncoded('capabilities.accept', invite.invitation).pipe(as(bob))
     const joined = yield* b.kernel.invoke(poolsJoin, { pool: resource }).pipe(as(bob))
+
     return { a, b, alice, bob, pool, resource, joined }
   })
 

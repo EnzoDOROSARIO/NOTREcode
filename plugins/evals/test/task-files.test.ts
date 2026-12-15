@@ -12,6 +12,7 @@ const evalsDirectory = (files: Record<string, string>) =>
       yield* fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true })
       yield* fs.writeFileString(path.join(root, file), content)
     }
+
     return root
   })
 

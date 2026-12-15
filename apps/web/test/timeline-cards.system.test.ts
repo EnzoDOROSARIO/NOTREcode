@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { click, fill, openSession, platform, press, seeAttached, seeText, seeVisible, text, type Viewport } from './dev-session.ts'
+import { click, fill, openSession, platform, press, seeAttached, seeText, seeVisible, text, type Viewport } from '@notrecode/web-testing'
 import { openFolds } from './fixtures/folds.ts'
 
 /**
@@ -41,6 +41,7 @@ const notre = (options: { readonly home: string; readonly args: ReadonlyArray<st
           [handle.exitCode, handle.stdout.pipe(Stream.decodeText, Stream.mkString), handle.stderr.pipe(Stream.decodeText, Stream.mkString)],
           { concurrency: 'unbounded' },
         )
+
         return { code: Number(code), stdout, stderr }
       }),
     )
@@ -73,7 +74,7 @@ const drawn = (page: Page, label: string, pressed: boolean) =>
     page.waitForFunction(
       (want: { readonly label: string; readonly pressed: boolean }) => {
         const button = [...document.querySelectorAll('[data-question] button')].find(each => (each.textContent ?? '').includes(want.label))
-        return button === undefined ? false : button.hasAttribute('aria-pressed') === want.pressed
+        return button === undefined ? false : (button.getAttribute('aria-pressed') === 'true') === want.pressed
       },
       { label, pressed },
       { timeout: 15_000 },
@@ -87,8 +88,8 @@ const drawn = (page: Page, label: string, pressed: boolean) =>
 const look = (page: Page, label: string) =>
   Effect.promise(() =>
     page.locator('[data-question] button', { hasText: label }).evaluate(element => ({
-      pressed: element.hasAttribute('aria-pressed'),
-      accent: element.outerHTML.includes('--notre-color-accent'),
+      pressed: element.getAttribute('aria-pressed') === 'true',
+      accent: element.querySelector('[data-on="true"]') !== null,
     })),
   )
 

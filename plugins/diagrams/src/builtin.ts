@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 const DiagramsOptions = Schema.Struct({})
 
 /**
- * The `diagrams` built-in entry, as data (the runtime builds it with its own `builtin()`, `builtin-entries.gen.ts`).
+ * The `diagrams` built-in entry, as data (the runtime builds it with its own `builtin()`, `distribution-entries.ts`).
  * On by default: it adds no operation and spends nothing; the renderer loads with the first diagram a page draws.
  */
 export const diagramsBuiltin = {

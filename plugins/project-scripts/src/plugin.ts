@@ -1,4 +1,7 @@
-import { contribute, CurrentInvocation, definePlugin, Kernel, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { processesStart, processesStop } from '@notrecode/processes/contracts'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect } from 'effect'
@@ -59,6 +62,7 @@ export const makeProjectScriptsPlugin = (options: ProjectScriptsOptions = {}) =>
               const start = thread === undefined ? { name, command: script.command } : { name, command: script.command, thread }
               const process = yield* kernel.invoke(processesStart, start).pipe(withInvocation(scope))
               yield* Effect.annotateCurrentSpan({ script: script.id })
+
               return { process, previewUrl: script.previewUrl ?? null }
             }).pipe(Effect.withSpan('script run')),
         }),
@@ -69,6 +73,7 @@ export const makeProjectScriptsPlugin = (options: ProjectScriptsOptions = {}) =>
             Effect.gen(function* () {
               const script = yield* find(input.id)
               const kernel = yield* Kernel
+
               return { process: yield* kernel.invoke(processesStop, { name: processOf(script) }) }
             }).pipe(Effect.withSpan('script stop')),
         }),

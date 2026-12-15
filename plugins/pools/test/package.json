@@ -10,6 +10,7 @@
     "@notrecode/fleet": "workspace:*",
     "@notrecode/observability": "workspace:*",
     "@notrecode/pools": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/tools-core": "workspace:*"
   }

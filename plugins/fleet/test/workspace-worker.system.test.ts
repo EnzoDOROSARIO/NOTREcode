@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, localParticipant, makeKernel, withInvocation } from '@notrecode/kernel'
+import { localParticipant, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { fsApplyPatch, fsRead, fsWrite } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Layer, Path } from 'effect'
@@ -73,6 +75,7 @@ const startCluster = Effect.fn('workspace worker test cluster')(function* (input
     { discard: true },
   )
   yield* coordinator.awaitWorkers(input.workers.length)
+
   return { coordinator, kernel, placements, homes, localRoot, seen } satisfies Cluster
 })
 
@@ -80,6 +83,7 @@ const startCluster = Effect.fn('workspace worker test cluster')(function* (input
 const rootOf = (homes: string, workerId: string, workspaceId: string, epoch: number) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
+
     return path.join(homes, workerId, 'workspaces', workspaceId, String(epoch), 'root')
   })
 

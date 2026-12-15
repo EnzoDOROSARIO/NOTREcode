@@ -61,6 +61,7 @@ const run = (options: { readonly args: ReadonlyArray<string> }) =>
         [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
         { concurrency: 3 },
       )
+
       return { stdout, stderr, code: Number(code) }
     }),
   )
@@ -75,6 +76,7 @@ const home = Effect.gen(function* () {
   // A sparse file: the size is what a streamed backup has to survive, and the test pays no disk for it.
   yield* fs.writeFileString(bulk, '')
   yield* fs.truncate(bulk, bulkBytes)
+
   return { ...dirs, bulk, archive: path.join(dirs.home, '..', 'out', 'large.tar.gz'), target: path.join(dirs.home, '..', 'restored') }
 })
 
@@ -104,7 +106,7 @@ describe('backing up a home larger than the heap', () => {
         assert.strictEqual(huge?.action, 'add')
       }).pipe(Effect.scoped, Effect.provide(environment({}))),
     // Two children, each booting the kernel and moving 256 MB through gzip and SHA-256 under the 96 MB cap: 34-42 s on 2
-    // pinned cores (cachyos, 2026-12-03), so a 2-core CI VM keeps about three times that as headroom.
+    // pinned cores (build-box, 2026-12-03), so a 2-core CI VM keeps about three times that as headroom.
     120_000,
   )
 })

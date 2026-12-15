@@ -67,6 +67,7 @@ const Rows = Schema.Array(Row)
 const Env = Schema.Record(Schema.String, Schema.String)
 const Ports = Schema.Record(Schema.String, Schema.Number)
 const CountRow = Schema.Struct({ total: Schema.Number })
+const decodeCountRows = Schema.decodeUnknownEffect(Schema.Array(CountRow))
 
 const storageFailure = (cause: { readonly message: string }) =>
   new ProcessStorageFailure({
@@ -85,29 +86,28 @@ const parseJson = <A>(schema: Schema.Codec<A, unknown, never, never>, text: stri
 
 const isStatus = (value: string): value is ProcessStatus => processStatuses.some(status => status === value)
 
-const toProcess = (row: ProcessRow): Effect.Effect<Process, ProcessStorageFailure> =>
-  Effect.gen(function* () {
-    const status: ProcessStatus = isStatus(row.status) ? row.status : 'failed'
-    const policy: RestartPolicy['policy'] = row.restart_policy === 'on-failure' || row.restart_policy === 'always' ? row.restart_policy : 'never'
-    return {
-      name: row.name,
-      command: row.command,
-      cwd: row.cwd,
-      thread: row.thread,
-      env: yield* parseJson(Env, row.env),
-      ports: yield* parseJson(Ports, row.ports),
-      restart: { policy, maxRestarts: Math.trunc(row.max_restarts) },
-      status,
-      pid: row.pid === null ? null : Math.trunc(row.pid),
-      exitCode: row.exit_code === null ? null : Math.trunc(row.exit_code),
-      restarts: Math.trunc(row.restarts),
-      startedAt: Math.trunc(row.started_at),
-      updatedAt: Math.trunc(row.updated_at),
-      log: row.log_path,
-      note: row.note,
-      terminal: row.terminal === 1,
-    }
-  })
+const toProcess = Effect.fn('to process')(function* (row: ProcessRow): Effect.fn.Return<Process, ProcessStorageFailure> {
+  const status: ProcessStatus = isStatus(row.status) ? row.status : 'failed'
+  const policy: RestartPolicy['policy'] = row.restart_policy === 'on-failure' || row.restart_policy === 'always' ? row.restart_policy : 'never'
+  return {
+    name: row.name,
+    command: row.command,
+    cwd: row.cwd,
+    thread: row.thread,
+    env: yield* parseJson(Env, row.env),
+    ports: yield* parseJson(Ports, row.ports),
+    restart: { policy, maxRestarts: Math.trunc(row.max_restarts) },
+    status,
+    pid: row.pid === null ? null : Math.trunc(row.pid),
+    exitCode: row.exit_code === null ? null : Math.trunc(row.exit_code),
+    restarts: Math.trunc(row.restarts),
+    startedAt: Math.trunc(row.started_at),
+    updatedAt: Math.trunc(row.updated_at),
+    log: row.log_path,
+    note: row.note,
+    terminal: row.terminal === 1,
+  }
+})
 
 const columns =
   'id, name, command, cwd, env, ports, restart_policy, max_restarts, status, pid, exit_code, restarts, started_at, updated_at, log_path, note, thread, terminal'
@@ -134,7 +134,7 @@ export const makeRegistry = (sql: SqlClient.SqlClient) => {
   const count = (query: Effect.Effect<ReadonlyArray<unknown>, { readonly message: string }>) =>
     Effect.map(
       Effect.mapError(
-        Effect.flatMap(query, rows => Schema.decodeUnknownEffect(Schema.Array(CountRow))(rows)),
+        Effect.flatMap(query, rows => decodeCountRows(rows)),
         storageFailure,
       ),
       rows => rows[0]?.total ?? 0,

@@ -1,9 +1,9 @@
 A delegation chain on the CLI: a person runs a coordinator turn, the coordinator delegates to an `auditor` subagent, and every
 message of the child thread carries `chain` (the hops above its author, nearest first, the person last) and `onBehalfOf`
-(one hop). Recorded on the `verify-maocode` scratch instance (scripted model, no tokens, own `MAOCODE_HOME`, participant
+(one hop). Recorded on the `verify-notrecode` scratch instance (scripted model, no tokens, own `NOTRECODE_HOME`, participant
 `alice`); ids are scrubbed by the recorder. The instance's home config lists the `auditor` agent.
 
-$ mao -p 'Delegate the release audit' --yes
+$ notre -p 'Delegate the release audit' --yes
 Delegated the audit.
 [run queued]
 [run running]
@@ -16,7 +16,7 @@ Delegated the audit.
 run <id>: completed
 [exit 0]
 
-$ mao threads list --json        # two threads: the coordinator's, and its subagent's
+$ notre threads list --json        # two threads: the coordinator's, and its subagent's
 {
   "threads": [
     { "id": "<id>", "title": "Delegate the release audit" },
@@ -25,7 +25,7 @@ $ mao threads list --json        # two threads: the coordinator's, and its subag
 }
 [exit 0]
 
-$ mao threads messages <child> --json
+$ notre threads messages <child> --json
 {
   "messages": [
     {

@@ -13,13 +13,14 @@ import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Layer, Schema } from 'effect'
 import { type DiskThread, diskPreview, diskReclaim, diskScan, diskUsage } from '../contracts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The Storage panel: the volume and its floor, each thread's workspace ranked by what reclaiming it would free, the
  * shared caches, and the preview receipt a person confirms before anything is removed. Docker's disk usage gives the
  * four numbers (size / shared / unique / reclaimable) and the in-use refusals; DaisyDisk and Nix give the receipt shape
  * (gather, review, commit). Nothing is preselected; a blocked row names the action that would unblock it.
- * `docs/research/disk-usage-2026-12-07.md`.
+ * `plugins/disk/README.md`.
  */
 
 /** Bytes as one short line in the reader's units, tabular in the table because every number is compared down a column. */
@@ -52,7 +53,7 @@ const sortedThreads = (threads: ReadonlyArray<DiskThread>, sort: string): Readon
 
 const minutesAgo = (at: number | null): string => {
   if (at === null) return 'never'
-  const minutes = Math.max(0, Math.round((Date.now() - at) / 60_000))
+  const minutes = Math.max(0, Math.round((WallClock.currentTimeMillis() - at) / 60_000))
   if (minutes < 1) return 'just now'
   if (minutes < 60) return `${String(minutes)} min ago`
   const hours = Math.round(minutes / 60)
@@ -87,6 +88,7 @@ export class LoadUsage extends Command.Service<LoadUsage>()('disk-island/LoadUsa
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
+
       return () => {
         const decoded = Schema.decodeUnknownOption(IslandPathParams)(params)
         const focus = decoded._tag === 'Some' ? (decoded.value.path ?? '') : ''
@@ -109,6 +111,7 @@ export class Scan extends Command.Service<Scan>()('disk-island/Scan', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(diskScan, {}).pipe(
           Effect.match({
@@ -129,6 +132,7 @@ export class Preview extends Command.Service<Preview>()('disk-island/Preview', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ kind, id }: { readonly kind: 'store-prune'; readonly id: string }) =>
         client.invoke(diskPreview, { kind, ids: [id] }).pipe(
           Effect.match({
@@ -148,6 +152,7 @@ export class AskReclaim extends Command.Service<AskReclaim>()('disk-island/AskRe
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ title, body, confirmLabel }: { readonly title: string; readonly body: string; readonly confirmLabel: string }) =>
         askPerson<typeof DiskMessage.Type>(dialogs, {
           plugin: 'disk',
@@ -170,6 +175,7 @@ export class Reclaim extends Command.Service<Reclaim>()('disk-island/Reclaim', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ kind, ids, expectedFreeBytes }: { readonly kind: 'store-prune'; readonly ids: ReadonlyArray<string>; readonly expectedFreeBytes: number }) =>
         client.invoke(diskReclaim, { kind, ids: [...ids], expectedFreeBytes, confirm: true }).pipe(
           Effect.match({

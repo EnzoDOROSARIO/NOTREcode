@@ -10,12 +10,16 @@ import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { Identity, Meta } from '@notrecode/web-plugin/identity'
-import { Effect, Schema, Stream } from 'effect'
-import { classes, phoneTargets, popupHeight, srOnly, truncate } from '../design/common.ts'
-import { css } from '../design/css.ts'
-import { makePanelChannels } from '../effect-ui/panel-channel.ts'
+import { Duration, Effect, Predicate, Schema, Stream } from 'effect'
+import { ColumnHandle } from '@notrecode/web-plugin/column-handle'
+import { classes, phoneTargets, popupHeight, srOnly, truncate } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
+import { makePanelChannels } from '@notrecode/web-plugin/panel-channel'
+import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { Ui } from '../ui/parts.ts'
+import { isNotExposed } from '@notrecode/web-plugin/client'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { Ui } from '@notrecode/web-plugin/parts'
 
 /**
  * The thread's context column (owner round 39): t3code's and Claude's right-side cards beside the conversation. Every card
@@ -46,6 +50,8 @@ const ContextColumnProps = Schema.Struct({
   open: Schema.NullOr(Schema.Boolean),
   /** The cards folded to their one line, by id. */
   folded: Schema.Array(Schema.String),
+  /** Its width on this device in px (`page.context.width`): what its edge's handle carries. */
+  width: Schema.Number,
   /** A phone's page: its header folds Land into the ⋯, so the strip keeps the lines a narrow pane's header shows. */
   phone: Schema.Boolean,
   /** The thread's run card answers a question in place: a card that declares `answeredInPlace` folds to that counter. */
@@ -54,6 +60,9 @@ const ContextColumnProps = Schema.Struct({
 
 export const ContextColumnMessage = UiSchema.TaggedEnum({
   Loaded: { threadId: Schema.String, cards: Cards },
+  /** The read failed or ran past `readBudget`: before any card answered, the column says why and offers Retry. */
+  LoadFailed: { threadId: Schema.String, message: Schema.String },
+  PressedRetry: {},
   Received: { cards: Cards },
   Refresh: {},
   /** The run card started or stopped answering a question in place (the `answering` prop). */
@@ -74,6 +83,12 @@ export const ContextColumnMessage = UiSchema.TaggedEnum({
   PressedPlace: { action: Schema.String },
   /** A place picked in that menu: the action's command runs with `to` set. */
   PickedPlace: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
+  /** The folded strip: the pointer or the focus rests on a card's icon (its card floats beside it), or left (`''`). */
+  Peeked: { card: Schema.String },
+  /** The folded strip: a card's icon pressed pins the column open with that card unfolded. */
+  PressedStripIcon: { card: Schema.String },
+  /** The column's edge dragged (`null`: its default width). */
+  Resized: { width: Schema.NullOr(Schema.Number) },
 })
 type ContextColumnMessage = typeof ContextColumnMessage.Type
 
@@ -84,6 +99,11 @@ const ContextColumnModel = Schema.Struct({
   cards: Cards,
   /** Whether a read answered yet: before it the column draws its frame with its cards loading, never nothing at all. */
   loaded: Schema.Boolean,
+  /** A read is out: another ask waits for it (`stale`) instead of cutting it, so a busy run cannot starve the column. */
+  reading: Schema.Boolean,
+  stale: Schema.Boolean,
+  /** Why the last read failed, `''` when it answered: drawn only while no card was ever drawn. */
+  failure: Schema.String,
   /** Card ids in the order first seen: a card that needs you later is marked, never moved, until the panel opens again. */
   order: Schema.Array(Schema.String),
   now: Schema.Number,
@@ -96,12 +116,17 @@ const ContextColumnModel = Schema.Struct({
   copied: Schema.String,
   /** The run card was answering a question in place: once it stops, the folded card's count is read again. */
   answeredInPlace: Schema.Boolean,
+  /** The folded strip's card that floats beside it (VS Code's activity bar peek), `''` for none. */
+  peek: Schema.String,
 })
 type ContextColumnModel = typeof ContextColumnModel.Type
 
 /** The sheet takes the focus as it opens (its Close), and gives it back to the strip as it closes (Sol, round 2). */
 export const StripButton = Html.ref('ContextColumnStrip', 'button')
 export const SheetCloseButton = Html.ref('ContextColumnSheetClose', 'button')
+
+/** How long one read of the cards may take before the column says so instead of loading on (a card that hangs, a busy server). */
+const readBudget = Duration.seconds(15)
 
 export class LoadCards extends Command.Service<LoadCards>()('context-column/LoadCards', {
   args: { threadId: Schema.String, since: Schema.NullOr(Schema.Number) },
@@ -111,11 +136,24 @@ export class LoadCards extends Command.Service<LoadCards>()('context-column/Load
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId, since }) =>
         client.invoke(uiContextCards, since === null ? { threadId } : { threadId, since }).pipe(
+          Effect.timeout(readBudget),
           Effect.map(cards => ContextColumnMessage.Loaded({ threadId, cards })),
-          // A server without the layout's read draws no column: it is never worth an error line beside the thread.
-          Effect.orElseSucceed(() => ContextColumnMessage.Loaded({ threadId, cards: [] })),
+          Effect.catch(error =>
+            Effect.succeed(
+              // A server without the layout's read draws no column: it is never worth an error line beside the thread.
+              Predicate.isTagged(error, 'ResolutionError') || isNotExposed(error)
+                ? ContextColumnMessage.Loaded({ threadId, cards: [] })
+                : ContextColumnMessage.LoadFailed({
+                    threadId,
+                    message: Predicate.isTagged(error, 'TimeoutError')
+                      ? `the server did not answer within ${Duration.format(readBudget)}`
+                      : describeError(error),
+                  }),
+            ),
+          ),
         )
     }),
   )
@@ -233,7 +271,8 @@ const columnBase = {
 } as const
 
 const styles = {
-  column: css.class(columnBase, { height: '100%' }),
+  column: css.class(columnBase, { position: 'relative', height: '100%' }),
+  failed: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5 }),
   head: css.class({ display: 'flex', alignItems: 'center', gap: 1, minHeight: '28px', color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
   headTitle: css.class({ flex: 1, minWidth: 0 }),
   iconButton: css.class({
@@ -284,7 +323,7 @@ const styles = {
   }),
   chevron: css.class(iconBox, { transition: 'transform 120ms ease-out', '[aria-expanded="false"] > &': { transform: 'rotate(-90deg)' } }),
   icon: css.class(iconBox),
-  cardTitle: css.class({ flex: 'none' }),
+  cardTitle: css.class({ flex: 'none', color: 'fg' }),
   cardSummary: css.class({ flex: 1, minWidth: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'normal' }),
   settled: css.class({ width: '12px', height: '12px', marginRight: 0.5, verticalAlign: '-2px' }),
   /** A card that needs the person says so in its own header, once: the count is its only accent. */
@@ -553,6 +592,69 @@ const styles = {
     gap: 1,
     paddingTop: 1,
   }),
+  // The folded strip's cards, under its toggle: one 28 px icon each, a dot on the one that needs you or failed.
+  stripRule: css.class({ width: '16px', height: '1px', backgroundColor: 'border', marginBlock: 0.5 }),
+  stripSlot: css.class({ position: 'relative', display: 'flex', justifyContent: 'center', width: '100%' }),
+  stripIcon: css.class({
+    position: 'relative',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '32px',
+    height: '32px',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
+    '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+  }),
+  stripGlyph: css.class(iconBox, { width: '18px', height: '18px', color: 'inherit' }),
+  stripFlag: css.class({
+    position: 'absolute',
+    top: '4px',
+    right: '4px',
+    width: '6px',
+    height: '6px',
+    borderRadius: 'round',
+    backgroundColor: 'warning',
+    '&[data-flag="failed"]': { backgroundColor: 'danger' },
+  }),
+  // The card floating beside the strip: over the conversation, never moving it; it fades in after a short rest so a
+  // pointer passing over the strip shows nothing.
+  peek: css.class({
+    position: 'absolute',
+    top: 0,
+    // Flush with the strip: a gap between the icon and the float would close it on the way across.
+    right: '100%',
+    zIndex: 20,
+    width: '300px',
+    maxHeight: '60vh',
+    overflowY: 'auto',
+    padding: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'palette',
+    textAlign: 'left',
+    animation: 'enter 120ms ease-out 200ms both',
+  }),
+  // The edge the column is dragged by: a 12 px strip along its left border, inside the scroll so nothing clips it.
+  edge: css.class({
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: '12px',
+    zIndex: 2,
+    overflow: 'hidden',
+    '& [data-part="column-line"]': { left: 0 },
+  }),
   badge: css.class({
     minWidth: '16px',
     paddingInline: 0.5,
@@ -562,6 +664,9 @@ const styles = {
     fontSize: 'xs',
     textAlign: 'center',
   }),
+  // A phone hides the strip while it only says Where (machine, folder, Open in editor): the folder is in the composer's ⋯,
+  // and an editor would open on the server's screen. Another card (a plan, a question) still shows it.
+  stripRow: css.class({ phoneLayout: { '&:has(> [data-tip="Where"])': { display: 'none' } } }),
   strip: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -701,7 +806,7 @@ const rowView = (h: H, row: Cards[number]['rows'][number], now: number) => {
   // A row with an avatar reads as the panel's: who and when on a meta line under its words, no right-hand column.
   // A settled row with its answer is the transcript's decision row: the asker's mark and the question, muted, then
   // "✓ You answered · now" on one line and the answer whole on its own line below, as the transcript draws it.
-  const decision = tone === 'done' && row.detail !== null
+  const decision = tone === 'done' && row.detail !== null && row.avatar !== null
   const withMeta = row.avatar !== null || decision
   const metaUnder = linked || withMeta
   const valuePieces = () =>
@@ -723,7 +828,7 @@ const rowView = (h: H, row: Cards[number]['rows'][number], now: number) => {
     h.span
       .class(classes(styles.markCell, styles.decisionMarkCell))
       .attr('aria-hidden', 'true')
-      .children(askerBrand === null ? null : BrandMarks.mark(h, { brand: askerBrand, size: 'sm' }).attr('data-part', 'context-row-asker')),
+      .children(askerBrand !== null && BrandMarks.mark(h, { brand: askerBrand, size: 'sm' }).attr('data-part', 'context-row-asker')),
     h.span.class(srOnly).children(row.state ?? ''),
     h.span.class(styles.rowText).children(
       h.span.class(classes(styles.decisionAsked, styles.rowClamp)).attr('data-tip', row.label).attr('data-tip-when', 'cut').children(row.label),
@@ -763,15 +868,13 @@ const rowView = (h: H, row: Cards[number]['rows'][number], now: number) => {
             .attr('data-tip', row.label)
             .attr('data-tip-when', 'cut')
             .children(row.label),
-          row.detail === null
-            ? null
-            : h.span.class(classes(styles.rowDetail, truncate)).attr('data-tip', row.detail).attr('data-tip-when', 'cut').children(row.detail),
-          !withMeta || linked || value === ''
-            ? null
-            : h.span
-                .class(styles.rowMeta)
-                .attr('data-part', 'context-row-meta')
-                .children(...valuePieces()),
+          row.detail !== null &&
+            h.span.class(classes(styles.rowDetail, truncate)).attr('data-tip', row.detail).attr('data-tip-when', 'cut').children(row.detail),
+          !(!withMeta || linked || value === '') &&
+            h.span
+              .class(styles.rowMeta)
+              .attr('data-part', 'context-row-meta')
+              .children(...valuePieces()),
         ),
         // A row with work under it says its value on that line ("5m · commit 373bd54b"), so it reads as one more meta line.
         metaUnder
@@ -783,12 +886,11 @@ const rowView = (h: H, row: Cards[number]['rows'][number], now: number) => {
       ]
   const open = row.open
   return h.li.attr('data-state', tone).children(
-    row.divider === null
-      ? null
-      : h.div
-          .class(styles.divider)
-          .attr('data-part', 'context-row-divider')
-          .children(h.span.class(styles.dividerLabel).children(row.divider), h.span.class(styles.dividerLine).attr('aria-hidden', 'true')),
+    row.divider !== null &&
+      h.div
+        .class(styles.divider)
+        .attr('data-part', 'context-row-divider')
+        .children(h.span.class(styles.dividerLabel).children(row.divider), h.span.class(styles.dividerLine).attr('aria-hidden', 'true')),
     open === null
       ? h.div.class(classes(styles.row, decision && styles.decisionRow)).children(...children)
       : h.button
@@ -798,34 +900,33 @@ const rowView = (h: H, row: Cards[number]['rows'][number], now: number) => {
           .on('click', ContextColumnMessage.PressedRow({ command: open.command, input: open.input }))
           .children(...children),
     // The work a row names, under its words and outside its press: a commit id reads as a link and is one.
-    row.links.length === 0
-      ? null
-      : h.ul
-          .class(styles.rowLinks)
-          .attr('data-avatar', row.avatar === null ? undefined : '')
-          .children(
-            ...Meta.join(
-              [
-                value === ''
-                  ? null
-                  : h.li
-                      .class(styles.rowValueInline)
-                      .attr('data-part', 'context-row-value')
-                      .children(...valuePieces()),
-                ...row.links.map((link, index) =>
-                  h.li.key(`${link.command}:${link.label}:${String(index)}`).children(
-                    h.button
-                      .attr('type', 'button')
-                      .class(styles.rowLink)
-                      .attr('data-part', 'context-row-link')
-                      .on('click', ContextColumnMessage.PressedRow({ command: link.command, input: link.input }))
-                      .children(link.label),
-                  ),
+    row.links.length !== 0 &&
+      h.ul
+        .class(styles.rowLinks)
+        .attr('data-avatar', row.avatar === null ? undefined : '')
+        .children(
+          ...Meta.join(
+            [
+              value === ''
+                ? null
+                : h.li
+                    .class(styles.rowValueInline)
+                    .attr('data-part', 'context-row-value')
+                    .children(...valuePieces()),
+              ...row.links.map((link, index) =>
+                h.li.key(`${link.command}:${link.label}:${String(index)}`).children(
+                  h.button
+                    .attr('type', 'button')
+                    .class(styles.rowLink)
+                    .attr('data-part', 'context-row-link')
+                    .on('click', ContextColumnMessage.PressedRow({ command: link.command, input: link.input }))
+                    .children(link.label),
                 ),
-              ],
-              () => h.li.class(Meta.sep).attr('aria-hidden', 'true').children('·'),
-            ),
+              ),
+            ],
+            () => h.li.class(Meta.sep).attr('aria-hidden', 'true').children('·'),
           ),
+        ),
   )
 }
 
@@ -866,9 +967,9 @@ const cardView = (
                 // The count that needs the person is the card's one accent; its other line takes the quiet spot. A card
                 // that declares its work done (`settled`) leads it with the answered check, as the strip does.
                 .children(
-                  card.needs === null && card.settled !== undefined
-                    ? h.span.class(classes(marks.done, styles.settled)).attr('data-part', 'context-card-settled').attr('aria-hidden', 'true')
-                    : null,
+                  card.needs === null &&
+                    card.settled !== undefined &&
+                    h.span.class(classes(marks.done, styles.settled)).attr('data-part', 'context-card-settled').attr('aria-hidden', 'true'),
                   summary,
                 ),
           card.delta === null
@@ -915,8 +1016,8 @@ const cardView = (
         .attr('data-part', 'context-card-head')
         .on('click', ContextColumnMessage.PressedFold({ card: card.id, folded: !options.folded }))
         .children(h.span.class(classes(styles.chevron, iconMasks.chevronDown)).attr('aria-hidden', 'true'), ...headWords),
-      options.folded ? null : anchor,
-      options.folded ? null : bodyView(h, card, options),
+      !options.folded && anchor,
+      !options.folded && bodyView(h, card, options),
     )
 }
 
@@ -978,7 +1079,7 @@ const actionView = (
     .attr('data-primary', action.primary ? '' : undefined)
     .attr('data-quiet', action.quiet ? '' : undefined)
     .on('click', ContextColumnMessage.PressedRow({ command: action.command, input: action.input }))
-    .children(icon === undefined ? null : h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'), action.title)
+    .children(icon !== undefined && h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'), action.title)
   if (!opensPanel(action.command) || !action.places) return button
   const kind = typeof action.input['kind'] === 'string' ? action.input['kind'] : ''
   const open = placing === key
@@ -1073,16 +1174,15 @@ const bodyView = (
     .attr('data-part', 'context-card-body')
     .children(
       ...card.facts.map(fact => factView(h, fact, options.copied)),
-      card.facts.length > 0 && shown.length > 0 ? h.div.class(styles.rule).attr('aria-hidden', 'true') : null,
-      shown.length === 0 ? null : h.ul.class(styles.rows).children(...shown.map(row => rowView(h, row, options.now))),
-      card.rows.length > rowsShown ? h.span.class(styles.more).children(`${card.rows.length - rowsShown} more`) : null,
+      card.facts.length > 0 && shown.length > 0 && h.div.class(styles.rule).attr('aria-hidden', 'true'),
+      shown.length !== 0 && h.ul.class(styles.rows).children(...shown.map(row => rowView(h, row, options.now))),
+      card.rows.length > rowsShown && h.span.class(styles.more).children(`${card.rows.length - rowsShown} more`),
       // A card whose actions the phone sheet pins in its footer does not draw them a second time.
-      card.actions.length === 0 || options.pinned === card.id
-        ? null
-        : h.div
-            .class(styles.actions)
-            .attr('data-quiet', card.actions.every(action => action.quiet) ? '' : undefined)
-            .children(...card.actions.map(action => actionView(h, card, action, { scope: options.id, placing: options.placing, phone: options.phone }))),
+      !(card.actions.length === 0 || options.pinned === card.id) &&
+        h.div
+          .class(styles.actions)
+          .attr('data-quiet', card.actions.every(action => action.quiet) ? '' : undefined)
+          .children(...card.actions.map(action => actionView(h, card, action, { scope: options.id, placing: options.placing, phone: options.phone }))),
     )
 }
 
@@ -1176,8 +1276,77 @@ const loadingView = (h: H) =>
     .class(Ui.skeletonStack)
     .children(...Ui.skeletonWidths.map(width => h.div.class(classes(Ui.skeletonBar, width))))
 
+/** A read that failed before any card answered: why, and Retry, in the frame the skeleton held. */
+const failedView = (h: H, failure: string) =>
+  h.div
+    .attr('data-part', 'context-failed')
+    .attr('role', 'status')
+    .class(styles.failed)
+    .children(
+      h.p.class(Ui.stateText).children(`Could not read the thread context: ${failure}`),
+      h.button
+        .attr('type', 'button')
+        .attr('data-part', 'context-retry')
+        .class(buttonClasses.ghostSm)
+        .on('click', ContextColumnMessage.PressedRetry())
+        .children('Retry'),
+    )
+
 /** A thread no card has anything to say about keeps the frame its measure already took, and says why it is empty. */
 const emptyView = (h: H) => h.p.class(Ui.stateText).attr('data-part', 'context-empty').children('Nothing to show for this thread yet.')
+
+/**
+ * One card's icon in the folded strip (VS Code's activity bar, Linear's collapsed rail): the card's own icon, a dot when it
+ * needs you or failed, its title and summary as its name. Resting on it floats the card itself beside the strip, over the
+ * conversation and never moving it; pressing pins the column open on that card.
+ */
+const stripIconView = (h: H, model: ContextColumnModel, card: Cards[number], options: { readonly id: string; readonly phone: boolean }) => {
+  const icon = iconOf(card.icon) ?? iconMasks.sidebar
+  const failed = card.rows.some(row => markTone(row.state) === 'failed')
+  const flag = card.needs !== null ? 'needs' : failed ? 'failed' : undefined
+  const name = [card.title, card.needs ?? card.summary ?? ''].filter(each => each !== '').join(': ')
+  const peeking = model.peek === card.id
+  return h.div
+    .key(`strip:${card.id}`)
+    .class(styles.stripSlot)
+    .attr('data-part', 'context-strip-slot')
+    .on('mouseleave', ContextColumnMessage.Peeked({ card: '' }))
+    .children(
+      h.button
+        .attr('type', 'button')
+        .class(styles.stripIcon)
+        .attr('data-part', 'context-strip-icon')
+        .attr('data-card', card.id)
+        .attr('data-flag', flag)
+        .attr('aria-label', name)
+        .attr('aria-expanded', peeking ? 'true' : 'false')
+        .on('mouseenter', ContextColumnMessage.Peeked({ card: card.id }))
+        .on('focus', ContextColumnMessage.Peeked({ card: card.id }))
+        .on('click', ContextColumnMessage.PressedStripIcon({ card: card.id }))
+        .children(
+          h.span.class(classes(styles.stripGlyph, icon)).attr('aria-hidden', 'true'),
+          flag !== undefined && h.span.class(styles.stripFlag).attr('data-flag', flag).attr('aria-hidden', 'true'),
+        ),
+      peeking &&
+        h.div
+          .class(styles.peek)
+          .attr('data-part', 'context-peek')
+          .attr('role', 'dialog')
+          .attr('aria-label', card.title)
+          .children(
+            cardView(h, card, {
+              folded: false,
+              now: model.now,
+              id: options.id,
+              placing: model.placing,
+              copied: model.copied,
+              phone: options.phone,
+              pinned: '',
+              single: true,
+            }),
+          ),
+    )
+}
 
 /**
  * The column, drawn from the device's fold and never from its cards: the frame takes its 320 px (or its 40 px toggle) on the
@@ -1204,7 +1373,9 @@ const columnView = (h: H, model: ContextColumnModel, props: Props) => {
           .attr('data-tip-side', 'left')
           .on('click', ContextColumnMessage.PressedToggle({ open: true }))
           .children(h.span.class(classes(styles.icon, iconMasks.sidebar)).attr('aria-hidden', 'true')),
-        needing === 0 ? null : h.span.class(styles.badge).attr('data-part', 'context-badge').children(String(needing)),
+        needing !== 0 && h.span.class(styles.badge).attr('data-part', 'context-badge').children(String(needing)),
+        model.loaded && cards.length > 0 && h.span.class(styles.stripRule).attr('aria-hidden', 'true'),
+        ...(model.loaded ? cards.map(card => stripIconView(h, model, card, { id, phone: props.phone })) : []),
       )
   return h.aside
     .attr('data-part', 'context-column')
@@ -1213,6 +1384,28 @@ const columnView = (h: H, model: ContextColumnModel, props: Props) => {
     .attr('aria-label', 'Thread context')
     .class(styles.column)
     .children(
+      // Its left edge (VS Code's secondary side bar): dragged, nudged or double-clicked back to the default width.
+      h.div
+        .class(styles.edge)
+        .attr('data-part', 'context-edge')
+        .children(
+          ColumnHandle(h, {
+            key: `context-handle:${props.panel}`,
+            props: {
+              id: `${id}-handle`,
+              width: props.width,
+              min: 240,
+              max: 520,
+              // The stage, not the column: its right edge is the column's, and its width is how far the column may grow.
+              scope: '[data-part="thread-stage"]',
+              track: null,
+              anchor: 'end',
+              label: 'Context column width',
+              tip: 'Drag to widen or narrow the context column; double-click to reset',
+            },
+            onEmit: event => ContextColumnMessage.Resized({ width: event.width }),
+          }),
+        ),
       h.div.class(styles.head).children(
         h.span.class(styles.headTitle).children('Context'),
         h.button
@@ -1229,7 +1422,7 @@ const columnView = (h: H, model: ContextColumnModel, props: Props) => {
         ? cards.length === 0
           ? [emptyView(h)]
           : cardsView(h, model, { id, folded: foldedOf(model, props), phone: props.phone, answering: props.answering })
-        : [loadingView(h)]),
+        : [model.failure === '' || model.reading ? loadingView(h) : failedView(h, model.failure)]),
     )
 }
 
@@ -1245,35 +1438,37 @@ const stripView = (h: H, model: ContextColumnModel, props: Props) => {
   const named = anchor === null ? text : `${text}, ${anchor}`
   const pinned = cards[0]
   const mark = needs ? 'waiting' : strip.settled ? 'done' : 'idle'
-  return h.div.attr('data-part', 'context-strip').children(
-    h.button
-      .attr('type', 'button')
-      .class(styles.strip)
-      .attr('aria-haspopup', 'dialog')
-      .attr('aria-expanded', model.sheet ? 'true' : 'false')
-      .attr('aria-label', `Thread context: ${named}`)
-      .attr('data-tip', named)
-      .attr('data-context-strip', props.panel)
-      .ref(StripButton)
-      .on('click', ContextColumnMessage.OpenedSheet({ open: true }))
-      .children(
-        // A card that declares its work done (`settled`, the Questions card once every one is answered) gives the strip the
-        // answered check, not the hollow pending ring.
-        h.span.class(marks[mark]).attr('data-part', 'context-strip-mark').attr('data-mark', mark).attr('aria-hidden', 'true'),
-        // One line: the short anchor gives way first ("since S…"), then what follows it, the count last.
-        h.span
-          .class(styles.stripLine)
-          .children(
-            h.span.class(classes(styles.stripText, truncate)).attr('data-part', 'context-strip-text').children(strip.text),
-            strip.anchor === null
-              ? null
-              : h.span.class(classes(styles.stripAnchor, truncate)).attr('data-part', 'context-strip-anchor').children(`\u00a0${strip.anchor}`),
-            strip.rest === '' ? null : h.span.class(classes(styles.stripRest, truncate)).children(`\u00a0· ${strip.rest}`),
-          ),
-        h.span.class(classes(styles.icon, iconMasks.chevronDown)).style({ transform: 'rotate(180deg)' }).attr('aria-hidden', 'true'),
-      ),
-    model.sheet
-      ? h.div.children(
+  return h.div
+    .class(styles.stripRow)
+    .attr('data-part', 'context-strip')
+    .children(
+      h.button
+        .attr('type', 'button')
+        .class(styles.strip)
+        .attr('aria-haspopup', 'dialog')
+        .attr('aria-expanded', model.sheet ? 'true' : 'false')
+        .attr('aria-label', `Thread context: ${named}`)
+        .attr('data-tip', named)
+        .attr('data-context-strip', props.panel)
+        .ref(StripButton)
+        .on('click', ContextColumnMessage.OpenedSheet({ open: true }))
+        .children(
+          // A card that declares its work done (`settled`, the Questions card once every one is answered) gives the strip the
+          // answered check, not the hollow pending ring.
+          h.span.class(marks[mark]).attr('data-part', 'context-strip-mark').attr('data-mark', mark).attr('aria-hidden', 'true'),
+          // One line: the short anchor gives way first ("since S…"), then what follows it, the count last.
+          h.span
+            .class(styles.stripLine)
+            .children(
+              h.span.class(classes(styles.stripText, truncate)).attr('data-part', 'context-strip-text').children(strip.text),
+              strip.anchor !== null &&
+                h.span.class(classes(styles.stripAnchor, truncate)).attr('data-part', 'context-strip-anchor').children(`\u00a0${strip.anchor}`),
+              strip.rest !== '' && h.span.class(classes(styles.stripRest, truncate)).children(`\u00a0· ${strip.rest}`),
+            ),
+          h.span.class(classes(styles.icon, iconMasks.chevronDown)).style({ transform: 'rotate(180deg)' }).attr('aria-hidden', 'true'),
+        ),
+      model.sheet &&
+        h.div.children(
           h.div
             .class(styles.scrim)
             .attr('aria-hidden', 'true')
@@ -1297,7 +1492,7 @@ const stripView = (h: H, model: ContextColumnModel, props: Props) => {
                 .children(h.span.class(styles.grabberBar).attr('aria-hidden', 'true')),
               h.div.class(classes(styles.sheetHead, cards.length === 1 && styles.sheetHeadFloat)).children(
                 // One card: the sheet is that card and its own header names it, so the sheet adds no second title.
-                cards.length === 1 ? null : h.span.class(styles.headTitle).attr('data-part', 'context-sheet-title').children('Context'),
+                cards.length !== 1 && h.span.class(styles.headTitle).attr('data-part', 'context-sheet-title').children('Context'),
                 h.button
                   .attr('type', 'button')
                   .class(classes(styles.iconButton, phoneTargets))
@@ -1321,29 +1516,57 @@ const stripView = (h: H, model: ContextColumnModel, props: Props) => {
                   }),
                 ),
               // The first card's actions (what the strip named) sit in the sheet's footer: never cut by the first stop.
-              pinned === undefined || pinned.actions.length === 0
-                ? null
-                : h.div
-                    .class(styles.sheetFooter)
-                    .attr('data-part', 'context-sheet-footer')
-                    .children(
-                      ...pinned.actions.map(action =>
-                        actionView(h, pinned, action, { scope: `context-sheet-${props.panel}-footer`, placing: model.placing, phone: true }),
-                      ),
+              !(pinned === undefined || pinned.actions.length === 0) &&
+                h.div
+                  .class(styles.sheetFooter)
+                  .attr('data-part', 'context-sheet-footer')
+                  .children(
+                    ...pinned.actions.map(action =>
+                      actionView(h, pinned, action, { scope: `context-sheet-${props.panel}-footer`, placing: model.placing, phone: true }),
                     ),
+                  ),
             ),
-        )
-      : null,
-  )
+        ),
+    )
 }
 
 const focusSheet = (open: boolean) => HtmlCommand.focus(open ? SheetCloseButton : StripButton, () => ContextColumnMessage.Focused())
 
-const withCards = (model: ContextColumnModel, cards: Cards): ContextColumnModel => ({ ...model, cards, loaded: true, order: orderOf(model.order, cards) })
+const withCards = (model: ContextColumnModel, cards: Cards): ContextColumnModel => ({
+  ...model,
+  cards,
+  loaded: true,
+  failure: '',
+  order: orderOf(model.order, cards),
+})
+
+type Update = Component.Update<ContextColumnModel, ContextColumnMessage, typeof ContextColumnEvents.Type, Props>
+
+/** One read at a time: an ask while one is out marks it stale, and the answer starts the next read. */
+const read = ($: Update, model: ContextColumnModel) =>
+  model.reading
+    ? $.set({ ...model, stale: true })
+    : $.set({ ...model, reading: true, stale: false }).run(LoadCards.make({ threadId: $.props.threadId, since: $.props.since }))
+
+const settled = ($: Update, model: ContextColumnModel) => (model.stale ? read($, { ...model, reading: false }) : $.set({ ...model, reading: false }))
 
 export const ContextColumnNoDeps = ContextColumnDef.make({
   init: $ => {
-    const empty = { cards: [], loaded: false, order: [], now: 0, sheet: false, sheetTall: false, placing: '', copied: '', answeredInPlace: false }
+    const empty = {
+      cards: [],
+      loaded: false,
+      reading: false,
+      stale: false,
+      failure: '',
+      order: [],
+      now: 0,
+      sheet: false,
+      sheetTall: false,
+      placing: '',
+      copied: '',
+      answeredInPlace: false,
+      peek: '',
+    }
     if ($.props.part === 'strip') {
       const known = cardChannels.of($.props.panel).current()
       return $.set(known === null ? empty : withCards(empty, known))
@@ -1373,23 +1596,26 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
         : false,
       timed ? Subscription.make('tick', ticks) : false,
       // The places menu closes itself on Escape (the kit's menu); this one is the sheet's.
-      $.model.sheet ? Subscription.make('escape', escapes) : false,
+      $.model.sheet || $.model.peek !== '' ? Subscription.make('escape', escapes) : false,
     ]
   },
   update: {
     Loaded: ($, { threadId, cards }) => {
-      if (threadId !== $.props.threadId) return $
+      // An answer for the thread the column showed before: the current one is read now.
+      if (threadId !== $.props.threadId) return settled($, { ...$.model, stale: true })
       cardChannels.of($.props.panel).publish(cards)
-      return $.set(withCards($.model, cards))
+      return settled($, withCards($.model, cards))
     },
+    LoadFailed: ($, { threadId, message }) => settled($, { ...$.model, stale: $.model.stale || threadId !== $.props.threadId, failure: message }),
+    PressedRetry: $ => read($, { ...$.model, failure: '' }),
     Received: ($, { cards }) => $.set(withCards($.model, cards)),
-    Refresh: $ => $.run(LoadCards.make({ threadId: $.props.threadId, since: $.props.since })),
+    Refresh: $ => read($, $.model),
     // Codex-ask12: the card stopped answering in place because the question was answered; the folded card still held
     // "1 waiting" from its last read until the next tool call or the 30 s tick.
     AnsweringChanged: ($, { answering }) => {
       if (answering) return $.evolve({ answeredInPlace: true })
       if (!$.model.answeredInPlace) return $.evolve({})
-      return $.evolve({ answeredInPlace: false }).run(LoadCards.make({ threadId: $.props.threadId, since: $.props.since }))
+      return read($, { ...$.model, answeredInPlace: false })
     },
     Ticked: ($, { now }) => $.evolve({ now }),
     PressedToggle: ($, { open }) => $.emit(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open } })),
@@ -1402,7 +1628,17 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
     Copied: ($, { label, copied }) => $.evolve({ copied: copied ? label : '' }),
     OpenedSheet: ($, { open }) => $.evolve({ sheet: open, sheetTall: false }).run(focusSheet(open)),
     ToggledSheet: $ => $.evolve({ sheetTall: !$.model.sheetTall }),
-    PressedKey: $ => ($.model.placing !== '' ? $.evolve({ placing: '' }) : $.evolve({ sheet: false }).run(focusSheet(false))),
+    PressedKey: $ => {
+      if ($.model.peek !== '') return $.evolve({ peek: '' })
+      return $.model.placing !== '' ? $.evolve({ placing: '' }) : $.evolve({ sheet: false }).run(focusSheet(false))
+    },
+    Peeked: ($, { card }) => $.evolve({ peek: card }),
+    // Pinned open on the card pressed: unfolded, then the column shown.
+    PressedStripIcon: ($, { card }) =>
+      $.evolve({ peek: '' })
+        .emit(ContextColumnEvents.Ran({ command: 'context.fold', input: { card, folded: false } }))
+        .emit(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open: true } })),
+    Resized: ($, { width }) => $.emit(ContextColumnEvents.Ran({ command: 'context.width', input: { width } })),
     Focused: $ => $,
   },
   view: (h, model) => (h.props.part === 'strip' ? stripView(h, model, h.props) : columnView(h, model, h.props)),

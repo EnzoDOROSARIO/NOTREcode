@@ -23,6 +23,7 @@ const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-file-store-' })
+
   return { home, directory: path.join(home, 'secrets'), file: path.join(home, 'secrets', 'store.json') }
 })
 
@@ -30,6 +31,7 @@ const scratch = Effect.gen(function* () {
 const store = Effect.gen(function* () {
   const where = yield* scratch
   const backend = yield* fileBackend({ home: where.home })
+
   return { backend, ...where }
 }).pipe(Effect.provide(NodeServices.layer))
 
@@ -37,6 +39,7 @@ const modeOf = (file: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const info = yield* fs.stat(file)
+
     return info.mode & 0o777
   })
 

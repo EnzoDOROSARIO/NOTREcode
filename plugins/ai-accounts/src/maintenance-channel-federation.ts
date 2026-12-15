@@ -1,4 +1,7 @@
-import { contribute, CurrentInvocation, defineOperation, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Clock, Effect, Layer, Option, Schema } from 'effect'
 import { HarnessUpdatePlan, HarnessUpdatePlanStale, HarnessUpdateReport, HarnessUpdateUnavailable } from './harness-update-schema.ts'
 import { harnessUpdate, harnessUpdatePlan } from './version-update-contract.ts'
@@ -73,36 +76,35 @@ const asPeerFacing = (operation: string, error: unknown): PeerFacingError => {
  * The grant check of the peer-facing pair: the caller the peer app authenticated, against the grants this machine holds,
  * for the CLIs it means to touch. A caller no grant covers is refused here, before anything is planned or installed.
  */
-const requireGranted = (input: { readonly providers?: ReadonlyArray<string> | undefined }) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const invocation = yield* CurrentInvocation
-    const answered = yield* kernel.invokeEncoded('harness.grants', {}).pipe(Effect.mapError(error => asPeerFacing('harness.grants', error)))
-    const decoded = yield* Schema.decodeUnknownEffect(GrantsAnswer)(answered).pipe(
-      Effect.mapError(
-        () =>
-          new HarnessUpdateUnavailable({
-            message: 'this machine could not read its own maintenance grants, so nothing was planned or updated.',
-            hint: 'Run `notre harness grants` on that machine: a store that cannot answer is not one to act on.',
-          }),
-      ),
-    )
-    const verdict = GrantPolicy.verdict({
-      grants: decoded.grants,
-      recipient: invocation.participant.id,
-      machineId: decoded.machineId,
-      providers: input.providers,
-      now: yield* Clock.currentTimeMillis,
-    })
-    if (verdict === 'valid') return
-    return yield* new MaintenanceRefused({
-      machineId: decoded.machineId,
-      recipient: invocation.participant.id,
-      verdict,
-      message: `no grant on this machine covers ${invocation.participant.id} (${verdict}), so nothing was planned or updated.`,
-      hint: grantHint({ verdict, recipient: invocation.participant.id }),
-    })
+const requireGranted = Effect.fn('granted require')(function* (input: { readonly providers?: ReadonlyArray<string> | undefined }) {
+  const kernel = yield* Kernel
+  const invocation = yield* CurrentInvocation
+  const answered = yield* kernel.invokeEncoded('harness.grants', {}).pipe(Effect.mapError(error => asPeerFacing('harness.grants', error)))
+  const decoded = yield* Schema.decodeUnknownEffect(GrantsAnswer)(answered).pipe(
+    Effect.mapError(
+      () =>
+        new HarnessUpdateUnavailable({
+          message: 'this machine could not read its own maintenance grants, so nothing was planned or updated.',
+          hint: 'Run `notre harness grants` on that machine: a store that cannot answer is not one to act on.',
+        }),
+    ),
+  )
+  const verdict = GrantPolicy.verdict({
+    grants: decoded.grants,
+    recipient: invocation.participant.id,
+    machineId: decoded.machineId,
+    providers: input.providers,
+    now: yield* Clock.currentTimeMillis,
   })
+  if (verdict === 'valid') return
+  return yield* new MaintenanceRefused({
+    machineId: decoded.machineId,
+    recipient: invocation.participant.id,
+    verdict,
+    message: `no grant on this machine covers ${invocation.participant.id} (${verdict}), so nothing was planned or updated.`,
+    hint: grantHint({ verdict, recipient: invocation.participant.id }),
+  })
+})
 
 /** The peer-facing preview: the grant check, then this machine's own `harness.updatePlan`. */
 const harnessFederatedPlan = defineOperation({
@@ -231,30 +233,29 @@ const ofPeerError = (peer: MaintenancePeer, operation: MaintenancePeerOperation,
 const peerOperationOf = (operation: MaintenancePeerOperation): string =>
   operation === 'harness.updatePlan' ? 'harness.federatedPlan' : operation === 'harness.update' ? 'harness.federatedUpdate' : 'harness.grants'
 
-const call = (
+const call = Effect.fn('ai-accounts call')(function* (
   kernel: Kernel['Service'],
   locate: PairedUrl,
   request: { readonly peer: MaintenancePeer; readonly operation: MaintenancePeerOperation; readonly input: unknown },
-): Effect.Effect<unknown, MaintenanceChannelFailure> =>
-  Effect.gen(function* () {
-    const peer = request.peer
-    const paired = yield* locate(peer)
-    if (Option.isNone(paired))
-      return yield* failure(
-        peer,
-        'unreachable',
-        `${peer.peerId} is enrolled without an address, and no pairing says where it answers, so nothing was sent to it.`,
-        `Pair it again (\`notre pair\`, then \`notre harness peer-enroll --peer-id ${peer.peerId} --kind ${peer.kind} --principal ${peer.principal} --machine-id ${peer.machineId} --yes\`), or enroll the address its \`notre serve\` listens on.`,
-      )
-    const input = yield* Schema.decodeUnknownEffect(Schema.Json)(request.input).pipe(
-      Effect.mapError(() =>
-        refused(peer, request.operation, 'it takes JSON', `Nothing was sent to ${peer.peerId}. Report this: the fleet builds its own payloads.`),
-      ),
+): Effect.fn.Return<unknown, MaintenanceChannelFailure> {
+  const peer = request.peer
+  const paired = yield* locate(peer)
+  if (Option.isNone(paired))
+    return yield* failure(
+      peer,
+      'unreachable',
+      `${peer.peerId} is enrolled without an address, and no pairing says where it answers, so nothing was sent to it.`,
+      `Pair it again (\`notre pair\`, then \`notre harness peer-enroll --peer-id ${peer.peerId} --kind ${peer.kind} --principal ${peer.principal} --machine-id ${peer.machineId} --yes\`), or enroll the address its \`notre serve\` listens on.`,
     )
-    return yield* kernel
-      .invokeEncoded('peers.ask', { url: paired.value, operation: peerOperationOf(request.operation), input })
-      .pipe(Effect.mapError(error => ofPeerError(peer, request.operation, error)))
-  })
+  const input = yield* Schema.decodeUnknownEffect(Schema.Json)(request.input).pipe(
+    Effect.mapError(() =>
+      refused(peer, request.operation, 'it takes JSON', `Nothing was sent to ${peer.peerId}. Report this: the fleet builds its own payloads.`),
+    ),
+  )
+  return yield* kernel
+    .invokeEncoded('peers.ask', { url: paired.value, operation: peerOperationOf(request.operation), input })
+    .pipe(Effect.mapError(error => ofPeerError(peer, request.operation, error)))
+})
 
 const makeFederatedPeers = (kernel: Kernel['Service'], locate: PairedUrl): MaintenancePeersShape => ({
   invoke: request => call(kernel, locate, request),

@@ -39,7 +39,7 @@ check "no vitest cache key: LAND_VITEST_CACHE_DIR stays unset; shard keys come f
 echo "LANDER_VITEST_CACHE_DIR=$T/vcache" >>"$T/conf/lander.conf"
 cache=$(LAND_SOURCE_ONLY=1 bash -c '. "$1"; echo "$LAND_VITEST_CACHE_DIR"' _ "$LG")
 check "LANDER_VITEST_CACHE_DIR is exported as LAND_VITEST_CACHE_DIR" '[ "$cache" = "$T/vcache" ]'
-# A local run's scratch space (2026-12-08): on cachyos /tmp is a 7.8 GB tmpfs under fleet.minFreeDiskMb's 8 GB floor, so
+# A local run's scratch space (2026-12-08): on build-box /tmp is a 7.8 GB tmpfs under fleet.minFreeDiskMb's 8 GB floor, so
 every fleet placement test failed on main and a full /tmp broke the reruns and the leak check. LANDER_LOCAL_TMP moves the
 whole gate's temp root onto the gate volume; unset keeps the host's own.
 echo "LANDER_LOCAL_TMP=$T/gate-tmp" >>"$T/conf/lander.conf"
@@ -90,20 +90,28 @@ printf '{"projects":{"unit":{"files":{"a.test.ts":{"duration":9000000}}}}}' >"$T
 printf 'cp "%s/gates/select.note" "%s/note-during-shards"\nmkdir -p "$2"; echo 0 >"$2/rc"\n' "$T" "$T" >"$T/work/tooling/land-shard/shard-unit.sh"
 LAND_SOURCE_ONLY=1 LAND_W="$T/work" PATH="$T/sbin:$PATH" bash -c '. "$1"; cd "$2" && unit_tests' _ "$LG" "$T/work" >/dev/null 2>&1
 check "a sharded selection says FULL in select.note before its shards start" 'grep -q "FULL" "$T/note-during-shards"'
-# LANDER_NO_SHARD=1 (the queue host as last resort): a refused selection runs the whole unit project here, on
-# LANDER_MAX_WORKERS workers, and never calls shard-unit.sh.
+# LANDER_NO_SHARD=1 (the queue host as last resort): a refused selection runs a bounded list here, on
+# LANDER_MAX_WORKERS workers, never the whole unit project and never shard-unit.sh (owner target, 2026-12-13).
 mkdir -p "$T/nbin"; real_node=$(command -v node)
-printf '#!/usr/bin/env bash
-case "$1" in tooling/test-select/main.ts) echo %s ;; *) exec %s "$@" ;; esac
-' \
+printf '#!/usr/bin/env bash\ncase "$1" in tooling/test-select/main.ts) echo %s ;; *) exec %s "$@" ;; esac\n' \
   "'{\"_tag\":\"Full\",\"reason\":\"toolchain\",\"paths\":[\"pnpm-lock.yaml\"]}'" "$real_node" >"$T/nbin/node"
-printf '#!/usr/bin/env bash
-echo "pnpm $*" >>"%s/pnpm.log"
-' "$T" >"$T/nbin/pnpm"; chmod +x "$T/nbin/"*
+printf '{"projects":{"unit":{"files":{"a.test.ts":{"duration":5000}}}}}' >"$T/x/map/results.json"
+cat >"$T/nbin/pnpm" <<EOF
+#!/usr/bin/env bash
+echo "pnpm \$*" >>"$T/pnpm.log"
+case "\$1 \$2" in
+  "exec vitest")
+    case "\$*" in
+      *list*) for a in "\$@"; do case "\$a" in --json=*) j=\${a#--json=} ;; esac; done
+              printf '[{"file":"$T/work/a.test.ts"}]' >"\${j:?}" ;;
+    esac ;;
+esac
+EOF
+chmod +x "$T/nbin/"*
 printf 'LANDER_NO_SHARD=1\nLANDER_MAX_WORKERS=4\n' >>"$T/conf/lander.conf"
-LAND_SOURCE_ONLY=1 PATH="$T/nbin:$PATH" bash -c '. "$1"; cd "$2" && unit_tests' _ "$LG" "$T/work" >/dev/null 2>&1
-check "no-shard: the whole unit project runs here on four workers" 'grep -qx "pnpm exec vitest run --project unit --maxWorkers=4" "$T/pnpm.log"'
-check "no-shard: the note says it ran here, unsharded" 'grep -q "^FULL here, unsharded (4 workers)" "$T/gates/select.note"'
+LAND_SOURCE_ONLY=1 LAND_W="$T/work" PATH="$T/nbin:$PATH" bash -c '. "$1"; unit_tests' _ "$LG" "$T/work" >/dev/null 2>&1
+check "no-shard: no shard is called, the bounded list runs here" '! grep -q "maxWorkers=4$" "$T/pnpm.log" && grep -q "vitest run --project unit --maxWorkers=4 a.test.ts" "$T/pnpm.log"'
+check "no-shard: the note says bounded and unsharded, never FULL" 'grep -q "^bounded, unsharded (4 workers)" "$T/gates/select.note"'
 # A killed child is the host's failure, not the line's (2026-12-10): the OOM killer takes tsrs, the step's log carries
 # `PlatformError: Unknown … signal: 'SIGKILL'`, and the gate retries once before naming the host — never `gate=typecheck`.
 export G=$T/gates-host

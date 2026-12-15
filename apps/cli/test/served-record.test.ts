@@ -22,6 +22,7 @@ const scratch = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-served-record-' })
   const home = path.join(root, 'home')
   yield* fs.makeDirectory(home, { recursive: true })
+
   return { fs, path, home, recordFile: path.join(home, 'servers', 'served.json') }
 })
 
@@ -33,6 +34,7 @@ const warningsOf = (effect: Effect.Effect<void, never, FileSystem.FileSystem | P
       if (logLevel === 'Warn' || logLevel === 'Error' || logLevel === 'Fatal') warnings.push(String(message))
     })
     yield* effect.pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })))
+
     return [...warnings]
   })
 

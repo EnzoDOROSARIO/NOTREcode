@@ -26,6 +26,7 @@ const runningPrefix = Effect.gen(function* () {
     return yield* Effect.die(
       new Error(`unshare --user --map-root-user --net does not run on this Linux box, so its network denial cannot be proven: check ${sysctls}`),
     )
+
   return Option.getOrThrow(prefix)
 })
 

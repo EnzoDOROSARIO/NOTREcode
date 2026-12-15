@@ -111,6 +111,7 @@ export const callerRootedAtOwner: Effect.Effect<boolean> = /* @__PURE__ */ Effec
   if ((yield* CallerGrant) !== undefined) return false
   if ((yield* CallerSession) !== undefined) return false
   let participant: Participant | undefined = (yield* CurrentInvocation).participant
+
   while (participant !== undefined) {
     if (participant.installation !== undefined) return false
     participant = participant.onBehalfOf

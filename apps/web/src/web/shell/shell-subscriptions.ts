@@ -1,11 +1,8 @@
 import { Subscription } from '@effect/ui'
 import type { TransportClient } from '@notrecode/transport/client'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
-import { agentsList } from '@notrecode/agent-loop/contracts'
-import { accountsList } from '@notrecode/ai-accounts/contracts'
 import { kernelStore } from '@notrecode/docklayout'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
-import { modelsList } from '@notrecode/models/contracts'
 import { threadsList, threadsWatch } from '@notrecode/threads/contracts'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { focusedThreadAttribute, followingAttribute } from '@notrecode/web-plugin/page-focus'
@@ -16,13 +13,10 @@ import { Clock, Effect, Option, Predicate, Queue, Schedule, Schema, Stream } fro
 import { BuildSkew } from '../build-skew.ts'
 import { describeError } from '../errors.ts'
 import { installEvents } from '../install.ts'
-import { composerRequests } from '../views/composer-requests.ts'
+import { composerRequests } from '@notrecode/web-plugin/composer-requests'
 import { KernelClient } from '../kernel-client.ts'
 import { PageUrl, type UrlStash } from '../url-state.ts'
 import { loadPaletteTools } from '../views/palette-tools.ts'
-import { Picker } from '../views/picker.ts'
-import { ThreadRow } from '@notrecode/threads/thread-row'
-import { FleetCatalog } from './thread/fleet-link.ts'
 import { followWebSettings } from '../web-settings.ts'
 import { ChromeParts } from './chrome-parts.ts'
 import { LayoutDevice } from './layout-device.ts'
@@ -31,12 +25,14 @@ import type { ShellRegistry } from './shell-layout.ts'
 import { ownsAltArrows } from './alt-arrows.ts'
 import { editable, sequenceIdle, sequenceKeys, sequenceStep } from './key-sequence.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
+import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { RegionLayout, ShellMessage, type ShellMessages, type ShellModel } from './shell-model.ts'
 import { type Place, ShellRead } from './shell-read.ts'
 import type { ShellActions, ShellUpdate } from './shell-update.ts'
 import { TabMenu } from './tab-menu.ts'
 import { ThemeMessage, ThemePart } from './theme-part.ts'
-import { ThreadPanelPart } from './thread/thread-panel-part.ts'
+import { ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
+import { PaletteChild } from './children.ts'
 
 const connectionClock = Stream.tick('1 second').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => ShellMessage.ConnectionTicked({ now }))))
 
@@ -165,12 +161,9 @@ const longPress = (registry: ShellRegistry): Stream.Stream<ShellMessage> =>
  * is open: the keys the page answers outside a field's own. The drawer's Escape is here too: the focus may still be on
  * the button that opened it. `/` outside a field goes to the thread search (Linear's), and Alt+↑/↓ to the previous or
  * next thread (Slack's, VS Code's). While the focused thread replays, `,` and `.` step its events and Escape goes back
- * to live (`WebCommands.keys` decides which, from the frame).
+ * to live (`WebCommands.keys(actions)` decides which, from the frame).
  */
-const keys = (
-  open: { readonly palette: boolean; readonly picker: boolean; readonly sidebar: boolean; readonly replay: boolean; readonly following: boolean },
-  registry: ShellRegistry,
-) =>
+const keys = (open: { readonly palette: boolean; readonly sidebar: boolean; readonly replay: boolean; readonly following: boolean }, registry: ShellRegistry) =>
   Stream.fromEventListener<KeyboardEvent>(document, 'keydown').pipe(
     Stream.flatMap((event): Stream.Stream<ShellMessage> => {
       const plainMod = isMod(event) && !event.altKey && !event.shiftKey
@@ -185,7 +178,8 @@ const keys = (
       }
       // The palette's body answers its own Escape (back one level from a row's actions or their form, then closed): it
       // has already redrawn by now, so the press it answered is known by its cancelled default, not by where it landed.
-      if (event.key === 'Escape' && !event.defaultPrevented && (open.palette || open.picker || open.sidebar)) {
+      // The model seat's picker answers its own Escape (its popover's close).
+      if (event.key === 'Escape' && !event.defaultPrevented && (open.palette || open.sidebar)) {
         event.preventDefault()
         return Stream.make(ShellMessage.PressedShortcut({ keys: 'Escape', from: '' }))
       }
@@ -232,7 +226,7 @@ const keys = (
 
 /**
  * `G` then `N` / `G` then `S` anywhere outside a field: a sequence, folded by `key-sequence.ts` on the events' own
- * timestamps, then answered as the key it is -- `PressedShortcut` runs whatever `WebCommands.keys` binds `G N` to. Only
+ * timestamps, then answered as the key it is -- `PressedShortcut` runs whatever `WebCommands.keys(actions)` binds `G N` to. Only
  * the second key is the page's, so the first `G` stays a key the focused field or list may still want.
  */
 const sequences = (registry: ShellRegistry): Stream.Stream<ShellMessage> =>
@@ -338,6 +332,11 @@ const settingsPlacement = followWebSettings(['web.settingsOpensIn']).pipe(
   Stream.map(([opensIn]) => ShellMessage.ReceivedSettingsPlacement({ opensIn: opensIn === 'overlay' ? 'overlay' : 'tab' })),
 )
 
+/** The main area's tab cap (`web.maxTabs`), followed live. */
+const maxTabs = followWebSettings(['web.maxTabs']).pipe(
+  Stream.map(([max]) => ShellMessage.GotPanelsMessage({ message: LayoutMessage.SetMaxTabs({ max: typeof max === 'number' ? max : 8 }) })),
+)
+
 const decodeRegionLayout = Schema.decodeUnknownOption(RegionLayout)
 
 const decodePanelNames = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.String))
@@ -425,7 +424,7 @@ export interface ShellSubscriptionOptions {
   }) => Effect.Effect<PluginUiLoaded, unknown, KernelClient>
   /** The page's dialog surface: every open and settle becomes `DialogChanged`, so the Model holds what it shows. */
   readonly dialogs: DialogHost
-  /** The WebMCP bridge (`page-agent.ts`, a lazy chunk): it reads the newest Model and answers with the shell's messages. */
+  /** The WebMCP bridge (`@notrecode/webmcp/web/page-agent`, a lazy chunk): it reads the newest Model and answers with the shell's messages. */
   readonly pageAgent?:
     | ((options: { readonly messages: ShellMessages; readonly model: () => ShellModel }) => Stream.Stream<ShellMessage, never, KernelClient>)
     | undefined
@@ -446,12 +445,11 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
     }),
   )
   /** What the key listener reads at each press; the listener never restarts, so a key right after a close is kept. */
-  const overlays = { palette: false, picker: false, sidebar: false, replay: false, following: false }
+  const overlays = { palette: false, sidebar: false, replay: false, following: false }
 
   return (model: ShellModel): ReadonlyArray<Subscription.Subscription<ShellMessage, KernelClient>> => {
     latest = model
     overlays.palette = model.palette.open
-    overlays.picker = model.picker.open
     overlays.sidebar = model.sidebarOpen
     overlays.replay = (model.threads[model.currentPanel]?.threadView.scrub ?? null) !== null
     overlays.following = model.follow !== null
@@ -497,7 +495,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('follow', model.follow?.participant ?? '', participant =>
         participant === ''
           ? Stream.empty
-          : Stream.unwrap(Effect.promise(() => import('./follow.ts')).pipe(Effect.map(follow => follow.Follow.track(participant)))).pipe(
+          : Stream.unwrap(Effect.promise(() => import('@notrecode/presence/web/follow')).pipe(Effect.map(follow => follow.Follow.track(participant)))).pipe(
               Stream.map(heard =>
                 heard._tag === 'Moved'
                   ? ShellMessage.FollowMoved({ thread: heard.thread, panel: heard.panel, anchor: heard.anchor })
@@ -528,6 +526,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('thread-order', threadOrderChannel.changes.pipe(Stream.map(threads => ShellMessage.ReceivedThreadOrder({ threads: [...threads] })))),
       Subscription.make('threads-leaving', connected, on => (on ? threadsLeaving : Stream.empty)),
       Subscription.make('settings-placement', connected, on => (on ? settingsPlacement : Stream.empty)),
+      Subscription.make('max-tabs', connected, on => (on ? maxTabs : Stream.empty)),
       Subscription.make('region-layout', connected, on => (on ? regionLayout : Stream.empty)),
       Subscription.make('panel-names', connected, on => (on ? panelNames(options.registry) : Stream.empty)),
       // Read again on every Modified or search start, so a value written outside this page is listed.
@@ -537,6 +536,8 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
         ([on]) => (on ? settingsIndex : Stream.empty),
       ),
       Subscription.make('keys', keys(overlays, options.registry)),
+      // The model seat says when its picker opens or closes, so the page's state reports it as an overlay.
+      Subscription.make('seat-popover', composerSeat.open.changes.pipe(Stream.map(anchor => ShellMessage.ChangedSeatPopover({ anchor })))),
       // The kinds' counts restart with the kinds declaring one: a plugin turned on adds its pill, one turned off drops it.
       Subscription.make('panel-badges', JSON.stringify(badgeSources), () =>
         PanelBadgeCounts.counts(badgeSources).pipe(Stream.map(count => ShellMessage.ReceivedBadge(count))),
@@ -609,58 +610,24 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
             const client = yield* KernelClient
             const tools = yield* loadPaletteTools
             const answer = yield* tools.answer(client, request)
+
             return answer._tag === 'Failed' ? ShellMessage.PaletteFailed({ message: answer.message }) : ShellMessage.PaletteAnswered({ state: '' })
           }).pipe(Effect.catch(error => Effect.succeed(ShellMessage.PaletteFailed({ message: describeError(error) })))),
         )
       }),
       // The shell actions' chunk, fetched once right after boot: the palette lists them from the first ⌘K.
-      Subscription.make('shell-actions', Stream.fromEffect(options.shellActions.load.pipe(Effect.as(ShellMessage.LoadedShellActions())))),
+      // The shell actions' chunk, fetched once right after boot: the palette lists them from the first ⌘K. The palette's
+      // own body loads with it: a lazy child that loads on the first open painted an empty dialog for the seconds a dev
+      // server (or a cold chunk) takes, which is the "palette opens empty right after a turn" a person sees.
+      Subscription.make(
+        'shell-actions',
+        Stream.fromEffect(
+          options.shellActions.load.pipe(Effect.andThen(Effect.promise(() => PaletteChild.preload())), Effect.as(ShellMessage.LoadedShellActions())),
+        ),
+      ),
       // A palette row's or a key's command waiting on the actions' chunk: once it is here, the update runs it.
       Subscription.make('page-run', JSON.stringify(model.pageRun), () =>
         model.pageRun === null ? Stream.empty : Stream.fromEffect(options.shellActions.load.pipe(Effect.as(ShellMessage.LoadedShellActions()))),
-      ),
-      // Every open reads the catalog again: a plugin reload can add an agent or a model without a page reload. The agents
-      // come with the model ids their CLIs last reported (`includeModels`), else the ids AI accounts keeps for them;
-      // opening the picker never starts a CLI (owner round 37): a CLI nobody read shows `List models…`, whose pick reads it
-      // (`readModels`) once. The API providers' own lists come second: the picker shows what is known at once, then the
-      // lists the providers answered (`read`, one bounded request each).
-      // A paired server's thread runs on that machine: its picker lists that machine's agents, models and accounts, read
-      // through the server's link (`web.serverInvoke`), and never this one's (plugins/web-app/README.md).
-      Subscription.make(
-        'picker-catalog',
-        [model.picker.open, model.picker.readModels, ThreadRow.hostOf(ShellRead.currentThreadId(model))] as const,
-        ([open, readModels, host]) => {
-          if (!open) return Stream.empty
-          const catalog = (read: boolean) =>
-            Effect.gen(function* () {
-              const client = yield* KernelClient
-              const now = yield* Clock.currentTimeMillis
-              const agentsInput = readModels ? { includeModels: true, readModels: true } : { includeModels: true }
-              const [agents, models, accounts] = yield* Effect.all(
-                host === ''
-                  ? [
-                      client.invoke(agentsList, agentsInput),
-                      client.invoke(modelsList, read ? { read } : {}),
-                      client.invoke(accountsList, {}).pipe(Effect.orElseSucceed(() => [])),
-                    ]
-                  : [
-                      FleetCatalog.agents(host, agentsInput),
-                      FleetCatalog.models(host),
-                      FleetCatalog.accounts(host).pipe(
-                        Effect.provideService(KernelClient, client),
-                        Effect.orElseSucceed(() => []),
-                      ),
-                    ],
-                { concurrency: 'unbounded' },
-              )
-              return ShellMessage.PickerCatalog({ agents, models, accounts: accounts.map(view => Picker.account(view, now)) })
-            })
-          return Stream.concat(
-            Stream.fromEffect(catalog(false).pipe(Effect.catch(error => Effect.succeed(ShellMessage.PickerFailed({ message: describeError(error) }))))),
-            // A read that fails leaves the first answer on screen: the providers' kept lists are still a full catalog.
-            Stream.fromEffect(catalog(true)).pipe(Stream.catch(() => Stream.empty)),
-          )
-        },
       ),
       // The look an island asked for (the active profile's) repaints the theme (the person's own pick still wins); its
       // layout preset applies once per owner and preset on this browser, so a later rearrangement is not undone at reload.

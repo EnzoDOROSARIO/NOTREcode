@@ -40,22 +40,22 @@ const refusal = (cause: Cause.Cause<ProjectRefused>) =>
  * Resolves the project a request names: a project path is untrusted client input, so it must be absolute, exist and be
  * a directory (never boot a runtime for a file), and it is canonicalized so two spellings share one runtime.
  */
-const canonicalProject = (requested: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const refuse = (message: string) =>
-      new ProjectRefused({
-        reason: 'invalid-project',
-        message,
-        hint: 'Send ?project=<absolute path of a directory>; the shared server boots a runtime per project it hosts.',
-      })
-    if (!path.isAbsolute(requested)) return yield* refuse(`${requested} is not an absolute path`)
-    const resolved = yield* fs.realPath(requested).pipe(Effect.mapError(() => refuse(`${requested} does not exist`)))
-    const info = yield* fs.stat(resolved).pipe(Effect.mapError(() => refuse(`${requested} cannot be read`)))
-    if (info.type !== 'Directory') return yield* refuse(`${requested} is a ${info.type}, not a directory`)
-    return resolved
-  })
+const canonicalProject = Effect.fn('canonical project')(function* (requested: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const refuse = (message: string) =>
+    new ProjectRefused({
+      reason: 'invalid-project',
+      message,
+      hint: 'Send ?project=<absolute path of a directory>; the shared server boots a runtime per project it hosts.',
+    })
+  if (!path.isAbsolute(requested)) return yield* refuse(`${requested} is not an absolute path`)
+  const resolved = yield* fs.realPath(requested).pipe(Effect.mapError(() => refuse(`${requested} does not exist`)))
+  const info = yield* fs.stat(resolved).pipe(Effect.mapError(() => refuse(`${requested} cannot be read`)))
+  if (info.type !== 'Directory') return yield* refuse(`${requested} is a ${info.type}, not a directory`)
+
+  return resolved
+})
 
 /** The daemon-level operations a command with no project of its own may call: `notre server status|stop|restart|reload|unload`. */
 const daemonOperations = new Set(['server.info', 'server.drain', 'server.reload', 'server.unload'])
@@ -101,35 +101,35 @@ export type SharedServerApp = Effect.Effect<
  * `server.unload`, so `notre server status` reads a live daemon without booting a project for it, and a reload or unload
  * never needs the project runtime it closes. Any other operation without a project is the 400 it always was.
  */
-const daemonRequest = (options: SharedServerRouterOptions & { readonly request: HttpServerRequest.HttpServerRequest }) =>
-  Effect.gen(function* () {
-    const path = options.request.url.split('?')[0] ?? ''
-    if (options.request.method !== 'POST' || !path.startsWith('/invoke/')) return missingProject
-    const operation = path.slice('/invoke/'.length)
-    if (!daemonOperations.has(operation)) return missingProject
-    if (bearer(options.request.headers.authorization) !== options.token)
-      return respond(401, {
-        error: `${operation} needs the shared server token`,
-        hint: "Read the token from the slot's `token` file, or run `notre server status` from the installation that owns it.",
-      })
-    if (operation === 'server.info') return respond(200, yield* options.daemon.info)
-    if (operation === 'server.drain') {
-      yield* options.daemon.drain
-      return respond(200, {})
-    }
-    const body = yield* bodyOf(options.request)
-    if (Option.isNone(body)) return invalidBody(operation)
-    if (operation === 'server.reload') {
-      const input = Schema.decodeUnknownOption(ReloadInput)(body.value)
-      if (Option.isNone(input)) return invalidBody(operation)
-      const reloaded = yield* Effect.exit(options.runtimes.reload(input.value.project, { now: input.value.now === true }))
-      return Exit.isFailure(reloaded) ? refusal(reloaded.cause) : respond(200, {})
-    }
-    const input = Schema.decodeUnknownOption(UnloadInput)(body.value)
+const daemonRequest = Effect.fn('daemon request')(function* (options: SharedServerRouterOptions & { readonly request: HttpServerRequest.HttpServerRequest }) {
+  const path = options.request.url.split('?')[0] ?? ''
+  if (options.request.method !== 'POST' || !path.startsWith('/invoke/')) return missingProject
+  const operation = path.slice('/invoke/'.length)
+  if (!daemonOperations.has(operation)) return missingProject
+  if (bearer(options.request.headers.authorization) !== options.token)
+    return respond(401, {
+      error: `${operation} needs the shared server token`,
+      hint: "Read the token from the slot's `token` file, or run `notre server status` from the installation that owns it.",
+    })
+  if (operation === 'server.info') return respond(200, yield* options.daemon.info)
+  if (operation === 'server.drain') {
+    yield* options.daemon.drain
+    return respond(200, {})
+  }
+  const body = yield* bodyOf(options.request)
+  if (Option.isNone(body)) return invalidBody(operation)
+  if (operation === 'server.reload') {
+    const input = Schema.decodeUnknownOption(ReloadInput)(body.value)
     if (Option.isNone(input)) return invalidBody(operation)
-    const unloaded = yield* Effect.exit(options.runtimes.unload(input.value.project))
-    return Exit.isFailure(unloaded) ? refusal(unloaded.cause) : respond(200, {})
-  })
+    const reloaded = yield* Effect.exit(options.runtimes.reload(input.value.project, { now: input.value.now === true }))
+    return Exit.isFailure(reloaded) ? refusal(reloaded.cause) : respond(200, {})
+  }
+  const input = Schema.decodeUnknownOption(UnloadInput)(body.value)
+  if (Option.isNone(input)) return invalidBody(operation)
+  const unloaded = yield* Effect.exit(options.runtimes.unload(input.value.project))
+
+  return Exit.isFailure(unloaded) ? refusal(unloaded.cause) : respond(200, {})
+})
 
 /**
  * The daemon's single HTTP app: reads `?project=`, acquires that project's runtime (booting it on first use) and
@@ -138,15 +138,16 @@ const daemonRequest = (options: SharedServerRouterOptions & { readonly request: 
  * tell an attached terminal from an idle project. A request that names no project reaches the daemon-level routes above
  * and nothing else.
  */
-export const makeSharedServerRouter = (options: SharedServerRouterOptions): SharedServerApp =>
-  Effect.gen(function* () {
-    const request = yield* HttpServerRequest.HttpServerRequest
-    const requested = projectOf(request.url)
-    if (requested === undefined) return yield* daemonRequest({ ...options, request })
-    const resolved = yield* Effect.exit(canonicalProject(requested))
-    if (Exit.isFailure(resolved)) return refusal(resolved.cause)
-    const acquired = yield* Effect.exit(options.runtimes.acquire(resolved.value))
-    if (Exit.isFailure(acquired)) return refusal(acquired.cause)
-    const handle = acquired.value
-    return yield* handle.app.pipe(Effect.ensuring(options.runtimes.release(handle)))
-  })
+export const makeSharedServerRouter: (options: SharedServerRouterOptions) => SharedServerApp = Effect.fn('shared server request route')(function* (
+  options: SharedServerRouterOptions,
+) {
+  const request = yield* HttpServerRequest.HttpServerRequest
+  const requested = projectOf(request.url)
+  if (requested === undefined) return yield* daemonRequest({ ...options, request })
+  const resolved = yield* Effect.exit(canonicalProject(requested))
+  if (Exit.isFailure(resolved)) return refusal(resolved.cause)
+  const acquired = yield* Effect.exit(options.runtimes.acquire(resolved.value))
+  if (Exit.isFailure(acquired)) return refusal(acquired.cause)
+  const handle = acquired.value
+  return yield* handle.app.pipe(Effect.ensuring(options.runtimes.release(handle)))
+})

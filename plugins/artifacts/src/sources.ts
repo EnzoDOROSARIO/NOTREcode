@@ -45,7 +45,7 @@ const fromBase64 = (value: string, max: number) => {
  * every hop (redirects are followed by hand) passes `guardUrl`, and the body is read
  * as a bounded stream under one deadline, so a huge or endless body stops at `maxBytes`.
  */
-export const loadSource = <R>(options: {
+export const loadSource = Effect.fn('source load')(function* <R>(options: {
   readonly input: SourceInput
   readonly maxBytes: number
   readonly localSource:
@@ -60,52 +60,51 @@ export const loadSource = <R>(options: {
   readonly http: HttpClient.HttpClient
   readonly maxRedirects: number
   readonly fetchTimeoutSeconds: number
-}): Effect.Effect<Loaded, ArtifactRejected, R> =>
-  Effect.gen(function* () {
-    const input = options.input
-    const given = [input.path, input.url, input.base64, input.text].filter(value => value !== undefined)
-    if (given.length !== 1)
+}): Effect.fn.Return<Loaded, ArtifactRejected, R> {
+  const input = options.input
+  const given = [input.path, input.url, input.base64, input.text].filter(value => value !== undefined)
+  if (given.length !== 1)
+    return yield* reject(
+      'invalid-source',
+      given.length === 0 ? 'no source was given' : `${given.length} sources were given`,
+      'Pass exactly one of path, url, base64 or text.',
+    )
+  if (input.text !== undefined) {
+    const bytes = new TextEncoder().encode(input.text)
+    if (bytes.length > options.maxBytes) return yield* tooLarge(bytes.length, options.maxBytes)
+    return { bytes, name: input.name, declared: input.mediaType }
+  }
+  if (input.base64 !== undefined) {
+    const decoded = yield* fromBase64(input.base64, options.maxBytes)
+    if (decoded.bytes.length > options.maxBytes) return yield* tooLarge(decoded.bytes.length, options.maxBytes)
+    return { bytes: decoded.bytes, name: input.name, declared: input.mediaType ?? decoded.declared }
+  }
+  if (input.path !== undefined) {
+    if (options.localSource === undefined)
       return yield* reject(
-        'invalid-source',
-        given.length === 0 ? 'no source was given' : `${given.length} sources were given`,
-        'Pass exactly one of path, url, base64 or text.',
+        'blocked-path',
+        'local file sources are unavailable on this host',
+        'Send the file as base64 or text, or enable a local file source on the host.',
       )
-    if (input.text !== undefined) {
-      const bytes = new TextEncoder().encode(input.text)
-      if (bytes.length > options.maxBytes) return yield* tooLarge(bytes.length, options.maxBytes)
-      return { bytes, name: input.name, declared: input.mediaType }
-    }
-    if (input.base64 !== undefined) {
-      const decoded = yield* fromBase64(input.base64, options.maxBytes)
-      if (decoded.bytes.length > options.maxBytes) return yield* tooLarge(decoded.bytes.length, options.maxBytes)
-      return { bytes: decoded.bytes, name: input.name, declared: input.mediaType ?? decoded.declared }
-    }
-    if (input.path !== undefined) {
-      if (options.localSource === undefined)
-        return yield* reject(
-          'blocked-path',
-          'local file sources are unavailable on this host',
-          'Send the file as base64 or text, or enable a local file source on the host.',
-        )
-      const loaded = yield* options.localSource.read({ path: input.path, maxBytes: options.maxBytes })
-      if (loaded.bytes.length > options.maxBytes) return yield* tooLarge(loaded.bytes.length, options.maxBytes)
-      return { bytes: loaded.bytes, name: input.name ?? loaded.name, declared: input.mediaType }
-    }
-    const raw = input.url ?? ''
-    const url = URL.canParse(raw) ? new URL(raw) : undefined
-    if (url === undefined || (url.protocol !== 'http:' && url.protocol !== 'https:'))
-      return yield* reject('invalid-source', `${raw} is not an http(s) URL`, 'Pass an absolute http:// or https:// URL, or attach the file by path.')
-    return yield* fetchUrl({
-      url,
-      maxBytes: options.maxBytes,
-      http: options.http,
-      guardUrl: options.guardUrl,
-      maxRedirects: options.maxRedirects,
-      fetchTimeoutSeconds: options.fetchTimeoutSeconds,
-      name: input.name,
-      mediaType: input.mediaType,
-    })
+    const loaded = yield* options.localSource.read({ path: input.path, maxBytes: options.maxBytes })
+    if (loaded.bytes.length > options.maxBytes) return yield* tooLarge(loaded.bytes.length, options.maxBytes)
+    return { bytes: loaded.bytes, name: input.name ?? loaded.name, declared: input.mediaType }
+  }
+  const raw = input.url ?? ''
+  const url = URL.canParse(raw) ? new URL(raw) : undefined
+  if (url === undefined || (url.protocol !== 'http:' && url.protocol !== 'https:'))
+    return yield* reject('invalid-source', `${raw} is not an http(s) URL`, 'Pass an absolute http:// or https:// URL, or attach the file by path.')
+  return yield* fetchUrl({
+    url,
+    maxBytes: options.maxBytes,
+    http: options.http,
+    guardUrl: options.guardUrl,
+    maxRedirects: options.maxRedirects,
+    fetchTimeoutSeconds: options.fetchTimeoutSeconds,
+    name: input.name,
+    mediaType: input.mediaType,
   })
+})
 
 const redirectStatuses = new Set([301, 302, 303, 307, 308])
 
@@ -167,6 +166,7 @@ const fetchUrl = (options: {
         },
       ),
     )
+
     const bytes = new Uint8Array(chunks.size)
     let offset = 0
     for (const part of chunks.parts) {

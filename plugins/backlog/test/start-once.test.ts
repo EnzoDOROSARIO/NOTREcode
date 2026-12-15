@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type Participant } from '@notrecode/kernel'
+import { type Participant } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { threadsList } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, type Scope } from 'effect'
 import { backlogClaim, backlogCreate, backlogGet, backlogStart, type Item } from '../src/contracts.ts'
@@ -45,6 +46,7 @@ describe('backlog.start runs one attempt per item', () => {
 
           const linked = yield* Effect.gen(function* () {
             const read = yield* kernel.invoke(backlogGet, { id: item.id })
+
             return read.item
           })
           assert.deepStrictEqual(attemptsOf(linked, 'thread'), [attempt.threadId], 'one attempt thread')

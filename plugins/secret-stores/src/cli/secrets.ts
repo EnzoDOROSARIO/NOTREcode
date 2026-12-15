@@ -1,6 +1,6 @@
 import { Caller, CliSettings, Confirm, defineCliCommand, failure, Output, render } from '@notrecode/cli-plugin'
 import { presentation } from '@notrecode/cli-plugin/presentation'
-import { toolsList } from '@notrecode/mcp/contracts'
+import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { secretsList } from '@notrecode/runtime-contracts/secrets'
 import { secretsRemove, secretsSet } from '@notrecode/runtime-contracts/secret-backends'
@@ -23,6 +23,7 @@ const fromStdin = Effect.gen(function* () {
       ),
     ),
   )
+
   const trimmed = text.endsWith('\n') ? text.slice(0, -1) : text
   return trimmed.endsWith('\r') ? trimmed.slice(0, -1) : trimmed
 })
@@ -45,6 +46,7 @@ const readValue = Effect.gen(function* () {
   )
   const text = Redacted.value(typed)
   if (text.length === 0) return yield* noValue
+
   return Redacted.make(text)
 })
 

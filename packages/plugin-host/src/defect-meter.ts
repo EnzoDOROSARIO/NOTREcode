@@ -1,4 +1,4 @@
-import type { Contribution, EachContribution } from '@notrecode/kernel'
+import type { Contribution, EachContribution } from '@notrecode/kernel/contribution'
 import { Cause, Effect, Option, Stream, SubscriptionRef } from 'effect'
 
 type Spec = Contribution['spec']

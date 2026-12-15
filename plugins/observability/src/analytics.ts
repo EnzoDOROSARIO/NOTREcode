@@ -1,4 +1,6 @@
-import { CurrentInvocation, defineOperation, Kernel, type Invocation, type KernelShape } from '@notrecode/kernel'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import { TraceStoreError } from './traces-contracts.ts'
@@ -39,6 +41,7 @@ type AnalyticsQuery = typeof AnalyticsQuery.Type
 export const analyticsOperations = defineOperation({
   id: 'analytics.operations',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Latency and failure rate per operation for the calls the local trace store kept, busiest first: calls, failures, failure rate, p50 and p95 duration, and the plugin that serves each one today. Bounded to the 200 busiest operations and never reads a payload. Needs the tracing plugin with its store.',
   input: AnalyticsQuery,
@@ -125,6 +128,7 @@ export const operationAnalytics =
           p95Ms: toMs(row.p95Us),
         })),
       )
+
       const narrowed = input.plugin === undefined ? named : named.filter(row => row.plugin === input.plugin)
       return { operations: narrowed.slice(0, input.limit ?? 20) }
     })

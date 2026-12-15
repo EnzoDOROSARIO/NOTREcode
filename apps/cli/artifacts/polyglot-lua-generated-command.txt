@@ -1,4 +1,4 @@
-$ mao --json tags normalize --tags B --tags a
+$ notre --json tags normalize --tags B --tags a
 {
   "tags": [
     "a",

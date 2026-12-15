@@ -1,5 +1,6 @@
 import { openEnvelope } from '@notrecode/drop/seal'
-import { CurrentInvocation, Kernel, type Participant } from '@notrecode/kernel'
+import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Clock, Context, Duration, Effect, Fiber, Option, Redacted, Schema, Stream } from 'effect'
 import { Aead, Kdf, KeyAgreement, SecureRandom } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
@@ -181,11 +182,13 @@ export const makeRun = (deps: RunDeps) =>
           Effect.map(finished, done => ({ _tag: 'done' as const, done })),
           Effect.map(Fiber.join(watcher), () => ({ _tag: 'ended' as const })),
         )
+
         if (raced._tag === 'ended') return { exitCode: null, stdout: '', stderr: '', stoppedBy: 'lease-ended' as const }
         const [exit, stdout, stderr] = raced.done
         return { exitCode: exit._tag === 'Success' ? Number(exit.success) : null, stdout, stderr, stoppedBy: null }
       }),
     )
+
     values.clear()
     return { ...outcome, lease: answer.value.lease, waited: asked.waited }
   })

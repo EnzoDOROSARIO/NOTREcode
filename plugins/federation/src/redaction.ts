@@ -1,4 +1,4 @@
-import { Config, Effect, Option, Schema } from 'effect'
+import { Config, Effect, Match, Option, Schema } from 'effect'
 
 /**
  * What leaves an installation through federation passes these rules: every string in a peer call's input, every peer
@@ -6,7 +6,7 @@ import { Config, Effect, Option, Schema } from 'effect'
  * prefixes (the home directory by default); `Env` redacts the values of named environment variables; `Pattern` is any
  * regular expression.
  */
-export const RedactionRule = Schema.Union([
+const RedactionRule = Schema.Union([
   Schema.TaggedStruct('Secrets', {}),
   Schema.TaggedStruct('Paths', { prefixes: Schema.Array(Schema.NonEmptyString), replacement: Schema.optionalKey(Schema.String) }),
   Schema.TaggedStruct('Env', { names: Schema.Array(Schema.NonEmptyString) }),
@@ -17,9 +17,9 @@ export const RedactionRule = Schema.Union([
     replacement: Schema.optionalKey(Schema.String),
   }),
 ])
-export type RedactionRule = typeof RedactionRule.Type
+type RedactionRule = typeof RedactionRule.Type
 
-/** `federation.redaction` in the installation file. Default: on, with `Secrets` and the home directory as `~`. */
+/** `plugins.builtin.federation.config.redaction` in the installation file. Default: on, with `Secrets` and the home directory as `~`. */
 export const RedactionSettings = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean),
   /** Replaces the default rules; `Secrets` and the home path are not added back. */
@@ -82,10 +82,12 @@ const literalRule = (name: string, values: ReadonlyArray<string>, replacement: s
   return { name, apply: text => replaceAll(text, pattern, replacement) }
 }
 
-const compile = (rule: RedactionRule): Effect.Effect<ReadonlyArray<CompiledRule>> => {
-  switch (rule._tag) {
-    case 'Secrets':
-      return Effect.succeed(
+type Compiled = Effect.Effect<ReadonlyArray<CompiledRule>>
+
+const compile = (rule: RedactionRule): Compiled =>
+  Match.valueTags(rule, {
+    Secrets: (): Compiled =>
+      Effect.succeed(
         secretShapes.map(([name, pattern, format]) => ({
           name: `secrets:${name}`,
           apply: (text: string) =>
@@ -93,33 +95,33 @@ const compile = (rule: RedactionRule): Effect.Effect<ReadonlyArray<CompiledRule>
               format === undefined ? `[redacted:${name}]` : format(_match, groups),
             ),
         })),
-      )
-    case 'Paths': {
-      const compiled = literalRule('paths', rule.prefixes, rule.replacement ?? '~')
+      ),
+    Paths: (paths): Compiled => {
+      const compiled = literalRule('paths', paths.prefixes, paths.replacement ?? '~')
       return Effect.succeed(compiled === undefined ? [] : [compiled])
-    }
-    case 'Env':
-      return Effect.gen(function* () {
-        const values = yield* Effect.forEach(rule.names, name => Config.option(Config.String(name)).pipe(Effect.orElseSucceed(() => Option.none<string>())))
+    },
+    Env: (env): Compiled =>
+      Effect.gen(function* () {
+        const values = yield* Effect.forEach(env.names, name => Config.option(Config.String(name)).pipe(Effect.orElseSucceed(() => Option.none<string>())))
+
         const compiled = literalRule(
           'env',
           values.flatMap(value => (Option.isSome(value) ? [value.value] : [])),
           '[redacted:env]',
         )
         return compiled === undefined ? [] : [compiled]
-      })
-    case 'Pattern': {
-      const flags = (rule.flags ?? 'g').includes('g') ? (rule.flags ?? 'g') : `${rule.flags ?? ''}g`
-      const pattern = new RegExp(rule.pattern, flags)
+      }),
+    Pattern: (custom): Compiled => {
+      const flags = (custom.flags ?? 'g').includes('g') ? (custom.flags ?? 'g') : `${custom.flags ?? ''}g`
+      const pattern = new RegExp(custom.pattern, flags)
       return Effect.succeed([
         {
-          name: `pattern:${rule.name}`,
-          apply: text => replaceAll(text, new RegExp(pattern.source, pattern.flags), rule.replacement ?? `[redacted:${rule.name}]`),
+          name: `pattern:${custom.name}`,
+          apply: text => replaceAll(text, new RegExp(pattern.source, pattern.flags), custom.replacement ?? `[redacted:${custom.name}]`),
         },
       ])
-    }
-  }
-}
+    },
+  })
 
 export interface Redactor {
   readonly text: (text: string) => { readonly text: string; readonly redactions: number; readonly rules: ReadonlyArray<string> }
@@ -144,29 +146,29 @@ export const walkStrings = (value: Json, text: (input: string) => string): Json 
 const identity: Redactor = { text: text => ({ text, redactions: 0, rules: [] }), json: value => value }
 
 /** Builds the redactor once at setup: env values are read then, so a rule cannot leak a value set later. */
-export const makeRedactor = (settings: RedactionSettings | undefined): Effect.Effect<Redactor> =>
-  Effect.gen(function* () {
-    if (settings?.enabled === false) return identity
-    const home = yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
-    const defaults: ReadonlyArray<RedactionRule> = [
-      { _tag: 'Secrets' },
-      ...(Option.isSome(home) && home.value.length > 1 ? [{ _tag: 'Paths' as const, prefixes: [home.value], replacement: '~' }] : []),
-    ]
-    const rules = [...(settings?.rules ?? defaults), ...(settings?.extraRules ?? [])]
-    const compiled = (yield* Effect.forEach(rules, compile)).flat()
-    const text = (input: string) => {
-      let current = input
-      let redactions = 0
-      const fired: Array<string> = []
-      for (const rule of compiled) {
-        const result = rule.apply(current)
-        if (result.count > 0) {
-          redactions += result.count
-          fired.push(rule.name)
-          current = result.text
-        }
+export const makeRedactor = Effect.fn('redactor make')(function* (settings: RedactionSettings | undefined): Effect.fn.Return<Redactor> {
+  if (settings?.enabled === false) return identity
+  const home = yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+  const defaults: ReadonlyArray<RedactionRule> = [
+    { _tag: 'Secrets' },
+    ...(Option.isSome(home) && home.value.length > 1 ? [{ _tag: 'Paths' as const, prefixes: [home.value], replacement: '~' }] : []),
+  ]
+  const rules = [...(settings?.rules ?? defaults), ...(settings?.extraRules ?? [])]
+  const compiled = (yield* Effect.forEach(rules, compile)).flat()
+
+  const text = (input: string) => {
+    let current = input
+    let redactions = 0
+    const fired: Array<string> = []
+    for (const rule of compiled) {
+      const result = rule.apply(current)
+      if (result.count > 0) {
+        redactions += result.count
+        fired.push(rule.name)
+        current = result.text
       }
-      return { text: current, redactions, rules: fired }
     }
-    return { text, json: value => walkStrings(value, input => text(input).text) }
-  })
+    return { text: current, redactions, rules: fired }
+  }
+  return { text, json: value => walkStrings(value, input => text(input).text) }
+})

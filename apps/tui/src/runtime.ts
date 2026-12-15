@@ -1,5 +1,6 @@
 import type { Connection } from '@notrecode/sdk/client'
 import type { UiController } from '@notrecode/ui-control'
+import { type ActionOutcome, TerminalPairing } from '@notrecode/tui-mcp/terminal'
 import { Deferred, Effect, Fiber, PubSub, Queue, type Schema, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import type * as Commands from './app/commands.ts'
@@ -13,7 +14,6 @@ import { monoTheme, themeFor, type Theme } from './app/theme.ts'
 import { TuiControl } from './app/ui-control.ts'
 import type { Next } from './app/update.ts'
 import type { EditorOutcome } from './editor.ts'
-import { type ActionOutcome, pairingLoop } from './pairing.ts'
 import { type Frame, type Hit, view } from './app/view.ts'
 import { Canvas } from './render/screen.ts'
 import { attemptSwap, type HotCandidate, type Running, reasonOf } from './hot/swap.ts'
@@ -216,6 +216,7 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
           }
           const bytes = Paint.frame({ previous: lastScreen, next: frame.screen, depth: options.color, cursor: frame.cursor, previousCursor })
           if (bytes !== '') yield* terminal.display(bytes).pipe(Effect.ignore)
+
           lastScreen = frame.screen
           hits = frame.hits
           previousCursor = frame.cursor
@@ -426,7 +427,7 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
           if (paired !== undefined) yield* Fiber.interrupt(paired.fiber)
           paired = undefined
           if (pairing === undefined) return
-          const fiber = yield* Effect.forkScoped(pairingLoop({ connection, pairing, control, describe: () => TuiActions.describe(), invoke, drawn }))
+          const fiber = yield* Effect.forkScoped(TerminalPairing.loop({ connection, pairing, control, describe: () => TuiActions.describe(), invoke, drawn }))
           paired = { pairing, fiber }
         })
 

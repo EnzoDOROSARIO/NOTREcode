@@ -1,6 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { ConfigProvider, Effect, FileSystem, Path, Schema } from 'effect'
 import { installRequirements, installRequirementsContributions, makeRequirementsInstall } from '../src/requires-install.ts'
 
@@ -92,6 +95,7 @@ const scratch = Effect.gen(function* () {
   const plugin = path.join(root, 'plugins', 'fixture')
   yield* fs.makeDirectory(bin, { recursive: true })
   yield* fs.makeDirectory(plugin, { recursive: true })
+
   const executable = (name: string, body: string) => fs.writeFileString(path.join(bin, name), body).pipe(Effect.andThen(fs.chmod(path.join(bin, name), 0o755)))
   const manifest = (requires: FixtureRequires) => fs.writeFileString(path.join(plugin, 'notrecode.plugin.json'), JSON.stringify({ id: 'fixture', requires }))
   return { root, bin, plugin, executable, manifest, searchPath: `${bin}:/usr/bin:/bin` }

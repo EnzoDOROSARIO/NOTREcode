@@ -27,6 +27,7 @@ const daemonLog = (daemon: ChildProcessSpawner.ChildProcessHandle) =>
       Stream.runForEach(line => Ref.update(log, lines => [...lines, line])),
       Effect.forkScoped,
     )
+
     return log
   })
 
@@ -51,12 +52,14 @@ const readySlot = (options: { readonly home: string; readonly daemon: ChildProce
     // `repeat` keeps the `undefined` its predicate narrows away, so this branch is the type's way out, not a runtime one.
     const slot = yield* Effect.raceFirst(ready, exited)
     if (slot === undefined) return yield* Effect.fail(new Error('server.json did not appear'))
+
     return slot
   })
 
 const exitWithin = (child: ChildProcessSpawner.ChildProcessHandle, duration: `${number} seconds`) =>
   Effect.gen(function* () {
     const exit = yield* child.exitCode.pipe(Effect.timeoutOption(duration))
+
     return Option.getOrUndefined(Option.map(exit, code => Number(code)))
   })
 
@@ -252,11 +255,13 @@ describe('notre server run: one daemon, one runtime per project', () => {
               'the scripted turn never parked on its approval',
             )
             assert.deepStrictEqual((yield* client.invoke(runsDriving, {})).runIds, [], 'a parked run holds no lease')
+
             return started.runId
           }),
         )
 
         // Two idle windows later, without any connection, the project must still be loaded: reconnecting boots nothing.
+        // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- proves a non-event (no unload) across the daemon's real idle window; no signal exists for it
         yield* Effect.sleep('2500 millis')
         yield* Effect.scoped(
           Effect.gen(function* () {
@@ -268,6 +273,7 @@ describe('notre server run: one daemon, one runtime per project', () => {
 
         // Cancel the run: nothing holds the project now, so it unloads and the next attach boots it again.
         yield* Effect.scoped(attach().pipe(Effect.flatMap(client => client.invoke(runsCancel, { runId }))))
+        // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the unload has no signal a client can watch: polling would attach and reload the only project
         yield* Effect.sleep('2500 millis')
         yield* Effect.scoped(attach())
         assert.strictEqual(yield* boots(), 2, 'the project unloaded once its waiting run ended')
@@ -320,6 +326,7 @@ describe('notre server run: one daemon, one runtime per project', () => {
             yield* client.invoke(agentRun, { threadId: thread.id, wait: true })
             const messages = (yield* client.invoke(messagesList, { thread: thread.id })).messages
             yield* Fiber.interrupt(session)
+
             return messages
           }),
         )

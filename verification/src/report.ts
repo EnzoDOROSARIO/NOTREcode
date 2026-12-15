@@ -77,6 +77,7 @@ export class Reports {
       const markdownPath = path.join(options.directory, `${date}.md`)
       yield* fs.writeFileString(jsonPath, `${JSON.stringify(options.report, null, 2)}\n`)
       yield* fs.writeFileString(markdownPath, Reports.toMarkdown(options.report))
+
       return { jsonPath, markdownPath }
     })
   }

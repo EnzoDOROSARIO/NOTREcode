@@ -1,5 +1,6 @@
-import type { KernelOptions, Plugin } from '@notrecode/kernel'
-import type { Exposure } from '@notrecode/mcp'
+import type { KernelOptions } from '@notrecode/kernel/kernel-service'
+import type { Plugin } from '@notrecode/kernel/plugin'
+import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 import { Effect, type FileSystem, type Path } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { ContractChecks } from './contract-checks.ts'
@@ -73,6 +74,7 @@ export const runConformance = <R>(
       sources === undefined ? Results.skipped('no-node-imports', 'no `sources` directory given') : yield* checkNoNodeImports(sources),
       runtime.hotReload,
     ]
+
     return {
       plugin: plugin.id,
       version: plugin.version,

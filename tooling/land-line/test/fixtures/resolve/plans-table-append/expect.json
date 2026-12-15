@@ -1,0 +1,7 @@
+{
+  "path": "plans/31-deferred.md",
+  "exitCode": 0,
+  "rule": "markdown",
+  "reasonIncludes": "added by main",
+  "source": "ledger seq 120 (l-r75-asks, plans/31-deferred.md, 2026-12-07 16:31): both sides appended a table row and main reworded one base row; the rows are the real ones, the table cut to its head."
+}

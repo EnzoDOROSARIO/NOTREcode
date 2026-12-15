@@ -2,7 +2,10 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { DropCryptoLayer, dropKeysRegister, makeDropPlugin } from '@notrecode/drop'
-import { contribute, definePlugin, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { devicesList } from '@notrecode/relay/contracts'
 import { backendSecretsLookup } from '@notrecode/runtime-contracts/secret-backends'
 import { layerEnvSecrets, SecretNotFound, Secrets, type SecretsShape } from '@notrecode/runtime-contracts/secrets'
@@ -108,6 +111,7 @@ const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-provision-' })
+
   return {
     sender: { database: path.join(root, 'sender.db'), profilesRoot: path.join(root, 'profiles-sender') },
     receiver: { database: path.join(root, 'receiver.db'), profilesRoot: path.join(root, 'profiles-receiver'), home: path.join(root, 'home-receiver') },
@@ -134,6 +138,7 @@ const senderInstallation = (options: {
       pairingRegistry(options.machines),
     ]).pipe(Effect.provideContext(services))
     const kernel = yield* options.transport === undefined ? build : build.pipe(Effect.provideService(ProvisionTransport, options.transport))
+
     return { kernel }
   }).pipe(Effect.provide(NodeServices.layer))
 
@@ -160,6 +165,7 @@ const receiverInstallation = (options: {
     ]).pipe(Effect.provideContext(services))
     yield* Deferred.succeed(handle, kernel)
     const resolved: SecretsShape = yield* Effect.service(Secrets).pipe(Effect.provideContext(services))
+
     return { kernel, secrets: resolved }
   }).pipe(Effect.provide(NodeServices.layer))
 
@@ -184,6 +190,7 @@ const planAndApprove = (kernel: KernelShape, options: { readonly deviceId: strin
       })
       .pipe(withInvocation(owner))
     yield* kernel.invoke(accountsProvisionApprove, { receipt: planned.receipt, digest: planned.digest }).pipe(withInvocation(owner))
+
     return planned
   })
 

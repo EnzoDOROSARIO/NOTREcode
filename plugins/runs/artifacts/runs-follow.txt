@@ -1,0 +1,23 @@
+$ NOTRECODE_HOME=<scratch> notre -p "run the echo"   # the shell call parks: stdin is a pipe
+[tool shell.run]
+[approval needed: shell.run runs: echo followed (approval mode ask)]
+[run waitingApproval]
+error: the run needs approval for a tool call (The agent wants to run shell.run — shell.run runs: echo followed (approval mode ask)), but stdin is not a terminal
+hint: Opt in explicitly: re-run with --permission-mode auto-edit (file edits run, shell still asks) or --yes (approves every call of this run); keep it for this thread's later turns with `notre config set approvals.mode auto-edit --thread <thread>`; approve this parked call with `notre runs approve <run> --yes` (runs approve cannot ask on a pipe either).
+
+$ NOTRECODE_HOME=<scratch> notre runs follow <run>
+run <run> · agent.turn · thread <thread> · ◐ waitingApproval
+<clock>  running
+<clock>  ✓ completed in <took>
+
+$ NOTRECODE_HOME=<scratch> notre runs approve <run> --yes   # in another terminal
+approved run <run> ✓ completed
+shell.run for default in <project>
+  The agent wants to run shell.run — shell.run runs: echo followed (approval mode ask)
+
+$ NOTRECODE_HOME=<scratch> notre runs stop <run>
+error: run <run-2> is waitingApproval, and stopping it ends work another process is driving, but nobody can be asked on a pipe
+hint: Pass --yes to stop it: notre runs stop <run-2> --yes.
+
+$ NOTRECODE_HOME=<scratch> notre runs stop <run> --yes
+stopped run <run-2> ✗ cancelled

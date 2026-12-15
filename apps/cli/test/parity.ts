@@ -100,6 +100,7 @@ export const parityRecorder = (dirs: Scratch, env: Readonly<Record<string, strin
     const capture = yield* captureMode
     const directory = yield* baselineDirectory
     yield* fs.makeDirectory(directory, { recursive: true })
+
     const mismatches: Array<string> = []
     const pinned: Pick<CliRunOptions, 'builtins'> = options.builtins === undefined ? {} : { builtins: options.builtins }
     /** `layout.printsRoot`: the command lays out a row holding the temp root, so it runs at `widthAsRecorded`. */
@@ -131,6 +132,7 @@ export const parityRecorder = (dirs: Scratch, env: Readonly<Record<string, strin
           const baseline = yield* fs.readFileString(file)
           if (baseline !== text) mismatches.push(`${name}\n--- baseline\n${baseline}\n--- now\n${text}`)
         }
+
         return result
       })
     return { check, mismatches }
@@ -211,6 +213,7 @@ export const remoteParity = (dirs: Scratch, options: { readonly expose: Readonly
         yield* Effect.ignore(notre(dirs, ['ops', 'run', 'processes.shutdown', '{"confirm":true}'], env))
       }),
     )
+
     const mismatches: Array<string> = []
     /*
      * `remoteOnly` is a line only the remote run prints: a server-side answer about something this machine cannot
@@ -241,6 +244,7 @@ export const remoteParity = (dirs: Scratch, options: { readonly expose: Readonly
           )
         const local = yield* run(false)
         const remote = yield* run(true)
+
         const [here, there] = [transcript(local), transcript(remote)]
         const compared = remoteOnly === undefined ? there : there.replace(remoteOnly, '')
         // The stated line is part of the case: a remote run that stops printing it leaves a stale whitelist, not a pass.

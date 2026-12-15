@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 import { PeerError } from './peer-contracts.ts'
 import { ResourceId } from './resources.ts'
@@ -74,6 +74,3 @@ export const peersThreadManage = defineOperation({
   output: Schema.Json,
   error: PeerError,
 })
-
-/** The five routed thread operations, in the order the plugin registers them. */
-export const remoteThreadPeerOperations = [peersThreadRead, peersThreadWatch, peersThreadAct, peersThreadApprove, peersThreadManage] as const

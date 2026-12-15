@@ -1,7 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { ToolFeedback, type ToolFeedbackNote } from '@notrecode/agent-loop/seams'
-import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent as agentCaller } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path, Ref, Schema, Stream } from 'effect'
@@ -61,6 +65,7 @@ const run = (cwd: string, command: string, args: ReadonlyArray<string>) =>
         yield* Effect.all([Stream.decodeText(handle.stdout).pipe(Stream.mkString), Stream.decodeText(handle.stderr).pipe(Stream.mkString)], {
           concurrency: 'unbounded',
         })
+
         return Number(yield* handle.exitCode)
       }),
     )
@@ -91,6 +96,7 @@ const claudeProject = Effect.gen(function* () {
   yield* run(project, 'git', ['init', '-b', 'main'])
   yield* run(project, 'git', ['add', 'assets/data/bad.json'])
   const kernel = yield* makeKernel([tools, externalHooksPlugin({ home, project, settings: { sources: ['claude'] } })])
+
   return { kernel, project, fixture }
 })
 

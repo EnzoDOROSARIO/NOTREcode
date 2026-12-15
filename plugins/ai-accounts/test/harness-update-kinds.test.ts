@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { ConfigProvider, Effect, FileSystem, Option, Path, Ref } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import type { StoredPlan } from '../src/update-plans.ts'
@@ -61,13 +61,13 @@ const installed: ReadonlyArray<Installed> = [
 ]
 
 /** The version each provider's installer would leave behind: what a re-read after the run proves. */
-const bumped: Readonly<Partial<Record<VersionRow['provider'], string>>> = {
-  claude: '2.1.500',
-  codex: '0.160.0',
-  opencode: '1.3.0',
-  copilot: '1.0.99',
-  vibe: '1.5.0',
-}
+const bumped = new Map<VersionRow['provider'], string>([
+  ['claude', '2.1.500'],
+  ['codex', '0.160.0'],
+  ['opencode', '1.3.0'],
+  ['copilot', '1.0.99'],
+  ['vibe', '1.5.0'],
+])
 
 const rowOf = (install: Installed, version: string | undefined, root: string): VersionRow => ({
   provider: install.provider,
@@ -120,7 +120,7 @@ const machine = Effect.fnUntraced(function* (
   yield* Effect.forEach(options.drivers ?? ['brew', 'nix'], driver => fs.writeFileString(path.join(bin, driver), script), { concurrency: 1 })
   yield* Effect.forEach(options.drivers ?? ['brew', 'nix'], driver => fs.chmod(path.join(bin, driver), 0o755), { concurrency: 1 })
   yield* Effect.forEach(installed, install => fs.writeFileString(path.join(versions, install.provider), `${install.version}\n`), { concurrency: 1 })
-  yield* Effect.forEach(installed, install => fs.writeFileString(path.join(bump, install.provider), `${bumped[install.provider] ?? install.version}\n`), {
+  yield* Effect.forEach(installed, install => fs.writeFileString(path.join(bump, install.provider), `${bumped.get(install.provider) ?? install.version}\n`), {
     concurrency: 1,
   })
   const flake = path.join(root, 'nixfiles')
@@ -167,6 +167,7 @@ const machine = Effect.fnUntraced(function* (
     planTtlMs: 60_000,
   })
   const { kernel } = yield* accountsKernel()
+
   const onPath = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.provide(
       effect,

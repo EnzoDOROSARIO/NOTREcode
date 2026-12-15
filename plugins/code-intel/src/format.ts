@@ -71,24 +71,27 @@ const manifestPaths = (input: FormatterDetection): ReadonlyArray<string> =>
   lookupDirectories(input).map(directory => input.path.join(directory, 'package.json'))
 
 /** A dependency in any package.json between the file and the workspace root. */
-const hasDependency = (input: FormatterDetection & { readonly name: string }): Effect.Effect<boolean> =>
-  Effect.gen(function* () {
-    const manifests = yield* Effect.forEach(
-      manifestPaths(input),
-      absolute => WorkspacePaths.readSmallText({ fs: input.fs, absolute, limitBytes: manifestLimitBytes }),
-      { concurrency: 'unbounded' },
-    )
-    return manifests.some(text => text !== undefined && WorkspacePaths.dependencyNames(WorkspacePaths.manifest(text)).includes(input.name))
+const hasDependency = Effect.fn('has dependency')(function* (input: FormatterDetection & { readonly name: string }): Effect.fn.Return<boolean> {
+  const manifests = yield* Effect.forEach(
+    manifestPaths(input),
+    absolute => WorkspacePaths.readSmallText({ fs: input.fs, absolute, limitBytes: manifestLimitBytes }),
+    { concurrency: 'unbounded' },
+  )
+
+  return manifests.some(text => text !== undefined && WorkspacePaths.dependencyNames(WorkspacePaths.manifest(text)).includes(input.name))
+})
+
+const firstExisting = Effect.fn('first existing')(function* (input: {
+  readonly fs: FileSystem.FileSystem
+  readonly candidates: ReadonlyArray<string>
+}): Effect.fn.Return<Option.Option<string>> {
+  const found = yield* Effect.forEach(input.candidates, absolute => input.fs.exists(absolute).pipe(Effect.orElseSucceed(() => false)), {
+    concurrency: 'unbounded',
   })
 
-const firstExisting = (input: { readonly fs: FileSystem.FileSystem; readonly candidates: ReadonlyArray<string> }): Effect.Effect<Option.Option<string>> =>
-  Effect.gen(function* () {
-    const found = yield* Effect.forEach(input.candidates, absolute => input.fs.exists(absolute).pipe(Effect.orElseSucceed(() => false)), {
-      concurrency: 'unbounded',
-    })
-    const index = found.findIndex(Boolean)
-    return index === -1 ? Option.none() : Option.some(input.candidates[index] ?? '')
-  })
+  const index = found.findIndex(Boolean)
+  return index === -1 ? Option.none() : Option.some(input.candidates[index] ?? '')
+})
 
 const findFileUp = (input: FormatterDetection & { readonly name: string }): Effect.Effect<Option.Option<string>> =>
   firstExisting({ fs: input.fs, candidates: lookupDirectories(input).map(directory => input.path.join(directory, input.name)) })
@@ -100,25 +103,25 @@ const localBinary = (input: FormatterDetection & { readonly name: string }): Eff
     candidates: lookupDirectories(input).map(directory => input.path.join(directory, 'node_modules', '.bin', input.name)),
   })
 
-const detectedFormatter = (
+const detectedFormatter = Effect.fn('detected formatter')(function* (
   input: FormatterDetection & {
     readonly name: string
     readonly extensions: ReadonlyArray<string>
     readonly args: ReadonlyArray<string>
     readonly known: Effect.Effect<boolean>
   },
-): Effect.Effect<Option.Option<ResolvedFormatter>> =>
-  Effect.gen(function* () {
-    const known = yield* input.known
-    if (!known) return Option.none()
-    const binary = yield* localBinary(input)
-    return Option.some({
-      name: input.name,
-      extensions: input.extensions,
-      command: [Option.getOrElse(binary, () => input.name), ...input.args],
-      environment: undefined,
-    })
+): Effect.fn.Return<Option.Option<ResolvedFormatter>> {
+  const known = yield* input.known
+  if (!known) return Option.none()
+  const binary = yield* localBinary(input)
+
+  return Option.some({
+    name: input.name,
+    extensions: input.extensions,
+    command: [Option.getOrElse(binary, () => input.name), ...input.args],
+    environment: undefined,
   })
+})
 
 const anyOption = (items: ReadonlyArray<Option.Option<string>>) => items.some(Option.isSome)
 
@@ -163,6 +166,7 @@ const attemptFormatter = (input: {
       const [exitCode] = completed.value
       if (Number(exitCode) === 0) return { ok: true, message: undefined }
       const tail = (yield* Ref.get(stderr)).trim()
+
       return { ok: false, message: `${input.formatter.name} exited ${Number(exitCode)}${tail === '' ? '' : `: ${tail}`}` }
     }),
   ).pipe(
@@ -231,6 +235,7 @@ export class Formatting {
           const configs = yield* Effect.forEach(['biome.json', 'biome.jsonc'], name => findFileUp({ ...input, name }), {
             concurrency: 'unbounded',
           })
+
           return anyOption(configs)
         }),
       })
@@ -261,9 +266,11 @@ export class Formatting {
           const pyproject = yield* findFileUp({ ...input, name: 'pyproject.toml' })
           if (Option.isNone(pyproject)) return false
           const text = yield* WorkspacePaths.readSmallText({ fs: input.fs, absolute: pyproject.value, limitBytes: manifestLimitBytes })
+
           return text !== undefined && (text.includes('[tool.ruff]') || text.includes('"ruff"') || text.includes('ruff=='))
         }),
       })
+
       return [oxfmt, prettier, biome, gofmt, rustfmt, ruff].flatMap(Option.toArray)
     })
   }
@@ -278,6 +285,7 @@ export class Formatting {
       if (configured.length > 0) return configured
       if (!input.detect) return []
       const detected = yield* Formatting.detect(input)
+
       return detected.filter(formatter => formatter.extensions.includes(extension))
     })
   }
@@ -334,6 +342,7 @@ export class Formatting {
           }),
         { concurrency: 1 },
       )
+
       return {
         formatted: outcomes.some(outcome => outcome.formatted),
         error: outcomes.map(outcome => outcome.error).find(error => error !== undefined),

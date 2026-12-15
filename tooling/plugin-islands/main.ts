@@ -1,13 +1,16 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, FileSystem, Path, Schema, Stdio } from 'effect'
+import { readDistribution } from '../composition/distribution.ts'
 import {
   kitSourcesFile,
   lentMembersFile,
+  pageRoutesFile,
   pluginIslandsFile,
   pluginWebApiFile,
   renderKitSources,
   renderLentMembers,
+  renderPageRoutes,
   renderPluginIslands,
   renderPluginWebApi,
   renderThemeDecorations,
@@ -21,12 +24,17 @@ const program = Effect.gen(function* () {
   const path = yield* Path.Path
   const args = yield* (yield* Stdio.Stdio).args
   const root = args.find(arg => arg !== '--check') ?? path.resolve(import.meta.dirname, '../..')
+  const distribution = yield* readDistribution({ root }).pipe(
+    Effect.catchTag('InvalidDistribution', error => Effect.fail(new IslandTableStale({ message: error.message }))),
+  )
+  const options = { root, distribution }
   const outputs = [
-    [path.join(root, pluginIslandsFile), yield* renderPluginIslands(root)],
-    [path.join(root, themeDecorationsFile), yield* renderThemeDecorations(root)],
-    [path.join(root, kitSourcesFile), yield* renderKitSources(root)],
+    [path.join(root, pluginIslandsFile), yield* renderPluginIslands(options)],
+    [path.join(root, themeDecorationsFile), yield* renderThemeDecorations(options)],
+    [path.join(root, kitSourcesFile), yield* renderKitSources(options)],
     [path.join(root, pluginWebApiFile), renderPluginWebApi()],
     [path.join(root, lentMembersFile), renderLentMembers()],
+    [path.join(root, pageRoutesFile), yield* renderPageRoutes(options)],
   ] as const
   for (const [file, generated] of outputs) {
     if (!args.includes('--check')) yield* fs.writeFileString(file, generated)

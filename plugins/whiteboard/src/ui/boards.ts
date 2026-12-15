@@ -11,7 +11,7 @@ import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
-import { Effect, Layer, Queue, Schema, Stream } from 'effect'
+import { Effect, Layer, Match, Queue, Schema, Stream } from 'effect'
 import { BoardSummary, whiteboardCreate, whiteboardList, whiteboardRemove } from '../contracts.ts'
 import type { CanvasEvent } from './canvas.ts'
 
@@ -50,6 +50,7 @@ export class LoadBoards extends Command.Service<LoadBoards>()('whiteboard-panel/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(whiteboardList, {}).pipe(
           Effect.map(listed => BoardsMessage.Loaded({ boards: listed.boards })),
@@ -65,6 +66,7 @@ export class CreateBoard extends Command.Service<CreateBoard>()('whiteboard-pane
     Effect.gen(function* () {
       const client = yield* KernelClient
       const focused = yield* FocusedThread
+
       return ({ title }: { readonly title: string }) => {
         const thread = focused.current()
         return client.invoke(whiteboardCreate, thread === '' ? { title } : { title, thread }).pipe(
@@ -83,6 +85,7 @@ export class AskRemove extends Command.Service<AskRemove>()('whiteboard-panel/As
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ id, title }: { readonly id: string; readonly title: string }) =>
         askPerson<BoardsMessage>(dialogs, {
           plugin: 'whiteboard',
@@ -102,6 +105,7 @@ export class RemoveBoard extends Command.Service<RemoveBoard>()('whiteboard-pane
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(whiteboardRemove, { boardId: id, confirm: true }).pipe(
           Effect.map(() => BoardsMessage.Removed({ id })),
@@ -111,20 +115,14 @@ export class RemoveBoard extends Command.Service<RemoveBoard>()('whiteboard-pane
   )
 }
 
-const messageOf = (event: CanvasEvent): BoardsMessage => {
-  switch (event._tag) {
-    case 'Loaded':
-      return BoardsMessage.CanvasLoaded({ title: event.title })
-    case 'Saving':
-      return BoardsMessage.CanvasSaving()
-    case 'Saved':
-      return BoardsMessage.CanvasSaved()
-    case 'Conflict':
-      return BoardsMessage.CanvasConflict()
-    case 'Failed':
-      return BoardsMessage.Failed({ message: event.message })
-  }
-}
+const messageOf = (event: CanvasEvent): BoardsMessage =>
+  Match.valueTags(event, {
+    Loaded: loaded => BoardsMessage.CanvasLoaded({ title: loaded.title }),
+    Saving: () => BoardsMessage.CanvasSaving(),
+    Saved: () => BoardsMessage.CanvasSaved(),
+    Conflict: () => BoardsMessage.CanvasConflict(),
+    Failed: failure => BoardsMessage.Failed({ message: failure.message }),
+  })
 
 /** Excalidraw on the board, while its host element is on the page: React and the editor load here, on first open. */
 export const BoardCanvas = Mount.makeStream('WhiteboardCanvas', { args: { boardId: Schema.String } }, (element: Element, { boardId }) =>

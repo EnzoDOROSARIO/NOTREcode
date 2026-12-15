@@ -1,9 +1,9 @@
-$ mao … (one installation, `mine` composed but not selected yet)
-$ mao profile use mine
+$ notre … (one installation, `mine` composed but not selected yet)
+$ notre profile use mine
 profile.default = mine
-mine applies from now on; `mao profiles use --clear` returns to the defaults.
+mine applies from now on; `notre profiles use --clear` returns to the defaults.
 
-$ mao profiles list
+$ notre profiles list
 active: mine (installation, home)
 base: release	packages/runtime/distribution.json	everything sets over it
   full	builtin	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan	Every first-party plugin that makes sense for one person: tracing, budgets, the 
@@ -11,7 +11,7 @@ base: release	packages/runtime/distribution.json	everything sets over it
   minimal	builtin	The defaults: only what every installation runs (threads, runs, the inbox, MCP, 
   web	home	+backlog	approvals auto-edit	The plugins I keep on while working on the web app, and edits without asking.
 
-$ mao config get approvals.mode
+$ notre config get approvals.mode
 approvals.mode = auto-edit
   source   profile
   default  ask
@@ -19,12 +19,12 @@ approvals.mode = auto-edit
   profile      auto-edit  (<home>/profiles/mine.json (extends web → full))
   When agents ask before acting: ask, auto-edit or full-access. The stricter of all layers wins, so a project cannot loosen it.
 
-$ mao profile use --clear
+$ notre profile use --clear
 profile.default = (defaults) (was mine)
 Back to the defaults (minimal).
 
-$ mao … (a second installation: `mine` names `web`, which nobody wrote there)
-$ mao profiles show mine
+$ notre … (a second installation: `mine` names `web`, which nobody wrote there)
+$ notre profiles show mine
 error: mine composes web, which does not exist
-hint: Create it (`mao profiles create web`), or use one of full, mine, minimal (`mao profiles list`).
+hint: Create it (`notre profiles create web`), or use one of full, mine, minimal (`notre profiles list`).
 

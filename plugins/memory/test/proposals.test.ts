@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { agent } from '@notrecode/kernel-test/invocation'
 import { Effect } from 'effect'
 import {

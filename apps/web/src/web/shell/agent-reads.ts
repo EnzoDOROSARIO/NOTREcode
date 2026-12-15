@@ -1,0 +1,89 @@
+import { accountsList } from '@notrecode/ai-accounts/contracts'
+import { agentEvents, agentInterrupt, agentRun, agentSteer, agentsList, agentsOfThread, isAgentProgress } from '@notrecode/agent-loop/contracts'
+import { MessagePart } from '@notrecode/threads/contracts'
+import { agentReads, type AgentReads, type QueuedAttachment, type QueuedRow } from '@notrecode/web-plugin/agent-reads'
+import { Effect, Schema, Stream } from 'effect'
+
+/**
+ * The page half of `@notrecode/web-plugin/agent-reads`: the agent-loop and ai-accounts contracts the thread panel calls,
+ * handed to the panel as the page's narrowed views. The panel moves into `plugins/threads`, and `agent-loop → threads` is
+ * a workspace edge, so the panel may not name these modules itself; the page is an app and may, and it is where a
+ * contract this module narrowed has to keep compiling.
+ *
+ * Every call goes through the plugin's own operation, so the transport's contract-drift check still compares the real
+ * contract. The queue's contracts load with the first queued message, as they did in the panel (its own chunk).
+ */
+
+const queueContracts = () => Effect.promise(() => import('@notrecode/agent-loop/queue'))
+
+/** One queued part as the page's view has it, narrowed back to the plugin's own message part. */
+const messageParts = Schema.decodeUnknownEffect(Schema.Array(MessagePart))
+
+const attachmentsOf = (parts: ReadonlyArray<MessagePart>): ReadonlyArray<QueuedAttachment> =>
+  parts.flatMap(part =>
+    part._tag === 'AttachmentRef'
+      ? [{ _tag: 'AttachmentRef', uri: part.uri, mediaType: part.mediaType, size: part.size, name: part.name, imageRef: part.imageRef }]
+      : [],
+  )
+
+const queued = (row: { readonly id: string; readonly state: string; readonly text: string; readonly attachments: ReadonlyArray<MessagePart> }): QueuedRow => ({
+  id: row.id,
+  state: row.state,
+  text: row.text,
+  attachments: attachmentsOf(row.attachments),
+})
+
+const views: AgentReads = {
+  run: (client, input, options) =>
+    client.invoke(
+      agentRun,
+      {
+        threadId: input.threadId,
+        ...(input.agent === undefined ? {} : { agent: input.agent }),
+        ...(input.model === undefined ? {} : { model: input.model }),
+        ...(input.route === undefined || input.route === null ? {} : { route: input.route }),
+        ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }),
+      },
+      options,
+    ),
+  steer: (client, input, options) => client.invoke(agentSteer, input, options),
+  interrupt: (client, input) => client.invoke(agentInterrupt, input),
+  events: (client, input) =>
+    client.stream(agentEvents, input).pipe(
+      Stream.filter(isAgentProgress),
+      Stream.map(delivery => ({ cursor: delivery.cursor, event: delivery.event })),
+    ),
+  agents: (client, input) => client.invoke(agentsList, input),
+  ofThread: (client, input) => client.invoke(agentsOfThread, input),
+  accounts: client => client.invoke(accountsList, {}),
+  queue: {
+    list: (client, input) =>
+      Effect.flatMap(queueContracts(), queue => Effect.map(client.invoke(queue.agentQueueList, input), listed => listed.messages.map(queued))),
+    add: (client, input, options) =>
+      Effect.flatMap(queueContracts(), queue =>
+        Effect.flatMap(input.attachments === undefined ? Effect.succeed([]) : messageParts(input.attachments), attachments =>
+          client.invoke(
+            queue.agentQueueAdd,
+            {
+              threadId: input.threadId,
+              text: input.text,
+              ...(input.clientId === undefined ? {} : { clientId: input.clientId }),
+              ...(attachments.length === 0 ? {} : { attachments }),
+            },
+            options,
+          ),
+        ),
+      ),
+    move: (client, input) => Effect.flatMap(queueContracts(), queue => client.invoke(queue.agentQueueMove, input)),
+    remove: (client, input) =>
+      Effect.flatMap(queueContracts(), queue =>
+        Effect.map(client.invoke(queue.agentQueueRemove, input), answer => ({ removed: answer.removed === null ? null : queued(answer.removed) })),
+      ),
+    send: (client, input) => Effect.flatMap(queueContracts(), queue => client.invoke(queue.agentQueueSend, input)),
+  },
+}
+
+/** Writes the page's views for every panel that reads them; called once by the shell at boot (`page-registry.ts`). */
+export const provideAgentReads = (): void => {
+  agentReads.provide(views)
+}

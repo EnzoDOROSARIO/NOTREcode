@@ -1,16 +1,23 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, type Plugin, Verdict } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { instructionsPlugin } from '@notrecode/instructions'
 import { memoryPlugin, type MemoryOptions } from '@notrecode/memory'
 import { modelsInvoke } from '@notrecode/models/contracts'
 import { modelsConfig, modelsPlugin, type ModelsSettings, offlineModels, scriptedModels, type ScriptedStep } from '@notrecode/models'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
-import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type Runtime, type RuntimeServices, distributionBuiltins } from '@notrecode/runtime'
 import { type RunEventBody, runsWatch, type RunState } from '@notrecode/runs'
 import { approvalsPlugin, type ApprovalsOptions, ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { fsEdit } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Path, Ref, Schema, Stream } from 'effect'
-import { AgentLoopSettings, agentLoopPlugin, ThreadSettings, webUiPlugin } from '../src/index.ts'
+import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '../src/index.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 const NoConfig = Schema.Struct({})
 
@@ -31,6 +38,7 @@ export const scratch = Effect.gen(function* () {
   const home = path.join(root, 'home')
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })
+
   return {
     home,
     workspace,
@@ -57,8 +65,6 @@ export interface SessionOptions {
   readonly config?: boolean
   /** Built-in ids left out of the profile (`['mcp']`: no `tools.exposed`, as a profile without the MCP plugin). */
   readonly without?: ReadonlyArray<string>
-  /** Loads the agent loop in the composition of a web shell, which serves its timeline views; default: headless. */
-  readonly webUi?: boolean
   /** Model providers loaded instead of the scripted one, with `models.*` settings (a fallback chain). */
   readonly models?: { readonly providers: ReadonlyArray<Plugin<RuntimeServices>>; readonly settings: ModelsSettings }
 }
@@ -107,12 +113,12 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
       enabledByDefault: true,
       config: AgentLoopSettings,
       threadSettings: ThreadSettings.fields,
-      plugins: () => [options.webUi === true ? webUiPlugin(agentLoopPlugin(options.agentLoop), NodeServices.layer) : agentLoopPlugin(options.agentLoop)],
+      plugins: () => [agentLoopPlugin(options.agentLoop)],
     }),
   ]
   const base = [...builtinPlugins, ...extra].filter(entry => !(options.without ?? []).includes(entry.id))
   const builtins = options.config === true ? withConfigBuiltin(base) : base
-  const runtime = local({ project: null, pluginLoad: 'off', builtins, plugins: options.plugins ?? [] })
+  const runtime = local({ project: null, pluginLoad: 'off', builtins: () => builtins, plugins: options.plugins ?? [] })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
   return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
 }
@@ -194,6 +200,7 @@ export const fixtureApproval = (calls: Ref.Ref<ReadonlyArray<RecordedCall>>) =>
                 ? { participant: invocation.participant.id, kind: invocation.participant.kind }
                 : { participant: invocation.participant.id, kind: invocation.participant.kind, onBehalfOf: onBehalfOf.id }
             yield* Ref.update(calls, previous => [...previous, call])
+
             return call
           }),
       }),
@@ -247,5 +254,6 @@ export const settled = (runId: string) =>
       Stream.filter((event): event is Extract<RunEventBody, { _tag: 'Lifecycle' }> => event._tag === 'Lifecycle' && settledStates.includes(event.state)),
       Stream.runHead,
     )
+
     return Option.getOrThrow(event)
   })

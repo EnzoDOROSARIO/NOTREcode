@@ -12,10 +12,14 @@ import {
   peersCall,
   ResourceIds,
 } from '@notrecode/federation/contracts'
-import { CurrentInvocation, definePlugin, type Invocation, Kernel, type Participant, whenLoaded, withInvocation, contribute } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { inboxReadCommitted, type InboxReadReceipt } from '@notrecode/inbox/contracts'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { runsGet, runsList } from '@notrecode/runs/contracts'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, Context, Deferred, Duration, Effect, Option, PubSub, Schema, Stream } from 'effect'
@@ -35,6 +39,8 @@ import {
 } from './contracts.ts'
 import { mailReceivedKind, publishReceivedMail } from './notification.ts'
 import { makeStore, type MailFilter, type NewMail, type Store } from './store.ts'
+import { messagesPanel } from './ui-metadata.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface AgentMailOptions {
   /** Hops one conversation may take (a reply, or a mail from a turn a mail woke, is one deeper). Default 6. */
@@ -123,7 +129,7 @@ const isRead = (wake: Wake, event: AgentEvent) => {
  * Agents message each other directly. `agents.send` posts the message to the recipient's thread (a mailbox thread per
  * agent, the thread itself, a run's thread, a person's inbox, or the sender's mailbox thread for a peer's shared agent,
  * whose loop then runs on the peer) and wakes it through the existing primitives: `agent.steer` when the thread has had a
- * turn (its queued → delivered events say when the prompt held the message), `agent.run` when not, `agents.remote.run`
+ * turn (its queued → delivered events say when the prompt held the message), `agent.run` when not, `federation.agents.remote.run`
  * for a peer's agent, `mail.received` for a person. Replies (`replyTo`) go back to the thread the mail came from.
  */
 export const agentMailPlugin = (options: AgentMailOptions = {}) =>
@@ -148,6 +154,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           const [latest] = yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId, limit: 1 }).pipe(Effect.orElseSucceed(() => []))
           if (latest === undefined) return Option.none<{ readonly runId: string; readonly agent: string | undefined }>()
           const detail = yield* Effect.option(kernel.invoke(runsGet, { runId: latest.runId }))
+
           const agent = Option.getOrUndefined(
             Option.flatMap(detail, run => Option.flatMap(decodeTurnInput(run.input), input => Option.fromUndefinedOr(input.agent))),
           )
@@ -218,6 +225,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           const parsed = ResourceIds.parseAny(thread)
           if (parsed === undefined || parsed.kind !== 'thread') return Option.none<string>()
           const self = Option.getOrUndefined(yield* selfDid)
+
           return self !== undefined && parsed.owner !== self ? Option.some(thread) : Option.none<string>()
         })
 
@@ -232,6 +240,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               'a local message cannot carry a reply address',
               'Drop `reply`: answer with `replyTo` (the answer goes to the thread it came from), or use `via: peer` for a shared agent.',
             )
+
           return Option.some(reply)
         })
 
@@ -260,6 +269,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           yield* kernel
             .invoke(capabilitiesAccept, invitation.value)
             .pipe(Effect.mapError(failure('capabilities.accept', 'The reply address invitation is invalid or expired; ask the sender for a fresh one.')))
+
           return { thread: reply.thread, mail: reply.mail ?? null } satisfies MailReply
         })
 
@@ -273,14 +283,14 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           const kernel = yield* Kernel
           const self = yield* kernel
             .invoke(installationInfo, {})
-            .pipe(Effect.mapError(failure('installation.info', 'Enable federation (`notre plugins enable federation`) to message a peer’s agent.')))
+            .pipe(Effect.mapError(failure('federation.installation.info', 'Enable federation (`notre plugins enable federation`) to message a peer’s agent.')))
           const threadId = yield* mailboxFor(input.mail.to, `Mailbox · ${input.mail.to}`.slice(0, 200))
           const message = yield* kernel
             .invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: textOf(input.mail) }] })
             .pipe(asMailer(input.from, input.invocation), Effect.mapError(failure('messages.send', 'Check the threads plugin, then send again.')))
           const described = yield* kernel
             .invoke(agentsRemoteDescribe, { agent: input.mail.to })
-            .pipe(Effect.mapError(failure('agents.remote.describe', 'Check that the peer still shares that agent, then send again.')))
+            .pipe(Effect.mapError(failure('federation.agents.remote.describe', 'Check that the peer still shares that agent, then send again.')))
           const thread = ResourceIds.of({ owner: self.did, thread: threadId })
           // One hour, like the remote loop's thread grant: long enough for the peer's turn to answer.
           const granted = yield* kernel
@@ -391,11 +401,12 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             // A thread no agent ever worked in (a person's thread a reply goes back to) only gets the post.
             if (!input.wake || (agent === undefined && Option.isNone(previous)))
               return { messageId: message.id, messageSeq: message.seq, runId: null, wake: { _tag: 'Posted', messageId: message.id } satisfies Wake }
-            const runId = crypto.randomUUID()
+            const runId = WallClock.randomId()
             const turn = agent === undefined ? { threadId: input.threadId, runId } : { threadId: input.threadId, runId, agent }
             const started = yield* kernel
               .invoke(agentRun, turn)
               .pipe(as, Effect.mapError(failure('agent.run', 'Check agents.list and the agent loop, then send again.')))
+
             return {
               messageId: message.id,
               messageSeq: message.seq,
@@ -413,6 +424,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             at: yield* Clock.currentTimeMillis,
           })
           yield* Deferred.succeed(signal, Option.some(outcome.wake))
+
           return delivered
         })
 
@@ -436,7 +448,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           if (!input.wake) return delivered
           const self = yield* kernel
             .invoke(installationInfo, {})
-            .pipe(Effect.mapError(failure('installation.info', 'Enable federation (`notre plugins enable federation`) to message a peer’s agent.')))
+            .pipe(Effect.mapError(failure('federation.installation.info', 'Enable federation (`notre plugins enable federation`) to message a peer’s agent.')))
           const thread = ResourceIds.of({ owner: self.did, thread: threadId })
           // The remote loop answers in the mailbox thread; its reply is forwarded to the sender as an answer.
           yield* Effect.forkDetach(
@@ -460,6 +472,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               Effect.withSpan('agent mail remote run', { attributes: { mail: input.mail.id } }),
             ),
           )
+
           return delivered
         })
 
@@ -554,7 +567,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           const to = input.thread
           const record = () =>
             store.insert({
-              id: crypto.randomUUID(),
+              id: WallClock.randomId(),
               from: input.from,
               fromThread: input.invocation.scope.thread ?? input.thread,
               to,
@@ -569,7 +582,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             })
           const recordRefusal = (reason: string) =>
             store.insert({
-              id: crypto.randomUUID(),
+              id: WallClock.randomId(),
               from: input.from,
               fromThread: input.invocation.scope.thread ?? input.thread,
               to,
@@ -624,6 +637,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             at: yield* Clock.currentTimeMillis,
           })
           if (input.answers !== undefined) yield* store.answered({ id: input.answers.id, answerId: queued.id, at: yield* Clock.currentTimeMillis })
+
           return delivered
         })
 
@@ -687,7 +701,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           const depth = Option.isSome(carried) ? Math.max(parentDepth + 1, carried.value) : parentDepth + 1
           const recordRefusal = (reason: string) =>
             store.insert({
-              id: crypto.randomUUID(),
+              id: WallClock.randomId(),
               from,
               fromThread: invocation.scope.thread ?? null,
               to: target.to,
@@ -759,13 +773,14 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
                 agent: Option.getOrUndefined(Option.flatMap(decodeTurnInput(run.input), turn => Option.fromUndefinedOr(turn.agent))),
               }
             }
+
             if (target.kind === 'thread') return { thread: Option.some(target.ref), agent: undefined }
             return { thread: Option.none<string>(), agent: undefined }
           })
 
           const reply = Option.isSome(replyAddress) ? Option.some(yield* acceptReply(replyAddress.value)) : Option.none<MailReply>()
           const record: NewMail = {
-            id: crypto.randomUUID(),
+            id: WallClock.randomId(),
             from,
             fromThread: invocation.scope.thread ?? null,
             to: target.to,
@@ -790,6 +805,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
                 : deliverToThread({ mail: queued, threadId: Option.getOrElse(resolved.thread, () => ''), agent: resolved.agent, wake, from, invocation })
           ).pipe(Effect.tapError(error => store.failed({ id: queued.id, reason: `${error._tag}: ${error.message} — ${error.hint}` })))
           if (Option.isSome(original)) yield* store.answered({ id: original.value.id, answerId: queued.id, at: yield* Clock.currentTimeMillis })
+
           return delivered
         }).pipe(Effect.withSpan('agent mail send', { attributes: { reply: input.replyTo !== undefined } }))
 
@@ -876,6 +892,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               // A peer sees a message only when it sent or received it; others do not learn it exists.
               if ((yield* isForeign(participant)) && mail.from.id !== participant.id && mail.to !== `human:${participant.id}`) return yield* missing
               const [settled] = yield* settle([mail])
+
               return settled ?? mail
             }),
         }),
@@ -888,6 +905,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
                 const subscription = yield* PubSub.subscribe(store.changes)
                 const current = input.id === undefined ? Option.none<Mail>() : yield* store.get(input.id)
                 const snapshot = yield* settle(Option.toArray(current))
+
                 const wanted = (mail: Mail) =>
                   (input.id === undefined || mail.id === input.id) &&
                   (input.thread === undefined || mail.thread === input.thread || mail.fromThread === input.thread)
@@ -905,13 +923,13 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             map: (output, input) => Effect.forEach(input.receipts, settleReceipt, { discard: true }).pipe(Effect.as(output)),
           }),
         ),
-        // Peers may message an agent shared with them (the agents.remote.run grant covers it) and read their own messages.
+        // Peers may message an agent shared with them (the federation.agents.remote.run grant covers it) and read their own messages.
         // Delivery then runs as the peer: members' guards on messages.send / agent.run decide like for any caller.
         whenLoaded(
           allowPeerOperations({
             name: 'agent-mail',
             entries: [
-              { operation: agentsSend.id, resourceKind: 'agent', resourceField: 'to', requires: 'agents.remote.run' },
+              { operation: agentsSend.id, resourceKind: 'agent', resourceField: 'to', requires: 'federation.agents.remote.run' },
               // A peer a thread was granted to answers a message in it: `agents.send { to: thread:<resource>, replyTo }`.
               { operation: agentsSend.id, resourceKind: 'thread', resourceField: 'to', requires: 'messages.send' },
               { operation: agentsRead.id },
@@ -919,22 +937,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             ],
           }),
         ),
-        // A dockable panel (sandboxed frame): it reads through the same operations, nothing else.
-        contributeUi({
-          plugin: 'agent-mail',
-          entries: [
-            {
-              _tag: 'PanelKind',
-              plugin: 'agent-mail',
-              id: 'agent-mail.messages',
-              title: 'Agent messages',
-              description: 'What agents sent each other, read or answered.',
-              icon: 'mail',
-              multiple: false,
-              source: { _tag: 'Frame', path: 'ui/messages.html' },
-            },
-          ],
-        }),
+        contributeUi({ plugin: 'agent-mail', entries: [messagesPanel] }),
       ]
     }),
   })

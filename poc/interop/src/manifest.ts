@@ -1,6 +1,6 @@
 import { Effect, type JsonSchema, Schema } from 'effect'
 import { Digest } from 'effect/crypto'
-import type { AnyOperation, Kind } from '@notrecode/kernel'
+import type { AnyOperation, Kind } from '@notrecode/kernel/operation'
 
 const manifestVersion = 1
 
@@ -45,6 +45,7 @@ interface FingerprintInput {
 const fingerprintOf = Effect.fn('contract fingerprint')(function* (parts: FingerprintInput) {
   const digest = yield* Digest.Digest
   const hex = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(JSON.stringify(parts)))
+
   return hex.slice(0, 16)
 })
 

@@ -1,4 +1,5 @@
-import { Kernel, type WireError } from '@notrecode/kernel'
+import { type WireError } from '@notrecode/kernel/errors'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Schema } from 'effect'
 import {
   ProviderSearchOutput,

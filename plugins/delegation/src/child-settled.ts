@@ -1,4 +1,5 @@
-import { contributeEach, type EachContribution, Kernel } from '@notrecode/kernel'
+import { contributeEach, type EachContribution } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsGet } from '@notrecode/runs'
 import { Effect, Option, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
@@ -61,33 +62,34 @@ export const childSettledText = (child: { readonly title: string; readonly state
   )
 
 /** Every settled child of one thread, oldest first; a child still running contributes nothing. */
-const settledChildren = (deps: ChildSettledDeps, parentThreadId: string) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const rows = yield* Effect.flatMap(
-      deps.sql`SELECT child_thread, run_id, title FROM delegations WHERE parent_thread = ${parentThreadId} ORDER BY created_at, child_thread`,
-      decodeRows,
-    )
-    const entries = yield* Effect.forEach(
-      rows,
-      row =>
-        Effect.gen(function* () {
-          const run = yield* Effect.option(kernel.invoke(runsGet, { runId: row.run_id }))
-          if (Option.isNone(run) || !RunStates.isTerminal(run.value.state)) return []
-          const reason = Option.getOrNull(Option.flatMap(run, detail => Option.fromNullishOr(detail.reason)))
-          const result = yield* deps.result(row.child_thread)
-          const entry: InjectedEntry = {
-            kind: 'child-settled',
-            key: row.run_id,
-            text: childSettledText({ title: row.title, state: run.value.state, reason, result }),
-            source: 'delegation/child-settled',
-          }
-          return [entry]
-        }),
-      { concurrency: 4 },
-    )
-    return entries.flat()
-  })
+const settledChildren = Effect.fn('settled children')(function* (deps: ChildSettledDeps, parentThreadId: string) {
+  const kernel = yield* Kernel
+  const rows = yield* Effect.flatMap(
+    deps.sql`SELECT child_thread, run_id, title FROM delegations WHERE parent_thread = ${parentThreadId} ORDER BY created_at, child_thread`,
+    decodeRows,
+  )
+  const entries = yield* Effect.forEach(
+    rows,
+    row =>
+      Effect.gen(function* () {
+        const run = yield* Effect.option(kernel.invoke(runsGet, { runId: row.run_id }))
+        if (Option.isNone(run) || !RunStates.isTerminal(run.value.state)) return []
+        const reason = Option.getOrNull(Option.flatMap(run, detail => Option.fromNullishOr(detail.reason)))
+        const result = yield* deps.result(row.child_thread)
+
+        const entry: InjectedEntry = {
+          kind: 'child-settled',
+          key: row.run_id,
+          text: childSettledText({ title: row.title, state: run.value.state, reason, result }),
+          source: 'delegation/child-settled',
+        }
+        return [entry]
+      }),
+    { concurrency: 4 },
+  )
+
+  return entries.flat()
+})
 
 /**
  * Appends one `child-settled` entry per settled child of the thread the step belongs to. A query that fails contributes
@@ -104,6 +106,7 @@ export const childSettled = (deps: ChildSettledDeps): EachContribution =>
           const settled = yield* settledChildren(deps, input.threadId).pipe(
             Effect.catchCause(cause => Effect.as(Effect.logWarning('delegation did not describe its settled children', cause), [])),
           )
+
           // Last contribution per kind and key wins, so appending is enough: agent-loop compares this snapshot with what
           // it already posted and posts only what changed.
           return settled.length === 0 ? output : [...output, ...settled]

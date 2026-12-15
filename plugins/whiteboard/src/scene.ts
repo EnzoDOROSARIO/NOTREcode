@@ -1,6 +1,7 @@
 import { Effect, Random } from 'effect'
 import type { BoxShape, Scene, Shape } from './contracts.ts'
 import { textsByteLimit } from './contracts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Scene helpers. `sceneTexts` and `liveElementCount` are ported from `@dshfiles/whiteboard` `src/model.ts` (MIT); the
@@ -184,7 +185,7 @@ const drawShapes = Effect.fnUntraced(function* (input: { readonly existing: Scen
 
   const mint = (requested: string | undefined) => {
     if (requested !== undefined && byId.has(requested)) return { _tag: 'DuplicateId' as const, id: requested }
-    return requested ?? crypto.randomUUID()
+    return requested ?? WallClock.randomId()
   }
   const bindTo = (targetId: string, connectorId: string, type: 'arrow' | 'text') => {
     const target = replaced.get(targetId) ?? byId.get(targetId)
@@ -248,7 +249,7 @@ const drawShapes = Effect.fnUntraced(function* (input: { readonly existing: Scen
         if (end.element !== undefined) bindTo(String(field(end.element, 'id')), id, 'arrow')
       }
       if (shape.text !== undefined && shape.text !== '') {
-        const labelId = crypto.randomUUID()
+        const labelId = WallClock.randomId()
         const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }
         added.push(
           yield* textElement({ id: labelId, text: shape.text, at: mid, fontSize: 16, containerId: id, strokeColor: shape.strokeColor, now: input.now }),
@@ -269,7 +270,7 @@ const drawShapes = Effect.fnUntraced(function* (input: { readonly existing: Scen
     added.push(element)
     byId.set(id, element)
     if (shape.text !== undefined && shape.text !== '') {
-      const labelId = crypto.randomUUID()
+      const labelId = WallClock.randomId()
       added.push(
         yield* textElement({
           id: labelId,
@@ -284,6 +285,7 @@ const drawShapes = Effect.fnUntraced(function* (input: { readonly existing: Scen
       bindTo(id, labelId, 'text')
     }
   }
+
   const elements = [...input.existing.map(element => replaced.get(String(field(element, 'id'))) ?? element), ...added]
   return { elements, ids }
 })

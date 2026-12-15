@@ -22,7 +22,7 @@
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- remote  ● idle  default       enter send · ctrl+j newline · tab focus · ? keys
+ remote  ● idle  default  pair 11111111             enter send · ctrl+j newline
 
 --- frame 1 80x24
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
@@ -48,7 +48,7 @@
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- remote  ● idle  default       enter send · ctrl+j newline · tab focus · ? keys
+ remote  ● idle  default  pair 11111111             enter send · ctrl+j newline
 
 --- frame 2 80x24
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
@@ -74,7 +74,7 @@
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- remote  ● idle  default       enter send · ctrl+j newline · tab focus · ? keys
+ remote  ● idle  default  pair 11111111             enter send · ctrl+j newline
 
 --- frame 3 80x24
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
@@ -100,7 +100,7 @@
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││ S                                                    │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- remote  ● idle  default                enter send · ctrl+j newline · tab focus
+ remote  ● idle  default  pair 11111111             enter send · ctrl+j newline
 
 --- frame 4 80x24
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
@@ -126,7 +126,7 @@
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││ Sa                                                   │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- remote  ● idle  default                enter send · ctrl+j newline · tab focus
+ remote  ● idle  default  pair 11111111             enter send · ctrl+j newline
 
 --- frame 5 80x24
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
@@ -152,7 +152,7 @@
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││ Say                                                  │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- remote  ● idle  default                enter send · ctrl+j newline · tab focus
+ remote  ● idle  default  pair 11111111             enter send · ctrl+j newline
 
 --- frame 6 80x24
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
@@ -178,7 +178,7 @@
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││ Say                                                  │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- remote  ● idle  default                enter send · ctrl+j newline · tab focus
+ remote  ● idle  default  pair 11111111             enter send · ctrl+j newline
 
 --- frame 7 80x24
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
@@ -204,7 +204,7 @@
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││ Say h                                                │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- remote  ● idle  default                enter send · ctrl+j newline · tab focus
+ remote  ● idle  default  pair 11111111             enter send · ctrl+j newline
 
 --- frame 8 80x24
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
@@ -230,7 +230,7 @@
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││ Say he                                               │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- remote  ● idle  default                enter send · ctrl+j newline · tab focus
+ remote  ● idle  default  pair 11111111             enter send · ctrl+j newline
 
 --- frame 9 80x24
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
@@ -256,7 +256,7 @@
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││ Say hel                                              │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- remote  ● idle  default                enter send · ctrl+j newline · tab focus
+ remote  ● idle  default  pair 11111111             enter send · ctrl+j newline
 
 --- frame 10 80x24
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
@@ -282,7 +282,7 @@
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││ Say hell                                             │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- remote  ● idle  default                enter send · ctrl+j newline · tab focus
+ remote  ● idle  default  pair 11111111             enter send · ctrl+j newline
 
 --- frame 11 80x24
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
@@ -308,7 +308,7 @@
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││ Say hello                                            │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- remote  ● idle  default                enter send · ctrl+j newline · tab focus
+ remote  ● idle  default  pair 11111111             enter send · ctrl+j newline
 
 --- frame 12 80x24
 ┌─ threads 1 ──────────┐┌─ Say hello ──────────────────────────────────────────┐
@@ -317,7 +317,7 @@
 │                      ││                                                      │
 │                      ││ default                                              │
 │                      ││  Hello from the agent.                               │
-│                      ││                                                      │
+│                      ││  ── Answered on <machine> · scripted/default ──      │
 │                      ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │
@@ -334,7 +334,7 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- remote  ✓ done  default  ctx 0.1% · cache 0%       enter send · ctrl+j newline
+ remote  ✓ done  default · scripted/default  pair 11111111           enter send
 
 --- frame 13 120x40
 ┌─ threads 1 ──────────────────┐┌─ Say hello ──────────────────────────────────────────────────────────────────────────┐
@@ -343,7 +343,7 @@
 │                              ││                                                                                      │
 │                              ││ default                                                                              │
 │                              ││  Hello from the agent.                                                               │
-│                              ││                                                                                      │
+│                              ││  ── Answered on <machine> · scripted/default ──                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
@@ -376,7 +376,7 @@
 │                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- remote  ✓ done  default  ctx 0.1% · cache 0%  ✉ 1      enter send · ctrl+t inbox · ctrl+j newline · tab focus · ? keys
+ remote  ✓ done  default · scripted/default  pair 11111111             enter send · ctrl+j newline · tab focus · ? keys
 
 --- frame 14 120x40
 ┌─ threads 1 ──────────────────┐┌─ Say hello ──────────────────────────────────────────────────────────────────────────┐
@@ -385,7 +385,7 @@
 │                              ││                                                                                      │
 │                              ││ default                                                                              │
 │                              ││  Hello from the agent.                                                               │
-│                              ││                                                                                      │
+│                              ││  ── Answered on <machine> · scripted/default ──                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
@@ -418,7 +418,7 @@
 │                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- remote  ✓ done  default  ctx 0.1% · cache 0%  ✉ 1      ↑↓ thread · ctrl+t inbox · enter open · / search · esc composer
+ remote  ✓ done  default · scripted/default  pair 11111111  esc composer · enter open · / search · r rename · a archive
 
 --- frame 15 120x40
 ┌─ threads 1 ──────────────────┐┌─ new thread ─────────────────────────────────────────────────────────────────────────┐
@@ -460,7 +460,7 @@
 │                              │┌─ new thread · enter sends ───────────────────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- remote  ● idle  default  ✉ 1                           enter send · ctrl+t inbox · ctrl+j newline · tab focus · ? keys
+ remote  ● idle  default  pair 11111111                                enter send · ctrl+j newline · tab focus · ? keys
 
 --- frame 16 120x40
 ┌─ threads 1 ──────────────────┐┌─ new thread ─────────────────────────────────────────────────────────────────────────┐
@@ -502,10 +502,10 @@
 │                              │┌─ new thread · enter sends ───────────────────────────────────────────────────────────┐
 │                              ││ Wait for the gate                                                                    │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- remote  ● idle  default  ✉ 1                                    enter send · ctrl+t inbox · ctrl+j newline · tab focus
+ remote  ● idle  default  pair 11111111                                         enter send · ctrl+j newline · tab focus
 
 --- titles the player drew
-  replay tui-session.maoreplay — frame 1/17 · space play/pause · ← → step · q quit
-  replay tui-session.maoreplay — frame 17/17 · space play/pause · ← → step · q quit
-  replay tui-session.maoreplay — frame 1/17 · space play/pause · ← → step · q quit
-  replay tui-session.maoreplay — frame 2/17 · space play/pause · ← → step · q quit
+  replay tui-session.notrereplay — frame 1/17 · space play/pause · ← → step · q quit
+  replay tui-session.notrereplay — frame 17/17 · space play/pause · ← → step · q quit
+  replay tui-session.notrereplay — frame 1/17 · space play/pause · ← → step · q quit
+  replay tui-session.notrereplay — frame 2/17 · space play/pause · ← → step · q quit

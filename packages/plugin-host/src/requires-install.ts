@@ -1,6 +1,8 @@
 import { ContentHash } from '@notrecode/kernel/hash'
-import { findOnPath } from '@notrecode/runtime-contracts/which'
-import { type Contribution, contribute, defineOperation, Kernel } from '@notrecode/kernel'
+import { findOnPath } from '@notrecode/host/which'
+import { type Contribution, contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Config, Duration, Effect, FileSystem, Option, Path, PlatformError, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -199,18 +201,18 @@ const fingerprintOf = (plan: Omit<RequirementInstallPlan, 'planId'>) => {
 }
 
 /** The `PATH` notrecode resolves commands on, as directories, in lookup order. */
-const searchDirectories = (path: Path.Path) =>
-  Effect.gen(function* () {
-    const searchPath = Option.getOrElse(() => '')(yield* Effect.orElseSucceed(Config.option(Config.String('PATH')), () => Option.none<string>()))
-    return [
-      ...new Set(
-        searchPath
-          .split(path.sep === '\\' ? ';' : ':')
-          .filter(directory => directory.length > 0)
-          .map(directory => path.resolve(directory)),
-      ),
-    ].slice(0, 256)
-  })
+const searchDirectories = Effect.fn('search directories')(function* (path: Path.Path) {
+  const searchPath = Option.getOrElse(() => '')(yield* Effect.orElseSucceed(Config.option(Config.String('PATH')), () => Option.none<string>()))
+
+  return [
+    ...new Set(
+      searchPath
+        .split(path.sep === '\\' ? ';' : ':')
+        .filter(directory => directory.length > 0)
+        .map(directory => path.resolve(directory)),
+    ),
+  ].slice(0, 256)
+})
 
 /** A JSON file as an object; a missing or unreadable file is `None`, not a failure. */
 const readJsonObject = (deps: Pick<Deps, 'fs'>) =>
@@ -220,6 +222,7 @@ const readJsonObject = (deps: Pick<Deps, 'fs'>) =>
       Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(JsonObject))),
       Effect.orElseSucceed(() => undefined),
     )
+
     return Option.fromUndefinedOr(decoded)
   })
 
@@ -229,6 +232,7 @@ const manifestOf = (deps: Pick<Deps, 'fs' | 'path'>) =>
     const own = yield* readJsonObject(deps)(deps.path.join(directory, 'notrecode.plugin.json'))
     if (Option.isSome(own)) return Option.some(own.value)
     const packageFile = yield* readJsonObject(deps)(deps.path.join(directory, 'package.json'))
+
     const notrecode = Option.flatMap(packageFile, content => Option.fromUndefinedOr(content['notrecode']))
     return Option.flatMap(notrecode, value => (isJsonObject(value) ? Option.some(value) : Option.none<typeof JsonObject.Type>()))
   })
@@ -263,6 +267,7 @@ const isMet = (deps: Pick<Deps, 'fs' | 'path'>) =>
     if (item.kind === 'package')
       return yield* deps.fs.exists(deps.path.join(directory, 'node_modules', item.name, 'package.json')).pipe(Effect.orElseSucceed(() => false))
     const found = yield* findOnPath(deps)(item.name)
+
     return Option.isSome(found)
   })
 
@@ -271,6 +276,7 @@ const unmetOf = (deps: Pick<Deps, 'fs' | 'path'>) =>
   Effect.fnUntraced(function* (directory: string, requires: Schema.Json | undefined) {
     const declared = declaredOf(requires)
     const met = yield* Effect.forEach(declared, item => Effect.map(isMet(deps)(directory, item), found => ({ item, found })), { concurrency: 4 })
+
     return met.filter(each => !each.found).map(each => each.item)
   })
 
@@ -289,43 +295,44 @@ const resolveManager = (deps: Pick<Deps, 'fs' | 'path'>) =>
         concurrency: 2,
       },
     )
+
     return Option.getOrUndefined(Option.firstSomeOf(found))
   })
 
 /** A harness CLI's own plan, when that operation is loaded: `step` to run it, `met` to leave it, `gap` to hand over. */
-const harnessAnswer = (item: RequirementItem): Effect.Effect<Option.Option<HarnessAnswer>, never, Kernel> =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const known = yield* kernel.operations
-    if (!known.some(operation => operation.id === harnessInstallPlanId)) return Option.none<HarnessAnswer>()
-    // The harness's own plan is a nicety: when it cannot answer, the generic install step below still runs, so log why.
-    const encoded = yield* kernel.invokeEncoded(harnessInstallPlanId, { runtime: item.name }).pipe(
-      Effect.map(Option.some),
-      Effect.catch(error =>
-        Effect.logWarning(`the harness install plan for ${item.name} is unavailable: ${error._tag}`, error).pipe(Effect.as(Option.none<Schema.Json>())),
-      ),
-    )
-    if (Option.isNone(encoded)) return Option.none<HarnessAnswer>()
-    const plan = Schema.decodeUnknownOption(HarnessPlan)(encoded.value)
-    if (Option.isNone(plan)) return Option.none<HarnessAnswer>()
-    const [target] = plan.value.targets
-    if (target === undefined) return Option.none<HarnessAnswer>()
-    if (target.state === 'installed') return Option.some<HarnessAnswer>({ _tag: 'met' })
-    if (target.state !== 'missing' || target.command === null) return Option.some<HarnessAnswer>({ _tag: 'gap', fix: target.hint })
-    return Option.some<HarnessAnswer>({
-      _tag: 'step',
-      step: withVersion(
-        {
-          kind: item.kind,
-          name: item.name,
-          why: item.why,
-          argv: [...target.command.argv],
-          undo: target.rollback,
-        },
-        item.version,
-      ),
-    })
+const harnessAnswer = Effect.fn('harness answer')(function* (item: RequirementItem): Effect.fn.Return<Option.Option<HarnessAnswer>, never, Kernel> {
+  const kernel = yield* Kernel
+  const known = yield* kernel.operations
+  if (!known.some(operation => operation.id === harnessInstallPlanId)) return Option.none<HarnessAnswer>()
+  // The harness's own plan is a nicety: when it cannot answer, the generic install step below still runs, so log why.
+  const encoded = yield* kernel.invokeEncoded(harnessInstallPlanId, { runtime: item.name }).pipe(
+    Effect.map(Option.some),
+    Effect.catch(error =>
+      Effect.logWarning(`the harness install plan for ${item.name} is unavailable: ${error._tag}`, error).pipe(Effect.as(Option.none<Schema.Json>())),
+    ),
+  )
+
+  if (Option.isNone(encoded)) return Option.none<HarnessAnswer>()
+  const plan = Schema.decodeUnknownOption(HarnessPlan)(encoded.value)
+  if (Option.isNone(plan)) return Option.none<HarnessAnswer>()
+  const [target] = plan.value.targets
+  if (target === undefined) return Option.none<HarnessAnswer>()
+  if (target.state === 'installed') return Option.some<HarnessAnswer>({ _tag: 'met' })
+  if (target.state !== 'missing' || target.command === null) return Option.some<HarnessAnswer>({ _tag: 'gap', fix: target.hint })
+  return Option.some<HarnessAnswer>({
+    _tag: 'step',
+    step: withVersion(
+      {
+        kind: item.kind,
+        name: item.name,
+        why: item.why,
+        argv: [...target.command.argv],
+        undo: target.rollback,
+      },
+      item.version,
+    ),
   })
+})
 
 /** The plan for one plugin on this machine: what notrecode will run, and what it hands to a person. */
 const planFor = (deps: Pick<Deps, 'fs' | 'path'>) =>
@@ -350,6 +357,7 @@ const planFor = (deps: Pick<Deps, 'fs' | 'path'>) =>
       item => Effect.map(harnessAnswer(item), answer => [item.name, Option.getOrUndefined(answer)] as const),
       { concurrency: 4 },
     )
+
     const harnessOf = new Map(harness)
     const steps: Array<RequirementInstallStep> = []
     const manual: Array<RequirementGap> = []
@@ -435,6 +443,7 @@ const runStep = (deps: Pick<Deps, 'spawner'>) =>
               { exitCode: child.exitCode, stdout: boundedText(child.stdout, outputLimit), stderr: boundedText(child.stderr, outputLimit) },
               { concurrency: 'unbounded' },
             )
+
             return { exitCode: captured.exitCode, said: redact(`${captured.stdout}${captured.stderr}`.trim()) }
           }).pipe(
             Effect.scoped,
@@ -448,6 +457,7 @@ const runStep = (deps: Pick<Deps, 'spawner'>) =>
             ),
             Effect.catchIf(PlatformError.isPlatformError, () => Effect.succeed({ exitCode: null, said: `${binary} could not be started` })),
           )
+
     return { name: options.step.name, argv: [...options.step.argv], exitCode: answered.exitCode, ok: answered.exitCode === 0, said: answered.said }
   })
 
@@ -461,6 +471,7 @@ const runPlan = (deps: Deps) =>
     const env = Object.fromEntries(pairs)
     const ran: Array<RequirementStepResult> = []
     for (const step of plan.steps) ran.push(yield* runStep(deps)({ step, cwd: plan.directory, env, timeoutMs: options.timeoutMs }))
+
     return ran
   })
 
@@ -481,52 +492,51 @@ const stillMissingOf = (after: RequirementInstallPlan): ReadonlyArray<Requiremen
 ]
 
 /** The seam: a plan from reads, and the same plan run once a person approved exactly it. */
-export const makeRequirementsInstall = (options: InstallRequirementsOptions = {}) =>
-  Effect.gen(function* () {
-    const deps: Deps = {
-      fs: yield* FileSystem.FileSystem,
-      path: yield* Path.Path,
-      spawner: yield* ChildProcessSpawner.ChildProcessSpawner,
-    }
-    const timeoutMs = options.timeoutMs ?? defaultTimeoutMs
+export const makeRequirementsInstall = Effect.fn('requirements install make')(function* (options: InstallRequirementsOptions = {}) {
+  const deps: Deps = {
+    fs: yield* FileSystem.FileSystem,
+    path: yield* Path.Path,
+    spawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+  }
+  const timeoutMs = options.timeoutMs ?? defaultTimeoutMs
 
-    const plan = (input: InstallRequirementsInput) => planFor(deps)(input)
+  const plan = (input: InstallRequirementsInput) => planFor(deps)(input)
 
-    const install = (
-      input: InstallRequirementsInput,
-    ): Effect.Effect<RequirementInstallReport, RequirementPlanUnavailable | RequirementPlanNotApproved | RequirementInstallFailed, Kernel> =>
-      Effect.gen(function* () {
-        const built = yield* plan(input)
-        if (input.approve !== true) return { plugin: input.plugin, plan: built, ran: [] }
-        if (input.planId !== built.planId)
-          return yield* new RequirementPlanNotApproved({
-            plugin: input.plugin,
-            planId: built.planId,
-            message:
-              input.planId === undefined
-                ? `approving an install of ${input.plugin}'s requirements needs the planId a person was shown`
-                : `the plan for ${input.plugin} changed since ${input.planId} was shown (it is now ${built.planId}), so that approval does not cover this run`,
-            hint: 'Call plugins.installRequirements with plugin and directory only to see the plan, then repeat it with that planId and approve: true.',
-          })
-        const ran = yield* runPlan(deps)(built, { timeoutMs })
-        const stillMissing = stillMissingOf(yield* plan(input))
-        if (stillMissing.length === 0) return { plugin: input.plugin, plan: built, ran }
-        const failed = ran.find(result => !result.ok)
-        return yield* new RequirementInstallFailed({
+  const install = (
+    input: InstallRequirementsInput,
+  ): Effect.Effect<RequirementInstallReport, RequirementPlanUnavailable | RequirementPlanNotApproved | RequirementInstallFailed, Kernel> =>
+    Effect.gen(function* () {
+      const built = yield* plan(input)
+      if (input.approve !== true) return { plugin: input.plugin, plan: built, ran: [] }
+      if (input.planId !== built.planId)
+        return yield* new RequirementPlanNotApproved({
           plugin: input.plugin,
-          plan: built,
-          ran,
-          stillMissing: [...stillMissing],
+          planId: built.planId,
           message:
-            failed === undefined
-              ? `${stillMissing.map(each => each.name).join(', ')} still missing after the install`
-              : `${failed.name} failed (${failed.exitCode === null ? 'no exit code' : `exit ${failed.exitCode}`}): ${failed.said}`,
-          hint: `${stillMissing.map(each => each.fix).join('; ')}. Then call plugins.installRequirements again to see what is left.`,
+            input.planId === undefined
+              ? `approving an install of ${input.plugin}'s requirements needs the planId a person was shown`
+              : `the plan for ${input.plugin} changed since ${input.planId} was shown (it is now ${built.planId}), so that approval does not cover this run`,
+          hint: 'Call plugins.installRequirements with plugin and directory only to see the plan, then repeat it with that planId and approve: true.',
         })
+      const ran = yield* runPlan(deps)(built, { timeoutMs })
+      const stillMissing = stillMissingOf(yield* plan(input))
+      if (stillMissing.length === 0) return { plugin: input.plugin, plan: built, ran }
+      const failed = ran.find(result => !result.ok)
+      return yield* new RequirementInstallFailed({
+        plugin: input.plugin,
+        plan: built,
+        ran,
+        stillMissing: [...stillMissing],
+        message:
+          failed === undefined
+            ? `${stillMissing.map(each => each.name).join(', ')} still missing after the install`
+            : `${failed.name} failed (${failed.exitCode === null ? 'no exit code' : `exit ${failed.exitCode}`}): ${failed.said}`,
+        hint: `${stillMissing.map(each => each.fix).join('; ')}. Then call plugins.installRequirements again to see what is left.`,
       })
+    })
 
-    return { plan, install }
-  })
+  return { plan, install }
+})
 
 export type RequirementsInstall = Effect.Success<ReturnType<typeof makeRequirementsInstall>>
 

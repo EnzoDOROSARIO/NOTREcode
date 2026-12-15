@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 import { BlockPhase, CompositionDocument, CompositionFormatError, ContributionRule, ScopeRefSchema } from './format.ts'
 

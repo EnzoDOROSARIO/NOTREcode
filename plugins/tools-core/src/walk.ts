@@ -52,6 +52,7 @@ export interface WalkOptions {
 export const makeIgnoreRules = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return (options: WalkOptions) => {
     const segments = options.base === '' ? [] : options.base.split('/')
     const directories = [...segments.map((_, index) => segments.slice(0, index).join('/')), options.base]
@@ -78,6 +79,7 @@ export const makeIgnoreRules = Effect.gen(function* () {
 export const makeWalker = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return Effect.fn('workspace walk')(function* (options: WalkOptions) {
     const files: Array<string> = []
 
@@ -111,6 +113,7 @@ export const makeWalker = Effect.gen(function* () {
     const ancestors = segments.map((_, index) => segments.slice(0, index).join('/'))
     const inherited = yield* Effect.forEach(ancestors, relative => rulesOf(path.join(options.root, relative), relative), { concurrency: 'unbounded' })
     yield* visit(path.join(options.root, options.base), options.base, inherited.flat())
+
     return files.sort()
   })
 })

@@ -1,8 +1,12 @@
+import { ConfigStore, LiveConfig, RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Context, Effect, Fiber, FileSystem, Layer, Option, Path, Ref, Schema, Stream } from 'effect'
-import { ConfigStore, configResolve, LiveConfig, local, Runtime, RuntimeConfig, runtimeInfo, runtimeSettings, sqliteConfigStore } from '../src/index.ts'
+import { configResolve, local, Runtime, runtimeInfo, runtimeSettings, sqliteConfigStore } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 /** A plugin whose setup records the `approvals.mode` its generation was built with. */
@@ -13,6 +17,7 @@ const recorder = (seen: Ref.Ref<ReadonlyArray<string>>) =>
     setup: Effect.gen(function* () {
       const config = yield* RuntimeConfig
       yield* Ref.update(seen, list => [...list, config.approvals.mode])
+
       return []
     }),
   })
@@ -36,6 +41,7 @@ const echoFixture = definePlugin({
 const hasOperation = (id: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
+
     return (yield* kernel.operations).some(operation => operation.id === id)
   })
 
@@ -45,6 +51,7 @@ const nextApplied = <E, R>(trigger: Effect.Effect<unknown, E, R>) =>
     const live = yield* LiveConfig
     const waiting = yield* Effect.forkScoped(Stream.runHead(live.applied), { startImmediately: true })
     yield* trigger
+
     return Option.getOrThrow(yield* Fiber.join(waiting))
   })
 

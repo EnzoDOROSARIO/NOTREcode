@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts"
   },
   "dependencies": {
@@ -15,17 +16,10 @@
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/models": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
-    "@notrecode/tools-core": "workspace:*",
     "effect": "catalog:",
     "psychoscript": "0.12.0",
     "quickjs-emscripten-core": "0.32.0"
-  },
-  "devDependencies": {
-    "@notrecode/kernel-test": "workspace:*",
-    "@notrecode/runs": "workspace:*",
-    "@notrecode/runtime": "workspace:*",
-    "@notrecode/threads": "workspace:*"
   }
 }

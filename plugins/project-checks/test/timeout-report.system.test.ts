@@ -1,10 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
-import { contribute, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@notrecode/kernel'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { workspacesRevision } from '@notrecode/workspace-jj/contracts'
+import { workspacesRevision } from '@notrecode/workspace/contracts'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import type { CheckDefinition } from '../src/contracts.ts'
 import { checksRun, projectChecksPlugin, type ProjectChecksOptions } from '../src/index.ts'
@@ -83,6 +87,7 @@ const vitestBin = await Effect.runPromise(
     const path = yield* Path.Path
     const candidate = path.join(globalThis.process.cwd(), 'node_modules', '.bin', 'vitest')
     const exists = yield* fs.exists(candidate).pipe(Effect.orElseSucceed(() => false))
+
     return exists ? candidate : undefined
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -118,7 +123,7 @@ const withChecks = <A, E>(
     const path = yield* Path.Path
     const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-timeout-' })
     return yield* Effect.gen(function* () {
-      const kernel = yield* makeKernel([layoutPlugin(), workspace(root), projectChecksPlugin(options)])
+      const kernel = yield* makeKernel([uiHostPlugin(), workspace(root), projectChecksPlugin(options)])
       return yield* body({ kernel, root })
     }).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(root, 'checks.db') })))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
@@ -144,6 +149,7 @@ const vitestProject = (files: { readonly [name: string]: string }) =>
     yield* Effect.forEach(Object.entries(written), ([name, content]) => fs.writeFileString(path.join(root, name), content), {
       discard: true,
     })
+
     return root
   })
 
@@ -355,7 +361,14 @@ describe('timeout-only evidence', () => {
 
         const unruly = yield* vitestProject({
           'hang.test.ts': ["import { it } from 'vitest'", "it('waits', async () => { await new Promise(() => {}) })", ''].join('\n'),
-          'stray.test.ts': ["import { it } from 'vitest'", "it('passes', () => {})", "setTimeout(() => { throw new Error('stray') }, 5)", ''].join('\n'),
+          // The test stays busy past the stray timer: a file that finishes first tears its worker down and
+          // Vitest never reports the uncaught exception, which would make the run a genuine timeout-only red.
+          'stray.test.ts': [
+            "import { it } from 'vitest'",
+            "it('passes', async () => { await new Promise(resolve => setTimeout(resolve, 60)) })",
+            "setTimeout(() => { throw new Error('stray') }, 5)",
+            '',
+          ].join('\n'),
         })
         const unrulyResult = yield* runVitest(unruly, 8_000)
         assert.strictEqual(unrulyResult.tests?.tests.failed, 1)

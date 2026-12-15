@@ -1,7 +1,7 @@
 # Subagents for every runtime, nested
 
 VISION 33 (◐). Claude Code subagents already show live steps under their turn (`2a324037`, `410bffda`, `015725f9`,
-`8617392a`, `e50d2e52`). Still missing: a maocode delegation's own delegations folded under it. Planned 2026-12-12 on `main@origin` `ca414a3b`, read-only.
+`8617392a`, `e50d2e52`). Still missing: a notrecode delegation's own delegations folded under it. Planned 2026-12-12 on `main@origin` `ca414a3b`, read-only.
 
 **Resume here:** R1 recorded (`fixtures/claude-live/nested-agent.ndjson`, 2026-12-12; also shows `task_started.spawn_depth`/`parent_task_id` and a top-level `Agent` started backgrounded unasked). S1 built: `Started{name,task,model}`, `Ended`, `TurnChild.parent`/`depth`, and a new `Backgrounded` activity (lead 2026-12-12) for a subagent's own background command, which Claude also reported as `Started`. S2 built: Claude posts `Started` at every `Agent`/`Task` call (nested too) and passes `--forward-subagent-text`; the reader keeps only calls with a `Started` (no tool-name fallback). R2 recorded (`real-nested-agent.ndjson`, haiku on Claude Work, 2026-12-12): the outer ran in the foreground this time, and every `Agent` result came wrapped in a hand-back frame for the model, which the Claude adapter now strips to the report. S5 built (nested rows fold under their parent as GitHub's sub-issues: count beside the name, children right under it with their rule at their indent, then its detail on one guide; council Opus 8) and S6 built (`turn-subagents-claude.system.test.ts` replays R2 through `fake-claude.mjs`, held on the inner Bash call). R3 recorded on cachyos with gpt-6.3-astra low (2026-12-12). S3 built: the session reader routes known child items under their spawn, including nested activity. R4 recorded on cachyos with OpenCode 2.4.2 (2026-12-12). S4 built: `Started.outlivesTurn` defaults to the existing wake behavior; false marks a background launch that settles with the turn. S7 built (2026-12-12): `delegation.turnChildren` takes `expand` (the rows a view opened) and answers each one's own delegations under it, one level in and recursively, after the same `threads.get` check on that child's thread. Next: none (S4 and S7 built).
 
@@ -57,7 +57,7 @@ Code folds a nested agent inside its parent's transcript the same way.
 3. **Counts.** The header counts depth 0 only ("3 subagents · 1 failed"). A row with children says
    "· 2 subagents" after its outcome; a nested failure marks its ancestors' chevron in the danger tone, never
    their state. `delegation.running` (thread list) stays depth 0: unchanged.
-4. **maocode delegations** nest through their child thread's own turn: the opened row lists that thread run's
+4. **notrecode delegations** nest through their child thread's own turn: the opened row lists that thread run's
    children with the same reader (`turnChildren` on the child's thread and run), read on open only.
 5. **What each adapter must emit:**
    1. Claude (`protocols.ts`): `Started` at every `Agent`/`Task` `tool_use` (background false, name = `description`,
@@ -76,8 +76,8 @@ Code folds a nested agent inside its parent's transcript the same way.
 | --- | --- | --- | --- |
 | R1 ✓ | Claude loopback, nested | new scenario `nested-agent` in `poc/claude-live-capture/capture.mjs`: the scripted API answers the main turn with an `Agent` call, the subagent's request with an inner `Agent` call, the inner one with `echo inner`; run with `--forward-subagent-text` and `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=2`; scratch `CLAUDE_CONFIG_DIR` and fake key (README "Use") | none |
 | R2 ✓ | Claude real turn, nested | `CLAUDE_CONFIG_DIR=<profile> node poc/claude-live-capture/capture.mjs real-nested-agent <out> --real` (`--model haiku`, `bypassPermissions`, cwd a `mktemp -d`, the two env/flags above); prompt: "Use the Agent tool once (description outer, model haiku); tell it to use the Agent tool once (description inner) to run `echo inner`; answer with inner's output only." Sanitize with `--sanitize` into `fixtures/claude-live/real-nested-agent.ndjson` | a few haiku calls |
-| R3 ✓ | Codex app-server spawn | `mao accounts adopt --kinds codex` in a scratch home, `codex app-server` in a scratch cwd with the adapter's handshake, read-only sandbox, ids aliased and only relevant notification fields retained, `-c model_reasoning_effort=low`, prompt "spawn one agent that runs `echo child`, wait for it, answer with its output"; fixture `fixtures/codex-app-server/real-spawn.ndjson`. Two runs agreed: child items on our connection | two small turns |
-| R4 ✓ | OpenCode subagent | `mao accounts adopt --kinds opencode` in a scratch home, `opencode run --standalone --format json --model opencode/deepseek-v4.1-flash-free` in a scratch cwd, ids aliased, prompt "start one subagent (description child) that answers 'child'; reply with its answer"; fixture `fixtures/opencode/real-subagent.ndjson` | free tier |
+| R3 ✓ | Codex app-server spawn | `notre accounts adopt --kinds codex` in a scratch home, `codex app-server` in a scratch cwd with the adapter's handshake, read-only sandbox, ids aliased and only relevant notification fields retained, `-c model_reasoning_effort=low`, prompt "spawn one agent that runs `echo child`, wait for it, answer with its output"; fixture `fixtures/codex-app-server/real-spawn.ndjson`. Two runs agreed: child items on our connection | two small turns |
+| R4 ✓ | OpenCode subagent | `notre accounts adopt --kinds opencode` in a scratch home, `opencode run --standalone --format json --model opencode/deepseek-v4.1-flash-free` in a scratch cwd, ids aliased, prompt "start one subagent (description child) that answers 'child'; reply with its answer"; fixture `fixtures/opencode/real-subagent.ndjson` | free tier |
 
 Record R1 before S1, R2–R4 before S2–S4. A recording that disagrees with §1 is fixed in §1 first.
 
@@ -139,7 +139,7 @@ Executor brief: `.agents/skills/plan-and-delegate/references/executor-brief.md`.
 
 1. Boot as `plugins/agent-runtimes/test/claude-live-fake.system.test.ts` does, with `fake-claude-warm.mjs` replaying
    R2; drive one thread turn; assert the outer row, its live step, the nested inner row once opened, and the answer.
-2. Desktop 1280 and phone 390 captures under `MAOCODE_SCREENSHOTS=1`. This closes "a captured Claude Code turn".
+2. Desktop 1280 and phone 390 captures under `NOTRECODE_SCREENSHOTS=1`. This closes "a captured Claude Code turn".
 
 **S7 — notrecode delegation nesting** ✓ (built 2026-12-12; after S1, S5). Files: `plugins/delegation/src/plugin.ts` (the `turnChildren`
 handler), `plugins/delegation/src/contracts.ts` (`expand`), `plugins/delegation/src/turn-children.ts` (`maxTurnChildDepth`),

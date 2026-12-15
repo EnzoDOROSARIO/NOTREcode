@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { InvalidInput, Kernel } from '@notrecode/kernel'
+import { InvalidInput } from '@notrecode/kernel/errors'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { local } from '@notrecode/runtime'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
@@ -9,7 +10,7 @@ import { connect } from '@notrecode/transport/client'
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { webBuiltins } from '../src/server/profile.ts'
-import { uploadAttachments } from '../src/web/shell/thread/attachment-io.ts'
+import { uploadAttachments } from '@notrecode/threads/web/attachment-io'
 
 const owner: Authenticated = { participant: { id: 'owner', kind: 'human' }, scope: {} }
 const maxFrameBytes = 64 * 1024

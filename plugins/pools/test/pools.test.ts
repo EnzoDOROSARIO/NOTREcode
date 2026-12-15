@@ -21,8 +21,8 @@ import {
   poolsReceipts,
   poolsUse,
   ReceiptBody,
-  withLease,
-} from '../src/index.ts'
+} from '../src/contracts.ts'
+import { withLease } from '../src/index.ts'
 import { as, ask, human, localInstallation } from './harness.ts'
 import { makeTestCoordinator } from '@notrecode/fleet/testing'
 

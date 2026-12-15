@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { referencesAttach, referencesDetach, referencesRemove } from '@notrecode/references/contracts'
 import { localConnection } from '@notrecode/sdk'
 import { threadsCreate } from '@notrecode/threads/contracts'
@@ -32,6 +33,7 @@ const scratch = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tui-ref-sentinel-' })
   const outside = path.join(root, 'outside')
   yield* fs.makeDirectory(path.join(outside, 'lib'), { recursive: true })
+
   return { root, outside }
 })
 

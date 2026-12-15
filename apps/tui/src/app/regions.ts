@@ -3,16 +3,17 @@ import type { Rect } from '../render/screen.ts'
 /**
  * The named regions of the TUI frame (AGENTS.md golden rule 1): the shell is a set of parts, not one draw call, and every
  * part the frame paints has its own name here. `view` reports what it drew against this list, so a test, a control
- * command or a later plugin reads the frame as data instead of a grid of characters.
+ * command or a plugin reads the frame as data instead of a grid of characters.
  *
- * Today each region's content is one built-in item, `core:<suffix>` (`core:sidebar`), which is what a contribution will
- * replace once the TUI has a contribution source.
+ * `tui.thread.card` and `tui.composer.above` are filled from `ui.contributions` (`@notrecode/cli-plugin/tui`), and the
+ * status line reports the `tui.status.items` it drew; every other region holds its built-in item, `core:<suffix>`.
  */
 export const tuiRegions = [
   'tui.too-small',
   'tui.sidebar',
   'tui.timeline',
-  'tui.starters',
+  'tui.thread.card',
+  'tui.composer.above',
   'tui.composer',
   'tui.slash',
   'tui.mentions',
@@ -22,10 +23,10 @@ export const tuiRegions = [
 
 export type TuiRegion = (typeof tuiRegions)[number]
 
-/** One region the frame drew: the item filling it, and the rectangle it was drawn into. */
+/** One region the frame drew: the items filling it (`core:<suffix>` or a contribution's `plugin.id`), and its rectangle. */
 export interface FrameRegion {
   readonly name: TuiRegion
-  readonly item: string
+  readonly items: ReadonlyArray<string>
   readonly rect: Rect
 }
 

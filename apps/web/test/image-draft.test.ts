@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { ImageDraft } from '../src/web/views/image-draft.ts'
+import { ImageDraft } from '@notrecode/threads/web/image-draft'
 
 const png = { name: 'chart.png', mediaType: 'image/png', dataUrl: 'data:image/png;base64,AA==', size: 1 }
 const note = { name: 'notes.txt', mediaType: 'text/plain', dataUrl: 'data:,notes', size: 5 }

@@ -1,4 +1,4 @@
-import type { ExternalProtocol, ExternalToolView } from '@notrecode/agent-runtime-contracts'
+import type { ExternalProtocol, ExternalToolView } from '@notrecode/agent-runtime-contracts/protocol'
 import type { ApprovalView, ToolView } from '@notrecode/runtime-contracts/ui'
 
 /** The groups notrecode's own tools count in (tools-core), so a CLI's calls group with them: "Ran 2 commands". */
@@ -8,6 +8,8 @@ export const cliActivity = {
   wrote: { verb: 'Wrote', one: 'file', many: 'files' },
   edited: { verb: 'Edited', one: 'file', many: 'files' },
   searched: { verb: 'Searched', one: 'time', many: 'times' },
+  // dshfiles' subagents share: a launch and the messages sent to it are no count of the subagents.
+  coordinated: { verb: 'Coordinated', one: 'subagent', many: 'subagents', counted: false },
 } as const satisfies Record<string, NonNullable<ExternalToolView['activity']>>
 
 /** The rows `codexEvents` and the app-server post (`shell`, `file_change`, `web_search`). */

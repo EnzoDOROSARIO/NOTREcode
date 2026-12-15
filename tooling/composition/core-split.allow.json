@@ -2,101 +2,57 @@
   "bootstrap": [
     {
       "package": "@notrecode/agent-loop",
-      "reason": "static import: plugins/agent-toolkit/src/toolkit.ts → @notrecode/agent-loop; plugins/agent-toolkit/src/toolkit.ts → @notrecode/agent-loop/context; plugins/agent-presets/src/contracts.ts → @notrecode/agent-loop/seams (+8)"
+      "reason": "static import: plugins/agent-toolkit/src/toolkit.ts \u2192 @notrecode/agent-loop; plugins/agent-toolkit/src/toolkit.ts \u2192 @notrecode/agent-loop/context; plugins/agent-presets/src/contracts.ts \u2192 @notrecode/agent-loop/seams (+8)"
     },
     {
-      "package": "@notrecode/ai-accounts",
-      "reason": "static import: plugins/agents/src/templates.ts → @notrecode/ai-accounts/panel-contracts"
-    },
-    {
-      "package": "@notrecode/drop",
-      "reason": "static import: plugins/secret-sharing/src/plugin.ts → @notrecode/drop/seal; plugins/secret-sharing/src/sharing.ts → @notrecode/drop/seal; plugins/secret-sharing/src/run.ts → @notrecode/drop/seal"
+      "package": "@notrecode/cli-repl",
+      "reason": "static import: apps/cli/src/commands/repl.ts \u2192 @notrecode/cli-repl/loop; apps/cli/src/shared-server/thin-repl.ts \u2192 @notrecode/cli-repl/loop"
     },
     {
       "package": "@notrecode/federation",
-      "reason": "static import: packages/runtime/src/config.ts → @notrecode/federation/redaction; plugins/plugin-manager/src/plugin.ts → @notrecode/federation/identity; plugins/plugin-manager/src/plugin-index.ts → @notrecode/federation/identity"
-    },
-    {
-      "package": "@notrecode/inbox",
-      "reason": "static import: packages/runtime/src/builtins.ts → @notrecode/inbox/contracts; apps/tui/src/app/commands.ts → @notrecode/inbox/contracts; apps/tui/src/app/update.ts → @notrecode/inbox/contracts"
-    },
-    {
-      "package": "@notrecode/leftovers",
-      "reason": "static import: plugins/threads/src/portable.ts → @notrecode/leftovers; plugins/processes/src/supervisor-plugin.ts → @notrecode/leftovers; plugins/processes/src/leftovers.ts → @notrecode/leftovers (+1)"
-    },
-    {
-      "package": "@notrecode/memory",
-      "reason": "static import: apps/cli/src/commands/logs.ts → @notrecode/memory/redaction"
-    },
-    {
-      "package": "@notrecode/models",
-      "reason": "static import: plugins/agent-loop/src/turn.ts → @notrecode/models; plugins/agent-loop/src/context-report.ts → @notrecode/models; plugins/agent-loop/src/compaction.ts → @notrecode/models (+5)"
+      "reason": "static import: packages/runtime/src/config.ts \u2192 @notrecode/federation/redaction; plugins/plugin-manager/src/plugin.ts \u2192 @notrecode/federation/identity; plugins/plugin-manager/src/plugin-index.ts \u2192 @notrecode/federation/identity"
     },
     {
       "package": "@notrecode/observability",
-      "reason": "static import: packages/runtime/src/profiles.ts → @notrecode/observability/decisions-sql; packages/runtime/src/profiles.ts → @notrecode/observability/health; packages/runtime/src/profiles.ts → @notrecode/observability/usage-store-sql (+2)"
-    },
-    {
-      "package": "@notrecode/processes",
-      "reason": "static import: plugins/host-monitor/src/attribute.ts → @notrecode/processes/names; apps/cli/src/commands/logs.ts → @notrecode/processes/cli/processes"
+      "reason": "static import: packages/runtime/src/profiles.ts \u2192 @notrecode/observability/decisions-sql; packages/runtime/src/profiles.ts \u2192 @notrecode/observability/health; packages/runtime/src/profiles.ts \u2192 @notrecode/observability/usage-store-sql (+2)"
     },
     {
       "package": "@notrecode/relay",
-      "reason": "static import: packages/runtime/src/profiles.ts → @notrecode/relay/carrier"
+      "reason": "static import: packages/runtime/src/profiles.ts \u2192 @notrecode/relay/carrier"
     },
     {
       "package": "@notrecode/runs",
-      "reason": "static import: plugins/backlog/src/executor-dispatch.ts → @notrecode/runs/authoring"
-    },
-    {
-      "package": "@notrecode/share-links",
-      "reason": "static import: packages/runtime/src/share-links-mount.ts → @notrecode/share-links/page"
+      "reason": "static import: plugins/backlog/src/executor-dispatch.ts \u2192 @notrecode/runs/authoring"
     },
     {
       "package": "@notrecode/skills",
-      "reason": "static import: plugins/plugin-manager/src/claude-code.ts → @notrecode/skills/frontmatter"
+      "reason": "static import: plugins/plugin-manager/src/claude-code.ts \u2192 @notrecode/skills/frontmatter"
     },
     {
       "package": "@notrecode/threads",
-      "reason": "static import: plugins/catch-up/src/plugin.ts → @notrecode/threads/seen; plugins/workspace-jj/src/clone-contracts.ts → @notrecode/threads/projects"
+      "reason": "static import: plugins/catch-up/src/plugin.ts \u2192 @notrecode/threads/seen; plugins/workspace/src/clone-contracts.ts \u2192 @notrecode/threads/projects"
     },
     {
-      "package": "@notrecode/tools-core",
-      "reason": "static import: plugins/tweet-context/src/animation-frames.ts → @notrecode/tools-core/workspace; plugins/host-open/src/plugin.ts → @notrecode/tools-core/workspace; packages/capability-builtins/src/builtins.ts → @notrecode/tools-core/sandbox-settings"
-    },
-    {
-      "package": "@notrecode/triggers",
-      "reason": "static import: plugins/ai-accounts/src/quota-source.ts → @notrecode/triggers"
+      "package": "@notrecode/tui-mcp",
+      "reason": "static import: apps/tui/src/app/commands.ts \u2192 @notrecode/tui-mcp/terminal; apps/tui/src/runtime.ts \u2192 @notrecode/tui-mcp/terminal"
     }
   ],
   "binary": [
     {
-      "package": "@notrecode/ai-accounts",
-      "reason": "static import: plugins/agents/src/templates.ts → @notrecode/ai-accounts/panel-contracts"
-    },
-    {
-      "package": "@notrecode/drop",
-      "reason": "static import: plugins/secret-sharing/src/plugin.ts → @notrecode/drop/seal; plugins/secret-sharing/src/sharing.ts → @notrecode/drop/seal; plugins/secret-sharing/src/run.ts → @notrecode/drop/seal"
-    },
-    {
       "package": "@notrecode/federation",
-      "reason": "static import: packages/runtime/src/config.ts → @notrecode/federation/redaction; plugins/plugin-manager/src/plugin.ts → @notrecode/federation/identity; plugins/plugin-manager/src/plugin-index.ts → @notrecode/federation/identity"
+      "reason": "static import: packages/runtime/src/config.ts \u2192 @notrecode/federation/redaction; plugins/plugin-manager/src/plugin.ts \u2192 @notrecode/federation/identity; plugins/plugin-manager/src/plugin-index.ts \u2192 @notrecode/federation/identity"
     },
     {
       "package": "@notrecode/relay",
-      "reason": "static import: packages/runtime/src/profiles.ts → @notrecode/relay/carrier"
-    },
-    {
-      "package": "@notrecode/share-links",
-      "reason": "static import: packages/runtime/src/share-links-mount.ts → @notrecode/share-links/page"
+      "reason": "static import: packages/runtime/src/profiles.ts \u2192 @notrecode/relay/carrier"
     },
     {
       "package": "@notrecode/skills",
-      "reason": "static import: plugins/plugin-manager/src/claude-code.ts → @notrecode/skills/frontmatter"
+      "reason": "static import: plugins/plugin-manager/src/claude-code.ts \u2192 @notrecode/skills/frontmatter"
     },
     {
-      "package": "@notrecode/triggers",
-      "reason": "static import: plugins/ai-accounts/src/quota-source.ts → @notrecode/triggers"
+      "package": "@notrecode/tui-mcp",
+      "reason": "static import: apps/tui/src/app/commands.ts \u2192 @notrecode/tui-mcp/terminal; apps/tui/src/runtime.ts \u2192 @notrecode/tui-mcp/terminal"
     }
   ]
 }

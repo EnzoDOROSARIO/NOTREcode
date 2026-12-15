@@ -4,9 +4,9 @@ Q88 short-viewport session — measured transcript
 Host:        Linux cachyos-x8664-alex 6.18.65-1-cachyos-lts (x86_64)
 Commit:      gq88-quality-short-viewport @ 46f4e9ed2 (main@origin) + apps/web/test/quality-short-viewport.system.test.ts
 Browser:     Chromium 1.65.1 headless, isMobile + hasTouch, reducedMotion: reduce, light unless said
-App:         apps/web/src/dev.ts (Vite + kernel + web) on a scratch MAOCODE_HOME, --port 0
+App:         apps/web/src/dev.ts (Vite + kernel + web) on a scratch NOTRECODE_HOME, --port 0
 Seed:        none — a fresh scratch home; the scripted model answers [{text:["Done."]},{text:["Again."]}] only
-Setting:     MAOCODE_SCREENSHOTS=1 node_modules/.bin/vitest run --project system apps/web/test/quality-short-viewport.system.test.ts
+Setting:     NOTRECODE_SCREENSHOTS=1 node_modules/.bin/vitest run --project system apps/web/test/quality-short-viewport.system.test.ts
 
 # A window that boots at 390 × 480 (the healthy case)
 fresh 390×480: [data-wb-root][data-phone] 1, #sidebar 1, #open-sidebar 1

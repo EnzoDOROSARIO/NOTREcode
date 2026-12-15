@@ -7,8 +7,8 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
  * plugin out has no row for it — rather than a row whose module the build cannot import.
  */
 
-/** Where a distribution lives unless a flag names another file. */
-export const distributionFile = 'packages/runtime/distribution.json'
+/** Where the distribution lives. */
+const distributionFile = 'packages/runtime/distribution.json'
 
 /**
  * A distribution is an envelope, not a format of its own: the plugin packages the build ships, and the default profile
@@ -39,33 +39,28 @@ export interface Distribution {
   readonly offline: ReadonlyArray<string>
 }
 
-/**
- * Read `root`'s distribution. `file` names another one, relative to `root`: that is how a build with a different plugin
- * set is generated from the same tree.
- */
-export const readDistribution = (options: {
+/** Read `root`'s distribution (`packages/runtime/distribution.json`). */
+export const readDistribution = Effect.fn('distribution read')(function* (options: {
   readonly root: string
-  readonly file?: string | undefined
-}): Effect.Effect<Distribution, InvalidDistribution, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const relative = options.file ?? distributionFile
-    const text = yield* fs.readFileString(path.join(options.root, relative)).pipe(
-      Effect.mapError(
-        () =>
-          new InvalidDistribution({
-            message: `No distribution at ${relative}: a build is generated from the plugin packages it ships. Write that file, or pass --distribution <file>.`,
-          }),
-      ),
-    )
-    const document = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(DistributionFile))(text).pipe(
-      Effect.mapError(
-        () =>
-          new InvalidDistribution({
-            message: `${relative} is not a distribution: it names the plugin packages this build ships under \`packages\` and the default profile under \`profile\`.`,
-          }),
-      ),
-    )
-    return { packages: new Set(document.packages), profile: document.profile, bootstrap: document.bootstrap ?? [], offline: document.offline ?? [] }
-  })
+}): Effect.fn.Return<Distribution, InvalidDistribution, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const text = yield* fs.readFileString(path.join(options.root, distributionFile)).pipe(
+    Effect.mapError(
+      () =>
+        new InvalidDistribution({
+          message: `No distribution at ${distributionFile}: a build is generated from the plugin packages it ships. Restore it from main (jj restore --from main@origin packages/runtime/distribution.json).`,
+        }),
+    ),
+  )
+  const document = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(DistributionFile))(text).pipe(
+    Effect.mapError(
+      () =>
+        new InvalidDistribution({
+          message: `${distributionFile} is not a distribution: it names the plugin packages this build ships under \`packages\` and the default profile under \`profile\`.`,
+        }),
+    ),
+  )
+
+  return { packages: new Set(document.packages), profile: document.profile, bootstrap: document.bootstrap ?? [], offline: document.offline ?? [] }
+})

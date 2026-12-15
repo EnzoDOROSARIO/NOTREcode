@@ -43,6 +43,7 @@ describe('project-scoped commands in the thin REPL', () => {
             const client = yield* connect(ws(slot.file, project), { token })
             const created = yield* client.invoke(threadsCreate, { title: 'context thread', project })
             yield* client.invoke(messagesSend, { thread: created.id, parts: [{ _tag: 'Text', text: 'what is in my context?' }] })
+
             return created
           }),
         )

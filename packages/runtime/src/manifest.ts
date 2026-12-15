@@ -177,8 +177,39 @@ export const PluginCliCommand = Schema.Struct({
    * entry points come from its manifest and never from a list inside the CLI.
    */
   featured: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The refusal this command gives while its plugin is off, in the plugin's own words: the pre-boot guard prints it
+   * instead of its generic "is not a command", so a person reads the one command that turns the plugin on and whatever
+   * else this command needs. `{home}` is this installation's home, which only the guard can resolve before a boot.
+   */
+  whenOff: Schema.optionalKey(
+    Schema.Struct({
+      message: Schema.NonEmptyString,
+      hint: Schema.NonEmptyString,
+    }),
+  ),
 })
 export type PluginCliCommand = typeof PluginCliCommand.Type
+
+const PackageExport = Schema.String.check(Schema.isPattern(/^\.\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/u, { message: 'a module is a "./…" package export' }))
+
+/** A long-lived stream operation `notre serve` keeps running while the plugin is enabled. */
+const PluginServe = Schema.Struct({
+  operation: Schema.NonEmptyString,
+  /** What to do when it stops, shown in the serve log. */
+  hint: Schema.NonEmptyString,
+})
+
+/** A command group the plugin owns: its summary, one-letter alias and whether `notre --help` lists it among the everyday ones. */
+const PluginCliGroup = Schema.Struct({
+  path: Schema.NonEmptyArray(CommandWord),
+  summary: Schema.NonEmptyString,
+  alias: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z]$/u, { message: 'an alias is one lower-case letter (notre t is notre threads)' }))),
+  everyday: Schema.optionalKey(Schema.Boolean),
+})
+
+/** A `notre guide <chapter>` the plugin writes. */
+const PluginCliGuide = Schema.Struct({ chapter: CommandWord, text: Schema.NonEmptyString })
 
 const PluginTuiScreen = Schema.Struct({
   screen: CommandWord,
@@ -226,15 +257,33 @@ export const PluginManifest = Schema.Struct({
    * Modules a host loads from this plugin by name, as `./`-relative package exports: the CLI's hidden `__supervisor` entry
    * runs a compiled build's daemon through `supervisor`, so the bootstrap writes the name its manifest declares and never
    * the plugin's package (`tooling/plugin-surfaces` generates the table, and a build without the plugin has no row).
+   * `builtin` names the data module the plugin index loads the plugin's entry from (`./plugin-index.ts`).
    */
   entries: Schema.optionalKey(
     Schema.Record(
       Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/u, { message: 'an entry name is lower-case letters, digits and "-", starting with a letter' })),
-      Schema.String.check(Schema.isPattern(/^\.\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/u, { message: 'an entry module is a "./…" package export' })),
+      PackageExport,
+    ),
+  ),
+  /**
+   * HTTP routes the server profile serves beside the transport: requests under `prefix` go to the `./`-relative package
+   * export `module`, whose `httpMount` (`@notrecode/transport/http-mount`) builds the route from the plugin's own settings.
+   */
+  mounts: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        prefix: Schema.String.check(Schema.isPattern(/^\/[\w./-]*$/u, { message: 'a mount prefix is a URL path starting with "/", such as "/hooks/"' })),
+        module: Schema.String.check(Schema.isPattern(/^\.\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/u, { message: 'a mount module is a "./…" package export' })),
+      }),
     ),
   ),
   /** The name of the entry module's export holding the config Schema (`configSchema`); built-ins pass the Schema itself. */
   config: Schema.optionalKey(Schema.NonEmptyString),
+  /**
+   * Plugin ids this one boots after when they are on, without needing them: an opt-in plugin whose operations it calls
+   * when present. `requires.plugins` orders the same way and also refuses to start without them.
+   */
+  after: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   requires: Schema.optionalKey(
     Schema.Struct({
       /** Plugin ids this plugin needs, each with an optional version range it was written against. */
@@ -258,7 +307,24 @@ export const PluginManifest = Schema.Struct({
   onboarding: Schema.optionalKey(Schema.Array(OnboardingStep)),
   /** Command and screen discovery never needs the plugin entry. */
   cli: Schema.optionalKey(Schema.Array(PluginCliCommand)),
+  cliGroups: Schema.optionalKey(Schema.Array(PluginCliGroup)),
+  cliGuide: Schema.optionalKey(Schema.Array(PluginCliGuide)),
   tui: Schema.optionalKey(Schema.Array(PluginTuiScreen)),
+  /** The module whose `notificationKinds` export lists the inbox kinds this plugin produces. */
+  notifications: Schema.optionalKey(PackageExport),
+  serves: Schema.optionalKey(Schema.Array(PluginServe)),
+  /** `root`: the folder, relative to the package, the UI host serves for this plugin. */
+  ui: Schema.optionalKey(Schema.Struct({ root: PackageExport })),
+  web: Schema.optionalKey(
+    Schema.Struct({
+      /** Third-party packages its islands import, pre-bundled lazily instead of with the page. */
+      lazyDeps: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+      /** Page modules its prebuilt islands borrow from the shell instead of bundling. */
+      lends: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+    }),
+  ),
+  /** Subpaths another plugin may import to extend this one (`./seams`); everything else is reached through operations. */
+  extends: Schema.optionalKey(Schema.Array(PackageExport)),
 })
 export type PluginManifest = typeof PluginManifest.Type
 

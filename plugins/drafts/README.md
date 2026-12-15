@@ -78,7 +78,7 @@ MCP tools, generated `notre drafts …` commands (flags from their Schema, the d
 `drafts.list`) and web
 palette actions. `drafts.watch` is a subscription, so like every other watch in the harness it is an `Internal` exposure
 (`tools are unary calls`) and gets the hand-written `notre drafts watch` command plus the client exposure
-(`packages/runtime/src/exposure.ts`), so a remote view follows it too.
+(its `exposure` audience on the contract), so a remote view follows it too.
 
 `drafts.snapshot` and `drafts.remove` stay out of the default client exposure: compaction is a storage detail and removal
 is destructive, both for the caller that asked.
@@ -144,7 +144,8 @@ turns it off, and nothing else is required.
 ## Use
 
 ```ts
-import { CurrentInvocation, makeKernel, withInvocation } from '@notrecode/kernel'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { draftTextName, draftsCreate, draftsGet, draftsUpdate, draftsWatch } from '@notrecode/drafts'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Stream } from 'effect'
@@ -209,7 +210,7 @@ reload resumes from the last `seq` and re-sends the snapshot, so the client's vi
 21. `textDiff('abc', 'aXc')` is `{ index: 1, remove: 1, insert: 'X' }`, the delta both the editor and a server-side write
     send.
 
-The CLI channel has recorded evidence next to it: [drafts-session.txt](../../apps/cli/artifacts/drafts-session.txt) is one
+The CLI channel has recorded evidence next to it: [drafts-session.txt](../../plugins/drafts/artifacts/drafts-session.txt) is one
 session that enables the built-in, creates a draft linked to a thread message, applies an editor's CRDT delta through
 `notre drafts update`, then shows a second process's `notre drafts watch` printing that snapshot and the delta line, then
 compacts and removes it. That is the two-OS-processes case the tests cover with two connections in one process.
@@ -223,8 +224,8 @@ pass.
 
 1. **A web editor view.** A standalone panel for a draft was built 2026-11-25 and removed 2026-12-07: with "Share as draft"
    gone (DSH-parity thread, 2026-12-02) and annotations, members and spaces using the CRDT through their own views, nobody
-   opened it on its own. A draft is edited in the thread composer (`apps/web` `views/shared-composer.ts`, apps/web README
-   design decision 21).
+   opened it on its own. A draft is edited in the thread composer, through this plugin's `thread.composer.binder` item
+   (`src/ui/composer-binder.ts`, apps/web README design decision 21).
 2. **Per-draft permissions.** Any caller that may invoke `drafts.*` may read any draft, like the backlog board; the
    members plugin guards threads and messages, not drafts. Sharing a draft is sharing its id. An owned draft carries `owner`
    and `project` so a guard can decide it on the owning scope: the members side (a `drafts.update` on a page body denied on

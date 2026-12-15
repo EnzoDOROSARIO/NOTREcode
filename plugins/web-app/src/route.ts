@@ -160,6 +160,7 @@ const serveFrame = (
 ) =>
   Effect.gen(function* () {
     const file = yield* readUiFile({ plugin: frame.plugin, path: `ui/${frame.file}` })
+
     if (file === null) return notFound()
     return respond(request, {
       status: 200,
@@ -186,54 +187,54 @@ const markServed = (html: string): string => {
   return html.includes('<head>') ? html.replace('<head>', `<head>${meta}`) : `${meta}${html}`
 }
 
-const serveIndex = (request: HttpServerRequest.HttpServerRequest, asset: WebAsset) =>
-  Effect.gen(function* () {
-    const html = markServed(new TextDecoder().decode(yield* gunzip('/index.html', asset.gz)))
-    return respond(request, {
-      status: 200,
-      body: new TextEncoder().encode(html),
-      contentType: 'text/html; charset=utf-8',
-      headers: noStore,
-    })
-  })
+const serveIndex = Effect.fn('index serve')(function* (request: HttpServerRequest.HttpServerRequest, asset: WebAsset) {
+  const html = markServed(new TextDecoder().decode(yield* gunzip('/index.html', asset.gz)))
 
-const serveAsset = (request: HttpServerRequest.HttpServerRequest, path: string, asset: WebAsset) =>
-  Effect.gen(function* () {
-    const gzipped = acceptsGzip(request)
-    const body = gzipped ? asset.gz : yield* gunzip(path, asset.gz)
-    // Everything under /assets/ is content-addressed by Vite (a hash in the name): it can be cached forever.
-    const cacheControl = path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache'
-    const cachedHeaders = { ...pageSecurityHeaders, 'cache-control': cacheControl }
-    const headers = gzipped ? { ...cachedHeaders, 'content-encoding': 'gzip', vary: 'accept-encoding' } : cachedHeaders
-    return respond(request, { status: 200, body, contentType: contentTypeOf(path), headers })
+  return respond(request, {
+    status: 200,
+    body: new TextEncoder().encode(html),
+    contentType: 'text/html; charset=utf-8',
+    headers: noStore,
   })
+})
 
-const serve = (
+const serveAsset = Effect.fn('asset serve')(function* (request: HttpServerRequest.HttpServerRequest, path: string, asset: WebAsset) {
+  const gzipped = acceptsGzip(request)
+  const body = gzipped ? asset.gz : yield* gunzip(path, asset.gz)
+
+  // Everything under /assets/ is content-addressed by Vite (a hash in the name): it can be cached forever.
+  const cacheControl = path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache'
+  const cachedHeaders = { ...pageSecurityHeaders, 'cache-control': cacheControl }
+  const headers = gzipped ? { ...cachedHeaders, 'content-encoding': 'gzip', vary: 'accept-encoding' } : cachedHeaders
+  return respond(request, { status: 200, body, contentType: contentTypeOf(path), headers })
+})
+
+const serve = Effect.fn('web-app serve')(function* (
   options: WebAppRouteOptions,
-): Effect.Effect<
+): Effect.fn.Return<
   HttpServerResponse.HttpServerResponse,
   HttpServerError.HttpServerError | PlatformError.PlatformError | WebAssetsFailure,
   HttpServerRequest.HttpServerRequest
-> =>
-  Effect.gen(function* () {
-    const request = yield* HttpServerRequest.HttpServerRequest
-    if (request.method !== 'GET' && request.method !== 'HEAD')
-      return json(405, { error: `${request.method} is not served here`, hint: 'GET the page; it signs in through its own requests.' })
-    const path = servePathOf(request)
-    if (path === null) return notFound()
-    const frame = framePathOf(path)
-    if (frame !== null) {
-      const readUiFile = options.readUiFile
-      return readUiFile === undefined ? notFound() : yield* serveFrame(request, frame, readUiFile)
-    }
-    const assets = yield* options.assets
-    if (Option.isNone(assets)) return missingBuild()
-    const found = assets.value.get(path === '/' ? '/index.html' : path)
-    if (found !== undefined) return yield* path === '/' || path === '/index.html' ? serveIndex(request, found) : serveAsset(request, path, found)
-    // The page is `/` alone: the app keeps its state in the fragment and the query, so it has no client-routed paths to
-    // fall back for. A path that names no built file is a typo, and saying so (404) is the only answer that helps.
-    return notFound()
-  })
+> {
+  const request = yield* HttpServerRequest.HttpServerRequest
+  if (request.method !== 'GET' && request.method !== 'HEAD')
+    return json(405, { error: `${request.method} is not served here`, hint: 'GET the page; it signs in through its own requests.' })
+  const path = servePathOf(request)
+  if (path === null) return notFound()
+  const frame = framePathOf(path)
+  if (frame !== null) {
+    const readUiFile = options.readUiFile
+    return readUiFile === undefined ? notFound() : yield* serveFrame(request, frame, readUiFile)
+  }
+  const assets = yield* options.assets
+  if (Option.isNone(assets)) return missingBuild()
+  const found = assets.value.get(path === '/' ? '/index.html' : path)
+  if (found !== undefined) return yield* path === '/' || path === '/index.html' ? serveIndex(request, found) : serveAsset(request, path, found)
+
+  // The page is `/` alone: the app keeps its state in the fragment and the query, so it has no client-routed paths to
+  // fall back for. A path that names no built file is a typo, and saying so (404) is the only answer that helps.
+  return notFound()
+})
 
 export const webAppRoute = (
   options: WebAppRouteOptions,

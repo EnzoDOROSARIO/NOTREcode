@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /**
@@ -75,6 +75,7 @@ export type KitCatalog = typeof KitCatalog.Type
 export const kitCatalog = defineOperation({
   id: 'kit.catalog',
   kind: 'query',
+  exposure: ['default'],
   description:
     "The UI component kit and the design tokens: every shared component's group, import, props, usage snippet and examples (the variants and states it shows), and every token (semantic colors per theme and scheme, radii, spacing, type scale, shadows) with its `--notre-*` variable. `query` keeps the components and tokens whose words hold every word typed. Read-only.",
   input: Schema.Struct({

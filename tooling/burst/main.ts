@@ -58,6 +58,7 @@ const usage = [
 /** The repository the tool lives in: a workspace is a checkout, so its own root is the tree it plans and proves. */
 const rootOf = Effect.gen(function* () {
   const path = yield* Path.Path
+
   return path.resolve(import.meta.dirname, '..', '..')
 })
 
@@ -82,6 +83,7 @@ const jj = Effect.fn('burst jj read')(function* (input: { readonly root: string;
       }),
     )
   }
+
   return result.stdout.trim()
 })
 
@@ -94,6 +96,7 @@ const trunkOf = Effect.fn('burst trunk read')(function* (root: string) {
     cwd: root,
     timeout: '60 seconds',
   })
+
   return { sha, trunk: trunk.code === 0 ? trunk.stdout.trim() : null }
 })
 
@@ -201,6 +204,7 @@ const runCheck = Effect.fn('burst precheck check')(function* (input: {
   const started = yield* Clock.currentTimeMillis
   const result = yield* Gates.runCommand({ command, args, cwd: input.root, timeout: Duration.millis(input.timeoutMs) })
   const seconds = ((yield* Clock.currentTimeMillis) - started) / 1000
+
   const combined = `${result.stdout}\n${result.stderr}`.trim()
   const status = result.timedOut ? ('timed-out' as const) : result.code === 0 ? ('passed' as const) : ('failed' as const)
   return {

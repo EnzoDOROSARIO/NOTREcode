@@ -6,7 +6,7 @@ import { Account, type AccountChange, AccountKind, AccountStoreFailure, AuthStat
 
 /**
  * Whether an id is one the old default derivation made, rather than one a person typed: a DSH import slug
- * (`claude_work_<32 hex>`, `opencode-go_mathias`), an adopted `<kind>-default`, an `<kind>-1` from `accounts.add`, or
+ * (`claude_work_<32 hex>`, `opencode-go_work`), an adopted `<kind>-default`, an `<kind>-1` from `accounts.add`, or
  * the route `claude-work` a DSH instance named itself.
  */
 const oldDefaultId = (id: string) =>
@@ -220,25 +220,25 @@ const storeFailure = (what: string) => () =>
     hint: 'Check that the NOTREcode database is writable and migrated (notre doctor), then retry.',
   })
 
-const fromRow = (row: AccountRow) =>
-  Effect.gen(function* () {
-    const labels = yield* decodeLabels(row.labels)
-    const account = yield* decodeAccount({
-      id: row.id,
-      kind: row.kind,
-      displayName: row.display_name,
-      host: row.host,
-      profileDir: row.profile_dir,
-      secret: row.secret,
-      provider: row.provider,
-      enabled: row.enabled === 1,
-      priority: row.priority,
-      labels,
-      allowExtraUsage: row.allow_extra_usage === 1,
-      createdAt: row.created_at,
-    })
-    return { account, profileOwned: row.profile_owned === 1 }
+const fromRow = Effect.fn('from row')(function* (row: AccountRow) {
+  const labels = yield* decodeLabels(row.labels)
+  const account = yield* decodeAccount({
+    id: row.id,
+    kind: row.kind,
+    displayName: row.display_name,
+    host: row.host,
+    profileDir: row.profile_dir,
+    secret: row.secret,
+    provider: row.provider,
+    enabled: row.enabled === 1,
+    priority: row.priority,
+    labels,
+    allowExtraUsage: row.allow_extra_usage === 1,
+    createdAt: row.created_at,
   })
+
+  return { account, profileOwned: row.profile_owned === 1 }
+})
 
 const nullable = <A, E>(value: string | null, decode: (value: string) => Effect.Effect<A, E>) =>
   value === null ? Effect.succeed(null) : Effect.orElseSucceed(decode(value), () => null)
@@ -367,6 +367,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       yield* sql`INSERT INTO ai_accounts_aliases (alias, account_id) VALUES (${from}, ${into})`
       yield* sql`CREATE TABLE IF NOT EXISTS ai_account_ids (old_id TEXT PRIMARY KEY, new_id TEXT NOT NULL)`
       yield* sql`INSERT OR REPLACE INTO ai_account_ids (old_id, new_id) VALUES (${from}, ${into})`
+
       return { pins, usage }
     }).pipe(sql.withTransaction, Effect.mapError(storeFailure('fold the account')), announce(input.from, 'removed'), announce(input.into, 'updated'))
 
@@ -383,9 +384,11 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             exhaustedReason: row.exhausted_reason,
             lastUsedAt: row.last_used_at,
           }
+
           return [row.account_id, state] as const
         }),
       )
+
       const byId = new Map(decoded)
       return new Map(ids.map(id => [id, byId.get(id) ?? emptyState]))
     }).pipe(Effect.mapError(storeFailure('read account state')))

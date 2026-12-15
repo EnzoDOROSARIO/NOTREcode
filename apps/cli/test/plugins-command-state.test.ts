@@ -18,8 +18,10 @@ const manifest = {
     entry: 'src/greeter.ts',
     capabilities: { operations: ['greeter.greet'] },
   }),
-  'src/greeter.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+  'src/greeter.ts': `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Schema } from 'effect'
 
 const greet = defineOperation({
@@ -159,21 +161,21 @@ describe('a built-in plugin that is off', () => {
   )
 
   live(
-    "an off plugin's verb below another plugin's group names the plugin that serves it (M4)",
+    "an off built-in's command names the plugin that serves it, beside another plugin's group (M4)",
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        // `code` is code-intel's group and stays a real command; `code.run` is codemode's, off by default.
+        // `code` is code-intel's group and stays a real command; `codemode run` is codemode's, off by default.
         const served = yield* notre(dirs, ['code', '--help'])
         assert.isTrue(served.success, served.output)
         assert.include(served.stdout, 'notre code', 'the group another plugin serves keeps its help')
 
-        const refused = yield* notre(dirs, ['code', 'run', '--json', '{"source":"1+1"}'])
+        const refused = yield* notre(dirs, ['codemode', 'run', '--json', '{"source":"1+1"}'])
         assert.isFalse(refused.success, refused.output)
         assert.strictEqual(refused.exitCode, 2, 'a usage failure, as every unknown command is')
         assert.strictEqual(refused.failure?.code, 'unknown_command')
         assert.include(refused.failure?.message ?? '', 'the codemode plugin is built in and disabled')
-        assert.include(refused.failure?.message ?? '', 'notre code run is not a command')
+        assert.include(refused.failure?.message ?? '', 'notre codemode run is not a command')
         assert.include(refused.failure?.hint ?? '', 'notre plugins enable codemode')
         assert.notInclude(refused.failure?.message ?? '', 'Unknown subcommand')
       }),
@@ -248,7 +250,7 @@ describe('a built-in plugin that is off', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const refused = yield* notre(dirs, ['ops', 'describe', 'code.run'])
+        const refused = yield* notre(dirs, ['ops', 'describe', 'codemode.run'])
         assert.isFalse(refused.success, refused.output)
         assert.strictEqual(refused.exitCode, 4, 'a missing operation, as every unknown target is')
         assert.strictEqual(refused.failure?.code, 'not_found')
@@ -285,7 +287,9 @@ describe('a built-in plugin that is off', () => {
         const typo = yield* notre(dirs, ['thraeds'])
         assert.isFalse(typo.success, typo.output)
         assert.strictEqual(typo.exitCode, 2)
-        assert.include(typo.failure?.hint ?? '', 'Did you mean threads?')
+        // The typo guard refuses a swapped pair from the tables alone, so the hint is its own wording (`notre threads`),
+        // the same one `notre seerve` gets; no runtime boots to answer a word one keystroke from a command.
+        assert.include(typo.failure?.hint ?? '', 'Did you mean notre threads?')
         const grouped = yield* notre(dirs, ['runs', 'inspect', 'x'])
         assert.isFalse(grouped.success, grouped.output)
         assert.include(

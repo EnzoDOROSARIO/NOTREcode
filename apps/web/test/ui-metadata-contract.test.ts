@@ -10,7 +10,7 @@ import { leftoversPanel, leftoversSettingsSection } from '@notrecode/leftovers/u
 import { poolsPanel } from '@notrecode/pools/ui-metadata'
 import { promptsPanel } from '@notrecode/prompt-stash/ui-metadata'
 import { pairLauncher } from '@notrecode/webmcp/ui-metadata'
-import { pullRequestPanel } from '@notrecode/workspace-jj/ui-metadata'
+import { pullRequestPanel } from '@notrecode/workspace/ui-metadata'
 import { Schema } from 'effect'
 
 /**
@@ -41,7 +41,7 @@ const entries = [
   ['leftovers', againstContract(leftoversSettingsSection)],
   ['pools', poolsPanel],
   ['prompt-stash', promptsPanel],
-  ['workspace-jj', pullRequestPanel],
+  ['workspace', pullRequestPanel],
   // The bell draws its own pill and opens the inbox as a popover (owner round 11): an island, no longer a command item.
   ['inbox', notificationsLauncher],
 ] as const

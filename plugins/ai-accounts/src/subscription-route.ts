@@ -1,4 +1,6 @@
-import { contribute, Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { type ModelRecommendation, modelsRecommend } from '@notrecode/models'
 import { Effect, Option, Schema } from 'effect'
 import type { AccountKind, AccountView, AuthState } from './contracts.ts'
@@ -20,10 +22,13 @@ export const answersVia = (agent: string) => ` (${agent}) answers via the `
 
 const DefaultAgent = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
 
+const decodeModelAvailability = Schema.decodeUnknownOption(Schema.Array(Schema.Struct({ provider: Schema.String, available: Schema.Boolean })))
+
 /** The configured `agent-loop.defaultAgent`; `default` (the native loop) when the config plugin is not loaded. */
 const defaultAgent = Effect.gen(function* () {
   const kernel = yield* Kernel
   const read = yield* Effect.option(kernel.invokeEncoded('config.get', { key: 'agent-loop.defaultAgent' }))
+
   const value = Option.flatMap(read, Schema.decodeUnknownOption(DefaultAgent)).pipe(Option.flatMap(decoded => Option.fromNullishOr(decoded.settings[0]?.value)))
   return Option.isSome(value) && typeof value.value === 'string' ? value.value : 'default'
 })
@@ -38,9 +43,7 @@ const isLoaded = (agent: string) => Effect.flatMap(Effect.service(Kernel), kerne
  */
 const scriptedOnly = Effect.flatMap(Effect.service(Kernel), kernel =>
   Effect.map(Effect.option(kernel.invokeEncoded('models.list', {})), read => {
-    const models = Option.flatMap(read, Schema.decodeUnknownOption(Schema.Array(Schema.Struct({ provider: Schema.String, available: Schema.Boolean })))).pipe(
-      Option.getOrElse(() => []),
-    )
+    const models = Option.flatMap(read, decodeModelAvailability).pipe(Option.getOrElse(() => []))
     const providers = new Set(models.filter(model => model.available).map(model => model.provider))
     return providers.has('scripted') && ![...providers].some(provider => provider !== 'scripted' && provider !== 'offline')
   }),
@@ -96,6 +99,7 @@ export const subscriptionRoute = <ListFailure extends { readonly _tag: string },
             return account === undefined ? [] : [{ agent, kind, priority: account.account.priority }]
           })
           const loaded = yield* Effect.filter(candidates, candidate => isLoaded(candidate.agent))
+
           const runtimesMissing = candidates.filter(candidate => !loaded.includes(candidate)).map(candidate => candidate.agent)
           const ordered = loaded.toSorted((left, right) => left.priority - right.priority)
           /**
@@ -178,5 +182,6 @@ export const healthyAlternative = Effect.fn('accounts healthy alternative')(func
     // The sentence the next step prints, verbatim: the brief's words, so the QA case and the test agree.
     return `${agentNames.get(agent) ?? agent} is signed in: \`notre chat --agent ${agent} …\` or \`notre config set agent-loop.defaultAgent ${agent}\`.`
   }
+
   return null
 })

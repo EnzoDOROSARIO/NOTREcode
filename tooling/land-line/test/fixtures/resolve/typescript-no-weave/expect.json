@@ -1,0 +1,6 @@
+{
+  "path": "apps/web/src/web/views/palette-component.ts",
+  "exitCode": 1,
+  "keys": ["apps/web/src/web/views/palette-component.ts"],
+  "source": "ledger seq 1099/1170 name TypeScript source conflicts; no weave-driver ships, so the entity merge is absent and the refusal must name the file."
+}

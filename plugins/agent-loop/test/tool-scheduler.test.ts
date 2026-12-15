@@ -1,6 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, Kernel, Verdict } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsApprove, runsList, runsReplay, runsWatch } from '@notrecode/runs'
 import { Runtime } from '@notrecode/runtime'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
@@ -18,6 +21,7 @@ const fixture = Effect.gen(function* () {
   const seen = yield* Ref.make<ReadonlyArray<number>>([])
   const trace = yield* Ref.make<ReadonlyArray<string>>([])
   const gates = yield* Effect.forEach(Array.from({ length: 10 }), () => Deferred.make<void>())
+
   const impl = (input: typeof read.input.Type) =>
     Effect.gen(function* () {
       yield* Ref.update(seen, indices => [...indices, input.index])
@@ -27,6 +31,7 @@ const fixture = Effect.gen(function* () {
       if (gate !== undefined) yield* Deferred.await(gate)
       yield* Ref.update(trace, entries => [...entries, `finish:${input.index}`])
       yield* Queue.offer(finishes, input.index)
+
       return input.index
     })
   const plugin = definePlugin({
@@ -62,6 +67,7 @@ const startThread = Effect.gen(function* () {
   const kernel = yield* Kernel
   const thread = yield* kernel.invoke(threadsCreate, { title: 'scheduler' })
   yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Run these tools.' }] })
+
   return thread.id
 })
 
@@ -69,6 +75,7 @@ const partsOf = (thread: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const page = yield* kernel.invoke(messagesList, { thread, limit: 20 })
+
     return page.messages.flatMap(message => message.parts)
   })
 
@@ -313,6 +320,7 @@ describe('tool scheduling', () => {
             yield* tools.release(0)
             assert.isTrue(Option.isSome(yield* Fiber.join(committed)))
             yield* Fiber.interrupt(running)
+
             return threadId
           }),
         )

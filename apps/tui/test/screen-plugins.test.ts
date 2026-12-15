@@ -41,7 +41,9 @@ const moveTo =
   (frames: { readonly latest: Effect.Effect<Seen | null>; readonly live: Effect.Effect<void> }, press: (key: string) => Effect.Effect<void>) =>
   (id: string): Effect.Effect<ReturnType<typeof screenOf>> =>
     Effect.gen(function* () {
-      for (let step = 0; step < 120; step++) {
+      // The catalog is the list, and it grows (a distribution ships around 130 plugins today): the walk is bounded by the
+      // rows a screen draws, not by a number that used to be larger than any list.
+      for (let step = 0; step < 400; step++) {
         const current = screenOf(yield* frameMatching(frames, inScreen, 'the screen'))
         if (current === undefined) return yield* Effect.die(new Error('left the plugins screen'))
         const target = current.rows.findIndex(row => row.key === id)
@@ -58,7 +60,9 @@ const moveTo =
  * A plugin file with a version of its own: `hello.plugin.ts` in the installation's plugin directory, the file
  * `plugins.history` records and `plugins.revert` writes back.
  */
-const pluginFile = (version: string) => `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+const pluginFile = (version: string) => `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 
 const hello = defineOperation({ id: 'hello.say', kind: 'query', description: 'Says hello.', input: Schema.Struct({}), output: Schema.String })

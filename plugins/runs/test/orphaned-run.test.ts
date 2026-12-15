@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, type Plugin } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Deferred, Effect, Fiber, Layer, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -18,6 +19,7 @@ const lifetime = (options: { readonly db: string; readonly runs?: RunsOptions })
     const context = yield* Layer.build(SqlitePlatform.node({ filename: options.db }))
     const plugins: ReadonlyArray<Plugin<Services>> = [runsPlugin(options.runs), linesPlugin(), crash]
     const kernel = yield* makeKernel(plugins).pipe(Effect.provideContext(context))
+
     const sql = SqlClient.SqlClient.pipe(Effect.provideContext(context))
     return { kernel, paused: Deferred.await(paused), sql }
   })

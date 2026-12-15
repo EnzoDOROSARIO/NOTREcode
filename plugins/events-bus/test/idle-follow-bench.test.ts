@@ -6,7 +6,7 @@ import { BusWatch, type Watch } from '../bench/idle-follow.ts'
 import { EventTopic } from '../src/index.ts'
 
 /**
- * The counter harness `bench/idle-follow.ts` measures with, proven before its numbers are believed: it names a
+ * The counter harness `verification/bench/idle-follow.ts` measures with, proven before its numbers are believed: it names a
  * newest-offset lookup apart from a full event read, it catches the same rows read twice, and it catches an observed
  * marker count that does not match what was committed. Then the workload those counters describe: a quiet follower
  * reads no row, and every marker another connection commits reaches the watcher once and in order.
@@ -21,6 +21,7 @@ const markers = EventTopic.make({ name: 'test.markers', schema: Marker })
 const temporaryFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped(), 'bus.db')
 }).pipe(Effect.provide(NodeServices.layer))
 
@@ -58,6 +59,7 @@ describe('events-bus idle follow bench', () => {
           // Ten quiet seconds: the follower's first read saw an empty table, and it has been parked in its wait since.
           yield* TestClock.adjust(10_000)
           yield* Effect.yieldNow
+
           return { probes: BusWatch.probes(bus.watch) - before.probes, reads: counters.read - before.reads, rowsRead: bus.watch.rowsRead - before.rowsRead }
         }),
       )
@@ -82,6 +84,7 @@ describe('events-bus idle follow bench', () => {
           const second = { probes: BusWatch.probes(bus.watch), reads: counters.read }
           yield* TestClock.adjust(40_000)
           yield* Effect.yieldNow
+
           return {
             probes: [second.probes - first.probes, BusWatch.probes(bus.watch) - second.probes],
             reads: [second.reads - first.reads, counters.read - second.reads],
@@ -103,6 +106,7 @@ describe('events-bus idle follow bench', () => {
           yield* Effect.yieldNow
           yield* TestClock.adjust(1_000)
           yield* Effect.yieldNow
+
           return { calls: { ...bus.watch.calls }, probes: BusWatch.probes(bus.watch), sqlProbes: counters.probe }
         }),
       )
@@ -128,6 +132,7 @@ describe('events-bus idle follow bench', () => {
           const before = { rowsRead: reader.watch.rowsRead }
           const subscription = yield* reader.bus.subscribe(markers, { after: 0 })
           const observed = yield* Stream.runCollect(Stream.take(subscription, 600))
+
           return {
             batches: reader.watch.windows.filter(window => window.offsets.length > 0).length,
             rowsRead: reader.watch.rowsRead - before.rowsRead,
@@ -161,6 +166,7 @@ describe('events-bus idle follow bench', () => {
             Effect.map(deliveries => deliveries.map(delivery => (delivery._tag === 'Event' ? delivery.value.n : Number.NaN))),
           )
           const [observed] = yield* Effect.all([collect, append(writer.watch, 40)], { concurrency: 'unbounded' })
+
           return { observed, rowsRead: reader.watch.rowsRead, problems: BusWatch.duplicatedReads(reader.watch) }
         }),
       )
@@ -190,6 +196,7 @@ describe('events-bus idle follow bench', () => {
           // The duplication a second `readAfter` from the same offset makes: that record would be ingested twice.
           yield* reader.watch.transport.readAfter(0, 256)
           yield* reader.watch.transport.readAfter(0, 256)
+
           return {
             duplicates: BusWatch.duplicatedReads(reader.watch),
             short: BusWatch.compareObserved([1, 2], [1, 2, 3]),

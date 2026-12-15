@@ -16,7 +16,7 @@ import { allThreadEvents, SubscriptionEntry, ThreadEvent, threadsMute, threadsSu
 
 /**
  * The Subscriptions panel (VISION collaboration §27), rebuilt after Linear's issue subscribers and GitHub's notification
- * subscriptions (docs/research/panels-r29b-2026-12-05.md): one thread's turn-end notices, both directions — the threads
+ * subscriptions (plugins/thread-notify/README.md): one thread's turn-end notices, both directions — the threads
  * it listens to, the threads listening to it — each row the other thread's title, whether it wakes, since when and how
  * it began. The thread is the one the panel was opened on (`threadId`), else the newest, and another is picked from a
  * searchable list, never a native select. An empty direction is one quiet line, and a thread with neither is one empty
@@ -69,6 +69,7 @@ export class LoadThreads extends Command.Service<LoadThreads>()('subscriptions-i
     Effect.gen(function* () {
       const client = yield* KernelClient
       const opened = (yield* IslandParams)['thread'] ?? ''
+
       // The thread a menu opened the panel on joins the picker when it is not among the newest.
       const withOpened = (threads: ReadonlyArray<typeof ThreadChoice.Type>) =>
         opened === '' || threads.some(thread => thread.id === opened)
@@ -98,6 +99,7 @@ export class LoadSubscriptions extends Command.Service<LoadSubscriptions>()('sub
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread }: { readonly thread: string }) =>
         client.invoke(threadsSubscriptions, { thread }).pipe(
           Effect.flatMap(answer =>
@@ -119,6 +121,7 @@ export class SetMuted extends Command.Service<SetMuted>()('subscriptions-island/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ subscriber, target, muted }: { readonly subscriber: string; readonly target: string; readonly muted: boolean }) =>
         client.invoke(threadsMute, { thread: subscriber, target, muted }).pipe(
           Effect.match({
@@ -138,6 +141,7 @@ export class StopWatch extends Command.Service<StopWatch>()('subscriptions-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ subscriber, target }: { readonly subscriber: string; readonly target: string }) =>
         client.invoke(threadsUnsubscribe, { threadId: target, subscriberThreadId: subscriber }).pipe(
           Effect.match({
@@ -157,6 +161,7 @@ export class Subscribe extends Command.Service<Subscribe>()('subscriptions-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ subscriber, target, events }: { readonly subscriber: string; readonly target: string; readonly events: ReadonlyArray<ThreadEvent> }) => {
         const [first, ...rest] = events
         if (first === undefined) return Effect.succeed(SubscriptionsMessage.Failed({ message: 'Pick at least one event to hear.' }))
@@ -377,42 +382,41 @@ const pickerView = SubscriptionsDef.fragment((h, model: SubscriptionsModel) => {
           ),
         h.span.attr('aria-hidden', 'true').class(styles.caret).children('▾'),
       ),
-    model.picking
-      ? h.div
-          .attr('data-subscriptions-picker', '')
-          .class(styles.picker)
-          .children(
-            h.input
-              .attr('type', 'search')
-              .attr('data-subscriptions-search', '')
-              .attr('aria-label', 'Find a thread')
-              .attr('placeholder', 'Find a thread')
-              .attr('autofocus', '')
-              .class(panelClasses.input)
-              .value(model.search)
-              .on('input', ({ value }) => SubscriptionsMessage.TypedSearch({ value }))
-              .on('keydown', ({ key }) => (key === 'Escape' ? SubscriptionsMessage.ToggledPicker() : undefined)),
-            matches.length === 0
-              ? h.p.class(panelClasses.note).children(`No thread matches “${model.search.trim()}”.`)
-              : h.ul
-                  .attr('role', 'listbox')
-                  .class(styles.choices)
-                  .children(
-                    ...matches.map(thread =>
-                      h.li.key(thread.id).children(
-                        h.button
-                          .attr('type', 'button')
-                          .attr('role', 'option')
-                          .attr('data-subscriptions-choice', thread.id)
-                          .attr('aria-current', String(thread.id === model.thread))
-                          .class(styles.choice)
-                          .on('click', () => SubscriptionsMessage.PickedThread({ id: thread.id }))
-                          .children(thread.title === '' ? thread.id : thread.title),
-                      ),
+    model.picking &&
+      h.div
+        .attr('data-subscriptions-picker', '')
+        .class(styles.picker)
+        .children(
+          h.input
+            .attr('type', 'search')
+            .attr('data-subscriptions-search', '')
+            .attr('aria-label', 'Find a thread')
+            .attr('placeholder', 'Find a thread')
+            .attr('autofocus', '')
+            .class(panelClasses.input)
+            .value(model.search)
+            .on('input', ({ value }) => SubscriptionsMessage.TypedSearch({ value }))
+            .on('keydown', ({ key }) => (key === 'Escape' ? SubscriptionsMessage.ToggledPicker() : undefined)),
+          matches.length === 0
+            ? h.p.class(panelClasses.note).children(`No thread matches “${model.search.trim()}”.`)
+            : h.ul
+                .attr('role', 'listbox')
+                .class(styles.choices)
+                .children(
+                  ...matches.map(thread =>
+                    h.li.key(thread.id).children(
+                      h.button
+                        .attr('type', 'button')
+                        .attr('role', 'option')
+                        .attr('data-subscriptions-choice', thread.id)
+                        .attr('aria-current', String(thread.id === model.thread))
+                        .class(styles.choice)
+                        .on('click', () => SubscriptionsMessage.PickedThread({ id: thread.id }))
+                        .children(thread.title === '' ? thread.id : thread.title),
                     ),
                   ),
-          )
-      : null,
+                ),
+        ),
   )
 })
 
@@ -543,7 +547,7 @@ export const SubscriptionsNoDeps = SubscriptionsDef.make({
         PanelParts.header(h, { title: 'Subscriptions', count: model.read ? model.watching.length + model.watchers.length : undefined }),
         model.error === '' ? h.p.attr('id', 'subscriptions-error') : PanelParts.error(h, { message: model.error, id: 'subscriptions-error' }),
         pickerView(h, model),
-        model.error === '' && model.thread !== null && model.read ? hearForm(h, model) : null,
+        model.error === '' && model.thread !== null && model.read && hearForm(h, model),
         // A read that failed knows nothing about the pair: the alert says why, and no empty state claims there is none.
         model.error !== '' || model.thread === null || !model.read
           ? []

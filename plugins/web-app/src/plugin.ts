@@ -1,5 +1,7 @@
-import { contribute, definePlugin, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import type { WebServer } from '@notrecode/runtime-contracts/servers'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type Duration, Effect, Layer, Option, Schema, Stream } from 'effect'
@@ -265,6 +267,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
         Effect.gen(function* () {
           const server = yield* pairedServer(input.server)
           const answer = yield* callServer(server, 'web.login', {}).pipe(Effect.flatMap(decodeAnswer(LoginAnswer, server, 'web.login')))
+
           return { link: answer.link, expiresAt: answer.expiresAt }
         }).pipe(Effect.withSpan('web server open'))
 
@@ -293,6 +296,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
           if (input.text.trim() !== '') yield* callServer(server, 'messages.send', { thread, parts: [{ _tag: 'Text', text: input.text }] })
           yield* callServer(server, 'agent.run', { threadId: thread })
           const login = yield* callServer(server, 'web.login', {}).pipe(Effect.flatMap(decodeAnswer(LoginAnswer, server, 'web.login')))
+
           return { thread, link: linkToThread(login.link, thread) }
         }).pipe(Effect.withSpan('web server start'))
 

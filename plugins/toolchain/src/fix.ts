@@ -347,6 +347,7 @@ export class ToolchainFix {
                 Effect.gen(function* () {
                   const handle = yield* deps.spawner.spawn(ChildProcess.make(manager, ['--version'], { stdin: 'ignore', forceKillAfter: '1 second' }))
                   yield* handle.exitCode
+
                   return true
                 }),
               ).pipe(Effect.timeoutOption(probeTimeout)),

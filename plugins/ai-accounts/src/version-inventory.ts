@@ -1,11 +1,12 @@
-import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts'
-import { Kernel } from '@notrecode/kernel'
-import { PathLookup } from '@notrecode/runtime-contracts/which'
+import { PathLookup } from '@notrecode/host/which'
+import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts/version-targets'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Clock, Config, Effect, FileSystem, Option, Path, PlatformError } from 'effect'
 import { HttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { AiAccountsOptions } from './options.ts'
 import { HarnessInventoryUnavailable, type VersionRow } from './version-contract.ts'
+import type { CachedProbe, ProbeStore } from './version-probe-store.ts'
 import { boundedText, makeVersionRegistry, type Registry } from './version-registry.ts'
 
 export type Provider = VersionRow['provider']
@@ -271,7 +272,7 @@ const probeEnv = (options: { readonly searchPath: string; readonly home: string 
  * with what it has while one refresh runs for every later read to find. `refresh: true` (the panel's Check for updates)
  * does that wait, so the answer the person asked for is the fresh one.
  */
-export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAccountsOptions) {
+export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAccountsOptions, probes?: ProbeStore) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -304,6 +305,7 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
   const locate = Effect.fnUntraced(function* (resolvedPath: string) {
     return yield* Effect.gen(function* () {
       const metadata = yield* fs.stat(resolvedPath)
+
       const stamp = stampOf(Option.some(metadata))
       // `FileSystem.access` has no execute-bit check, so require a regular file with an executable mode before spawning.
       if (!PathLookup.runnable(metadata, path.sep === '\\')) return { state: 'not-executable', stamp } as const
@@ -341,6 +343,7 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
         { exitCode: child.exitCode, stdout: boundedText(child.stdout, 4096), stderr: boundedText(child.stderr, 4096) },
         { concurrency: 'unbounded' },
       )
+
       if (result.exitCode !== 0)
         return withBanner(input.adapter, { installedState: 'probe-failed', versionKind: 'unknown' } as const, result.stdout || result.stderr)
       const version = parseVersion(input.adapter, result.stdout) ?? parseVersion(input.adapter, result.stderr)
@@ -391,6 +394,8 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
     readonly refresh?: boolean | undefined
     /** Only these rows: an update re-reads the one CLI it is about to touch, not every adapter. */
     readonly providers?: ReadonlyArray<Provider> | undefined
+    /** Only the rows `tested` can be computed for: a CLI no runtime recorded versions for is not spawned. */
+    readonly recordedOnly?: boolean | undefined
     /** A caller that must see the files as they are now (an update proving its own install): no cached row. */
     readonly verified?: boolean | undefined
   }) {
@@ -467,6 +472,43 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
                 return [{ ...proven, state: { ...proven.state, observedAt: clockNow }, fingerprints }]
               }
             }
+            // The same fingerprint check against the durable cache: a one-shot `notre doctor` is a new process, so the
+            // in-memory pass above never reaches it, while a row stored by an earlier process is just as true.
+            const durable =
+              probes === undefined || input.verified === true
+                ? Option.none<CachedProbe>()
+                : yield* probes.get({ lookup: localKey, provider: adapter.provider }).pipe(Effect.orElseSucceed(() => Option.none<CachedProbe>()))
+            if (Option.isSome(durable)) {
+              const stored = durable.value
+              const now = yield* Effect.forEach(
+                considered,
+                candidate => Effect.map(fs.stat(candidate).pipe(Effect.option), stats => ({ path: candidate, text: stampOf(stats) })),
+                { concurrency: 8 },
+              )
+              const matches =
+                stored.executable === executable &&
+                stored.fingerprints.length === now.length &&
+                stored.fingerprints.every((entry, index) => entry.path === now[index]?.path && entry.text === now[index]?.text)
+              if (matches) {
+                const location = stored.location === null ? undefined : stored.location
+                if (adapter.optional && location === undefined) return []
+                const owner = ownerOf({ location, wrapped: args.length > 0 })
+                const compatibility =
+                  adapter.registry === undefined
+                    ? {}
+                    : {
+                        latestCompatibility:
+                          owner.installOwner === 'npm' &&
+                          adapter.registry.kind === 'npm' &&
+                          location !== undefined &&
+                          npmPackageOf(location.realPath.replaceAll('\\', '/')) === adapter.registry.pkg
+                            ? ('same-registry-package' as const)
+                            : ('reference-only' as const),
+                      }
+                const state = { ...stored.state, args, observedAt: clockNow }
+                return [{ adapter, executable, location, shadowedPaths: stored.shadowedPaths, state, owner, compatibility, fingerprints: now }]
+              }
+            }
             const checked = yield* Effect.forEach(considered, locate, { concurrency: 8 })
             const fingerprints = considered.map((candidate, index) => ({ path: candidate, text: checked[index]?.stamp ?? 'gone' }))
             considered.forEach((candidate, index) => {
@@ -513,11 +555,35 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
               compatibility,
               fingerprints,
             }
+            // Keep what was probed, so the next `notre doctor` process answers without spawning this CLI: only the probe's
+            // result is stored, and the fingerprint it was read at decides whether it is still true.
+            if (probes !== undefined) {
+              yield* (
+                probes
+                  .put({
+                    lookup: localKey,
+                    provider: adapter.provider,
+                    probe: {
+                      executable,
+                      fingerprints,
+                      shadowedPaths: row.shadowedPaths,
+                      location: location === undefined ? null : { resolvedPath: location.resolvedPath, realPath: location.realPath },
+                      state: row.state,
+                    },
+                  })
+                  // The answer is already the row this read built; a cache write that fails only costs the next read its probe.
+                  .pipe(Effect.orElseSucceed(() => undefined))
+              )
+            }
+
             return [row]
           })
 
-        const selected =
-          input.providers === undefined ? harnessAdapters : harnessAdapters.filter(adapter => input.providers?.includes(adapter.provider) === true)
+        const selected = harnessAdapters.filter(
+          adapter =>
+            (input.providers === undefined || input.providers.includes(adapter.provider)) &&
+            (input.recordedOnly !== true || (runtimeOf(adapter)?.tested?.length ?? 0) > 0),
+        )
         // A probe's cost is a child process's start, not this machine's CPU: on a warm file cache every CLI answers in
         // tens of milliseconds, so the rows overlap with a wider bound. Each probe is still its own span and its own
         // timeout, and the setting (`versionProbeConcurrency`) stays the cap for a loaded machine.
@@ -535,6 +601,7 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
             { concurrency: 'unbounded' },
           ),
         )
+
         return local.map((row): VersionRow => {
           const registry: LatestRegistryRow = latestByProvider.get(row.adapter.provider) ?? { latestState: 'offline' }
           const invocation = `${row.executable}${row.state.args.length > 0 ? ' ' + row.state.args.join(' ') : ''} --version`

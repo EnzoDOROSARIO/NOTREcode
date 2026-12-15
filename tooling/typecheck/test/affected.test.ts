@@ -37,7 +37,7 @@ describe('affected scope', () => {
   })
 
   it('covers the whole repository when a shared package reaches most of the workspace', () => {
-    const planned = scope(['packages/kernel/src/index.ts'])
+    const planned = scope(['packages/kernel/src/kernel.ts'])
     assert.strictEqual(planned.mode, 'all')
     assert.include(planned.reason, 'workspace packages depend on the change')
   })
@@ -63,7 +63,7 @@ describe('affected scope', () => {
   })
 
   it('checks nothing when every changed file is one no program reads, rather than running the whole repository', () => {
-    const planned = scope(['tooling/land-queue/land-git.sh', 'docs/research/land-parity-2026-12-08.md'])
+    const planned = scope(['tooling/land-queue/land-git.sh', 'docs/guide/profiles.md'])
     assert.deepStrictEqual(planned, { mode: 'none', reason: 'only files no program reads changed', packages: [], include: [] })
   })
 
@@ -89,6 +89,7 @@ const tree = (directories: ReadonlyArray<string>) =>
     const path = yield* Path.Path
     const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-typecheck-' })
     for (const directory of directories) yield* fs.makeDirectory(path.join(root, directory), { recursive: true })
+
     return root
   })
 

@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 export class ForkSyncFailed extends Schema.TaggedError<ForkSyncFailed>()('ForkSyncFailed', { message: Schema.String, hint: Schema.String }) {}

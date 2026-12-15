@@ -21,7 +21,7 @@ export const problemsUrl = PanelUrl.make({ plugin: 'code-intel', fields: { q: Sc
 
 /**
  * The Problems panel (work order N6; redesigned in owner round 28 after VS Code's Problems panel and Linear's grouped
- * lists, docs/research/panel-audit-2026-12-05.md): the diagnostics `code.diagnostics` reads in the files a thread
+ * lists): the diagnostics `code.diagnostics` reads in the files a thread
  * changed, as VS Code draws them — a count per severity that doubles as its filter, a text filter, one collapsible group
  * per file (name, folder, count) and one line per problem (severity glyph, message, `Ln, Col`), a press on which opens
  * the file at that line through the opener a plugin declares for its path (`PathOpener`, the one a linked path in an
@@ -144,6 +144,7 @@ export class ListFiles extends Command.Service<ListFiles>()('problems-island/Lis
       const client = yield* KernelClient
       const params = yield* IslandParams
       const focused = yield* FocusedThread
+
       const owned = params['threadId'] ?? ''
       return ({ threadId, follow }: { readonly threadId: string; readonly follow: boolean }) =>
         Effect.gen(function* () {
@@ -153,6 +154,7 @@ export class ListFiles extends Command.Service<ListFiles>()('problems-island/Lis
           const page = yield* client
             .invokeById('messages.list', { thread, order: 'desc', limit: messagesLimit })
             .pipe(Effect.flatMap(value => Schema.decodeUnknownEffect(ThreadToolCalls)(value)))
+
           return ProblemsMessage.Listed({ threadId: thread, pinned, files: [...filesOf(page.messages)] })
         }).pipe(
           Effect.match({
@@ -172,6 +174,7 @@ export class CheckFiles extends Command.Service<CheckFiles>()('problems-island/C
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ paths }: { readonly paths: ReadonlyArray<string> }) =>
         client.invoke(codeDiagnostics, { paths: [...paths] }).pipe(
           Effect.match({

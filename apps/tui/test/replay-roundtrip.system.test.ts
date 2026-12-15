@@ -3,11 +3,12 @@ import { assert, describe, it } from '@effect/vitest'
 import { localConnection } from '@notrecode/sdk'
 import { Deferred, Effect, Fiber, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { startTuiRecording } from '../src/replay/recorder.ts'
-import { tuiReplayProjectors as projectors } from '../src/replay/scene.ts'
-import { openTuiReplay, viewerControls } from '../src/replay/viewer.ts'
+import { startTuiRecording } from '@notrecode/replay-plugin/tui/recorder'
+import { tuiReplayOperations as operations, tuiReplayProjectors as projectors } from '@notrecode/replay-plugin/tui-scene'
+import { openTuiReplay, viewerControls } from '@notrecode/replay-plugin/tui/viewer'
 import { runTui } from '../src/runtime.ts'
 import { demoPlugin, makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
+import { loopFrame, tuiLoop } from '../src/loop-host.ts'
 
 /**
  * The product round trip, at the surfaces a person uses: a short session is driven through the real TUI loop (a real
@@ -46,7 +47,7 @@ const recordSession = Effect.gen(function* () {
     color: '256',
     input: Stream.fromQueue(term.rawInput),
     onMessage: recording.onMessage,
-    onFrame: (frame, model, bytes) => Effect.andThen(recording.onFrame(frame, model, bytes), frames.onFrame(frame, model)),
+    onFrame: (frame, model, bytes) => Effect.andThen(recording.onFrame(loopFrame(frame, bytes)), frames.onFrame(frame, model)),
   }).pipe(Effect.provideService(Terminal.Terminal, term.terminal), Effect.forkScoped)
 
   yield* frames.until(seen => seen.model.connection === 'ready' && seen.text.includes('no threads yet'))
@@ -60,6 +61,7 @@ const recordSession = Effect.gen(function* () {
   const outcome = yield* recording.finish({ durationMillis: 0 })
   assert.strictEqual(outcome.kind, 'written', 'the capture finished')
   if (outcome.kind !== 'written') return yield* Effect.die(new Error('the capture was refused'))
+
   return { archive: outcome.bytes, frames: recorded }
 })
 
@@ -76,11 +78,14 @@ describe('replay: record then play', () => {
             Effect.gen(function* () {
               const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
               const fiber = yield* Effect.forkScoped(
-                openTuiReplay({ archive: session.archive, name, color: '256' }).pipe(Effect.provideService(Terminal.Terminal, term.terminal)),
+                openTuiReplay({ loop: tuiLoop, archive: session.archive, name, color: '256', operations }).pipe(
+                  Effect.provideService(Terminal.Terminal, term.terminal),
+                ),
               )
               // `end` paints every frame from the first, so the terminal receives the whole recording in order.
               yield* term.press(viewerControls.last, viewerControls.quit)
               const viewer = yield* Fiber.join(fiber)
+
               return { frames: viewer.frames, written: term.output.join('') }
             })
 

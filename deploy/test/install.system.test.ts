@@ -71,11 +71,13 @@ const releaseServer = () =>
           if (request.url.endsWith('/cli/latest.txt')) return HttpServerResponse.text(yield* Ref.get(latest))
           if (request.url.endsWith('/SHA256SUMS')) return HttpServerResponse.text(yield* Ref.get(sums))
           if (/\/notre-(?:darwin|linux)-/u.test(request.url)) return HttpServerResponse.uint8Array(yield* Ref.get(asset))
+
           return HttpServerResponse.text('not found', { status: 404 })
         }),
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     return { baseUrl, asset, sums, latest, requests } satisfies Release
   })
 
@@ -112,6 +114,7 @@ const runInstaller = (options: {
         [child.exitCode, Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr))],
         { concurrency: 'unbounded' },
       )
+
       return { exitCode: Number(exitCode), output: `${stdout}${stderr}` } satisfies Installed
     }),
   )
@@ -147,6 +150,7 @@ describe('the install one-liner', () => {
         marker: path.join(dir, 'ran'),
         env: { SHELL: shell },
       })
+
       return { installDir, ...installed }
     })
 

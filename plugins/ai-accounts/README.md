@@ -65,16 +65,16 @@ threads" from `accounts.working`. The cards popover's head and the bar's total w
 
 DSH keeps each subscription's login in that CLI's own home (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `VIBE_HOME`, the OpenCode XDG dirs, `COPILOT_HOME`) and records only identity and layout in `<DSH_HOME>/plugins/ai-accounts/accounts.json`. notrecode does the same, so the homes DSH already holds are attached rather than signed in twice: `notre accounts import-from dsh` (or **Import from DSH** in Settings › AI accounts) previews, `--apply` (the dialog's **Import**) creates the accounts. It is `accounts.importFrom { source: 'dsh' }`, built into ai-accounts so it works with dsh-compat off.
 
-| DSH row                                 | What it maps to                                                                                                                                                                                                  | What it needs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `codex`                                 | the row's effective Codex home: the shared `homePath` used directly, a DSH-managed private home (`…/plugins/ai-accounts/homes/<id>`) used directly, or a `shadowHomePath` that already holds its own `auth.json` | the directory must exist; a shadow DSH never materialized is reported with the `CODEX_HOME=<path> codex login` line                                                                                                                                                                                                                                                                                                                                                                           |
-| `claude`                                | `CLAUDE_CONFIG_DIR` (`homePath`)                                                                                                                                                                                 | an absolute path; empty in DSH means `~/.claude`, which is never guessed                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `vibe`                                  | `VIBE_HOME` (`homePath`)                                                                                                                                                                                         | the same                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `opencode-go`, `mistral`, `commandcode` | an `api` account with `provider` `opencode-go` / `mistral` / `commandcode` on `secret:<apiKeyEnv>`, enabled or not as in DSH                                                                                     | that name resolves here: notrecode's own secrets, or the keys DSH saved (`refs` in `$DSH_HOME/.credentials.yaml`), which the read-only `dsh` secret backend reads at call time and never copies (`ai-accounts.dshCredentials: false` turns it off); `--secrets` binds another alias; a Mistral or Command Code row with no such name (DSH's `authSource: cli`) binds `secret:DSH_<ROW>`, the key that row's official CLI saved (Vibe's `.env`, `~/.commandcode/auth.json`), read the same way |
-| `github-copilot`                        | a `copilot` account with its own private profile, signed in with `secret:DSH_<ROW>` (the GitHub token DSH's own Copilot sign-in holds), which the CLI starts with as `COPILOT_GITHUB_TOKEN`                      | the `dsh` backend finds that grant; `--homes` attaches an existing `COPILOT_HOME` instead                                                                                                                                                                                                                                                                                                                                                                                                     |
-| anything else                           | nothing                                                                                                                                                                                                          | reported with the reason and the command to add or sign in a profile of its own                                                                                                                                                                                                                                                                                                                                                                                                               |
+| DSH row                                 | What it maps to                                                                                                                                                                                                  | What it needs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `codex`                                 | the row's effective Codex home: the shared `homePath` used directly, a DSH-managed private home (`…/plugins/ai-accounts/homes/<id>`) used directly, or a `shadowHomePath` that already holds its own `auth.json` | the directory must exist; a shadow DSH never materialized is reported with the `CODEX_HOME=<path> codex login` line                                                                                                                                                                                                                                                                                                                                                                                |
+| `claude`                                | `CLAUDE_CONFIG_DIR` (`homePath`)                                                                                                                                                                                 | an absolute path; empty in DSH means `~/.claude`, which is never guessed                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `vibe`                                  | `VIBE_HOME` (`homePath`)                                                                                                                                                                                         | the same                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `opencode-go`, `mistral`, `commandcode` | an `api` account with `provider` `opencode-go` / `mistral` / `commandcode` on `secret:<apiKeyEnv>`, enabled or not as in DSH                                                                                     | that name resolves here: notrecode's own secrets, or the keys DSH saved (`refs` in `$DSH_HOME/.credentials.yaml`), which the read-only `dsh` secret backend reads at call time and never copies (`ai-accounts.dshCredentials: false` turns it off); `--secrets` binds another alias; a Mistral or Command Code row with no such name (DSH's `authSource: cli`) binds `secret:DSH_<ROW>`, the key that row's official CLI saved (Vibe's `.env`, `<COMMAND_CODE_HOME>/auth.json`), read the same way |
+| `github-copilot`                        | a `copilot` account with its own private profile, signed in with `secret:DSH_<ROW>` (the GitHub token DSH's own Copilot sign-in holds), which the CLI starts with as `COPILOT_GITHUB_TOKEN`                      | the `dsh` backend finds that grant; `--homes` attaches an existing `COPILOT_HOME` instead                                                                                                                                                                                                                                                                                                                                                                                                          |
+| anything else                           | nothing                                                                                                                                                                                                          | reported with the reason and the command to add or sign in a profile of its own                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
-A home DSH wrote as `~/.claude` is read as `$HOME/.claude`, as DSH expands it. The account id is the default slug, `<provider>-<label slug>` from the row's name (`Claude A` → `claude-a`, `OpenCode Go Mathias` → `opencode-go-mathias`; two rows that would share one get `-1`, `-2`), so an import names accounts for what they are instead of for the route they came from, is stable across runs and a second `--apply` changes nothing. An id a different existing account already holds is **reserved and reported, never overwritten**; removing an imported account with `accounts.remove --delete-profile` keeps the home, because the import adopted it. Rows without a reusable home get copyable steps (`notre accounts add --id … --kind …`, then `notre accounts login …`) instead of a guess; nothing is signed in here. One boot after the upgrade renames the ids the old derivation made (`claude_work_<32 hex>`) and follows them into stored references and config files (`src/account-id-sweep.ts`). The store names homes on this machine, so the operation refuses an agent, a remote caller or a project config before it opens the file.
+A home DSH wrote as `~/.claude` is read as `$HOME/.claude`, as DSH expands it. The account id is the default slug, `<provider>-<label slug>` from the row's name (`Claude A` → `claude-a`, `OpenCode Go Mathias` → `opencode-go-work`; two rows that would share one get `-1`, `-2`), so an import names accounts for what they are instead of for the route they came from, is stable across runs and a second `--apply` changes nothing. An id a different existing account already holds is **reserved and reported, never overwritten**; removing an imported account with `accounts.remove --delete-profile` keeps the home, because the import adopted it. Rows without a reusable home get copyable steps (`notre accounts add --id … --kind …`, then `notre accounts login …`) instead of a guess; nothing is signed in here. One boot after the upgrade renames the ids the old derivation made (`claude_work_<32 hex>`) and follows them into stored references and config files (`src/account-id-sweep.ts`). The store names homes on this machine, so the operation refuses an agent, a remote caller or a project config before it opens the file.
 
 `src/import-dsh.ts` adapts the stored account-row fields and Codex effective-home rules of dshfiles `4ffaf167750e` `plugins/@dshfiles/ai-accounts/src/{account-home-policy,account-store,account-config}.ts` (MIT); its credential materializer and runtime account API are not carried over, and no dshfiles source is copied.
 
@@ -87,11 +87,11 @@ expects:
 {
   "format": "notrecode.profile",
   "version": 1,
-  "name": "alex",
+  "name": "mine",
   "accounts": [
     { "provider": "claude", "name": "claude-work" },
-    { "provider": "codex", "name": "codex-alex2" },
-    { "provider": "opencode", "name": "opencode-go-alex", "note": "OpenCode Go" }
+    { "provider": "codex", "name": "codex-work" },
+    { "provider": "opencode", "name": "opencode-go-work", "note": "OpenCode Go" }
   ]
 }
 ```
@@ -113,9 +113,9 @@ its own CLI profile directory, an API key is a reference resolved server-side.
    directory under `<home>/ai-accounts/profiles/<kind>/<id>`, so two logins coexist:
 
 ```sh
-notre accounts add --kind opencode --id opencode-go_mathias
-notre accounts login --account opencode-go_mathias          # prints the four XDG_* variables + opencode auth login --standalone
-notre accounts status --account opencode-go_mathias         # "unauthenticated: …" until the sign-in finishes
+notre accounts add --kind opencode --id opencode-go-work
+notre accounts login --account opencode-go-work          # prints the four XDG_* variables + opencode auth login --standalone
+notre accounts status --account opencode-go-work         # "unauthenticated: …" until the sign-in finishes
 notre accounts list                                         # both accounts, each with its own auth state
 ```
 
@@ -127,9 +127,9 @@ the ones nobody uses).
    variable; the account stores only `secret:ALIAS`:
 
 ```sh
-export NOTRECODE_SECRET_OPENCODE_GO_MATHIAS_API_KEY=…      # resolves secret:OPENCODE_GO_MATHIAS_API_KEY
-notre accounts add --kind api --id opencode-go_mathias --provider opencode-go --secret secret:OPENCODE_GO_MATHIAS_API_KEY
-notre accounts status --account opencode-go_mathias         # "secret:… resolves" once the variable is in the server's env
+export NOTRECODE_SECRET_OPENCODE_GO_WORK_API_KEY=…      # resolves secret:OPENCODE_GO_WORK_API_KEY
+notre accounts add --kind api --id opencode-go-work --provider opencode-go --secret secret:OPENCODE_GO_WORK_API_KEY
+notre accounts status --account opencode-go-work         # "secret:… resolves" once the variable is in the server's env
 ```
 
 `provider` is the models provider prefix (`opencode-go`, `anthropic`, `openai`, `deepseek`…), so `notre models list`
@@ -158,13 +158,13 @@ OpenCode Go has two sanctioned paths, and they do not overlap:
    turns (`opencode` runtime in `@notrecode/agent-runtimes`) and for OpenCode Go quota readings:
 
    ```sh
-   notre accounts add --kind opencode --id opencode-go-alex
-   notre accounts login --account opencode-go-alex     # or mode interactive
-   notre accounts add --kind opencode --id opencode-go-mathias
-   notre accounts login --account opencode-go-mathias
-   notre accounts status --account opencode-go-alex
-   notre accounts quota --account opencode-go-alex    # rolling 5 h, weekly, monthly
-   notre accounts models --account opencode-go-alex   # that profile's opencode-go/* and free model ids
+   notre accounts add --kind opencode --id opencode-go-work
+   notre accounts login --account opencode-go-work     # or mode interactive
+   notre accounts add --kind opencode --id opencode-go-work
+   notre accounts login --account opencode-go-work
+   notre accounts status --account opencode-go-work
+   notre accounts quota --account opencode-go-work    # rolling 5 h, weekly, monthly
+   notre accounts models --account opencode-go-work   # that profile's opencode-go/* and free model ids
    ```
 
    Each account gets its own `$XDG_{CONFIG,DATA,STATE,CACHE}_HOME` under
@@ -222,7 +222,7 @@ A subscription is not a model route: its turns run through the official CLI as a
    kind configured the CLI keeps its own default login, as before; so does an external agent the `agents` option does
    not map (a custom `externalAgentPlugin` such as `claude-hang`), through a `default`-strength unkeyed impl the keyed
    ones override (`test/accounts.test.ts`; without it the turn failed with `no implementation of agent.external.account
-   applies`, `acceptance/test/08`).
+   applies`, `verification/acceptance/test/08`).
 5. Model calls: `aiAccountsModelsPlugin` pins `request.account`; a `quota`/`auth` `ModelError` before the first part
    records the refusal and tries the next key, inside the models fallback chain (every key of a model before another
    model).
@@ -340,6 +340,26 @@ enrolled) and then refuses `transport`, so nothing leaves the machine and the ap
     to keep it separate from an existing API-key profile, add a new account without `--profile-dir`.
 
 11. **The provisioning policy is data and denies by default.** The credential policy is a Schema-checked table, one row per provider and credential kind with the reason in the user’s words; a pair it does not name is refused, never defaulted to a copy, and a new provider arrives with a refusal until someone writes the row. Rows for subscription CLIs say `relay`: their terms forbid copying the login, and golden rule 7 keeps notrecode from ever reading it.
+12. **Fleet logins: one grant per machine, never a copied rotating login.** Ranked designs: a long-lived token minted
+    per machine with the CLI's own command (Claude `setup-token`), sealed to that machine's drop key; a device-code
+    relay where the target signs in and the owner taps once (Codex `--device-auth`, Copilot `--device-code`); and every
+    machine as a holder, with `remoteTurns` borrowing any connected peer as failover. Rejected: copying an auth home
+    whose refresh token rotates (the refresh race signs machines out), a leased home handed between runners,
+    short-lived token vending (the CLIs refresh themselves) and a credential agent no CLI speaks. A peer or guest never
+    routes through the owner's plan.
+13. **A route's `account` is omitted, an id, or `{ ids, order: listed | best, rest: stop | any }`.** Omitted means any
+    usable account, best first; an id means that one only; the object covers "Mathias or Alex, then any", which four
+    named modes missed. `models.routes` expands each route into one attempt per paying account and lists every skipped
+    account with its reason and reset; a refused account is not asked again in that call. No string grammar
+    (`a>b|c>*`): shell quoting and id delimiters. Settings › Harnesses stays the one home of a CLI, each row naming its
+    accounts and profiles as the problem when there is one ("1 signed out").
+14. **The accounts page is a grouped list, one window per column.** After Linear's grouped list and Cloudflare's
+    table: the list takes the width with one group per provider, each quota window a column (bar over `74%` and the
+    countdown, Datadog's status cells), every group laid out on the widest group's columns, the detail opened in place
+    with Back, and a small switch at the end of each card's header. A window renders the same in the status bar's card
+    and the panel (`quota-window.ts`, after dshfiles' `AccountUsageCard`): label, "N% left", a bar of what is left,
+    green, amber at 15 %, red when spent; no bar when the quota is unknown. The usage popover opens from the bar's left
+    end with a top-right grip, as DSH's does.
 
 ## Tests
 

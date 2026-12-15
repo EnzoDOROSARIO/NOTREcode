@@ -3,7 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
 import { budgetsGet, budgetsSet } from '@notrecode/budgets/contracts'
 import { inboxList } from '@notrecode/inbox/contracts'
-import { Kernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { messagesList, messagesSend, threadsArchiveHolds, threadsCreate } from '@notrecode/threads/contracts'
@@ -356,6 +357,7 @@ describe('goals', () => {
               const { events } = yield* kernel.invoke(goalsGet, { id: goal.id })
               const roundRun = /turn (\S+)$/.exec(events.at(-1)?.detail ?? '')?.[1] ?? ''
               yield* runEnded(kernel, roundRun)
+
               return thread.id
             }),
           })

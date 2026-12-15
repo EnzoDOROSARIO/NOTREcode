@@ -37,4 +37,4 @@
 │                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- local  ✓ done  default · scripted/alt  ✉ 1  pair <lease>       enter send · ctrl+t inbox · ctrl+j newline · tab focus
+ local  ✓ done  default · scripted/alt  pair <lease>                  enter send · ctrl+j newline · tab focus · ? keys

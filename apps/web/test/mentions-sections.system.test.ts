@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, notreCli, openSession, platform, press, seeText, type Viewport, composerValue } from './dev-session.ts'
+import { composerValue, fill, notreCli, openSession, platform, press, seeText, type Viewport } from '@notrecode/web-testing'
 
 /**
  * DSH's `@` list (owner round 3, r3-img16/17): Skills first, then threads, folders and files under one head with the
@@ -42,10 +42,15 @@ describe('web: the @ list in DSH sections', () => {
           // A bare `@`: DSH's heads, in its order, and the hint naming the prefixes.
           yield* fill(page, field, '@')
           yield* seeText(page, menu, 'Ship the attachment strip')
+          // The list fills source by source: its heads are read once every source answered.
+          yield* Effect.promise(() =>
+            page.waitForFunction(selector => document.querySelector(selector)?.getAttribute('aria-busy') === 'false', menu, { timeout: 10_000 }),
+          )
           assert.deepStrictEqual(yield* heads(page), [
             'Skills',
             'Threads and files',
-            'Narrow it: @t: threads, @f: files, @agent: agents, @skill: skills, @b: backlog items',
+            'Narrow it: @t: threads, @f: files, @p: projects, @agent: agents, @skill: skills, @b: backlog items',
+            'Projects',
             'Agents',
             'Backlog',
           ])

@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Finish } from '@notrecode/models/contracts'
 import { type ModelChange, ModelChanges, type ModelRef, messagesList } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
@@ -8,22 +8,22 @@ const scanPages = 10
 const pageSize = 500
 
 /** The model the thread last recorded, newest page first; null when no change is within reach (a new thread). */
-const latest = (threadId: string) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    let cursor: number | undefined
-    for (let page = 0; page < scanPages; page++) {
-      const page = { thread: threadId, order: 'desc' as const, limit: pageSize }
-      const read = yield* kernel.invoke(messagesList, cursor === undefined ? page : { ...page, cursor })
-      for (const message of read.messages) {
-        const change = ModelChanges.changeOf(message)
-        if (change !== undefined) return change
-      }
-      if (read.next === null) return null
-      cursor = read.next
+const latest = Effect.fn('agent-loop latest')(function* (threadId: string) {
+  const kernel = yield* Kernel
+  let cursor: number | undefined
+  for (let page = 0; page < scanPages; page++) {
+    const page = { thread: threadId, order: 'desc' as const, limit: pageSize }
+    const read = yield* kernel.invoke(messagesList, cursor === undefined ? page : { ...page, cursor })
+    for (const message of read.messages) {
+      const change = ModelChanges.changeOf(message)
+      if (change !== undefined) return change
     }
-    return null
-  })
+    if (read.next === null) return null
+    cursor = read.next
+  }
+
+  return null
+})
 
 const same = (a: ModelRef, b: ModelRef) => a.model === b.model && a.effort === b.effort
 

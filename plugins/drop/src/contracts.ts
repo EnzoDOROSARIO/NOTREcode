@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 import { minTtlSeconds, maxTtlSeconds } from './settings.ts'
 
@@ -216,6 +216,7 @@ const RegisterKey = Base64UrlText.check(Schema.isMaxLength(120))
 export const dropTargets = defineOperation({
   id: 'drop.targets',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Who the caller may drop to: paired relay devices, people in a thread, and federation peers, each with its label, whether it is online now and whether it holds a key for a secret. `query` filters by name or id; ambiguous names come back as the candidates. Only targets the caller may send to are listed. Read-only.',
   input: Schema.Struct({
@@ -230,6 +231,7 @@ export const dropTargets = defineOperation({
 export const dropSend = defineOperation({
   id: 'drop.send',
   kind: 'mutation',
+  exposure: ['default', 'guest'],
   description:
     'Send one text, file or sealed secret to one target: a paired device, a person in a thread the caller can queue on, or another installation. The recipient gets a notification and one inbox row; the payload never appears in either. Sending a secret needs the recipient’s key (`drop.keys.get`; a `secret:ALIAS` payload is sealed here and the value never leaves the server). An agent may send to the owner’s own devices and to thread participants, never a bare tailnet host, and a `secret:ALIAS` needs `approveSecret: true`. Runs only when the user asked.',
   input: Schema.Struct({
@@ -254,6 +256,7 @@ export const dropSend = defineOperation({
 export const dropList = defineOperation({
   id: 'drop.list',
   kind: 'query',
+  exposure: ['default', 'guest'],
   description:
     "One page of the caller's drops, newest first: `inbox` is what arrived (any status), `outbox` what the caller sent. Metadata only, never text, bytes or a secret. Expired drops are swept first and left out. Read-only.",
   input: Schema.Struct({
@@ -273,6 +276,7 @@ export type DropWatchEvent = typeof dropWatchEvent.Type
 export const dropWatch = defineOperation({
   id: 'drop.watch',
   kind: 'subscription',
+  exposure: ['default', 'guest'],
   description:
     "Follow the caller's drops: the pending inbox first, then one event per arrival. Only the caller's own rows; keeps nothing running when nobody watches. Readers of their own drops only.",
   input: Schema.Struct({}),
@@ -284,6 +288,7 @@ export const dropWatch = defineOperation({
 export const dropOpen = defineOperation({
   id: 'drop.open',
   kind: 'mutation',
+  exposure: ['default', 'guest'],
   description:
     'Open one drop addressed to the caller: the text, the artifact and its name, or the sealed secret envelope to decrypt on this device. A one-time drop is deleted by the same statement that returns it, so a second call is `not-found`; a secret is never returned to an agent unless `drop.agentSecrets` is on. The recipient only, taken from the invocation. Runs only when the user asked.',
   input: Schema.Struct({ id: DropId }),
@@ -294,6 +299,7 @@ export const dropOpen = defineOperation({
 export const dropAccept = defineOperation({
   id: 'drop.accept',
   kind: 'mutation',
+  exposure: ['ui'],
   description:
     "Accept a secret into this installation's secret store with the person's consent (`confirm: true`): decrypt it with the installation key, store it through `secrets.set` and answer only the `secret:ALIAS` reference, never the value. Deletes the envelope; keeps the row metadata as accepted. The recipient only, and an agent is refused unless `drop.agentSecrets` is on. Runs only when the user asked.",
   input: Schema.Struct({
@@ -314,6 +320,7 @@ export const dropAccept = defineOperation({
 export const dropDecline = defineOperation({
   id: 'drop.decline',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Decline a drop addressed to the caller: clears its payload, marks it declined and keeps only the metadata. The recipient only. Runs only when the user asked.',
   input: Schema.Struct({ id: DropId }),
@@ -324,6 +331,7 @@ export const dropDecline = defineOperation({
 export const dropRevoke = defineOperation({
   id: 'drop.revoke',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Revoke a drop the caller sent, before the recipient opened it: clears its payload and marks it revoked. Destructive, so it needs `confirm: true`; the sender only. Runs only when the user asked.',
   input: Schema.Struct({ id: DropId, confirm: Schema.Literal(true) }),
@@ -334,6 +342,7 @@ export const dropRevoke = defineOperation({
 export const dropKeysRegister = defineOperation({
   id: 'drop.keys.register',
   kind: 'mutation',
+  exposure: ['default', 'guest'],
   description:
     "Register the caller's X25519 public key (base64url, 32 bytes), so senders can seal a secret only this participant can open. The participant is the invocation's, never a field; the private key never leaves the device. Registers one key per participant, replacing the previous one. Runs only when the user asked.",
   input: Schema.Struct({ key: RegisterKey }),
@@ -344,6 +353,7 @@ export const dropKeysRegister = defineOperation({
 export const dropKeysGet = defineOperation({
   id: 'drop.keys.get',
   kind: 'query',
+  exposure: ['default', 'guest'],
   description:
     'The public key to seal a secret for one target the caller may send to (checked with the same rules as `drop.send`). `null` when the recipient never opened notrecode with this feature; the hint is to open it once on that device. Read-only.',
   input: Schema.Struct({ target: Target }),
@@ -354,6 +364,7 @@ export const dropKeysGet = defineOperation({
 export const dropAudit = defineOperation({
   id: 'drop.audit',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'The drop audit trail, newest first: sent, delivered, opened, accepted, declined, revoked, expired or refused, with the actor and the target kind, never the payload. The installation owner only. Read-only. Reveals what was sent to whom, so it is @admin.',
   input: Schema.Struct({

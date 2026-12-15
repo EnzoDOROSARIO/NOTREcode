@@ -1,6 +1,6 @@
 import { contributeUi, type UiContribution } from '@notrecode/runtime-contracts/ui'
-import { serveUiFolder } from '@notrecode/docklayout/serve-ui'
-import { definePlugin } from '@notrecode/kernel'
+import { serveUiFolder } from '@notrecode/runtime-contracts/ui-host'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Path } from 'effect'
 
 const plugin = 'palette-proof'
@@ -24,6 +24,7 @@ export default definePlugin({
   setup: Effect.gen(function* () {
     const path = yield* Path.Path
     const root = yield* path.fromFileUrl(new URL('../../../../docs/guide/hello-panel/', import.meta.url))
+
     return [yield* serveUiFolder({ plugin, root }), contributeUi({ plugin, entries })]
   }),
 })

@@ -1,15 +1,13 @@
-import {
-  type AnyOperation,
-  claimApprovalIssuer,
-  contribute,
-  CurrentInvocation,
-  definePlugin,
-  Kernel,
-  WireError,
-  withApproval,
-  whenLoaded,
-} from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { withApproval } from '@notrecode/kernel/approval'
+import { claimApprovalIssuer } from '@notrecode/kernel/approval-claim'
+import { contribute } from '@notrecode/kernel/contribution'
+import { WireError } from '@notrecode/kernel/errors'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Effect, Option, Schema } from 'effect'
 import {
@@ -29,6 +27,7 @@ import { envelopeExposures } from './exposures.ts'
 import { Humans } from './guards.ts'
 import { EnvelopeScopes } from './scope.ts'
 import { type EnvelopeListFilter, makeEnvelopeStore } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** `EnvelopeListFilter` with writable fields, so a narrowing is added only when the caller asked for it. */
 type EnvelopeFilterFields = { -readonly [Key in keyof EnvelopeListFilter]: EnvelopeListFilter[Key] }
@@ -92,7 +91,7 @@ export const envelopesPlugin = definePlugin({
             ),
           )
         const envelope: Envelope = {
-          id: crypto.randomUUID(),
+          id: WallClock.randomId(),
           threadId: input.threadId,
           runId: input.runId ?? null,
           scope: input.scope,
@@ -103,6 +102,7 @@ export const envelopesPlugin = definePlugin({
           uses: [],
         }
         yield* store.save(envelope)
+
         return envelope
       })
 
@@ -168,6 +168,7 @@ export const envelopesPlugin = definePlugin({
               Effect.gen(function* () {
                 if (error._tag === 'ApprovalRequired') return { _tag: 'Asked' as const, reason: error.reason }
                 if (error._tag === 'SchemaError') return yield* Effect.die(error)
+
                 return { _tag: 'Done' as const, output: yield* Effect.orDie(Effect.flatMap(encodeWireError(error), toJson)), isError: true }
               }),
             ),
@@ -177,6 +178,7 @@ export const envelopesPlugin = definePlugin({
           )
           return { _tag: 'Admitted', envelopeId: envelope.id, outcome } satisfies EnvelopeAdmission
         }
+
         return outside(reasons.join('; ') || 'every envelope of the thread is used up')
       }).pipe(
         Effect.mapError(error => new EnvelopesFailure({ message: `envelope check failed: ${error._tag}`, hint: 'The call still asks; approve it by hand.' })),

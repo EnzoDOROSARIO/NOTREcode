@@ -72,6 +72,7 @@ const fixture = Effect.gen(function* () {
       profile: { format: 'notrecode.profile', version: 1, name: 'fixture', config: {} },
     }),
   )
+
   return root
 })
 

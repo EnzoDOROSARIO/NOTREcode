@@ -7,6 +7,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type CacheContext, taskKey } from './cache.ts'
 import { digest, readTree, type Tree } from './inputs.ts'
 import { type Entry, type Signer, type Store, Stores, type TrustedKeys } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The bundle lane: a built web UI or CLI is a directory of files, so it travels the REAPI way — every output is a blob in
@@ -102,6 +103,7 @@ const readBounded = Effect.fn('cache bundle read bounded')(function* (input: {
     chunks.push(chunk)
     return Effect.void
   })
+
   const bytes = new Uint8Array(total)
   let at = 0
   for (const chunk of chunks) {
@@ -143,6 +145,7 @@ export const localBlobs = (directory: string): BlobStore => {
             `${file} is ${Number(info.size)} B, larger than the ${maxBytes} B the manifest allows`,
             'Delete the artifact store and run the build once: a blob that big is not this build output.',
           )
+
         return Option.some(yield* fs.readFile(file))
       }).pipe(Effect.mapError(platform(`cannot read ${key}`, 'Check the artifact store directory and its permissions.'))),
     put: (key, bytes) =>
@@ -151,9 +154,10 @@ export const localBlobs = (directory: string): BlobStore => {
         const path = yield* Path.Path
         const file = fileOf(path, key)
         yield* fs.makeDirectory(path.dirname(file), { recursive: true })
-        const temporary = `${file}.${Math.random().toString(36).slice(2)}.tmp`
+        const temporary = `${file}.${WallClock.randomFloat().toString(36).slice(2)}.tmp`
         yield* fs.writeFile(temporary, bytes)
         yield* fs.rename(temporary, file)
+
         return true
       }).pipe(Effect.orElseSucceed(() => false)),
   }
@@ -168,6 +172,7 @@ export const httpBlobs = (input: { readonly url: string; readonly token: string;
       Effect.gen(function* () {
         const client = yield* HttpClient.HttpClient
         const response = yield* client.execute(HttpClientRequest.get(urlOf(key)).pipe(HttpClientRequest.bearerToken(input.token)))
+
         if (response.status !== 200) return Option.none<Uint8Array>()
         return Option.some(yield* readBounded({ stream: response.stream, maxBytes, what: `the blob ${key}` }))
       }).pipe(
@@ -187,6 +192,7 @@ export const httpBlobs = (input: { readonly url: string; readonly token: string;
             HttpClientRequest.bodyUint8Array(bytes, 'application/octet-stream'),
           ),
         )
+
         return response.status === 200 || response.status === 201 || response.status === 204
       }).pipe(
         Effect.timeout('120 seconds'),
@@ -253,6 +259,7 @@ const sourceCommit = Effect.fn('cache bundle source')(function* (cwd: string) {
       `git rev-parse HEAD in ${cwd} answered "${commit}"`,
       'A bundle is keyed by its full commit; build from a clean reviewed checkout, not an export without Git metadata.',
     )
+
   return commit
 })
 
@@ -261,6 +268,7 @@ const generatedInput = Effect.fn('cache bundle generated input')(function* (inpu
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const bytes = yield* fs.readFile(path.join(input.cwd, input.file)).pipe(Effect.option)
+
   return Option.isNone(bytes) ? `${input.file} absent` : `${input.file} ${yield* sha256(bytes.value)}`
 })
 
@@ -287,6 +295,7 @@ export const bundleKey = Effect.fn('cache bundle key')(function* (input: { reado
   const source = yield* sourceCommit(input.cwd)
   const generated = yield* Effect.forEach(lane.generated, file => generatedInput({ cwd: input.cwd, file }), { concurrency: 'unbounded' })
   const hex = yield* digest([artifactEpoch, input.lane, base.key, source, ...generated])
+
   return { key: `${artifactEpoch}-${input.lane}-${hex}`, source, inputs: base.inputs } satisfies BundleInputs
 })
 
@@ -352,6 +361,7 @@ export const collectBundleFiles = Effect.fn('cache bundle collect')(function* (d
       }
     })
   yield* walk('')
+
   return files satisfies ReadonlyArray<BundleFile>
 })
 
@@ -450,6 +460,7 @@ const verifyManifest = Effect.fn('cache bundle manifest verify')(function* (inpu
         )
     }
   }
+
   return manifest
 })
 
@@ -531,6 +542,7 @@ export const restoreBundle = Effect.fn('cache bundle restore')(function* (input:
           platform(`cannot move the restored bundle to ${input.destination}`, 'Check that the destination directory is writable and on one filesystem.'),
         ),
       )
+
     return { files: manifest.files.length, bytes, stamp: manifest.stamp }
   }).pipe(Effect.ensuring(fs.remove(staging, { recursive: true, force: true }).pipe(Effect.ignore)))
 })
@@ -574,6 +586,7 @@ export const publishBundle = Effect.fn('cache bundle publish')(function* (input:
   const entry = manifestEntry({ manifest: input.manifest, millis: input.millis, at: input.at })
   const signed = yield* Stores.sign({ entry, signer: input.signer })
   yield* Effect.forEach(input.manifests, target => target.put(signed), { discard: true })
+
   return { uploadBytes, blobs: input.manifest.files.length }
 })
 
@@ -636,6 +649,7 @@ const unhashedInputs = Effect.fn('cache bundle unhashed')(function* (cwd: string
       if (exists) found.push(relative)
     }
   }
+
   return found
 })
 
@@ -646,6 +660,7 @@ const stampOf = Effect.fn('cache bundle stamp')(function* (input: { readonly dir
   const file = lanes[input.lane].stamp
   if (file === undefined) return undefined
   const text = yield* fs.readFileString(path.join(input.directory, file)).pipe(Effect.option)
+
   return Option.isNone(text) ? undefined : text.value.trim()
 })
 
@@ -771,6 +786,7 @@ export const buildBundle = Effect.fn('cache bundle build')(function* (input: Bun
     yield* fs
       .rename(staging, input.outDir)
       .pipe(Effect.mapError(platform(`cannot move the build to ${input.outDir}`, 'Check that the destination directory is writable and on one filesystem.')))
+
     const bytes = manifest === undefined ? 0 : manifest.files.reduce((total, file) => total + file.size, 0)
     return {
       lane: input.lane,

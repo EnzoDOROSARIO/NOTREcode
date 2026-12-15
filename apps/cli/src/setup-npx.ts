@@ -91,69 +91,68 @@ const sha256 = (bytes: Uint8Array) => Effect.flatMap(Effect.service(Digest.Diges
  * The verified binary, downloaded once: `SHA256SUMS` first (it names the hash that also names the cache directory), then
  * the asset, whose bytes must hash to that entry before they are written anywhere.
  */
-export const installSetupBinary = (options: {
+export const installSetupBinary = Effect.fn('setup binary install')(function* (options: {
   readonly base: string
   readonly asset: string
   readonly cache: string
   /** Defaults to the HTTPS release fetch; a test passes the same directory's bytes from disk. */
   readonly fetch?: ReleaseFetcher
-}): Effect.Effect<string, SetupBootstrapFailure, FileSystem.FileSystem | Path.Path | Digest.Digest | HttpClient.HttpClient> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const fetch = options.fetch ?? httpFetch
-    const sums = yield* fetch(`${options.base}/SHA256SUMS`)
-    const expected = expectedChecksum(new TextDecoder().decode(sums), options.asset)
-    if (typeof expected !== 'string') return yield* expected
-    const directory = path.join(options.cache, expected)
-    const binary = path.join(directory, options.asset)
-    const cached = yield* fs.exists(binary).pipe(
-      Effect.mapError(
-        () =>
-          new SetupBootstrapFailure({
-            message: `cannot read the download cache at ${directory}`,
-            hint: 'Point NOTRECODE_SETUP_CACHE at a readable directory and run the setup bootstrap again.',
-          }),
-      ),
-    )
-    if (cached) return binary
-    const bytes = yield* fetch(`${options.base}/${options.asset}`)
-    const actual = yield* sha256(bytes)
-    if (actual !== expected)
-      return yield* new SetupBootstrapFailure({
-        message: `the downloaded ${options.asset} does not match its SHA256SUMS entry`,
-        hint: 'Nothing was run. Retry; if it keeps failing the asset is wrong, so install with the docs one-liner and check the sum by hand.',
-      })
-    yield* fs.makeDirectory(directory, { recursive: true }).pipe(
-      Effect.mapError(
-        () =>
-          new SetupBootstrapFailure({
-            message: `cannot create the download cache at ${directory}`,
-            hint: 'Point NOTRECODE_SETUP_CACHE at a writable directory and run the setup bootstrap again.',
-          }),
-      ),
-    )
-    yield* fs.writeFile(binary, bytes, { mode: 0o755 }).pipe(
-      Effect.mapError(
-        () =>
-          new SetupBootstrapFailure({
-            message: `cannot write ${binary}`,
-            hint: 'Point NOTRECODE_SETUP_CACHE at a writable directory and run the setup bootstrap again.',
-          }),
-      ),
-    )
-    return binary
-  })
+}): Effect.fn.Return<string, SetupBootstrapFailure, FileSystem.FileSystem | Path.Path | Digest.Digest | HttpClient.HttpClient> {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const fetch = options.fetch ?? httpFetch
+  const sums = yield* fetch(`${options.base}/SHA256SUMS`)
+  const expected = expectedChecksum(new TextDecoder().decode(sums), options.asset)
+  if (typeof expected !== 'string') return yield* expected
+  const directory = path.join(options.cache, expected)
+  const binary = path.join(directory, options.asset)
+  const cached = yield* fs.exists(binary).pipe(
+    Effect.mapError(
+      () =>
+        new SetupBootstrapFailure({
+          message: `cannot read the download cache at ${directory}`,
+          hint: 'Point NOTRECODE_SETUP_CACHE at a readable directory and run the setup bootstrap again.',
+        }),
+    ),
+  )
+  if (cached) return binary
+  const bytes = yield* fetch(`${options.base}/${options.asset}`)
+  const actual = yield* sha256(bytes)
+  if (actual !== expected)
+    return yield* new SetupBootstrapFailure({
+      message: `the downloaded ${options.asset} does not match its SHA256SUMS entry`,
+      hint: 'Nothing was run. Retry; if it keeps failing the asset is wrong, so install with the docs one-liner and check the sum by hand.',
+    })
+  yield* fs.makeDirectory(directory, { recursive: true }).pipe(
+    Effect.mapError(
+      () =>
+        new SetupBootstrapFailure({
+          message: `cannot create the download cache at ${directory}`,
+          hint: 'Point NOTRECODE_SETUP_CACHE at a writable directory and run the setup bootstrap again.',
+        }),
+    ),
+  )
+  yield* fs.writeFile(binary, bytes, { mode: 0o755 }).pipe(
+    Effect.mapError(
+      () =>
+        new SetupBootstrapFailure({
+          message: `cannot write ${binary}`,
+          hint: 'Point NOTRECODE_SETUP_CACHE at a writable directory and run the setup bootstrap again.',
+        }),
+    ),
+  )
+
+  return binary
+})
 
 /** Run the verified binary as `setup --web` with this terminal's stdio, and hand its exit code back unchanged. */
-export const runSetup = (options: { readonly binary: string; readonly args: ReadonlyArray<string> }) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const child = yield* spawner.spawn(
-      ChildProcess.make(options.binary, ['setup', '--web', ...options.args], { stdin: 'inherit', stdout: 'inherit', stderr: 'inherit' }),
-    )
-    return yield* child.exitCode
-  })
+export const runSetup = Effect.fn('setup run')(function* (options: { readonly binary: string; readonly args: ReadonlyArray<string> }) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const child = yield* spawner.spawn(
+    ChildProcess.make(options.binary, ['setup', '--web', ...options.args], { stdin: 'inherit', stdout: 'inherit', stderr: 'inherit' }),
+  )
+  return yield* child.exitCode
+})
 
 /** What a binary is called here and where its downloads live: the three settings are the whole configuration. */
 const settings = Effect.gen(function* () {
@@ -172,6 +171,7 @@ const settings = Effect.gen(function* () {
   const explicit = Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_SETUP_CACHE')))
   const xdg = Option.getOrUndefined(yield* Config.option(Config.String('XDG_CACHE_HOME')))
   const home = Option.getOrElse(yield* Config.option(Config.String('HOME')), () => '.')
+
   const root = explicit !== undefined && explicit !== '' ? explicit : xdg !== undefined && xdg !== '' ? `${xdg}/notrecode` : `${home}/.cache/notrecode`
   return { asset: asset.value, base, cache: path.join(root, 'setup') }
 })

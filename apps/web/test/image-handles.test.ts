@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { ImageHandles } from '../src/web/shell/thread/attachment-io.ts'
+import { ImageHandles } from '@notrecode/threads/web/attachment-io'
 
 /** A read handle's address says when it expires (`?token=<expiresAt>.<signature>`): past it, a fresh read replaces it. */
 describe('a picture address past its read handle', () => {

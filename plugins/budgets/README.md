@@ -6,16 +6,16 @@ alert reaches the inbox once per window, running runs pause at the next step onc
 raises the limit, lets one call through, or resumes what the budget held. Adapted from Paperclip's budgets and peons'
 "refuse before spending" ([plans/15-inspiration.md](../../plans/15-inspiration.md) PC1, PE1); covers gap R5.
 
-| Settings › Budgets (desktop)                                  | Phone: the header chip at 84 % (alert)                    |
-| ------------------------------------------------------------- | --------------------------------------------------------- |
-| ![](../../apps/web/artifacts/budgets-desktop-02-settings.png) | ![](../../apps/web/artifacts/budgets-phone-01-header.png) |
+| Settings › Budgets (desktop)                                         | Phone: the header chip at 84 % (alert)                           |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| ![](../../plugins/budgets/artifacts/budgets-desktop-02-settings.png) | ![](../../plugins/budgets/artifacts/budgets-phone-01-header.png) |
 
 Typing "resume" in the web palette lists "Resume runs held by `<id>`" for each budget holding runs (`page.budgets.resume`
 reads `budgets.status` through `PageCommand.rows`, only then):
 [desktop](../../apps/web/artifacts/budgets-desktop-03-palette-resume.png),
 [phone](../../apps/web/artifacts/budgets-phone-03-palette-resume.png).
 
-Recorded CLI session: [`apps/cli/artifacts/budgets-session.txt`](../../apps/cli/artifacts/budgets-session.txt).
+Recorded CLI session: [`plugins/budgets/artifacts/budgets-session.txt`](../../plugins/budgets/artifacts/budgets-session.txt).
 
 ## Operations
 
@@ -65,7 +65,7 @@ for the resumed call instead of the definitions the server cached (`cacheMillis`
 5. Incoherent combinations are refused at the boundary with what to change (`a rolling window needs rollingMinutes`, …).
 
 Config: `plugins.builtin.budgets` — `enabled` (unset: on as soon as `config.budgets` defines one; `false` keeps it off), `config.budgets` (definitions), `config.operations`
-(guarded operations, default `models.invoke`, `agent.run`, `code.run`, `triggers.admit`), `config.maxOutputTokens` (4096),
+(guarded operations, default `models.invoke`, `agent.run`, `codemode.run`, `triggers.admit`), `config.maxOutputTokens` (4096),
 `config.cacheMillis` (5000, for definitions and prices), `config.alertRecipients` (`caller`, `owner` or `both` (default):
 who gets an alert for an installation or project budget; a scoped budget always alerts its own person only).
 
@@ -148,7 +148,7 @@ who gets an alert for an installation or project budget; a scoped budget always 
    'caller'`, and only its own participant for a participant-scoped budget. The pilot for the neutral notification contract (`test/notification.test.ts`) proves the events reach a capture
    receiver with no inbox loaded, one per recipient, and that a second crossing in the same window publishes nothing new.
 
-Also `apps/cli/test/budgets.test.ts` (recorded session) and `apps/web/test/budgets.system.test.ts` (desktop and phone
+Also `plugins/budgets/test/budgets-cli.test.ts` (recorded session) and `apps/web/test/budgets.system.test.ts` (desktop and phone
 screenshots: `budgets-{desktop,phone}-{01-header,02-settings}.png`).
 
 ## Open

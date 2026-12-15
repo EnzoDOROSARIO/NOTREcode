@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
-import { contribute, CurrentInvocation, definePlugin, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Option } from 'effect'
 import { shellEnvironment, shellRun } from '../src/contracts.ts'
 import { agentIn, workspace } from './harness.ts'
@@ -30,6 +32,7 @@ const terminalEnvironment = (threads: Readonly<Record<string, Readonly<Record<st
     operations: [shellEnvironment],
     setup: Effect.gen(function* () {
       const hostPath = (yield* (yield* Host).env).PATH ?? '/usr/bin:/bin'
+
       const bound = contribute(shellEnvironment).impl({
         name: 'fixture',
         strength: 'normal',
@@ -41,6 +44,7 @@ const terminalEnvironment = (threads: Readonly<Record<string, Readonly<Record<st
               if (Option.isSome(previous)) return yield* previous.value({})
               return { env: { PATH: hostPath } }
             }
+
             return { env: { PATH: hostPath, ...terminal } }
           }),
       })

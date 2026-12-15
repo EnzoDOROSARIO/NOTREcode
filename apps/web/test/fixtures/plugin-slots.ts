@@ -1,6 +1,7 @@
 import { contributeUi, uiContributions } from '@notrecode/runtime-contracts/ui'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
-import { definePlugin, makeKernel } from '@notrecode/kernel'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Path, type Schema } from 'effect'
 import type { SceneFixtureEntry, SceneReply } from '../../../../tooling/ui-scenes/contracts.ts'
 import { SceneKernel } from '../../../../tooling/ui-scenes/kernel.ts'
@@ -10,7 +11,7 @@ import { pluginModules, type StreamById } from './plugin-modules.ts'
  * One slot item a plugin declares, as its producer declares it: a module in its `ui/` folder, on the plugin UI API. Without a
  * slot it is a panel kind, mounted on its panel params.
  */
-export interface SlotModule {
+interface SlotModule {
   readonly slot?: string
   readonly id: string
   readonly module: string
@@ -53,9 +54,10 @@ export const pluginSlots = (options: {
         }),
       ]),
     })
-    const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { [options.plugin]: path.resolve(options.folder) } }), producer])
+    const kernel = yield* makeKernel([uiHostPlugin({ folders: { [options.plugin]: path.resolve(options.folder, 'ui') } }), producer])
     const entries = yield* kernel.invoke(uiContributions, {})
     const scene = yield* SceneKernel.make({ scene: `${options.plugin}-slots`, fixtures: options.fixtures, call: options.call })
+
     const hosted = pluginModules({
       entries,
       invoke: kernel.invoke,

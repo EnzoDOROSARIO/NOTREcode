@@ -37,7 +37,7 @@ settings surfaces.
    (`plugins/inbox/src/contracts.ts:10`). Every plugin writer uses `notification` + free `title/body` + optional
    `source {kind,id}`; nothing a UI can render or act on.
 2. **No actions.** An approval row carries `runId`; the UI must know to call `runs.approve`. The ask-access row
-   (x-web-ask-access, `plugins/web-app/src/plugin.ts notifyOwner`) puts `mao web requests approve <id>` in the body.
+   (x-web-ask-access, `plugins/web-app/src/plugin.ts notifyOwner`) puts `notre web requests approve <id>` in the body.
 3. **No dedupe for writers.** `notifications.send` uses `dedupeKey: notification:<uuid>` (`plugin.ts:465`): a health
    streak, a budget crossing twice or a repeated server-client each stack a new row. Only run and mention rows dedupe.
 4. **Lifecycle = unread/read.** No archive, snooze, resolve-by-producer (only run rows get removed, `plugin.ts:265`),
@@ -51,7 +51,7 @@ settings surfaces.
    snapshot had per-person preferences or quiet hours. Recheck integration base before migrating legacy config.
 7. **Surfaces.** Web: thread-row badges only (`apps/web/src/web/views/thread-list.ts:249` watches `inbox.watch`), no
    bell, no panel. TUI: `ctrl+t` Inbox list + markRead (`apps/tui/src/app/commands.ts:137-141`, `view.ts:456`). CLI:
-   hand-written `mao inbox` / `mao inbox read` (`apps/cli/src/commands/inbox.ts`, not exposure-generated). MCP:
+   hand-written `notre inbox` / `notre inbox read` (`apps/cli/src/commands/inbox.ts`, not exposure-generated). MCP:
    `inbox.markRead`, `inbox.markAllRead`, `notifications.send|categories|route`, `push.*` (`harness-exposures.ts:327,497-526`).
 8. **No retention.** `inbox_items` (`store.ts:23`) is never pruned.
 9. **A second inbox exists:** `agent-loop` questions keep `inbox_questions` and mirror a row via `notifications.send`
@@ -97,7 +97,7 @@ All rows below are proposed adaptations, **not shipped behavior**. A/C/D/etc. re
 | [Gotify](https://gotify.net/docs/pushmsg), [config](https://gotify.net/docs/config) | **Defer adapter**, not canonical storage: authenticated self-hosted post with priority; token is a secret reference. Trigger: explicit server config. | later adapter: tenant isolation, secret redaction, retry test |
 | Novu [workflow steps](https://docs.novu.co/platform/workflow/add-and-configure-steps.md#digest), [preferences](https://docs.novu.co/platform/inbox/configuration/preferences.md), [self-hosting](https://docs.novu.co/platform/self-hosting) | **Adapt** workflow-specific overrides, delay-until-still-unread and grouped digest design; **defer** digests until requested. Novu has self-hosting too; reject a mandatory Novu server/service in the local/DO core, not the product wholesale. | D/I: override, delayed read cancellation, restart-safe job; digest batching test when enabled |
 | Knock [seen vs read](https://docs.knock.app/in-app-ui/react/headless/feed.md), [workflows](https://docs.knock.app/concepts/workflows), [security](https://docs.knock.app/in-app-ui/security-and-authentication.md) | **Adapt** seen/unseen separate from read/unread and workflow/channel pattern; signed scoped identity for any optional integration. **Defer** vendor integration, never mandatory. | B/G: opening panel marks seen, not read; cross-tenant denial |
-| maocode [event bus](../../plugins/events-bus/src/bus.ts), [inbox snapshot](../../plugins/inbox/src/plugin.ts) | **Adopt existing seam with limits**: bounded topic, lag signal and snapshot requery; publish can be dropped, no durable replay, so not the notification ledger/outbox. | B: lag/resnapshot + restart test |
+| notrecode [event bus](../../plugins/events-bus/src/bus.ts), [inbox snapshot](../../plugins/inbox/src/plugin.ts) | **Adopt existing seam with limits**: bounded topic, lag signal and snapshot requery; publish can be dropped, no durable replay, so not the notification ledger/outbox. | B: lag/resnapshot + restart test |
 
 **Adopt / adapt / build:** adopt Effect Schema, `effect/sql`, `DateTime`, existing events-bus for invalidation and
 `Schedule` only where a host supplies a reliable wake; adapt selected dshfiles behavior (not its complete model);
@@ -110,8 +110,8 @@ license/author permission, preserve provenance and notices; prefer independent i
 
 ### 2.1 Neutral producer contract — no center implementation in runtime-contracts
 
-**MUST:** `packages/runtime-contracts/src/notifications.ts`, exported as `@maocode/runtime-contracts/notifications`,
-depends only on `@maocode/kernel` and `effect`, as the package does today. No `@maocode/inbox`, threads, database,
+**MUST:** `packages/runtime-contracts/src/notifications.ts`, exported as `@notrecode/runtime-contracts/notifications`,
+depends only on `@notrecode/kernel` and `effect`, as the package does today. No `@notrecode/inbox`, threads, database,
 channel, transport or platform import. Define a structurally compatible bounded principal reference in this neutral
 contract (or reuse a genuinely neutral existing one); do **not** import `ParticipantRef` from threads. Writers define
 kinds locally and depend on this contract, never on a particular receiver. This is a contract and typed helper, **not**
@@ -204,11 +204,11 @@ durable accepted row. Receipt semantics, exactly-once limits and failure cases a
 | `notify.route` | neutral routing/policy contract; optional routing adapter, Internal | Returns authorized recipients and effective per-person channels/preferences. Default narrow adapter supports explicit participant and caller; owner/team/thread require configured resolvers. No resolvers → report unsupported, never broadcast or silently choose `local`. |
 | `notify.deliver` | neutral channel contract; optional delivery coordinator, Internal | Independent channel adapters consume a per-recipient authorized projection `{eventId, recipient, channelId, safe content, groupKey, expiresAt, deliveryKey}`. Coordinator registers op with one no-op default impl and independent `observe` taps; ordering is not assumed. Observers are best effort; durable delivery uses §2.4 outbox instead. Routing may run without any inbox implementation. |
 | `notify.kinds` / `notify.channels` | neutral discovery contracts; Internal / read exposure as appropriate | Kinds and adapter capability metadata contributed once; unknown/unloaded kinds keep stored presentation. No unique owner or channel list hardcoded into kernel. |
-| `inbox.list` | center adapter, Tool + CLI `mao inbox` | `{ view: 'needs-you'|'all'|'unread'|'snoozed'|'archived', kind?, severity?, subject?, thread?, group?: boolean, cursor?, limit }` → items (+ groups). `status` kept as alias. |
+| `inbox.list` | center adapter, Tool + CLI `notre inbox` | `{ view: 'needs-you'|'all'|'unread'|'snoozed'|'archived', kind?, severity?, subject?, thread?, group?: boolean, cursor?, limit }` → items (+ groups). `status` kept as alias. |
 | `inbox.watch` / `inbox.counts` / `inbox.get` | center, Internal subscription / Tool queries | Snapshot and invalidations; caller's own items only; counts distinguish unread from unseen. |
 | `inbox.markSeen` / `markRead` / `markUnread` / `markAllRead` | center, Tool + CLI | Opening panel may mark seen; it must not imply read or source acknowledgment. |
 | `inbox.archive` / `inbox.unarchive` / `inbox.snooze` | center, Tool + CLI | Single or selected IDs; snooze time or until-change. Explicit `--all` for bulk. |
-| `inbox.act` | center, Tool + CLI | `mao inbox act <id> <action>`; §2.3. |
+| `inbox.act` | center, Tool + CLI | `notre inbox act <id> <action>`; §2.3. |
 | `inbox.mute` / `unmute` | policy adapter, Tool | Mute kind/subject for caller: still record inbox row, suppress interruptions; preserve read/unread independently. |
 | `notifications.preferences` / `notifications.setPreference` | policy adapter, Tool + settings | Per-person/device; §2.4. |
 | `notifications.prune` | center, `@admin` Tool | `{ confirm: true }`; §2.6. |
@@ -286,9 +286,9 @@ durable accepted row. Receipt semantics, exactly-once limits and failure cases a
    another UI adapter may implement the same exposed operations.
 2. **TUI:** `/inbox` (and `ctrl+t`) lists with group headers; keys `enter` open subject, `a` action menu (numbers),
    `r` read/unread, `s` snooze (1h / tomorrow / until change), `e` archive, `f` cycle view. Status-bar badge stays.
-3. **CLI:** all generated from exposures (`harness-exposures.ts`): `mao inbox [--view needs-you|all|snoozed|archived] [--kind]`,
-   `mao inbox act <id> <action>`, `mao inbox read|unread|archive|snooze <id…>`, `mao inbox mute --kind`,
-   `mao inbox prefs`. Delete the hand-written `apps/cli/src/commands/inbox.ts` once parity holds; keep
+3. **CLI:** all generated from exposures (`harness-exposures.ts`): `notre inbox [--view needs-you|all|snoozed|archived] [--kind]`,
+   `notre inbox act <id> <action>`, `notre inbox read|unread|archive|snooze <id…>`, `notre inbox mute --kind`,
+   `notre inbox prefs`. Delete the hand-written `apps/cli/src/commands/inbox.ts` once parity holds; keep
    `inbox-lines.ts` as the row renderer.
 4. **MCP / agent tools:** the same exposures. `inbox.act` description: "Runs only when the user asked."
 
@@ -328,7 +328,7 @@ durable accepted row. Receipt semantics, exactly-once limits and failure cases a
 | `process.osc` | processes, shell, agent-runtimes, web demo: migrate to neutral kind; legacy `notifications.terminal` bridge remains for old callers | info | Caller | open process | eventId / source |
 | `goals.stopped`, `reviews.requested`, `questions.asked`, `queue.landed`, `server-clients.new`, `mail.received` | goals, reviews, questions, integration-queue, server-clients, agent-mail | per writer | existing recipient after authorization | answer (choices → `questions.answer`), open, approve review | their ids |
 
-Every row above is a proposed independently versioned neutral kind. Writers import only `@maocode/runtime-contracts`
+Every row above is a proposed independently versioned neutral kind. Writers import only `@notrecode/runtime-contracts`
 for publishing; their business-owned types/operations remain in their own packages. Discover the actual operation IDs
 and authorizations before offering actions (e.g. portal close vs revoke); do not invent runnable `doctor.fix` or quota
 operations. Events for not-yet-built producers require their own trigger and restart-safe scheduling. Agent-mail also
@@ -405,7 +405,7 @@ after the team feature lands, not against a fabricated target `@` implementation
 | W7 OSC + hooks | Z; I for terminal | `plugins/processes/src/attention.ts`, `plugins/tools-core/src/shell.ts`, `plugins/agent-runtimes/src/turn.ts`, `apps/web/src/server/demo-tool.ts` + tests; migrate all to neutral `process.osc`; legacy bridge retained. Claude hook bridge is optional. |
 
 Each writer chunk owns its own `package.json` dependency updates; one integrator updates shared lockfile after all
-manifests. Each writer removes only its own `@maocode/inbox` **notification-publication** dependency; preserve other
+manifests. Each writer removes only its own `@notrecode/inbox` **notification-publication** dependency; preserve other
 imports until independently migrated. Gate removal of legacy observers with old/new duplicate-event tests. Idempotency
 keys ensure replay never duplicates transition or notification. Every chunk has focused failing-first tests, caller
 absence, denial and malformed-boundary tests; no mocks, use real implementations/queue probes.
@@ -416,7 +416,7 @@ absence, denial and malformed-boundary tests; no mocks, use real implementations
    lead coordinates with its owner and records which landed base provides those paths before I/Z.
 2. No shared `builtins.ts`, manifests, lockfile, generated docs or SDK changes in parallel chunks B–E; Z owns wiring,
    then lead regenerates from source once. G/I only touch their designated web files and report shell layout change.
-3. No producer-side import of `@maocode/inbox` for notification publishing, no producer imports in neutral contract,
+3. No producer-side import of `@notrecode/inbox` for notification publishing, no producer imports in neutral contract,
    and no new node/filesystem/process requirement in the neutral core, router or center.
 
 ## 5. Done criteria (lead, per wave; unrun in this planning pass)

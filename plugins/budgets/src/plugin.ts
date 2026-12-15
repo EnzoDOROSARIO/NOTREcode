@@ -1,5 +1,8 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { runsStart } from '@notrecode/runs'
@@ -20,7 +23,7 @@ import {
 } from './contracts.ts'
 import { decodeAccountViews, decodeQuota, makeEngine } from './engine.ts'
 import { makeStore } from './store.ts'
-import { budgetChipItem, budgetPageCommands, budgetsSettingsSection } from './ui-metadata.ts'
+import { budgetChipItem, budgetPageCommands, budgetStatusItem, budgetsSettingsSection } from './ui-metadata.ts'
 
 export interface BudgetsOptions {
   /** Budgets as config; `budgets.set` stores more (a stored budget shadows a config one with the same id). */
@@ -40,21 +43,20 @@ export interface BudgetsOptions {
   readonly alertRecipients?: AlertRecipients
 }
 
-export const defaultGuardedOperations = ['models.invoke', 'agent.run', 'code.run', 'triggers.admit'] as const
+const defaultGuardedOperations = ['models.invoke', 'agent.run', 'codemode.run', 'triggers.admit'] as const
 
 /** The operations whose results carry an ai-accounts quota reading: observed, never called for it. */
 const quotaReadings = new Set(['accounts.quota', 'accounts.observeRateLimits'])
 const quotaLists = new Set(['accounts.list', 'accounts.refresh'])
 
-const humansOnly = (what: string) =>
-  Effect.gen(function* () {
-    const invocation = yield* CurrentInvocation
-    if (invocation.participant.kind === 'human') return
-    return yield* new BudgetsRefused({
-      message: `only a person can ${what}; ${invocation.participant.id} is a ${invocation.participant.kind}`,
-      hint: 'Ask the user to run `notre budgets …` or change it in Settings › Budgets.',
-    })
+const humansOnly = Effect.fn('humans only')(function* (what: string) {
+  const invocation = yield* CurrentInvocation
+  if (invocation.participant.kind === 'human') return
+  return yield* new BudgetsRefused({
+    message: `only a person can ${what}; ${invocation.participant.id} is a ${invocation.participant.kind}`,
+    hint: 'Ask the user to run `notre budgets …` or change it in Settings › Budgets.',
   })
+})
 
 const notFound = (id: string) => new BudgetNotFound({ id, hint: 'List budgets with `notre budgets list` (budgets.list), or create it with budgets.set.' })
 
@@ -90,6 +92,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
         Effect.gen(function* () {
           const calls = input.calls ?? 1
           yield* store.grant({ budgetId: input.id, subject: input.subject ?? '*', calls })
+
           return { count: calls, runs: [] }
         })
 
@@ -106,6 +109,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
           const roots = [...new Set(yield* Effect.forEach(targets, engine.rootOf))]
           const at = yield* Clock.currentTimeMillis
           yield* Effect.forEach(roots, rootRun => store.grantRun({ budgetId: input.id, rootRun, at }), { discard: true })
+
           return { count: roots.length, runs: roots }
         })
 
@@ -152,6 +156,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
             Effect.gen(function* () {
               const entry = yield* entryOf(input.id)
               const subjects = yield* engine.subjectsOf(entry.budget, undefined)
+
               return { entry, statuses: yield* Effect.forEach(subjects, key => engine.statusOf(entry.budget, key)) }
             }),
         }),
@@ -168,6 +173,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
                 input.resume === false || input.budget.enabled === false
                   ? { resumed: [], failed: [] }
                   : yield* engine.resume({ budgetId: input.budget.id, onlyUnder: input.budget, wait: input.wait })
+
               return { entry: { budget: input.budget, source: 'stored' as const }, previous, resumed: outcome.resumed, failed: outcome.failed }
             }),
         }),
@@ -186,6 +192,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
               yield* engine.invalidateDefinitions
               // Dogfooding F11: the runs it held stayed paused, and `budgets.resume` then failed BudgetNotFound.
               const outcome = input.resume === false ? { resumed: [], failed: [] } : yield* engine.resume({ budgetId: input.id, wait: input.wait })
+
               return { removed: entry, resumed: outcome.resumed, failed: outcome.failed }
             }),
         }),
@@ -199,6 +206,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
               const granted = scope === 'call' ? yield* grantCalls(input) : yield* grantRuns(input)
               const outcome =
                 input.resume === false ? { resumed: [], failed: [] } : yield* engine.resume({ budgetId: input.id, subject: input.subject, wait: input.wait })
+
               return { scope, granted: granted.count, runs: granted.runs, resumed: outcome.resumed, failed: outcome.failed }
             }),
         }),
@@ -227,7 +235,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
             ],
           }),
         ].map(whenLoaded),
-        contributeUi({ plugin: 'budgets', entries: [budgetsSettingsSection, budgetChipItem, ...budgetPageCommands] }),
+        contributeUi({ plugin: 'budgets', entries: [budgetsSettingsSection, budgetChipItem, budgetStatusItem, ...budgetPageCommands] }),
       ]
     }),
   })

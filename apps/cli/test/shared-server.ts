@@ -47,6 +47,7 @@ export const readServer = (home: string): Effect.Effect<ServerSlot | undefined, 
         ),
       { concurrency: 'unbounded' },
     )
+
     const file = decoded.flatMap(Option.toArray)[0]
     return file === undefined ? undefined : { file, directory: path.join(directory, `${file.build}-${file.envKey}`) }
   })
@@ -63,6 +64,7 @@ export const eventually = <A, E, R>(
       Effect.timeoutOption(timeout),
     )
     if (Option.isNone(found) || found.value === undefined) return yield* Effect.fail(new Error(message))
+
     return found.value
   })
 

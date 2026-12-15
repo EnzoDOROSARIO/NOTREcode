@@ -3,7 +3,8 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { assert, describe, it } from '@effect/vitest'
 import { activityPlugin } from '@notrecode/activity'
 import { activityList } from '@notrecode/activity/contracts'
-import { CallerGrant, makeKernel } from '@notrecode/kernel'
+import { CallerGrant } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { makeServerClientsPlugin, serverHistory } from '@notrecode/server-clients'
 import { Effect, Layer } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -29,6 +30,7 @@ const seeded = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
   yield* seedSession(sql, { id: 's-old', openedAt: 1_000 })
   yield* seedSession(sql, { id: 's-new', openedAt: 2_000 })
+
   return kernel
 })
 

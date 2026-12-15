@@ -1,7 +1,9 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { threadsPlugin } from '@notrecode/threads'
@@ -12,7 +14,7 @@ import { questionOperations, questionsAsk, questionsAnswer, questionsBoard, ques
 import { questionContributions } from '../src/questions.ts'
 
 /**
- * Slice 2 of docs/research/thread-questions-2026-12-08.md, decision 1: `questions.board` projects the questions in
+ * Slice 2 of plugins/agent-loop/README.md, decision 1: `questions.board` projects the questions in
  * agent-loop and the workstream contributes its ask rows through `contribute(questions.board)` from its own ledger. The
  * list is one place to read with the plugin loaded, and the questions alone when it is off (its pure mapping lives in
  * `plugins/workstream/test/question-rows.test.ts`).
@@ -45,6 +47,7 @@ const repository = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped()
   yield* fs.makeDirectory(path.join(root, 'plans', 'work'), { recursive: true })
   yield* fs.writeFileString(path.join(root, 'plans', 'work', 'asks.md'), asks)
+
   return root
 })
 

@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /**
@@ -170,6 +170,7 @@ const org = OrgId.annotate({ description: 'The organization id (see orgs.list).'
 export const orgsCreate = defineOperation({
   id: 'orgs.create',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Creates an organization and makes the caller its owner. The first one turns membership on: from then on threads, messages, agents and runs are refused to non-members. Only an installation owner or an owner of an existing organization may create one. Runs only when the user asked.',
   input: Schema.Struct({ id: OrgId, name: Schema.optionalKey(Schema.String) }),
@@ -180,6 +181,7 @@ export const orgsCreate = defineOperation({
 export const orgsList = defineOperation({
   id: 'orgs.list',
   kind: 'query',
+  exposure: ['default'],
   description: 'Organizations the caller belongs to (all of them for an installation owner), with whether membership is enforced.',
   input: Schema.Struct({}),
   output: Schema.Struct({ enforced: Schema.Boolean, orgs: Schema.Array(Org) }),
@@ -189,6 +191,7 @@ export const orgsList = defineOperation({
 export const orgsGet = defineOperation({
   id: 'orgs.get',
   kind: 'query',
+  exposure: ['default'],
   description: "One organization: its members, projects and roles. Only the organization's members see it.",
   input: Schema.Struct({ org }),
   output: Schema.Struct({ org: Org, members: Schema.Array(Membership), projects: Schema.Array(Schema.String), roles: Schema.Array(Role) }),
@@ -198,6 +201,7 @@ export const orgsGet = defineOperation({
 export const orgsRemove = defineOperation({
   id: 'orgs.remove',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Removes an organization with its memberships, roles, projects and invitations. Owners only. Removing the last one turns membership off. Runs only when the user asked; needs `confirm: true`.',
   input: Schema.Struct({ org, confirm: Schema.Literal(true) }),
@@ -208,6 +212,7 @@ export const orgsRemove = defineOperation({
 export const orgsProjectsAdd = defineOperation({
   id: 'orgs.projects.add',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     "Puts a project (the `project` of its threads) under an organization: its threads follow that organization's members and roles. A project belongs to one organization. Owners and admins only. Runs only when the user asked.",
   input: Schema.Struct({ org, project: Schema.NonEmptyString }),
@@ -218,6 +223,7 @@ export const orgsProjectsAdd = defineOperation({
 export const orgsProjectsRemove = defineOperation({
   id: 'orgs.projects.remove',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Takes a project out of an organization; its threads fall back to the default organization. Reversible with orgs.projects.add. Owners and admins only. Runs only when the user asked.',
   input: Schema.Struct({ org, project: Schema.NonEmptyString }),
@@ -228,6 +234,7 @@ export const orgsProjectsRemove = defineOperation({
 export const orgsRolesList = defineOperation({
   id: 'orgs.roles.list',
   kind: 'query',
+  exposure: ['default'],
   description: 'The roles of an organization: owner, admin, member, commenter, viewer and its custom roles, each with the operations it allows.',
   input: Schema.Struct({ org }),
   output: Schema.Array(Role),
@@ -237,6 +244,7 @@ export const orgsRolesList = defineOperation({
 export const orgsRolesSet = defineOperation({
   id: 'orgs.roles.set',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Defines or replaces a custom role as a set of operation patterns (`messages.list`, `runs.*`, `*`). The built-in roles cannot be changed. Owners and admins only. Runs only when the user asked.',
   input: Schema.Struct({ org, name: RoleName, operations: Schema.Array(OperationPattern).check(Schema.isMinLength(1)) }),
@@ -247,6 +255,7 @@ export const orgsRolesSet = defineOperation({
 export const orgsRolesRemove = defineOperation({
   id: 'orgs.roles.remove',
   kind: 'mutation',
+  exposure: ['default'],
   description: 'Removes a custom role no member holds. Reversible with orgs.roles.set. Owners and admins only. Runs only when the user asked.',
   input: Schema.Struct({ org, name: RoleName }),
   output: Schema.Struct({ org: OrgId, name: Schema.String, removed: Schema.Boolean }),
@@ -256,6 +265,7 @@ export const orgsRolesRemove = defineOperation({
 export const membersList = defineOperation({
   id: 'members.list',
   kind: 'query',
+  exposure: ['default'],
   description: 'Members of an organization (and their project roles), visible to its members.',
   input: Schema.Struct({ org, project: Schema.optionalKey(Schema.String) }),
   output: Schema.Array(Membership),
@@ -269,6 +279,7 @@ const participant = Schema.NonEmptyString.annotate({
 export const membersAdd = defineOperation({
   id: 'members.add',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Adds a participant (local person, server token, paired device, peer, agent) to an organization with a role, for the whole organization or one project. Owners and admins only; only an owner grants `owner`. Runs only when the user asked.',
   input: Schema.Struct({
@@ -286,6 +297,7 @@ export const membersAdd = defineOperation({
 export const membersUpdate = defineOperation({
   id: 'members.update',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     "Changes a member's role. `reportsTo` sets who the member reports to (an organization-wide member of the same organization; a line that would close a cycle is refused). The last owner cannot be demoted; only an owner grants or takes `owner`. Live subscriptions the new role no longer allows end at once. Owners and admins only. Runs only when the user asked.",
   input: Schema.Struct({
@@ -304,6 +316,7 @@ export const membersUpdate = defineOperation({
 export const membersRemove = defineOperation({
   id: 'members.remove',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     "Removes a member from an organization (or from one project). Their live subscriptions to the organization's threads end at once. The sole owner cannot be removed. Owners and admins, or the member themself. Runs only when the user asked; needs `confirm: true`.",
   input: Schema.Struct({ org, participant, project: Schema.optionalKey(Schema.String), confirm: Schema.Literal(true) }),
@@ -314,6 +327,7 @@ export const membersRemove = defineOperation({
 export const membersInvite = defineOperation({
   id: 'members.invite',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Mints a single-use invitation code for a role in an organization (or one project). Whoever accepts it with members.accept becomes a member as the participant they call as. The code is shown once and stored hashed. Owners and admins only. Runs only when the user asked.',
   input: Schema.Struct({
@@ -329,6 +343,7 @@ export const membersInvite = defineOperation({
 export const membersInvitations = defineOperation({
   id: 'members.invitations',
   kind: 'query',
+  exposure: ['default'],
   description: 'Invitations of an organization, newest first, with who accepted them (never their codes). Owners and admins only.',
   input: Schema.Struct({ org }),
   output: Schema.Array(Invitation),
@@ -338,6 +353,7 @@ export const membersInvitations = defineOperation({
 export const membersUninvite = defineOperation({
   id: 'members.uninvite',
   kind: 'mutation',
+  exposure: ['default'],
   description: 'Revokes an invitation that was not accepted yet. Owners and admins only. Runs only when the user asked.',
   input: Schema.Struct({ id: Schema.NonEmptyString }),
   output: Invitation,
@@ -347,6 +363,7 @@ export const membersUninvite = defineOperation({
 export const membersAccept = defineOperation({
   id: 'members.accept',
   kind: 'mutation',
+  exposure: ['default'],
   description: 'Accepts an invitation code: the caller becomes a member with the invited role. Runs only when the user asked.',
   input: Schema.Struct({ code: Schema.NonEmptyString, name: Schema.optionalKey(Schema.String) }),
   output: Membership,
@@ -356,6 +373,7 @@ export const membersAccept = defineOperation({
 export const membersMe = defineOperation({
   id: 'members.me',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Who the caller is to membership: the participant, the subject rights are decided for (an agent acts for the person it runs on behalf of), whether it owns the installation, and its memberships.',
   input: Schema.Struct({}),
@@ -375,6 +393,7 @@ export type Candidate = typeof Candidate.Type
 export const membersCandidates = defineOperation({
   id: 'members.candidates',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Identities this installation knows that could become members: the local participant, server token participants, paired devices and federation peers, with whether each is a member already. Owners and admins only.',
   input: Schema.Struct({ org: Schema.optionalKey(OrgId) }),
@@ -389,6 +408,7 @@ const joinPolicy = JoinPolicy.annotate({
 export const orgsJoinPolicyGet = defineOperation({
   id: 'orgs.joinPolicy.get',
   kind: 'query',
+  exposure: ['default'],
   description:
     'How one organization lets people in: `invite` (an invitation code), `request` (an owner or admin answers, the default) or `open` (admitted at once). Its members read it.',
   input: Schema.Struct({ org }),
@@ -399,6 +419,7 @@ export const orgsJoinPolicyGet = defineOperation({
 export const orgsJoinPolicySet = defineOperation({
   id: 'orgs.joinPolicy.set',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Sets how an organization lets people in. `open` lets anyone who asks in with no decision, so it is an owner or admin call. Runs only when the user asked.',
   input: Schema.Struct({ org, policy: joinPolicy }),
@@ -413,6 +434,7 @@ const hiringPolicy = HiringPolicy.annotate({
 export const orgsHiringGet = defineOperation({
   id: 'orgs.hiring.get',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Who hires agents into one organization: `open` (any owner or admin, at once, the default) or `approval` (an admin’s hire waits for an owner). Its members read it.',
   input: Schema.Struct({ org }),
@@ -423,6 +445,7 @@ export const orgsHiringGet = defineOperation({
 export const orgsHiringSet = defineOperation({
   id: 'orgs.hiring.set',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Sets who hires agents into an organization. `approval` makes every agent an admin hires wait for an owner’s members.decide. Owners only. Runs only when the user asked.',
   input: Schema.Struct({ org, policy: hiringPolicy }),
@@ -437,6 +460,7 @@ const requestNote = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength
 export const membersRequest = defineOperation({
   id: 'members.request',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Asks to join an organization as the caller: `request` (the default policy) files a signed request an owner or admin answers, `open` admits at once, `invite` refuses and names the invitation instead. Asking twice answers the same pending request, and a member asks for nothing. Reachable from a paired device and from a peer installation over the federation allowlist, which is how a teammate joins a team. Runs only when the user asked.',
   input: Schema.Struct({
@@ -453,6 +477,7 @@ export const membersRequest = defineOperation({
 export const membersRequests = defineOperation({
   id: 'members.requests',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Requests, newest first: to join an organization, or to hire an agent into one. Owners and admins see every request of the organizations they run (a hire waits for an owner); anyone else sees only the requests they filed themselves.',
   input: Schema.Struct({ org: Schema.optionalKey(org) }),
@@ -463,6 +488,7 @@ export const membersRequests = defineOperation({
 export const membersDecide = defineOperation({
   id: 'members.decide',
   kind: 'mutation',
+  exposure: ['admin'],
   approval: true,
   description:
     'Answers one pending request to join an organization or to hire an agent into it: `allow` makes the asker a member (role `member`, or the role the request named) — or adds the hired agent with the role the hire named — and `allow: false` refuses it. Only an owner or admin of that organization decides, also when the request reached them from a peer. A hire request is answered by an owner only. Runs only when the person asked; it needs `confirm: true`.',
@@ -478,6 +504,7 @@ export const membersDecide = defineOperation({
 export const membersWithdraw = defineOperation({
   id: 'members.withdraw',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Withdraws a request to join: the asker cancels their own, an owner or admin of the organization withdraws one nobody should decide. A withdrawn request is never decided, and asking again files a new one. Runs only when the user asked.',
   input: Schema.Struct({ request: Schema.NonEmptyString.annotate({ description: 'The request id, as members.requests lists it.' }) }),
@@ -488,6 +515,7 @@ export const membersWithdraw = defineOperation({
 export const membersHire = defineOperation({
   id: 'members.hire',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Hires an agent participant into an organization with a role: an owner, or any admin while hiring is `open`, adds it at once; under `approval` an admin’s hire is a pending request an owner answers with members.decide. Hiring the same agent twice answers the same pending request. Owners and admins only. Runs only when the user asked.',
   input: Schema.Struct({
@@ -507,6 +535,7 @@ const thread = Schema.NonEmptyString.annotate({ description: 'The thread id.' })
 export const threadsAccess = defineOperation({
   id: 'threads.access',
   kind: 'query',
+  exposure: ['default', 'guest'],
   description: "Who may do what on a thread: shared or private, its explicit grants, and the caller's own rights. Readers of the thread only.",
   input: Schema.Struct({ thread }),
   output: ThreadAccess,
@@ -516,6 +545,7 @@ export const threadsAccess = defineOperation({
 export const threadsShare = defineOperation({
   id: 'threads.share',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     "Without `with`: makes a thread shared, so every member of its organization gets what their role allows. With `with`: grants one participant explicit rights on it (default read and queue), also a non-member. With `until`: the share and the capability behind it stop standing at that instant, at most seven days ahead. The thread's creator, holders of `manage`, owners and admins. Runs only when the user asked.",
   input: Schema.Struct({
@@ -531,6 +561,7 @@ export const threadsShare = defineOperation({
 export const threadsUnshare = defineOperation({
   id: 'threads.unshare',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     "Without `with`: makes a thread private: only its creator, owners, admins and explicit grants keep access, and other members' live subscriptions end. With `with`: removes that participant's grant. Same callers as threads.share. Runs only when the user asked.",
   input: Schema.Struct({ thread, with: Schema.optionalKey(Schema.NonEmptyString) }),
@@ -541,6 +572,7 @@ export const threadsUnshare = defineOperation({
 export const threadsApprovalsSet = defineOperation({
   id: 'threads.approvals.set',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     "Sets who must approve an agent's workspace change (a file edit, a command) in a turn someone other than the thread's sharer started: `everyone` (the default: every other person's turn asks), `by-role` (it asks unless that person may approve on the thread) or `nobody`. The sharer's own turns never ask for this. A person who manages the thread decides, never an agent. Runs only when the user asked.",
   input: Schema.Struct({
@@ -580,6 +612,7 @@ export type ShareRequest = typeof ShareRequest.Type
 export const threadsRequest = defineOperation({
   id: 'threads.request',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Asks the managers of one thread for time-boxed rights on it: `steer` asks for read, queue and steer for `minutes` (default 60, at most a week). The ask waits until the thread’s creator or a holder of `manage` decides it with threads.decide. A caller that already holds the rights is refused. Runs only when the user asked.',
   input: Schema.Struct({
@@ -595,6 +628,7 @@ export const threadsRequest = defineOperation({
 export const threadsRequests = defineOperation({
   id: 'threads.requests',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Requests waiting for a decision: on one thread or across every thread the caller manages, plus the ones it asked for itself. Decision makers are a thread’s creator and the holders of `manage` on it.',
   input: Schema.Struct({ thread: Schema.optionalKey(thread) }),
@@ -605,6 +639,7 @@ export const threadsRequests = defineOperation({
 export const threadsDecide = defineOperation({
   id: 'threads.decide',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Answers one request: `allow` issues the time-boxed share the request asked for (threads.share with an `until`), `allow: false` denies it. The thread’s creator, holders of `manage`, owners and admins decide; a request is decided once. Runs only when the user asked.',
   input: Schema.Struct({

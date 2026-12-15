@@ -3,7 +3,12 @@ import { assert, describe, expect, it } from '@effect/vitest'
 import { createRegistry } from '@notrecode/docklayout'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { PluginUi } from '@notrecode/docklayout/sources'
-import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel, OperationDenied } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import type { TransportClient } from '@notrecode/transport/client'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { renderPluginIslands } from '../../../tooling/plugin-islands/generate.ts'
@@ -66,7 +71,6 @@ describe('plugin islands', () => {
       const dispose = PluginUi.registerContributions({
         registry,
         entries,
-        builtins: {},
         invoke: kernel.invoke,
         island: entry => pluginIsland({ entry, loaders, registry }),
       })
@@ -114,25 +118,27 @@ describe('plugin islands', () => {
     )
   })
 
-  it.effect('commits a fresh import table and collects only literal UI exports', () =>
+  it.effect('collects only literal UI exports, and only the plugins the distribution ships', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const root = yield* path.fromFileUrl(new URL('../../../', import.meta.url))
-      const current = yield* fs.readFileString(path.join(root, 'apps/web/src/web/plugin-islands.gen.ts'))
-      assert.equal(current, yield* renderPluginIslands(root))
       const scratch = yield* fs.makeTempDirectoryScoped()
       const plugin = path.join(scratch, 'plugins/panels')
       yield* fs.makeDirectory(plugin, { recursive: true })
       yield* fs.copyFile(path.join(root, 'apps/web/test/fixtures/plugin-island/package.json'), path.join(plugin, 'package.json'))
-      const rendered = yield* renderPluginIslands(scratch)
+      // A plugin is a row only when the distribution ships it, as for every other generated table.
+      const distribution = { packages: new Set(['@fixture/panels']), profile: {}, bootstrap: [], offline: [] }
+      const rendered = yield* renderPluginIslands({ root: scratch, distribution })
       assert.include(rendered, `'${fixtureModule}': () => import('${fixtureModule}')`)
       assert.notInclude(rendered, '@fixture/panels/contracts')
+      const shipless = yield* renderPluginIslands({ root: scratch, distribution: { ...distribution, packages: new Set() } })
+      assert.notInclude(shipless, '@fixture/panels/ui/', 'a plugin the distribution leaves out has no island')
       yield* fs.writeFileString(
         path.join(plugin, 'package.json'),
         JSON.stringify({ name: '@fixture/panels', exports: { './ui': './hello.ts', './ui/*': './*.ts', './ui/unused': null } }),
       )
-      const unsupported = yield* renderPluginIslands(scratch)
+      const unsupported = yield* renderPluginIslands({ root: scratch, distribution })
       assert.notInclude(unsupported, '@fixture/panels/ui/')
     }).pipe(Effect.provide(NodeServices.layer)),
   )

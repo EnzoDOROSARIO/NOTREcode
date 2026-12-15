@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { backendSecretsLookup, secretBackends, secretsLookup } from '@notrecode/runtime-contracts/secret-backends'
 import { layerEnvSecrets, SecretNotFound, Secrets, type SecretsShape } from '@notrecode/runtime-contracts/secrets'
 import { fileBackend, findOnPath, secretStoresPlugin } from '@notrecode/secret-stores'
@@ -28,6 +29,7 @@ const missing = await Effect.runPromise(
       const found = yield* findOnPath({ fs, path }, { binary, searchPath: globalThis.process.env['PATH'] ?? '', platform: globalThis.process.platform })
       if (Option.isNone(found)) absent.push(binary)
     }
+
     return absent
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -92,6 +94,7 @@ const run = (options: {
     const [stdout, stderr, exitCode] = yield* Effect.all([collect(handle.stdout), collect(handle.stderr), handle.exitCode], {
       concurrency: 'unbounded',
     })
+
     return { exitCode: Number(exitCode), stdout, stderr } satisfies Answer
   }).pipe(
     Effect.scoped,
@@ -121,6 +124,7 @@ const store: Effect.Effect<Store, unknown, FileSystem.FileSystem | Path.Path | S
   yield* fs.makeDirectory(gnupg, { recursive: true, mode: 0o700 })
   const passwordStore = path.join(root, 'store')
   yield* fs.makeDirectory(passwordStore, { recursive: true })
+
   const env = {
     PATH: globalThis.process.env['PATH'] ?? '',
     HOME: root,
@@ -205,6 +209,7 @@ const chain = (
     const lookup = backendSecretsLookup({ kernel: Effect.succeed(Option.some(kernel)) })
     const layer = layerEnvSecrets({ lookup }).pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))))
     const secrets = yield* Effect.service(Secrets).pipe(Effect.provide(layer))
+
     return { kernel, secrets }
   })
 

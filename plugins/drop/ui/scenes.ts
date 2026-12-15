@@ -45,7 +45,7 @@ const inbox = [
   drop({ id: 'drp_4d5e6f7g8h9a2b3c', from: 'MacBook', kind: 'file', name: 'login-screen.png', size: 433, picture: screenshot }),
   drop({ id: 'drp_1a2b3c4d5e6f7g8h', from: 'MacBook', kind: 'file', name: 'release-notes.md', size: 2_048 }),
   drop({ id: 'drp_2b3c4d5e6f7g8h9a', from: 'Pixel 9', kind: 'secret', name: null, size: 0 }),
-  drop({ id: 'drp_3c4d5e6f7g8h9a2b', from: 'cachyos', kind: 'file', name: 'build-2026-12-06.log', size: 184_320 }),
+  drop({ id: 'drp_3c4d5e6f7g8h9a2b', from: 'build-box', kind: 'file', name: 'build-2026-12-06.log', size: 184_320 }),
 ]
 
 const key = {
@@ -62,7 +62,7 @@ const targets = {
         { target: { kind: 'device', deviceId: 'dev_macbook' }, label: 'MacBook', online: true, secretCapable: true },
         {
           target: { kind: 'peer', installation: 'did:key:z6MkhqYWyttFkKKoCiFn718qpMzfEmnMrQKgtppHrFnw3dQP' },
-          label: 'cachyos',
+          label: 'build-box',
           online: false,
           secretCapable: false,
         },

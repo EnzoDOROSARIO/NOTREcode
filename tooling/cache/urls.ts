@@ -49,6 +49,7 @@ const cacheUrls = Effect.fn('cache urls')(function* (input: { readonly environme
   const text = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
   if (text === '') return noUrls
   const decoded = yield* decodeUrlsFile(text).pipe(Effect.orElseSucceed(() => ({ urls: noUrls })))
+
   return splitUrls(decoded.urls.join(','))
 })
 

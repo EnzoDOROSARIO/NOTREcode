@@ -1,5 +1,5 @@
-$ mao plugins discover out of the bundle, from a home outside the checkout
-$ node <dist>/mao.mjs plugins discover reviews
+$ notre plugins discover out of the bundle, from a home outside the checkout
+$ node <dist>/notre.mjs plugins discover reviews
 ● reviews 0.1.0 · on
 Review gates: a run ends in review with its diff, files, commands and tests, and waits for a person or a reviewer agent to accept, request changes or reject. Also approval envelopes.
 source    built in
@@ -15,9 +15,9 @@ use cases
   Let a reviewer agent go first: `reviews.mode: agent-then-human` has a second agent review before you see it.
   Pre-approve a bounded action: an envelope approves one operation with fixed inputs for a while, so an agent can run it unattended.
 screens   10 (the web Discover page shows them)
-next      mao plugins info reviews
+next      notre plugins info reviews
 
-$ node <dist>/mao.mjs plugins discover reviews --json   # head only
+$ node <dist>/notre.mjs plugins discover reviews --json   # head only
 {
   "index": {
     "url": null,

@@ -1,6 +1,7 @@
 import { assert } from '@effect/vitest'
 import { Effect, FileSystem, type PlatformError, Path, Schema } from 'effect'
 import { parseSync, Visitor } from 'oxc-parser'
+import { repositoryRootOf } from './repository-root.ts'
 
 /**
  * Node globals a browser does not have. `process`, `Buffer` and `require` are the ones a Node import brings along.
@@ -59,14 +60,6 @@ export const specifiersOf = (source: string, file: string): ReadonlyArray<string
   return specifiers
 }
 
-/** The repository a `<repo>/<group>/<package>/test/<file>.test.ts` suite lives in. */
-export const repositoryRootOf = (importMetaUrl: string): Effect.Effect<string, PlatformError.PlatformError | PlatformError.BadArgument, Path.Path> =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const file = yield* path.fromFileUrl(new URL(importMetaUrl))
-    return path.dirname(path.dirname(path.dirname(path.dirname(file))))
-  })
-
 interface WorkspaceIndex {
   readonly directory: string
   readonly exports: ReadonlyMap<string, string>
@@ -98,6 +91,7 @@ const workspaceIndex = (root: string) =>
         index.set(manifest.name, { directory, exports })
       }
     }
+
     return index
   })
 
@@ -121,6 +115,7 @@ const browserSafeGraph = (options: {
     const firstExisting = (candidates: ReadonlyArray<string>) =>
       Effect.gen(function* () {
         for (const candidate of candidates) if (yield* fs.exists(candidate)) return candidate
+
         return candidates[0] ?? ''
       })
     const modules = new Set<string>()
@@ -155,6 +150,7 @@ const browserSafeGraph = (options: {
         queue.push(path.join(workspace.directory, target))
       }
     }
+
     return { modules: [...modules].sort(), specifiers, externals: [...externals].sort() } satisfies ImportGraph
   })
 
@@ -201,5 +197,6 @@ export const assertBrowserSafe = (
         `${path.relative(repository, module)} uses a Node global a browser does not have`,
       )
     }
+
     return graph
   })

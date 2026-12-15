@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Deferred, Effect, Exit, FileSystem } from 'effect'
 import { Socket } from 'effect/socket'
 import { fleetEnroll, fleetWorkers } from '../src/index.ts'

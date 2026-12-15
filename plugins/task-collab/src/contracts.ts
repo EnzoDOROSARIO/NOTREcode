@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 const userAsked = 'Runs only when the user or an agent asked.'
@@ -27,7 +27,7 @@ export type DoneWhen = typeof DoneWhen.Type
 export const TaskState = Schema.Literals(['open', 'verifying', 'completed', 'cancelled'])
 export type TaskState = typeof TaskState.Type
 
-export const Who = Schema.Struct({ id: Schema.String, kind: Schema.String })
+const Who = Schema.Struct({ id: Schema.String, kind: Schema.String })
 
 export const Task = Schema.Struct({
   /** The backlog item id (`b:<id>` without the prefix): a task is a published item. */
@@ -123,6 +123,7 @@ const TaskRef = Schema.NonEmptyString.annotate({ description: 'The task: its bac
 export const tasksPublish = defineOperation({
   id: 'tasks.publish',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Publishes a backlog item as a task for a pool of agents: they claim it (several may), contribute, and a verification (a command or a reviewer agent) decides when it is done. The task holds the item's backlog claim, so nobody starts it alone. \`notify\` messages each pool agent (agents.send). ${userAsked}`,
   input: Schema.Struct({
     item: TaskRef,
@@ -144,6 +145,7 @@ export const tasksPublish = defineOperation({
 export const tasksList = defineOperation({
   id: 'tasks.list',
   kind: 'query',
+  exposure: ['default'],
   description: 'Published tasks, newest first, optionally in one state. Read-only.',
   input: Schema.Struct({ state: Schema.optionalKey(TaskState) }),
   output: Schema.Array(Task),
@@ -153,6 +155,7 @@ export const tasksList = defineOperation({
 export const tasksGet = defineOperation({
   id: 'tasks.get',
   kind: 'query',
+  exposure: ['default'],
   description: 'One task with its contributors, contributions, verifications and their signed receipts (signatures re-checked). Read-only.',
   input: Schema.Struct({ task: TaskRef }),
   output: TaskDetail,
@@ -162,6 +165,7 @@ export const tasksGet = defineOperation({
 export const tasksClaim = defineOperation({
   id: 'tasks.claim',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Joins an open task as a contributor for \`leaseMinutes\` (default 120); claiming again renews it. Refused when you are not in its pool, when its backlog item waits on an open blocker (backlog.ready), or when it already has its maximum of active contributors: pick other work then. ${userAsked}`,
   input: Schema.Struct({ task: TaskRef, leaseMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_080 }))) }),
   output: Contributor,
@@ -171,6 +175,7 @@ export const tasksClaim = defineOperation({
 export const tasksContribute = defineOperation({
   id: 'tasks.contribute',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Records your contribution to a task you claimed: what you did (\`summary\`) and where it is (\`ref\`: a thread, run, revision, file or URL). Returns it with a receipt this installation signed. ${userAsked}`,
   input: Schema.Struct({
     task: TaskRef,
@@ -184,6 +189,7 @@ export const tasksContribute = defineOperation({
 export const tasksVerify = defineOperation({
   id: 'tasks.verify',
   kind: 'mutation',
+  exposure: ['default'],
   description: `Runs the task's verification over its contributions. Passing completes the task: the backlog item gets a comment, moves to review and its claim is released (a person still accepts it as done). Failing keeps it open with the output, for more contributions. Returns the result with a signed receipt. A reviewer spends model tokens. ${userAsked}`,
   input: Schema.Struct({ task: TaskRef }),
   output: VerificationResult,
@@ -193,6 +199,7 @@ export const tasksVerify = defineOperation({
 export const tasksReceipts = defineOperation({
   id: 'tasks.receipts',
   kind: 'query',
+  exposure: ['default'],
   description: "A task's signed receipts (one per contribution and per verification), each re-verified against the signer's key. Read-only.",
   input: Schema.Struct({ task: TaskRef }),
   output: Schema.Array(TaskReceipt),

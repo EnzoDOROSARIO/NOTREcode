@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { type IntegrationEntry, IntegrationNotCancellable, integrationsCancel, integrationsList, isSettled } from '@notrecode/integration-queue/contracts'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, FileSystem, Path, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
@@ -102,6 +103,7 @@ const queueFixture = (calls: Ref.Ref<ReadonlyArray<Call>>, store: Ref.Ref<Readon
               })
             const cancelled: Entry = { ...entry, status: 'cancelled', settledAt: queuedAt + 3_600_000 }
             yield* Ref.update(store, all => all.map(entry => (entry.id === cancelled.id ? cancelled : entry)))
+
             return cancelled
           }),
       }),

@@ -22,6 +22,7 @@ const bwrap = await Effect.runPromise(
     for (const candidate of ['/usr/bin/bwrap', '/bin/bwrap', '/run/current-system/sw/bin/bwrap']) {
       if (yield* fs.exists(candidate).pipe(Effect.orElseSucceed(() => false))) return candidate
     }
+
     return undefined
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -52,6 +53,7 @@ const roots = Effect.gen(function* () {
   const outside = path.join(base, 'outside')
   yield* fs.makeDirectory(root, { recursive: true })
   yield* fs.makeDirectory(outside, { recursive: true })
+
   return { fs, path, root, outside }
 })
 

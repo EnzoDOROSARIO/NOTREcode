@@ -1,4 +1,4 @@
-$ mao packs remove coding-default
+$ notre packs remove coding-default
 removed pack coding-default
   restored plugin models
   restored plugin tools

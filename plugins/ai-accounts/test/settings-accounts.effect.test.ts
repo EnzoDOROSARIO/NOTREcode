@@ -96,11 +96,11 @@ const dshPreview = {
       target: '/home/me/.dsh/plugins/ai-accounts/homes/claude_work_51c00034cc344e32b40449e27f2be4d9',
     }),
     dshRow({
-      sourceId: 'codex-emialex',
+      sourceId: 'codex-second',
       sourceKind: 'codex',
       kind: 'codex',
       displayName: 'CodexEmiAlex',
-      account: 'codex-emialex',
+      account: 'codex-second',
       target: '/home/me/.codex-dshx/primary',
     }),
     dshRow({
@@ -165,7 +165,7 @@ describe('Accounts on Effect UI', () => {
       }
       s.resolve(
         LoadAccounts,
-        AccountsMessage.Loaded({ now: readAt, logins: [], accounts: [named, signedOut, account('codex-alex2', 'codex')], instructions: [] }),
+        AccountsMessage.Loaded({ now: readAt, logins: [], accounts: [named, signedOut, account('codex-work', 'codex')], instructions: [] }),
       )
         .expect(Locator.attr('data-provider-group', 'Claude'))
         .toExist()
@@ -369,7 +369,7 @@ describe('Accounts on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* Story.make(AccountsNoDeps, {})
       s.resolve(LoadAccounts, AccountsMessage.Loaded({ now: readAt, logins: detection.logins, accounts: [], instructions: [], dsh: dshPreview }))
-      s.send(AccountsMessage.ToggledFound({ key: 'dsh:codex-emialex' }))
+      s.send(AccountsMessage.ToggledFound({ key: 'dsh:codex-second' }))
       s.send(AccountsMessage.ClickedAddFound()).expectExact(AddFound.make({ kinds: ['codex'], dsh: ['claude_work_51c00034cc344e32b40449e27f2be4d9'] }))
       assert.isTrue(s.model.busy)
       s.resolve(AddFound, AccountsMessage.Imported())
@@ -420,7 +420,7 @@ describe('Accounts on Effect UI', () => {
         .toExist()
         .expect(byRole('button', 'Add 3 accounts'))
         .toExist()
-        .click(Locator.attr('data-found-toggle', 'dsh:codex-emialex'))
+        .click(Locator.attr('data-found-toggle', 'dsh:codex-second'))
         .expect(byRole('button', 'Add 2 accounts'))
         .toExist()
     }),

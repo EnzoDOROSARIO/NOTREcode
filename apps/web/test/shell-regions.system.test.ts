@@ -2,8 +2,9 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
 import { ShellRegions } from '../src/web/shell/regions.ts'
-import { ThreadRegions } from '../src/web/shell/thread/thread-regions.ts'
-import { openSession, platform, seeText, type Viewport, waitStep } from './dev-session.ts'
+import { StatusItems } from '../src/web/shell/status-items.ts'
+import { composerPopoverSlot, ThreadRegions } from '@notrecode/threads/web/thread-regions'
+import { openSession, platform, type Viewport, waitStep } from '@notrecode/web-testing'
 
 /**
  * The shell's regions on the real page (`plans/work`, U4): every region the shell draws is a named slot, its built-in
@@ -21,8 +22,9 @@ const looks: ReadonlyArray<{ readonly id: string; readonly viewport: Viewport; r
   { id: 'u4-phone-dark', viewport: { name: 'phone-dark', width: 390, height: 844, colorScheme: 'dark', touch: true }, phone: true },
 ]
 
-// The thread panel draws its own regions inside the shell's work area: both lists are the page's names.
-const regions = [...Object.values(ShellRegions), ...Object.values(ThreadRegions)].sort()
+// The thread panel draws its own regions inside the shell's work area, and the status bar's items and the composer's
+// popover are regions too (`RegionName` in `regions.ts` names the same four families).
+const regions = [...Object.values(ShellRegions), ...Object.values(ThreadRegions), StatusItems.slot, composerPopoverSlot].sort()
 
 const ready = (page: Page) => waitStep({ page, step: 'the thread layout loaded', locator: page.locator('#thread-view [data-wb-root]:not([data-wb-loading])') })
 
@@ -89,8 +91,9 @@ describe('the shell’s regions on the real page', () => {
                 state: 'attached',
               })
             else yield* waitStep({ page, step: 'the thread list drew', locator: page.locator('#thread-list-island[data-threads-panel]') })
-            // The first-run card is a lazy body: wait for the line its accounts read settles on before shooting.
-            yield* seeText(page, '#onboarding', 'No AI account yet')
+            // The first-run card is a lazy body: when this home still asks its questions, settle it before shooting. A home
+            // whose profile is already set up (the scripted model this test runs) draws the card empty and hidden.
+            yield* waitStep({ page, step: 'the first-run card settled', locator: page.locator('#onboarding'), state: 'attached' })
             yield* conform(page)
             // The wrappers have no box: the dock still fills the work area and the phone's drawer is inside its region.
             const dock = yield* box(page, '[data-wb-root]')

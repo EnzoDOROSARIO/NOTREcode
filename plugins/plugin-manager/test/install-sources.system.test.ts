@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { registerPluginApiModules } from '@notrecode/runtime/plugin-api-registry'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import type { PlatformError } from 'effect'
@@ -45,6 +45,7 @@ const outside = Effect.gen(function* () {
   const sources = path.join(root, 'sources')
   yield* fs.makeDirectory(home, { recursive: true })
   yield* fs.makeDirectory(sources, { recursive: true })
+
   return { root, home, sources }
 })
 
@@ -62,6 +63,7 @@ const filesUnder = (root: string, relative = ''): Effect.Effect<ReadonlyArray<st
       },
       { concurrency: 'unbounded' },
     )
+
     return nested.flat()
   })
 
@@ -98,6 +100,7 @@ describe('plugin manager, install sources', () => {
           home: dirs.home,
           use: Effect.gen(function* () {
             const result = yield* invoke(kernel => kernel.invoke(pluginsInstall, { source: pack }))
+
             return { result, said: yield* say('private-greeter.greet', 'ada') }
           }),
         })
@@ -146,6 +149,7 @@ describe('plugin manager, install sources', () => {
           home: gitHome,
           use: Effect.gen(function* () {
             const result = yield* invoke(kernel => kernel.invoke(pluginsInstall, { source: `git+file://${bare}#main`, path: 'packages/greeter' }))
+
             return { result, said: yield* say('greet.say', 'ada') }
           }),
         })
@@ -180,6 +184,7 @@ describe('plugin manager, install sources', () => {
           home: npmHome,
           use: Effect.gen(function* () {
             const result = yield* invoke(kernel => kernel.invoke(pluginsInstall, { source: `npm:${tarball}` }))
+
             return { result, said: yield* say('greet.say', 'ada') }
           }),
         })

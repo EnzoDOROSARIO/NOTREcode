@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsList } from '@notrecode/runs/contracts'
 import { ChildProcess } from 'effect/process'
 import { Deferred, Effect, FileSystem, Path, Schema, Stream } from 'effect'
@@ -60,6 +60,7 @@ const runAndKill = (home: string, workspace: string) =>
     const exit = yield* Effect.result(handle.exitCode)
     const thread = state.thread
     if (thread === undefined) return yield* Effect.die('the worker never reported its thread')
+
     assert.isTrue(exit._tag === 'Failure' && String(exit.failure.cause).includes("signal: 'SIGKILL'"), 'the worker died by SIGKILL')
     return { thread, deliveries: state.deliveries } satisfies Reported
   })
@@ -71,6 +72,7 @@ const read = (thread: string, after: number, count: number) =>
     const deliveries = yield* kernel
       .stream(agentEvents, { threadId: thread, after })
       .pipe(Stream.filter(isAgentProgress), Stream.take(count), Stream.runCollect)
+
     return [...deliveries]
   })
 

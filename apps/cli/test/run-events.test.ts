@@ -5,10 +5,11 @@ import { type RunEvent, runsWatch, type RunState, RunStates } from '@notrecode/r
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Ref, Schema, Stdio, Stream, Terminal, type Scope } from 'effect'
 import { followRun } from '@notrecode/runs/cli/runs'
+import { callerOf } from '../src/caller.ts'
 import { runCli } from '../src/cli.ts'
 import { bufferedOutput, Output, type OutputShape } from '../src/output.ts'
 import { withCliRuntime } from '../src/runtime.ts'
-import { turns, type TurnEvent } from '../src/turn.ts'
+import { turns, type TurnEvent } from '@notrecode/agent-loop/cli/turn'
 import { type CliRunOptions, recordOutput, runCliIn, scratch, withScript } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
@@ -74,18 +75,20 @@ describe('a turn prints every run event the journal holds', () => {
             const thread = yield* kernel.invoke(threadsCreate, { title: 'run events' })
             // The renderer is slower than the run: 60 ms per event leaves the follower behind when the run settles.
             const run = yield* turns.run({
-              kernel,
+              kernel: callerOf(kernel),
               threadId: thread.id,
               start: { _tag: 'message', parts: [{ _tag: 'Text', text: 'count the files' }] },
               agent: undefined,
               model: undefined,
               decide: () => Effect.succeed('approve'),
+              // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the regression needs a renderer really slower than the run, in real time
               emit: ({ event }) => Effect.sleep('60 millis').pipe(Effect.andThen(Effect.sync(() => events.push(event)))),
             })
             const journal = yield* kernel.stream(runsWatch, { runId: run.run.runId }).pipe(
               Stream.takeUntil(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
               Stream.runCollect,
             )
+
             return { run, journal: Array.from(journal) }
           }),
         ).pipe(Effect.provide(Layer.mergeAll(buffered.layer, environment({ home, project, script: scriptFile }))))
@@ -152,6 +155,7 @@ const follow = (
     const signal = options.stopWhen === undefined ? Deferred.await(stopped) : Effect.raceFirst(Deferred.await(stopped), Deferred.await(options.stopWhen))
     const ended = yield* Effect.raceFirst(signal.pipe(Effect.as('signal' as const)), Fiber.await(fiber).pipe(Effect.as('exit' as const)))
     yield* Fiber.interrupt(fiber)
+
     return { stdout: yield* Ref.get(stdout), stderr: yield* Ref.get(stderr), exited: ended === 'exit' }
   })
 

@@ -17,7 +17,7 @@ import { KernelClient } from '../src/web/kernel-client.ts'
 import { Decide, InboxMessage, Load, NotificationInboxNoDeps } from '@notrecode/inbox/ui/notifications'
 import { Link } from '../sandbox/model.ts'
 import { sandboxViteConfig } from '../sandbox/vite-config.ts'
-import { writeScreenshotReported } from './screenshot-write.ts'
+import { writeScreenshotReported } from '@notrecode/web-testing'
 
 /**
  * The evidence well of a Notifications row (work order G4): the block a row's body scrolls in keeps its evidence reachable
@@ -89,6 +89,7 @@ const buildViewer = (index: ReadonlyArray<SceneIndexEntry>) =>
     const path = yield* Path.Path
     const root = path.resolve(import.meta.dirname, '../../..')
     const result = yield* Effect.promise(() => build(sandboxViteConfig({ root, index, cacheDir: path.join(root, 'node_modules/.cache/notrecode-sandbox') })))
+
     const outputs = Array.isArray(result) ? result : 'output' in result ? [result] : []
     return outputs.flatMap(output =>
       output.output.map(file => ({
@@ -115,6 +116,7 @@ const serve = (files: ReadonlyArray<{ readonly fileName: string; readonly text: 
         return Effect.succeed(HttpServerResponse.text(found.text, { headers: { 'content-type': type, 'cache-control': 'no-store' } }))
       }),
     )
+
     return HttpServer.formatAddress(server.address)
   })
 
@@ -153,6 +155,7 @@ const stops = (page: Page, presses: number) =>
         ),
       )
     }
+
     return seen
   })
 

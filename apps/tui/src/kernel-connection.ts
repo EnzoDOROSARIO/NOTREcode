@@ -1,4 +1,5 @@
-import { CurrentInvocation, type Invocation, type KernelShape, type Participant, withInvocation } from '@notrecode/kernel'
+import { CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import type { Connection } from '@notrecode/sdk/client'
 import { Effect, Stream } from 'effect'
 

@@ -39,6 +39,7 @@ const oneShot = (options: { readonly args: ReadonlyArray<string>; readonly proje
       Stream.runForEach(text => Ref.update(stderr, current => current + text)),
       Effect.forkScoped,
     )
+
     return {
       handle,
       pid: Number(handle.pid),

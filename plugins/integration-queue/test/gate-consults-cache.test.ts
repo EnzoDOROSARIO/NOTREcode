@@ -1,12 +1,16 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, contribute, definePlugin, makeKernel, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { withDatabaseFile } from '@notrecode/kernel-test/database'
 import { checksDone, checksList, checksRun, DeclaredCheck } from '@notrecode/project-checks/contracts'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { workspacesGet, workspacesStack, workspacesStackDrop, workspacesStackLand } from '@notrecode/workspace-jj/contracts'
+import { workspacesGet, workspacesStack, workspacesStackDrop, workspacesStackLand } from '@notrecode/workspace/contracts'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Layer, Path } from 'effect'
 import { TestClock } from 'effect/testing'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
@@ -70,6 +74,7 @@ const writePass = (kernel: KernelShape, input: { readonly tree: string; readonly
       signer: Stores.signerFromSeed(input.machine),
     })
     yield* kernel.invoke(cachePut, { key, body: JSON.stringify(signed) })
+
     return key
   })
 
@@ -212,6 +217,7 @@ const projectWith = (keys: ReadonlyArray<Machine>) =>
       path.join(project, 'tooling/cache/trusted-keys.json'),
       JSON.stringify({ keys: keys.map(key => ({ name: key.name, publicKey: key.publicKey })) }),
     )
+
     return project
   })
 
@@ -241,6 +247,7 @@ const stalled = Effect.gen(function* () {
   const reached = yield* Deferred.make<void>()
   const answer = yield* Deferred.make<never>()
   const kernel = yield* makeKernel([stalledCache({ reached, answer })])
+
   return { kernel, reached }
 })
 
@@ -253,6 +260,7 @@ const enqueued = (kernel: KernelShape) =>
     const fiber = yield* collect(kernel, 1)
     yield* kernel.invoke(integrationsEnqueue, { thread: 'thread-one' }).pipe(withInvocation(human('alice', { correlationId: 'test' })))
     const watched = yield* Fiber.join(fiber)
+
     return [...watched.latest.values()][0]
   })
 

@@ -2,7 +2,7 @@ import { ReviewMode } from '@notrecode/reviews/contracts'
 import { ReviewsSettings } from '@notrecode/reviews/settings'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { resolveSetting } from './config-resolve.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /**
  * Review gates and approval envelopes (`reviews.*`, `envelopes.*`). On by default because both cost nothing until used:

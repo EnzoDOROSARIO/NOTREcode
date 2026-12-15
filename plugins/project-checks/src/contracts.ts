@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
 
 /**
@@ -8,7 +8,7 @@ import { Effect, Schema } from 'effect'
  * results card), MIT, astahmer/dshfiles; reimplemented on NOTREcode operations.
  */
 
-export const maxChecks = 32
+const maxChecks = 32
 
 const CheckId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,31}$/))
 
@@ -96,8 +96,8 @@ export type ProjectChecksOptions = typeof ProjectChecksOptions.Type
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
-export const CheckStatus = Schema.Literals(['passed', 'failed', 'timed-out', 'error'])
-export type CheckStatus = typeof CheckStatus.Type
+const CheckStatus = Schema.Literals(['passed', 'failed', 'timed-out', 'error'])
+type CheckStatus = typeof CheckStatus.Type
 
 /** Most diff lines one failure keeps. */
 export const maxDiffLines = 40
@@ -268,9 +268,17 @@ const ChecksError = Schema.Union([
  * `lockfile-consumers`: the unit files of the importers a lockfile edit reaches, and the files that loaded their modules.
  * `package-consumers`: the same for a workspace package whose manifest moved more than inert fields.
  * `traced-readers`: the files that read, listed or probed a changed path on main's traced run (`tooling/vitest/trace-reads.ts`).
- * `package-fallback`: the owning workspace package's unit files, for a data path no trace names; `fallbacks` lists those paths.
+ * `package-fallback`: for a data path no trace names, the files that name it in code and the traced readers and listers of its folder (never its package); `fallbacks` lists those paths.
+ * `inert`: the changed paths that select nothing, and why: `comment-only`, a source edit that only moved comments or
+ * whitespace (`comment-only.ts`); `docs-only`, a note or evidence file no trace names a reader for, which would otherwise
+ * fall back to its owning package.
+ * `why`: per selected file, the rule and the changed path that put it there (`changed <path>`, `imports <path>`,
+ * `unrecorded`, `tree-guard`, `traced <path>`, `marks <paths>`, `fallback <path>`, …), so a selection can be audited file by file.
  * `deferred`: what a budgeted answer (`test-budget.ts`) leaves to main's full run after the push, with their recorded
  * seconds, the files over the per-file cap (`slow`) and the budget it was cut to; `files` is then what the gate runs.
+ * `estimate`: a wall-bounded answer's split over the test hosts by duration, and the wall time it predicts.
+ * `bounded`: the answer the record could not carry (what `Full` names), cut to the budget instead of the whole project:
+ * the touched files and the tree guards first, the rest deferred with their reasons.
  * `Full` names why the answer is the whole `unit` project, and the paths that decided it.
  */
 export const Selection = Schema.Union([
@@ -295,6 +303,8 @@ export const Selection = Schema.Union([
       ),
     ),
     fallbacks: Schema.optionalKey(Schema.Array(Schema.String)),
+    why: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
+    inert: Schema.optionalKey(Schema.Array(Schema.Struct({ path: Schema.String, why: Schema.Literals(['comment-only', 'docs-only']) }))),
     deferred: Schema.optionalKey(
       Schema.Struct({
         files: Schema.Array(Schema.String),
@@ -302,6 +312,15 @@ export const Selection = Schema.Union([
         slow: Schema.Array(Schema.String),
         budgetSeconds: Schema.Number,
       }),
+    ),
+    estimate: Schema.optionalKey(
+      Schema.Struct({
+        wallSeconds: Schema.Number,
+        hosts: Schema.Array(Schema.Struct({ name: Schema.String, workers: Schema.Number, files: Schema.Number, seconds: Schema.Number })),
+      }),
+    ),
+    bounded: Schema.optionalKey(
+      Schema.Struct({ reason: Schema.Literals(['toolchain', 'added', 'deleted', 'no-record', 'unrecorded-input']), paths: Schema.Array(Schema.String) }),
     ),
   }),
   Schema.TaggedStruct('Full', {
@@ -344,6 +363,7 @@ export const DeclaredCheck = Schema.Struct({
 export const checksList = defineOperation({
   id: 'checks.list',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "The project's declared checks (typecheck, lint, test…: command, arguments, timeout, whether done needs it) and each check's last result in the thread, plus when checks run on their own (`afterTurn`). Read-only.",
   input: Schema.Struct({ threadId: ThreadId }),
@@ -354,6 +374,7 @@ export const checksList = defineOperation({
 export const checksRun = defineOperation({
   id: 'checks.run',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Runs the project's declared checks (all, or the ids in `checks`) in the thread's workspace, one after the other, and records a receipt: each check's status, exit code, duration, output tail and parsed test results. Use it before saying work is done. It changes no file itself, but the commands are the project's own. Runs only when the user asked or the task needs its checks verified.",
   input: Schema.Struct({
@@ -389,6 +410,7 @@ export const checksRun = defineOperation({
 export const checksRuns = defineOperation({
   id: 'checks.runs',
   kind: 'query',
+  exposure: ['ui'],
   description: "A thread's check receipts, newest first (status, revision, summary per run). Read-only.",
   input: Schema.Struct({ threadId: ThreadId, limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))) }),
   output: Schema.Array(CheckRun),
@@ -398,6 +420,7 @@ export const checksRuns = defineOperation({
 export const checksGet = defineOperation({
   id: 'checks.get',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'One check receipt in full, by `runId`, or the receipt a `checks.run` tool call of a thread produced (`threadId` + `callId`, as the timeline card asks). Read-only.',
   input: Schema.Struct({
@@ -411,7 +434,7 @@ export const checksGet = defineOperation({
   error: ChecksError,
 })
 
-export const Freshness = Schema.Literals(['current', 'stale', 'unknown'])
+const Freshness = Schema.Literals(['current', 'stale', 'unknown'])
 
 export const DoneVerdict = Schema.Struct({
   /** True when the newest receipt passed every required check and the workspace has not moved since (or cannot tell). */

@@ -4,7 +4,7 @@ import { slotCatalog } from '@notrecode/runtime-contracts/ui'
 import { Effect, FileSystem, Path } from 'effect'
 import { ShellRegions } from '../src/web/shell/regions.ts'
 import { shellSlots } from '../src/web/shell/shell-layout.ts'
-import { composerPopoverSlot, ThreadRegions } from '../src/web/shell/thread/thread-regions.ts'
+import { composerPopoverSlot, ThreadRegions } from '@notrecode/threads/web/thread-regions'
 
 /**
  * A plugin author finds where UI can go in `slotCatalog`, not by reading the shell: every slot the page draws and every
@@ -74,7 +74,7 @@ describe('slotCatalog', () => {
       const repo = path.resolve(import.meta.dirname, '../../..')
       const fs = yield* FileSystem.FileSystem
       // The shared Markdown renderer (`markdown.code:<language>`) draws from the plugin kit.
-      const roots = [path.join(repo, 'apps/web/src'), path.join(repo, 'packages/docklayout/src'), path.join(repo, 'packages/web-plugin/src')]
+      const roots = [path.join(repo, 'apps/web/src'), path.join(repo, 'packages/web-plugin/src')]
       const plugins = (yield* fs.readDirectory(path.join(repo, 'plugins'))).map(plugin => path.join(repo, 'plugins', plugin, 'src'))
       const sources = (yield* Effect.forEach([...roots, ...plugins], sourcesUnder)).flat()
       const used = new Set([

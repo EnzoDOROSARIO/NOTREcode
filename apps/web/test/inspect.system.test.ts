@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeGone, type Viewport, waitStep } from './dev-session.ts'
+import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeGone, type Viewport, waitStep } from '@notrecode/web-testing'
 
 /**
  * Inspect (plugins/inspect) on the real page, shaped like the devtools' picker: with inspect mode on, hovering the
@@ -203,12 +203,12 @@ describe('inspect', () => {
 
         // Disable goes through the Plugins page and its Undo.
         yield* Effect.promise(() => page.click(`${panel} [data-inspect-action="disable"]`))
-        yield* waitStep({ page, step: "the Plugins page's Undo", locator: page.locator('#plugin-manager-island #plugin-undo'), state: 'visible' })
+        yield* waitStep({ page, step: "the Plugins page's Undo", locator: page.locator('#plugin-manager #plugin-undo'), state: 'visible' })
         yield* seeGone(page, '#open-notifications')
         yield* Effect.promise(() => page.click('#plugin-undo'))
         yield* waitStep({ page, step: 'the Notifications button again', locator: page.locator('#open-notifications'), state: 'attached' })
         yield* pressKey(page, 'Escape')
-        yield* waitStep({ page, step: 'Settings closed', locator: page.locator('#plugin-manager-island'), state: 'detached' })
+        yield* waitStep({ page, step: 'Settings closed', locator: page.locator('#plugin-manager'), state: 'detached' })
 
         // Phone: a tap in inspect mode shows the Inspect tab.
         yield* inspectUi(page, 'Inspect UI')

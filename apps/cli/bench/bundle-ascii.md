@@ -9,12 +9,12 @@ which escapes those characters as `\uXXXX`.
 27.3 MB after a forced collection.** Every emitted file is ASCII, the bundle grows 16 159 B (+0.16 %), and no prompt or
 answer changes. Numbers and method below.
 
-Proof: `apps/cli/test/bundle-ascii.test.ts` bundles `src/repl-loop.ts` with the shipping options and asserts every emitted
+Proof: `apps/cli/test/bundle-ascii.test.ts` bundles `plugins/cli-repl/src/repl-loop.ts` with the shipping options and asserts every emitted
 chunk's code is ASCII (`apps/cli/test/entry-chunk.test.ts` still holds the bundle's chunking).
 
 ## Method
 
-- **Machine, toolchain, load.** Linux 6.18.65 (`cachyos-x8664-alex`), AMD Ryzen 5 2600 (6 cores), Node **v24.21.0**; the
+- **Machine, toolchain, load.** Linux 6.18.65 (a 12-thread CI host), AMD Ryzen 5 2600 (6 cores), Node **v24.21.0**; the
   checkout pins `.node-version` 24.11.1. One-minute load was 8.3–15.6 while measuring (other agents share the box), so
   **the heap numbers are the evidence and the milliseconds are not**: both bundles were sampled alternately, three runs
   each, twice.
@@ -45,7 +45,7 @@ becoming UTF-8 (1 B), and the 2 076 B the escapes add is why the loaded text is 
 **Prompt and answer times are unchanged** in the sense that matters here: the two bundles differ only in escaped bytes of
 the text they load. Measured, the prompt took 2 261–3 225 ms before and 2 239–4 420 ms after, the first
 `/status` answer 2 274–3 241 against 2 254–4 439 ms — the spread across two bundles of the same code is larger than any difference between
-them, so these runs say nothing about milliseconds. `bench/tti/cli.ts` is the place a wall-clock claim is made.
+them, so these runs say nothing about milliseconds. `verification/bench/tti/cli.ts` is the place a wall-clock claim is made.
 
 ## What it does not measure, and the one observable it moves
 

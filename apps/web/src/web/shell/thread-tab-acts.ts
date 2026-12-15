@@ -1,6 +1,6 @@
 import { threadsMark } from '@notrecode/threads/facts'
 import { threadsRename } from '@notrecode/threads/contracts'
-import { Clock, Effect } from 'effect'
+import { Clock, Effect, Match } from 'effect'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { describeError } from '../errors.ts'
@@ -55,19 +55,18 @@ export const runThreadAct = (options: {
   readonly act: ThreadAct
 }): Effect.Effect<void> => {
   const act = options.act
-  switch (act._tag) {
-    case 'Rename':
-      return options.client.invoke(threadsRename, { thread: options.threadId, title: act.title }).pipe(
+  return Match.valueTags(act, {
+    Rename: act =>
+      options.client.invoke(threadsRename, { thread: options.threadId, title: act.title }).pipe(
         Effect.asVoid,
         Effect.catch(error => told(`Could not rename the thread: ${describeError(error)}. Try Edit title again from the tab's menu.`)),
-      )
-    case 'Mark':
-      return Clock.currentTimeMillis.pipe(
+      ),
+    Mark: act =>
+      Clock.currentTimeMillis.pipe(
         Effect.flatMap(now => options.client.invoke(threadsMark, { thread: options.threadId, ...markInput(act.mark, now) })),
         Effect.asVoid,
         Effect.catch(error => told(`Could not change the thread's status: ${describeError(error)}. Try again from the tab's menu.`)),
-      )
-    case 'Copy':
-      return copied({ client: options.client, threadId: options.threadId, what: act.what })
-  }
+      ),
+    Copy: act => copied({ client: options.client, threadId: options.threadId, what: act.what }),
+  })
 }

@@ -1,9 +1,11 @@
 import { EventBus, EventBuses } from '@notrecode/events-bus'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts'
+import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts/version-targets'
 import { fakeProtocol } from '@notrecode/agent-runtime-contracts/testing'
-import { contribute, definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { claudeCodeProtocol, codexProtocol, externalAgentPlugin, McpGatewayServers, withProtocols } from '../src/index.ts'
 import { cliModel } from '../src/protocols.ts'
@@ -143,8 +145,9 @@ describe('claude code stream-json', () => {
         is_backgrounded: true,
         session_id: 's',
       }
+      // Its `task_id` is the agent id a later `SendMessage { to }` names, so that message can say whom it went to.
       assert.deepStrictEqual(eventsOf(claudeCodeProtocol, started), [
-        { _tag: 'Subagent', parent, activity: { _tag: 'Started', background: true, name: null, task: null, model: null } },
+        { _tag: 'Subagent', parent, activity: { _tag: 'Started', background: true, name: null, task: null, model: null, agentId: 'a1' } },
       ])
       // A shell task the main agent started is not a subagent.
       assert.deepStrictEqual(eventsOf(claudeCodeProtocol, { ...started, task_type: 'local_bash' }), [{ _tag: 'Session', sessionId: 's' }])
@@ -201,8 +204,26 @@ describe('claude code stream-json', () => {
       }
       assert.deepStrictEqual(eventsOf(claudeCodeProtocol, notification), [
         { _tag: 'ToolResult', callId: parent, output: { status: 'completed', summary: 'I could not list the files.' }, isError: false },
+        // Owner 2026-12-13: a turn the report started read as part of the one before it; it now says what started it.
+        { _tag: 'Trigger', source: 'task', text: 'I could not list the files.' },
       ])
       assert.deepInclude(eventsOf(claudeCodeProtocol, { ...notification, status: 'failed' })[0] ?? {}, { isError: true })
+    })
+
+    it("reads another session's message as what started the turn, and a person's own words as nothing of the kind", () => {
+      const sent = {
+        type: 'user',
+        session_id: 's',
+        parent_tool_use_id: null,
+        message: {
+          role: 'user',
+          content: [{ type: 'text', text: '<cross-session-message from="lead">vcs-phone: started (ws agent-web-ux-vcs-phone).</cross-session-message>' }],
+        },
+      }
+      assert.deepStrictEqual(eventsOf(claudeCodeProtocol, sent), [
+        { _tag: 'Trigger', source: 'agent', text: 'vcs-phone: started (ws agent-web-ux-vcs-phone).' },
+      ])
+      assert.deepStrictEqual(eventsOf(claudeCodeProtocol, { ...sent, message: { role: 'user', content: 'just a person typing' } }), [])
     })
 
     it('reads the background launch from the line’s tool_use_result, not from the wording of its metadata', () => {
@@ -621,7 +642,7 @@ describe('the protocols a boot resolves', () => {
         assert.deepStrictEqual(failure.known, ['claude-code', 'codex', 'codex-app-server', 'opencode', 'copilot', 'vibe', 'pi'])
         assert.include(failure.hint, 'claude-code')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // It boots a whole kernel and its SQLite database: 4.6 s on cachyos at load 24 (2026-12-09), past the 5 s unit
+    // It boots a whole kernel and its SQLite database: 4.6 s on build-box at load 24 (2026-12-09), past the 5 s unit
     // default under any more load, so it takes the harness's boot budget, not a hang's.
     spawns(0),
   )

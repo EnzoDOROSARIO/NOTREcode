@@ -1,5 +1,5 @@
-import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel'
-import { Effect, Schema, type Types } from 'effect'
+import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
+import { Effect, Match, Schema, type Types } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { Migration } from '@notrecode/storage'
 import type { SqlError } from 'effect/sql/SqlError'
@@ -346,26 +346,24 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       Effect.catchTag('ThreadNotFound', () =>
         Effect.gen(function* () {
           const resolution = yield* resolveIdPrefix({ raw, candidates: threadIdsStartingWith })
-          switch (resolution._tag) {
-            case 'Found':
-              return yield* getThread(resolution.id)
-            case 'TooShort':
-              return yield* Effect.fail(
+          return yield* Match.valueTags(resolution, {
+            Found: found => getThread(found.id),
+            TooShort: short =>
+              Effect.fail(
                 new ThreadNotFound({
-                  thread: resolution.prefix,
+                  thread: short.prefix,
                   hint: `pass at least ${minIdPrefix} characters of the thread id, or the whole id that \`notre threads list --all\` prints`,
                 }),
-              )
-            case 'Ambiguous':
-              return yield* Effect.fail(
+              ),
+            Ambiguous: ambiguous =>
+              Effect.fail(
                 new ThreadNotFound({
-                  thread: resolution.prefix,
-                  hint: `${resolution.candidates.length} threads start with ${resolution.prefix} (${resolution.candidates.slice(0, 3).join(', ')}); pass more characters`,
+                  thread: ambiguous.prefix,
+                  hint: `${ambiguous.candidates.length} threads start with ${ambiguous.prefix} (${ambiguous.candidates.slice(0, 3).join(', ')}); pass more characters`,
                 }),
-              )
-            case 'None':
-              return yield* Effect.fail(threadNotFound(resolution.prefix))
-          }
+              ),
+            None: none => Effect.fail(threadNotFound(none.prefix)),
+          })
         }),
       ),
     )
@@ -533,6 +531,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       Effect.gen(function* () {
         yield* insertThreadRow(thread)
         yield* indexEntry({ id: titleEntryId(thread.id), thread: thread.id, kind: 'title', text: thread.title })
+
         return thread
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
@@ -545,6 +544,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           yield* insertMessageRow(message)
           yield* indexEntries(entriesOfMessage(message))
         }
+
         return input.thread
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
@@ -570,6 +570,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         const rows = yield* threads(
           sql`SELECT ${threadFields} FROM threads WHERE ${sql.and([filter(input), ...after])} ORDER BY threads.updated_at DESC, threads.id DESC LIMIT ${input.limit + 1}`,
         )
+
         const page = rows.slice(0, input.limit)
         const last = page.at(-1)
         return { threads: page, next: rows.length > input.limit && last ? encodeCursor(last) : null }
@@ -612,6 +613,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         const entry = titleEntryId(input.thread)
         yield* sql`UPDATE thread_search_entries SET text = ${input.title} WHERE id = ${entry}`
         if (options.fullTextSearch) yield* sql`UPDATE threads_search_fts SET text = ${input.title} WHERE entry_id = ${entry}`
+
         return renamed
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
@@ -657,6 +659,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         const thread = yield* updateThread(draft.thread, sql`UPDATE threads SET updated_at = ${draft.at} WHERE id = ${draft.thread} RETURNING ${threadFields}`)
         if (!inserted) return yield* Effect.die('INSERT … RETURNING returned no row')
         yield* indexEntries(entriesOfMessage({ ...draft, parts: inserted.parts }))
+
         return { message: inserted, thread }
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
@@ -753,6 +756,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         yield* sql`UPDATE threads SET forked_from = NULL WHERE json_extract(forked_from, '$.threadId') = ${thread}`
         yield* sql`UPDATE threads SET imported_from = NULL WHERE json_extract(imported_from, '$.threadId') = ${thread}`
         yield* sql`DELETE FROM threads WHERE id = ${thread}`
+
         return { purged: true, known: true }
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 

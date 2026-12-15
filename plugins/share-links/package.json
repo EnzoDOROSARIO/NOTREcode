@@ -7,16 +7,16 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
+    "./http-mount": "./src/http-mount.ts",
     "./page": "./src/page.ts"
   },
   "dependencies": {
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
-    "@notrecode/memory": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
@@ -24,5 +24,14 @@
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/presence": "workspace:*"
+  },
+  "notrecode": {
+    "id": "share-links",
+    "mounts": [
+      {
+        "prefix": "/share/",
+        "module": "./http-mount"
+      }
+    ]
   }
 }

@@ -13,6 +13,7 @@ const written = <A, E>(effect: Effect.Effect<A, E>, options: { readonly verbose:
       Effect.provideService(Logger.CurrentLoggers, new Set([cliLogger(options)])),
       Effect.provideService(Console.Console, { ...globalThis.console, log: capture, error: capture }),
     )
+
     return lines
   })
 

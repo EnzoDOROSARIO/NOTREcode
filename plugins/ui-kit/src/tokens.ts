@@ -1,5 +1,5 @@
 import { notrecodePreset, themeNames } from '@notrecode/design/preset'
-import { Schema } from 'effect'
+import { Record, Schema } from 'effect'
 import type { KitToken, KitTokenGroup } from './contracts.ts'
 
 /**
@@ -49,7 +49,7 @@ const groupOrder = [
 ]
 
 /** The preset's groups as data: its catalog also carries builder methods, which are not tokens. */
-const tokens = Schema.decodeUnknownSync(Groups)(Object.fromEntries(Object.entries(notrecodePreset.tokens).filter(([, value]) => typeof value === 'object')))
+const tokens = Schema.decodeUnknownSync(Groups)(Record.filter(notrecodePreset.tokens, value => typeof value === 'object'))
 const variables = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.String)))(notrecodePreset.tokenVariables)
 
 /** `colors.$tone-10` or `shadows.raised-light` → the raw value; a plain value is itself. */
@@ -65,7 +65,7 @@ const resolve = (reference: string): string => {
 const conditionOf = (theme: string, scheme: 'light' | 'dark') =>
   theme === 'default' ? (scheme === 'light' ? 'base' : '_dark') : scheme === 'light' ? `_${theme}` : `_${theme}Dark`
 
-const paintsOf = (conditions: Readonly<Record<string, string>>) =>
+const paintsOf = (conditions: Record.ReadonlyRecord<string, string>) =>
   themeNames.map(theme => {
     const pick = (scheme: 'light' | 'dark') =>
       resolve(conditions[conditionOf(theme, scheme)] ?? conditions[conditionOf('default', scheme)] ?? conditions['base'] ?? '')

@@ -1,4 +1,4 @@
-import { ScriptedScript, type ScriptedStep, ScriptFile, SerializedTurn } from '@notrecode/models'
+import { ScriptedScript, ScriptFile, SerializedTurn } from '@notrecode/models/settings'
 import { Config, Effect, FileSystem, Option, Schema } from 'effect'
 
 /** The environment variable that points at a JSON script of model turns, as `notre` uses it. */
@@ -10,10 +10,12 @@ class ScriptedScriptInvalid extends Schema.TaggedError<ScriptedScriptInvalid>()(
   hint: Schema.String,
 }) {}
 
+const isTurnList = Schema.is(Schema.Array(SerializedTurn))
+
 /**
  * Loads the scripted model turns when `NOTRECODE_SCRIPTED_MODEL` is set. The provider is a real provider
  * (same decoding, usage and spans), so the dev server exercises the production model path without a key. The turns play
- * exactly as `notre` plays them (`ScriptedScript.steps`): with a `match`, each conversation gets its own, so a scratch instance's
+ * exactly as `notre` plays them (the models plugin's `ScriptedScript.steps`): with a `match`, each conversation gets its own, so a scratch instance's
  * second thread, or a retry, never takes the turn another thread was scripted to get.
  */
 export const loadScriptedTurns = Effect.gen(function* () {
@@ -41,7 +43,7 @@ export const loadScriptedTurns = Effect.gen(function* () {
         }),
     ),
   )
-  const turns = Schema.is(Schema.Array(SerializedTurn))(decoded) ? decoded : decoded.turns
+  const turns = isTurnList(decoded) ? decoded : decoded.turns
   const bad = ScriptedScript.badMatch(turns)
   if (bad !== undefined)
     return yield* new ScriptedScriptInvalid({
@@ -49,5 +51,6 @@ export const loadScriptedTurns = Effect.gen(function* () {
       message: `match ${JSON.stringify(bad)} is not a regular expression`,
       hint: 'Fix the pattern (or drop `match` to play the turns in file order), or unset NOTRECODE_SCRIPTED_MODEL.',
     })
-  return ScriptedScript.steps(turns) satisfies ReadonlyArray<ScriptedStep>
+
+  return turns
 })

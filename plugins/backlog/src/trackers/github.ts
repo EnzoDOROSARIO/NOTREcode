@@ -43,6 +43,8 @@ const toIssue = (repo: string, issue: typeof GhIssue.Type): TrackerIssue => ({
   title: issue.title,
   body: issue.body,
   state: issue.state.toLowerCase() === 'closed' ? 'closed' : 'open',
+  // `gh issue list` does not say whether a closed issue was completed or not planned.
+  resolution: null,
   labels: issue.labels.map(label => label.name),
   version: issue.updatedAt,
   comments: issue.comments.map(comment => ({
@@ -64,10 +66,18 @@ const collect = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>)
       state.bytes > maxOutputBytes ? state : { text: state.text + decoder.decode(chunk, { stream: true }), bytes: state.bytes + chunk.length },
   ).pipe(Effect.map(state => state.text))
 
-export const makeGithubTracker = Effect.gen(function* () {
+/** Issues read per GitHub source: `gh issue list` pages through the API until it has this many. */
+const githubReadLimit = 10_000
+
+/**
+ * The `gh` runner both GitHub consumers share (the backlog's tracker and the workstream's Issues adapter): one spawn
+ * per call, a 60 s budget, the source's `command`/`args` (a fake in tests) and its recovery hint. Nothing here touches
+ * the network by itself.
+ */
+export const makeGithubGh = Effect.fn('github gh runner')(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 
-  const gh = (source: TrackerSource, args: ReadonlyArray<string>) => {
+  return (source: TrackerSource, args: ReadonlyArray<string>) => {
     const command = source.command ?? 'gh'
     const fail = (message: string, hint: string) => new TrackerFailure({ source: source.id, message, hint })
     return Effect.scoped(
@@ -76,6 +86,7 @@ export const makeGithubTracker = Effect.gen(function* () {
           ChildProcess.make(command, [...(source.args ?? []), ...args], { stdin: 'ignore', extendEnv: true, forceKillAfter: '1 second' }),
         )
         const [exitCode, stdout, stderr] = yield* Effect.all([handle.exitCode, collect(handle.stdout), collect(handle.stderr)], { concurrency: 'unbounded' })
+
         return { exitCode: Number(exitCode), stdout, stderr }
       }),
     ).pipe(
@@ -106,6 +117,10 @@ export const makeGithubTracker = Effect.gen(function* () {
       Effect.withSpan('github gh', { attributes: { source: source.id, verb: args.slice(0, 2).join(' ') } }),
     )
   }
+})
+
+export const makeGithubTracker = Effect.gen(function* () {
+  const gh = yield* makeGithubGh()
 
   const repoOf = (source: TrackerSource) =>
     source.repo === undefined
@@ -130,7 +145,7 @@ export const makeGithubTracker = Effect.gen(function* () {
         '--state',
         'all',
         '--limit',
-        '500',
+        String(githubReadLimit + 1),
         '--json',
         'number,title,body,state,labels,updatedAt,url,comments',
         ...labels,
@@ -145,19 +160,28 @@ export const makeGithubTracker = Effect.gen(function* () {
             }),
         ),
       )
-      return { issues: issues.map(issue => toIssue(repo, issue)) }
+
+      // `gh` pages through the API up to the limit; one more than the limit says whether anything was left unread.
+      return { issues: issues.slice(0, githubReadLimit).map(issue => toIssue(repo, issue)), complete: issues.length <= githubReadLimit && labels.length === 0 }
     })
 
   const push = (source: TrackerSource, key: string, change: TrackerChange) =>
     Effect.gen(function* () {
       const repo = yield* repoOf(source)
       const number = numberOf(key)
+      if (change._tag === 'Create' || change._tag === 'Update')
+        return yield* new TrackerFailure({
+          source: source.id,
+          message: `the github tracker cannot ${change._tag === 'Create' ? 'create' : 'update'} issues yet`,
+          hint: 'sync work files to Linear for now; GitHub Issues writes come with the GitHub adapter (plans/work/workstream-backends.md B9)',
+        })
       if (change._tag === 'Comment') {
         const output = yield* gh(source, ['issue', 'comment', number, '--repo', repo, '--body', change.body])
         return { externalId: commentId(output.trim(), output.trim()) }
       }
       const verb = change.state === 'closed' ? 'close' : 'reopen'
       yield* gh(source, ['issue', verb, number, '--repo', repo, ...(change.comment === null ? [] : ['--comment', change.comment])])
+
       return { externalId: null }
     })
 

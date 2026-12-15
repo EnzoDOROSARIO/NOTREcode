@@ -1,4 +1,4 @@
-import type { Schema } from 'effect'
+import { Record, type Schema } from 'effect'
 import type { Condition, WhereClause } from './contracts.ts'
 
 export type Json = typeof Schema.Json.Type
@@ -35,8 +35,7 @@ const render = (template: Json, context: Json): Json => {
     return template.replace(inline, (_, path: string) => asText(readPath(context, path)))
   }
   if (Array.isArray(template)) return template.map(item => render(item, context))
-  if (template !== null && typeof template === 'object')
-    return Object.fromEntries(Object.entries(template).map(([key, value]) => [key, render(value, context)]))
+  if (isJsonObject(template)) return Record.map(template, value => render(value, context))
   return template
 }
 
@@ -126,8 +125,7 @@ const safeRegExp = (source: string): RegExp | null => {
  * The object with only the fields that hold a value. An operation input declares its optional keys `optionalKey`, which
  * admits an absent key and refuses one holding `undefined`, so a payload built from optional flags drops them here.
  */
-const present = (fields: Readonly<Record<string, Json | undefined>>): Json =>
-  Object.fromEntries(Object.entries(fields).filter((entry): entry is [string, Json] => entry[1] !== undefined))
+const present = (fields: Record.ReadonlyRecord<string, Json | undefined>): Json => Record.filter(fields, (value): value is Json => value !== undefined)
 
 /** Keeps history rows bounded: a JSON value larger than `maxChars` is replaced by a clipped text preview. */
 const bounded = (value: Json, maxChars = 4_000): Json => {

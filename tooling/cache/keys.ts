@@ -1,6 +1,7 @@
 /* oxlint-disable antislop/no-export-bag -- one key module: the CLI, the store and the tests share these seven steps, and splitting them would thread a path through every caller. */
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { type Signer, Stores, type TrustedKeys } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Per-machine signing keys. Each machine generates one Ed25519 seed with `keygen` and keeps it outside the repository
@@ -42,39 +43,39 @@ class SignerFileInvalid extends Schema.TaggedError<SignerFileInvalid>()('SignerF
 }) {}
 
 /** The key this machine already holds, or `None` when it has to generate one first. */
-export const readSignerFile = (file: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const text = yield* fs.readFileString(file).pipe(Effect.option)
-    if (Option.isNone(text)) return Option.none<SignerFile>()
-    const decoded = yield* decodeSignerFile(text.value).pipe(
-      Effect.mapError(
-        error =>
-          new SignerFileInvalid({
-            file,
-            message: `the signing key file does not decode: ${error.message}`,
-            hint: `Regenerate it with \`node tooling/cache/main.ts keygen --name <machine> --write\` and re-enrol the public key; check that no secret value was pasted into a config file.`,
-          }),
-      ),
-    )
-    return Option.some(decoded)
-  })
+export const readSignerFile = Effect.fn('signer file read')(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem
+  const text = yield* fs.readFileString(file).pipe(Effect.option)
+  if (Option.isNone(text)) return Option.none<SignerFile>()
+  const decoded = yield* decodeSignerFile(text.value).pipe(
+    Effect.mapError(
+      error =>
+        new SignerFileInvalid({
+          file,
+          message: `the signing key file does not decode: ${error.message}`,
+          hint: `Regenerate it with \`node tooling/cache/main.ts keygen --name <machine> --write\` and re-enrol the public key; check that no secret value was pasted into a config file.`,
+        }),
+    ),
+  )
+
+  return Option.some(decoded)
+})
 
 /**
  * Writes this machine's key 0600 (owner read/write only), through a temporary file and a rename so a crash never leaves
  * half a key at the path. Overwrites: a key that is lost or suspected leaked is regenerated, and the old public key is
  * removed from `trusted-keys.json` by a commit.
  */
-export const writeSignerFile = (input: { readonly file: string; readonly signer: SignerFile }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    yield* fs.makeDirectory(path.dirname(input.file), { recursive: true })
-    const temporary = `${input.file}.${Math.random().toString(36).slice(2)}.tmp`
-    yield* fs.writeFileString(temporary, `${encodeSignerFile(input.signer)}\n`, { mode: 0o600 })
-    yield* fs.rename(temporary, input.file)
-    return input.file
-  })
+export const writeSignerFile = Effect.fn('signer file write')(function* (input: { readonly file: string; readonly signer: SignerFile }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  yield* fs.makeDirectory(path.dirname(input.file), { recursive: true })
+  const temporary = `${input.file}.${WallClock.randomFloat().toString(36).slice(2)}.tmp`
+  yield* fs.writeFileString(temporary, `${encodeSignerFile(input.signer)}\n`, { mode: 0o600 })
+  yield* fs.rename(temporary, input.file)
+
+  return input.file
+})
 
 /** A fresh key for this machine: the seed stays here, the public half is what a commit enrols. */
 export const generateMachineKey = (input: { readonly name: string }) =>

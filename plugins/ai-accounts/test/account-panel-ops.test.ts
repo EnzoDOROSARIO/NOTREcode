@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { agentExternalModels } from '@notrecode/agent-runtime-contracts/cli'
 import { deepseekProvider, modelsPlugin } from '@notrecode/models'
 import { modelsProviders } from '@notrecode/models/providers-contracts'
 import { Effect } from 'effect'
@@ -62,8 +63,8 @@ describe('AI accounts panel operations', () => {
   it.effect('accounts.modelSettings starts inheriting the catalog, and a row edit switches to the account’s own settings', () =>
     Effect.gen(function* () {
       const { kernel } = yield* curated()
-      yield* kernel.invoke(accountsAdd, { id: 'codex-alex', kind: 'codex', displayName: 'Codex Alex2' })
-      const first = yield* kernel.invoke(accountsModelSettings, { account: 'codex-alex' })
+      yield* kernel.invoke(accountsAdd, { id: 'codex-mine', kind: 'codex', displayName: 'Codex Alex2' })
+      const first = yield* kernel.invoke(accountsModelSettings, { account: 'codex-mine' })
       assert.isTrue(first.inherit)
       assert.deepStrictEqual(
         first.models.map(model => model.id),
@@ -74,57 +75,74 @@ describe('AI accounts panel operations', () => {
       assert.isTrue(first.models.every(model => !model.overridden && model.shown && model.effort === null))
       assert.deepStrictEqual(first.models[0]?.efforts, ['low', 'medium', 'high'])
 
-      const starred = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', model: 'gpt-5.5', favorite: true })
+      const starred = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', model: 'gpt-5.5', favorite: true })
       assert.isFalse(starred.inherit, 'a row edit customizes the account')
       assert.strictEqual(starred.models[0]?.id, 'gpt-5.5', 'a favourite leads')
       assert.isTrue(starred.models[0]?.overridden)
 
-      const effort = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', model: 'gpt-6-luna', effort: 'high' })
+      const effort = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', model: 'gpt-6-luna', effort: 'high' })
       assert.strictEqual(effort.models.find(model => model.id === 'gpt-6-luna')?.effort, 'high')
-      const hidden = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', model: 'gpt-6.1-terra', shown: false })
+      const hidden = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', model: 'gpt-6.1-terra', shown: false })
       assert.deepStrictEqual([hidden.shown, hidden.available], [2, 3])
 
-      const moved = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', model: 'gpt-6.1-terra', move: 'up' })
+      const moved = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', model: 'gpt-6.1-terra', move: 'up' })
       assert.deepStrictEqual(
         moved.models.map(model => model.id),
         ['gpt-5.5', 'gpt-6.1-terra', 'gpt-6-luna'],
       )
 
-      const custom = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', addModel: 'gpt-5.3-codex-spark' })
+      const custom = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', addModel: 'gpt-5.3-codex-spark' })
       assert.isTrue(custom.models.find(model => model.id === 'gpt-5.3-codex-spark')?.custom)
-      const duplicate = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', addModel: 'gpt-5.5' }))
+      const duplicate = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', addModel: 'gpt-5.5' }))
       assert.strictEqual(duplicate._tag, 'InvalidAccount')
 
       // Inheriting pauses every choice but keeps it: back on, they are all there again.
-      const paused = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', inherit: true })
+      const paused = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', inherit: true })
       assert.isTrue(paused.models.every(model => model.shown && !model.favorite && model.effort === null))
       assert.isUndefined(
         paused.models.find(model => model.id === 'gpt-5.3-codex-spark'),
         'a custom model is paused too',
       )
-      const resumed = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', inherit: false })
+      const resumed = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', inherit: false })
       assert.strictEqual(resumed.models.find(model => model.id === 'gpt-6-luna')?.effort, 'high')
       assert.isFalse(resumed.models.find(model => model.id === 'gpt-6.1-terra')?.shown)
 
       // Read back from the store: the same answer after the writes.
-      const again = yield* kernel.invoke(accountsModelSettings, { account: 'codex-alex' })
+      const again = yield* kernel.invoke(accountsModelSettings, { account: 'codex-mine' })
       assert.deepStrictEqual(again, resumed)
+    }),
+  )
+
+  it.effect('the model picker’s catalog lists an account’s favourites first, then its own order, and leaves hidden ones out', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* curated()
+      yield* kernel.invoke(accountsAdd, { id: 'codex-alex', kind: 'codex' })
+      const ids = () => Effect.map(kernel.invoke(agentExternalModels, { agent: 'codex', read: true }), catalog => catalog.choices.map(choice => choice.id))
+      assert.deepStrictEqual(yield* ids(), codexModels, 'inheriting keeps the catalog’s order')
+      yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', model: 'gpt-5.5', favorite: true })
+      assert.deepStrictEqual(yield* ids(), ['gpt-5.5', 'gpt-6-luna', 'gpt-6.1-terra'], 'a favourite leads the picker')
+      yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', model: 'gpt-6.1-terra', move: 'up' })
+      assert.deepStrictEqual(yield* ids(), ['gpt-5.5', 'gpt-6.1-terra', 'gpt-6-luna'], 'the account’s order follows the favourites')
+      yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', model: 'gpt-6-luna', shown: false })
+      assert.deepStrictEqual(yield* ids(), ['gpt-5.5', 'gpt-6.1-terra'])
+      yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', inherit: true })
+      assert.deepStrictEqual(yield* ids(), codexModels, 'inheriting pauses favourites and order too')
     }),
   )
 
   it.effect('accounts.modelSettings.update refuses what the account cannot take, with the next step', () =>
     Effect.gen(function* () {
       const { kernel } = yield* curated()
-      yield* kernel.invoke(accountsAdd, { id: 'codex-alex', kind: 'codex' })
+      yield* kernel.invoke(accountsAdd, { id: 'codex-mine', kind: 'codex' })
       yield* kernel.invoke(accountsAdd, { id: 'opencode-go', kind: 'opencode' })
-      const badEffort = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', model: 'gpt-6-luna', effort: 'max' }))
+      const badEffort = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', model: 'gpt-6-luna', effort: 'max' }))
       assert.strictEqual(badEffort._tag, 'InvalidAccount')
       assert.include(badEffort._tag === 'InvalidAccount' ? badEffort.hint : '', 'low, medium, high')
-      const noModel = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', shown: false }))
+      const noModel = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', shown: false }))
       assert.include(noModel._tag === 'InvalidAccount' ? noModel.message : '', 'needs `model`')
-      const unknown = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', model: 'gpt-0', shown: false }))
+      const unknown = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', model: 'gpt-0', shown: false }))
       assert.include(unknown._tag === 'InvalidAccount' ? unknown.hint : '', 'accounts.modelSettings')
-      const noWindow = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', model: 'gpt-6-luna', contextWindow: 64_000 }))
+      const noWindow = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', model: 'gpt-6-luna', contextWindow: 64_000 }))
       assert.include(noWindow._tag === 'InvalidAccount' ? noWindow.hint : '', 'lists no window')
       const opencode = yield* kernel.invoke(accountsModelSettings, { account: 'opencode-go' })
       assert.deepStrictEqual(opencode.effortChoices, [], 'OpenCode takes no reasoning effort')
@@ -134,19 +152,19 @@ describe('AI accounts panel operations', () => {
   it.effect('show all and hide all, and removing a custom model drops its other choices', () =>
     Effect.gen(function* () {
       const { kernel } = yield* curated()
-      yield* kernel.invoke(accountsAdd, { id: 'codex-alex', kind: 'codex' })
-      const none = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', showAll: false })
+      yield* kernel.invoke(accountsAdd, { id: 'codex-mine', kind: 'codex' })
+      const none = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', showAll: false })
       assert.strictEqual(none.shown, 0)
-      const all = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', showAll: true })
+      const all = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', showAll: true })
       assert.strictEqual(all.shown, 3)
-      yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', addModel: 'my-model' })
-      yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', model: 'my-model', favorite: true })
-      const removed = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', removeModel: 'my-model' })
+      yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', addModel: 'my-model' })
+      yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', model: 'my-model', favorite: true })
+      const removed = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', removeModel: 'my-model' })
       assert.deepStrictEqual(
         removed.models.map(model => model.id),
         codexModels,
       )
-      const notCustom = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', removeModel: 'gpt-5.5' }))
+      const notCustom = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', removeModel: 'gpt-5.5' }))
       assert.strictEqual(notCustom._tag, 'InvalidAccount')
     }),
   )

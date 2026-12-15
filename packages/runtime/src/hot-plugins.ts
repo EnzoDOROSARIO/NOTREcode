@@ -1,10 +1,10 @@
 import { Host } from '@notrecode/host'
 import { importClosure, makeModuleGraph, type ModuleGraph } from '@notrecode/plugin-host'
 import { hotSinceVariable } from '@notrecode/runtime-contracts/serve-restart'
-import { Clock, Config, Deferred, Effect, FileSystem, Option, Path, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
+import { Clock, Config, Deferred, Effect, FileSystem, Option, Path, Record, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { reloadBuiltinLoad } from './builtin.ts'
-import { pluginBuiltinEntries } from './builtin-entries.gen.ts'
+import { distributedBuiltinIds, distributionEntryFiles } from './distribution-entries.ts'
 import { type PluginPackageName, pluginLoaders, reloadPlugin } from './plugin-loaders.gen.ts'
 
 /**
@@ -49,7 +49,7 @@ export interface HotBuiltinsOptions {
   /**
    * How many megabytes this server's JS heap may hold over its baseline, through `heapWindow` settled reloads in a row,
    * before it hands the address to a fresh one on the same code (`onCoreEdit`). The heap is what a reload can leak: post-GC
-   * heap stays flat across saves on the real path (docs/research/hmr-memory-2026-12-08.md §4) while RSS swings by
+   * heap stays flat across saves on the real path (research/hmr-memory-2026-12-08.md §4) while RSS swings by
    * hundreds of MB with no trend. The baseline is the lowest heap of the `heapWindow` reloads after the first one (which
    * builds the module graph and its transform cache), and the lowest of the last `heapWindow` is what counts, so one
    * reload caught before a GC never trips it. Default 64; 0 turns it off. `NOTRECODE_HOT_MEMORY_BOUND_MB` overrides it.
@@ -67,6 +67,7 @@ const megabytes = (bytes: number) => Math.round(bytes / 1_048_576)
 /** A non-negative number of megabytes from the option, else the variable, else `fallback`. */
 const megabytesSetting = Effect.fn('hot megabytes setting read')(function* (option: number | undefined, variable: string, fallback: number) {
   const configured = option ?? Option.getOrUndefined(yield* Config.option(Config.Number(variable)).pipe(Effect.orElseSucceed(() => Option.none<number>())))
+
   return configured !== undefined && Number.isFinite(configured) && configured >= 0 ? configured : fallback
 })
 
@@ -117,13 +118,8 @@ const isArrow = (value: unknown): value is (...args: ReadonlyArray<unknown>) => 
  * Only arrow functions are wrapped (they have no `prototype`): a class or a `function` keeps its identity, so `new` and
  * `instanceof` on what the module exports still work.
  */
-const stampModule = (module: Record<string, unknown>, stamp: string): Record<string, unknown> =>
-  Object.fromEntries(
-    Object.entries(module).map(([key, value]) => {
-      if (isArrow(value)) return [key, (...args: ReadonlyArray<unknown>) => stampResult(value(...args), stamp)]
-      return [key, stampResult(value, stamp)]
-    }),
-  )
+const stampModule = (module: Record.ReadonlyRecord<string, unknown>, stamp: string): Record.ReadonlyRecord<string, unknown> =>
+  Record.map(module, value => (isArrow(value) ? (...args: ReadonlyArray<unknown>) => stampResult(value(...args), stamp) : stampResult(value, stamp)))
 
 /* oxlint-enable antislop/no-unknown-parameters, antislop/no-unknown-returns, antislop/no-known-value-widening, antislop/no-unsafe-dictionary-type */
 
@@ -134,15 +130,26 @@ const hotPackages = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const found: Array<HotPackage> = []
-  const loaders = Object.keys(pluginLoaders)
-    .filter((key): key is PluginPackageName => key in pluginLoaders)
-    .map(name => ({ name, specifier: name, kind: { kind: 'loader' as const, loader: name } }))
-  const entries = Object.keys(pluginBuiltinEntries).map(name => ({ name, specifier: `${name}/builtin`, kind: { kind: 'entry' as const } }))
+  const resolveLoader = (specifier: string) =>
+    Effect.try(() => import.meta.resolve(specifier)).pipe(
+      Effect.option,
+      Effect.flatMap(resolved =>
+        Option.isNone(resolved) || !resolved.value.startsWith('file:')
+          ? Effect.succeed(Option.none<string>())
+          : path.fromFileUrl(new URL(resolved.value)).pipe(Effect.option),
+      ),
+    )
+  const loaders = yield* Effect.forEach(
+    Object.keys(pluginLoaders).filter((key): key is PluginPackageName => key in pluginLoaders),
+    name => Effect.map(resolveLoader(name), file => ({ name, file, kind: { kind: 'loader' as const, loader: name } })),
+  )
+  // A built-in package's entry file comes from the plugin index; a bundle has no checkout to index and watches nothing.
+  const indexed = yield* distributionEntryFiles({ home: undefined, ids: distributedBuiltinIds }).pipe(
+    Effect.orElseSucceed((): ReadonlyArray<{ readonly package: string; readonly entryPath: string }> => []),
+  )
+  const entries = indexed.map(row => ({ name: row.package, file: Option.some(row.entryPath), kind: { kind: 'entry' as const } }))
   // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- once per boot, ~100 cheap stats; order is the tables'
-  for (const { name, specifier, kind } of [...loaders, ...entries]) {
-    const resolved = yield* Effect.try(() => import.meta.resolve(specifier)).pipe(Effect.option)
-    if (Option.isNone(resolved) || !resolved.value.startsWith('file:')) continue
-    const entry = yield* path.fromFileUrl(new URL(resolved.value)).pipe(Effect.option)
+  for (const { name, file: entry, kind } of [...loaders, ...entries]) {
     if (Option.isNone(entry) || !entry.value.endsWith('.ts')) continue
     let root = path.dirname(entry.value)
     while (!(yield* fs.exists(path.join(root, 'package.json'))) && path.dirname(root) !== root) root = path.dirname(root)
@@ -151,6 +158,7 @@ const hotPackages = Effect.gen(function* () {
     if (found.some(each => each.root === root)) continue
     if (yield* fs.exists(source)) found.push({ name, entry: entry.value, root, source, ...kind })
   }
+
   return found
 })
 
@@ -176,6 +184,7 @@ const coreSources = Effect.fn('hot core sources list')(function* (packages: Read
   }))
   if (yield* fs.exists(path.join(root, 'pnpm-lock.yaml')).pipe(Effect.orElseSucceed(() => false)))
     watched.push({ directory: root, recursive: false, matches: file => path.basename(file) === 'pnpm-lock.yaml' })
+
   return { root, watched }
 })
 
@@ -206,6 +215,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
           scope,
         )
         yield* Ref.update(graphs, all => new Map(all).set(hot.name, graph))
+
         return graph
       })
 
@@ -278,11 +288,19 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
               ),
           }
         }
-        const declared = Object.values(module).find(isBuiltinEntry)
-        if (declared === undefined) return yield* Effect.fail(`${hot.entry} exports no built-in entry (an object with an id and a load)`)
-        const load = (config: never) => Promise.resolve(stampResult(declared.load(config), stamp))
-        // SAFETY: the stamped load answers what the entry's own load answers, plugins with a longer version.
-        return { hot, stamp, install: () => restoreEntry(declared.id, reloadBuiltinLoad(declared.id, load as never)) }
+        // A package may carry several entries (processes and its supervisor): each reloads under its own id.
+        const declared = Object.values(module).filter(isBuiltinEntry)
+        if (declared.length === 0) return yield* Effect.fail(`${hot.entry} exports no built-in entry (an object with an id and a load)`)
+
+        const install = () => {
+          const restores = declared.map(entry => {
+            const load = (config: never) => Promise.resolve(stampResult(entry.load(config), stamp))
+            // SAFETY: the stamped load answers what the entry's own load answers, plugins with a longer version.
+            return restoreEntry(entry.id, reloadBuiltinLoad(entry.id, load as never))
+          })
+          return () => restores.forEach(restore => restore())
+        }
+        return { hot, stamp, install }
       }).pipe(Effect.mapError(error => (error instanceof Error ? error.message : String(error))))
 
     type Prepared = Effect.Success<ReturnType<typeof prepare>>
@@ -312,6 +330,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
         const full = recent.length === heapWindow
         return { reloads, recent, baseline: previous.baseline ?? (full ? Math.min(...recent) : undefined) }
       })
+
       if (samples.baseline === undefined || samples.recent.length < heapWindow) return Option.none<string>()
       const grewMb = megabytes(Math.min(...samples.recent) - samples.baseline)
       if (grewMb < memoryBoundMb) return Option.none<string>()
@@ -430,6 +449,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
           ),
         { concurrency: 8 },
       )
+
       return saved.flat()
     })
 
@@ -492,6 +512,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
           ),
         { concurrency: 16 },
       )
+
       return Option.fromNullishOr(saved[0])
     })
     const replay = (from: Baseline) =>

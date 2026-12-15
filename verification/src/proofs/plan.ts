@@ -66,8 +66,8 @@ const recordingFile = (operation: string) => `apps/cli/artifacts/generated/${ope
 const captureName = (target: UiTarget) => `${target.kind}-${target.id.replaceAll(/[^a-z0-9-]+/giu, '-').toLowerCase()}`
 
 const captureFiles = (target: UiTarget) => ({
-  desktop: `apps/web/artifacts/generated/${captureName(target)}-desktop.png`,
-  phone: `apps/web/artifacts/generated/${captureName(target)}-phone.png`,
+  desktop: `apps/web/artifacts/generated/${captureName(target)}-desktop.webp`,
+  phone: `apps/web/artifacts/generated/${captureName(target)}-phone.webp`,
 })
 
 /** The surfaces of a feature that owe evidence and have no evidence block of their own: what the generator fills. */
@@ -160,7 +160,10 @@ const index = (options: {
   readonly exists: (file: string) => boolean
 }): GeneratedIndex => {
   const recordings = new Map(options.plan.recordings.filter(each => options.exists(each.file)).map(each => [each.operation, each]))
-  const captures = options.plan.captures.filter(each => options.exists(each.desktop) && options.exists(each.phone))
+  const available = (file: string) => (options.exists(file) ? file : file.replace(/\.webp$/u, '.png'))
+  const captures = options.plan.captures
+    .map(each => ({ target: each.target, desktop: available(each.desktop), phone: available(each.phone) }))
+    .filter(each => options.exists(each.desktop) && options.exists(each.phone))
   const features: Record<string, FeatureEntry> = {}
   for (const catalog of sorted(options.catalogs, each => each.plugin))
     for (const feature of sorted(catalog.features, each => each.id)) {

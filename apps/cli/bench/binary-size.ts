@@ -16,7 +16,7 @@
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
+import { Console, Effect, FileSystem, Path, Record, Schema, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { buildCoreBundle } from '../../../tooling/composition/core-bundle.ts'
 import { CompositionWorkspace } from '../../../tooling/composition/workspace.ts'
@@ -87,11 +87,11 @@ const benchBinarySize = Effect.fn('bench binary-size')(function* () {
 
   const webAssets = yield* prepareWebAssets({ root: repo }).pipe(Effect.mapError(error => new BenchFailed({ message: error.message })))
   const allUi = yield* readUiFolders({ root: repo }).pipe(Effect.mapError(error => new BenchFailed({ message: error.message })))
-  // A plugin's `ui/` key starts with its served id; `web-push` lives in the inbox package and `secrets` in the runtime.
-  const coreUiIds = new Set([...coreDirectories, 'secrets', ...(coreSet.has('@notrecode/inbox') ? ['web-push'] : [])])
+  // A plugin's `ui/` key starts with its served id; `web-push` lives in the inbox package.
+  const coreUiIds = new Set([...coreDirectories, ...(coreSet.has('@notrecode/inbox') ? ['web-push'] : [])])
   const uiFor = (set: 'core' | 'full') => {
     if (set === 'full') return allUi
-    const files = Object.fromEntries(Object.entries(allUi.files).filter(([key]) => coreUiIds.has(key.split('/')[0] ?? '')))
+    const files = Record.filter(allUi.files, (_, key) => coreUiIds.has(key.split('/')[0] ?? ''))
     return {
       files,
       count: Object.keys(files).length,

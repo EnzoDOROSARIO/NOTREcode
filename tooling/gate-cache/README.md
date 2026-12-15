@@ -37,4 +37,4 @@ if (outcome.cached) yield * Console.log('docs/reference: skipped, its inputs and
 
 ## Measured
 
-Before/after per gate, on this Mac: [bench/gates/README.md](../../bench/gates/README.md).
+Before/after per gate, on this Mac: [verification/bench/gates/README.md](../../verification/bench/gates/README.md).

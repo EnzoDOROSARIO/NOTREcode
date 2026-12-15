@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { WireError } from '@notrecode/kernel'
-import { Effect, Schema } from 'effect'
+import { WireError } from '@notrecode/kernel/errors'
+import { Clock, Effect, Schema } from 'effect'
 import type { Capability, SignedCapability } from '../src/contracts.ts'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { capabilitiesAccept, capabilitiesGrant } from '../src/contracts.ts'
@@ -8,6 +8,7 @@ import { nodeFederationLayer } from '../src/platform.ts'
 import { ResourceIds } from '../src/resources.ts'
 import { RequestWire } from '../src/wire.ts'
 import { type Installation, messageCounts, postEnvelope, postSigned, requestPayload, startPair, text } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const allOperations = ['messages.send', 'messages.list', 'messages.watch'] as const
 
@@ -29,6 +30,7 @@ const setup = Effect.gen(function* () {
   const invitation = yield* a.kernel.invoke(capabilitiesGrant, { resource, grantee: bob.id, operations: allOperations, ttlMs: 60_000 })
   yield* b.kernel.invoke(capabilitiesAccept, invitation)
   const signer = yield* b.signer('bob')
+
   return { a, b, pathOf, bob, thread, resource, invitation, signer }
 })
 
@@ -43,7 +45,7 @@ const capabilityFor = (
 ): Effect.Effect<SignedCapability> =>
   Effect.gen(function* () {
     const capability: Capability = {
-      id: crypto.randomUUID(),
+      id: WallClock.randomId(),
       resource: options.resource,
       issuer: installation.did,
       grantee: options.grantee,
@@ -103,11 +105,12 @@ describe.concurrent('federation request envelope: signature, audience, freshness
         participant: bob,
         capability: invitation.capability,
         audience: a.did,
-        issuedAt: Date.now() - 10 * 60_000,
+        issuedAt: (yield* Clock.currentTimeMillis) - 10 * 60_000,
       })
       assert.include(deniedReason(yield* postSigned({ url: a.url, path: '/federation/call', payload: stale, signer })), 'freshness window')
 
-      const nonce = crypto.randomUUID()
+      const nonce = WallClock.randomId()
+      const now = yield* Clock.currentTimeMillis
       const fresh = () =>
         requestPayload({
           operation: 'messages.send',
@@ -116,7 +119,7 @@ describe.concurrent('federation request envelope: signature, audience, freshness
           capability: invitation.capability,
           audience: a.did,
           nonce,
-          issuedAt: Date.now(),
+          issuedAt: now,
         })
       assert.strictEqual((yield* postSigned({ url: a.url, path: '/federation/call', payload: fresh(), signer })).status, 200)
       assert.include(deniedReason(yield* postSigned({ url: a.url, path: '/federation/call', payload: fresh(), signer })), 'nonce')
@@ -159,14 +162,15 @@ describe.concurrent('federation request envelope: signature, audience, freshness
           signer,
         })
 
-      const expired = yield* capabilityFor(a, { resource, grantee: bob.id, operations: ['messages.send'], expiresAt: Date.now() - 1_000 })
+      const now = yield* Clock.currentTimeMillis
+      const expired = yield* capabilityFor(a, { resource, grantee: bob.id, operations: ['messages.send'], expiresAt: now - 1_000 })
       assert.include(deniedReason(yield* call(expired)), 'expired')
 
       const mallory = yield* b.participant('mallory')
-      const otherGrantee = yield* capabilityFor(a, { resource, grantee: mallory.id, operations: ['messages.send'], expiresAt: Date.now() + 60_000 })
+      const otherGrantee = yield* capabilityFor(a, { resource, grantee: mallory.id, operations: ['messages.send'], expiresAt: now + 60_000 })
       assert.include(deniedReason(yield* call(otherGrantee)), 'another participant')
 
-      const readOnly = yield* capabilityFor(a, { resource, grantee: bob.id, operations: ['messages.list'], expiresAt: Date.now() + 60_000 })
+      const readOnly = yield* capabilityFor(a, { resource, grantee: bob.id, operations: ['messages.list'], expiresAt: now + 60_000 })
       assert.include(deniedReason(yield* call(readOnly)), 'does not include messages.send')
       assert.strictEqual((yield* call(readOnly, 'messages.list')).status, 200)
     }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),

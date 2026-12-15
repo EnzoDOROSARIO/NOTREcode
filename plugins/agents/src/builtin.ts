@@ -3,7 +3,7 @@ import { AgentsOptions } from './options.ts'
 export { AgentsOptions }
 
 /**
- * The `agents` built-in entry, as data (the runtime builds it with its own `builtin()`, `builtin-entries.gen.ts`). On by
+ * The `agents` built-in entry, as data (the runtime builds it with its own `builtin()`, `distribution-entries.ts`). On by
  * default: it adds six operations, two small tables and the Agents panel, and spends nothing until someone saves an
  * agent or a turn starts. It needs the agent loop (whose agents it edits) with the runs its turns are, and the config
  * built-in (which writes them).

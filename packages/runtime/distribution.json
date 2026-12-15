@@ -28,6 +28,9 @@
     "@notrecode/chat-bridge",
     "@notrecode/chat-discord",
     "@notrecode/checkpoints",
+    "@notrecode/cli-chat",
+    "@notrecode/cli-headless",
+    "@notrecode/cli-repl",
     "@notrecode/code-intel",
     "@notrecode/codemode",
     "@notrecode/comments",
@@ -44,6 +47,7 @@
     "@notrecode/diagrams",
     "@notrecode/discovery",
     "@notrecode/disk",
+    "@notrecode/docklayout",
     "@notrecode/drafts",
     "@notrecode/drop",
     "@notrecode/dsh-compat",
@@ -87,6 +91,7 @@
     "@notrecode/prompt-stash",
     "@notrecode/references",
     "@notrecode/relay",
+    "@notrecode/replay-plugin",
     "@notrecode/reviews",
     "@notrecode/runs",
     "@notrecode/secret-sharing",
@@ -126,13 +131,14 @@
     "@notrecode/webmcp",
     "@notrecode/whiteboard",
     "@notrecode/workflows",
-    "@notrecode/workspace-jj",
-    "@notrecode/workstream"
+    "@notrecode/workspace",
+    "@notrecode/workstream",
+    "@notrecode/workstream-github"
   ],
   "core": [
     "@notrecode/agent-loop",
-    "@notrecode/capability-builtins",
     "@notrecode/checkpoints",
+    "@notrecode/cli-repl",
     "@notrecode/config",
     "@notrecode/federation",
     "@notrecode/inbox",
@@ -153,6 +159,7 @@
   ],
   "offline": [
     "@notrecode/agent-loop",
+    "@notrecode/cli-repl",
     "@notrecode/inbox",
     "@notrecode/instructions",
     "@notrecode/leftovers",
@@ -171,8 +178,8 @@
   "profile": {
     "format": "notrecode.profile",
     "version": 1,
-    "name": "release",
-    "description": "The built-in set a release ships, each from the standard pack. Each entry keeps its own default; this profile switches nothing.",
+    "name": "standard",
+    "description": "The shipped default: mostly minimal, plus the conveniences one person needs daily without an account, another machine or a second person — thread history, runs, usage, the inbox with OS notifications, goals, plans, reviews, self-improvement, skills, prompts, artifacts, backup, doctor, activity, catch-up, side chat, the web app and its panels, and the members and invitations sign-in and guest links need. Presence, fleet, the landing queue, evals, bridges, tunnel and vision stay off.",
     "config": {
       "plugins": {
         "builtin": {
@@ -242,6 +249,9 @@
           "relay": {
             "source": "notrecode:standard"
           },
+          "replay": {
+            "source": "notrecode:standard"
+          },
           "carrier-lan": {
             "source": "notrecode:standard"
           },
@@ -282,10 +292,46 @@
             "source": "notrecode:standard"
           },
           "vision": {
-            "source": "notrecode:standard"
+            "source": "notrecode:standard",
+            "enabled": false
           },
           "workstream": {
             "source": "notrecode:standard"
+          },
+          "workstream-github": {
+            "source": "notrecode:standard"
+          },
+          "fleet": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "compute": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "compute-local": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "compute-ssh": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "compute-docker": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "compute-hetzner": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "compute-microvm": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "federation": {
+            "source": "notrecode:standard",
+            "enabled": false
           },
           "task-collab": {
             "source": "notrecode:standard"
@@ -360,12 +406,16 @@
             "source": "notrecode:standard"
           },
           "presence": {
-            "source": "notrecode:standard"
+            "source": "notrecode:standard",
+            "enabled": false
           },
           "participants": {
             "source": "notrecode:standard"
           },
           "server-clients": {
+            "source": "notrecode:standard"
+          },
+          "ui-host": {
             "source": "notrecode:standard"
           },
           "docklayout": {
@@ -374,7 +424,7 @@
           "webmcp": {
             "source": "notrecode:standard"
           },
-          "tui": {
+          "tui-mcp": {
             "source": "notrecode:standard"
           },
           "web": {
@@ -446,6 +496,9 @@
           "annotations": {
             "source": "notrecode:standard"
           },
+          "cli-repl": {
+            "source": "notrecode:standard"
+          },
           "comments": {
             "source": "notrecode:standard"
           },
@@ -474,10 +527,75 @@
             "source": "notrecode:standard"
           },
           "tunnel": {
-            "source": "notrecode:standard"
+            "source": "notrecode:standard",
+            "enabled": false
           },
           "disk": {
             "source": "notrecode:standard"
+          },
+          "models": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "tools": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "instructions": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "memory": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "checkpoints": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "processes": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "processes-supervisor": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "terminal": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "code-intel": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "agent-loop": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "codemode": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "watchtower": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "sessions": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "ai-accounts": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "agent-runtimes": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "workspace": {
+            "source": "notrecode:standard",
+            "enabled": false
           }
         }
       }

@@ -8,7 +8,7 @@ import {
   PlanDrift,
   ResolutionError,
   resolutionError,
-} from '@notrecode/kernel'
+} from '@notrecode/kernel/errors'
 import { Schema } from 'effect'
 import { errorHint } from '@notrecode/runtime-contracts/error-hints'
 import { cliErrors } from '../src/errors.ts'

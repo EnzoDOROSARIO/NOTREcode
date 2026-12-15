@@ -34,6 +34,7 @@ const signedBy = (input: { readonly sums: string; readonly signature: string; re
     const key = yield* Signature.publicKey(Signature.ed25519, fromBase64(input.publicKey)).pipe(Effect.option)
     if (Option.isNone(key)) return false
     const verified = yield* service.verify(key.value, fromBase64(input.signature), encoder.encode(input.sums)).pipe(Effect.option)
+
     return Option.getOrElse(verified, () => false)
   }).pipe(Effect.provide(cryptography))
 
@@ -47,24 +48,24 @@ const unreachable = (url: string, error: unknown) =>
  * The release's `SHA256SUMS.sig`, or `None` when the release publishes none. A bucket answers 403 for a key that is not
  * there, which is why it counts as missing too: the release is then unsigned, and an unsigned release is refused below.
  */
-const signatureAt = (url: string) =>
-  Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient
-    const response = yield* client.execute(HttpClientRequest.get(url)).pipe(
-      Effect.mapError(error => unreachable(url, error)),
-      Effect.timeoutOption('1 minute'),
+const signatureAt = Effect.fn('signature at')(function* (url: string) {
+  const client = yield* HttpClient.HttpClient
+  const response = yield* client.execute(HttpClientRequest.get(url)).pipe(
+    Effect.mapError(error => unreachable(url, error)),
+    Effect.timeoutOption('1 minute'),
+  )
+  if (Option.isNone(response))
+    return yield* cliErrors.failure(`reading ${url} took longer than a minute`, 'Check the network, then run `notre upgrade` again; nothing changed.')
+  const status = response.value.status
+  if (status === 404 || status === 403) return Option.none<string>()
+  if (status !== 200)
+    return yield* cliErrors.failure(
+      `${url} answered HTTP ${String(status)}`,
+      'The release is incomplete or the origin is wrong; check `NOTRECODE_RELEASE_API`, then run `notre upgrade` again.',
     )
-    if (Option.isNone(response))
-      return yield* cliErrors.failure(`reading ${url} took longer than a minute`, 'Check the network, then run `notre upgrade` again; nothing changed.')
-    const status = response.value.status
-    if (status === 404 || status === 403) return Option.none<string>()
-    if (status !== 200)
-      return yield* cliErrors.failure(
-        `${url} answered HTTP ${String(status)}`,
-        'The release is incomplete or the origin is wrong; check `NOTRECODE_RELEASE_API`, then run `notre upgrade` again.',
-      )
-    return Option.some(yield* response.value.text.pipe(Effect.mapError(error => unreachable(url, error))))
-  })
+
+  return Option.some(yield* response.value.text.pipe(Effect.mapError(error => unreachable(url, error))))
+})
 
 /**
  * `notre upgrade`'s signature check: the release's `SHA256SUMS` must be the one the release key signed. `allowUnsigned` is
@@ -99,5 +100,6 @@ export const verifyReleaseSums = (input: {
         'not_applied',
       )
     }
+
     return 'verified' as const
   }).pipe(Effect.provide(FetchHttpClient.layer))

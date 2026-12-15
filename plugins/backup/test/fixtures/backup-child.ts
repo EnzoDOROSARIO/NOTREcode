@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { ConfigProvider, Effect, Layer } from 'effect'
 import { local } from '@notrecode/runtime'
 import { installationBackup, installationRestorePreview } from '../../src/backup-contracts.ts'
@@ -33,6 +33,7 @@ const program = Effect.gen(function* () {
     return { command, fresh: plan.fresh, verified: plan.verified, files: plan.files, booted, ...usage() }
   }
   const written = yield* kernel.invoke(installationBackup, { out: archive ?? '' })
+
   return { command, bytes: written.bytes, sha256: written.sha256, files: written.files, database: written.database, booted, ...usage() }
 })
 

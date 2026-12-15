@@ -3,7 +3,8 @@ import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { makeMembersPlugin } from '@notrecode/members'
 import { orgsCreate, threadsShare } from '@notrecode/members/contracts'
@@ -41,6 +42,7 @@ const outsider = human('outsider:inv_a:1', { correlationId: 'corr-outsider' })
 const databaseFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped(), 'portals.db')
 })
 
@@ -99,6 +101,7 @@ const appScript = Effect.gen(function* () {
   yield* Effect.addFinalizer(() => fs.remove(directory, { recursive: true }).pipe(Effect.ignore))
   const file = path.join(directory, 'app.mjs')
   yield* fs.writeFileString(file, appSource)
+
   return { file, command: `'${globalThis.process.execPath}' '${file}'` }
 })
 

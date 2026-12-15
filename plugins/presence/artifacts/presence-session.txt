@@ -1,11 +1,11 @@
-$ mao presence watch t1 --via cli --name Alice
+$ notre presence watch t1 --via cli --name Alice
 1 watching t1 · joined
 heartbeat every 10000 ms; a lease lasts 30000 ms
-$ mao presence list t1
+$ notre presence list t1
 1 watching t1
 local · human via cli · since 2026-11-25T19:10:31.097Z · seen 5184 ms ago
-$ mao presence leave t1
+$ notre presence leave t1
 left t1
-$ mao presence list t1
+$ notre presence list t1
 0 watching t1
 Nobody is watching.

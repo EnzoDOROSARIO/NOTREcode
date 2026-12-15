@@ -54,6 +54,7 @@ const retry = Locator.attr('data-agent-plan-action', 'retry')
 const opened = (answered: typeof PlanStepMessage.Type = PlanStepMessage.Loaded({ plan })) =>
   Effect.gen(function* () {
     const scene = yield* HtmlScene.make(PlanStepNoDeps, {})
+
     return scene.resolve(LoadPlan, answered)
   })
 

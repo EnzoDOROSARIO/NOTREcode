@@ -1,7 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host, layerNode } from '@notrecode/host'
-import { contribute, defineOperation, definePlugin, makeKernel, type WireError } from '@notrecode/kernel'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type WireError } from '@notrecode/kernel/errors'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { Cause, Effect, Exit, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { type LanguageGrant, type LanguageHostOptions, type LanguagePluginSpec, makeLanguageHost } from '../src/index.ts'
 
@@ -33,6 +37,7 @@ const examples = Effect.flatMap(Path.Path, path => Effect.orDie(path.fromFileUrl
 export const exampleSpec = (options: Omit<LanguagePluginSpec, 'root'> & { readonly directory: string }) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
+
     const { directory, ...rest } = options
     return { ...rest, root: path.join(yield* examples, directory) } satisfies LanguagePluginSpec
   })
@@ -42,6 +47,7 @@ export const serve = (spec: LanguagePluginSpec, options?: LanguageHostOptions) =
   Effect.gen(function* () {
     const host = yield* makeLanguageHost(options)
     const kernel = yield* makeKernel([demo, host.plugin(spec)])
+
     return { kernel, host, generation: yield* kernel.generation }
   })
 

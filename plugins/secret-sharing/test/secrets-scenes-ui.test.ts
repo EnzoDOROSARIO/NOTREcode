@@ -42,7 +42,9 @@ describe('the Secrets page from its scenes', () => {
       const play = yield* pageOn('secret-sharing-populated')
       yield* play.expect(Locator.attr('data-secret')).toHaveCount(4)
       yield* play.expect(Locator.inside(Locator.attr('data-secret', 'DISCORD_TOKEN'), Locator.attr('data-secret-grant'))).toHaveCount(2)
-      yield* play.expect(Locator.attr('data-secret-approval', 'sgr_openaifleet')).toHaveText(/claude asks to share OPENAI_API_KEY with cachyos for fleet runs/)
+      yield* play
+        .expect(Locator.attr('data-secret-approval', 'sgr_openaifleet'))
+        .toHaveText(/claude asks to share OPENAI_API_KEY with build-box for fleet runs/)
     }),
   )
 

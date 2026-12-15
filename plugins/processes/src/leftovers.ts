@@ -1,4 +1,6 @@
-import { contribute, Kernel, type KernelShape, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import {
   type LeftoverOwner,
   leftoverFailure,
@@ -46,6 +48,7 @@ export const processLeftovers = (options: { readonly owners: Owners; readonly cl
   const scan = () =>
     Effect.gen(function* () {
       const [processes, owners] = yield* Effect.all([listed, ledger], { concurrency: 'unbounded' })
+
       return processes
         .filter(record => record.status === 'orphaned')
         .map((record): Leftover => ({

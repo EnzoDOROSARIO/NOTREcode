@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, Exit, FileSystem } from 'effect'
+import { Clock, Effect, Exit, FileSystem } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { SqlClient } from 'effect/sql'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
@@ -94,7 +94,7 @@ describe('artifacts store', () => {
       const kernel = yield* artifactsKernel({ scratch: dir })
       const firstId = `sha256:${'a'.repeat(64)}`
       const secondId = `sha256:${'a'.repeat(8)}${'b'.repeat(56)}`
-      const at = Date.now()
+      const at = yield* Clock.currentTimeMillis
       // Two content digests practically never share a long prefix, so both rows are seeded; artifacts.get reads no bytes here.
       yield* Effect.scoped(
         Effect.gen(function* () {

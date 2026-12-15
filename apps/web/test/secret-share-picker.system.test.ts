@@ -2,11 +2,20 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openSession, platform, pointAtServer, seeAttached, seeText, webmcpBrowser, type Viewport } from './dev-session.ts'
-import { pairedTools } from './paired-page.ts'
-import { stopSupervisorOnClose } from './scratch-supervisor.ts'
-import { writeScreenshotReported } from './screenshot-write.ts'
-import { setupLeft } from './served-app.ts'
+import {
+  openSession,
+  pairedTools,
+  platform,
+  pointAtServer,
+  seeAttached,
+  seeText,
+  setupLeft,
+  stopSupervisorOnClose,
+  type Viewport,
+  webmcpBrowser,
+  writeScreenshotReported,
+} from '@notrecode/web-testing'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The Secrets page's share form on a real `notre serve` that coordinates a fleet: the machine field lists the fleet's
@@ -51,6 +60,7 @@ const startServe = (options: { readonly home: string; readonly env: Readonly<Rec
     )
     if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
     const endpoints = yield* Schema.decodeUnknownEffect(Endpoints)(line.value)
+
     return { child, url: endpoints.url }
   })
 
@@ -84,7 +94,7 @@ describe('web: secret sharing machine picker', () => {
           const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-secrets-' })
           const serveHome = path.join(scratch, 'serve')
           const cliHome = path.join(scratch, 'cli')
-          const webToken = `web-${crypto.randomUUID()}`
+          const webToken = `web-${WallClock.randomId()}`
           const secrets = { NOTRECODE_SECRET_WEB: webToken }
           yield* fs.makeDirectory(serveHome, { recursive: true })
           yield* fs.makeDirectory(cliHome, { recursive: true })
@@ -95,8 +105,7 @@ describe('web: secret sharing machine picker', () => {
             `${JSON.stringify(
               setupLeft({
                 participant: { id: 'owner', kind: 'human' },
-                fleet: { enabled: true },
-                plugins: { builtin: { 'secret-sharing': { enabled: true } } },
+                plugins: { builtin: { fleet: { enabled: true }, 'secret-sharing': { enabled: true } } },
                 server: {
                   port: 0,
                   tokens: [{ token: 'secret:WEB', participant: { id: 'owner', kind: 'human' } }],

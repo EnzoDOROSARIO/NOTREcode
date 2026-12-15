@@ -68,27 +68,27 @@ const decodeHeader = (bytes: Uint8Array) =>
  * The header an envelope is bound to, read without opening it: enough to refuse an expired delivery, or one for another
  * receipt, before the ciphertext is touched. Every field stays authenticated — a rewritten header makes the open fail.
  */
-export const readProvisionHeader = (envelope: SealedProvision): Effect.Effect<ProvisionEnvelopeHeader, ProvisionFailure> =>
-  Effect.gen(function* () {
-    const bytes = bytesOf(envelope.header)
-    if (bytes === undefined) return yield* invalid('the delivery header is not base64url', 'Ask the owner to send it again, then retry.')
-    return yield* decodeHeader(bytes)
-  })
+export const readProvisionHeader = Effect.fn('provision header read')(function* (
+  envelope: SealedProvision,
+): Effect.fn.Return<ProvisionEnvelopeHeader, ProvisionFailure> {
+  const bytes = bytesOf(envelope.header)
+  if (bytes === undefined) return yield* invalid('the delivery header is not base64url', 'Ask the owner to send it again, then retry.')
+  return yield* decodeHeader(bytes)
+})
 
 /** The HKDF `info`: the protocol, the receipt the envelope belongs to and the recipient's public key. */ const infoOf = (options: {
   readonly receipt: string
   readonly recipientKey: string
 }): Uint8Array => utf8.encode(`${provisionProtocolId}|${options.receipt}|${options.recipientKey}`)
 
-const deriveKey = (options: { readonly shared: Uint8Array; readonly salt: Uint8Array; readonly info: Uint8Array }) =>
-  Effect.gen(function* () {
-    const kdf = yield* Kdf.Kdf
-    return yield* kdf
-      .derive(Kdf.hkdfSha256, options.shared, { salt: options.salt, info: options.info, length: 32 })
-      .pipe(
-        Effect.mapError(() => invalid('the delivery key could not be derived', 'Retry; if it keeps failing, check the ai-accounts version on both machines.')),
-      )
-  })
+const deriveKey = Effect.fn('derive key')(function* (options: { readonly shared: Uint8Array; readonly salt: Uint8Array; readonly info: Uint8Array }) {
+  const kdf = yield* Kdf.Kdf
+  return yield* kdf
+    .derive(Kdf.hkdfSha256, options.shared, { salt: options.salt, info: options.info, length: 32 })
+    .pipe(
+      Effect.mapError(() => invalid('the delivery key could not be derived', 'Retry; if it keeps failing, check the ai-accounts version on both machines.')),
+    )
+})
 
 /**
  * Seals one credential value for one machine's public key. The value enters as a plain string and leaves as ciphertext:
@@ -133,6 +133,7 @@ export const sealProvision = (options: {
     const ciphertext = yield* aead
       .encrypt(aesKey, utf8.encode(options.value), { nonce, aad: headerBytes })
       .pipe(Effect.mapError(() => invalid('the credential could not be sealed', 'Retry; if it keeps failing, check the ai-accounts version on both machines.')))
+
     return {
       v: 1,
       header: Base64Url.encode(headerBytes),
@@ -212,5 +213,6 @@ export const openProvision = (options: {
           ),
         ),
       )
+
     return { header, value: text.decode(plaintext) }
   }).pipe(Effect.withSpan('accounts provision open'))

@@ -1,4 +1,4 @@
-$ mao plugins permissions greeter
+$ notre plugins permissions greeter
 greeter	in-process	installed
   granted  trusted
   granted trusted: runs in-process with full access; to isolate it, reinstall it without --grant trusted

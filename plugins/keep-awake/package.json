@@ -6,7 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./exposures": "./src/exposures.ts",
+    "./builtin": "./src/builtin.ts",
     "./worker-hold": "./src/worker-hold.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/chip": "./src/ui/chip.ts",

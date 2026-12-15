@@ -15,7 +15,7 @@ import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl, type PanelUrlValues } from '@notrecode/web-plugin/url-state'
-import { Clock, Context, Effect, Layer, Schema, Stream } from 'effect'
+import { Clock, Context, Effect, Layer, Record, Schema, Stream } from 'effect'
 import { BoardView, BoardViews, type Group } from '../board-view.ts'
 import { Capture } from '../capture.ts'
 import {
@@ -41,7 +41,7 @@ import { Glyphs } from './glyphs.ts'
 
 /**
  * The kanban board (`ui-metadata.ts` `boardPanel`), an Effect UI island the page loads from this plugin's `./ui/board`
- * export, built after Linear's issue views (docs/research/linear-board.md): a board, a list or dshfiles' feed of the same
+ * export, built after Linear's issue views (plugins/backlog/README.md): a board, a list or dshfiles' feed of the same
  * items, grouped by status, priority, assignee, label or parent, ordered by hand or by a property, with every option in
  * the URL. Keyboard first: j/k and arrows move the caret, x picks, Shift extends, s/p/a/l/Shift+E/Shift+D set a property
  * on the picked items, Space peeks. A drag between groups writes what the target group means; within a group it writes
@@ -63,8 +63,7 @@ export const boardUrl = PanelUrl.make({
 })
 
 /** The view the address bar names; a value this build does not know opens the default. */
-export const viewFromUrl = (values: PanelUrlValues<typeof boardUrl.fields>): BoardView =>
-  BoardViews.fromParams(Object.fromEntries(Object.entries(values).filter(([, value]) => value !== '')))
+export const viewFromUrl = (values: PanelUrlValues<typeof boardUrl.fields>): BoardView => BoardViews.fromParams(Record.filter(values, value => value !== ''))
 
 /** A property menu: what the next pick sets on the picked items (or the caret's item). */
 const MenuKind = Schema.Literals(['status', 'priority', 'assignee', 'labels', 'estimate', 'due'])
@@ -198,6 +197,7 @@ export class LoadBoard extends Command.Service<LoadBoard>()('backlog-island/Load
     Effect.gen(function* () {
       const client = yield* KernelClient
       const item = (yield* IslandParams).item ?? ''
+
       return (): Effect.Effect<BacklogReply> => readBoard(client, item)
     }),
   )
@@ -210,6 +210,7 @@ export class LoadItem extends Command.Service<LoadItem>()('backlog-island/LoadIt
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(backlogGet, { id }).pipe(
           Effect.map(detail => BacklogMessage.LoadedDetail({ detail })),
@@ -227,6 +228,7 @@ export class AskAccept extends Command.Service<AskAccept>()('backlog-island/AskA
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ id, title }: { readonly id: string; readonly title: string }) =>
         askPerson<typeof BacklogMessage.Type>(dialogs, {
           plugin: 'backlog',
@@ -249,6 +251,7 @@ export class MoveItem extends Command.Service<MoveItem>()('backlog-island/MoveIt
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, status, acceptReview }: { readonly id: string; readonly status: string; readonly acceptReview: boolean }) =>
         writeThenLoad(client)(client.invoke(backlogMove, acceptReview ? { id, status, acceptReview } : { id, status }))
     }),
@@ -262,6 +265,7 @@ export class CommentItem extends Command.Service<CommentItem>()('backlog-island/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, body }: { readonly id: string; readonly body: string }) => writeThenLoad(client)(client.invoke(backlogComment, { id, body }))
     }),
   )
@@ -274,6 +278,7 @@ class StartItem extends Command.Service<StartItem>()('backlog-island/StartItem',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) => writeThenLoad(client)(client.invoke(backlogStart, { id }))
     }),
   )
@@ -286,6 +291,7 @@ class ReconcileBoard extends Command.Service<ReconcileBoard>()('backlog-island/R
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () => writeThenLoad(client)(client.invoke(backlogReconcile, {}))
     }),
   )
@@ -302,6 +308,7 @@ export class WriteItems extends Command.Service<WriteItems>()('backlog-island/Wr
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (args: {
         readonly writes: ReadonlyArray<ItemWrite>
         readonly reorder: { readonly ids: ReadonlyArray<string>; readonly after: string | null } | null
@@ -324,6 +331,7 @@ export class CaptureItems extends Command.Service<CaptureItems>()('backlog-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ text, status }: { readonly text: string; readonly status: string }) =>
         writeThenLoad(client)(client.invoke(backlogCapture, status === '' ? { text } : { text, status }))
     }),
@@ -339,6 +347,7 @@ export class SuggestTriage extends Command.Service<SuggestTriage>()('backlog-isl
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(backlogTriage, { mode: 'preview' }).pipe(
           Effect.map(entries => BacklogMessage.Suggested({ entries })),
@@ -357,6 +366,7 @@ export class AnswerTriage extends Command.Service<AnswerTriage>()('backlog-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, mode }: { readonly id: string; readonly mode: 'apply' | 'dismiss' }) =>
         writeThenLoad(client)(client.invoke(backlogTriage, { ids: [id], mode }))
     }),
@@ -1538,7 +1548,7 @@ const horizontal = new Map<string, 'left' | 'right'>([
   ['ArrowRight', 'right'],
 ])
 
-/** The keys the board answers, Linear's set (docs/research/linear-board.md L8); anything else is left to the page. */
+/** The keys the board answers, Linear's set (plugins/backlog/README.md L8); anything else is left to the page. */
 const onKey = (current: BacklogModel, key: { key: string; shift: boolean; mod: boolean; alt: boolean; editable: boolean; at: string }): BoardStep => {
   const board = key.at === '' || key.at === current.caret ? current : { ...current, caret: key.at }
   if (key.key === 'Escape') {
@@ -1669,7 +1679,7 @@ const categoryOf = (model: BacklogModel, status: string): ColumnCategory => mode
 
 const columnName = (model: BacklogModel, status: string) => model.columns.find(column => column.id === status)?.name ?? status
 
-const priorityNames = { none: 'No priority', urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low' } satisfies Readonly<Record<Priority, string>>
+const priorityNames = { none: 'No priority', urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low' } satisfies Record.ReadonlyRecord<Priority, string>
 
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
 
@@ -2281,7 +2291,7 @@ const propertyNames = {
   estimate: 'Estimate',
   due: 'Due date',
   subs: 'Sub-items',
-} satisfies Readonly<Record<(typeof BoardViews.properties)[number], string>>
+} satisfies Record.ReadonlyRecord<(typeof BoardViews.properties)[number], string>
 
 const groupingNames = {
   status: 'Status',
@@ -2290,9 +2300,10 @@ const groupingNames = {
   label: 'Label',
   parent: 'Parent',
   none: 'No grouping',
-} satisfies Readonly<Record<(typeof BoardViews.groupings)[number], string>>
-const orderingNames = { manual: 'Manual', priority: 'Priority', created: 'Created', updated: 'Updated', due: 'Due date' } satisfies Readonly<
-  Record<(typeof BoardViews.orderings)[number], string>
+} satisfies Record.ReadonlyRecord<(typeof BoardViews.groupings)[number], string>
+const orderingNames = { manual: 'Manual', priority: 'Priority', created: 'Created', updated: 'Updated', due: 'Due date' } satisfies Record.ReadonlyRecord<
+  (typeof BoardViews.orderings)[number],
+  string
 >
 
 const checkbox = (h: Html.H<BacklogMessage>, options: { id: string; label: string; checked: boolean; toggle: BacklogMessage }) =>
@@ -2395,8 +2406,8 @@ const menuTitles = {
   labels: 'Label',
   estimate: 'Estimate',
   due: 'Due date',
-} satisfies Readonly<Record<MenuKind, string>>
-const menuKeysShown = { status: 'S', priority: 'P', assignee: 'A', labels: 'L', estimate: '⇧E', due: '⇧D' } satisfies Readonly<Record<MenuKind, string>>
+} satisfies Record.ReadonlyRecord<MenuKind, string>
+const menuKeysShown = { status: 'S', priority: 'P', assignee: 'A', labels: 'L', estimate: '⇧E', due: '⇧D' } satisfies Record.ReadonlyRecord<MenuKind, string>
 const menuHints = {
   status: '',
   priority: '',
@@ -2404,7 +2415,7 @@ const menuHints = {
   labels: 'label',
   estimate: 'points, or empty to clear',
   due: 'YYYY-MM-DD, or empty to clear',
-} satisfies Readonly<Record<MenuKind, string>>
+} satisfies Record.ReadonlyRecord<MenuKind, string>
 
 /** The picked items and the menu a key or a button opened, floating at the bottom like Linear's selection bar. */
 const pickBar = ({ h, model }: Board) => {
@@ -2740,9 +2751,10 @@ const sheet = ({ h, model }: Board) => {
     )
 }
 
-const layoutNames = { board: 'Board', list: 'List', feed: 'Feed' } satisfies Readonly<Record<(typeof BoardViews.layouts)[number], string>>
-const layoutGlyphs = { board: Glyphs.mark.board, list: Glyphs.mark.list, feed: Glyphs.mark.feed } satisfies Readonly<
-  Record<(typeof BoardViews.layouts)[number], string>
+const layoutNames = { board: 'Board', list: 'List', feed: 'Feed' } satisfies Record.ReadonlyRecord<(typeof BoardViews.layouts)[number], string>
+const layoutGlyphs = { board: Glyphs.mark.board, list: Glyphs.mark.list, feed: Glyphs.mark.feed } satisfies Record.ReadonlyRecord<
+  (typeof BoardViews.layouts)[number],
+  string
 >
 
 /** The filters a link or the display set, as chips a click removes (Linear's filter bar). */

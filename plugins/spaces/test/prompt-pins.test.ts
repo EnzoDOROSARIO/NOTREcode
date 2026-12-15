@@ -1,9 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentContext, AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '@notrecode/agent-loop'
 import { instructionsPlugin } from '@notrecode/instructions'
-import { Kernel, definePlugin, type Plugin } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, offlineModels, scriptedModels } from '@notrecode/models'
-import { builtin, builtinPlugins, local, type Runtime } from '@notrecode/runtime'
+import { builtin, local, type Runtime } from '@notrecode/runtime'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { assert, describe, it } from '@effect/vitest'
@@ -29,12 +30,13 @@ const scratch = Effect.gen(function* () {
   const home = path.join(root, 'home')
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })
+
   return { home, workspace }
 })
 
 /**
  * One local runtime on `home` with the built-ins (drafts among them) plus models (scripted), tools-core, instructions,
- * the agent loop and spaces. Deliberately no `workspace-jj` and no workspace created for any thread: this is the
+ * the agent loop and spaces. Deliberately no `workspace` and no workspace created for any thread: this is the
  * harness for the claim that a thread with no workspace still gets its pinned pages, through the installation-root
  * workspace root.
  */
@@ -65,8 +67,12 @@ const session = <A, E>(options: { readonly home: string; readonly workspace: str
       plugins: () => [agentLoopPlugin({ defaultModel: 'scripted/default' })],
     }),
   ]
-  const builtins = [...builtinPlugins, ...extra].filter(entry => entry.id !== 'spaces')
-  const runtime = local({ project: null, pluginLoad: 'off', builtins, plugins: [makeSpacesPlugin()] })
+  const runtime = local({
+    project: null,
+    pluginLoad: 'off',
+    builtins: distribution => [...distribution, ...extra].filter(entry => entry.id !== 'spaces'),
+    plugins: [makeSpacesPlugin()],
+  })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
   return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
 }

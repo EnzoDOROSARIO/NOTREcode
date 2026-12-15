@@ -1,4 +1,4 @@
-import { CallerGrant, callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel'
+import { CallerGrant, callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Effect, Option } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { type ToolchainPlan, type ToolchainUpgrade, ToolchainUpgradeRefused, toolchainUpgrade } from './contracts.ts'
@@ -64,6 +64,7 @@ const readHost = Effect.fn('toolchain read host')(function* (deps: { readonly sp
       { concurrency: 4 },
     ),
   )
+
   return { rows, managers, installers }
 })
 
@@ -98,6 +99,7 @@ export class ToolchainOperations {
   }) {
     if (Option.isNone(deps.spawner)) return { skipped: true, managers: [], tools: [], plans: [], upgrades: deps.upgrades } satisfies ToolchainPlan
     const host = yield* readHost({ spawner: deps.spawner.value, project: deps.project })
+
     return {
       skipped: false,
       managers: host.managers,
@@ -167,6 +169,7 @@ export class ToolchainOperations {
       Effect.mapError(error => refused(`${step.manager} could not start: ${error.message}`, `Run \`${step.command.join(' ')}\` yourself to see why.`)),
     )
     const [reread] = yield* Toolchain.probe({ spawner, requirements: [row] })
+
     const after = reread?.version ?? null
     const met = after !== null && Toolchain.compareVersions(after, row.minimum) >= 0
     const nextOf = () => {

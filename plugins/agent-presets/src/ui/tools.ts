@@ -8,7 +8,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { agentsList, agentsOfThread } from '@notrecode/agent-loop/contracts'
-import { Effect, Schema } from 'effect'
+import { Duration, Effect, Schema } from 'effect'
 import { agentPresetsList } from '../contracts.ts'
 
 /**
@@ -21,7 +21,7 @@ import { agentPresetsList } from '../contracts.ts'
  *
  * Owner round 37 (r37-img10) gave it DSH's model-picker grammar, kept here: one line per choice at Linear's dropdown
  * density (glyph, name, the check on the current one, a quiet Default mark), then the details of the row under the keys
- * or the pointer, as Raycast's list detail shows them. The details area has a fixed height, so moving between a short
+ * or the pointer, as Raycast's list detail shows them. The details area is as tall as the tallest listed agent's, so moving between a short
  * and a long description never moves the menu (owner round 51: hovering shifted the popover).
  */
 
@@ -63,6 +63,8 @@ export const Message = UiSchema.TaggedEnum({
     current: Schema.String,
   },
   Failed: { error: Schema.String },
+  /** The wait before the next read after a failed one is over. */
+  Retried: {},
   Toggled: { open: Schema.Boolean },
   Highlighted: { value: Schema.NullOr(Schema.String) },
   Picked: { value: Schema.String },
@@ -74,6 +76,7 @@ export class Load extends Command.Service<Load>()('agent-presets-tools/Load', { 
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
+
       const threadId = params.threadId ?? ''
       const picked = params.agent ?? ''
       // The page's pick for the next turn wins; an open thread with none names the agent its next turn runs.
@@ -85,7 +88,7 @@ export class Load extends Command.Service<Load>()('agent-presets-tools/Load', { 
               Effect.orElseSucceed(() => picked),
             )
       return () =>
-        Effect.all([client.invoke(agentsList, {}), client.invoke(agentPresetsList, {}), current]).pipe(
+        Effect.all([client.invoke(agentsList, {}), client.invoke(agentPresetsList, {}), current], { concurrency: 'unbounded' }).pipe(
           Effect.map(([agents, list, currentId]) => {
             const profiles = agents.flatMap(agent =>
               agent.external === true || agent.available === false || agent.enabled === false
@@ -122,6 +125,19 @@ export class Load extends Command.Service<Load>()('agent-presets-tools/Load', { 
 }
 
 const readWithin = '15 seconds'
+
+/** Reads after a failed one before the chip waits for a press: 5, 10, 20, 40, 60 and 60 seconds apart. */
+const maxRetries = 6
+
+/**
+ * The wait before the next read after `attempt` failed ones: a server that was slow when the tab opened answers a later
+ * read, and the chip's mark leaves with it instead of staying until someone opens the menu.
+ */
+export class Retry extends Command.Service<Retry>()('agent-presets-tools/Retry', { args: { attempt: Schema.Number }, success: Message, mode: 'switch' }) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ attempt }) => Effect.sleep(Duration.seconds(Math.min(60, 5 * 2 ** (attempt - 1)))).pipe(Effect.as(Message.Retried()))),
+  )
+}
 
 /** The refusal in the person's words, with the operation's own next step when it gave one. */
 const failure = (error: unknown, action: string) => `The agents could not be ${action}: ${describeError(error)}`
@@ -209,9 +225,15 @@ const styles = {
   list: css.class({ flex: '1 1 auto', minHeight: 0, overflowY: 'auto' }),
   entryLabel: css.class({ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   separator: css.class({ height: '1px', marginBlock: 0.5, backgroundColor: 'border' }),
-  // The details hug the row: two lines of brief at most, then the policy (owner r-y3: a one-line brief reserved an empty
-  // three-line block and made the menu 300 px tall). A long brief is cut at two lines; the Agents panel holds the whole text.
+  // The details hold every listed agent's in one cell, only the shown one visible: the area is as tall as the tallest of
+  // them, so a pointer moving between a one-line and a two-line brief never moves the rows the menu hangs above its anchor
+  // (the rows jumped under a still pointer, which then sat on another row, round and round). A menu whose briefs all take
+  // one line stays one line tall (owner r-y3: a fixed three-line block made the menu 300 px tall).
+  details: css.class({ display: 'grid' }),
+  // Two lines of brief at most, then the policy. A long brief is cut at two lines; the Agents panel holds the whole text.
   detail: css.class({
+    gridArea: '1 / 1',
+    alignSelf: 'start',
     display: 'flex',
     flexDirection: 'column',
     gap: 0.25,
@@ -220,6 +242,7 @@ const styles = {
     paddingInline: 1.75,
     paddingBlock: 0.5,
   }),
+  detailSizer: css.class({ visibility: 'hidden' }),
   detailText: css.class({ flex: 'none', maxHeight: '39px', margin: 0, overflow: 'hidden', fontSize: 'sm', lineHeight: 'tight' }),
   detailTools: css.class({
     flex: 'none',
@@ -248,6 +271,8 @@ const Model = Schema.Struct({
   highlighted: Schema.NullOr(Schema.String),
   busy: Schema.Boolean,
   error: Schema.NullOr(Schema.String),
+  /** Reads that failed in a row: the next automatic one waits longer, and none follows past `maxRetries`. */
+  failures: Schema.Number,
 })
 
 type Parts = Component.Headless.Parts<typeof Menu>
@@ -255,23 +280,37 @@ type Parts = Component.Headless.Parts<typeof Menu>
 const ToolsDef = Html.component({ name: 'ThreadAgent', model: Model, message: Message, events: IslandEvents })
 
 export const ThreadToolsNoDeps = ToolsDef.make({
-  init: $ => $.set({ threadId: '', agents: [], presets: [], current: '', open: false, highlighted: null, busy: true, error: null }).run(Load.make()),
+  init: $ =>
+    $.set({ threadId: '', agents: [], presets: [], current: '', open: false, highlighted: null, busy: true, error: null, failures: 0 }).run(Load.make()),
   update: {
     Loaded: ($, { thread, agents, presets, current }) => {
-      const next = $.evolve({ threadId: thread, agents, presets, current, busy: false, error: null })
+      const next = $.evolve({ threadId: thread, agents, presets, current, busy: false, error: null, failures: 0 })
       // A new thread runs the profile's own policy: an older tools pick drafted on the page is dropped.
       return thread === '' ? next.emit(IslandEvents.ThreadSettingDrafted({ key: presetSetting, value: null })) : next
     },
-    Failed: ($, { error }) => $.evolve({ busy: false, error }),
+    Failed: ($, { error }) => {
+      const failures = $.model.failures + 1
+      const next = $.evolve({ busy: false, error, failures })
+      return failures > maxRetries ? next : next.run(Retry.make({ attempt: failures }))
+    },
+    // A press already read them again: the waited read has nothing left to do.
+    Retried: $ => ($.model.error === null ? $.evolve({}) : $.run(Load.make())),
+    // A press on a chip that could not read the profiles reads them again at once.
     Toggled: ($, { open }) =>
       open && $.model.error !== null && $.model.agents.length === 0
         ? $.evolve({ busy: true, error: null }).run(Load.make())
         : $.evolve({ open, highlighted: null }),
     Highlighted: ($, { value }) => $.evolve({ highlighted: value }),
+    // The default profile is no role of its own: the thread runs it with nothing stored (`agent: ''`).
     Picked: ($, { value }) =>
       value === $.model.current
         ? $.evolve({ open: false })
-        : $.evolve({ current: value, open: false, error: null }).emit(IslandEvents.RunCommand({ command: 'picker.agent', input: { agent: value } })),
+        : $.evolve({ current: value, open: false, error: null }).emit(
+            IslandEvents.RunCommand({
+              command: 'picker.agent',
+              input: { agent: $.model.agents.some(agent => agent.id === value && agent.isDefault) ? '' : value },
+            }),
+          ),
   },
   view: (h, model) => {
     // Two tabs draw two of these: each popup is named by its thread, so a trigger opens its own.
@@ -305,13 +344,14 @@ export const ThreadToolsNoDeps = ToolsDef.make({
             .attr('type', 'button')
             .attr('id', `thread-tools${suffix}`)
             .attr('data-thread-tools', '')
-            .attr('aria-label', `Agent for this thread: ${label}`)
+            .attr('aria-label', model.error === null ? `Agent for this thread: ${label}` : `Agent for this thread: ${label}. ${model.error}`)
             .attr('data-tip', model.error ?? label)
             .class(styles.trigger)
             .children(
               current === undefined ? h.span.class(iconMasks.bot).attr('aria-hidden', 'true') : profileIcon(h, current),
               h.span.class(styles.label).attr('data-part', 'tools-label').children(label),
-              ...(model.error === null ? [] : [h.span.attr('role', 'alert').class(styles.mark).children('!')]),
+              // The mark's words are the trigger's label and tip: the mark alone is no message.
+              ...(model.error === null ? [] : [h.span.attr('data-part', 'tools-problem').attr('aria-hidden', 'true').class(styles.mark).children('!')]),
             ),
           menu.positioner(h.div.class(styles.positioner)).children(
             menu
@@ -334,18 +374,29 @@ export const ThreadToolsNoDeps = ToolsDef.make({
                   ),
                 ),
                 h.div.class(styles.separator),
-                shown === undefined
-                  ? null
-                  : h.div
-                      .class(styles.detail)
-                      .attr('data-agent-detail', shown.id)
-                      .children(
-                        ...(shown.description === '' ? [] : [h.p.class(styles.detailText).attr('data-agent-brief', '').children(shown.description)]),
-                        h.p
-                          .class(styles.detailTools)
-                          .attr('data-agent-policy', shown.policy ?? 'all')
-                          .children(policyLine(shown)),
-                      ),
+                shown !== undefined &&
+                  h.div.class(styles.details).children(
+                    ...ordered.map(agent =>
+                      agent.id === shown.id
+                        ? h.div
+                            .class(styles.detail)
+                            .attr('data-agent-detail', agent.id)
+                            .children(
+                              ...(agent.description === '' ? [] : [h.p.class(styles.detailText).attr('data-agent-brief', '').children(agent.description)]),
+                              h.p
+                                .class(styles.detailTools)
+                                .attr('data-agent-policy', agent.policy ?? 'all')
+                                .children(policyLine(agent)),
+                            )
+                        : h.div
+                            .class(`${styles.detail} ${styles.detailSizer}`)
+                            .attr('aria-hidden', 'true')
+                            .children(
+                              ...(agent.description === '' ? [] : [h.p.class(styles.detailText).children(agent.description)]),
+                              h.p.class(styles.detailTools).children(policyLine(agent)),
+                            ),
+                    ),
+                  ),
                 ...(model.error === null ? [] : [h.p.class(styles.alert).attr('role', 'alert').children(model.error)]),
               ),
           ),
@@ -355,6 +406,6 @@ export const ThreadToolsNoDeps = ToolsDef.make({
 })
 
 /** The control on Effect UI: its reads take this instance's thread (`local`), never a sibling island's. */
-export const ThreadTools = ThreadToolsNoDeps.pipe(Component.provide([Load.layer], { local: true }))
+export const ThreadTools = ThreadToolsNoDeps.pipe(Component.provide([Load.layer, Retry.layer], { local: true }))
 
 export default { component: ThreadTools, events: IslandEvents } satisfies IslandModule

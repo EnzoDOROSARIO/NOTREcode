@@ -5,7 +5,9 @@
  * approval guard, checkpoints, format and diagnostics finalizers and the workspace diff all see one file change.
  */
 import { FileUrls } from '@notrecode/host/paths'
-import { type ApprovalIssuerShape, ApprovalRequired, CurrentApproval, invoke, withApproval } from '@notrecode/kernel'
+import { type ApprovalIssuerShape, CurrentApproval, withApproval } from '@notrecode/kernel/approval'
+import { ApprovalRequired } from '@notrecode/kernel/errors'
+import { invoke } from '@notrecode/kernel/kernel-service'
 import { fsApplyPatch } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { CodeEditFailed, type CodeIntelSettings, type EditFile, type EditPreview, type EditRefusal, defaults } from './contracts.ts'
@@ -153,6 +155,7 @@ export class Refactor {
         Effect.map(() => true),
         Effect.catch(() => Effect.succeed(false)),
       )
+
       if (!synced) return undefined
       return { client: found.client, root, absolute: located.absolute, relative: located.relative, uri, languageId, text }
     })
@@ -203,6 +206,7 @@ export class Refactor {
           ),
         )
       }
+
       return unsynced
     })
   }
@@ -221,6 +225,7 @@ export class Refactor {
             if (stat.value.type === 'Directory') return { _tag: 'Directory' as const }
             if (Number(stat.value.size) > textLimitBytes) return { _tag: 'TooLarge' as const }
             const text = yield* Effect.option(deps.fs.readFileString(absolute))
+
             if (text._tag === 'None') return { _tag: 'Missing' as const }
             return { _tag: 'File' as const, text: text.value }
           }),
@@ -243,6 +248,7 @@ export class Refactor {
       const appliable = refused.length === 0 && plan.changes.length > 0
       yield* Effect.annotateCurrentSpan({ files: plan.changes.length, refused: refused.length })
       const editHash = appliable ? yield* WorkspaceEdits.editHashOf(plan.changes, deps.digestHex) : null
+
       return {
         changes: plan.changes,
         fullFile: exact.fullFile,
@@ -298,6 +304,7 @@ export class Refactor {
       if (prepared._tag === 'Unknown') return { position: caret }
       // The placeholder is what an editor would prefill; the preview carries the diff of that range, not the text.
       yield* Effect.annotateCurrentSpan({ placeholder: prepared.placeholder ?? null })
+
       return { position: prepared.range.start }
     })
   }
@@ -335,6 +342,7 @@ export class Refactor {
       const still = yield* Refactor.syncTouched(deps, target, second)
       yield* Effect.annotateCurrentSpan({ resynced: still.length })
       const planned = yield* Refactor.preview(deps, target, second)
+
       return {
         _tag: 'Planned' as const,
         target,
@@ -391,6 +399,7 @@ export class Refactor {
       const listed = yield* Effect.forEach(decoded, entry => Refactor.listAction(deps, target, entry.item, entry.value, timeoutMs), {
         concurrency: 1,
       })
+
       const actions = listed.flatMap(action => (action === undefined ? [] : [action]))
       return { _tag: 'Listed' as const, target, servers: [target.client.language], actions }
     })
@@ -441,6 +450,7 @@ export class Refactor {
         yield* Refactor.preview(deps, target, edit),
         unsynced.map(uri => ({ path: null, reason: `${uri} stayed out of sync with the server` })),
       )
+
       const appliable = planned.refused.length === 0 && planned.changes.length > 0
       return {
         title: value.title,
@@ -538,6 +548,7 @@ export class Refactor {
         }),
       )
       yield* Refactor.filesChanged(deps, input.planned.changes)
+
       return applied
     })
   }
@@ -548,6 +559,7 @@ export class Refactor {
       const outcome = yield* Refactor.renamePlan(deps, input)
       if (outcome._tag === 'Note') return { preview: emptyPreview(), servers: noServers, note: outcome.note }
       if (outcome._tag === 'Failed') return yield* outcome.error
+
       const empty = outcome.planned.preview.editHash === null && outcome.planned.refused.length === 0
       return { preview: outcome.planned.preview, servers: outcome.servers, note: empty ? 'the rename changes nothing' : null }
     }).pipe(
@@ -589,6 +601,7 @@ export class Refactor {
       const outcome = yield* Refactor.actionsPlan(deps, input)
       if (outcome._tag === 'Note') return { actions: [], servers: noServers, note: outcome.note }
       if (outcome._tag === 'Failed') return yield* outcome.error
+
       return {
         actions: outcome.actions.map(action => ({
           title: action.title,

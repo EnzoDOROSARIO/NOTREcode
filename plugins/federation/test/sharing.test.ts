@@ -3,7 +3,7 @@ import { joinWorker, workerPlatformLayer } from '@notrecode/fleet'
 import { runsGet, runsPlugin } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { ConfigProvider, Deferred, Effect, FileSystem, Path, Schema } from 'effect'
+import { Clock, ConfigProvider, Deferred, Effect, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   agentsRemoteDescribe,
@@ -41,6 +41,7 @@ const databaseText = (file: string) =>
     const parts = yield* Effect.forEach([file, `${file}-wal`], candidate =>
       Effect.flatMap(fs.exists(candidate), exists => (exists ? Effect.map(fs.readFile(candidate), bytes => decoder.decode(bytes)) : Effect.succeed(''))),
     )
+
     return parts.join('')
   })
 
@@ -54,6 +55,7 @@ const start = (
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: `notre-share-${name}-` })
     const databasePath = path.join(directory, `${name}.sqlite`)
     const installation = yield* startInstallation({ databasePath, federation: options.federation, plugins: options.plugins })
+
     return { ...installation, directory }
   })
 
@@ -71,6 +73,7 @@ const startWithWorker = (name: string, workerId: string) =>
       ).pipe(Effect.provide(workerPlatformLayer)),
     )
     yield* Deferred.await(joined)
+
     return installation
   })
 
@@ -156,7 +159,12 @@ describe('federation sharing: agents and workers across installations, discovery
       const secretAgent = ResourceIds.of({ owner: a.did, kind: 'agent', id: plantedKey })
       yield* leaky.kernel.invoke(
         capabilitiesAccept,
-        yield* a.kernel.invoke(capabilitiesGrant, { resource: secretAgent, grantee: carol.id, operations: ['agents.remote.describe'], ttlMs: 60_000 }),
+        yield* a.kernel.invoke(capabilitiesGrant, {
+          resource: secretAgent,
+          grantee: carol.id,
+          operations: ['federation.agents.remote.describe'],
+          ttlMs: 60_000,
+        }),
       )
       const failed = yield* Effect.flip(leaky.kernel.invoke(agentsRemoteDescribe, { agent: secretAgent }).pipe(as(carol)))
       assert.notInclude(JSON.stringify(failed), plantedKey)
@@ -263,7 +271,7 @@ describe('federation sharing: agents and workers across installations, discovery
       Effect.gen(function* () {
         const owner = yield* start('prefix')
         const resource = `notre://${owner.did.replace(/^did:key:/u, '')}/worker/seeded`
-        const at = Date.now()
+        const at = yield* Clock.currentTimeMillis
         const firstId = 'aaaaaaaa-1111-4111-8111-111111111111'
         const secondId = 'aaaaaaaa-2222-4222-8222-222222222222'
         const signed = (id: string) =>

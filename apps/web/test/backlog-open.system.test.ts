@@ -5,7 +5,7 @@ import { Console, Effect, Option, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 
 /**
- * Opening a backlog item as Linear does (owner round 28, item 13; docs/research/backlog-open-and-compose-2026-12-05.md):
+ * Opening a backlog item as Linear does (owner round 28, item 13; plugins/backlog/README.md):
  * a click opens the item page over the board, Space peeks it over the board's right, and neither moves a column — the
  * board stays laid out underneath, exactly where it was. The capture, feed and comment boxes are the page's thread
  * composer (item 12), whose typed text stays readable. The page is the scene viewer (`pnpm run sandbox`) on the
@@ -26,6 +26,7 @@ const startViewer = () =>
       Stream.runHead,
     )
     if (Option.isNone(line)) return yield* Effect.die(new Error(`the scene viewer exited with ${yield* child.exitCode} before printing its address`))
+
     return line.value.slice('ui scenes viewer: '.length).trim()
   })
 

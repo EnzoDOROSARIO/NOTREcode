@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Path } from 'effect'
 import { pluginsInstall } from '../src/contracts.ts'
 import { allowUnenforcedNetwork, scratch, session, writeGreeter } from './harness.ts'
@@ -37,6 +37,7 @@ describe('plugin manager, npm sources', () => {
           use: Effect.gen(function* () {
             const result = yield* invoke(kernel => kernel.invoke(pluginsInstall, { source: `npm:${packageDirectory}` }))
             assert.strictEqual(yield* greet('ada'), 'hello ada')
+
             return result
           }),
         })

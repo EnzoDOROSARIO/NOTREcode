@@ -1,4 +1,5 @@
-import { CurrentInvocation, Kernel } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Message, messagesList } from '@notrecode/threads/contracts'
 import { Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
 import {
@@ -15,6 +16,7 @@ import {
   maxExcerptLength,
 } from './contracts.ts'
 import type { CommentStore } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** Messages read back, newest first, to find the one a comment is on: comments land on recent messages. */
 const anchorPages = 10
@@ -63,6 +65,7 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
       Effect.map(answer => answer.profiles.find(profile => profile.participant === participant.id)?.name ?? null),
       Effect.orElseSucceed(() => null),
     )
+
     return { id: participant.id, kind: participant.kind, installation: participant.installation ?? null, name } satisfies CommentAuthor
   })
 
@@ -99,6 +102,7 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
 
   const list = Effect.fn('comments list')(function* (request: typeof commentsList.input.Type) {
     const answer = yield* snapshot(request.thread, yield* canComment(request.thread))
+
     return request.message === undefined ? answer : { ...answer, comments: answer.comments.filter(comment => comment.anchor.id === request.message) }
   })
 
@@ -116,7 +120,7 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
     const root = parent === null ? null : (existing.find(comment => comment.id === parent.parent) ?? parent)
     if (root !== null && root.anchor.id !== message.id) return yield* notFound(request.replyTo ?? '')
     const comment: Comment = {
-      id: crypto.randomUUID(),
+      id: WallClock.randomId(),
       thread: request.thread,
       anchor: root?.anchor ?? { kind: 'message', id: message.id, excerpt: excerptOf(message) },
       parent: root?.id ?? null,
@@ -129,6 +133,7 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
     }
     yield* store.insert(comment)
     yield* PubSub.publish(changes, request.thread)
+
     return comment
   })
 
@@ -150,6 +155,7 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
         const subscription = yield* PubSub.subscribe(changes)
         const may = yield* canComment(request.thread)
         const first = yield* snapshot(request.thread, may)
+
         return Stream.concat(
           Stream.make(first),
           Stream.fromSubscription(subscription).pipe(

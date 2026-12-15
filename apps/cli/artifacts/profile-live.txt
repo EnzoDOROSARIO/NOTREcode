@@ -1,5 +1,5 @@
-$ mao serve --port 0 (running) while a profile file is edited by hand
-# mao serve boots with ~/.maocode/profiles/live.json: no backlog.
+$ notre serve --port 0 (running) while a profile file is edited by hand
+# notre serve boots with ~/.notrecode/profiles/live.json: no backlog.
 server: builtins=[threads,runs,inbox,notification-routing,mcp,usage,decisions,health,triggers,delegation,goals,handoff,reviews,agent-mail,thread-notify,skills,web-tools,artifacts,backup,doctor,secrets,secret-stores,drafts,members,presence,participants,server-clients,docklayout,webmcp,web,web-app,invites,compositions,agent-plan,self-improve,agent-presets,leftovers,activity,plugin-manager,models,tools,instructions,memory,workspace,checkpoints,processes,code-intel,agent-loop,watchtower,sessions,ai-accounts,config] (generation 2)
-$ printf '…backlog.enabled=true…' > ~/.maocode/profiles/live.json  # an editor's save
+$ printf '…backlog.enabled=true…' > ~/.notrecode/profiles/live.json  # an editor's save
 server: builtins now include backlog (generation 3)

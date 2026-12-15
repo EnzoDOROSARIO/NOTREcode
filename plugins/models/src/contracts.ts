@@ -1,7 +1,7 @@
 import { RenderFormatterOutput } from '@notrecode/runtime-contracts/render-formatter-output'
 import { secretReferenceFormat } from '@notrecode/runtime-contracts/secret-reference'
 /* oxlint-disable antislop/no-export-bag -- this module is the models contract seam: every consumer (the agent loop, budgets, codemode, the SDK) reads the operation contracts and the pure `providerOf`/`modelNameOf` mappers and `ScriptedScript` from it, and a boot must read the settings Schema and the scripted-turn format from here rather than from the plugin package whose root carries the whole runtime. */
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { UsagePurpose } from '@notrecode/runtime-contracts/usage-purpose'
 import { Context, Effect, Schema } from 'effect'
 
@@ -190,6 +190,7 @@ export const ModelErrorReason = Schema.Literals([
   'overloaded',
   'server',
   'network',
+  'stalled',
   'auth',
   'quota',
   'invalid-request',
@@ -200,7 +201,7 @@ export const ModelErrorReason = Schema.Literals([
 ])
 export type ModelErrorReason = typeof ModelErrorReason.Type
 
-const retryableReasons: ReadonlySet<ModelErrorReason> = new Set(['rate-limited', 'overloaded', 'server', 'network'])
+const retryableReasons: ReadonlySet<ModelErrorReason> = new Set(['rate-limited', 'overloaded', 'server', 'network', 'stalled'])
 
 /** Never carries credentials: messages are built from the provider's error description with every resolved secret scrubbed. */
 export class ModelError extends Schema.TaggedError<ModelError>()('ModelError', {
@@ -340,6 +341,7 @@ export const modelsListRender = defineOperation({
 export const modelsList = defineOperation({
   id: 'models.list',
   kind: 'query',
+  exposure: ['ui'],
   description: 'Language models the installed providers offer, with prices and whether an account is configured for them.',
   input: Schema.Struct({
     provider: Schema.optionalKey(Schema.String),
@@ -419,12 +421,23 @@ export type ModelRecommendation = typeof ModelRecommendation.Type
 export const modelsRecommend = defineOperation({
   id: 'models.recommend',
   kind: 'query',
+  exposure: ['default'],
   description:
     'A cheap default model from what is available (an account is configured for it): the lowest input plus output price, priced models first; with none available, a test fallback when one is loaded, else null and how to add an account. `vision: true` considers only models that read images. Reads models.list only.',
   input: Schema.Struct({
     vision: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Only models that read images (what `vision.look` runs on).' }),
   }),
   output: ModelRecommendation,
+})
+
+export const modelsReadiness = defineOperation({
+  id: 'models.readiness',
+  kind: 'query',
+  exposure: ['default'],
+  description:
+    'Whether a turn can answer here, in words: `model` names what a turn would reach (a model, the subscriptions that answer, or that nothing does), and `verdict` is the one command that changes it, or null when a turn answers. Reads models.recommend and onboarding.status. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ model: Schema.String, verdict: Schema.NullOr(Schema.String) }),
 })
 
 export const modelsInvoke = defineOperation({
@@ -442,6 +455,7 @@ export const modelsInvoke = defineOperation({
 export const modelsLimits = defineOperation({
   id: 'models.limits',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Context window and maximum output of a model from the model catalog (models.dev snapshot, or the last models.catalog.refresh). Null when the catalog does not know it.',
   input: Schema.Struct({ model: Schema.String }),
@@ -470,6 +484,7 @@ export type CatalogRefresh = typeof CatalogRefresh.Type
 export const modelsCatalogRefresh = defineOperation({
   id: 'models.catalog.refresh',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Read the model catalog (models.dev JSON) and remember every context window, maximum output and price it lists, over the bundled snapshot. Fetches over the network; runs only when the user asked.',
   input: Schema.Struct({}),

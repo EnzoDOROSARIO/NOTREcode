@@ -1,4 +1,4 @@
-$ mao tui, tmux 80x24, after Ctrl+Q: the shell, with typed text echoed again
+$ notre tui, tmux 80x24, after Ctrl+Q: the shell, with typed text echoed again
 
-mao tui exited
+notre tui exited
 echo is back

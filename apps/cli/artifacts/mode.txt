@@ -1,3 +1,3 @@
-$ mao mode <thread> plan
+$ notre mode <thread> plan
 <id>	plan mode (was build)
-read-only: the agent explores and answers with a plan; approve it with `mao plan approve`
+read-only: the agent explores and answers with a plan; approve it with `notre plan approve`

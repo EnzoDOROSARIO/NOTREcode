@@ -1,0 +1,2 @@
+$ notre compositions approve <proposal> --yes
+proposal <proposal> approved by human:local: composition v2 · generation 3

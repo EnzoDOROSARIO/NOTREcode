@@ -72,33 +72,33 @@ const decode = (bytes: Uint8Array, contentType: string) =>
   )
 
 /** Reads at most `maxBytes` of the body; reading stops there and the request scope aborts the rest of the transfer. */
-const readCapped = (response: HttpClientResponse.HttpClientResponse, maxBytes: number) =>
-  Effect.gen(function* () {
-    const chunks: Array<Uint8Array> = []
-    let size = 0
-    let truncated = false
-    yield* Stream.runForEachWhile(response.stream, chunk =>
-      Effect.sync(() => {
-        const room = maxBytes - size
-        if (chunk.byteLength > room) {
-          chunks.push(chunk.subarray(0, room))
-          size += room
-          truncated = true
-          return false
-        }
-        chunks.push(chunk)
-        size += chunk.byteLength
-        return true
-      }),
-    )
-    const body = new Uint8Array(size)
-    let offset = 0
-    for (const chunk of chunks) {
-      body.set(chunk, offset)
-      offset += chunk.byteLength
-    }
-    return { body, truncated }
-  })
+const readCapped = Effect.fn('capped read')(function* (response: HttpClientResponse.HttpClientResponse, maxBytes: number) {
+  const chunks: Array<Uint8Array> = []
+  let size = 0
+  let truncated = false
+  yield* Stream.runForEachWhile(response.stream, chunk =>
+    Effect.sync(() => {
+      const room = maxBytes - size
+      if (chunk.byteLength > room) {
+        chunks.push(chunk.subarray(0, room))
+        size += room
+        truncated = true
+        return false
+      }
+      chunks.push(chunk)
+      size += chunk.byteLength
+      return true
+    }),
+  )
+
+  const body = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) {
+    body.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return { body, truncated }
+})
 
 /** `parse5` (through `html-markdown.ts`) loads on the first HTML view, never at boot (plans/03-harness.md "Performance budgets"). */
 const formatted = (fetched: Fetched, format: FetchFormat): Effect.Effect<Extracted> => {
@@ -111,199 +111,198 @@ const formatted = (fetched: Fetched, format: FetchFormat): Effect.Effect<Extract
 }
 
 /** `web.fetch`: the SSRF-guarded, bounded, cached fetch. One instance per plugin generation owns its cache. */
-export const makeFetcher = (settings: FetchSettings) =>
-  Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient
-    const cache = new Map<string, CacheEntry>()
+export const makeFetcher = Effect.fn('fetcher make')(function* (settings: FetchSettings) {
+  const client = yield* HttpClient.HttpClient
+  const cache = new Map<string, CacheEntry>()
 
-    const remember = (key: string, entry: CacheEntry) => {
-      if (settings.cacheEntries === 0) return
-      cache.delete(key)
-      cache.set(key, entry)
-      while (cache.size > settings.cacheEntries) {
-        const oldest = cache.keys().next()
-        if (oldest.done === true) break
-        cache.delete(oldest.value)
-      }
+  const remember = (key: string, entry: CacheEntry) => {
+    if (settings.cacheEntries === 0) return
+    cache.delete(key)
+    cache.set(key, entry)
+    while (cache.size > settings.cacheEntries) {
+      const oldest = cache.keys().next()
+      if (oldest.done === true) break
+      cache.delete(oldest.value)
     }
+  }
 
-    const parseUrl = (raw: string) => {
-      if (!URL.canParse(raw)) return Effect.fail(failure(raw, 'invalid-url', `${raw} is not a URL`, 'Pass an absolute http:// or https:// URL.'))
-      const url = new URL(raw)
-      if (url.protocol !== 'http:' && url.protocol !== 'https:')
-        return Effect.fail(
-          failure(raw, 'invalid-url', `${url.protocol} URLs cannot be fetched`, 'Pass an http:// or https:// URL; read local files with fs.read.'),
-        )
-      url.hash = ''
-      return Effect.succeed(url)
-    }
-
-    const guard = (requested: string, url: URL) =>
-      Effect.flatMap(checkUrl({ url, allow: settings.allow }), verdict =>
-        verdict._tag === 'Allowed'
-          ? Effect.void
-          : Effect.fail(
-              failure(
-                requested,
-                'blocked',
-                `refused to fetch ${url.toString()}: ${verdict.reason}`,
-                `web.fetch only reaches public addresses. To reach this host on purpose, add "${url.hostname}" (or its CIDR range) to ${settingsHint}.allowHosts.`,
-              ),
-            ),
+  const parseUrl = (raw: string) => {
+    if (!URL.canParse(raw)) return Effect.fail(failure(raw, 'invalid-url', `${raw} is not a URL`, 'Pass an absolute http:// or https:// URL.'))
+    const url = new URL(raw)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:')
+      return Effect.fail(
+        failure(raw, 'invalid-url', `${url.protocol} URLs cannot be fetched`, 'Pass an http:// or https:// URL; read local files with fs.read.'),
       )
+    url.hash = ''
+    return Effect.succeed(url)
+  }
 
-    /** Follows redirects by hand so every hop passes the guard; `cached` adds validators to the first request only. */
-    const download = (requested: string, start: URL, cached: CacheEntry | undefined) =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const scoped = HttpClient.withScope(client)
-          const redirects: Array<string> = []
-          let url = start
-          for (;;) {
-            yield* guard(requested, url)
-            const headers = new Map([
-              ['user-agent', settings.userAgent],
-              ['accept', 'text/html,application/xhtml+xml,text/plain;q=0.9,application/json;q=0.8,*/*;q=0.5'],
-            ])
-            if (cached !== undefined && redirects.length === 0) {
-              if (cached.etag !== undefined) headers.set('if-none-match', cached.etag)
-              if (cached.lastModified !== undefined) headers.set('if-modified-since', cached.lastModified)
-            }
-            const request = HttpClientRequest.get(url).pipe(HttpClientRequest.setHeaders(headers))
-            const response = yield* scoped
-              .execute(request)
-              .pipe(
-                Effect.mapError(error =>
-                  failure(requested, 'network', `fetching ${url.host} failed: ${error.message}`, 'Check the URL and the network, then retry.'),
-                ),
-              )
-            if (response.status === 304 && cached !== undefined && redirects.length === 0) return { _tag: 'NotModified' as const, response }
-            const location = response.headers['location']
-            if (redirectStatuses.has(response.status) && location !== undefined) {
-              if (redirects.length >= settings.maxRedirects)
-                return yield* failure(
-                  requested,
-                  'too-many-redirects',
-                  `${requested} redirected more than ${settings.maxRedirects} times`,
-                  `Fetch the last URL directly (${url.toString()}), or raise ${settingsHint}.maxRedirects.`,
-                )
-              const next = URL.canParse(location, url) ? new URL(location, url) : undefined
-              if (next === undefined || (next.protocol !== 'http:' && next.protocol !== 'https:'))
-                return yield* failure(
-                  requested,
-                  'invalid-url',
-                  `${url.host} redirected to an invalid location`,
-                  'Open the URL in a browser to see where it leads.',
-                )
-              next.hash = ''
-              redirects.push(next.toString())
-              url = next
-              continue
-            }
-            if (response.status >= 400)
-              return yield* failure(
-                requested,
-                'http-status',
-                `${url.host} answered HTTP ${response.status}`,
-                response.status === 401 || response.status === 403
-                  ? 'The page needs a login web.fetch does not have; find a public source.'
-                  : 'Check the URL, or search for the page with web.search.',
-              )
-            const contentType = response.headers['content-type'] ?? ''
-            const type = mediaType(contentType)
-            if (!isTextual(type) && !isHtml(type))
-              return yield* failure(
-                requested,
-                'unsupported-content',
-                `${url.toString()} is ${type}, not text`,
-                'web.fetch reads HTML, text, JSON and XML. Download binary files with a shell command instead.',
-              )
-            const read = yield* readCapped(response, settings.maxBytes).pipe(
+  const guard = (requested: string, url: URL) =>
+    Effect.flatMap(checkUrl({ url, allow: settings.allow }), verdict =>
+      verdict._tag === 'Allowed'
+        ? Effect.void
+        : Effect.fail(
+            failure(
+              requested,
+              'blocked',
+              `refused to fetch ${url.toString()}: ${verdict.reason}`,
+              `web.fetch only reaches public addresses. To reach this host on purpose, add "${url.hostname}" (or its CIDR range) to ${settingsHint}.allowHosts.`,
+            ),
+          ),
+    )
+
+  /** Follows redirects by hand so every hop passes the guard; `cached` adds validators to the first request only. */
+  const download = (requested: string, start: URL, cached: CacheEntry | undefined) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const scoped = HttpClient.withScope(client)
+        const redirects: Array<string> = []
+        let url = start
+        for (;;) {
+          yield* guard(requested, url)
+          const headers = new Map([
+            ['user-agent', settings.userAgent],
+            ['accept', 'text/html,application/xhtml+xml,text/plain;q=0.9,application/json;q=0.8,*/*;q=0.5'],
+          ])
+          if (cached !== undefined && redirects.length === 0) {
+            if (cached.etag !== undefined) headers.set('if-none-match', cached.etag)
+            if (cached.lastModified !== undefined) headers.set('if-modified-since', cached.lastModified)
+          }
+          const request = HttpClientRequest.get(url).pipe(HttpClientRequest.setHeaders(headers))
+          const response = yield* scoped
+            .execute(request)
+            .pipe(
               Effect.mapError(error =>
-                failure(requested, 'network', `reading ${url.host} failed: ${error.message}`, 'Retry; the server closed the connection.'),
+                failure(requested, 'network', `fetching ${url.host} failed: ${error.message}`, 'Check the URL and the network, then retry.'),
               ),
             )
-            const fetched: Fetched = {
-              finalUrl: url.toString(),
-              status: response.status,
-              contentType,
-              body: yield* decode(read.body, contentType),
-              bytes: read.body.byteLength,
-              truncated: read.truncated,
-              redirects,
-            }
-            return { _tag: 'Fetched' as const, fetched, etag: response.headers['etag'], lastModified: response.headers['last-modified'] }
+          if (response.status === 304 && cached !== undefined && redirects.length === 0) return { _tag: 'NotModified' as const, response }
+          const location = response.headers['location']
+          if (redirectStatuses.has(response.status) && location !== undefined) {
+            if (redirects.length >= settings.maxRedirects)
+              return yield* failure(
+                requested,
+                'too-many-redirects',
+                `${requested} redirected more than ${settings.maxRedirects} times`,
+                `Fetch the last URL directly (${url.toString()}), or raise ${settingsHint}.maxRedirects.`,
+              )
+            const next = URL.canParse(location, url) ? new URL(location, url) : undefined
+            if (next === undefined || (next.protocol !== 'http:' && next.protocol !== 'https:'))
+              return yield* failure(
+                requested,
+                'invalid-url',
+                `${url.host} redirected to an invalid location`,
+                'Open the URL in a browser to see where it leads.',
+              )
+            next.hash = ''
+            redirects.push(next.toString())
+            url = next
+            continue
           }
+          if (response.status >= 400)
+            return yield* failure(
+              requested,
+              'http-status',
+              `${url.host} answered HTTP ${response.status}`,
+              response.status === 401 || response.status === 403
+                ? 'The page needs a login web.fetch does not have; find a public source.'
+                : 'Check the URL, or search for the page with web.search.',
+            )
+          const contentType = response.headers['content-type'] ?? ''
+          const type = mediaType(contentType)
+          if (!isTextual(type) && !isHtml(type))
+            return yield* failure(
+              requested,
+              'unsupported-content',
+              `${url.toString()} is ${type}, not text`,
+              'web.fetch reads HTML, text, JSON and XML. Download binary files with a shell command instead.',
+            )
+          const read = yield* readCapped(response, settings.maxBytes).pipe(
+            Effect.mapError(error => failure(requested, 'network', `reading ${url.host} failed: ${error.message}`, 'Retry; the server closed the connection.')),
+          )
+          const fetched: Fetched = {
+            finalUrl: url.toString(),
+            status: response.status,
+            contentType,
+            body: yield* decode(read.body, contentType),
+            bytes: read.body.byteLength,
+            truncated: read.truncated,
+            redirects,
+          }
+          return { _tag: 'Fetched' as const, fetched, etag: response.headers['etag'], lastModified: response.headers['last-modified'] }
+        }
+      }),
+    ).pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: 'manual' }))
+
+  const answer = (fetched: Fetched, cache: CacheState) => ({ fetched, cache })
+
+  const load = (requested: string, url: URL, fresh: boolean) =>
+    Effect.gen(function* () {
+      const key = url.toString()
+      const now = yield* Clock.currentTimeMillis
+      const cached = settings.cacheEntries === 0 ? undefined : cache.get(key)
+      if (cached !== undefined && !fresh && now - cached.storedAt < settings.cacheMillis) {
+        remember(key, cached)
+        return answer(cached.fetched, 'hit')
+      }
+      const usable = cached !== undefined && (cached.etag !== undefined || cached.lastModified !== undefined) ? cached : undefined
+      const outcome = yield* download(requested, url, usable)
+      if (outcome._tag === 'NotModified' && usable !== undefined) {
+        remember(key, { ...usable, storedAt: now })
+        return answer(usable.fetched, 'revalidated')
+      }
+      if (outcome._tag === 'NotModified')
+        return yield* failure(requested, 'http-status', `${url.host} answered 304 to an unconditional request`, 'Retry with fresh: true.')
+
+      remember(key, { fetched: outcome.fetched, etag: outcome.etag, lastModified: outcome.lastModified, storedAt: now })
+      return answer(outcome.fetched, 'miss')
+    })
+
+  const fetch = (input: FetchInput) =>
+    Effect.gen(function* () {
+      const url = yield* parseUrl(input.url)
+      yield* Effect.annotateCurrentSpan({ host: url.host })
+      const loaded = yield* load(input.url, url, input.fresh === true).pipe(
+        Effect.timeoutOrElse({
+          duration: Duration.millis(settings.timeoutMillis),
+          orElse: () =>
+            Effect.fail(
+              failure(
+                input.url,
+                'timeout',
+                `${url.host} did not answer within ${settings.timeoutMillis} ms`,
+                `Retry later, or raise ${settingsHint}.timeoutMillis.`,
+              ),
+            ),
         }),
-      ).pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: 'manual' }))
-
-    const answer = (fetched: Fetched, cache: CacheState) => ({ fetched, cache })
-
-    const load = (requested: string, url: URL, fresh: boolean) =>
-      Effect.gen(function* () {
-        const key = url.toString()
-        const now = yield* Clock.currentTimeMillis
-        const cached = settings.cacheEntries === 0 ? undefined : cache.get(key)
-        if (cached !== undefined && !fresh && now - cached.storedAt < settings.cacheMillis) {
-          remember(key, cached)
-          return answer(cached.fetched, 'hit')
-        }
-        const usable = cached !== undefined && (cached.etag !== undefined || cached.lastModified !== undefined) ? cached : undefined
-        const outcome = yield* download(requested, url, usable)
-        if (outcome._tag === 'NotModified' && usable !== undefined) {
-          remember(key, { ...usable, storedAt: now })
-          return answer(usable.fetched, 'revalidated')
-        }
-        if (outcome._tag === 'NotModified')
-          return yield* failure(requested, 'http-status', `${url.host} answered 304 to an unconditional request`, 'Retry with fresh: true.')
-        remember(key, { fetched: outcome.fetched, etag: outcome.etag, lastModified: outcome.lastModified, storedAt: now })
-        return answer(outcome.fetched, 'miss')
+      )
+      const format = input.format ?? 'markdown'
+      const view = yield* formatted(loaded.fetched, format)
+      const maxChars = Math.min(input.maxChars ?? settings.maxChars, settings.maxChars)
+      const cut = view.content.length > maxChars
+      yield* Effect.annotateCurrentSpan({
+        status: loaded.fetched.status,
+        bytes: loaded.fetched.bytes,
+        redirects: loaded.fetched.redirects.length,
+        cache: loaded.cache,
       })
 
-    const fetch = (input: FetchInput) =>
-      Effect.gen(function* () {
-        const url = yield* parseUrl(input.url)
-        yield* Effect.annotateCurrentSpan({ host: url.host })
-        const loaded = yield* load(input.url, url, input.fresh === true).pipe(
-          Effect.timeoutOrElse({
-            duration: Duration.millis(settings.timeoutMillis),
-            orElse: () =>
-              Effect.fail(
-                failure(
-                  input.url,
-                  'timeout',
-                  `${url.host} did not answer within ${settings.timeoutMillis} ms`,
-                  `Retry later, or raise ${settingsHint}.timeoutMillis.`,
-                ),
-              ),
-          }),
-        )
-        const format = input.format ?? 'markdown'
-        const view = yield* formatted(loaded.fetched, format)
-        const maxChars = Math.min(input.maxChars ?? settings.maxChars, settings.maxChars)
-        const cut = view.content.length > maxChars
-        yield* Effect.annotateCurrentSpan({
-          status: loaded.fetched.status,
-          bytes: loaded.fetched.bytes,
-          redirects: loaded.fetched.redirects.length,
-          cache: loaded.cache,
-        })
-        const result: FetchResult = {
-          url: input.url,
-          finalUrl: loaded.fetched.finalUrl,
-          status: loaded.fetched.status,
-          contentType: loaded.fetched.contentType,
-          title: view.title,
-          format,
-          content: cut ? view.content.slice(0, maxChars) : view.content,
-          bytes: loaded.fetched.bytes,
-          truncated: loaded.fetched.truncated || cut,
-          redirects: loaded.fetched.redirects,
-          cache: loaded.cache,
-          untrusted: true,
-        }
-        return result
-      }).pipe(Effect.withSpan('web fetch'))
+      const result: FetchResult = {
+        url: input.url,
+        finalUrl: loaded.fetched.finalUrl,
+        status: loaded.fetched.status,
+        contentType: loaded.fetched.contentType,
+        title: view.title,
+        format,
+        content: cut ? view.content.slice(0, maxChars) : view.content,
+        bytes: loaded.fetched.bytes,
+        truncated: loaded.fetched.truncated || cut,
+        redirects: loaded.fetched.redirects,
+        cache: loaded.cache,
+        untrusted: true,
+      }
+      return result
+    }).pipe(Effect.withSpan('web fetch'))
 
-    return { fetch }
-  })
+  return { fetch }
+})

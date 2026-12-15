@@ -1,7 +1,7 @@
 # Dogfood G15 — a reference named `empty`
 
 What this records: the real bug, the red run on unchanged source, the fix, the frames, and one real agent session
-(maocode's own brief handed to an already authorized model) given the same task on a scratch copy.
+(notrecode's own brief handed to an already authorized model) given the same task on a scratch copy.
 
 ## The bug
 
@@ -9,11 +9,11 @@ What this records: the real bug, the red run on unchanged source, the fix, the f
 "is this row a saved reference?" from the row key alone:
 
 ```ts
-if (row.key === 'empty') throw new Error('there is no saved reference yet: save one with `mao references save <name> <dir-or-git-url>`')
+if (row.key === 'empty') throw new Error('there is no saved reference yet: save one with `notre references save <name> <dir-or-git-url>`')
 ```
 
 The name `empty` is legal (`ReferenceName` in `plugins/references/src/contracts.ts` is
-`/^[a-z0-9][a-z0-9._-]{0,47}$/u`), and a saved reference's key was its own name, so `mao references save empty <dir>`
+`/^[a-z0-9][a-z0-9._-]{0,47}$/u`), and a saved reference's key was its own name, so `notre references save empty <dir>`
 produced a row the screen read as the empty state: `a`, `d` and `x` all answered "there is no saved reference yet"
 instead of attaching, detaching or removing the reference, and the agent was told to rename a directory that was
 already saved. The name is real and reachable from the CLI, the MCP tool and the agent's own `references.save`.
@@ -25,7 +25,7 @@ already saved. The name is real and reachable from the CLI, the MCP tool and the
 ```
 × attaches, detaches and is removed under its own name, while an empty list keeps its own row
   AssertionError: the row is a saved reference, so `a` attaches it instead of saying nothing is saved:
-    expected 'there is no saved reference yet: save one with `mao references save <name> <dir-or-git-url>`' to equal ''
+    expected 'there is no saved reference yet: save one with `notre references save <name> <dir-or-git-url>`' to equal ''
 ```
 
 The test saves a directory reference named `empty` through the real `references.save`, opens `/references`, presses `a`,
@@ -53,22 +53,22 @@ The fix is three lines of shape and one of policy:
 
 ## Frames
 
-Written by `MAOCODE_SCREENSHOTS=1 pnpm exec vitest run apps/tui/test/reference-sentinel.test.ts`, 80×24:
+Written by `NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run apps/tui/test/reference-sentinel.test.ts`, 80×24:
 
 | file                               | what it shows                                                                                  |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `sentinel-listed-80x24.txt`        | `References · 1`, `› ○ empty    directory · /tmp/maocode-tui-ref-sentinel/outside`             |
+| `sentinel-listed-80x24.txt`        | `References · 1`, `› ○ empty    directory · /tmp/notrecode-tui-ref-sentinel/outside`           |
 | `sentinel-attached-80x24.txt`      | after `a`: `● empty`, the thread reads it                                                      |
 | `sentinel-armed-80x24.txt`         | after `x`: `press x again to run it · any other key cancels`                                   |
 | `sentinel-removed-80x24.txt`       | the `references.remove` result: `removed: no thread reads it any more`                         |
-| `sentinel-empty-80x24.txt`         | nothing saved: `No saved reference yet  mao references save <name> <dir-or-git-url>`           |
+| `sentinel-empty-80x24.txt`         | nothing saved: `No saved reference yet  notre references save <name> <dir-or-git-url>`         |
 | `sentinel-empty-refused-80x24.txt` | `a` on that row: `! there is no saved reference yet: save one with …`, truncated at 80 columns |
 
 ## The agent session
 
 - Scratch: `/tmp/g15-scratch`, holding the unfixed `plugins/references/src/tui/references.ts` from `main@origin`,
   `plugins/references/src/contracts.ts` (for `ReferenceName`) and this order's test. Home `~/.vibe` untouched; the live
-  `~/.maocode` was never written.
+  `~/.notrecode` was never written.
 - Route: `vibe -p "$(cat /tmp/g15-brief.md)" --workdir /tmp/g15-scratch --trust --max-turns 30 --max-price 0.5
   --time-limit 240 --output-dir /tmp/g15-scratch-out`, on the Mistral account this machine already had (no new
   credential, no token read). Vibe 3.1.5, model `deepseek-v4-1-flash-1017`, 15 steps, 251 589 input + 4 141 output
@@ -110,7 +110,7 @@ Its answer, verbatim:
 >    decoding that union.
 >
 > 2. **`nameOf` reads the variant, not the key.** `data.state === 'empty'` throws the "there is no saved reference yet:
->    save one with `mao references save <name> <dir-or-git-url>`" hint; otherwise it returns `data.name` — so a real
+>    save one with `notre references save <name> <dir-or-git-url>`" hint; otherwise it returns `data.name` — so a real
 >    reference named `empty` now yields `'empty'`. `threadOf` reads `thread` the same way, unchanged in behaviour.
 >
 > 3. **Saved rows are namespaced in `rows`**: `key: reference:${reference.name}`, and the empty row keeps
@@ -152,5 +152,5 @@ variant, which no key reads: `referenceOf` refuses the empty row before any thre
    capabilities the prompt assumed it had.
 2. Nothing hands an agent a runnable slice: the scratch copy has no dependencies, so the test it was given could not be
    run and its answer is a reading, not a proof. The same gap as E13 (`e2-config-filtered`).
-3. The name is reachable from every channel, but only the TUI half had the collision: `mao references save empty <dir>`
-   then `mao references attach empty` always worked, which is what makes this a screen bug and not a storage one.
+3. The name is reachable from every channel, but only the TUI half had the collision: `notre references save empty <dir>`
+   then `notre references attach empty` always worked, which is what makes this a screen bug and not a storage one.

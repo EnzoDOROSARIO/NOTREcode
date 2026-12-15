@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Schema } from 'effect'
 
 /**
@@ -53,6 +53,7 @@ export class Presence {
         if (Option.isNone(decoded)) continue
         found.set(thread, Presence.count(decoded.value))
       }
+
       return found
     })
 }

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Quote } from '@notrecode/threads/contracts'
 import { CopiedMessages } from '@notrecode/web-plugin/clipboard'
-import { messageCopyPayload, messageCopyTip } from '../src/web/views/message-copy.ts'
+import { messageCopyPayload, messageCopyTip } from '@notrecode/threads/web/message-copy'
 
 /**
  * What a message's Copy puts on the clipboard: the Markdown with its text, the passages it quotes (annotations) and its

@@ -2,7 +2,7 @@ import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeStdio from '@effect/platform-node/NodeStdio'
 import { Console, Effect, Layer, Schema, Stdio } from 'effect'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { notesPlugin } from './src/contracts.ts'
 import { serveGateway } from './src/http-gateway.ts'
 import { measureOverhead } from './src/overhead.bench.ts'
@@ -16,6 +16,7 @@ const measureGateway = (gatewayCalls: number) =>
       const kernel = yield* makeKernel([notesPlugin, pyTextPlugin()])
       const server = yield* serveGateway(kernel)
       const stdout = yield* runPython({ args: ['client_demo.py', server.url, String(gatewayCalls)] })
+
       const report = Schema.decodeUnknownSync(
         Schema.fromJsonString(Schema.Struct({ latency: Schema.Struct({ calls: Schema.Number, perCallUs: Schema.Number }) })),
       )(stdout)

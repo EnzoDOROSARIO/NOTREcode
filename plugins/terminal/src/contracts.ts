@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { ProcessesError, processStatuses, TerminalSize } from '@notrecode/processes/contracts'
 import { Schema } from 'effect'
 
@@ -34,6 +34,7 @@ export type TerminalError = typeof TerminalError.Type
 export const terminalOpen = defineOperation({
   id: 'terminal.open',
   kind: 'mutation',
+  exposure: ['admin'],
   description: `Opens a login shell on a terminal of \`size\` in the thread's workspace (or \`cwd\`), owned by the processes supervisor so it survives page reloads and server restarts. Owner only. ${mutates}`,
   input: Schema.Struct({
     thread: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))).annotate({
@@ -52,6 +53,7 @@ export const terminalOpen = defineOperation({
 export const terminalList = defineOperation({
   id: 'terminal.list',
   kind: 'query',
+  exposure: ['admin'],
   description: 'The terminals this installation runs or ran, newest first; `thread` keeps that thread’s. Owner only. Read-only.',
   input: Schema.Struct({ thread: Schema.optionalKey(Schema.String).annotate({ description: 'Only this thread’s terminals.' }) }),
   output: Schema.Array(Terminal),
@@ -61,6 +63,7 @@ export const terminalList = defineOperation({
 export const terminalInput = defineOperation({
   id: 'terminal.input',
   kind: 'mutation',
+  exposure: ['admin'],
   description: `Types into a terminal: \`data\` is what a keyboard sends (\`\\r\` is Enter, \`\\u0003\` is Ctrl+C). Owner only. ${mutates}`,
   input: Schema.Struct({
     name: TerminalName,
@@ -73,6 +76,7 @@ export const terminalInput = defineOperation({
 export const terminalResize = defineOperation({
   id: 'terminal.resize',
   kind: 'mutation',
+  exposure: ['admin'],
   description: `Sets a terminal's size in cells, as its panel does when it changes size. Owner only. ${mutates}`,
   input: Schema.Struct({ name: TerminalName, size: TerminalSize }),
   output: Schema.Struct({}),
@@ -95,6 +99,7 @@ export type TerminalEvent = typeof TerminalEvent.Type
 export const terminalFollow = defineOperation({
   id: 'terminal.follow',
   kind: 'subscription',
+  exposure: ['admin'],
   description:
     'Follows a terminal’s output byte for byte, escapes included: the recent screen first (or from `from`), then each new chunk, `Running` whenever what the shell runs in the foreground changes, then `Ended` once the shell is gone. Owner only.',
   input: Schema.Struct({
@@ -110,6 +115,7 @@ export const terminalFollow = defineOperation({
 export const terminalClose = defineOperation({
   id: 'terminal.close',
   kind: 'mutation',
+  exposure: ['admin'],
   description: `Closes a terminal: hangs up its shell and ends what it started. Its output stays readable with \`processes.logs\`. Owner only. ${mutates}`,
   input: Schema.Struct({ name: TerminalName }),
   output: Terminal,

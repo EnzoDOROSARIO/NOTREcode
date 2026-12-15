@@ -24,5 +24,5 @@ the epoch; `0` while a call still streams, which draws nothing):
 2. `timeline.rail.meta` — on the turn rail's card, beside the turn's kind, `{ threadId, at }`.
 
 One Effect UI island per style (`./ui/absolute`, `./ui/relative`), so the page loads only the configured one. It adds no
-operation and no table. Proof: `test/timestamps.test.ts` and `apps/web/test/timeline-long.system.test.ts`, screenshots
+operation and no table. Proof: `test/timestamps.test.ts` and `plugins/timestamps/test/timeline-long.system.test.ts`, screenshots
 in `apps/web/artifacts/timeline/`.

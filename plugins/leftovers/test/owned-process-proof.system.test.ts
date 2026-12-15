@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, type PlatformError, Path, Stream } from 'effect'
 import { leftoversList, leftoversOwn, leftoversRemove } from '../src/contracts.ts'
@@ -28,6 +29,7 @@ const fixture = () =>
     yield* fs.makeDirectory(home, { recursive: true })
     const script = path.join(dir, 'sleeper.mjs')
     yield* fs.writeFileString(script, sleeper)
+
     return { dir, home, script, fs, path }
   })
 
@@ -41,6 +43,7 @@ const commandOf = (pid: number) =>
         return yield* Stream.mkString(Stream.decodeText(handle.stdout))
       }),
     )
+
     return text.trim()
   })
 
@@ -67,6 +70,7 @@ const child = (script: string, args: ReadonlyArray<string>) =>
     )
     // The child's own first line is the readiness signal: by the time it is written, `ps` reports its full command line.
     yield* Stream.runHead(Stream.decodeText(handle.stdout))
+
     return Number(handle.pid)
   })
 

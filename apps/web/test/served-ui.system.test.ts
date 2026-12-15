@@ -2,9 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { servedBundle, setupLeft } from './served-app.ts'
-import { platform } from './dev-session.ts'
-import { writeScreenshotReported } from './screenshot-write.ts'
+import { openThreads, platform, servedBundle, setupLeft, writeScreenshotReported } from '@notrecode/web-testing'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The served UI on the real thing, two processes plus a browser. Process 1 is the built CLI bundle (`--no-binaries`),
@@ -54,6 +53,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
       Stream.runHead,
     )
     if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
+
     return { child, url: line.value }
   })
 
@@ -86,6 +86,7 @@ const mintLink = (options: { readonly url: string; readonly token: string }) =>
     const decoded: unknown = JSON.parse(body)
     if (typeof decoded !== 'object' || decoded === null || !('link' in decoded) || typeof decoded.link !== 'string')
       return yield* Effect.die(new Error(`web.login answered no link: ${body}`))
+
     return decoded.link
   })
 
@@ -142,8 +143,8 @@ describe('web: the served UI', () => {
           // The served process runs from an empty directory: `GET /` can only answer from the assets the bundle carries.
           const outside = path.join(scratch, 'outside')
           for (const directory of [serveHome, remoteHome, outside]) yield* fs.makeDirectory(directory, { recursive: true })
-          const ownerToken = `owner-${crypto.randomUUID()}`
-          const macToken = `mac-${crypto.randomUUID()}`
+          const ownerToken = `owner-${WallClock.randomId()}`
+          const macToken = `mac-${WallClock.randomId()}`
           yield* fs.writeFileString(
             path.join(serveHome, 'config.json'),
             `${JSON.stringify(
@@ -218,7 +219,7 @@ describe('web: the served UI', () => {
             const title = `from the mac ${viewport.name}`
             yield* runNotre({ home: remoteHome, env: { NOTRECODE_SECRET_MAC: macToken }, args: ['threads', 'new', title, '--remote-url', serve.url] })
             // A phone draws one panel at a time: the Threads panel has to be the shown one before its rows exist.
-            if (viewport.touch) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
+            yield* openThreads(page, viewport)
             yield* seeThread(page, title)
             yield* shoot(page, `served-${viewport.name}-02-list.png`)
 

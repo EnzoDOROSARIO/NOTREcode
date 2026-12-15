@@ -1,9 +1,8 @@
-import { definePlugin } from '@notrecode/kernel'
+import { PluginControl, RuntimeConfig } from '@notrecode/runtime-contracts/services'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { RuntimeConfig } from './config.ts'
-import { PluginControl } from './plugin-control.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 const DoctorSettings = Schema.Struct({
   toolchainUpgrade: Schema.optionalKey(Schema.Boolean).annotate({
@@ -45,6 +44,7 @@ export const doctorBuiltin = (): BuiltinPlugin =>
             const plugin = toolchainPlugin({ upgrades: settings.toolchainUpgrade ?? false, project: config.project })
             // `tools.exposed` belongs to the mcp built-in; marking without it would target an operation this generation lacks.
             const mcp = (yield* (yield* PluginControl).active).builtin.includes('mcp')
+
             return [...(yield* plugin.setup), ...(mcp ? [toolchainExposures] : [])]
           }),
         }),

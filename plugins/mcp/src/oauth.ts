@@ -90,6 +90,7 @@ const firstDocument = Effect.fn('mcp oauth metadata')(function* <A>(urls: Readon
     const found = yield* documentAt(client.get(url, { acceptJson: true }), schema)
     if (Option.isSome(found)) return found
   }
+
   return Option.none<A>()
 })
 
@@ -102,6 +103,7 @@ const probe = (url: string) =>
       HttpClientRequest.bodyJsonUnsafe({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
     )
     const response = yield* client.execute(request)
+
     return response.status === 401 ? resourceMetadataOf(response.headers['www-authenticate']) : Option.none<string>()
   }).pipe(Effect.orElseSucceed(() => Option.none<string>()))
 
@@ -113,6 +115,7 @@ const discover = Effect.fn('mcp oauth discover')(function* (name: string, url: s
   )
   const server = yield* firstDocument([...wellKnown(issuer, 'oauth-authorization-server'), ...wellKnown(issuer, 'openid-configuration')], AuthorizationServer)
   if (Option.isNone(server)) return yield* loginFailed(name, `${url} names no OAuth authorization server notrecode could read (tried ${issuer})`)
+
   return {
     server: server.value,
     resource: Option.flatMap(resource, document => Option.fromNullishOr(document.resource)).pipe(Option.getOrElse(() => url)),
@@ -134,6 +137,7 @@ const register = Effect.fn('mcp oauth register')(function* (name: string, endpoi
   )
   const registered = yield* documentAt(client.execute(request), Registration)
   if (Option.isNone(registered)) return yield* loginFailed(name, `the authorization server of ${name} refused to register notrecode as a client`)
+
   return registered.value.client_id
 })
 
@@ -154,6 +158,7 @@ const startLogin = (input: { readonly name: string; readonly url: string; readon
       code_challenge_method: 'S256',
       resource: found.resource,
     }
+
     for (const [key, value] of Object.entries(params)) authorization.searchParams.set(key, value)
     const pending: Pending = {
       name: input.name,
@@ -175,6 +180,7 @@ const tokenRequest = (name: string, client: Client, grant: Record<string, string
     )
     const tokens = yield* documentAt(http.execute(request), Tokens)
     if (Option.isNone(tokens)) return yield* loginFailed(name, `the token endpoint of ${name} refused the ${grant['grant_type'] ?? 'token'} request`)
+
     return tokens.value
   }).pipe(Effect.provide(FetchHttpClient.layer))
 

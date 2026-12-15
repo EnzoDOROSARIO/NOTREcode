@@ -4,8 +4,12 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { layerNode } from '@notrecode/host'
-import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@notrecode/kernel'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { Clock, Config, Effect, FileSystem, Layer, Option, Path, Schema, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type LanguagePluginSpec, makeLanguageHost } from '../src/index.ts'
@@ -38,6 +42,7 @@ const measure = <I>(calls: number, kernel: KernelShape, operation: string, input
     const start = yield* Clock.currentTimeNanos
     for (let index = 0; index < calls; index++) yield* kernel.invokeEncoded(operation, input)
     const elapsed = (yield* Clock.currentTimeNanos) - start
+
     return Number(elapsed / BigInt(calls)) / 1000
   })
 

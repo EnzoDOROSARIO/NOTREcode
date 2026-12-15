@@ -60,75 +60,75 @@ const toOtlpSpan = (span: FinishedSpan) => ({
  * and reported through `onOutcome`, so a dead collector costs a fixed amount of memory and never blocks a call.
  * The scope that builds it flushes what is queued when it closes, bounded by `shutdownTimeoutMillis`.
  */
-export const makeOtlpExporter = (options: OtlpExporterOptions): Effect.Effect<SpanExporter, never, Scope.Scope> =>
-  Effect.gen(function* () {
-    const http = yield* Layer.build(options.http ?? FetchHttpClient.layer)
-    const client = Context.get(http, HttpClient.HttpClient).pipe(HttpClient.filterStatusOk)
-    const serialization = yield* Effect.provide(Effect.service(OtlpSerialization.OtlpSerialization), OtlpSerialization.layerJson)
-    const resource = OtlpResource.make({ serviceName: options.serviceName ?? 'notrecode', attributes: {} })
-    const scope = { name: 'notrecode', version: '1.0.0' }
-    const maxBatch = Math.max(1, options.maxBatchSize ?? 512)
-    const interval = Duration.millis(Math.max(0, options.exportIntervalMillis ?? 5_000))
-    const pending = yield* Queue.dropping<FinishedSpan>(Math.max(1, options.maxQueue ?? 4_096))
-    const request = HttpClientRequest.post(tracesUrl(options.endpoint), { headers: options.headers ?? {} })
-    const report = options.onOutcome ?? (() => Effect.void)
-    let failing = false
-    let dropped = 0
+export const makeOtlpExporter = Effect.fn('otlp exporter make')(function* (options: OtlpExporterOptions): Effect.fn.Return<SpanExporter, never, Scope.Scope> {
+  const http = yield* Layer.build(options.http ?? FetchHttpClient.layer)
+  const client = Context.get(http, HttpClient.HttpClient).pipe(HttpClient.filterStatusOk)
+  const serialization = yield* Effect.provide(Effect.service(OtlpSerialization.OtlpSerialization), OtlpSerialization.layerJson)
+  const resource = OtlpResource.make({ serviceName: options.serviceName ?? 'notrecode', attributes: {} })
+  const scope = { name: 'notrecode', version: '1.0.0' }
+  const maxBatch = Math.max(1, options.maxBatchSize ?? 512)
+  const interval = Duration.millis(Math.max(0, options.exportIntervalMillis ?? 5_000))
+  const pending = yield* Queue.dropping<FinishedSpan>(Math.max(1, options.maxQueue ?? 4_096))
+  const request = HttpClientRequest.post(tracesUrl(options.endpoint), { headers: options.headers ?? {} })
+  const report = options.onOutcome ?? (() => Effect.void)
+  let failing = false
+  let dropped = 0
 
-    const post = (spans: ReadonlyArray<FinishedSpan>) => {
-      const data: OtlpTracer.TraceData = { resourceSpans: [{ resource, scopeSpans: [{ scope, spans: spans.map(toOtlpSpan) }] }] }
-      return client.execute(HttpClientRequest.setBody(request, serialization.traces(data))).pipe(
-        Effect.flatMap(response => response.arrayBuffer),
-        Effect.retry({ schedule: Schedule.exponential('500 millis'), times: Math.max(0, options.retries ?? 3) }),
-        Effect.withTracerEnabled(false),
-        // Under the setup fiber's tracer, never the exporting one: an export never exports itself.
-        Effect.withSpan('otlp export', { attributes: { spans: spans.length } }),
-        Effect.matchCauseEffect({
-          onSuccess: () => {
-            const exported = report({ _tag: 'Exported', spans: spans.length, afterFailure: failing })
-            failing = false
-            return exported
-          },
-          onFailure: cause => {
-            failing = true
-            return report({ _tag: 'Failed', spans: spans.length, error: String(cause).slice(0, 500) })
-          },
-        }),
-      )
+  const post = (spans: ReadonlyArray<FinishedSpan>) => {
+    const data: OtlpTracer.TraceData = { resourceSpans: [{ resource, scopeSpans: [{ scope, spans: spans.map(toOtlpSpan) }] }] }
+    return client.execute(HttpClientRequest.setBody(request, serialization.traces(data))).pipe(
+      Effect.flatMap(response => response.arrayBuffer),
+      Effect.retry({ schedule: Schedule.exponential('500 millis'), times: Math.max(0, options.retries ?? 3) }),
+      Effect.withTracerEnabled(false),
+      // Under the setup fiber's tracer, never the exporting one: an export never exports itself.
+      Effect.withSpan('otlp export', { attributes: { spans: spans.length } }),
+      Effect.matchCauseEffect({
+        onSuccess: () => {
+          const exported = report({ _tag: 'Exported', spans: spans.length, afterFailure: failing })
+          failing = false
+          return exported
+        },
+        onFailure: cause => {
+          failing = true
+          return report({ _tag: 'Failed', spans: spans.length, error: String(cause).slice(0, 500) })
+        },
+      }),
+    )
+  }
+
+  const reportDropped = Effect.suspend(() => {
+    if (dropped === 0) return Effect.void
+    const reported = report({ _tag: 'Dropped', spans: dropped })
+    dropped = 0
+    return reported
+  })
+
+  const exportBatch = Effect.gen(function* () {
+    const first = yield* Queue.takeBetween(pending, 1, maxBatch)
+    const batch = [...first]
+    if (batch.length < maxBatch && Duration.isGreaterThan(interval, Duration.zero)) {
+      yield* Effect.sleep(interval)
+      batch.push(...(yield* Queue.takeBetween(pending, 0, maxBatch - batch.length)))
     }
+    yield* reportDropped
+    yield* post(batch)
+  })
 
-    const reportDropped = Effect.suspend(() => {
-      if (dropped === 0) return Effect.void
-      const reported = report({ _tag: 'Dropped', spans: dropped })
-      dropped = 0
-      return reported
-    })
-
-    const exportBatch = Effect.gen(function* () {
-      const first = yield* Queue.takeBetween(pending, 1, maxBatch)
-      const batch = [...first]
-      if (batch.length < maxBatch && Duration.isGreaterThan(interval, Duration.zero)) {
-        yield* Effect.sleep(interval)
-        batch.push(...(yield* Queue.takeBetween(pending, 0, maxBatch - batch.length)))
-      }
-      yield* reportDropped
-      yield* post(batch)
-    })
-
-    const flush = Effect.gen(function* () {
-      let rest = yield* Queue.clear(pending)
-      yield* reportDropped
-      while (rest.length > 0) {
-        yield* post(rest.slice(0, maxBatch))
-        rest = rest.slice(maxBatch)
-      }
-    })
-    // Registered before the loop: finalizers run in reverse, so the loop stops first and this posts what is left.
-    yield* Effect.addFinalizer(() => flush.pipe(Effect.timeoutOption(Duration.millis(options.shutdownTimeoutMillis ?? 3_000)), Effect.asVoid))
-    yield* Effect.forkScoped(Effect.forever(exportBatch))
-    return {
-      export: span => {
-        if (!Queue.offerUnsafe(pending, span)) dropped++
-      },
+  const flush = Effect.gen(function* () {
+    let rest = yield* Queue.clear(pending)
+    yield* reportDropped
+    while (rest.length > 0) {
+      yield* post(rest.slice(0, maxBatch))
+      rest = rest.slice(maxBatch)
     }
   })
+  // Registered before the loop: finalizers run in reverse, so the loop stops first and this posts what is left.
+  yield* Effect.addFinalizer(() => flush.pipe(Effect.timeoutOption(Duration.millis(options.shutdownTimeoutMillis ?? 3_000)), Effect.asVoid))
+  yield* Effect.forkScoped(Effect.forever(exportBatch))
+
+  return {
+    export: span => {
+      if (!Queue.offerUnsafe(pending, span)) dropped++
+    },
+  }
+})

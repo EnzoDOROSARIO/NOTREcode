@@ -54,6 +54,7 @@ const run = (options: { readonly runner: Runner; readonly args: ReadonlyArray<st
         [child.exitCode, Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr))],
         { concurrency: 'unbounded' },
       )
+
       return { exitCode: Number(exitCode), output: `${stdout}${stderr}` } satisfies Ran
     }),
   )

@@ -2,10 +2,10 @@ import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Dialog } from '@effect/ui-kit'
 import { Schema } from 'effect'
-import { classes, phoneTargets } from '../design/common.ts'
-import { css } from '../design/css.ts'
+import { classes, phoneTargets } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { buttonClasses } from '../ui/button-classes.ts'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { ShellChrome, shellStyles } from './chrome.ts'
 
 /**
@@ -101,14 +101,14 @@ const SettingsDialogUiEvents = UiSchema.TaggedEnum({
 const SettingsDialogDef = Html.component({
   name: 'SettingsDialog',
   props: SettingsDialogProps,
-  model: Schema.Struct({}),
+  model: Schema.Null,
   message: SettingsDialogUiMessage,
   events: SettingsDialogUiEvents,
   slots: ['sections'],
 })
 
 export const SettingsDialog = SettingsDialogDef.make({
-  init: () => ({}),
+  init: () => null,
   update: {
     RequestedOpen: $ => $.emit(SettingsDialogUiEvents.RequestedOpen()),
     RequestedClose: $ => $.emit(SettingsDialogUiEvents.RequestedClose()),

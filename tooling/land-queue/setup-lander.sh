@@ -10,9 +10,10 @@
 #     [--shard-remote-path <PATH on the shard hosts>] [--shard-remote-tmp <dir>] [--local-tmp <dir>] [--no-shard 1]
 #     [--max-workers <n>] [--max-workers-under-load <n> [--load-limit <load1, default 16>]]
 #
-#   setup-lander.sh --queue --config <path> --fleet <dir> --state <dir> --repo <dir> \
-#     [--delete-landed <file>] [--main-check <file>] [--stats-cmd <command>] [--never "emi emi-wsl"] [--origin <url>] \
-#     --host <name>[,ssh=<alias>][,config=<lander.conf>][,when=unreachable][,cmd=<command>] ...   (one per candidate, in order)
+#   setup-lander.sh --queue --config <path> --fleet <dir> --state <dir> --repo <dir> --checkout <main checkout> \
+#     [--delete-landed <file>] [--main-check <file> --main-check-wt <dir> --main-check-out <dir> [--main-check-reserve <regex>]
+#     [--main-check-leads "<session> ..."] [--main-check-notify <file>]] [--main-system-workers <test-workers.json>] [--retake-main <command>] [--stats-cmd <command>] [--never "<host> ..."] [--origin <url>] [--hold-on-red <shadow|on|off>] [--post-merge <shadow|revert|off>] [--queue-file <land-queue.txt>] \
+#     --host <name>[,ssh=<alias>][,config=<lander.conf>][,cmd=<command>] ...   (one per candidate, in order)
 set -uo pipefail
 mode=lander
 out=""; declare -A v=(); hosts=()
@@ -47,13 +48,16 @@ if [ "$mode" = lander ]; then
   echo "setup-lander: wrote $out"
   exit 0
 fi
-need="fleet state repo"; for k in $need; do [ -n "${v[$k]:-}" ] || { echo "setup-lander --queue: --$k is required" >&2; exit 64; }; done
+need="fleet state repo checkout"; for k in $need; do [ -n "${v[$k]:-}" ] || { echo "setup-lander --queue: --$k is required" >&2; exit 64; }; done
 [ ${#hosts[@]} -gt 0 ] || { echo "setup-lander --queue: at least one --host is required" >&2; exit 64; }
 mkdir -p "$(dirname "$out")"
 {
   echo "# landq.conf — written by setup-lander.sh $(date '+%F %T'); read by landq.sh. Hosts are candidates in order."
-  kv fleet fleet; kv state state; kv repo repo; kv delete_landed delete-landed; kv main_check main-check
-  kv stats_cmd stats-cmd; kv never never; kv origin origin
+  kv fleet fleet; kv state state; kv repo repo; kv checkout checkout; kv delete_landed delete-landed; kv main_check main-check
+  kv main_check_wt main-check-wt; kv main_check_out main-check-out; kv main_check_reserve main-check-reserve
+  kv main_check_leads main-check-leads; kv main_check_notify main-check-notify; kv main_system_workers main-system-workers
+  kv retake_main retake-main; kv stats_cmd stats-cmd; kv never never; kv origin origin; kv hold_on_red hold-on-red
+  kv post_merge post-merge; kv queue queue-file
   for h in "${hosts[@]}"; do echo "host $h"; done
 } >"$out"
 echo "setup-lander: wrote $out ($(printf '%s\n' "${hosts[@]}" | wc -l | tr -d ' ') candidate(s))"

@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { localConnection } from '@notrecode/sdk'
 import { type Process, processOperations, processesList, processesLogs, processesRestart, processesStart, processesStop } from '@notrecode/processes/contracts'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
@@ -78,6 +79,7 @@ const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>, reads: Ref.Ref<number>, st
           Effect.gen(function* () {
             yield* record('processes.logs', input)
             const read = yield* Ref.updateAndGet(reads, count => count + 1)
+
             return logFor(input.name, read)
           }),
       }),

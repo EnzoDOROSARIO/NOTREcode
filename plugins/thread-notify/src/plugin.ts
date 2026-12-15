@@ -2,8 +2,12 @@ import { agentRun } from '@notrecode/agent-loop/contracts'
 import { questionsAsk } from '@notrecode/agent-loop/questions'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type Goal, goalsBlock, goalsComplete, goalsContinue, goalsGet } from '@notrecode/goals/contracts'
-import { contribute, CurrentInvocation, definePlugin, type Invocation, KernelHandle, type KernelShape, withInvocation, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { runsGet, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { type Migration, migrate } from '@notrecode/storage'
 import { messagesList, messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
@@ -207,6 +211,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
               message: 'no thread to read subscriptions for',
               hint: 'Call it inside a thread, or pass thread (the subscriber thread’s id).',
             })
+
           return thread
         })
 
@@ -226,6 +231,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
               events: [...record.events],
             })
           }
+
           return entries
         })
 
@@ -236,6 +242,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
             const invocation = yield* CurrentInvocation
             const thread = yield* readableThread(invocation, input.thread)
             const kernel = yield* handle.ready
+
             return {
               thread,
               watching: yield* titled(kernel, yield* store.watchingOf(thread)),
@@ -281,6 +288,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
               at: yield* Clock.currentTimeMillis,
               events,
             })
+
             return { subscribed, events }
           }),
       })
@@ -296,6 +304,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
                 message: 'threads.unsubscribe has no subscriber thread',
                 hint: 'Call it inside a thread, or pass subscriberThreadId (the thread that was hearing the notices).',
               })
+
             return { removed: yield* store.unsubscribe({ subscriber, target: input.threadId }) }
           }),
       })
@@ -354,6 +363,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
           const targetThread = yield* kernel.invoke(threadsGet, { thread: target }).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)))
           if (targetThread === null || targetThread.archivedAt !== null) return null
           const answer = WatchModel.answerOf((yield* kernel.invoke(messagesList, { thread: target, order: 'desc', limit: answerScanLimit })).messages, runId)
+
           return { run, target, wakes, title: targetThread.title, answer }
         })
 

@@ -1,4 +1,5 @@
-import { makeKernel, type Plugin } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -10,7 +11,10 @@ import { basePlugin } from './fixtures.ts'
  * its own operations that probe the sandbox (read a file, invoke an operation, resolve a secret, crash, hang, ping, pid).
  */
 const isolatedSource = (options: { readonly id: string; readonly fixtures: string }) => `
-import { contribute, defineOperation, definePlugin, invoke } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { invoke } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { Context, Effect, FileSystem, Option, Redacted, Schema } from 'effect'
 import { born, explode, greet } from '${options.fixtures}'
@@ -82,6 +86,7 @@ export const loopbackServer = Effect.gen(function* () {
   const server = yield* NodeSocketServer.make({ host: '127.0.0.1', port: 0 })
   yield* Effect.forkScoped(server.run(() => Effect.void))
   if (server.address._tag !== 'InetAddressV4') return yield* Effect.die(new Error('the loopback server has no TCP port'))
+
   return server.address.port
 })
 
@@ -99,6 +104,7 @@ export const prefixRuns = (prefix: ReadonlyArray<string>) =>
       Effect.orElseSucceed(() => 'spawn failed'),
     )
     const outcome = yield* Effect.timeoutOption(ran, '5 seconds')
+
     // Zero is the only answer that keeps the wrapper: a refusal writes why to stderr and exits 1.
     return Option.isSome(outcome) && Number(outcome.value) === 0
   })
@@ -132,7 +138,9 @@ export const isolatedWorkspace = (options: {
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const real = options.directory ?? path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+    const runtime = path.join(import.meta.dirname, '..', '.runtime')
+    yield* fs.makeDirectory(runtime, { recursive: true })
+    const real = options.directory ?? (yield* fs.makeTempDirectory({ directory: runtime }))
     yield* fs.makeDirectory(path.join(real, 'installed', 'content'), { recursive: true })
     const link = options.reachableThrough
     if (link !== undefined) yield* fs.symlink(real, link)
@@ -158,5 +166,6 @@ export const isolatedWorkspace = (options: {
       ...(options.isolation === undefined ? {} : { isolation: options.isolation }),
     }
     const host = yield* makePluginHost(options.prepareSource === undefined ? hostOptions : { ...hostOptions, prepareSource: options.prepareSource })
+
     return { kernel, host, writeShim, owner: (hash: string) => `${options.id}@1.0.0+${hash.slice(0, 12)}` }
   })

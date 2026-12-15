@@ -28,11 +28,25 @@ export const deliverablesPanel = {
   source: { _tag: 'Island', module: '@notrecode/artifacts/ui/deliverables' },
 } satisfies UiContribution
 
+/**
+ * The page and diagram card under each `artifacts.put` tool row: a stored HTML page in a sandboxed, no-network frame, a
+ * Mermaid diagram through the diagrams plugin's `markdown.code:mermaid` item. The slot hands it the tool call as
+ * `threadId` + `callId`; its code is the island the page fetches from `@notrecode/artifacts/ui/render-card`.
+ */
+export const renderCardSlot = {
+  _tag: 'SlotItem',
+  plugin: 'artifacts',
+  slot: 'timeline.card:artifacts.put',
+  id: 'artifacts.render-card',
+  title: 'Page or diagram',
+  source: { _tag: 'Island', module: '@notrecode/artifacts/ui/render-card' },
+} satisfies UiContribution
+
 /** The thread parameter the Media panel reads: the thread whose media it shows; empty for every thread. */
 export const mediaThreadParam = 'threadId'
 
 /**
- * The Media panel (owner round 43, `docs/research/thread-media-timeline-2026-12-06.md`): every picture, page card and file
+ * The Media panel (owner round 43, `plugins/artifacts/README.md`): every picture, page card and file
  * a thread's messages carry or name, as Google Photos' day-grouped grid with Telegram's shared-media scope, opened from
  * the thread's ⋯ and the palette. `threadId` is filled from the focused thread; `page.artifacts.allmedia` opens it with
  * none, over every thread. Two panels keep their own filters, order and open item (`PanelUrl`, rule 7).
@@ -74,7 +88,7 @@ export const allMediaCommand = {
   authority: 'any',
   readOnly: true,
   run: { _tag: 'OpenPanel', kind: 'media', params: { threadId: '' } },
-  palette: [{ label: 'Open all media', keywords: 'gallery photos screenshots images pictures files every thread', input: {} }],
+  palette: [{ label: 'Open all media', icon: 'image', keywords: 'gallery photos screenshots images pictures files every thread', input: {} }],
 } satisfies UiContribution
 
 /** Media… as an entry of a thread tab's menu and the thread's ⋯ (a tab that is not a thread leaves it out). */

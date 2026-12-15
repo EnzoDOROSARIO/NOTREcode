@@ -1,6 +1,9 @@
 import { Host } from '@notrecode/host'
-import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { InstallationDirectories } from '@notrecode/runtime-contracts/installation-directories'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, FileSystem, JsonSchema, Option, Path, Schema, SchemaRepresentation } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import {
@@ -24,7 +27,7 @@ import { buildReport } from './report.ts'
 export interface DshCompatOptions {
   /** The notrecode home: imported plugins are generated under `<home>/dsh-compat/<plugin id>/` before plugins.install copies them. */
   readonly home: string
-  /** Where `@dshfiles/<name>` packages live, for dsh.profile. Default `~/dev/dshfiles/plugins/@dshfiles`. */
+  /** Where `@dshfiles/<name>` packages live, for dsh.profile. Default: `$DSHFILES_HOME/plugins/@dshfiles`, else the checkout's own place. */
   readonly pluginsRoot?: string
   /** Mark the operations as tools (`tools.exposed` must be loaded: the mcp built-in). */
   readonly expose?: boolean
@@ -86,7 +89,17 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         )
       const importsDirectory = path.join(options.home, 'dsh-compat')
-      const pluginsRoot = options.pluginsRoot ?? path.join(path.dirname(options.home), 'dev', 'dshfiles', 'plugins', '@dshfiles')
+      // The checkout goes through one resolver: `DSHFILES_HOME` names another one, and no plugin spells the folder itself.
+      const checkout = InstallationDirectories.harnessesOf({
+        env: yield* InstallationDirectories.environment,
+        platform: host.platform,
+        path,
+      }).dshfiles
+      const pluginsRoot =
+        options.pluginsRoot ??
+        (checkout === undefined
+          ? path.join(path.dirname(options.home), 'dev', 'dshfiles', 'plugins', '@dshfiles')
+          : path.join(checkout, 'plugins', '@dshfiles'))
 
       /** Reads the package, takes its settings from the profile row, applies it once confined, and reports. */
       const inspect = (input: {
@@ -111,6 +124,7 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
               ? Option.none<RunnerSpec>()
               : Option.some(DshPackages.specOf({ pkg, module: pkg.module.value, cordis: pkg.cordis.value, entry, config, guardOperations, forwardEvents }))
           const runner = Option.isNone(spec) ? Option.none() : Option.some(yield* describeRunner(spec.value))
+
           const served = Option.match(runner, { onNone: () => [], onSome: each => each.tools.map(tool => tool.operation) })
           const report = buildReport({
             pkg,
@@ -166,6 +180,7 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
           yield* fs.writeFileString(path.join(directory, 'notrecode.plugin.json'), `${JSON.stringify(manifest, null, 2)}\n`)
           yield* fs.writeFileString(path.join(directory, 'dsh.json'), `${JSON.stringify(options.spec, null, 2)}\n`)
           yield* fs.writeFileString(path.join(directory, 'import.json'), `${JSON.stringify(options.record, null, 2)}\n`)
+
           return directory
         }).pipe(Effect.mapError(error => failed(`the generated plugin could not be written: ${error.message}`, `Check that ${importsDirectory} is writable.`)))
 
@@ -213,6 +228,7 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
               saved.push(rule.name)
             }
           }
+
           const count = converted.rules.length
           const result: PolicyConversion = {
             profile: input.profile,
@@ -236,6 +252,7 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
           const plugin = DshPolicies.nativePorts[packageName]
           if (plugin === undefined) return undefined
           const policies = plugin === 'policies' && profile !== undefined ? yield* convertPolicies({ profile }) : null
+
           return {
             plugin,
             hint: `notrecode has a native ${plugin} plugin (\`notre plugins enable ${plugin}\`); this import keeps the DSH version running isolated.${policies === null ? '' : ` ${policies.hint.replace('re-run with --apply --confirm', `run \`notre dsh policies ${profile ?? ''} --apply --confirm\``)}`}`,
@@ -262,6 +279,7 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
           const directory = yield* generate({ pkg: inspected.pkg, spec: inspected.spec.value, record })
           if (input.dryRun === true) return { report: inspected.report, installed: null, ...port }
           const installed = yield* install({ directory, grant, enable: inspected.enabled })
+
           const hint = `Imported as ${installed.id}: its operations are ${installed.id}.* on every channel (notre ${installed.id} --help); notre plugins disable ${installed.id} turns it off, notre dsh sync re-imports it after an upstream change.`
           return { report: { ...inspected.report, hint }, installed: { id: installed.id, version: installed.version, directory }, ...port }
         }).pipe(Effect.withSpan('dsh plugin import'))
@@ -270,11 +288,13 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
         const exists = yield* fs.exists(importsDirectory).pipe(Effect.orElseSucceed(() => false))
         if (!exists) return []
         const names = yield* fs.readDirectory(importsDirectory).pipe(Effect.orElseSucceed(() => []))
+
         const read = (name: string) =>
           Effect.gen(function* () {
             const directory = path.join(importsDirectory, name)
             const spec = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(RunnerSpec))(yield* fs.readFileString(path.join(directory, 'dsh.json')))
             const record = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ImportRecord))(yield* fs.readFileString(path.join(directory, 'import.json')))
+
             return { spec, record }
           }).pipe(Effect.option)
         return (yield* Effect.forEach(names, read)).flatMap(Option.toArray)
@@ -304,6 +324,7 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
                 const directory = yield* generate({ pkg: inspected.pkg, spec: inspected.spec.value, record: { ...record, operations: inspected.served } })
                 yield* install({ directory, grant: record.grant, enable: inspected.enabled })
               }
+
               return {
                 id: spec.plugin.id,
                 package: spec.package.name,

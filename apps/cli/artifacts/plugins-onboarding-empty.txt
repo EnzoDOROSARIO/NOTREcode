@@ -1,2 +1,2 @@
-$ mao plugins onboarding trophy
+$ notre plugins onboarding trophy
 No onboarding steps for trophy.

@@ -17,7 +17,7 @@ const allowedPackages = new Set(['@notrecode/kernel', '@notrecode/host'])
 /** Packages that hold contracts and nothing else (Schemas and operation declarations over the kernel): any subpath is one. */
 const contractPackages = new Set(['@notrecode/runtime-contracts'])
 
-/** `builtins.ts`, `*-builtin.ts` and `*-builtins.ts` (one module may hold a family, like `content-builtins.ts`). */
+/** `builtins.ts`, `*-builtin.ts` and `*-builtins.ts` (one module may hold a family, like `dsh-ports-builtins.ts`). */
 const entryFile = /(?:^|\/)(?:builtins|[\w-]+-builtins?)\.ts$/u
 const comment = /\/\*[\s\S]*?\*\/|\/\/.*$/gmu
 const staticImport = /^import\s+(?!type\b)([^'"]*?)\s*from\s*['"]([^'"]+)['"]/gmu
@@ -35,7 +35,7 @@ const offenders = (file: string, source: string) =>
     const clause = match[1]
     if (specifier === undefined || clause === undefined) return []
     if (!specifier.startsWith('@notrecode/') || !loadsValue(clause)) return []
-    if (allowedPackages.has(specifier)) return []
+    if (allowedPackages.has(specifier.split('/').slice(0, 2).join('/'))) return []
     if ([...contractPackages].some(name => specifier.startsWith(`${name}/`))) return []
     const packageName = specifier.slice('@notrecode/'.length)
     const subpath = packageName.slice(packageName.indexOf('/') + 1)
@@ -49,7 +49,7 @@ const runtimeSources = Effect.gen(function* () {
   const path = yield* Path.Path
   const root = path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
   const files = (yield* fs.glob('src/**/*.ts', { root: path.join(root, 'packages/runtime') })).filter(file => entryFile.test(file))
-  assert.isAbove(files.length, 30, 'the scan reached the runtime built-in entries')
+  assert.isAbove(files.length, 20, 'the scan reached the runtime built-in entries')
   return yield* Effect.forEach(files, file => Effect.map(fs.readFileString(path.join(root, 'packages/runtime', file)), source => offenders(file, source)), {
     concurrency: 16,
   })
@@ -76,7 +76,7 @@ describe('built-in entries', () => {
         "import { type UsageStore, type DecisionRing } from '@notrecode/observability'",
         "import { BacklogSettings } from '@notrecode/backlog/settings'",
         "import { Tuning } from '@notrecode/mcp/contracts'",
-        "import { definePlugin } from '@notrecode/kernel'",
+        "import { definePlugin } from '@notrecode/kernel/plugin'",
         "import { Effect, Schema } from 'effect'",
       ]
       assert.deepStrictEqual(

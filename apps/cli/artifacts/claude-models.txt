@@ -1,4 +1,4 @@
-$ mao models list --provider claude-code
+$ notre models list --provider claude-code
 unavailable	claude-code/opus	claude-code	Claude Code CLI
 unavailable	claude-code/sonnet	claude-code	Claude Code CLI
 unavailable	claude-code/haiku	claude-code	Claude Code CLI

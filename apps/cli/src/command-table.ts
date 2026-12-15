@@ -1,4 +1,5 @@
 /* oxlint-disable antislop/no-export-bag -- this module is the one command table: help, completion, docs, the alias build and their tests read the entries, the groups and the groups’ letters from it. */
+import { contributedGroups } from './contributed-help.gen.ts'
 import { contributedEntries } from './contributed-index.ts'
 
 /**
@@ -8,7 +9,7 @@ import { contributedEntries } from './contributed-index.ts'
  */
 
 /** What a command calls. A command that changes or reads domain state names its operations; anything else is a documented local action. */
-export type CommandTarget =
+type CommandTarget =
   | { readonly kind: 'operations'; readonly operations: ReadonlyArray<string> }
   /** `ops run` / `ops watch`: whichever operation the caller names. */
   | { readonly kind: 'any-operation' }
@@ -39,6 +40,12 @@ export interface CommandEntry {
   readonly replaces?: ReadonlyArray<string> | undefined
   /** Generated from an exposed operation (`exposed/plan.ts`), never written in this file. */
   readonly generated?: true
+  /**
+   * A read whose operations the shipped exposure snapshot cannot classify (an internal operation another plugin owns,
+   * `tools.ids`): the row itself declares what it does. Every command that changes something leaves this off, and the
+   * command budget and the boot-set checks read it instead of guessing.
+   */
+  readonly readOnly?: true
   /** The plugin owning this static command contribution. */
   /**
    * An interactive surface no plugin owns (`repl`, `tui`): the pre-boot off-plugin lookup and the cached manifest are
@@ -83,99 +90,55 @@ interface CommandGroupDescriptions {
   readonly [group: string]: string
 }
 
-export const commandGroups: CommandGroupDescriptions = {
-  threads: 'Threads and their messages.',
-  'threads remote': 'Threads another installation shared with a participant whose key lives here.',
-  agents: 'Agents: the configured presets with their model, approval mode and tools.',
+const coreCommandGroups: CommandGroupDescriptions = {
   models: 'Language models the installed providers offer.',
-  runs: 'Durable runs: list, show, timeline, watch, follow, stop, approve, reject, cancel, pause, resume, retry. For runs inspect, enable tracing: notre plugins enable tracing.',
   server: 'The shared terminal server: one daemon per home, build and secret set, hosting one runtime per project. It starts on demand.',
-  triggers: 'Triggers: what wakes an agent or starts work (timers, runs, threads, processes, tests, events, webhooks, polls, scripts, PRs) and why each fired.',
-  review: 'Review gates: agent work held for your decision (diff, commands, summary); accept, request changes with line comments, or reject.',
-  envelopes: 'Approval envelopes: approve a scope once for a thread or run; asking calls inside it run, the rest still ask.',
   plugins: 'Plugins: list, inspect, install (directory, git, npm), update, sync, remove, enable, disable, configure; hot plugin versions.',
-  packs: 'Packs: plugins and config presets, agents, skills, triggers, MCP servers and prompts installed (and removed) in one step; Claude Code plugins too.',
-  presets: 'Presets: browse, preview and apply named plugin and configuration recipes.',
-  skills: 'Skills: SKILL.md folders installed by packs or kept in the project (.agents/skills), read on demand.',
-  workspaces: "One JJ workspace per thread: create, inspect, snapshot, integrate a thread's work onto its base, remove.",
-  vcs: 'Version control history of a jj or git repository: the revision graph, one revision, fetch, push and undo.',
-  vision: 'Images for models that cannot read them: `notre vision look <image>` has a model with vision describe it or answer a question.',
-  memory: 'Durable notes and ranked search.',
-  drafts: 'Shared drafts: several people and agents co-edit one document with a CRDT, with a resumable live feed.',
-  drop: 'Drop: send one text, file or sealed secret to a paired device, a person in a thread or another installation.',
-  spaces:
-    'Spaces: a titled tree of Markdown pages a thread, a project or the team shares; people and agents edit a page at the same time, with a history and a rewind.',
-  'spaces page': 'The pages of a space: create, read, write, append, patch, move, rename, remove, history, restore.',
   invites: 'Invitations into a thread: a browser link for one person or anyone, as a viewer or a member; list who joined and revoke access.',
   layout: "The web panel layout: this device's arrangement, reset to the default, named presets.",
   ui: 'The UI plugins contribute: panel kinds and slot items, with their order and where their code loads from.',
-  config: 'Settings: what differs from the defaults and where each value comes from; set, unset, search, export, import, edit.',
-  secrets:
-    'Stored keys: put a pasted credential on this machine behind a backend (OS keyring, plain 0600 file, a vault), delete one, and see every store with the one command that makes it usable.',
-  servers: 'Servers this CLI can reach: pair a remote `notre serve` with a one-time code so `--server <name>` sends its calls there with that server’s token.',
-  checkpoints: 'Rewind points taken at every agent turn start: list them, see what changed, rewind files and conversation.',
-  portals: 'A thread’s local dev server, opened to the people who may read the thread: list, open, close, extend, link, ticket, attach.',
-  processes: 'Long-running processes (dev servers, watchers) under a supervisor that survives restarts.',
   replay: 'Record a session to a .notrereplay and play one back offline, with no kernel, socket or file reached.',
-  code: 'Code intelligence: language-server diagnostics.',
-  mcp: 'MCP: serve the exposed tools to MCP clients, and use MCP servers as operations.',
   tools: 'Tools exposed to agents and MCP clients: list, search, describe or call one.',
-  page: 'An open NOTREcode web page: list and call the WebMCP tools it registered, through the Chrome DevTools protocol.',
-  fleet: "This installation's fleet coordinator (`notre config set fleet.enabled true`, hosted by `notre serve`).",
-  worker: 'Fleet workers: dial out to a coordinator and serve its work.',
-  'worker cache':
-    'The blobs a worker downloaded and the snapshots it materialized: the disk a machine holds after it drains, cleared by the machine that served it.',
-  compute: 'On-demand workers (fleet.compute): provision a machine with a provider (local, ssh, docker), list, show, release.',
-  tests: 'Run test files through the fleet: planned here or sharded across workers.',
-  federation: 'Share individual threads with another installation (`notre config set federation.enabled true`).',
-  discovery: 'Public discovery over federation: opt-in signed entries for agents, skills, packs and compute offers; search peers.',
-  devices: 'Phones and other devices paired through the relay: list them, confirm one by its match code, revoke one.',
-  relay: 'The end-to-end encrypted relay this installation is reachable through.',
-  accounts: 'Provider accounts used through their official CLIs: list, add, sign in, enable or disable them, and provision one onto another machine.',
-  'accounts provision': 'Hand one account to another enrolled machine: plan it, approve the plan, send it, list and revoke what was sent.',
   artifacts: 'Stored files and images: attachments, tool screenshots; put, get, list, remove and prune them.',
-  watchtower: 'Watch related harnesses (t3code, OpenCode, DSH, pi, Claude Code, Codex, dshfiles) and keep the comparison current.',
-  sessions: 'Search archive of Claude Code, Codex, opencode, pi and DSH sessions and notrecode threads: local, read only, redacted.',
   lkg: 'Last known good build: a pinned, health-gated copy of the CLI that `notre-lkg` runs when the main build is broken.',
   compositions: 'Compositions: how operations compose, as versioned data; history, diff, rollback, proposals a person approves, building blocks.',
   hooks: 'Claude Code / Codex hooks (hooks.json, .claude/settings.json) running as contributions: list, approve, revoke, history.',
-  backup: 'Back up the whole installation to one archive (database, config, plugins, lockfile, trust) and restore it into this or a fresh home.',
-  traces: 'Traces the tracing plugin kept locally: list them, open one as a span tree; `notre traces list --run-id <run>` joins them with a run.',
-  health: 'Background failures that would otherwise only be logged, each with a recovery hint; dismiss one once fixed.',
+}
+
+/** Every group's summary: the core table above, then each group a shipped plugin declares (`notrecode.cliGroups`). */
+export const commandGroups: CommandGroupDescriptions = {
+  ...coreCommandGroups,
+  ...Object.fromEntries(contributedGroups.map(group => [group.path.join(' '), group.summary])),
 }
 
 /**
  * The one-letter alias of each group that has one, declared beside the group's summary because that is where the group
- * itself is declared (`threads` → `notre t`). A plugin's own group is declared here too when core names its summary, which
- * is where a built-in plugin's group summary already lives; a group a third-party plugin invents takes no alias (its
- * command rows do: `PluginCliCommand.alias`).
+ * itself is declared (`threads` → `notre t`). A plugin declares its own group's letter beside that group's summary in its
+ * manifest (`notrecode.cliGroups`).
  *
  * The rule the table enforces (`command-aliases.ts`): a letter abbreviates at most one word at its level, and never a
  * word that is a command of its own there. Two groups claiming `t` is a build failure, not a winner.
  */
-const groupAliases = {
-  threads: 't',
-  runs: 'r',
+const coreGroupAliases = {
   plugins: 'p',
   // `op` (two letters, `Command.withAlias` in `cli.ts`) stays the spelling scripts know; `o` is the one the table names.
   ops: 'o',
-  agents: 'a',
   models: 'm',
-  config: 'c',
-  workspaces: 'w',
-  drop: 'd',
-}
+} satisfies Readonly<Record<string, string>>
+
+const groupAliases: ReadonlyArray<readonly [string, string]> = [
+  ...Object.entries(coreGroupAliases),
+  ...contributedGroups.flatMap(group => (group.alias === undefined ? [] : [[group.path.join(' '), group.alias] as const])),
+]
 
 /** The letter a group declares beside its summary, when it declares one: `threads` → `t` (absent: none). */
-export const commandGroupAlias = (path: string): string | undefined => Object.entries(groupAliases).find(([group]) => group === path)?.[1]
+export const commandGroupAlias = (path: string): string | undefined => groupAliases.find(([group]) => group === path)?.[1]
 
 /**
- * The hand-written groups `notre --help` lists among the everyday commands. A group is declared here, beside its summary,
- * because this table is where a hand-written group is declared: a plugin's group is everyday when the plugin marks one
- * of its own commands (`PluginCliCommand.featured`, `cli.featured` on an exposure), so no list of plugin groups lives in
- * core. Every group not named here is one entry in the help's GROUPS block.
+ * The groups `notre --help` lists among the everyday commands: the hand-written ones named here, and each group a plugin
+ * marks `everyday` in its manifest (`notrecode.cliGroups`). Every other group is one entry in the help's GROUPS block.
  */
-export const everydayGroups: ReadonlyArray<string> = ['threads', 'plugins']
+export const everydayGroups: ReadonlyArray<string> = ['plugins', ...contributedGroups.flatMap(group => (group.everyday === true ? [group.path.join(' ')] : []))]
 
 const turnOperations = [
   'threads.create',
@@ -208,28 +171,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     json: 'not applicable (interactive)',
     repl: false,
     remote: { localOnly: "the REPL is this machine's editor over its own runtime" },
-  },
-  {
-    path: 'replay',
-    summary:
-      'Record a session and play one back offline: `replay record` runs the full-screen TUI and writes a scrubbed `.notrereplay`, `replay play` opens one in the player (play/pause, step, jump).',
-    target: local('replay record/play: the TUI recorder and the offline player'),
-    json: 'not applicable (interactive)',
-    repl: false,
-  },
-  {
-    path: 'replay record',
-    summary: 'Run the full-screen TUI with the session recorded: every call, answer, input and frame, scrubbed by the projectors.',
-    target: local('TUI recording (a .notrereplay file)'),
-    json: 'not applicable (interactive)',
-    repl: false,
-  },
-  {
-    path: 'replay play',
-    summary: 'Open a .notrereplay in the TUI player: the recorded frames, drawn offline, with play/pause, step and jump.',
-    target: local('TUI replay player (no kernel, no socket)'),
-    json: 'not applicable (interactive)',
-    repl: false,
   },
   {
     path: 'tui',
@@ -311,16 +252,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { localOnly: 'lists the commands this CLI generates from its own cached manifest' },
   },
   {
-    path: 'chat',
-    featured: true,
-    summary: 'Send a message and run one agent turn, streaming its text; asks before tool calls. --remote runs the turn on a server.',
-    target: ops(...turnOperations),
-    json: 'RunSummary of the settled turn',
-    complete: 'thread',
-    repl: false,
-    remote: { via: 'remote' },
-  },
-  {
     path: 'server run',
     summary: 'The shared terminal server daemon: one per home, build and secret set, started on demand by the first terminal.',
     target: local('shared server daemon (long-running): one runtime per project, started on first attach'),
@@ -370,7 +301,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     path: 'serve',
     featured: true,
     summary:
-      'Serve the transport (WebSocket + HTTP) and print its URL and the web login link. With no server.tokens, a loopback or tailnet bind mints the owner token itself; a public bind refuses with the one-line fix. When this home already serves this build, it prints that address and a one-use login link and exits 0; any other build is taken over without interrupting a turn (the new server boots, takes the port, the old one finishes its turns), and it prints the version change and a link. --restart takes over this build too (a wedged server), and --open opens the link in your browser.',
+      'Serve the transport (WebSocket + HTTP) and print its URL and the web login link. With no server.tokens, a loopback or tailnet bind mints the owner token itself; a public bind refuses with the one-line fix. When this home already serves this build, it prints that address and a one-use login link and exits 0; any other build is taken over without interrupting a turn (the new server boots, takes the port, the old one finishes its turns), and it prints the version change and a link. --restart takes over this build too (a wedged server), and --open opens the link in your browser. Ctrl-C (or SIGTERM) stops it after its turns; the process supervisor it started keeps background processes running for the next server, and `notre processes shutdown` stops them and it.',
     target: local('runtime server profile (long-running), or a takeover it waits for'),
     json: '{url, wsUrl} once bound; {url, alreadyRunning: true, link|null} when this home already serves this build; {previousPid, nextPid, url, log, previousVersion, nextVersion} after a takeover',
     replaces: ['serve.restart'],
@@ -416,9 +347,28 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'logs',
-    summary: 'Diagnostic logs: this home’s shared server log (redacted), or a process’s output with a name; -f follows, --level drops lines below one.',
-    target: ops('processes.logs', 'processes.follow'),
+    summary:
+      'Diagnostic logs: this home’s shared server log (redacted); -f follows, --level drops lines below one. A process’s output: notre processes logs <name>.',
+    target: local('this home’s shared server log file'),
     json: 'not JSON: it prints the log lines themselves',
+    remote: { localOnly: "reads this machine's shared server log" },
+  },
+  {
+    path: 'tools',
+    summary:
+      'The tools this installation exposes, one id per line, a page at a time (`--limit`, `--offset`, `--query`); `notre tools describe <id…>` prints their input and output schemas.',
+    target: ops('tools.ids'),
+    json: '{tools: [{id}], total, offset, more}',
+    readOnly: true,
+    replaces: ['tools.list'],
+    remote: { via: 'remote' },
+  },
+  {
+    path: 'tools list',
+    summary: 'The same page `notre tools` prints: the word people type for it answers the same bytes.',
+    target: ops('tools.ids'),
+    json: '{tools: [{id}], total, offset, more}',
+    readOnly: true,
     remote: { via: 'remote' },
   },
   {
@@ -499,73 +449,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     hidden: true,
     repl: false,
   },
-]
-
-/**
- * REPL slash commands beyond the table. Each names the operations it calls; any other `/<command …>` runs the table
- * entry with that path (`/runs list`, `/ops describe threads.list`), in the REPL's own runtime.
- */
-export const replCommands: ReadonlyArray<{ readonly name: string; readonly usage: string; readonly summary: string; readonly target: CommandTarget }> = [
-  {
-    name: 'new',
-    usage: '/new [title]',
-    summary: 'Start a new thread (created with your next message unless a title is given).',
-    target: ops('threads.create'),
-  },
-  { name: 'threads', usage: '/threads', summary: 'Threads in this project, newest first.', target: ops('threads.list') },
-  { name: 'switch', usage: '/switch <threadId>', summary: 'Continue another thread.', target: ops('threads.get', 'messages.list') },
-  { name: 'model', usage: '/model [id]', summary: 'Show the models, or use one for the next turns.', target: ops('models.list') },
-  { name: 'agent', usage: '/agent [id]', summary: 'Show the agents, or use one for the next turns.', target: ops('agents.list') },
-  { name: 'approve', usage: '/approve', summary: 'Approve the call the current run waits for.', target: ops('runs.get', 'runs.approve') },
-  { name: 'reject', usage: '/reject [reason]', summary: 'Reject the call the current run waits for.', target: ops('runs.get', 'runs.reject') },
-  { name: 'stop', usage: '/stop', summary: 'Stop the running turn (Ctrl-C does the same).', target: ops('agent.interrupt') },
-  {
-    name: 'steer',
-    usage: '/steer [--now] <message>',
-    summary: 'Steer the current turn: read at its next step, or with --now interrupt the step in flight. Typing while a turn runs does the same.',
-    target: ops('agent.steer'),
-  },
-  { name: 'now', usage: '/now <message>', summary: 'Interrupt the step in flight and continue with this message.', target: ops('agent.steer') },
-  { name: 'tree', usage: '/tree', summary: "This thread's branches: forks, imports, subagents and handoffs as one tree.", target: ops('threads.tree') },
-  {
-    name: 'diff',
-    usage: '/diff [otherThreadId]',
-    summary: 'What this branch and its parent (or another thread) each have after the fork point.',
-    target: ops('threads.diff'),
-  },
-  {
-    name: 'plan',
-    usage: '/plan [off|approve]',
-    summary: 'Plan mode: the agent only reads and answers with a plan; /plan approve switches back to build and runs it, /plan off just switches back.',
-    target: ops('agent.mode', 'agent.plan.approve'),
-  },
-  {
-    name: 'context',
-    usage: '/context',
-    summary: "Where this thread's prompt tokens go: sections, window, cache hit rate, what compaction would drop.",
-    target: ops('agent.context'),
-  },
-  { name: 'status', usage: '/status', summary: 'Runtime, thread, run, model and agent of this session.', target: ops('runtime.info') },
-  {
-    name: 'project',
-    usage: '/project [path]',
-    summary: 'The projects the shared server hosts, or switch this REPL to one (a thin terminal only).',
-    target: local('switch the session’s project on the shared server'),
-  },
-  {
-    name: 'detach',
-    usage: '/detach',
-    summary: 'Leave and keep the runs this terminal started running (`notre runs watch <id>` follows one).',
-    target: local('leave the REPL, keeping its runs'),
-  },
-  { name: 'help', usage: '/help', summary: 'This list, then every command you can run as /<command>.', target: local('command table') },
-  {
-    name: 'exit',
-    usage: '/exit (or /quit, Ctrl-D)',
-    summary: 'Leave. A running turn stays durable: `notre runs list` shows it.',
-    target: local('leave the REPL'),
-  },
-  { name: 'quit', usage: '/quit', summary: 'Same as /exit.', target: local('leave the REPL') },
 ]
 
 export const commandTable: ReadonlyArray<CommandEntry> = [...coreCommandTable, ...contributedEntries]

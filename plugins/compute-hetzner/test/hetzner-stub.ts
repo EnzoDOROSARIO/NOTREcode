@@ -88,6 +88,7 @@ export const hetznerStub = (options: { readonly bootPolls?: number; readonly onC
             if (options.onCreate !== undefined) yield* options.onCreate(server)
             return json(201, { server: view(server), action: { id: 1, command: 'create_server', status: 'running' }, root_password: null })
           }
+
           const id = Number(byId?.[1])
           const server = servers.get(id)
           if (server === undefined) return error(404, 'not_found', `server with ID '${id}' not found`)
@@ -105,5 +106,6 @@ export const hetznerStub = (options: { readonly bootPolls?: number; readonly onC
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     return { apiUrl: `${baseUrl}/v1`, servers, requests, control }
   })

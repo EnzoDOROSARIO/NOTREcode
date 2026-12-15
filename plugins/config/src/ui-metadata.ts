@@ -45,9 +45,9 @@ export const historySettingsSection = {
 
 /**
  * Turn on Fleet from the palette while it is off (Tailscale's and Coder's admin pages start "add your first machine" from
- * one switch): `fleet.enabled` is a runtime setting, not a plugin, so neither Discover nor Settings › Plugins can offer
- * it. Once on, the fleet plugin adds its Fleet panel, whose empty state is the first step: Add a machine. A person's
- * call: `config.set` refuses a caller that may not change this installation's settings.
+ * one switch): `fleet.enabled` switches the fleet built-in, which the server profile hosts. Once on, the fleet plugin adds
+ * its Fleet panel, whose empty state is the first step: Add a machine. A person's call: `config.set` refuses a caller
+ * that may not change this installation's settings.
  */
 export const fleetSwitchCommand = {
   _tag: 'PageCommand',

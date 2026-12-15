@@ -16,7 +16,7 @@ import { MachineLock } from './machine-lock.ts'
  * `node --run typecheck`: typecheck what a change can affect, with a bounded amount of memory, and skip the run when
  * nothing it reads has changed since its last green one.
  *
- * Measured on this Mac (bench/typecheck/README.md): the whole repository at tsrs' own ten checkers peaks at 2.18 GiB,
+ * Measured on this Mac (verification/bench/typecheck/README.md): the whole repository at tsrs' own ten checkers peaks at 2.18 GiB,
  * which is what several agents running this at once did to a 16 GiB Linux box. Four checkers peak at 1.51 GiB, and a
  * change in one plugin costs 0.35 GiB and 0.4 s instead of 2.18 GiB and 1.7 s, because the run covers that plugin, the
  * packages that depend on it and tsrs' persisted incremental state.
@@ -57,15 +57,16 @@ class TypecheckFailed extends Schema.TaggedError<TypecheckFailed>()('TypecheckFa
 /** The repository root: `tooling/typecheck/main.ts` is two directories below it. */
 const repoRoot = Effect.gen(function* () {
   const path = yield* Path.Path
+
   return path.resolve(import.meta.dirname, '..', '..')
 })
 
 /** Where the generated scoped tsconfigs and the incremental state live: ignored with `node_modules`, never committed. */
-const storeOf = (root: string) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    return path.join(root, 'node_modules', '.cache', 'notrecode-typecheck')
-  })
+const storeOf = Effect.fn('store of')(function* (root: string) {
+  const path = yield* Path.Path
+
+  return path.join(root, 'node_modules', '.cache', 'notrecode-typecheck')
+})
 
 /** A command's stdout, or `None` when it exits non-zero: a repository this cannot read is a run that covers everything. */
 const capture = (options: { readonly command: string; readonly args: ReadonlyArray<string>; readonly cwd: string }) =>
@@ -77,57 +78,59 @@ const capture = (options: { readonly command: string; readonly args: ReadonlyArr
         concurrency: 2,
       })
       const code = yield* handle.exitCode
+
       return code === 0 ? Option.some(stdout) : Option.none<string>()
     }),
   )
 
 /** The revision the changed files are read against: the configured base, `origin/main`, then `main`. */
-const baseOf = (options: { readonly root: string; readonly configured: string | undefined }) =>
-  Effect.gen(function* () {
-    const candidates = [options.configured, 'origin/main', 'main'].filter((candidate): candidate is string => candidate !== undefined && candidate !== '')
-    for (const candidate of candidates) {
-      const merged = yield* capture({ command: 'git', args: ['merge-base', 'HEAD', candidate], cwd: options.root })
-      if (Option.isSome(merged) && merged.value.trim() !== '') return Option.some(merged.value.trim())
-    }
-    return Option.none<string>()
-  })
+const baseOf = Effect.fn('base of')(function* (options: { readonly root: string; readonly configured: string | undefined }) {
+  const candidates = [options.configured, 'origin/main', 'main'].filter((candidate): candidate is string => candidate !== undefined && candidate !== '')
+  for (const candidate of candidates) {
+    const merged = yield* capture({ command: 'git', args: ['merge-base', 'HEAD', candidate], cwd: options.root })
+    if (Option.isSome(merged) && merged.value.trim() !== '') return Option.some(merged.value.trim())
+  }
+
+  return Option.none<string>()
+})
 
 /**
  * The changed files against a base commit: everything tracked that differs from it, plus every untracked file. A
  * deleted path counts: deleting a module breaks the imports of it, and the packages that import it are its dependents.
  */
-const changedFilesOf = (options: { readonly root: string; readonly base: string }) =>
-  Effect.gen(function* () {
-    const tracked = yield* capture({ command: 'git', args: ['diff', '--name-only', '--no-renames', '-z', options.base], cwd: options.root })
-    const untracked = yield* capture({ command: 'git', args: ['ls-files', '--others', '--exclude-standard', '-z'], cwd: options.root })
-    const names = [...Option.getOrElse(tracked, () => '').split('\u0000'), ...Option.getOrElse(untracked, () => '').split('\u0000')]
-    return [...new Set(names.filter(name => name !== ''))].toSorted()
-  })
+const changedFilesOf = Effect.fn('changed files of')(function* (options: { readonly root: string; readonly base: string }) {
+  const tracked = yield* capture({ command: 'git', args: ['diff', '--name-only', '--no-renames', '-z', options.base], cwd: options.root })
+  const untracked = yield* capture({ command: 'git', args: ['ls-files', '--others', '--exclude-standard', '-z'], cwd: options.root })
+
+  const names = [...Option.getOrElse(tracked, () => '').split('\u0000'), ...Option.getOrElse(untracked, () => '').split('\u0000')]
+  return [...new Set(names.filter(name => name !== ''))].toSorted()
+})
 
 /** The workspace packages, their repo-relative directories and their workspace dependencies. */
-const packageScopesOf = (root: string) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const manifests = yield* WorkspaceGraph.load(root)
-    const edges = WorkspaceGraph.edges(manifests)
-    return manifests.flatMap(manifest =>
-      manifest.name === undefined
-        ? []
-        : [
-            {
-              name: manifest.name,
-              directory: path.relative(root, manifest.directory).split(path.sep).join('/'),
-              dependencies: edges.filter(edge => edge.from === manifest.name).map(edge => edge.to),
-            },
-          ],
-    )
-  })
+const packageScopesOf = Effect.fn('package scopes of')(function* (root: string) {
+  const path = yield* Path.Path
+  const manifests = yield* WorkspaceGraph.load(root)
+
+  const edges = WorkspaceGraph.edges(manifests)
+  return manifests.flatMap(manifest =>
+    manifest.name === undefined
+      ? []
+      : [
+          {
+            name: manifest.name,
+            directory: path.relative(root, manifest.directory).split(path.sep).join('/'),
+            dependencies: edges.filter(edge => edge.from === manifest.name).map(edge => edge.to),
+          },
+        ],
+  )
+})
 
 /** A short stable name for one scope: the generated config and its incremental state are named after it. */
 const scopeNameOf = (include: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const digest = yield* Digest.Digest
     const key = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(include.join('\n')))
+
     return key.slice(0, 16)
   }).pipe(Effect.provide(Digest.layerWebCrypto))
 
@@ -138,28 +141,28 @@ const scopeNameOf = (include: ReadonlyArray<string>) =>
  * (every `.d.ts` under the root include directories) rides along: an affected package reaches another package's module through an import, but never
  * that package's ambient `declare module` file, which the whole-repository check does see.
  */
-const writeScopedConfig = (options: {
+const writeScopedConfig = Effect.fn('scoped config write')(function* (options: {
   readonly root: string
   readonly include: ReadonlyArray<string>
   readonly ambient: ReadonlyArray<string>
   readonly name: string
-}) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const store = yield* storeOf(options.root)
-    const file = path.join(store, `tsconfig-${options.name}.json`)
-    const body = {
-      extends: path.join(options.root, 'tsconfig.base.json'),
-      include: [
-        ...options.include.map(directory => path.join(options.root, directory)),
-        ...options.ambient.filter(entry => !entry.endsWith('.ts')).map(directory => path.join(options.root, directory, '**', '*.d.ts')),
-      ],
-    }
-    yield* fs.makeDirectory(store, { recursive: true })
-    yield* fs.writeFileString(file, `${JSON.stringify(body, undefined, 2)}\n`)
-    return file
-  })
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const store = yield* storeOf(options.root)
+  const file = path.join(store, `tsconfig-${options.name}.json`)
+  const body = {
+    extends: path.join(options.root, 'tsconfig.base.json'),
+    include: [
+      ...options.include.map(directory => path.join(options.root, directory)),
+      ...options.ambient.filter(entry => !entry.endsWith('.ts')).map(directory => path.join(options.root, directory, '**', '*.d.ts')),
+    ],
+  }
+  yield* fs.makeDirectory(store, { recursive: true })
+  yield* fs.writeFileString(file, `${JSON.stringify(body, undefined, 2)}\n`)
+
+  return file
+})
 
 /** tsrs over one config, with the checker bound and the incremental state it keeps between runs. */
 const tsrs = (options: {
@@ -204,6 +207,7 @@ const tsrs = (options: {
           hint: 'Fix the errors above, then run node --run typecheck again.',
         })
       }
+
       return true
     }),
   )
@@ -295,6 +299,7 @@ const program = Effect.gen(function* () {
           const changed = yield* changedFilesOf({ root, base: base.value })
           const packages = yield* packageScopesOf(root)
           const include = yield* expandInclude({ root, include: config.include })
+
           return plan({ changed, packages, include })
         })
       : yield* Effect.gen(function* () {
@@ -306,6 +311,7 @@ const program = Effect.gen(function* () {
             if (!inside || info?.type !== 'Directory')
               return yield* new UsageError({ message: `--include ${directory} is not a directory inside this checkout`, hint: usage })
           }
+
           return {
             mode: 'affected' as const,
             reason: `--include names ${options.include?.length ?? 0} unit directories`,

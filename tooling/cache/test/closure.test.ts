@@ -72,6 +72,7 @@ const repository = Effect.gen(function* () {
   yield* sh(root, ['init', '-q'])
   yield* sh(root, ['add', '-A', '-f'])
   yield* sh(root, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'])
+
   return { root, write, remove }
 }).pipe(Effect.provide(layer))
 
@@ -89,6 +90,7 @@ const testKey = (root: string, file: string, project = 'project') =>
       project,
       listing: listingOf(tree),
     })
+
     return Option.getOrUndefined(key)
   })
 

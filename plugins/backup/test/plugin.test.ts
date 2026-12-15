@@ -1,15 +1,19 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { backupOperations } from '@notrecode/backup/contracts'
-import { Kernel } from '@notrecode/kernel'
-import { builtinPlugins, local, type ProfileOptions, runtimeInfo, type Runtime } from '@notrecode/runtime'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { local, type ProfileOptions, runtimeInfo, type Runtime, distributionBuiltins } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path } from 'effect'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /** A fresh installation home. */
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-backup-' })
+
   return { home: path.join(root, 'home') }
 })
 
@@ -21,7 +25,8 @@ const session = <A, E>(options: {
   readonly use: Effect.Effect<A, E, Kernel | Runtime>
 }) => {
   const base: ProfileOptions = { project: null, pluginLoad: 'off' }
-  const withBuiltins = options.builtins === undefined ? base : { ...base, builtins: options.builtins }
+  const listed = options.builtins
+  const withBuiltins = listed === undefined ? base : { ...base, builtins: () => listed }
   const profile = options.onlyBuiltins === undefined ? withBuiltins : { ...withBuiltins, onlyBuiltins: options.onlyBuiltins }
   return options.use.pipe(
     Effect.provide(
@@ -37,6 +42,7 @@ const backupIds = backupOperations.map(operation => operation.id)
 const served = (id: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
+
     return Option.isSome(yield* Effect.option(kernel.operation(id)))
   })
 

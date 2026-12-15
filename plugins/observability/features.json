@@ -9,13 +9,13 @@
       "evidence": {
         "web": {
           "scenes": ["health-populated", "health-phone"],
-          "screenshots": ["apps/web/artifacts/health-01-panel-desktop.png", "apps/web/artifacts/health-01-panel-phone.png"],
+          "screenshots": ["plugins/observability/artifacts/health-01-panel-desktop.png", "plugins/observability/artifacts/health-01-panel-phone.png"],
           "recordings": []
         },
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/health-list.txt", "apps/cli/artifacts/health-inbox.txt"]
+          "recordings": ["plugins/observability/artifacts/health-list.txt", "plugins/observability/artifacts/health-inbox.txt"]
         }
       },
       "evidenceVersion": 1,
@@ -38,22 +38,27 @@
           "test": "reportHealth turns a swallowed failure into an entry, and never fails without a kernel or the plugin"
         },
         {
-          "kind": "cli",
-          "recording": "apps/cli/artifacts/health-list.txt"
+          "kind": "unit",
+          "file": "plugins/observability/test/ui-health-instances.effect.test.ts",
+          "test": "folding a row and running the doctor in one leaves the other untouched"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/health-inbox.txt"
+          "recording": "plugins/observability/artifacts/health-list.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/observability/artifacts/health-inbox.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/health-01-panel-desktop.png",
-          "phone": "apps/web/artifacts/health-01-panel-phone.png"
+          "desktop": "plugins/observability/artifacts/health-01-panel-desktop.png",
+          "phone": "plugins/observability/artifacts/health-01-panel-phone.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/health-02-doctor-desktop.png",
-          "phone": "apps/web/artifacts/health-02-doctor-phone.png"
+          "desktop": "plugins/observability/artifacts/health-02-doctor-desktop.png",
+          "phone": "plugins/observability/artifacts/health-02-doctor-phone.png"
         }
       ]
     },
@@ -97,21 +102,21 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/traces-list.txt"
+          "recording": "plugins/observability/artifacts/traces-list.txt"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/traces-get.txt"
+          "recording": "plugins/observability/artifacts/traces-get.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/traces-desktop-02-list.png",
-          "phone": "apps/web/artifacts/traces-phone-02-list.png"
+          "desktop": "plugins/observability/artifacts/traces-desktop-02-list.png",
+          "phone": "plugins/observability/artifacts/traces-phone-02-list.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/traces-desktop-03-waterfall.png",
-          "phone": "apps/web/artifacts/traces-phone-03-waterfall.png"
+          "desktop": "plugins/observability/artifacts/traces-desktop-03-waterfall.png",
+          "phone": "plugins/observability/artifacts/traces-phone-03-waterfall.png"
         }
       ]
     },
@@ -160,8 +165,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/usage-panel/desktop-01-overview.png",
-          "phone": "apps/web/artifacts/usage-panel/phone-01-overview.png"
+          "desktop": "plugins/observability/artifacts/desktop-01-overview.png",
+          "phone": "plugins/observability/artifacts/phone-01-overview.png"
         },
         {
           "kind": "unit",
@@ -195,7 +200,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/cli/test/usage.test.ts",
+          "file": "plugins/observability/test/usage-cli.test.ts",
           "test": "reads the four breakdowns the owner asked for, and the project its thread belongs to"
         }
       ]
@@ -249,12 +254,12 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/runs-inspect.txt"
+          "recording": "plugins/observability/artifacts/runs-inspect.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/traces-desktop-04-inspector.png",
-          "phone": "apps/web/artifacts/traces-phone-04-inspector.png"
+          "desktop": "plugins/observability/artifacts/traces-desktop-04-inspector.png",
+          "phone": "plugins/observability/artifacts/traces-phone-04-inspector.png"
         }
       ]
     },
@@ -328,7 +333,7 @@
       "evidence": {
         "web": {
           "scenes": ["health-meter-populated", "health-meter-stats", "health-meter-tokens", "health-meter-phone"],
-          "screenshots": ["apps/web/artifacts/turn-land/desktop-01-offer.png", "apps/web/artifacts/turn-land/phone-01-offer.png"],
+          "screenshots": ["plugins/observability/artifacts/desktop-01-offer.png", "plugins/observability/artifacts/phone-01-offer.png"],
           "recordings": []
         }
       },
@@ -337,8 +342,8 @@
       "proof": [
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/turn-land/desktop-01-offer.png",
-          "phone": "apps/web/artifacts/turn-land/phone-01-offer.png"
+          "desktop": "plugins/observability/artifacts/desktop-01-offer.png",
+          "phone": "plugins/observability/artifacts/phone-01-offer.png"
         },
         {
           "kind": "unit",

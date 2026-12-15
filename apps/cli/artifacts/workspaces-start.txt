@@ -1,23 +1,23 @@
-$ mao projects add <scratch>/app
-added <scratch>/app; next: mao threads new --project <scratch>/app
+$ notre projects add <scratch>/app
+added <scratch>/app; next: notre threads new --project <scratch>/app
 [exit 0]
 
-$ mao workspaces start-options --project <scratch>/app
+$ notre workspaces start-options --project <scratch>/app
 <scratch>/app	git	new threads: folder	default base main
 main	<date>	<author>	base
 release	<date>	<author>	base
 [exit 0]
 
-$ mao workspaces start-default workspace --project <scratch>/app --base release
+$ notre workspaces start-default workspace --project <scratch>/app --base release
 new threads in <scratch>/app: workspace from release.
 [exit 0]
 
-$ mao workspaces start 'Fix the release' --project <scratch>/app --base release
+$ notre workspaces start 'Fix the release' --project <scratch>/app --base release
 <id>	Fix the release
 workspace <scratch>/app-threads/thread-<id> · base release
 [exit 0]
 
-$ mao workspaces start-options --project <scratch>/app
+$ notre workspaces start-options --project <scratch>/app
 <scratch>/app	git	new threads: workspace	default base release
 release	<date>	<author>	base
 main	<date>	<author>	base

@@ -26,7 +26,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/integration-queue-one-at-a-time.txt"
+          "recording": "plugins/integration-queue/artifacts/integration-queue-one-at-a-time.txt"
         }
       ]
     },
@@ -89,7 +89,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/integration-queue-queue-control.txt"
+          "recording": "plugins/integration-queue/artifacts/integration-queue-queue-control.txt"
         }
       ]
     },

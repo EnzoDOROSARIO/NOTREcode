@@ -1,5 +1,5 @@
-maocode REPL · new thread with your first message · /help for commands · Ctrl-D to leave
-mao ›
+notrecode REPL · new thread with your first message · /help for commands · Ctrl-D to leave
+notre ›
 
 
 

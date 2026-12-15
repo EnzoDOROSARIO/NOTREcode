@@ -3,8 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Story } from '@effect/ui/testing'
 import type { SkillDetail, SkillSummary } from '@notrecode/skills/contracts'
 import { Effect } from 'effect'
-import { LoadNotes, LoadProposals, MemoryMessage, MemoryNoDeps, Search as SearchNotes } from '@notrecode/memory/ui/memory'
-import { LoadDetail, LoadSkills, SkillsMessage, SkillsNoDeps } from '@notrecode/skills/ui/skills'
+import { LoadNotes, LoadProposals, MemoryMessage, MemoryNoDeps, memoryUrl, Search as SearchNotes } from '@notrecode/memory/ui/memory'
+import { LoadDetail, LoadSkills, SkillsMessage, SkillsNoDeps, skillsUrl } from '@notrecode/skills/ui/skills'
 
 /**
  * The Memory and Skills sections keep nothing shareable to themselves: the search over the notes and the skill whose
@@ -45,6 +45,8 @@ describe('Memory and Skills keep their search and their open item in the address
       panel
         .resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] }))
         .resolve(LoadProposals, MemoryMessage.LoadedProposals({ proposals: [] }))
+        // The panel reads its fields through the mount `PanelUrl` hands it; the scene is the one that answers it.
+        .resolve(memoryUrl.reading, { q: 'release notes', view: 'notes' })
         .expectExact(SearchNotes.make({ query: 'release notes', archived: false }))
         .resolve(SearchNotes, MemoryMessage.Searched({ query: 'release notes', hits: [] }))
       assert.strictEqual(panel.model.query, 'release notes', 'a reload boots on the search the URL names')
@@ -52,6 +54,9 @@ describe('Memory and Skills keep their search and their open item in the address
 
       // Typing is the address bar's: it carries the letters a reload opens, before the search runs.
       panel.send(MemoryMessage.TypedQuery({ value: 'build notes' }))
+      // The scene stands for the panel's `WriteUrl` command: the write commits the address bar and the command settles.
+      Effect.runSync(memoryUrl.write({ q: 'build notes', view: 'notes' }))
+      panel.resolve(memoryUrl.writing, undefined)
       assert.include(search(), 'p.memory.q=build+notes')
 
       // Back: the address bar names no search again, and the island draws the newest notes.
@@ -68,6 +73,7 @@ describe('Memory and Skills keep their search and their open item in the address
       const panel = yield* Story.make(SkillsNoDeps, {})
       panel
         .resolve(LoadSkills, SkillsMessage.Loaded({ skills: [skill('tdd'), skill('repo-map', 'project')] }))
+        .resolve(skillsUrl.reading, { q: '', skill: 'tdd' })
         .expectExact(LoadDetail.make({ name: 'tdd' }))
         .resolve(LoadDetail, SkillsMessage.LoadedDetail({ detail: detail('tdd') }))
       assert.strictEqual(panel.model.detail?.name, 'tdd', 'a reload opens the skill the URL names')
@@ -80,7 +86,10 @@ describe('Memory and Skills keep their search and their open item in the address
       at('')
       const panel = yield* Story.make(SkillsNoDeps, {})
       panel.resolve(LoadSkills, SkillsMessage.Loaded({ skills: [skill('tdd')] }))
-      panel.send(SkillsMessage.ClickedShow({ name: 'tdd' })).expectExact(LoadDetail.make({ name: 'tdd' }))
+      panel.resolve(skillsUrl.reading, { q: '', skill: '' })
+      panel.send(SkillsMessage.ClickedShow({ name: 'tdd' }))
+      Effect.runSync(skillsUrl.write({ skill: 'tdd' }))
+      panel.resolve(skillsUrl.writing, undefined).expectExact(LoadDetail.make({ name: 'tdd' }))
       panel.resolve(LoadDetail, SkillsMessage.LoadedDetail({ detail: detail('tdd') }))
       assert.include(search(), 'p.skills.skill=tdd', 'Show puts the open skill in the address bar')
       assert.strictEqual(panel.model.detail?.name, 'tdd')
@@ -105,15 +114,19 @@ describe('Memory and Skills keep their search and their open item in the address
       first
         .resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] }))
         .resolve(LoadProposals, MemoryMessage.LoadedProposals({ proposals: [] }))
+        .resolve(memoryUrl.reading, { q: 'release notes', view: 'notes' })
         .resolve(SearchNotes, MemoryMessage.Searched({ query: 'release notes', hits: [] }))
       const second = yield* Story.make(MemoryNoDeps, {})
       second
         .resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] }))
         .resolve(LoadProposals, MemoryMessage.LoadedProposals({ proposals: [] }))
+        .resolve(memoryUrl.reading, { q: 'release notes', view: 'notes' })
         .resolve(SearchNotes, MemoryMessage.Searched({ query: 'release notes', hits: [] }))
       assert.strictEqual(second.model.query, 'release notes', 'both panels open on the search the link names')
 
       second.send(MemoryMessage.TypedQuery({ value: 'build notes' }))
+      Effect.runSync(memoryUrl.write({ q: 'build notes', view: 'notes' }))
+      second.resolve(memoryUrl.writing, undefined)
       assert.include(search(), 'p.memory.q=build+notes')
       assert.strictEqual(first.model.query, 'release notes', "one panel's keystroke never rewrites the other's search")
 

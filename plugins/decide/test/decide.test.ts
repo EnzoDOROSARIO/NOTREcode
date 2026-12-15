@@ -1,11 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, type Invocation, type KernelShape, makeKernel, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { modelsPlugin, type ScriptedTurn, scriptedModels } from '@notrecode/models'
 import { DecisionAdvice } from '../../../packages/runtime-contracts/src/decision-advice.ts'
 import { Effect, FileSystem, Option, Path, Schema, type Scope } from 'effect'
 import type { Prompt } from 'effect/ai'
-import { DecideOutcome, decideAsk, decidePlugin, type DecideOptions, readVerdict } from '../src/index.ts'
+import { DecideOutcome, decideAsk } from '../src/contracts.ts'
+import { decidePlugin, type DecideOptions, readVerdict } from '../src/index.ts'
 
 const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'test' }
 
@@ -170,6 +174,7 @@ const sourceOf = (file: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const root = path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
+
     return { file, text: yield* fs.readFileString(path.join(root, file)) }
   })
 

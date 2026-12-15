@@ -62,6 +62,7 @@ export const watchTurn = Effect.fn('eval turn watch')(function* <E, R>(options: 
     Stream.runDrain,
     Effect.timeoutOption(Duration.seconds(options.timeoutSeconds)),
   )
+
   const stopped: TurnStop | null = Option.isNone(finished) ? 'timeout' : over() ? 'budget' : null
   return { lines, stopped, outputMicros: outputMicros() }
 })

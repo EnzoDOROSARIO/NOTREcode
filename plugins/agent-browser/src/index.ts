@@ -1,1 +1,1 @@
-export { BrowserOptions, browserPlugin } from './plugin.ts'
+export {}

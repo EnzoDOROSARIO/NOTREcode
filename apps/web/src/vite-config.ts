@@ -3,8 +3,8 @@ import { FileUrls } from '@notrecode/host/paths'
 import type { InlineConfig, Plugin } from 'vite'
 import { yumcssExtractVite } from 'yumcss/vite'
 import { ViewManifests } from './view-manifest.ts'
-import { UiSourceStamp } from './vite-ui-source.ts'
-import { css } from './web/design/css.ts'
+import { UiSourceStamp } from '@notrecode/web-plugin/vite-ui-source'
+import { css } from '@notrecode/design/css'
 
 /**
  * The Vite config the dev server and the production build share. YumCSS replaces every `css()` call of the views with
@@ -46,13 +46,16 @@ const schemaConstructors = [
 const repositoryUrl = new URL('../../..', import.meta.url)
 const repositoryRoot = FileUrls.toPathOption(repositoryUrl.href) ?? repositoryUrl.pathname
 
-/** Bundled plugin islands share the page's atomic stylesheet even though their JavaScript loads later; the Discover
- * panel draws the shared catalog views (`@notrecode/discover-ui/view`), so that package's atoms are the page's too. The
- * scan lists files with the platform's separator, so each pattern takes either. */
+/**
+ * Bundled plugin islands share the page's atomic stylesheet even though their JavaScript loads later. A plugin's boot
+ * page and the shell pieces it lends live under `src/web/` (`PageRoutes`, 0de5362b): folded the same way, or their css()
+ * calls ship the runtime. The scan lists files with the platform's separator, so each pattern takes either.
+ */
 const scannedSources = [
   /[\\/]apps[\\/]web[\\/]src[\\/]/,
-  /[\\/]packages[\\/](?:discover-ui|docklayout|design|web-plugin)[\\/]src[\\/]/,
-  /[\\/]plugins[\\/][^\\/]+[\\/]src[\\/]ui[\\/]/,
+  /[\\/]packages[\\/](?:design|web-plugin)[\\/]src[\\/]/,
+  /[\\/]plugins[\\/]docklayout[\\/]src[\\/]/,
+  /[\\/]plugins[\\/][^\\/]+[\\/]src[\\/](?:ui|web)[\\/]/,
 ]
 
 /**
@@ -98,21 +101,21 @@ const stylesheetContentHash = (): Plugin => ({
  * the onboarding card and the header controls come after it and stay off the list: preloading them measured slower,
  * since a cold phone then downloads them before the composer instead of after. Each stays its own chunk and runs only when the shell draws it, but a
  * cold load used to discover them one `import()` wave at a time, a round trip each (eight to ten waves before the
- * composer; on a phone over 4G 150 ms apiece, `bench/tti/README.md`). Named here, `index.html` preloads them with the
+ * composer; on a phone over 4G 150 ms apiece, `verification/bench/tti/README.md`). Named here, `index.html` preloads them with the
  * entry. A path no chunk holds fails the build: a renamed view updates this list, it never silently drops off it.
  */
 const bootModules = [
-  '/apps/web/src/web/login/session.ts',
+  '/plugins/web-auth/src/web/session.ts',
   '/apps/web/src/web/shell/tips-host.ts',
   '/apps/web/src/web/shell/panel-badge-counts.ts',
   '/apps/web/src/web/shell/row-press.ts',
   '/apps/web/src/web/shell-actions.ts',
   '/apps/web/src/web/ui-control/run-command.ts',
   '/apps/web/src/web/views/column-handle-component.ts',
-  '/apps/web/src/web/views/composer-component.ts',
-  '/apps/web/src/web/views/composer-tray-component.ts',
-  '/packages/docklayout/src/ui/sources.ts',
-  '/packages/docklayout/src/keys.ts',
+  '/plugins/threads/src/ui/composer-component.ts',
+  '/plugins/threads/src/ui/composer-tray-component.ts',
+  '/plugins/docklayout/src/ui/sources.ts',
+  '/plugins/docklayout/src/keys.ts',
   '/packages/web-plugin/src/column-handle.ts',
   // The contract fingerprints the transport computes on each operation's first call.
   '/packages/transport/src/contract-documents.ts',
@@ -307,7 +310,7 @@ const pageDependencies = [
   // The terminal panel's emulator (`plugins/terminal`).
   '@notrecode/terminal > @xterm/addon-fit',
   '@notrecode/terminal > @xterm/xterm',
-  'yjs',
+  '@notrecode/drafts > yjs',
   'yumcss/css',
   'yumcss/preset',
 ]
@@ -350,7 +353,7 @@ const effectUiDevtools = (env: Readonly<Record<string, string | undefined>>): De
  */
 const cacheDirEnv = 'NOTRECODE_WEB_VITE_CACHE_DIR'
 
-/** Set to `0` to keep the dev server from stamping elements with their source (`vite-ui-source.ts`); on otherwise. */
+/** Set to `0` to keep the dev server from stamping elements with their source (`packages/web-plugin/src/vite-ui-source.ts`); on otherwise. */
 const uiSourcesEnv = 'NOTRECODE_UI_SOURCES'
 
 /**

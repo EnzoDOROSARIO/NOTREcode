@@ -2,7 +2,11 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { budgetsPlugin, type BudgetsOptions } from '@notrecode/budgets'
-import { contribute, defineOperation, definePlugin, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
@@ -11,7 +15,7 @@ import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import type { Prompt } from 'effect/ai'
 import type { AutoConsultMode } from '../src/auto-consult.ts'
-import { type AdvisorOptions, advisorPlugin } from '../src/index.ts'
+import { type AdvisorOptions, advisorPlugin } from '../src/plugin.ts'
 
 /**
  * The advisor's two peers, restated as the shapes it reads. `plugins/advisor` loads beside the agent loop and the runs
@@ -97,6 +101,7 @@ const repeated = (tool: string, count: number, reason: string | null): FailureGr
 const databaseFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped(), 'advisor.db')
 })
 

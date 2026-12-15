@@ -72,6 +72,7 @@ export class SearchSessions extends Command.Service<SearchSessions>()('past-sess
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ query }: { readonly query: string }) =>
         client.invoke(sessionsSearch, { query, limit: hitLimit }).pipe(
           Effect.match({
@@ -92,6 +93,7 @@ export class ShowSession extends Command.Service<ShowSession>()('past-sessions-i
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, offset }: { readonly id: string; readonly offset: number }) =>
         client.invoke(sessionsShow, { id, offset, limit: pageSize }).pipe(
           Effect.match({
@@ -112,6 +114,7 @@ export class AskConfirm extends Command.Service<AskConfirm>()('past-sessions-isl
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({
         title,
         body,
@@ -144,6 +147,7 @@ export class ImportSession extends Command.Service<ImportSession>()('past-sessio
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(sessionsImport, { id }).pipe(
           Effect.match({

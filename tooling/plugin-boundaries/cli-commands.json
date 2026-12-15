@@ -1,38 +1,63 @@
 {
   "offenders": [
     {
-      "command": "commands/chat.ts",
-      "plugin": "@notrecode/runs",
-      "split": true
-    },
-    {
-      "command": "commands/chat.ts",
-      "plugin": "@notrecode/threads",
-      "split": true
-    },
-    {
-      "command": "commands/chat.ts",
-      "plugin": "@notrecode/workspace-jj",
-      "split": true
-    },
-    {
-      "command": "commands/headless.ts",
+      "command": "commands/repl.ts",
       "plugin": "@notrecode/agent-loop",
       "split": true
     },
     {
-      "command": "commands/headless.ts",
-      "plugin": "@notrecode/observability",
+      "command": "commands/repl.ts",
+      "plugin": "@notrecode/cli-repl",
       "split": true
     },
     {
-      "command": "commands/headless.ts",
-      "plugin": "@notrecode/threads",
+      "command": "exposed/manifest.ts",
+      "plugin": "@notrecode/mcp",
       "split": true
     },
     {
-      "command": "commands/headless.ts",
-      "plugin": "@notrecode/tools-core",
+      "command": "exposed/manifest.ts",
+      "plugin": "@notrecode/plugin-manager",
+      "split": true
+    },
+    {
+      "command": "login-link.ts",
+      "plugin": "@notrecode/web-auth",
+      "split": false
+    },
+    {
+      "command": "profile.ts",
+      "plugin": "@notrecode/config",
+      "split": true
+    },
+    {
+      "command": "profile.ts",
+      "plugin": "@notrecode/plugin-manager",
+      "split": true
+    },
+    {
+      "command": "serve-handoff.ts",
+      "plugin": "@notrecode/runs",
+      "split": false
+    },
+    {
+      "command": "shared-server/thin-repl-attach.ts",
+      "plugin": "@notrecode/agent-loop",
+      "split": true
+    },
+    {
+      "command": "shared-server/thin-repl-attach.ts",
+      "plugin": "@notrecode/cli-repl",
+      "split": true
+    },
+    {
+      "command": "shared-server/thin-repl.ts",
+      "plugin": "@notrecode/agent-loop",
+      "split": true
+    },
+    {
+      "command": "shared-server/thin-repl.ts",
+      "plugin": "@notrecode/cli-repl",
       "split": true
     }
   ]

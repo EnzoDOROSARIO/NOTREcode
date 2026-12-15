@@ -1,9 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContextCards, uiContributions } from '@notrecode/runtime-contracts/ui'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
-import { contribute, definePlugin, type Invocation, makeKernel, withInvocation } from '@notrecode/kernel'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -20,6 +23,7 @@ const inThread = (thread: string): Invocation => ({ participant: { id: 'agent:co
 const databaseFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped(), 'plan.db')
 })
 
@@ -139,7 +143,7 @@ describe('pinned step (Effect UI island in the thread header, drawn in apps/web/
     Effect.gen(function* () {
       const filename = yield* databaseFile
       const entries = yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([exposureBase, layoutPlugin(), agentPlanPlugin()])
+        const kernel = yield* makeKernel([exposureBase, uiHostPlugin(), agentPlanPlugin()])
         return yield* kernel.invoke(uiContributions, {})
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
       // The chip's code loads from the plugin's own `./ui/plan` export when the header first draws it, never with the
@@ -154,7 +158,7 @@ describe('pinned step (Effect UI island in the thread header, drawn in apps/web/
         },
       )
       const off = yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([exposureBase, layoutPlugin(), agentPlanPlugin({ pinnedStep: false })])
+        const kernel = yield* makeKernel([exposureBase, uiHostPlugin(), agentPlanPlugin({ pinnedStep: false })])
         return yield* kernel.invoke(uiContributions, {})
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
       assert.deepStrictEqual(
@@ -169,7 +173,7 @@ describe('pinned step (Effect UI island in the thread header, drawn in apps/web/
     Effect.gen(function* () {
       const filename = yield* databaseFile
       const entries = yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([exposureBase, layoutPlugin(), agentPlanPlugin({ progressChip: true })])
+        const kernel = yield* makeKernel([exposureBase, uiHostPlugin(), agentPlanPlugin({ progressChip: true })])
         return yield* kernel.invoke(uiContributions, { slot: 'thread.header.lead' })
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
       assert.deepNestedInclude(
@@ -178,7 +182,7 @@ describe('pinned step (Effect UI island in the thread header, drawn in apps/web/
       )
       const off = yield* Effect.gen(function* () {
         // The default: the plan step left the header for the context column (owner rounds 38 and 39).
-        const kernel = yield* makeKernel([exposureBase, layoutPlugin(), agentPlanPlugin({ pinnedStep: false })])
+        const kernel = yield* makeKernel([exposureBase, uiHostPlugin(), agentPlanPlugin({ pinnedStep: false })])
         return yield* kernel.invoke(uiContributions, {})
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
       assert.deepStrictEqual(
@@ -195,7 +199,7 @@ describe('the context column (owner round 39)', () => {
     Effect.gen(function* () {
       const filename = yield* databaseFile
       yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([exposureBase, layoutPlugin(), agentPlanPlugin()])
+        const kernel = yield* makeKernel([exposureBase, uiHostPlugin(), agentPlanPlugin()])
         assert.deepStrictEqual(yield* kernel.invoke(uiContextCards, { threadId: 't1' }), [], 'no plan: no card')
         yield* TestClock.setTime(10_000)
         yield* kernel.invoke(todosWrite, { threadId: 't1', todos: [item('Read the code', 'in_progress'), item('Fix the bug', 'pending')] })

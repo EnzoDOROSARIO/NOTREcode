@@ -1,5 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, Queue, Schema, Stream } from 'effect'
 import { EventBus, EventBuses, EventTopic } from '../src/index.ts'
 
@@ -39,6 +42,7 @@ const publisher = () =>
     operations: [publish],
     setup: Effect.gen(function* () {
       const bus = yield* EventBus
+
       return [contribute(publish).impl({ name: 'bus', run: input => bus.publish(noticeTopic, input) })]
     }),
   })
@@ -54,6 +58,7 @@ const subscriber = (opened: Deferred.Deferred<void>) =>
     operations: [watch],
     setup: Effect.gen(function* () {
       const bus = yield* EventBus
+
       return [
         contribute(watch).impl({
           name: 'bus',
@@ -62,6 +67,7 @@ const subscriber = (opened: Deferred.Deferred<void>) =>
               Effect.gen(function* () {
                 const deliveries = yield* bus.subscribe(noticeTopic)
                 yield* Deferred.succeed(opened, undefined)
+
                 return deliveries.pipe(
                   Stream.filter(delivery => delivery._tag === 'Event'),
                   Stream.map(delivery => delivery.value),

@@ -1,75 +1,75 @@
-$ mao lkg … (one session: promote, refuse, rollback, launcher, autoFallback, data newer than the LKG)
+$ notre lkg … (one session: promote, refuse, rollback, launcher, autoFallback, data newer than the LKG)
 
-$ mao lkg status
-current    none · pin the working build with `mao lkg promote`
-launcher   not installed · `mao lkg install-shim` · autoFallback off
+$ notre lkg status
+current    none · pin the working build with `notre lkg promote`
+launcher   not installed · `notre lkg install-shim` · autoFallback off
 store      <tmp>/home/lkg · 0 versions (keep 3)
 [exit 0]
 
-$ mao threads new kept across builds
+$ notre threads new kept across builds
 <thread>
 kept across builds
 [exit 0]
 
-$ mao lkg promote --from <tmp>/dist
-promoted 0.0.1-<build1> (mao 0.0.1) · boots ✓  ops ✓  storage ✓  migrations ✓
+$ notre lkg promote --from <tmp>/dist
+promoted 0.0.1-<build1> (notre 0.0.1) · boots ✓  ops ✓  storage ✓  migrations ✓
 gating <hash> …
 [exit 0]
 
-$ mao lkg status
-current    0.0.1-<build1> · mao 0.0.1 · promoted <time>
+$ notre lkg status
+current    0.0.1-<build1> · notre 0.0.1 · promoted <time>
 source     unknown (promoted with --from)
 checks     boots ✓  ops ✓  storage ✓  migrations ✓
-data       compatible (10 migrations in <tmp>/home/data/maocode.sqlite)
-launcher   not installed · `mao lkg install-shim` · autoFallback off
+data       compatible (10 migrations in <tmp>/home/data/notrecode.sqlite)
+launcher   not installed · `notre lkg install-shim` · autoFallback off
 store      <tmp>/home/lkg · 1 version (keep 3)
 [exit 0]
 
-$ mao lkg config --auto-fallback on
+$ notre lkg config --auto-fallback on
 autoFallback on
 keep         3
 gateTests    (none)
 wrote <tmp>/home/lkg/settings.json
 [exit 0]
 
-$ mao lkg promote --from <tmp>/broken
+$ notre lkg promote --from <tmp>/broken
 gating <hash> …
   ✗ boots (node): Error: deliberately broken build
 error: candidate <hash> refused by the health gate: boots (node) — Error: deliberately broken build
 hint: Fix the build and promote again; the gate's output is in <tmp>/home/lkg/logs/gate-<hash>-<stamp>.log. The last known good build stays 0.0.1-<build1>.
 [exit 5]
 
-$ mao lkg promote --from <tmp>/dist2
-promoted 0.0.1-<build2> (mao 0.0.1) · boots ✓  ops ✓  storage ✓  migrations ✓
-previous 0.0.1-<build1> · `mao lkg rollback` goes back to it
+$ notre lkg promote --from <tmp>/dist2
+promoted 0.0.1-<build2> (notre 0.0.1) · boots ✓  ops ✓  storage ✓  migrations ✓
+previous 0.0.1-<build1> · `notre lkg rollback` goes back to it
 gating <hash> …
 [exit 0]
 
-$ mao lkg list
-* 0.0.1-<build2>  mao 0.0.1  promoted <time>  unknown (promoted with --from)
-  0.0.1-<build1>  mao 0.0.1  promoted <time>  unknown (promoted with --from)
+$ notre lkg list
+* 0.0.1-<build2>  notre 0.0.1  promoted <time>  unknown (promoted with --from)
+  0.0.1-<build1>  notre 0.0.1  promoted <time>  unknown (promoted with --from)
 [exit 0]
 
-$ mao lkg rollback
-current  0.0.1-<build1> (mao 0.0.1) · was 0.0.1-<build2>
+$ notre lkg rollback
+current  0.0.1-<build1> (notre 0.0.1) · was 0.0.1-<build2>
 [exit 0]
 
-$ mao lkg rollback <build2 prefix>
-current  0.0.1-<build2> (mao 0.0.1) · was 0.0.1-<build1>
+$ notre lkg rollback <build2 prefix>
+current  0.0.1-<build2> (notre 0.0.1) · was 0.0.1-<build1>
 [exit 0]
 
-$ mao lkg install-shim --dir <tmp>/bin
-wrote <tmp>/home/lkg/bin/mao-lkg
-wrote <tmp>/bin/mao-lkg
-<tmp>/bin is not on PATH: add it, or run <tmp>/bin/mao-lkg directly
-run the last known good build with: mao-lkg <arguments>
+$ notre lkg install-shim --dir <tmp>/bin
+wrote <tmp>/home/lkg/bin/notre-lkg
+wrote <tmp>/bin/notre-lkg
+<tmp>/bin is not on PATH: add it, or run <tmp>/bin/notre-lkg directly
+run the last known good build with: notre-lkg <arguments>
 [exit 0]
 
-$ mao-lkg --version
-mao 0.0.1
+$ notre-lkg --version
+notre 0.0.1
 [exit 0]
 
-$ mao-lkg threads list --json
+$ notre-lkg threads list --json
 {
   "threads": [
     {
@@ -79,7 +79,7 @@ $ mao-lkg threads list --json
 … (14 more lines)
 [exit 0]
 
-$ mao (start chunk broken) ops --json
+$ notre (start chunk broken) ops --json
 [
   {
     "id": "agent.context",
@@ -87,40 +87,40 @@ $ mao (start chunk broken) ops --json
     "description": "The exact prompt the agent's next model call on a thread would send: system prompt with instructions, messages after compaction, tools, and the token estimate."
   },
 … (741 more lines)
-error: mao failed to start before running a command: Error: deliberately broken start
-mao: falling back to last known good 0.0.1-<build2> (mao 0.0.1, lkg autoFallback)
+error: notre failed to start before running a command: Error: deliberately broken start
+notre: falling back to last known good 0.0.1-<build2> (notre 0.0.1, lkg autoFallback)
 [exit 0]
 
-$ mao-lkg lkg config --auto-fallback off
+$ notre-lkg lkg config --auto-fallback off
 autoFallback off
 keep         3
 gateTests    (none)
 wrote <tmp>/home/lkg/settings.json
 [exit 0]
 
-$ mao (start chunk broken) ops --json
-error: mao failed to start before running a command: Error: deliberately broken start
-hint: run last known good 0.0.1-<build2> (mao 0.0.1) with: mao-lkg ops --json  (or <tmp>/home/lkg/bin/mao-lkg; `mao-lkg lkg config --auto-fallback on` does this automatically)
+$ notre (start chunk broken) ops --json
+error: notre failed to start before running a command: Error: deliberately broken start
+hint: run last known good 0.0.1-<build2> (notre 0.0.1) with: notre-lkg ops --json  (or <tmp>/home/lkg/bin/notre-lkg; `notre-lkg lkg config --auto-fallback on` does this automatically)
 [exit 1]
 
-$ mao-lkg --version
-mao 0.0.1
+$ notre-lkg --version
+notre 0.0.1
 warning: last known good 0.0.1-<build2> is older than this installation's data (1 newer migration: threads/9999-from-a-newer-build).
-hint: migrations are forward-only, so plugins with newer tables may fail here. Promote a build that knows them (`mao lkg promote` from a working checkout), or run this one on a separate home: MAOCODE_HOME=$(mktemp -d) mao-lkg …
+hint: migrations are forward-only, so plugins with newer tables may fail here. Promote a build that knows them (`notre lkg promote` from a working checkout), or run this one on a separate home: NOTRECODE_HOME=$(mktemp -d) notre-lkg …
 [exit 0]
 
-$ mao-lkg lkg rollback 0.0.1-<build1>
+$ notre-lkg lkg rollback 0.0.1-<build1>
 warning: last known good 0.0.1-<build2> is older than this installation's data (1 newer migration: threads/9999-from-a-newer-build).
-hint: migrations are forward-only, so plugins with newer tables may fail here. Promote a build that knows them (`mao lkg promote` from a working checkout), or run this one on a separate home: MAOCODE_HOME=$(mktemp -d) mao-lkg …
+hint: migrations are forward-only, so plugins with newer tables may fail here. Promote a build that knows them (`notre lkg promote` from a working checkout), or run this one on a separate home: NOTRECODE_HOME=$(mktemp -d) notre-lkg …
 error: 0.0.1-<build1> is older than this installation's data: threads/9999-from-a-newer-build
 hint: Migrations are forward-only, so it may fail on newer tables. Pick a newer build, or pass --force to point at it anyway.
 [exit 5]
 
-$ mao-lkg lkg promote --from <tmp>/dist3
+$ notre-lkg lkg promote --from <tmp>/dist3
 warning: last known good 0.0.1-<build2> is older than this installation's data (1 newer migration: threads/9999-from-a-newer-build).
-hint: migrations are forward-only, so plugins with newer tables may fail here. Promote a build that knows them (`mao lkg promote` from a working checkout), or run this one on a separate home: MAOCODE_HOME=$(mktemp -d) mao-lkg …
+hint: migrations are forward-only, so plugins with newer tables may fail here. Promote a build that knows them (`notre lkg promote` from a working checkout), or run this one on a separate home: NOTRECODE_HOME=$(mktemp -d) notre-lkg …
 gating <hash> …
-  ✓ boots (node): mao 0.0.1
+  ✓ boots (node): notre 0.0.1
   ✓ ops (node): 149 operations
   ✓ storage (node): status and threads list on a snapshot of the live data (11 migrations)
   ✗ migrations (node): older than the data: threads/9999-from-a-newer-build unknown to this build

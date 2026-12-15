@@ -1,6 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
-import { contribute, definePlugin, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, type ScriptedTurn, scriptedModels } from '@notrecode/models'
@@ -67,6 +70,7 @@ const started = (kernel: KernelShape, firstMessage: string) =>
   Effect.gen(function* () {
     const thread = yield* kernel.invoke(threadsCreate, { title: ThreadTitles.fromMessage(firstMessage) }).pipe(withInvocation(alice))
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: firstMessage }] }).pipe(withInvocation(alice))
+
     return thread
   })
 

@@ -10,7 +10,7 @@ an audit row without the value. Off by default: enable it with `notre plugins en
 
 ## Use cases
 
-1. **The Discord bridge on cachyos needs the bot token**: propose `DISCORD_TOKEN` for that machine and scope `bridge`,
+1. **The Discord bridge on the build box needs the bot token**: propose `DISCORD_TOKEN` for that machine and scope `bridge`,
    approve it, and the bridge's run resolves it from the owner machine instead of a copied file.
 2. **See who read what**: `notre secrets audit` lists each resolution with the machine, run kind, run and lease, granted or
    refused and why.

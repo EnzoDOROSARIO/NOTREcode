@@ -1,11 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { runsRecord } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { workspaceJjPlugin } from '@notrecode/workspace-jj'
-import { workspacesCreate } from '@notrecode/workspace-jj/contracts'
+import { workspacePlugin } from '@notrecode/workspace'
+import { workspacesCreate } from '@notrecode/workspace/contracts'
 import { Effect, FileSystem, Path, Schema, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { agentRun } from '../src/index.ts'
@@ -21,6 +22,7 @@ const jj = (args: ReadonlyArray<string>, cwd: string) =>
       const handle = yield* spawner.spawn(ChildProcess.make('jj', args, { cwd, env: jjEnvironment, extendEnv: true, stdin: 'ignore' }))
       const [exitCode, stdout] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
       if (Number(exitCode) !== 0) return yield* Effect.die(`jj ${args.join(' ')} exited ${exitCode}`)
+
       return stdout.trim()
     }),
   )
@@ -66,7 +68,7 @@ describe('run records in a real JJ thread workspace (RP2)', () => {
             workspace: dirs.workspace,
             agentLoop: { agents: [{ id: 'default', model: 'scripted/default', tools: ['fs.write'] }] },
             turns,
-            plugins: [workspaceJjPlugin({ environment: jjEnvironment })],
+            plugins: [workspacePlugin({ environment: jjEnvironment })],
           },
           Effect.gen(function* () {
             const kernel = yield* Kernel
@@ -78,6 +80,7 @@ describe('run records in a real JJ thread workspace (RP2)', () => {
             const run = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
             assert.strictEqual(run.state, 'completed')
             const record = yield* kernel.invoke(runsRecord, { runId: run.runId })
+
             return { workspace, before, record }
           }),
         )
@@ -132,7 +135,7 @@ describe('run records in a multi-repo thread workspace', () => {
             workspace: dirs.workspace,
             agentLoop: { agents: [{ id: 'default', model: 'scripted/default', tools: ['fs.write'] }] },
             turns,
-            plugins: [workspaceJjPlugin({ environment: jjEnvironment })],
+            plugins: [workspacePlugin({ environment: jjEnvironment })],
           },
           Effect.gen(function* () {
             const kernel = yield* Kernel
@@ -143,6 +146,7 @@ describe('run records in a multi-repo thread workspace', () => {
             const run = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
             assert.strictEqual(run.state, 'completed')
             const record = yield* kernel.invoke(runsRecord, { runId: run.runId })
+
             return { workspace, record }
           }),
         )

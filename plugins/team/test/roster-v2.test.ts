@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { KeyIdentities, LocalInstallation } from '@notrecode/federation'
 import { ResourceIds } from '@notrecode/federation/contracts'
 import { startInstallation } from '@notrecode/federation/node'
-import { type Participant, withInvocation } from '@notrecode/kernel'
+import { type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { makeMembersPlugin } from '@notrecode/members'
 import { threadsPlugin } from '@notrecode/threads'
 import { Effect, Exit, FileSystem, Path, Schema, Stream } from 'effect'
@@ -15,6 +15,7 @@ import { teamPlugin } from '../src/plugin.ts'
 import { Roster } from '../src/roster.ts'
 import { makeTeamStore } from '../src/store.ts'
 import { services } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** Runs an operation as one participant: the shape `withInvocation` takes, so a Participant is never passed as an Invocation. */
 const as = (participant: Participant) => withInvocation({ participant, scope: {}, correlationId: `test-${participant.id}` })
@@ -31,6 +32,7 @@ const run = (cwd: string, command: string, args: ReadonlyArray<string>) =>
         // Drain stdout before waiting on the exit code: a full pipe would block the child.
         const stdout = yield* Stream.decodeText(handle.stdout).pipe(Stream.mkString)
         const exitCode = yield* handle.exitCode
+
         return { stdout, exitCode: Number(exitCode) }
       }),
     )
@@ -46,6 +48,7 @@ const repository = (options: { readonly directory: string; readonly name: string
     yield* fs.makeDirectory(project, { recursive: true })
     yield* run(project, 'git', ['init'])
     yield* run(project, 'git', ['remote', 'add', 'origin', options.url])
+
     return project
   })
 
@@ -58,6 +61,7 @@ const installation = Effect.gen(function* () {
   const identity = yield* identities.generate
   const kernel = yield* makeKernelWithBus([threadsPlugin, teamPlugin]).pipe(Effect.provideService(LocalInstallation, { identity, url: 'http://127.0.0.1:9' }))
   const store = makeTeamStore({ sql: yield* SqlClient.SqlClient })
+
   return { identities, identity, kernel, store }
 })
 
@@ -65,7 +69,7 @@ describe('team roster v2', () => {
   it.live('a v1 signed roster still verifies and reads as joinPolicy invite over one repository', () =>
     Effect.gen(function* () {
       const world = yield* installation
-      const team = ResourceIds.of({ owner: world.identity.did, kind: 'team', id: crypto.randomUUID() })
+      const team = ResourceIds.of({ owner: world.identity.did, kind: 'team', id: WallClock.randomId() })
       // Exactly what a v1 installation signed: no `repos`, no `joinPolicy`, no member `person`.
       const payload = {
         team,

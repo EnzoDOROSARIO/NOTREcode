@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import type { CheckDefinition } from '@notrecode/project-checks/contracts'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
@@ -11,7 +12,7 @@ import { alice, session } from './harness.ts'
 /**
  * A plan is steps with win conditions: the thread stops at a step until that step's own condition holds, and it never
  * starts the next step on work the previous one never proved. What a condition passes on is proved elsewhere
- * (`step-runner.test.ts` for the engine's decisions, `acceptance/test/14-plan-steps.test.ts` on a real installation);
+ * (`step-runner.test.ts` for the engine's decisions, `verification/acceptance/test/14-plan-steps.test.ts` on a real installation);
  * this file proves the one property a plan cannot do without — the order a condition enforces.
  */
 
@@ -20,6 +21,7 @@ const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped()
+
   return { root, home: path.join(root, 'plans.db') }
 })
 

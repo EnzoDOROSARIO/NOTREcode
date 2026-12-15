@@ -1,14 +1,19 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { definePlugin, KernelHandle } from '@notrecode/kernel'
+import { KernelHandle } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Config, Effect, Option, Path, Schema } from 'effect'
 import { makeAttention, pollAttention } from './attention.ts'
 import { processOperations } from './contracts.ts'
 import { frameProbeClient, frameProbeContribution } from './frame-probe.ts'
 import { processContributions } from './processes.ts'
 import { makeSupervisorClient, type SupervisorClientOptions } from './supervisor/client.ts'
-import { portsChip, previewCommands, previewPanel, processesPanel, processRowsItem } from './ui-metadata.ts'
+import { processStatusLines } from './status-lines.ts'
+import { portsChip, previewCommands, previewPanel, processesPanel, processesStatusItem, processRowsItem, processToolViews } from './ui-metadata.ts'
 
-const processUi = contributeUi({ plugin: 'processes', entries: [processesPanel, portsChip, processRowsItem, previewPanel, ...previewCommands] })
+const processUi = contributeUi({
+  plugin: 'processes',
+  entries: [processesPanel, portsChip, processRowsItem, previewPanel, ...previewCommands, ...processToolViews, processesStatusItem],
+})
 
 export interface ProcessesOptions {
   /**
@@ -40,20 +45,19 @@ class ProcessesHomeMissing extends Schema.TaggedError<ProcessesHomeMissing>()('P
 }) {}
 
 /** `NOTRECODE_HOME`, else `$HOME/.notrecode`; the same rule `packages/runtime` resolves the config directory with. */
-const resolveHome = (configured: string | undefined) =>
-  Effect.gen(function* () {
-    if (configured !== undefined) return configured
-    const explicit = yield* Config.option(Config.String('NOTRECODE_HOME'))
-    if (Option.isSome(explicit)) return explicit.value
-    const userHome = yield* Config.option(Config.String('HOME'))
-    if (Option.isSome(userHome)) return `${userHome.value}/.notrecode`
-    return yield* Effect.fail(
-      new ProcessesHomeMissing({
-        message: 'neither NOTRECODE_HOME nor HOME is set',
-        hint: 'Pass `home` to processesPlugin, or set NOTRECODE_HOME to the directory notrecode keeps its data in.',
-      }),
-    )
-  })
+const resolveHome = Effect.fn('home resolve')(function* (configured: string | undefined) {
+  if (configured !== undefined) return configured
+  const explicit = yield* Config.option(Config.String('NOTRECODE_HOME'))
+  if (Option.isSome(explicit)) return explicit.value
+  const userHome = yield* Config.option(Config.String('HOME'))
+  if (Option.isSome(userHome)) return `${userHome.value}/.notrecode`
+  return yield* Effect.fail(
+    new ProcessesHomeMissing({
+      message: 'neither NOTRECODE_HOME nor HOME is set',
+      hint: 'Pass `home` to processesPlugin, or set NOTRECODE_HOME to the directory notrecode keeps its data in.',
+    }),
+  )
+})
 
 /**
  * Long-running processes (dev servers, watchers) owned by a small detached supervisor per installation, so they
@@ -86,9 +90,15 @@ export const processesPlugin = (options: ProcessesOptions = {}) =>
       yield* client.attach.pipe(Effect.ignore)
       const probe = frameProbeContribution(yield* frameProbeClient)
       if (options.terminalNotifications === false)
-        return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, scratchDirectory })), probe, processUi]
+        return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, scratchDirectory })), probe, processUi, processStatusLines]
       const attention = yield* makeAttention({ home })
       yield* Effect.forkScoped(pollAttention({ attention, handle: yield* KernelHandle, every: options.notifyPollMs ?? 1_000 }))
-      return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, attention, scratchDirectory })), probe, processUi]
+
+      return [
+        ...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, attention, scratchDirectory })),
+        probe,
+        processUi,
+        processStatusLines,
+      ]
     }),
   })

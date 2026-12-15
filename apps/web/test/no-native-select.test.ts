@@ -24,9 +24,11 @@ describe('the web UI draws no native select', () => {
               const full = path.join(directory, entry)
               const stat = yield* fs.stat(full)
               if (stat.type === 'Directory') return entry === 'node_modules' ? [] : yield* walk(full)
+
               return /\.(ts|js)$/u.test(entry) ? [full] : []
             }),
           )
+
           return nested.flat()
         })
       const plugins = yield* fs.readDirectory(path.join(root, 'plugins'))

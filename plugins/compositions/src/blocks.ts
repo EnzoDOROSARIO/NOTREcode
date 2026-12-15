@@ -1,4 +1,5 @@
-import { type AnyOperation, type Contribution, Verdict } from '@notrecode/kernel'
+import { type Contribution, Verdict } from '@notrecode/kernel/contribution'
+import { type AnyOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
 import type { BlockPhase } from './format.ts'
 

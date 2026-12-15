@@ -1,14 +1,23 @@
 import { assert, describe, it } from '@effect/vitest'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/kernel-test/database'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { notreCli, openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
-import { pageCaller } from './paired-page.ts'
-import { writeScreenshotReported } from './screenshot-write.ts'
+import {
+  notreCli,
+  openSession,
+  openSettings,
+  pageCaller,
+  platform,
+  seeAttached,
+  seeText,
+  settingsTab,
+  type Viewport,
+  writeScreenshotReported,
+} from '@notrecode/web-testing'
 
 /**
- * Observe › Usage after dshfiles' Usage page (owner round 28, `docs/research/usage-panel-2026-12-05.md`): Overview,
+ * Observe › Usage after dshfiles' Usage page (owner round 28, `plugins/observability/README.md`): Overview,
  * Requests, Quota and Tools over a month of realistic calls. The calls are rows of the session's own database, written
  * next to the running server in the shape `usage.record` writes (six models, two accounts, three projects, four
  * purposes, failures with their reason, timing), against threads and accounts made through their operations; the page
@@ -119,6 +128,12 @@ const seedMonth = (options: { readonly home: string; readonly rows: ReadonlyArra
     )
   })
 
+/**
+ * The Usage page inside the Settings dialog, reached by role and name: a panel scopes the page's control ids
+ * (`usage-more-numbers--<panel>`, `usage-tab-requests--<panel>`), while `#usage` and the cards' ids stay bare.
+ */
+const usagePage = (page: Page) => page.getByRole('dialog').locator('#usage')
+
 const shoot = (page: Page, name: string) => {
   if (globalThis.process?.env.NOTRECODE_SCREENSHOTS !== '1') return Effect.void
   return Effect.gen(function* () {
@@ -203,24 +218,26 @@ describe('web: Observe › Usage', () => {
             yield* seeAttached(page, '[role="dialog"] #usage-chart')
             yield* seeText(page, '[role="dialog"] #usage-table', 'claude-opus-4.5')
             yield* seeText(page, '[role="dialog"] #usage-top-threads', 'Port the usage page')
-            yield* Effect.promise(() => page.getByRole('dialog').locator('#usage-more-numbers').click())
-            yield* seeAttached(page, '[role="dialog"] #usage-more')
+            yield* Effect.promise(() => usagePage(page).getByRole('button', { name: 'More numbers' }).click())
+            // The reveal: the eight numbers the cards' clock lines keep out of sight, and the control naming itself back.
+            yield* seeText(page, '[role="dialog"] #usage-totals', 'Per day')
+            yield* seeAttached(page, '[role="dialog"] #usage-totals [aria-expanded="true"]')
             yield* shoot(page, `${viewport.name}-01-overview.png`)
 
             yield* Effect.promise(() => page.getByRole('dialog').locator('#usage [data-usage-share="account"]').click())
             yield* seeText(page, '[role="dialog"] #usage-where-map', 'claude-work')
-            yield* Effect.promise(() => page.getByRole('dialog').locator('#usage-tab-requests').click())
+            yield* Effect.promise(() => usagePage(page).getByRole('tab', { name: 'Requests', exact: true }).click())
             yield* seeAttached(page, '[role="dialog"] #usage-requests-table')
             assert.include(page.url(), 'p.usage.tab=requests')
             yield* Effect.promise(() => page.getByRole('dialog').locator('#usage [data-usage-outcome="failed"]').click())
             yield* seeText(page, '[role="dialog"] #usage-requests-table', 'rate-limited')
             yield* shoot(page, `${viewport.name}-02-requests.png`)
 
-            yield* Effect.promise(() => page.getByRole('dialog').locator('#usage-tab-quota').click())
+            yield* Effect.promise(() => usagePage(page).getByRole('tab', { name: 'Quota', exact: true }).click())
             yield* seeText(page, '[role="dialog"] #usage-quota', 'Claude Work')
             yield* shoot(page, `${viewport.name}-03-quota.png`)
 
-            yield* Effect.promise(() => page.getByRole('dialog').locator('#usage-tab-tools').click())
+            yield* Effect.promise(() => usagePage(page).getByRole('tab', { name: 'Tools', exact: true }).click())
             // A fresh install has tracing off: the tab names the plugin that fills it instead of failing.
             yield* seeText(page, '[role="dialog"] [data-usage-tools-off]', 'Tools needs tracing')
             yield* shoot(page, `${viewport.name}-04-tools.png`)

@@ -61,8 +61,34 @@ describe('plugin boundaries', () => {
     assert.isFalse(PluginImports.allowed(crossings[1]!, allow), 'a specifier an entry does not name stays a crossing')
   })
 
+  it('reports an import of another plugin outside its contract subpaths and the extension subpaths it declares', () => {
+    const crossings = PluginImports.nonContract({
+      plugins: [
+        plugin('plugins/runs', '@notrecode/runs', ['@notrecode/runs', '@notrecode/runs/contracts', '@notrecode/runs/authoring', '@notrecode/runs/render']),
+        ...plugins,
+      ],
+      extensions: new Map([['@notrecode/runs', new Set(['authoring'])]]),
+      files: [
+        {
+          path: 'plugins/accounts/src/plugin.ts',
+          text: [
+            "import { runsList } from '@notrecode/runs/contracts'",
+            "import { author } from '@notrecode/runs/authoring'",
+            "import type { Run } from '@notrecode/runs'",
+            "const render = () => import('@notrecode/runs/render')",
+            "import { own } from '@notrecode/accounts/store'",
+          ].join('\n'),
+        },
+      ],
+    })
+    assert.deepStrictEqual(crossings.map(PluginImports.describe), [
+      'plugins/accounts/src/plugin.ts:3 imports @notrecode/runs (not a contract subpath nor one the plugin lists in notrecode.extends)',
+      'plugins/accounts/src/plugin.ts:4 imports @notrecode/runs/render (not a contract subpath nor one the plugin lists in notrecode.extends)',
+    ])
+  })
+
   // reason: reads and parses every plugin source (about 900 files), which a loaded machine slows further: 49 s at load 49
-  // on cachyos during a landing gate (2026-12-08), where the old 30 s cap refused a line that was green.
+  // on build-box during a landing gate (2026-12-08), where the old 30 s cap refused a line that was green.
   it.effect(
     'the workspace has no new import of another plugin’s internals',
     () =>

@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, OperationDenied, definePlugin } from '@notrecode/kernel'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { type Invocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { messagesSend, threadsCreate, threadsDiff, threadsFork, threadsLink, threadsTree } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { SecureRandom } from 'effect/crypto'
@@ -32,6 +34,7 @@ const lineagePlugin = definePlugin({
     const client = yield* HttpClient.HttpClient
     const random = yield* SecureRandom.SecureRandom
     const redactor = yield* makeRedactor(undefined)
+
     return remoteThreadLineage({
       self: local.identity,
       store,
@@ -52,6 +55,7 @@ const startGroup = (names: ReadonlyArray<string>) =>
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-lineage-' })
     const installations: Array<Installation> = []
     for (const name of names) installations.push(yield* startLineage(path, directory, name))
+
     return { path, directory, installations }
   })
 
@@ -79,6 +83,7 @@ const share = (options: {
       .invoke(capabilitiesGrant, { resource: options.resource, grantee: options.grantee, operations: [...options.operations], ttlMs: 3_600_000 })
       .pipe(as(options.as))
     yield* options.to.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, invitation))
+
     return invitation
   })
 

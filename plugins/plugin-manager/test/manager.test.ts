@@ -1,8 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { builtin } from '@notrecode/runtime'
-import { toolsList } from '@notrecode/mcp/contracts'
+import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import {
   Lockfile,
@@ -128,6 +129,69 @@ describe('plugin manager', () => {
   )
 
   it.live(
+    'plugins.list runs only the required onboarding checks: an optional check (accounts.detect spawns CLIs) waits for plugins.info',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const fs = yield* FileSystem.FileSystem
+        const source = path.join(dirs.sources, 'probe')
+        yield* fs.makeDirectory(path.join(source, 'src'), { recursive: true })
+        yield* fs.writeFileString(
+          path.join(source, 'notrecode.plugin.json'),
+          JSON.stringify({
+            id: 'probe',
+            version: '1.0.0',
+            entry: 'src/plugin.ts',
+            capabilities: { operations: ['probe.check', 'probe.calls'] },
+            onboarding: [{ id: 'optional', title: 'Optional', hint: 'Optional.', optional: true, check: { operation: 'probe.check', path: 'done' } }],
+          }),
+        )
+        yield* fs.writeFileString(
+          path.join(source, 'src', 'plugin.ts'),
+          `import { contribute } from '@notrecode/kernel/contribution'
+          import { defineOperation } from '@notrecode/kernel/operation'
+          import { definePlugin } from '@notrecode/kernel/plugin'
+import { Effect, Schema } from 'effect'
+let calls = 0
+const check = defineOperation({ id: 'probe.check', kind: 'query', description: 'Counts its calls.', input: Schema.Struct({}), output: Schema.Struct({ done: Schema.Boolean }) })
+const counted = defineOperation({ id: 'probe.calls', kind: 'query', description: 'How often probe.check ran.', input: Schema.Struct({}), output: Schema.Number })
+export default definePlugin({
+  id: 'probe',
+  version: '1.0.0',
+  operations: [check, counted],
+  setup: Effect.succeed([
+    contribute(check).impl({ name: 'count', run: () => Effect.sync(() => { calls += 1; return { done: false } }) }),
+    contribute(counted).impl({ name: 'read', run: () => Effect.sync(() => calls) }),
+  ]),
+})
+`,
+        )
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* installFixture(source)
+            const calls = kernel.invokeEncoded('probe.calls', {})
+            const before = yield* calls
+            assert.deepInclude(
+              (yield* kernel.invoke(pluginsList, {})).find(plugin => plugin.id === 'probe'),
+              { status: 'enabled', onboarding: 0 },
+            )
+            assert.strictEqual(yield* calls, before, 'plugins.list never runs an optional step check')
+            const info = yield* kernel.invoke(pluginsInfo, { id: 'probe' })
+            assert.deepStrictEqual(
+              info.steps.map(step => [step.id, step.status]),
+              [['optional', 'todo']],
+            )
+            assert.strictEqual(yield* calls, Number(before) + 1, 'plugins.info still checks it')
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
     'names onboarding for an already-installed source id',
     () =>
       Effect.gen(function* () {
@@ -189,7 +253,7 @@ describe('plugin manager', () => {
         })
         yield* session({
           home: dirs.home,
-          profile: { builtins: [...managerBuiltins, broken] },
+          profile: { builtins: () => [...managerBuiltins, broken] },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const failed = (yield* kernel.invoke(pluginsList, {})).find(plugin => plugin.id === 'broken')
@@ -461,9 +525,12 @@ describe('plugin manager', () => {
               packs.map(pack => pack.name),
               ['coding-default', 'multiplayer-server'],
             )
-            const unavailable = yield* Effect.flip(kernel.invoke(packsInstall, { name: 'coding-default', confirm: true }))
+            // A bare runtime ships coding-default's plugins since each plugin carries its own built-in entry (836427c7);
+            // a pack naming one it does not have, with no source, is refused before anything is written.
+            const ghost = { name: 'needs-ghost', description: 'Names a plugin no runtime ships.', plugins: [{ id: 'ghost' }] }
+            const unavailable = yield* Effect.flip(kernel.invoke(packsInstall, { pack: ghost, confirm: true }))
             if (unavailable._tag !== 'PluginOperationFailed') return assert.fail(`expected PluginOperationFailed, got ${unavailable._tag}`)
-            assert.include(unavailable.message, 'models')
+            assert.include(unavailable.message, 'ghost')
             assert.include(unavailable.hint, 'source')
 
             // The pack's own grant carries `trusted`: this test claims the pack document reaches the manager, not the
@@ -548,8 +615,9 @@ describe('plugin manager', () => {
               before.steps.map(step => [step.plugin, step.id, step.status, step.unattended]),
               [
                 ['harness', 'trust', 'done', 'run'],
-                // config.get, accounts.adopt and models.recommend come with the CLI's capabilities: not loaded in a bare runtime.
-                ['harness', 'model-source', 'unavailable', 'leave'],
+                // The models plugin is on in a bare runtime (its own built-in entry), and no model answers yet; config.get
+                // and accounts.adopt come with the CLI's capabilities: not loaded here.
+                ['harness', 'model-source', 'todo', 'leave'],
                 ['harness', 'approvals', 'unavailable', 'run'],
                 // The essentials come first; the extras (network, an API-key account) follow in their old order.
                 ['harness', 'recommended-plugins', 'todo', 'leave'],
@@ -559,7 +627,7 @@ describe('plugin manager', () => {
                 ['harness', 'serve-web', 'unavailable', 'leave'],
               ],
             )
-            assert.isTrue(before.complete, 'only optional steps are left, and unavailable ones cannot block')
+            assert.isFalse(before.complete, 'no model answers yet: the model-source step is required, and unavailable ones cannot block')
             const account = before.steps.find(step => step.id === 'model-account')
             assert.strictEqual(account?.action?.operation, 'plugins.configure')
             assert.strictEqual(account?.action?.prompts[0]?.default, 'anthropic')

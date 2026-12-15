@@ -8,14 +8,19 @@ import {
   DraftStorageFailure,
   DraftTooLarge,
   draftsUpdate,
-} from '@notrecode/drafts'
+} from '@notrecode/drafts/contracts'
 import { ArtifactNotFound, ArtifactRejected, ArtifactStorageFailure, artifactsPut, artifactsRelease } from '@notrecode/artifacts/contracts'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
-import { instructionsResolve } from '@notrecode/instructions'
-import { contribute, CurrentInvocation, definePlugin, type InvokeError, Kernel, whenLoaded } from '@notrecode/kernel'
+import { instructionsResolve } from '@notrecode/instructions/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { ContentHash } from '@notrecode/kernel/hash'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
 import { Clock, Context, Effect, Option, Result, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -73,6 +78,7 @@ import { defaultsOf, SpacesOptions } from './settings.ts'
 import { makeStore, migrations } from './store.ts'
 import { PageText } from './text-ops.ts'
 import { spacesPanel } from './ui-metadata.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Spaces: a titled tree of Markdown pages people and agents edit at the same time. The tree, the revision history, pins
@@ -273,14 +279,14 @@ export const spacesChangesTopic = EventTopic.make({ name: 'spaces.changes', sche
 /** The bus for one database, kept across kernel reloads by the shared `SqlClient` (as drafts does). */
 const buses = new WeakMap<SqlClient.SqlClient, EventBusShape>()
 
-const busFor = (sql: SqlClient.SqlClient) =>
-  Effect.gen(function* () {
-    const existing = buses.get(sql)
-    if (existing !== undefined) return existing
-    const bus = yield* EventBus
-    buses.set(sql, bus)
-    return bus
-  })
+const busFor = Effect.fn('bus for')(function* (sql: SqlClient.SqlClient) {
+  const existing = buses.get(sql)
+  if (existing !== undefined) return existing
+  const bus = yield* EventBus
+
+  buses.set(sql, bus)
+  return bus
+})
 
 /**
  * The drafts operations a page body needs. A space can be listed and its tree read without drafts (the tree is here);
@@ -488,6 +494,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
             return yield* Effect.fail(
               new PageNotFound({ page: address, hint: `\`${address}\` resolved to a page that is no longer there; read the tree again` }),
             )
+
           return found
         })
 
@@ -528,6 +535,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
           const revision = yield* store.appendRevision({ pageId: input.page.id, at, author, kind: input.kind, text: merged.text })
           lastRevision.set(input.page.id, { at: revision.at, author: revision.author })
           const page = (yield* store.page(input.page.id)) ?? input.page
+
           return pageView({
             page,
             text: merged.text,
@@ -543,6 +551,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
         Effect.gen(function* () {
           const draft = yield* bodyOf(page)
           const newest = yield* store.newestRevision(page.id)
+
           if (newest !== undefined) lastRevision.set(page.id, { at: newest.at, author: newest.author })
           return pageView({
             page,
@@ -559,6 +568,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
           const cached = pageOfDraft.get(draftId)
           if (cached !== undefined) return cached
           const page = yield* store.pageOfDraft(draftId)
+
           const pageId = page?.id ?? null
           pageOfDraft.set(draftId, pageId)
           return pageId
@@ -608,6 +618,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
               page === undefined ? undefined : { thread: row.thread, page, mode: pinModeOf(row.mode), pinnedBy: row.pinned_by, at: row.at },
             ),
           )
+
           return resolved.filter((pin): pin is SpacePin => pin !== undefined)
         })
 
@@ -626,6 +637,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
             if (pins.length === 0) return output
             // One read per pin, batched: the revision is what makes the document move only at a checkpoint.
             const newest = yield* Effect.forEach(pins, pin => store.revisions({ pageId: pin.page.id, limit: 1 }))
+
             const lines = [
               'Pages pinned into this thread. Read one with `spaces_page_read` before changing it; edit with `spaces_page_append` or `spaces_page_patch`.',
               '',
@@ -677,8 +689,9 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
               const author = yield* authorOf
               const slug = PageAddresses.uniqueSlug(PageAddresses.slugOf(input.title), yield* store.slugs())
               const scope: SpaceScopeSummary = { kind: input.scope.kind, ref: input.scope.kind === 'team' ? null : input.scope.ref }
-              const space = yield* store.insertSpace({ id: crypto.randomUUID(), slug, title: input.title, scope, createdBy: author, at })
+              const space = yield* store.insertSpace({ id: WallClock.randomId(), slug, title: input.title, scope, createdBy: author, at })
               yield* announce({ spaceId: space.id, pageId: null, kind: 'created' })
+
               return { space }
             }),
         }),
@@ -694,6 +707,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
           run: input =>
             Effect.gen(function* () {
               const space = yield* spaceOf(input.space)
+
               return { space, pages: yield* store.pages(space) }
             }),
         }),
@@ -716,6 +730,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
               yield* store.deleteTree(space.id)
               for (const page of pages) forgetPage(page)
               yield* announce({ spaceId: space.id, pageId: null, kind: 'removed' })
+
               return { removed: space, pages: pages.length }
             }),
         }),
@@ -758,7 +773,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
                     ? { title: input.title, text, owner: 'spaces' as const, project: scopeRef }
                     : { title: input.title, text, owner: 'spaces' as const }
               const draft = yield* kernel.invoke(draftsCreate, draftInput).pipe(mapDraftErrors('new page'))
-              const id = crypto.randomUUID()
+              const id = WallClock.randomId()
               yield* store
                 .insertPage({ id, spaceId: space.id, parentId, slug, title: input.title, position, draftId: draft.draft.id, text, createdBy: author, at })
                 .pipe(
@@ -776,6 +791,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
                   ),
                 )
               yield* announce({ spaceId: space.id, pageId: id, kind: 'created' })
+
               return pageView({ page, text, version: 0, rev: revision.rev, links: [] })
             }),
         }),
@@ -842,6 +858,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
               yield* requireDrafts
               const page = yield* pageOf(input.page)
               const revisions = yield* store.revisions({ pageId: page.id, limit: input.limit ?? defaultHistoryLimit })
+
               return { page, revisions }
             }),
         }),
@@ -884,6 +901,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
               yield* store.deletePages(subtree.map(each => each.id))
               for (const each of subtree) forgetPage(each)
               yield* announce({ spaceId: page.spaceId, pageId: page.id, kind: 'removed' })
+
               return { removed: page, pages: subtree.length }
             }),
         }),
@@ -927,6 +945,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
                   storage(`page ${page.id} was moved but cannot be read back`, 'read the tree with spaces.get; the move may not have applied'),
                 )
               yield* announce({ spaceId: page.spaceId, pageId: page.id, kind: 'moved' })
+
               return { page: moved }
             }),
         }),
@@ -945,6 +964,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
                   storage(`page ${page.id} was renamed but cannot be read back`, 'read the tree with spaces.get; the rename may not have applied'),
                 )
               yield* announce({ spaceId: page.spaceId, pageId: page.id, kind: 'renamed' })
+
               return { page: renamed }
             }),
         }),
@@ -983,6 +1003,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
               yield* announce({ spaceId: page.spaceId, pageId: page.id, kind: 'media' })
               if (input.insert === 'none') return { media, page: yield* readView(page) }
               const draft = yield* bodyOf(page)
+
               const body = draft.text.replace(/\s+$/u, '')
               const after = body === '' ? `${markdown}\n` : `${body}\n\n${markdown}\n`
               return { media, page: yield* applyPageText({ page, after, kind: 'agent' }) }
@@ -1011,6 +1032,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
                 })
               }
               yield* Effect.annotateCurrentSpan({ 'spaces.search.terms': terms.length, 'spaces.search.hits': hits.length })
+
               return { hits: hits.sort((first, second) => second.score - first.score || first.page.path.localeCompare(second.page.path)).slice(0, limit) }
             }),
         }),
@@ -1024,6 +1046,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
               const pinnedBy = yield* authorOf
               const mode: PinMode = input.mode ?? 'index'
               yield* store.pin({ thread: input.thread, pageId: page.id, mode, pinnedBy, at })
+
               return { pin: { thread: input.thread, page, mode, pinnedBy, at } }
             }),
         }),
@@ -1034,6 +1057,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
             Effect.gen(function* () {
               const page = yield* pageOf(input.page)
               yield* store.unpin({ thread: input.thread, pageId: page.id })
+
               return { thread: input.thread, pins: yield* pinsOf(input.thread) }
             }),
         }),
@@ -1049,6 +1073,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
             Effect.gen(function* () {
               const page = yield* pageOf(input.page)
               yield* store.link({ pageId: page.id, thread: input.thread, message: input.message, at: yield* Clock.currentTimeMillis })
+
               return { page, links: yield* store.links(page.id) }
             }),
         }),
@@ -1060,6 +1085,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
               Effect.gen(function* () {
                 const space = yield* spaceOf(input.space)
                 const deliveries = yield* bus.subscribe(spacesChangesTopic)
+
                 return deliveries.pipe(
                   Stream.flatMap(delivery => (delivery._tag === 'Event' && delivery.value.spaceId === space.id ? Stream.make(delivery.value) : Stream.empty)),
                 )
@@ -1082,6 +1108,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
                           hint: 'pass `page` (a page path or uuid) or `spaceId`; members calls this with one of them',
                         }),
                       )
+
               return { thread: space.scope.kind === 'thread' ? space.scope.ref : null, project: space.scope.kind === 'project' ? space.scope.ref : null }
             }),
         }),

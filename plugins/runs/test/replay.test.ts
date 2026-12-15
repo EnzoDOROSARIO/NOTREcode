@@ -1,19 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Ref, Schema } from 'effect'
-import {
-  activity,
-  awaitApproval,
-  runKind,
-  runsDiffRecords,
-  runsFork,
-  runsGet,
-  runsPrune,
-  runsRecord,
-  runsReplay,
-  runsStart,
-  StepRecords,
-} from '../src/index.ts'
+import { activity, awaitApproval, runKind, StepRecords } from '../src/authoring.ts'
+import { runsDiffRecords, runsFork, runsGet, runsPrune, runsRecord, runsReplay, runsStart } from '../src/index.ts'
 import { platform, restart, scratch } from './fixtures.ts'
 
 const Step = Schema.Struct({ n: Schema.Number })
@@ -45,6 +34,7 @@ const pathPlugin = (options: {
               Effect.gen(function* () {
                 yield* Ref.update(options.effects, count => count + 1)
                 yield* StepRecords.record('first', { label, model: 'scripted/default' })
+
                 return { n: 1 }
               }),
               { output: Step, replayCheck: () => Effect.succeed({ label }) },
@@ -58,6 +48,7 @@ const pathPlugin = (options: {
               { output: Step },
             )
             if (input.ask) yield* awaitApproval('ship?')
+
             return { total: first.n + second.n }
           }),
       }),
@@ -172,6 +163,7 @@ describe('runs.replay and run records', () => {
         use: session =>
           Effect.gen(function* () {
             yield* session.kernel.invoke(runsStart, { kind: 'fixture.path', input: { ask: false }, runId: 'rec-b' })
+
             return {
               record: yield* session.kernel.invoke(runsRecord, { runId: 'rec-a' }),
               diff: yield* session.kernel.invoke(runsDiffRecords, { a: 'rec-a', b: 'rec-b' }),
@@ -206,6 +198,7 @@ describe('runs.replay and run records', () => {
         use: session =>
           Effect.gen(function* () {
             yield* session.kernel.invoke(runsStart, { kind: 'fixture.path', input: { ask: false }, runId: 'off-1' })
+
             return {
               record: yield* session.kernel.invoke(runsRecord, { runId: 'off-1' }),
               report: yield* session.kernel.invoke(runsReplay, { runId: 'off-1' }),
@@ -233,6 +226,7 @@ describe('runs.replay and run records', () => {
         use: session =>
           Effect.gen(function* () {
             const forked = yield* session.kernel.invoke(runsFork, { runId: 'src-1', through: 1 })
+
             return {
               forked,
               replay: yield* session.kernel.invoke(runsReplay, { runId: forked.run.runId }),

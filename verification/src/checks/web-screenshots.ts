@@ -1,5 +1,6 @@
 import { Host } from '@notrecode/host'
 import { Effect, FileSystem, type PlatformError, Path } from 'effect'
+import { compareSwitch } from '@notrecode/web-testing/screenshot-write'
 import { type Check, Checks } from '../check.ts'
 import { Commands } from '../command.ts'
 
@@ -7,8 +8,8 @@ import { Commands } from '../command.ts'
  * `plans/17` W7: the committed screenshots are only refreshed by hand (`NOTRECODE_SCREENSHOTS=1`), so nothing said whether
  * they still matched the UI. This check runs that same suite with the same switch over a *copy* of the checkout (a
  * rewrite must never touch the shared working copy, or a person's `git status` becomes the report) and reads the
- * writer's own verdicts: every PNG it rewrote names real drift, and `kept` is the only green one
- * (`apps/web/test/screenshot-write.ts` — a rewrite means at least 0.1 % of the pixels changed).
+ * writer's own verdicts: every capture it rewrote names real drift, and `kept` is the only green one
+ * (`packages/web-testing/src/screenshot-write.ts` — a rewrite means at least 0.1 % of the pixels changed).
  *
  * A rewrite is not the only way that run can prove less than it claims: a suite that exits zero after one checkpoint
  * keeps one picture and rewrites none, so "no rewrite" alone read as current. The gate therefore also needs exactly one
@@ -16,7 +17,7 @@ import { Commands } from '../command.ts'
  * picture reported twice or reported for a checkpoint that no longer exists.
  *
  * The comparison is per host: Chromium rasterizes fonts per OS, so a picture captured on Linux differs from the same
- * page drawn on macOS by far more than the writer's 0.1 % threshold. The committed PNGs were captured on Linux, so this
+ * page drawn on macOS by far more than the writer's 0.1 % threshold. The committed pictures were captured on Linux, so this
  * check runs there and skips elsewhere with that reason — a skip the report keeps, never a failure on a laptop whose
  * fonts were never the reference.
  */
@@ -31,7 +32,7 @@ const writerSwitch = 'NOTRECODE_SCREENSHOTS'
  *
  * This list is the only thing that decides whether a run reported everything the suite writes; the lines a run printed
  * never do (a suite that stopped after one checkpoint still exits zero). Add or remove a name in the same change that
- * adds or removes a `shoot(…)` call in `testFile`, then refresh the committed PNGs on `pinned` below.
+ * adds or removes a `shoot(…)` call in `testFile`, then refresh the committed captures on `pinned` below.
  */
 const viewports = ['desktop', 'phone'] as const
 const checkpoints = [
@@ -49,7 +50,7 @@ const checkpoints = [
 ] as const
 const phoneOnly = ['05-drawer']
 const expectedShots: ReadonlyArray<string> = viewports.flatMap(viewport =>
-  checkpoints.filter(checkpoint => viewport === 'phone' || !phoneOnly.includes(checkpoint)).map(checkpoint => `${viewport}-${checkpoint}.png`),
+  checkpoints.filter(checkpoint => viewport === 'phone' || !phoneOnly.includes(checkpoint)).map(checkpoint => `${viewport}-${checkpoint}.webp`),
 )
 
 /** Where that inventory lives: the one file a person edits when the suite gains or loses a checkpoint. */
@@ -62,13 +63,13 @@ const pinned = 'linux'
 const skipped = ['node_modules', '.git', '.jj']
 
 /** One writer line: `kept <file> (0.0000)`, or `rewritten <file> (0.4312)` past the threshold. */
-const writerLine = /(?:^|\s)(kept|rewritten) (\S+\.png) \(([^)]*)\)\s*$/u
+const writerLine = /(?:^|\s)(kept|rewritten) (\S+\.webp) \(([^)]*)\)\s*$/u
 
 /** The reporter's own colour: stripped before a line is read, since it sits between the indent and the verdict. */
 const escape = '\u001b'
 const color = new RegExp(`${escape}\\[[0-9;]*m`, 'gu')
 
-/** What one run reported, per PNG: `kept` left the committed picture alone, `rewritten` wrote a new one. */
+/** What one run reported, per capture: `kept` left the committed picture alone, `rewritten` wrote a new one. */
 interface ScreenshotRun {
   readonly kept: ReadonlyArray<string>
   /** Each drifted picture with the writer's own detail: the changed pixel share, or why it wrote (`missing`). */
@@ -121,7 +122,7 @@ export class WebScreenshots {
     return { kept, rewritten }
   }
 
-  /** The line a person reads when pictures drifted: each PNG, and what the writer said about it. */
+  /** The line a person reads when pictures drifted: each capture, and what the writer said about it. */
   static drift(run: ScreenshotRun): string {
     return run.rewritten.map(picture => `${picture.name} (${picture.detail})`).join(', ')
   }
@@ -197,31 +198,30 @@ export class WebScreenshots {
 
 /**
  * Copies the checkout without its installed packages and histories, and links those back: the copy runs the packages
- * the checkout has installed, and every PNG the writer rewrites lands in the copy.
+ * the checkout has installed, and every capture the writer rewrites lands in the copy.
  */
-const copyTree = (options: {
+const copyTree = Effect.fn('copy tree')(function* (options: {
   readonly from: string
   readonly to: string
-}): Effect.Effect<void, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    yield* fs.makeDirectory(options.to, { recursive: true })
-    const entries = yield* fs.readDirectoryEntries(options.from)
-    yield* Effect.forEach(
-      entries,
-      entry => {
-        const source = path.join(options.from, entry.name)
-        const target = path.join(options.to, entry.name)
-        if (skipped.includes(entry.name)) return entry.type === 'Directory' ? fs.symlink(source, target) : Effect.void
-        if (entry.type === 'Directory') return copyTree({ from: source, to: target })
-        // A symbolic link the checkout itself carries is not this check's business: the report names files it wrote, and
-        // a link to nothing would fail the copy for a reason the check cannot explain.
-        return entry.type === 'File' ? fs.copyFile(source, target) : Effect.void
-      },
-      { concurrency: 8 },
-    )
-  })
+}): Effect.fn.Return<void, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  yield* fs.makeDirectory(options.to, { recursive: true })
+  const entries = yield* fs.readDirectoryEntries(options.from)
+  yield* Effect.forEach(
+    entries,
+    entry => {
+      const source = path.join(options.from, entry.name)
+      const target = path.join(options.to, entry.name)
+      if (skipped.includes(entry.name)) return entry.type === 'Directory' ? fs.symlink(source, target) : Effect.void
+      if (entry.type === 'Directory') return copyTree({ from: source, to: target })
+      // A symbolic link the checkout itself carries is not this check's business: the report names files it wrote, and
+      // a link to nothing would fail the copy for a reason the check cannot explain.
+      return entry.type === 'File' ? fs.copyFile(source, target) : Effect.void
+    },
+    { concurrency: 8 },
+  )
+})
 
 export const webScreenshots: Check = {
   id: 'web/screenshots-current',
@@ -231,7 +231,7 @@ export const webScreenshots: Check = {
   ledger: 'W7',
   requires: {
     platforms: [pinned],
-    note: `the committed PNGs were captured on ${pinned}; Chromium rasterizes fonts per OS, so another host would rewrite every picture for a reason no fix explains (run it there to read the drift line by line)`,
+    note: `the committed pictures were captured on ${pinned}; Chromium rasterizes fonts per OS, so another host would rewrite every picture for a reason no fix explains (run it there to read the drift line by line)`,
   },
   run: context =>
     Effect.gen(function* () {
@@ -244,13 +244,16 @@ export const webScreenshots: Check = {
         command: (yield* Host).execPath,
         args: [path.join(context.repoRoot, 'node_modules', 'vitest', 'vitest.mjs'), 'run', testFile, '--project', 'system'],
         cwd: copy,
-        env: { [writerSwitch]: '1' },
+        // The committed pictures are PNGs this slice does not convert: the writer compares against them, so an unchanged
+        // screen reports `kept` instead of a `missing` rewrite under the WebP name.
+        env: { [writerSwitch]: '1', [compareSwitch]: '1' },
         timeoutMs: 600_000,
       })
       const output = `${result.stdout}\n${result.stderr}`
       const gate = WebScreenshots.gate({ exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr })
       // One gate, in the order a person fixes it: the suite, the drift, then the pictures the run never reported.
       yield* Checks.requireThat(gate.passed, gate.message, gate.evidence.join('\n') || Checks.quote(output, 12))
+
       return Checks.passed(gate.message, Checks.quote(gate.kept.map(name => `kept ${name}`).join('\n'), 8))
     }),
 }

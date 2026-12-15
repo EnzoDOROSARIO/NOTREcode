@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /**
@@ -12,7 +12,7 @@ export const defaultMaxRounds = 20
 /** The ceiling `goals.extend` never raises a goal past (DSH's standard 256). */
 export const maxRoundsCap = 256
 /** Rounds one `goals.extend` call may add. */
-export const maxExtension = 32
+const maxExtension = 32
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const Rounds = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxRoundsCap }))
@@ -27,7 +27,7 @@ const Objective = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(4
  * resumes it. `blocked`: the agent reported the same blocking condition for enough rounds, a person blocked it, or the
  * rounds ran out. `complete`: done, with evidence.
  */
-export const goalPhases = ['active', 'paused', 'blocked', 'complete'] as const
+const goalPhases = ['active', 'paused', 'blocked', 'complete'] as const
 export const GoalPhase = Schema.Literals(goalPhases)
 export type GoalPhase = typeof GoalPhase.Type
 
@@ -36,9 +36,9 @@ export type GoalPhase = typeof GoalPhase.Type
  * round. `cancelled`: a person interrupted the turn. `round-limit`: no rounds left. `reported`: the agent reported the
  * same blocking condition across rounds. `user`: a person paused or blocked it.
  */
-export const reasonCodes = ['stalled', 'budget', 'cancelled', 'round-limit', 'reported', 'user'] as const
-export const ReasonCode = Schema.Literals(reasonCodes)
-export type ReasonCode = typeof ReasonCode.Type
+const reasonCodes = ['stalled', 'budget', 'cancelled', 'round-limit', 'reported', 'user'] as const
+const ReasonCode = Schema.Literals(reasonCodes)
+type ReasonCode = typeof ReasonCode.Type
 
 export const GoalReason = Schema.Struct({ code: ReasonCode, message: Schema.String })
 export type GoalReason = typeof GoalReason.Type
@@ -73,20 +73,8 @@ export const Goal = Schema.Struct({
 })
 export type Goal = typeof Goal.Type
 
-export const goalEventKinds = [
-  'created',
-  'edited',
-  'round',
-  'paused',
-  'resumed',
-  'completed',
-  'blocked',
-  'block-reported',
-  'extended',
-  'idle',
-  'skipped',
-] as const
-export const GoalEventKind = Schema.Literals(goalEventKinds)
+const goalEventKinds = ['created', 'edited', 'round', 'paused', 'resumed', 'completed', 'blocked', 'block-reported', 'extended', 'idle', 'skipped'] as const
+const GoalEventKind = Schema.Literals(goalEventKinds)
 
 /** One line of a goal's history: who changed what, and why. */
 export const GoalEvent = Schema.Struct({
@@ -153,6 +141,7 @@ export const goalsCreate = defineOperation({
 export const goalsGet = defineOperation({
   id: 'goals.get',
   kind: 'query',
+  exposure: ['default'],
   description:
     'The current goal of a thread (or one goal by id) with its phase, rounds, why it is paused or blocked, and its recent history; `goal: null` when the thread has none. Read-only.',
   input: Schema.Struct(Target),
@@ -163,6 +152,7 @@ export const goalsGet = defineOperation({
 export const goalsList = defineOperation({
   id: 'goals.list',
   kind: 'query',
+  exposure: ['default'],
   description: 'Goals, newest first; filter by thread or phase. Read-only.',
   input: Schema.Struct({
     threadId: Schema.optionalKey(Schema.NonEmptyString),
@@ -176,6 +166,7 @@ export const goalsList = defineOperation({
 export const goalsUpdate = defineOperation({
   id: 'goals.update',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Edits an open goal’s objective or round limit. Only a person may edit; an agent extends rounds with goals.extend. `revision`, when given, must be the current one (compare-and-set). Runs only when the user asked.',
   input: Schema.Struct({
@@ -191,6 +182,7 @@ export const goalsUpdate = defineOperation({
 export const goalsPause = defineOperation({
   id: 'goals.pause',
   kind: 'mutation',
+  exposure: ['default'],
   description: 'Pauses an active goal: no more rounds until goals.resume; its rounds and budget are kept. Runs only when the user asked.',
   input: Schema.Struct({ ...Target, reason: Schema.optionalKey(Schema.Trimmed.check(Schema.isMaxLength(500))) }),
   output: Goal,
@@ -200,6 +192,7 @@ export const goalsPause = defineOperation({
 export const goalsResume = defineOperation({
   id: 'goals.resume',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Resumes a paused or blocked goal (a stall, a budget refusal, an interrupted turn, a reported block) and starts the next round when no turn is running. Only a person may resume; a goal out of rounds needs goals.extend. Runs only when the user asked.',
   input: Schema.Struct(Target),
@@ -231,6 +224,7 @@ export type BlockOutcome = typeof BlockOutcome.Type
 export const goalsBlock = defineOperation({
   id: 'goals.block',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Reports that the goal cannot progress, with the concrete blocking `reason`. A person blocks it at once. An agent blocks it only after reporting the same condition in enough consecutive rounds (default 3): earlier reports are recorded and the goal keeps going. Difficulty, uncertainty or remaining work is not a block. Runs only when the user asked or the goal’s round calls for it.',
   input: Schema.Struct({ ...Target, reason: Statement(2_000).annotate({ description: 'The concrete condition that blocks progress.' }) }),
@@ -255,6 +249,7 @@ export const goalsExtend = defineOperation({
 export const goalsWatch = defineOperation({
   id: 'goals.watch',
   kind: 'subscription',
+  exposure: ['default'],
   description: 'The current goal of a thread, then the goal again each time it changes (rounds, phase, evidence). Read-only.',
   input: Schema.Struct({ threadId: Schema.NonEmptyString }),
   output: Schema.Struct({ goal: Schema.NullOr(Goal) }),

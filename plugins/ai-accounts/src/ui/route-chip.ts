@@ -1,7 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlSubscription } from '@effect/ui/html'
 import { Menu } from '@effect/ui-kit'
-import { usageThreadRoutes } from '@notrecode/observability/contracts'
+import { usageThreadRoutes } from '@notrecode/observability/usage'
 import { messagesWatch, threadsModel } from '@notrecode/threads/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -105,6 +105,7 @@ export class Load extends Command.Service<Load>()('ai-accounts-route/Load', { ar
     Effect.gen(function* () {
       const client = yield* KernelClient
       const thread = (yield* IslandParams).threadId ?? ''
+
       return () =>
         thread === ''
           ? Effect.succeed(Message.Loaded({ thread, route: null }))
@@ -152,6 +153,7 @@ export class LoadRoutes extends Command.Service<LoadRoutes>()('ai-accounts-route
     Effect.gen(function* () {
       const client = yield* KernelClient
       const threadId = (yield* IslandParams).threadId ?? ''
+
       return () =>
         Effect.all([client.invoke(usageThreadRoutes, { threadId }), accountNames(client)]).pipe(
           Effect.match({
@@ -410,7 +412,7 @@ export const RouteChipNoDeps = Def.make({
             .attr('data-tip', 'Models this thread used')
             .attr('data-tip-side', 'bottom')
             .class(headerChip.chip)
-            .children(known ? mark : null, h.span.children(words), othersMark, h.span.class(headerChip.chevron).attr('aria-hidden', 'true')),
+            .children(known && mark, h.span.children(words), othersMark, h.span.class(headerChip.chevron).attr('aria-hidden', 'true')),
           menu.positioner(h.div.class(headerChip.positioner)).children(
             menu
               .popup(h.div.class(styles.popup))
@@ -442,42 +444,36 @@ export const RouteChipNoDeps = Def.make({
         .class(headerChip.chip)
         .on('click', Message.SheetToggled({ open: !model.sheetOpen }))
         .children(mark, othersMark),
-      model.sheetOpen
-        ? h.div.children(
-            h.div
-              .class(styles.backdrop)
-              .attr('aria-hidden', 'true')
-              .on('click', Message.SheetToggled({ open: false })),
-            h.div
-              .class(styles.sheet)
-              .attr('role', 'dialog')
-              .attr('aria-modal', 'true')
-              .attr('aria-label', 'Models this thread used')
-              .attr('data-route-sheet', '')
-              .children(
-                h.span.class(styles.grabber).attr('aria-hidden', 'true'),
-                listHead(h),
-                h.div.class(headerChip.separator),
-                ...listBody(h, model, (row, index) =>
-                  h.button
-                    .key(String(index))
-                    .attr('type', 'button')
-                    .attr('data-route-sheet-row', String(index))
-                    .attr('data-current', String(index === 0))
-                    .class(styles.row)
-                    .on('click', Message.Picked({ index }))
-                    .children(...rowContent(h, row, index)),
-                ),
-                h.div.class(headerChip.separator),
+      model.sheetOpen &&
+        h.div.children(
+          h.div
+            .class(styles.backdrop)
+            .attr('aria-hidden', 'true')
+            .on('click', Message.SheetToggled({ open: false })),
+          h.div
+            .class(styles.sheet)
+            .attr('role', 'dialog')
+            .attr('aria-modal', 'true')
+            .attr('aria-label', 'Models this thread used')
+            .attr('data-route-sheet', '')
+            .children(
+              h.span.class(styles.grabber).attr('aria-hidden', 'true'),
+              listHead(h),
+              h.div.class(headerChip.separator),
+              ...listBody(h, model, (row, index) =>
                 h.button
+                  .key(String(index))
                   .attr('type', 'button')
-                  .attr('data-route-sheet-pick', '')
+                  .attr('data-route-sheet-row', String(index))
+                  .attr('data-current', String(index === 0))
                   .class(styles.row)
-                  .on('click', Message.PickedModel())
-                  .children('Change model…'),
+                  .on('click', Message.Picked({ index }))
+                  .children(...rowContent(h, row, index)),
               ),
-          )
-        : null,
+              h.div.class(headerChip.separator),
+              h.button.attr('type', 'button').attr('data-route-sheet-pick', '').class(styles.row).on('click', Message.PickedModel()).children('Change model…'),
+            ),
+        ),
     )
     return h.span.children(h.span.class(styles.wide).children(wide), phone)
   },

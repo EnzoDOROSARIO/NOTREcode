@@ -89,6 +89,7 @@ class ReadPage extends Command.Service<ReadPage>()('inspect-panel/Read', { args:
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+
       return () =>
         nextFrame.pipe(
           Effect.map(() => {
@@ -116,6 +117,7 @@ class LoadProvenance extends Command.Service<LoadProvenance>()('inspect-panel/Lo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, regionId, itemId }) =>
         itemId.startsWith('core:')
           ? Effect.succeed(PanelMessage.Loaded({ id, item: null }))
@@ -131,6 +133,7 @@ class LoadOwners extends Command.Service<LoadOwners>()('inspect-panel/Owners', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         PageSlots.readOwners.pipe(
           Effect.map(owners => PanelMessage.OwnersRead({ owners })),
@@ -162,6 +165,7 @@ class ExplainPlan extends Command.Service<ExplainPlan>()('inspect-panel/Explain'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invokeById('operations.explain', { operation: 'ui.contributions' }).pipe(
           Effect.map(answer => {
@@ -181,6 +185,7 @@ class HideItem extends Command.Service<HideItem>()('inspect-panel/Hide', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ regionId, itemId, hidden }) =>
         client
           .invoke(inspectHide, { regionId, itemId, hidden })
@@ -390,9 +395,9 @@ const details = (h: H, pinned: Pinned, node: SlotNode) => {
     h.div
       .class(styles.actions)
       .children(
-        panelBody ? null : button({ action: 'hide', label: 'Hide item', message: PanelMessage.PressedHide() }),
-        item === null ? null : button({ action: 'disable', label: 'Disable plugin…', message: PanelMessage.PressedDisable(), danger: true }),
-        item === null ? null : button({ action: 'settings', label: 'Plugin settings', message: PanelMessage.PressedSettings() }),
+        !panelBody && button({ action: 'hide', label: 'Hide item', message: PanelMessage.PressedHide() }),
+        item !== null && button({ action: 'disable', label: 'Disable plugin…', message: PanelMessage.PressedDisable(), danger: true }),
+        item !== null && button({ action: 'settings', label: 'Plugin settings', message: PanelMessage.PressedSettings() }),
       ),
   )
   if (pinned.loading) return [h.p.class(styles.empty).children('Reading…')]

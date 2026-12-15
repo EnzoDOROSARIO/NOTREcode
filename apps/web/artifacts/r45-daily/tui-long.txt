@@ -6,7 +6,7 @@
 │  Read the first line of READ…││  ▸ shell command=/bin/zsh -lc 'cat hello.txt && jj st'                                                 ✓ │
 │                              ││  OUGABOUGA SHOWCASE                                                                                      │
 │                              ││                                                                                                          │
-│                              ││  1. ✓ README: # maocode; cat hello.txt && jj st → hi from codex, hello.txt added.                        │
+│                              ││  1. ✓ README: # notrecode; cat hello.txt && jj st → hi from codex, hello.txt added.                      │
 │                              ││                                                                                                          │
 │                              ││ you                                                                                                      │
 │                              ││   ▤ 01-setup-1280.png · image/png · 24 KB                                                                │

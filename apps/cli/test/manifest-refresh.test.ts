@@ -1,7 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel, makeKernel } from '@notrecode/kernel'
-import { toolsList } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { local } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Path, Ref, type Scope } from 'effect'
 import { exposedManifest } from '../src/exposed/manifest.ts'
@@ -31,6 +34,7 @@ describe('exposed manifest refresh', () => {
             run: () =>
               Effect.gen(function* () {
                 yield* Ref.update(calls, current => current + 1)
+
                 return { tools: [], resources: [] }
               }),
           }),
@@ -71,7 +75,7 @@ describe('exposed manifest refresh', () => {
       const runtime = local({
         project,
         pluginLoad: 'off',
-        builtins: [
+        builtins: () => [
           {
             id: 'listing',
             description: 'Manifest catalog fixture',
@@ -170,6 +174,7 @@ describe('exposed manifest refresh', () => {
             run: () =>
               Effect.gen(function* () {
                 yield* Ref.update(calls, current => current + 1)
+
                 return { tools: [], resources: [] }
               }),
           }),

@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import type { ExternalEvent } from '@notrecode/agent-runtime-contracts'
+import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { claudeCodeProtocol } from '../src/protocols.ts'
 import { readableEvents } from '../src/readable-events.ts'
@@ -78,9 +78,7 @@ describe('every recorded claude session conforms to the claude-code protocol', (
             Option.match(Schema.decodeUnknownOption(TopLevelText)(line), {
               onNone: () => [],
               onSome: assistant =>
-                assistant.message.content.flatMap(block =>
-                  Option.match(Schema.decodeUnknownOption(TextBlock)(block), { onNone: () => [], onSome: text => [text.text] }),
-                ),
+                assistant.message.content.flatMap(block => Option.toArray(Option.map(Schema.decodeUnknownOption(TextBlock)(block), text => text.text))),
             }),
           )
           const posted = capture.stdout.flatMap(line => textsOf(read(line).events))

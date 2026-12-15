@@ -32,12 +32,12 @@ The four cells are one scripted scratch instance (scripted model, no tokens) on 
 folders under the scratch home, Show on the first row then Back, settled on `[data-skill-loading]` / the row's own
 `[data-skill-detail]`:
 
-| File                | Viewport | Scheme | Settles on                                 |
-| ------------------- | -------- | ------ | ------------------------------------------ |
-| `desktop-light.png` | 1280×800 | light  | the reading row for the Show just pressed  |
-| `desktop-dark.png`  | 1280×800 | dark   | the same, after `mao config set web.theme` |
-| `phone-light.png`   | 390×844  | light  | the same, touch emulation                  |
-| `phone-dark.png`    | 390×844  | dark   | the same, after the theme change           |
+| File                | Viewport | Scheme | Settles on                                   |
+| ------------------- | -------- | ------ | -------------------------------------------- |
+| `desktop-light.png` | 1280×800 | light  | the reading row for the Show just pressed    |
+| `desktop-dark.png`  | 1280×800 | dark   | the same, after `notre config set web.theme` |
+| `phone-light.png`   | 390×844  | light  | the same, touch emulation                    |
+| `phone-dark.png`    | 390×844  | dark   | the same, after the theme change             |
 
 Not captured here: this work order ran on the owner's interactive Mac, where the fleet executor is told not to start
 browsers or builds, so the four PNGs are pending a capture host. The behaviour above is proven by the effect test, which

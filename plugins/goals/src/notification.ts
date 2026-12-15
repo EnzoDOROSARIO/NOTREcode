@@ -1,4 +1,5 @@
-import { CallerGrant, type Kernel, type Participant, withInvocation } from '@notrecode/kernel'
+import { CallerGrant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { type Kernel } from '@notrecode/kernel/kernel-service'
 import { type NotificationKind, NotificationKinds, type PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { Clock, Effect, Schema } from 'effect'
 
@@ -53,26 +54,25 @@ export interface StoppedGoal {
  * One neutral event, published as the goals producer: a center stores it if one is loaded, and nothing happens when it
  * is not, so goals never depends on the inbox. The goal's own row in `goals.list` stays the record either way.
  */
-export const publishStoppedGoal = (goal: StoppedGoal): Effect.Effect<PublishReceipt, never, Kernel> =>
-  Effect.gen(function* () {
-    const dedupeKey = goalStoppedDedupeKey(goal.goalId)
-    return yield* NotificationKinds.publish({
-      kind: goalStoppedKind,
-      payload: { goalId: goal.goalId, phase: goal.phase, reason: goal.reason },
-      audience: { _tag: 'Participant', participant: goal.participant },
-      eventId: `${dedupeKey}:${goal.revision}`.slice(0, 200),
-      dedupeKey,
-      sourceRevision: goal.revision,
-      subject: { kind: 'goal', id: goal.goalId.slice(0, 200), thread: goal.threadId },
-      title: goal.title.slice(0, 200),
-      body: goal.body.slice(0, 2_000),
-      occurredAt: yield* Clock.currentTimeMillis,
-    }).pipe(
-      withInvocation({
-        participant: goalsProducer,
-        scope: { thread: goal.threadId },
-        correlationId: `goal-notification:${goal.goalId}`.slice(0, 200),
-      }),
-      Effect.provideService(CallerGrant, undefined),
-    )
-  })
+export const publishStoppedGoal = Effect.fn('stopped goal publish')(function* (goal: StoppedGoal): Effect.fn.Return<PublishReceipt, never, Kernel> {
+  const dedupeKey = goalStoppedDedupeKey(goal.goalId)
+  return yield* NotificationKinds.publish({
+    kind: goalStoppedKind,
+    payload: { goalId: goal.goalId, phase: goal.phase, reason: goal.reason },
+    audience: { _tag: 'Participant', participant: goal.participant },
+    eventId: `${dedupeKey}:${goal.revision}`.slice(0, 200),
+    dedupeKey,
+    sourceRevision: goal.revision,
+    subject: { kind: 'goal', id: goal.goalId.slice(0, 200), thread: goal.threadId },
+    title: goal.title.slice(0, 200),
+    body: goal.body.slice(0, 2_000),
+    occurredAt: yield* Clock.currentTimeMillis,
+  }).pipe(
+    withInvocation({
+      participant: goalsProducer,
+      scope: { thread: goal.threadId },
+      correlationId: `goal-notification:${goal.goalId}`.slice(0, 200),
+    }),
+    Effect.provideService(CallerGrant, undefined),
+  )
+})

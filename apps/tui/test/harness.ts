@@ -1,4 +1,6 @@
-import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { ModelChanges, modelChangePartKind } from '@notrecode/threads/contracts'
 import { type Cause, Deferred, Effect, FileSystem, Option, Path, Queue, Schema, Stream, SubscriptionRef } from 'effect'
 import * as Terminal from 'effect/Terminal'
@@ -10,7 +12,7 @@ import { darkTheme } from '../src/app/theme.ts'
 import type { Frame } from '../src/app/view.ts'
 import { view } from '../src/app/view.ts'
 import { makeRawDecoder } from '../src/input/raw.ts'
-import { maskFrameText } from '../src/replay/frames.ts'
+import { maskFrameText } from '@notrecode/replay-plugin/tui/frames'
 import { Canvas } from '../src/render/screen.ts'
 import { Text } from '../src/render/text.ts'
 
@@ -48,6 +50,7 @@ export const makeTestTerminal = (size: { readonly columns: number; readonly rows
     let current = size
     const output: Array<string> = []
     const raw = yield* Queue.unbounded<string>()
+
     const terminal = Terminal.make({
       columns: Effect.sync(() => current.columns),
       rows: Effect.sync(() => current.rows),
@@ -55,6 +58,7 @@ export const makeTestTerminal = (size: { readonly columns: number; readonly rows
         const queue = yield* Queue.sliding<Terminal.Size, Cause.Done>(1)
         sizeQueues.add(queue)
         yield* Effect.addFinalizer(() => Effect.sync(() => sizeQueues.delete(queue)))
+
         Queue.offerUnsafe(queue, current)
         return queue
       }),
@@ -92,6 +96,7 @@ export interface Seen {
  * A timer on the real clock, for a bound. `it.effect` hands the test a TestClock that nothing advances during the test,
  * so `Effect.sleep` or `Effect.timeout` never fires there: the wait below would hang until vitest's own timeout.
  */
+// oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the one real-clock bound a TestClock-driven wait needs, explained above
 const realSleep = (milliseconds: number): Effect.Effect<void> => Effect.promise(() => new Promise<void>(resolve => setTimeout(resolve, milliseconds)))
 
 /**
@@ -102,8 +107,16 @@ const realSleep = (milliseconds: number): Effect.Effect<void> => Effect.promise(
 const frameWaitMs = 20_000
 
 /**
- * The model with the first answer's receipt naming `<machine>`: the host's name is folded before layout, where its length
- * can no longer move a wrap or what an overlay leaves showing, so a frame is the same text on every machine.
+ * A test home's temporary folder carries the run's own id (`notrecode-review-empty-repo-9pHq2X`): folded before layout,
+ * because a wider or narrower machine name would otherwise cut it at a different character and the frames would differ.
+ */
+const foldTempFolder = (text: string): string =>
+  text.replace(/notrecode-[a-z][a-z-]*-[A-Za-z0-9]{4,}/gu, token => `${token.slice(0, token.lastIndexOf('-'))}-<id>`)
+
+/**
+ * The model with the first answer's receipt naming `<machine>`, and the context column's Where card too: the host's name
+ * is folded before layout, where its length can no longer move a wrap, truncate the folder beside it or what an overlay
+ * leaves showing, so a frame is the same text on every machine.
  */
 export const foldMachine = (model: Model): Model | undefined => {
   let folded = false
@@ -117,13 +130,31 @@ export const foldMachine = (model: Model): Model | undefined => {
       return { ...part, data: { ...change, via: { ...change.via, machine: '<machine>' } } }
     }),
   }))
-  return folded ? { ...model, messages } : undefined
+  const cards =
+    model.cards === null
+      ? null
+      : {
+          ...model.cards,
+          views: model.cards.views.map(card => {
+            const machine = card.facts.find(fact => fact.label === 'Machine')?.value
+            const named = machine !== undefined && machine !== '<machine>'
+            if (!named) return card
+            folded = true
+            return {
+              ...card,
+              summary: card.summary === null ? null : foldTempFolder(card.summary).replace(machine, '<machine>'),
+              facts: card.facts.map(fact => ({ ...fact, value: foldTempFolder(fact.value).replace(machine, '<machine>') })),
+            }
+          }),
+        }
+  return folded ? { ...model, messages, cards } : undefined
 }
 
 /** The frames the TUI drew, as a ref a test waits on: `until` resolves with the first frame (current included) that matches. */
 export const makeFrames = Effect.gen(function* () {
   const ref = yield* SubscriptionRef.make<Seen | null>(null)
   const live = yield* Deferred.make<void>()
+
   const textOf = (frame: Frame, model: Model) => {
     const folded = foldMachine(model)
     return maskFrameText(Canvas.toPlainText((folded === undefined ? frame : view(folded, darkTheme)).screen))
@@ -237,6 +268,7 @@ export const scratchHome = (config: Schema.Json) =>
     const home = path.join(root, 'home')
     yield* fs.makeDirectory(home, { recursive: true })
     yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(config))
+
     return home
   })
 

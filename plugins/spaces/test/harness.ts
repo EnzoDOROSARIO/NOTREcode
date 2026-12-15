@@ -1,6 +1,7 @@
 import { artifactsPlugin } from '@notrecode/artifacts'
 import { draftsGet, draftsPlugin, draftsUpdate } from '@notrecode/drafts'
-import { CurrentInvocation, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { Effect, Result, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'

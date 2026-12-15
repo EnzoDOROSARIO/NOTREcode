@@ -4,7 +4,9 @@ import { Component } from '@effect/ui'
 import { HtmlPlay } from '@effect/ui/html/testing'
 import { Locator, TestHost } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { runKind, runsPlugin, runsStart } from '@notrecode/runs'
 import { LoadRunTrace, LoadRuns, RunsNoDeps } from '@notrecode/runs/ui/runs'
 import type { TransportClient } from '@notrecode/transport/client'
@@ -67,6 +69,7 @@ const startedRun = Effect.scoped(
   Effect.gen(function* () {
     const kernel = yield* makeKernel([runsPlugin(), noopTurn])
     const run = yield* kernel.invoke(runsStart, { kind: 'panel.chat', input: {}, threadId: thread }).pipe(asBuilder)
+
     return run.runId
   }),
 )

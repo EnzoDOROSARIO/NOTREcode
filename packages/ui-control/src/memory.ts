@@ -43,94 +43,92 @@ class MemoryUiControllerDefect extends Schema.TaggedError<MemoryUiControllerDefe
 
 const broken = (message: string, hint: string) => new MemoryUiControllerDefect({ message, hint })
 
-export const makeMemoryUiController = (options: MemoryUiControllerOptions): Effect.Effect<UiController> =>
-  Effect.gen(function* () {
-    const byId = new Map(options.commands.map(command => [command.id, command]))
-    if (byId.size !== options.commands.length)
-      return yield* Effect.die(
-        broken('two commands share one id, and a controller looks a command up by id alone', 'Give every command its own `area.verb` id.'),
-      )
-    let frame = options.snapshot
-    const log: Array<UiCommandRecord> = []
-    /** Calls in flight: from the moment a `run` effect starts until its work is done. */
-    let pending = 0
-    let idle = yield* Deferred.make<void>()
-    yield* Deferred.succeed(idle, undefined)
+export const makeMemoryUiController = Effect.fn('memory ui controller make')(function* (options: MemoryUiControllerOptions): Effect.fn.Return<UiController> {
+  const byId = new Map(options.commands.map(command => [command.id, command]))
+  if (byId.size !== options.commands.length)
+    return yield* Effect.die(broken('two commands share one id, and a controller looks a command up by id alone', 'Give every command its own `area.verb` id.'))
+  let frame = options.snapshot
+  const log: Array<UiCommandRecord> = []
+  /** Calls in flight: from the moment a `run` effect starts until its work is done. */
+  let pending = 0
+  let idle = yield* Deferred.make<void>()
+  yield* Deferred.succeed(idle, undefined)
 
-    const begin = Effect.gen(function* () {
-      pending += 1
-      if (pending === 1) idle = yield* Deferred.make<void>()
-    })
-    const end = Effect.gen(function* () {
-      pending -= 1
-      if (pending === 0) yield* Deferred.succeed(idle, undefined)
-    })
-
-    const body = (id: string, input: Schema.Json, caller: UiCaller): Effect.Effect<UiRunResult, UiCommandRefused> =>
-      Effect.gen(function* () {
-        const revisionBefore = frame.revision
-        const refuse = (code: UiRefusalCode, message: string, hint: string) =>
-          Effect.gen(function* () {
-            log.push({ seq: log.length, id, caller, input, outcome: 'refused', refused: code, revisionBefore, revisionAfter: revisionBefore })
-            return yield* new UiCommandRefused({ code, command: id, caller, message, hint })
-          })
-        const command = byId.get(id)
-        if (command === undefined)
-          return yield* refuse('unknown-command', `\`${id}\` is not a command on this ${frame.surface} surface.`, `Use one of: ${[...byId.keys()].join(', ')}.`)
-        const decoded = yield* decodeUiInput(command, input, caller).pipe(
-          Effect.catchTag('UiCommandRefused', refusal => refuse(refusal.code, refusal.message, refusal.hint)),
-        )
-        if (!command.permits(caller))
-          return yield* refuse(
-            'authority',
-            `\`${id}\` is a human command, and its caller is an agent.`,
-            `Ask the user to run \`${command.label}\` in the ${frame.surface} surface, or use a command whose authority is \`any\`.`,
-          )
-        if (!command.allows(frame))
-          return yield* refuse(
-            'precondition',
-            `\`${id}\` does not apply to this frame (revision ${frame.revision}).`,
-            `Bring the surface to the state \`${id}\` declares first: \`commands()\` reports what the current frame permits.`,
-          )
-        const next = options.apply === undefined ? { ...frame, revision: frame.revision + 1 } : options.apply({ snapshot: frame, command, input: decoded })
-        const findings = uiSnapshotFindings(next)
-        if (findings.length > 0)
-          return yield* Effect.die(
-            broken(
-              `\`${id}\` published an invalid frame: ${findings.join('; ')}`,
-              'Build the frame from `UiSnapshot` and check it with `uiSnapshotFindings` before publishing it.',
-            ),
-          )
-        if (next.revision < revisionBefore || (command.affects.length > 0 && next.revision === revisionBefore))
-          return yield* Effect.die(
-            broken(
-              `\`${id}\` affects ${command.affects.join(', ')} but left revision ${revisionBefore} at ${next.revision}`,
-              'Raise the revision once per applied call, in the `apply` this controller was given.',
-            ),
-          )
-        const record: UiCommandRecord = {
-          seq: log.length,
-          id,
-          caller,
-          input: decoded,
-          outcome: 'applied',
-          revisionBefore,
-          revisionAfter: next.revision,
-        }
-        log.push(record)
-        // The frame is published before the work runs: `settled()` is what says the work behind it is done.
-        frame = next
-        if (options.effect !== undefined) yield* options.effect({ snapshot: next, command, input: decoded })
-        return { record, snapshot: frame }
-      })
-
-    const run = (id: string, input: Schema.Json, caller: UiCaller) => Effect.andThen(begin, body(id, input, caller)).pipe(Effect.ensuring(end))
-
-    return {
-      commands: () => options.commands,
-      snapshot: () => Effect.sync(() => frame),
-      run,
-      settled: () => Deferred.await(idle),
-      records: () => Effect.sync(() => log),
-    }
+  const begin = Effect.gen(function* () {
+    pending += 1
+    if (pending === 1) idle = yield* Deferred.make<void>()
   })
+  const end = Effect.gen(function* () {
+    pending -= 1
+    if (pending === 0) yield* Deferred.succeed(idle, undefined)
+  })
+
+  const body = (id: string, input: Schema.Json, caller: UiCaller): Effect.Effect<UiRunResult, UiCommandRefused> =>
+    Effect.gen(function* () {
+      const revisionBefore = frame.revision
+      const refuse = (code: UiRefusalCode, message: string, hint: string) =>
+        Effect.gen(function* () {
+          log.push({ seq: log.length, id, caller, input, outcome: 'refused', refused: code, revisionBefore, revisionAfter: revisionBefore })
+          return yield* new UiCommandRefused({ code, command: id, caller, message, hint })
+        })
+      const command = byId.get(id)
+      if (command === undefined)
+        return yield* refuse('unknown-command', `\`${id}\` is not a command on this ${frame.surface} surface.`, `Use one of: ${[...byId.keys()].join(', ')}.`)
+      const decoded = yield* decodeUiInput(command, input, caller).pipe(
+        Effect.catchTag('UiCommandRefused', refusal => refuse(refusal.code, refusal.message, refusal.hint)),
+      )
+      if (!command.permits(caller))
+        return yield* refuse(
+          'authority',
+          `\`${id}\` is a human command, and its caller is an agent.`,
+          `Ask the user to run \`${command.label}\` in the ${frame.surface} surface, or use a command whose authority is \`any\`.`,
+        )
+      if (!command.allows(frame))
+        return yield* refuse(
+          'precondition',
+          `\`${id}\` does not apply to this frame (revision ${frame.revision}).`,
+          `Bring the surface to the state \`${id}\` declares first: \`commands()\` reports what the current frame permits.`,
+        )
+      const next = options.apply === undefined ? { ...frame, revision: frame.revision + 1 } : options.apply({ snapshot: frame, command, input: decoded })
+      const findings = uiSnapshotFindings(next)
+      if (findings.length > 0)
+        return yield* Effect.die(
+          broken(
+            `\`${id}\` published an invalid frame: ${findings.join('; ')}`,
+            'Build the frame from `UiSnapshot` and check it with `uiSnapshotFindings` before publishing it.',
+          ),
+        )
+      if (next.revision < revisionBefore || (command.affects.length > 0 && next.revision === revisionBefore))
+        return yield* Effect.die(
+          broken(
+            `\`${id}\` affects ${command.affects.join(', ')} but left revision ${revisionBefore} at ${next.revision}`,
+            'Raise the revision once per applied call, in the `apply` this controller was given.',
+          ),
+        )
+      const record: UiCommandRecord = {
+        seq: log.length,
+        id,
+        caller,
+        input: decoded,
+        outcome: 'applied',
+        revisionBefore,
+        revisionAfter: next.revision,
+      }
+      log.push(record)
+      // The frame is published before the work runs: `settled()` is what says the work behind it is done.
+      frame = next
+      if (options.effect !== undefined) yield* options.effect({ snapshot: next, command, input: decoded })
+
+      return { record, snapshot: frame }
+    })
+
+  const run = (id: string, input: Schema.Json, caller: UiCaller) => Effect.andThen(begin, body(id, input, caller)).pipe(Effect.ensuring(end))
+
+  return {
+    commands: () => options.commands,
+    snapshot: () => Effect.sync(() => frame),
+    run,
+    settled: () => Deferred.await(idle),
+    records: () => Effect.sync(() => log),
+  }
+})

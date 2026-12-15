@@ -40,6 +40,7 @@ const usedGranularityMillis = 60_000
 export const makeSecretActivity = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
   yield* migrate({ plugin: 'secrets', migrations })
+
   const lastWritten = new Map<string, number>()
   const findAll = SqlSchema.findAll({
     Request: Schema.Void,

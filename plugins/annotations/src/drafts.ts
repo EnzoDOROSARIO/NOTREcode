@@ -1,4 +1,5 @@
-import { CurrentInvocation, Kernel } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type MessagePart, messagesSend, type Quote, quotePartKind, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Effect, PubSub, Stream } from 'effect'
 import {
@@ -17,6 +18,7 @@ import {
   maxDrafts,
 } from './contracts.ts'
 import type { DraftOwner, DraftStore } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** One change a watcher of `owner` receives. */
 export interface DraftChange {
@@ -75,6 +77,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
     Effect.gen(function* () {
       const annotations = yield* store.list(owner)
       yield* PubSub.publish(changes, { owner, event: { _tag: 'Drafts', annotations } })
+
       return { threadId: owner.thread, annotations } satisfies AnnotationDrafts
     })
 
@@ -86,6 +89,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
 
   const list = Effect.fn('annotations list')(function* (request: { readonly threadId: string }) {
     const owner = yield* ownerOf(request.threadId)
+
     return { threadId: owner.thread, annotations: yield* store.list(owner) } satisfies AnnotationDrafts
   })
 
@@ -103,7 +107,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
     )
     const drafts = yield* store.list(owner)
     // A key names the draft it made: the same key again is the same request, answered without a second draft.
-    const id = request.idempotencyKey === undefined ? crypto.randomUUID() : `${owner.participant}:${request.idempotencyKey}`
+    const id = request.idempotencyKey === undefined ? WallClock.randomId() : `${owner.participant}:${request.idempotencyKey}`
     if (drafts.some(draft => draft.id === id)) return yield* answer(owner)
     if (drafts.length >= maxDrafts)
       return yield* new AnnotationLimit({
@@ -145,6 +149,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
     const owner = yield* ownerOf(request.threadId)
     const annotation = yield* find(owner, request.id)
     yield* PubSub.publish(changes, { owner, event: { _tag: 'Reveal', annotation, at: yield* Clock.currentTimeMillis } })
+
     return annotation
   })
 
@@ -154,6 +159,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
         const owner = yield* ownerOf(request.threadId)
         const subscription = yield* PubSub.subscribe(changes)
         const first: AnnotationEvent = { _tag: 'Drafts', annotations: yield* store.list(owner) }
+
         return Stream.concat(
           Stream.make(first),
           Stream.fromSubscription(subscription).pipe(
@@ -178,6 +184,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
       left.splice(at, 1)
       return false
     })
+
     return annotations.map((annotation): MessagePart => ({ _tag: 'Extension', kind: quotePartKind, data: { ...quoteOf(annotation) } }))
   })
 
@@ -192,7 +199,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
     for (const quote of quotes)
       yield* store.insert({
         ...owner,
-        id: crypto.randomUUID(),
+        id: WallClock.randomId(),
         text: quote.text,
         comment: quote.comment,
         messageId: quote.messageId,
@@ -279,6 +286,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
       )
     // The composer's Send is a post plus a turn; without an agent loop the message waits for whoever runs one.
     yield* kernel.invokeEncoded('agent.run', { threadId: target.id }).pipe(Effect.ignore)
+
     return { threadId: target.id, messageId: message.id }
   })
 

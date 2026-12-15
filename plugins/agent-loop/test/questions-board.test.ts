@@ -1,12 +1,14 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { threadsPlugin } from '@notrecode/threads'
-import { CurrentInvocation } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Fiber, type Scope, Stream } from 'effect'
 import { answerRow, QuestionsMessage } from '../src/ui/questions.ts'
@@ -23,7 +25,7 @@ import {
 import { questionContributions } from '../src/questions.ts'
 
 /**
- * Slice 2 of docs/research/thread-questions-2026-12-08.md, op 7 as agent-loop answers it: the questions alone, in one
+ * Slice 2 of plugins/agent-loop/README.md, op 7 as agent-loop answers it: the questions alone, in one
  * list with the direction, the answer and the links. The workstream plugin appends its ask rows (its own test); this file
  * proves the list is right with that plugin off, and that a missing work link is flagged only once follow-up work was
  * agreed.

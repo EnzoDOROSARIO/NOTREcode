@@ -1,7 +1,9 @@
 import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { makeNodeHttpServer } from '@notrecode/transport'
@@ -22,6 +24,7 @@ const answer = (client: HttpClient.HttpClient, request: HttpClientRequest.HttpCl
   Effect.gen(function* () {
     const response = yield* client.execute(request)
     const body = yield* response.text
+
     return { status: response.status, headers: response.headers, body }
   })
 

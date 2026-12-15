@@ -1,10 +1,10 @@
-import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Effect, FileSystem, Option, Path, Record, Result, Schema } from 'effect'
 import { parse } from 'yaml'
 import { DshCompatError, type ProfileRow, type SkippedRow } from './contracts.ts'
 import { DshNaming } from './naming.ts'
 
 /**
- * DSH profiles (`~/.dsh/profiles/<name>/`) are Cordis Loader trees: `cordis.yml` holds the base rows and
+ * DSH profiles (`$DSH_HOME/profiles/<name>/`) are Cordis Loader trees: `cordis.yml` holds the base rows and
  * `cordis.patch.yml` the user's patch layer (id-targeted overrides, disables, `insert` lists; `!!js` expressions). A
  * plugin package ships its own `cordis.patch.yml` with the rows it inserts or disables. This composes those layers the
  * way DSH documents them, for the rows that matter to notrecode: which packages load, enabled or not, with which config.
@@ -98,13 +98,13 @@ const keysOf = (value: RowValue | undefined, prefix = ''): ReadonlyArray<string>
 }
 
 /** The config without secret-looking keys or `!!js` values, as JSON; what an import may pass to the plugin. */
+const isJsonObject = (value: Schema.Json): value is Schema.JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
+
 const safeConfig = (value: RowValue | undefined): Schema.Json => {
   if (isExpression(value)) return null
   if (Array.isArray(value)) return value.map(safeConfig)
-  if (typeof value === 'object' && value !== null)
-    return Object.fromEntries(
-      Object.entries(value).flatMap(([key, child]) => (DshNaming.isSecretKey(key) || isExpression(child) ? [] : [[key, safeConfig(child)]])),
-    )
+  if (value !== undefined && isJsonObject(value))
+    return Record.filterMap(value, (child, key) => (DshNaming.isSecretKey(key) || isExpression(child) ? Result.failVoid : Result.succeed(safeConfig(child))))
   if (value === undefined) return null
   return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' || value === null ? value : String(value)
 }
@@ -161,7 +161,7 @@ const compose = Effect.fn('dsh profile compose')(function* (profile: string) {
       () =>
         new DshCompatError({
           message: `${resolved} is not a DSH profile`,
-          hint: 'Pass a profile directory such as ~/.dsh/profiles/web (it holds cordis.yml and cordis.patch.yml).',
+          hint: 'Pass a profile directory such as $DSH_HOME/profiles/web (it holds cordis.yml and cordis.patch.yml).',
         }),
     ),
   )
@@ -171,11 +171,12 @@ const compose = Effect.fn('dsh profile compose')(function* (profile: string) {
   if (base.length === 0 && patch.length === 0)
     return yield* new DshCompatError({
       message: `${directory} has no Loader rows`,
-      hint: 'Pass a DSH profile directory whose cordis.yml or cordis.patch.yml lists rows (~/.dsh/profiles/<name>).',
+      hint: 'Pass a DSH profile directory whose cordis.yml or cordis.patch.yml lists rows ($DSH_HOME/profiles/<name>).',
     })
   const start = applyPatch([], base)
   const composed = applyPatch(start.rows, patch)
   yield* Effect.annotateCurrentSpan({ rows: composed.rows.length, unresolved: composed.unresolved.length })
+
   return { directory, rows: composed.rows, unresolved: [...start.unresolved, ...composed.unresolved] }
 })
 
@@ -183,6 +184,7 @@ const compose = Effect.fn('dsh profile compose')(function* (profile: string) {
 const packagePatch = Effect.fn('dsh package patch read')(function* (options: { readonly root: string; readonly packageName: string }) {
   const path = yield* Path.Path
   const rows = Option.match(yield* readText(path.join(options.root, 'cordis.patch.yml')), { onNone: () => [], onSome: parseRows })
+
   const inserted = applyPatch(
     [],
     rows.filter(row => row.insert !== undefined),
@@ -217,6 +219,7 @@ const plan = Effect.fn('dsh profile plan')(function* (options: { readonly profil
       ),
     )
   })
+
   const patches: ReadonlyArray<SkippedRow> = composed.unresolved.map(id => ({
     kind: 'patch',
     name: id,
@@ -228,6 +231,7 @@ const plan = Effect.fn('dsh profile plan')(function* (options: { readonly profil
 /** The profile row for one package: its id (the settings namespace), whether it is enabled, and the importable config. */
 const rowFor = Effect.fn('dsh profile row')(function* (options: { readonly profile: string; readonly packageName: string }) {
   const composed = yield* compose(options.profile)
+
   const row = composed.rows.find(each => each.name === options.packageName)
   if (row === undefined) return Option.none()
   return Option.some({

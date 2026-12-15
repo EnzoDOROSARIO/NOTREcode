@@ -3,10 +3,14 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host } from '@notrecode/host'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
-import { contribute, CurrentInvocation, defineOperation, definePlugin, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent as agentCaller } from '@notrecode/kernel-test/invocation'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { makeMembersPlugin } from '@notrecode/members'
 import { membersAdd, orgsCreate, threadsShare, threadsUnshare } from '@notrecode/members/contracts'
 import { makeParticipantsPlugin, participantsSetFor } from '@notrecode/participants'
@@ -32,12 +36,13 @@ const as = (id: string): Invocation => ({ participant: { id, kind: 'human' }, sc
 const root = as('root')
 const alice = as('alice')
 const bob = as('bob')
-const alex = as('alex')
+const self = as('mine')
 
 const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'presence.db') })
   }),
 ).pipe(Layer.provideMerge(NodeServices.layer))
@@ -45,6 +50,7 @@ const database = Layer.unwrap(
 const leaseRows = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
   const tables = yield* sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE name = 'presence_leases'`
+
   if (tables.length === 0) return undefined
   return (yield* sql<{ readonly rows: number }>`SELECT COUNT(*) AS rows FROM presence_leases`)[0]?.rows
 })
@@ -143,7 +149,7 @@ const oneRunWithRecord = definePlugin({
       name: 'fixture',
       strength: 'default',
       run: input =>
-        Effect.succeed({ runId: input.runId, threadId: 't-origin', input: { agent: 'notrecode', user: { id: 'alex', kind: 'human' }, threadId: 't-origin' } }),
+        Effect.succeed({ runId: input.runId, threadId: 't-origin', input: { agent: 'notrecode', user: { id: 'mine', kind: 'human' }, threadId: 't-origin' } }),
     }),
   ]),
 })
@@ -591,14 +597,14 @@ describe('presence.changed', () => {
   )
 })
 
-describe('watching chip (Effect UI module in the thread header, drawn in watching-ui.test.ts)', () => {
-  it.live('is contributed to thread.header.actions as an Effect UI module', () =>
+describe('watching chip (Effect UI island in the thread header, drawn in watching.effect.test.ts)', () => {
+  it.live('is contributed to thread.header.actions as an Effect UI island', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernelWithBus([exposureBase, layoutPlugin(), makePresencePlugin()])
+      const kernel = yield* makeKernelWithBus([exposureBase, uiHostPlugin(), makePresencePlugin()])
       const entries = yield* kernel.invoke(uiContributions, {})
       assert.deepNestedInclude(
         entries.find(entry => entry.id === 'presence.watching'),
-        { plugin: 'presence', slot: 'thread.header.actions', 'source._tag': 'Module' },
+        { plugin: 'presence', slot: 'thread.header.actions', 'source._tag': 'Island', 'source.module': '@notrecode/presence/ui/watching' },
       )
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
@@ -769,16 +775,16 @@ describe('an agent says which machine and whose installation it runs on (owner r
       const kernel = yield* makeKernelWithBus([oneRunWithRecord, makeParticipantsPlugin(), makePresencePlugin()])
       const machine = (yield* (yield* Host).hostname) ?? null
       // The person is named by their profile, never printed as the id the run recorded.
-      yield* kernel.invoke(participantsSetFor, { participant: 'alex', name: 'Alex' }).pipe(withInvocation(root))
+      yield* kernel.invoke(participantsSetFor, { participant: 'mine', name: 'Mine' }).pipe(withInvocation(root))
       const seen = yield* kernel.invoke(presenceList, { thread: 't-origin' }).pipe(withInvocation(bob))
       assert.deepStrictEqual(
         seen.watchers.map(watcher => [watcher.participant, watcher.origin]),
-        [['run:r1', { machine, owner: 'Alex' }]],
+        [['run:r1', { machine, owner: 'Mine' }]],
         'an agent names its machine and the person it works for',
       )
       // The person whose own installation and machine run it reads “you”, not their own name.
-      const mine = yield* kernel.invoke(presenceList, { thread: 't-origin' }).pipe(withInvocation(alex))
-      assert.deepStrictEqual(mine.watchers[0]?.origin, { machine, owner: 'you' })
+      const own = yield* kernel.invoke(presenceList, { thread: 't-origin' }).pipe(withInvocation(self))
+      assert.deepStrictEqual(own.watchers[0]?.origin, { machine, owner: 'you' })
     }).pipe(Effect.provide(database)),
   )
 
@@ -787,16 +793,16 @@ describe('an agent says which machine and whose installation it runs on (owner r
       yield* TestClock.setTime(10_000)
       const kernel = yield* makeKernelWithBus([makeParticipantsPlugin(), makePresencePlugin()])
       const machine = (yield* (yield* Host).hostname) ?? null
-      yield* kernel.invoke(participantsSetFor, { participant: 'alex', name: 'Alex' }).pipe(withInvocation(root))
-      const coder = agentCaller('agent:notrecode', { scope: { thread: 't-origin' }, onBehalfOf: { id: 'alex', kind: 'human' } })
+      yield* kernel.invoke(participantsSetFor, { participant: 'mine', name: 'Mine' }).pipe(withInvocation(root))
+      const coder = agentCaller('agent:notrecode', { scope: { thread: 't-origin' }, onBehalfOf: { id: 'mine', kind: 'human' } })
       yield* kernel.invoke(presenceWatch, { thread: 't-origin', via: 'agent', session: 's', runId: 'r9' }).pipe(withInvocation(coder))
       const seen = yield* kernel.invoke(presenceList, { thread: 't-origin' }).pipe(withInvocation(bob))
       assert.deepStrictEqual(
         seen.watchers.map(watcher => [watcher.participant, watcher.origin]),
-        [['agent:notrecode', { machine, owner: 'Alex' }]],
+        [['agent:notrecode', { machine, owner: 'Mine' }]],
       )
-      const mine = yield* kernel.invoke(presenceList, { thread: 't-origin' }).pipe(withInvocation(alex))
-      assert.deepStrictEqual(mine.watchers[0]?.origin, { machine, owner: 'you' })
+      const own = yield* kernel.invoke(presenceList, { thread: 't-origin' }).pipe(withInvocation(self))
+      assert.deepStrictEqual(own.watchers[0]?.origin, { machine, owner: 'you' })
       // An origin is what an agent says about where it runs: a person watching is named by their own lease.
       yield* kernel.invoke(presenceWatch, { thread: 't-origin', via: 'web' }).pipe(withInvocation(bob))
       const both = yield* kernel.invoke(presenceList, { thread: 't-origin' }).pipe(withInvocation(alice))

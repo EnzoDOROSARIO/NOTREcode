@@ -1,5 +1,5 @@
-import type { InvokeError } from '@notrecode/kernel'
 import { FileUrls } from '@notrecode/host/paths'
+import type { InvokeError } from '@notrecode/kernel/errors'
 import { Diagnostic } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { type CodeSymbol, type CodeIntelSettings, defaults, symbolKinds, type Unchecked } from './contracts.ts'
@@ -47,42 +47,42 @@ const toDiagnostic = (input: { readonly file: string; readonly published: Publis
   message: input.published.message,
 })
 
-const diagnosisOf = (input: {
+const diagnosisOf = Effect.fn('diagnosis of')(function* (input: {
   readonly pool: ServerPool
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
   readonly root: string
   readonly timeoutMs: number
   readonly file: DiagnosedFile
-}) =>
-  Effect.gen(function* () {
-    const found = yield* input.pool.clientForFile({ root: input.root, file: input.file.absolute })
-    if (found._tag === 'Unavailable') return { unchecked: { file: input.file.relative, reason: found.reason }, diagnostics: [], checked: false }
-    const text = yield* WorkspacePaths.readSmallText({ fs: input.fs, absolute: input.file.absolute, limitBytes: textLimitBytes })
-    if (text === undefined)
-      return {
-        unchecked: { file: input.file.relative, reason: 'the file is missing or larger than 1 MiB, so the server could not read it' },
-        diagnostics: [],
-        checked: false,
-      }
-    const uri = yield* WorkspacePaths.uriOf({ path: input.path, absolute: input.file.absolute })
-    const languageId = found.server.languageIds[input.path.extname(input.file.absolute).toLowerCase()] ?? found.server.language
-    const outcome = yield* found.client.diagnostics({ uri, languageId, text, timeoutMs: input.timeoutMs }).pipe(
-      Effect.map(published => ({ answered: published.answered, diagnostics: published.diagnostics, reason: published.reason })),
-      Effect.catch(error => Effect.succeed({ answered: false, diagnostics: [], reason: `${error.message}. ${error.hint}` })),
-    )
-    if (!outcome.answered)
-      return {
-        unchecked: { file: input.file.relative, reason: outcome.reason ?? `the server did not answer within ${input.timeoutMs} ms` },
-        diagnostics: [],
-        checked: false,
-      }
+}) {
+  const found = yield* input.pool.clientForFile({ root: input.root, file: input.file.absolute })
+  if (found._tag === 'Unavailable') return { unchecked: { file: input.file.relative, reason: found.reason }, diagnostics: [], checked: false }
+  const text = yield* WorkspacePaths.readSmallText({ fs: input.fs, absolute: input.file.absolute, limitBytes: textLimitBytes })
+  if (text === undefined)
     return {
-      unchecked: undefined,
-      diagnostics: outcome.diagnostics.map(diagnostic => toDiagnostic({ file: input.file.relative, published: diagnostic })),
-      checked: true,
+      unchecked: { file: input.file.relative, reason: 'the file is missing or larger than 1 MiB, so the server could not read it' },
+      diagnostics: [],
+      checked: false,
     }
-  })
+  const uri = yield* WorkspacePaths.uriOf({ path: input.path, absolute: input.file.absolute })
+  const languageId = found.server.languageIds[input.path.extname(input.file.absolute).toLowerCase()] ?? found.server.language
+  const outcome = yield* found.client.diagnostics({ uri, languageId, text, timeoutMs: input.timeoutMs }).pipe(
+    Effect.map(published => ({ answered: published.answered, diagnostics: published.diagnostics, reason: published.reason })),
+    Effect.catch(error => Effect.succeed({ answered: false, diagnostics: [], reason: `${error.message}. ${error.hint}` })),
+  )
+
+  if (!outcome.answered)
+    return {
+      unchecked: { file: input.file.relative, reason: outcome.reason ?? `the server did not answer within ${input.timeoutMs} ms` },
+      diagnostics: [],
+      checked: false,
+    }
+  return {
+    unchecked: undefined,
+    diagnostics: outcome.diagnostics.map(diagnostic => toDiagnostic({ file: input.file.relative, published: diagnostic })),
+    checked: true,
+  }
+})
 
 const pathFromUri = FileUrls.toPathOption
 
@@ -116,6 +116,7 @@ export class Diagnostics {
         file => diagnosisOf({ pool: input.pool, fs: input.fs, path: input.path, root: input.root, timeoutMs: input.timeoutMs, file }),
         { concurrency: 1 },
       )
+
       const ordered = Diagnostics.order({ diagnostics: results.flatMap(result => result.diagnostics), limit: input.limit })
       return {
         diagnostics: ordered.diagnostics,
@@ -177,6 +178,7 @@ export class Diagnostics {
         timeoutMs: timeoutOf(deps, input.timeoutMs),
         limit: deps.settings.diagnostics?.limit ?? defaults.diagnosticsLimit,
       })
+
       const reasons = new Map(diagnosis.unchecked.map(entry => [entry.file, entry.reason]))
       const limitedFiles = new Set(limited.map(file => file.relative))
       // One unchecked entry per input path, in input order, so the model can map the answer back.
@@ -217,6 +219,7 @@ export class Diagnostics {
         Effect.map(symbols => ({ _tag: 'Symbols' as const, symbols })),
         Effect.catch(error => Effect.succeed({ _tag: 'Failed' as const, reason: `${error.message}. ${error.hint}` })),
       )
+
       if (outcome._tag === 'Failed') return { symbols: [], servers: [language], truncated: false, note: outcome.reason }
       const mapped = Diagnostics.toSymbols({ root, path: deps.path, symbols: outcome.symbols, limit })
       return { symbols: mapped.symbols, servers: [language], truncated: mapped.truncated, note: null }

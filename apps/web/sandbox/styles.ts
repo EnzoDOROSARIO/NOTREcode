@@ -1,4 +1,4 @@
-import { css } from '../src/web/design/css.ts'
+import { css } from '@notrecode/design/css'
 
 /**
  * The viewer's chrome — a list of plugins and their scenes, the scene it shows, and the toggles that change how it shows

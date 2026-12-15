@@ -5,7 +5,7 @@ import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
  * Minting the one token Claude's own CLI hands out for `CLAUDE_CODE_OAUTH_TOKEN`, so a machine that runs turns can hold
  * a subscription credential without a browser and without a login file this installation reads. The command is
  * `claude setup-token` and nothing else: no login directory, no keychain entry, no ambient token, no shell
- * (`plans/work/fleet-accounts-research.md` §7(b)).
+ * (`plugins/ai-accounts/README.md`).
  *
  * The value stays `Redacted` from here to the sealed copy that carries it to its machine, and the CLI's own output never
  * leaves this module: not into a message, not into a hint, not onto the terminal the mint was started from.
@@ -103,6 +103,7 @@ const readToken = Effect.fn('claude setup token read')(function* (stdout: string
       'the CLI printed a token that is cut short, so it is not the value its approval produced',
       `${terminalStep} A token cut at the pipe is usually a terminal reading it back: mint into a file or a secret store instead.`,
     )
+
   return Redacted.make(only)
 })
 

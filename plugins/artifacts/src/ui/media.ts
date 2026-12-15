@@ -99,6 +99,7 @@ export class LoadMedia extends Command.Service<LoadMedia>()('media-island/LoadMe
       const params = yield* IslandParams
       const scope = params[mediaThreadParam] ?? ''
       const instance = Option.match(yield* Effect.serviceOption(IslandInstance), { onNone: () => 'media', onSome: found => found.id })
+
       return () =>
         readMedia(scope).pipe(
           Effect.provideService(KernelClient, client),
@@ -126,6 +127,7 @@ export class LoadThumbs extends Command.Service<LoadThumbs>()('media-island/Load
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ wanted }: { readonly wanted: ReadonlyArray<{ readonly thread: string; readonly uri: string }> }) =>
         Effect.forEach(
           wanted,
@@ -137,6 +139,7 @@ export class LoadThumbs extends Command.Service<LoadThumbs>()('media-island/Load
                 return `data:${image.mediaType};base64,${image.base64}`
               }
               const found = yield* client.invoke(artifactsGet, { id, include: 'base64' })
+
               return found.base64 === null ? '' : `data:${found.artifact.mediaType};base64,${found.base64}`
             })
             return read.pipe(
@@ -188,6 +191,7 @@ export const ScrollToNewest = Command.make('media-island/ScrollToNewest', { args
 const CopyImage = Command.make('media-island/CopyImage', { args: { src: Schema.String } }, ({ src }) =>
   Effect.tryPromise(async () => {
     const blob = await (await fetch(src)).blob()
+    // oxlint-disable-next-line notrecode/no-secure-context-api -- guarded: a page without a secure context throws here and settles not copied
     await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })])
     return true
   }).pipe(
@@ -910,7 +914,7 @@ const dayView = Def.fragment((h, model: Model, day: Day) => {
         return h.div
           .key(group.hour === '' ? 'all' : group.hour)
           .children(
-            group.hour === '' ? null : h.h3.class(styles.hour).attr('data-media-hour', group.hour).children(group.hour),
+            group.hour !== '' && h.h3.class(styles.hour).attr('data-media-hour', group.hour).children(group.hour),
             h.div.class(styles.grid).children(...(newest ? tiles.toReversed() : tiles).map(tile => tileView(h, model, tile))),
           )
       }),
@@ -1004,19 +1008,19 @@ const filtersView = Def.fragment((h, model: Model) => {
           onEmit: event => MediaMessage.PickedKind({ value: event.value }),
         }),
       ),
-      model.scope === '' && threads.length > 1
-        ? SelectField(h, {
-            key: 'media-thread',
-            props: {
-              id: `media-thread-${model.instance}`,
-              label: 'Thread',
-              value: model.thread,
-              placeholder: 'Every thread',
-              options: [{ value: '', label: 'Every thread' }, ...threads.map(([value, title]) => ({ value, label: title === '' ? value : title }))],
-            },
-            onEmit: event => MediaMessage.PickedThread({ value: event.value }),
-          })
-        : null,
+      model.scope === '' &&
+        threads.length > 1 &&
+        SelectField(h, {
+          key: 'media-thread',
+          props: {
+            id: `media-thread-${model.instance}`,
+            label: 'Thread',
+            value: model.thread,
+            placeholder: 'Every thread',
+            options: [{ value: '', label: 'Every thread' }, ...threads.map(([value, title]) => ({ value, label: title === '' ? value : title }))],
+          },
+          onEmit: event => MediaMessage.PickedThread({ value: event.value }),
+        }),
       orderView(h, model, { oldest: 'Oldest first', newest: 'Newest first', only: styles.desktopOnly }),
       orderView(h, model, { oldest: 'Oldest', newest: 'Newest', only: styles.phoneOnly }),
     )
@@ -1085,68 +1089,64 @@ const viewerView = Def.fragment((h, model: Model) => {
               )
               .children(
                 dialog.title(h.h2.class(srOnly)).children(item?.name ?? 'Media'),
-                item === undefined
-                  ? null
-                  : h.div.class(styles.top).children(
-                      h.div
-                        .class(styles.lead)
-                        .children(
-                          dialog
-                            .initialFocus(h.button)
-                            .attr('type', 'button')
-                            .attr('aria-label', 'Close')
-                            .attr('data-media-close', '')
-                            .class(styles.iconButton)
-                            .on('click', MediaMessage.Closed())
-                            .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
-                          h.div
-                            .class(styles.heading)
-                            .children(
-                              h.span.class(styles.titleText).attr('data-media-title', '').children(titleOf(model, item)),
-                              h.span.class(styles.factsText).attr('data-media-facts', '').children(metaOf(model, item)),
-                            ),
-                        ),
-                      h.div.class(styles.actions).children(
-                        model.notice === '' ? null : h.span.attr('role', 'status').attr('data-media-notice', '').children(model.notice),
+                item !== undefined &&
+                  h.div.class(styles.top).children(
+                    h.div
+                      .class(styles.lead)
+                      .children(
+                        dialog
+                          .initialFocus(h.button)
+                          .attr('type', 'button')
+                          .attr('aria-label', 'Close')
+                          .attr('data-media-close', '')
+                          .class(styles.iconButton)
+                          .on('click', MediaMessage.Closed())
+                          .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+                        h.div
+                          .class(styles.heading)
+                          .children(
+                            h.span.class(styles.titleText).attr('data-media-title', '').children(titleOf(model, item)),
+                            h.span.class(styles.factsText).attr('data-media-facts', '').children(metaOf(model, item)),
+                          ),
+                      ),
+                    h.div.class(styles.actions).children(
+                      model.notice !== '' && h.span.attr('role', 'status').attr('data-media-notice', '').children(model.notice),
+                      h.button
+                        .attr('type', 'button')
+                        .attr('data-media-jump', '')
+                        .class(styles.jump)
+                        .on('click', MediaMessage.Jumped())
+                        .attr('aria-label', 'Jump to message')
+                        .children(h.span.class(iconMasks.chat).attr('aria-hidden', 'true'), h.span.class(styles.desktopOnly).children('Jump to message')),
+                      isPicture(item) &&
                         h.button
                           .attr('type', 'button')
-                          .attr('data-media-jump', '')
-                          .class(styles.jump)
-                          .on('click', MediaMessage.Jumped())
-                          .attr('aria-label', 'Jump to message')
-                          .children(h.span.class(iconMasks.chat).attr('aria-hidden', 'true'), h.span.class(styles.desktopOnly).children('Jump to message')),
-                        isPicture(item)
-                          ? h.button
-                              .attr('type', 'button')
-                              .attr('aria-label', model.zoom ? 'Fit to screen' : 'Actual size')
-                              .attr('aria-pressed', String(model.zoom))
-                              .attr('data-media-zoom', String(model.zoom))
-                              .class(`${styles.iconButton} ${styles.desktopOnly}`)
-                              .on('click', MediaMessage.Zoomed())
-                              .children(h.span.class(model.zoom ? iconMasks.collapse : iconMasks.expand).attr('aria-hidden', 'true'))
-                          : null,
-                        isPicture(item)
-                          ? h.button
-                              .attr('type', 'button')
-                              .attr('aria-label', 'Copy image')
-                              .attr('data-media-copy', '')
-                              .attr('disabled', src === '' ? '' : undefined)
-                              .class(styles.iconButton)
-                              .on('click', MediaMessage.Copied())
-                              .children(h.span.class(iconMasks.copy).attr('aria-hidden', 'true'))
-                          : null,
-                        src === ''
-                          ? null
-                          : h.a
-                              .attr('href', src)
-                              .attr('download', item.name)
-                              .attr('aria-label', 'Download')
-                              .attr('data-media-download', '')
-                              .class(styles.iconButton)
-                              .children(h.span.class(iconMasks.download).attr('aria-hidden', 'true')),
-                      ),
+                          .attr('aria-label', model.zoom ? 'Fit to screen' : 'Actual size')
+                          .attr('aria-pressed', String(model.zoom))
+                          .attr('data-media-zoom', String(model.zoom))
+                          .class(`${styles.iconButton} ${styles.desktopOnly}`)
+                          .on('click', MediaMessage.Zoomed())
+                          .children(h.span.class(model.zoom ? iconMasks.collapse : iconMasks.expand).attr('aria-hidden', 'true')),
+                      isPicture(item) &&
+                        h.button
+                          .attr('type', 'button')
+                          .attr('aria-label', 'Copy image')
+                          .attr('data-media-copy', '')
+                          .attr('disabled', src === '' ? '' : undefined)
+                          .class(styles.iconButton)
+                          .on('click', MediaMessage.Copied())
+                          .children(h.span.class(iconMasks.copy).attr('aria-hidden', 'true')),
+                      src !== '' &&
+                        h.a
+                          .attr('href', src)
+                          .attr('download', item.name)
+                          .attr('aria-label', 'Download')
+                          .attr('data-media-download', '')
+                          .class(styles.iconButton)
+                          .children(h.span.class(iconMasks.download).attr('aria-hidden', 'true')),
                     ),
-                item === undefined ? null : stageOf(h, model, item),
+                  ),
+                item !== undefined && stageOf(h, model, item),
                 h.div.class(styles.bottomSteps).children(
                   h.button
                     .attr('type', 'button')
@@ -1223,23 +1223,22 @@ const contentOf = Def.fragment((h, model: Model) => {
       .attr('data-media-order', model.order)
       .class(model.order === 'chat' ? `${styles.scroller} ${styles.fromBottom}` : styles.scroller)
       .children(...newestFirst.map(day => dayView(h, model, day)), earlier),
-    days.length < 2
-      ? null
-      : h.nav
-          .attr('aria-label', 'Dates')
-          .attr('data-media-rail', '')
-          .class(styles.rail)
-          .children(
-            ...railDays.map(day =>
-              h.button
-                .key(day.key)
-                .attr('type', 'button')
-                .attr('data-media-rail-day', day.key)
-                .class(styles.railDay)
-                .on('click', MediaMessage.Scrubbed({ day: day.key }))
-                .children(railLabel(day.at)),
-            ),
+    !(days.length < 2) &&
+      h.nav
+        .attr('aria-label', 'Dates')
+        .attr('data-media-rail', '')
+        .class(styles.rail)
+        .children(
+          ...railDays.map(day =>
+            h.button
+              .key(day.key)
+              .attr('type', 'button')
+              .attr('data-media-rail-day', day.key)
+              .class(styles.railDay)
+              .on('click', MediaMessage.Scrubbed({ day: day.key }))
+              .children(railLabel(day.at)),
           ),
+        ),
   )
 })
 
@@ -1256,16 +1255,15 @@ const view = Def.fragment((h, model: Model) => {
         title: model.scope === '' ? 'All media' : 'Media',
         count: model.loaded && model.error === '' ? stopsOf(model).length : undefined,
       }),
-      model.error === ''
-        ? null
-        : h.div.attr('data-media-error', '').children(
-            PanelParts.error(h, {
-              message: model.error,
-              recovery: 'It reads again on its own every 15 seconds.',
-              action: { label: 'Retry', onPress: MediaMessage.Refreshed() },
-            }),
-          ),
-      model.items.length === 0 ? null : filtersView(h, model),
+      model.error !== '' &&
+        h.div.attr('data-media-error', '').children(
+          PanelParts.error(h, {
+            message: model.error,
+            recovery: 'It reads again on its own every 15 seconds.',
+            action: { label: 'Retry', onPress: MediaMessage.Refreshed() },
+          }),
+        ),
+      model.items.length !== 0 && filtersView(h, model),
       contentOf(h, model),
       viewerView(h, model),
     )

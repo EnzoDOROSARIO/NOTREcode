@@ -6,7 +6,7 @@ import { GodPlugins } from '../god-plugins.ts'
 
 /**
  * `node tooling/composition/god-plugins.ts [--root <dir>] [--markdown]` is the ranking of the plugins that may hold more
- * than one separately swappable concern (`docs/research/composition-audit-2.md`). These hold it to its three verdicts: a
+ * than one separately swappable concern (`tooling/composition/README.md`). These hold it to its three verdicts: a
  * plugin past a threshold with no reviewed row fails, a reviewed one passes, and a row the tree no longer needs fails —
  * and the plan's rows are the ranking the sources produce, so the audit cannot drift from the code it describes.
  */
@@ -24,6 +24,7 @@ const check = (args: ReadonlyArray<string>) =>
       const [stdout, stderr] = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))], {
         concurrency: 2,
       })
+
       return { code: Number(yield* handle.exitCode), output: `${stdout}${stderr}` }
     }),
   )
@@ -86,10 +87,11 @@ const fixture = (input: {
       yield* fs.writeFileString(path.join(root, 'plugins', name, 'package.json'), JSON.stringify({ name: `@notrecode/${name}` }))
       yield* fs.writeFileString(
         path.join(root, 'plugins', name, 'src', 'operations.ts'),
-        `import { defineOperation } from '@notrecode/kernel'\n${operations(count)}${filler(input.lines?.[name] ?? 0)}`,
+        `import { defineOperation } from '@notrecode/kernel/operation'\n${operations(count)}${filler(input.lines?.[name] ?? 0)}`,
       )
     }
     yield* writeAllow(root, input.allow)
+
     return root
   })
 
@@ -213,12 +215,12 @@ describe('god plugin ranking', () => {
       const measured = rowsOf(table.output)
       // A table the check cannot read would pass whichever way the plan is written: say what it covered.
       assert.isAbove(measured.length, 30, table.output)
-      const plan = yield* fs.readFileString(path.join(repo, 'docs/research/composition-audit-2.md'))
+      const plan = yield* fs.readFileString(path.join(repo, 'tooling/composition/README.md'))
       const documented = rowsOf(plan)
       assert.deepStrictEqual(
         documented,
         measured,
-        'regenerate the ranking table in docs/research/composition-audit-2.md from `node tooling/composition/god-plugins.ts --markdown`',
+        'regenerate the ranking table in tooling/composition/README.md from `node tooling/composition/god-plugins.ts --markdown`',
       )
     }).pipe(Effect.provide(NodeServices.layer)),
   )

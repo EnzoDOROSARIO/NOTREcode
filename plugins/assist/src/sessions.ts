@@ -77,6 +77,7 @@ export const AssistSessions = {
       yield* fs.writeFileString(file, `${JSON.stringify(options.record, null, 2)}\n`, { mode: 0o600 })
       // `mode` only applies when the file is created: a reused path must not keep wider permissions.
       yield* fs.chmod(file, 0o600)
+
       return file
     }),
 
@@ -86,6 +87,7 @@ export const AssistSessions = {
       const fs = yield* FileSystem.FileSystem
       const file = AssistSessions.file(options.home, options.sessionId)
       if (!(yield* fs.exists(file))) return Option.none<AssistSessionRecord>()
+
       return decodeRecord(yield* fs.readFileString(file))
     }),
 
@@ -118,9 +120,11 @@ export const AssistSessions = {
             yield* AssistSessions.remove({ home: options.home, sessionId: record.sessionId })
             return undefined
           }
+
           return summaryOf(record)
         }),
       )
+
       return records.filter((record): record is AssistSessionSummary => record !== undefined).sort((left, right) => left.startedAt - right.startedAt)
     }),
 }

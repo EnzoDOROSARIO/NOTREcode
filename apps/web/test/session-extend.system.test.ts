@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openSession, openSettings, platform, seeAttached, settingsTab, type Viewport } from './dev-session.ts'
+import { openSession, openSettings, platform, seeAttached, settingsTab, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Settings › Session on the real dev process, desktop 1280 and phone 390: a browser signs in from a link `web.login`
@@ -93,6 +93,7 @@ const mintLink = (options: { readonly server: string; readonly token: string }) 
     )
     const body = yield* Effect.tryPromise(() => response.text())
     if (response.status !== 200) return yield* Effect.die(new Error(`web.login answered ${response.status}: ${body}`))
+
     return (yield* Schema.decodeUnknownEffect(MintedLink)(body)).link
   })
 
@@ -100,12 +101,13 @@ const mintLink = (options: { readonly server: string; readonly token: string }) 
 const expiryOf = (page: Page) =>
   Effect.gen(function* () {
     const value = yield* Effect.promise(() => page.locator('#session-expiry').getAttribute('data-session-expires'))
+
     assert.isNotNull(value, 'the section says when this browser signs out')
     return Number(value)
   })
 
 /** The page's own clock, the one the server reads: the extension is measured from here, so the test compares numbers. */
-// oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- reads the browser page clock the server measures from, not the test clock
+// oxlint-disable-next-line notrecode/no-wall-clock-in-tests, no-restricted-properties -- runs inside the page, where WallClock is not loaded; reads the browser page clock the server measures from, not the test clock
 const nowOf = (page: Page) => Effect.promise(() => page.evaluate(() => Date.now()))
 
 describe('web: Settings › Session', () => {

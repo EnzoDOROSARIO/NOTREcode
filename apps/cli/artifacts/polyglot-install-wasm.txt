@@ -1,4 +1,4 @@
-$ mao plugins install <examples>/wasm --yes
+$ notre plugins install <examples>/wasm --yes
 wasm-text asks for:
   operation:demo.name
 installed wasm-text 1.0.0 (sha256-ef531a1d5099…)

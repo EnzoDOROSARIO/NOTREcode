@@ -13,6 +13,11 @@
           "scenes": ["budgets-populated", "budgets-phone"],
           "screenshots": ["apps/web/artifacts/scene-budgets-populated-1280-dark.png", "apps/web/artifacts/scene-budgets-phone-390-dark.png"],
           "recordings": []
+        },
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/budgets/artifacts/budgets-session.txt"]
         }
       },
       "proof": [
@@ -48,17 +53,17 @@
         },
         {
           "kind": "unit",
-          "file": "apps/cli/test/budgets.test.ts",
+          "file": "plugins/budgets/test/budgets-cli.test.ts",
           "test": "a quota share rule defaults --from to now and reads its period as a count of windows"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/budgets-session.txt"
+          "recording": "plugins/budgets/artifacts/budgets-session.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/budgets-desktop-01-header.png",
-          "phone": "apps/web/artifacts/budgets-phone-01-header.png"
+          "desktop": "plugins/budgets/artifacts/budgets-desktop-01-header.png",
+          "phone": "plugins/budgets/artifacts/budgets-phone-01-header.png"
         }
       ]
     },
@@ -88,8 +93,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/budgets-desktop-02-settings.png",
-          "phone": "apps/web/artifacts/budgets-phone-02-settings.png"
+          "desktop": "plugins/budgets/artifacts/budgets-desktop-02-settings.png",
+          "phone": "plugins/budgets/artifacts/budgets-phone-02-settings.png"
         }
       ]
     },
@@ -112,7 +117,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/budgets-session.txt"
+          "recording": "plugins/budgets/artifacts/budgets-session.txt"
         }
       ]
     },
@@ -189,7 +194,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/budgets-session.txt"
+          "recording": "plugins/budgets/artifacts/budgets-session.txt"
         }
       ]
     }

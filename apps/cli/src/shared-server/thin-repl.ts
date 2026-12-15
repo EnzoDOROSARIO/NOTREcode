@@ -1,11 +1,13 @@
+import type { ReplCalls } from '@notrecode/agent-loop/cli/turn'
+import { type ReplOptions, type ReplShell, replLoop } from '@notrecode/cli-repl/loop'
 import { Host, titleProcess } from '@notrecode/host'
 import { Cause, Config, Deferred, Effect, FileSystem, Option, Path, Queue, Ref, type Scope, Stream } from 'effect'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { Output, type OutputShape } from '../output.ts'
+import type { GeneratedCommand } from '../exposed/plan.ts'
 import { projectPath } from '../project.ts'
-import { type ReplLoopOptions, type ReplOptions, replLoop } from '../repl-loop.ts'
+import { replShellCommands } from '../repl-shell.ts'
 import type { CliRequirements } from '../runtime.ts'
-import type { ReplCalls } from '../turn.ts'
 import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
 import { asksOtherBoot, readSharedServerSetting, sharedServerMode } from './setting.ts'
 import type { ReplBackend } from './thin-repl-attach.ts'
@@ -21,7 +23,7 @@ import type { ReplBackend } from './thin-repl-attach.ts'
 interface InProcessRepl {
   readonly calls: ReplCalls
   readonly slashFallback: (words: ReadonlyArray<string>) => Effect.Effect<void, never, CliRequirements>
-  readonly runGenerated: ReplLoopOptions['runGenerated']
+  readonly runGenerated: ReplShell<GeneratedCommand, CliRequirements>['runGenerated']
   readonly start: Effect.Effect<void>
   readonly failed: Effect.Effect<void, CliFailure>
   readonly leave: Effect.Effect<void>
@@ -119,11 +121,14 @@ export const runThinRepl = (options: {
           project: resolved.value,
           options: options.repl,
           notices,
-          slashFallback: words =>
-            Effect.flatMap(ready, current => current.slashFallback(words)).pipe(
-              Effect.catch(error => out.status(`error: ${error.message}\nhint: ${error.hint}`)),
-            ),
-          runGenerated: call => Effect.flatMap(ready, current => current.runGenerated(call)),
+          shell: {
+            ...replShellCommands,
+            slashFallback: words =>
+              Effect.flatMap(ready, current => current.slashFallback(words)).pipe(
+                Effect.catch(error => out.status(`error: ${error.message}\nhint: ${error.hint}`)),
+              ),
+            runGenerated: call => Effect.flatMap(ready, current => current.runGenerated(call)),
+          },
           onThread: opened => Effect.flatMap(ready, current => current.onThread?.(opened) ?? Effect.void).pipe(Effect.ignore),
           onProjectSwitch: target =>
             Effect.flatMap(ready, current =>
@@ -138,6 +143,7 @@ export const runThinRepl = (options: {
         }).pipe(Effect.ensuring(Effect.flatten(Ref.get(close))))
         const failed = Effect.flatMap(ready, current => current.failed)
         yield* Effect.raceFirst(loop, failed)
+
         return true
       }),
     )

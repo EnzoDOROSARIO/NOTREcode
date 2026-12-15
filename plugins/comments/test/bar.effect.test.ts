@@ -17,6 +17,7 @@ const send = Locator.attr('data-comment-bar', 'send')
 
 const scene = Effect.gen(function* () {
   const s = yield* HtmlScene.make(commentBarComponent, {})
+
   s.expectHas(ConfigureBar.make())
   s.resolve(ConfigureBar, BarMessage.Configured({ threadId: 't1' }))
   return s

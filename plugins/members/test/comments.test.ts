@@ -2,7 +2,7 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { commentsPlugin } from '@notrecode/comments'
 import { commentsAdd, commentsList, commentsResolve } from '@notrecode/comments/contracts'
-import { type Invocation, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { threadsPlugin } from '@notrecode/threads'
 import { Effect } from 'effect'
 import { threadsAccess, threadsShare } from '../src/contracts.ts'
@@ -21,6 +21,7 @@ const setUp = Effect.gen(function* () {
   const message = yield* send(kernel, thread.id, root, 'Use a queue for the retries')
   yield* kernel.invoke(threadsShare, { thread: thread.id, with: 'guest:inv_c:*', rights: ['read', 'comment'] }).pipe(withInvocation(root))
   yield* kernel.invoke(threadsShare, { thread: thread.id, with: 'guest:inv_v:*', rights: ['read'] }).pipe(withInvocation(root))
+
   return { kernel, thread: thread.id, message: message.id }
 })
 

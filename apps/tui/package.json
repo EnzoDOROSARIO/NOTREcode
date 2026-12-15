@@ -12,7 +12,7 @@
     "./first-paint": "./src/first-paint.ts"
   },
   "scripts": {
-    "bench:startup": "node bench/startup.ts"
+    "bench:startup": "node verification/bench/startup.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -43,7 +43,6 @@
     "@notrecode/keep-awake": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/leftovers": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/members": "workspace:*",
     "@notrecode/memory": "workspace:*",
     "@notrecode/models": "workspace:*",
@@ -85,7 +84,8 @@
     "@notrecode/ai-accounts": "workspace:*",
     "@notrecode/checkpoints": "workspace:*",
     "@notrecode/processes": "workspace:*",
-    "@notrecode/workspace-jj": "workspace:*",
+    "@notrecode/replay-plugin": "workspace:*",
+    "@notrecode/workspace": "workspace:*",
     "@xterm/addon-unicode11": "0.9.0",
     "@xterm/headless": "6.0.0",
     "rolldown": "catalog:",

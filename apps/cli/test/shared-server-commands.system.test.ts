@@ -23,6 +23,7 @@ const eventually = <A, E, R>(
       Effect.timeoutOption(timeout),
     )
     if (Option.isNone(found) || found.value === undefined) return yield* Effect.fail(new Error(message))
+
     return found.value
   })
 
@@ -38,6 +39,7 @@ const dead = (pid: number) => eventually(alive(pid).pipe(Effect.map(running => (
 const status = (dirs: { readonly home: string; readonly project: string }) =>
   Effect.gen(function* () {
     const run = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['server', 'status', '--json'] })
+
     assert.isTrue(run.success, `notre server status: ${run.stderr}`)
     // SAFETY: this test owns both sides; `server status --json` is the command's only stdout, and the assertions below
     // name every field they read.

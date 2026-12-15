@@ -1,4 +1,4 @@
-$ mao -p "Compare @dot.png with @notes.md"
+$ notre -p "Compare @dot.png with @notes.md"
 [attached notes.md, dot.png]
 I see a single transparent pixel.
 [run completed]

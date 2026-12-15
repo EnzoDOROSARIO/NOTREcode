@@ -48,9 +48,7 @@ type Entry = { readonly at: number; readonly t: number; readonly dir: string; re
 const pick =
   <A>(decode: (data: typeof Schema.Json.Type) => Option.Option<A>, dir: string) =>
   (entries: ReadonlyArray<Entry>) =>
-    entries.flatMap(entry =>
-      entry.dir === dir ? Option.match(decode(entry.data), { onNone: () => [], onSome: value => [{ at: entry.at, t: entry.t, value }] }) : [],
-    )
+    entries.flatMap(entry => (entry.dir === dir ? Option.toArray(Option.map(decode(entry.data), value => ({ at: entry.at, t: entry.t, value }))) : []))
 const sentUsers = pick(Schema.decodeUnknownOption(SentUser), 'stdin')
 const lifecycles = pick(Schema.decodeUnknownOption(Lifecycle), 'stdout')
 /** The uuids of the messages written to the CLI, in order: each one named, or the case fails here. */
@@ -74,6 +72,7 @@ const read = (name: string) =>
     const path = yield* Path.Path
     const file = path.join(yield* path.fromFileUrl(new URL('./fixtures/claude-live/', import.meta.url)), `${name}.ndjson`)
     const text = yield* fs.readFileString(file)
+
     return text
       .split('\n')
       .filter(line => line !== '')

@@ -12,13 +12,13 @@ const namespaceWith = (home: string, userHome: string) =>
 describe('secret store namespaces', () => {
   it.effect('the standard home keeps `notrecode`; any other home gets `notrecode-<8 hex of sha256>`', () =>
     Effect.gen(function* () {
-      assert.strictEqual(yield* namespaceWith('/Users/alex/.notrecode', '/Users/alex'), 'notrecode')
-      const scratch = yield* namespaceWith('/tmp/notrecode-cli-1234/home', '/Users/alex')
+      assert.strictEqual(yield* namespaceWith('/Users/mine/.notrecode', '/Users/mine'), 'notrecode')
+      const scratch = yield* namespaceWith('/tmp/notrecode-cli-1234/home', '/Users/mine')
       assert.match(scratch, /^notrecode-[0-9a-f]{8}$/u)
       // The same home always names the same service: a restart reads its own items back.
-      assert.strictEqual(yield* namespaceWith('/tmp/notrecode-cli-1234/home', '/Users/alex'), scratch)
+      assert.strictEqual(yield* namespaceWith('/tmp/notrecode-cli-1234/home', '/Users/mine'), scratch)
       // Another home never does.
-      assert.notStrictEqual(yield* namespaceWith('/tmp/notrecode-cli-5678/home', '/Users/alex'), scratch)
+      assert.notStrictEqual(yield* namespaceWith('/tmp/notrecode-cli-5678/home', '/Users/mine'), scratch)
     }).pipe(live),
   )
 })
@@ -29,6 +29,7 @@ describe('the backend list a platform gets', () => {
       const fs = yield* FileSystem.FileSystem
       const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-backends-' })
       const backends = yield* defaultBackends({ home, platform })
+
       return backends.map(backend => ({ id: backend.id, order: backend.order, platforms: backend.platforms, writable: backend.set !== undefined }))
     }).pipe(Effect.scoped, live)
 

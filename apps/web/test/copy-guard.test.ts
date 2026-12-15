@@ -208,8 +208,6 @@ const copyBaseline = {
   // A setting's example value, not a label: `your-name` is what a person types into the field.
   '../../plugins/config/src/ui/profiles.ts': { ...noDebt(), 'internal-scaffolding': 1 },
   // `ALIAS` names the credential reference a person writes (`secret:ALIAS`) in a placeholder.
-  'src/web/views/setting-controls.ts': { ...noDebt(), 'all-caps': 1 },
-  'src/web/views/thread-holds-component.ts': { ...noDebt(), 'raw-error': 1 },
 } satisfies Record<string, ReturnType<typeof noDebt>>
 
 /** A surface's measured row, or none: every module without a row must have no debt. */
@@ -286,14 +284,14 @@ describe('the copy a pane shows the person', () => {
   })
 
   it('counts a finding added on top of a surface, so a new one can never pass as measured debt', () => {
-    const surfaces = ['src/web/views/discover-component.ts']
+    const surfaces = ['src/web/views/thread-list.ts']
     const before = `h.h2.class(settingsNote).children('Notifications')`
     const after = `h.h2.class(settingsNote).children('Notifications'), h.p.children('Host not found')`
     assert.deepStrictEqual(copyDebtOf([{ path: surfaces[0] ?? '', text: before }], surfaces), {
-      'src/web/views/discover-component.ts': { 'host-server': 0, 'internal-scaffolding': 0, 'all-caps': 0, 'raw-error': 0 },
+      'src/web/views/thread-list.ts': { 'host-server': 0, 'internal-scaffolding': 0, 'all-caps': 0, 'raw-error': 0 },
     })
     assert.deepStrictEqual(copyDebtOf([{ path: surfaces[0] ?? '', text: after }], surfaces), {
-      'src/web/views/discover-component.ts': { 'host-server': 1, 'internal-scaffolding': 0, 'all-caps': 0, 'raw-error': 0 },
+      'src/web/views/thread-list.ts': { 'host-server': 1, 'internal-scaffolding': 0, 'all-caps': 0, 'raw-error': 0 },
     })
   })
 

@@ -43,6 +43,7 @@ const loaded = (rows: ReadonlyArray<ElsewhereRow>, probed = false) => ElsewhereM
 const scene = (rows: ReadonlyArray<ElsewhereRow>, probed = false) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(ElsewhereNoDeps, {})
+
     s.resolve(elsewhereUrl.reading, elsewhereUrl.defaults).resolve(LoadElsewhere, loaded(rows, probed))
     return s
   })
@@ -181,13 +182,13 @@ describe('Running elsewhere on Effect UI', () => {
       const s = yield* scene(
         [
           row('server:linux', { title: 'linux', state: 'running', runs: 1 }),
-          row('server:cachyos', { title: 'cachyos', state: 'unreachable', hint: 'cachyos did not answer in 2 s.' }),
+          row('server:build-box', { title: 'build-box', state: 'unreachable', hint: 'build-box did not answer in 2 s.' }),
           row('peer:mac-mini', { title: 'mac-mini', kind: 'peer' }),
         ],
         true,
       )
       s.expect(Locator.attr('data-elsewhere-group', 'Servers'))
-        .toHaveText(/Servers2[\s\S]*linux[\s\S]*cachyos/u)
+        .toHaveText(/Servers2[\s\S]*linux[\s\S]*build-box/u)
         .expect(Locator.attr('data-elsewhere-group', 'Peers'))
         .toHaveText(/Peers1[\s\S]*mac-mini/u)
         .expect(Locator.attr('data-elsewhere-state-filter', 'unreachable'))
@@ -197,7 +198,7 @@ describe('Running elsewhere on Effect UI', () => {
         .resolve(elsewhereUrl.writing, undefined)
         .expect(Locator.attr('data-elsewhere'))
         .toHaveCount(1)
-        .expect(Locator.attr('data-elsewhere', 'server:cachyos'))
+        .expect(Locator.attr('data-elsewhere', 'server:build-box'))
         .toExist()
         .expect(Locator.attr('data-elsewhere-group', 'Peers'))
         .toBeAbsent()

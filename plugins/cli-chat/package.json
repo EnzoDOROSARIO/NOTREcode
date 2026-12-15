@@ -1,0 +1,65 @@
+{
+  "name": "@notrecode/cli-chat",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./cli/chat": "./src/cli/chat.ts"
+  },
+  "dependencies": {
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/cli-repl": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@notrecode/runtime-contracts": "workspace:*"
+  },
+  "notrecode": {
+    "id": "cli-chat",
+    "description": "`notre chat`: one agent turn on a thread from the shell, its text on stdout and its progress on stderr; `--follow` attaches to a turn already running.",
+    "requires": {
+      "plugins": [
+        "agent-loop",
+        "threads",
+        "runs",
+        "cli-repl"
+      ]
+    },
+    "cli": [
+      {
+        "path": [
+          "chat"
+        ],
+        "summary": "Send a message and run one agent turn, streaming its text; asks before tool calls. --remote runs the turn on a server.",
+        "module": "./cli/chat",
+        "export": "chat",
+        "operations": [
+          "threads.create",
+          "threads.get",
+          "threads.archive",
+          "threads.purge",
+          "messages.send",
+          "agent.run",
+          "agent.events",
+          "agent.interrupt",
+          "runs.list",
+          "runs.get",
+          "runs.watch",
+          "runs.approve",
+          "runs.reject",
+          "approvals.setMode"
+        ],
+        "json": "RunSummary of the settled turn",
+        "complete": "thread",
+        "repl": false,
+        "featured": true
+      }
+    ]
+  }
+}

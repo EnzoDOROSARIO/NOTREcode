@@ -1,4 +1,4 @@
-/* oxlint-disable antislop/no-export-bag -- bench/ is evidence, not product code: these are the cells, the argv reader and the runner one report is reproduced from, and a namespace class would only add a level between the test and the matrix it asserts. */
+/* oxlint-disable antislop/no-export-bag -- verification/bench/ is evidence, not product code: these are the cells, the argv reader and the runner one report is reproduced from, and a namespace class would only add a level between the test and the matrix it asserts. */
 /**
  * What the generated command table costs a *shipped* `notre`: two prebuilt artifacts per runtime, one normal and one with
  * the generated rows removed for this measurement only, run alternately so the machine's load lands on both sides.
@@ -133,6 +133,7 @@ export const parsePlan = (argv: ReadonlyArray<string>): Result.Result<BenchPlan,
           hint: `Pass --runs 15 for fifteen A/B pairs per cell: ${usage}`,
         }),
       )
+
     return {
       artifacts: {
         node: { a: paths.nodeA, b: paths.nodeB },
@@ -192,6 +193,7 @@ const runOnce = (options: {
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode }
       }),
     )
@@ -207,6 +209,7 @@ const runOnce = (options: {
         message: `${idOf(options.cell)} · ${options.side} printed nothing on stdout`,
         hint: 'Check the artifact is this CLI and that its home has a current manifest: an empty answer measures a missing output, not a startup.',
       })
+
     return {
       side: options.side,
       millis: Number(finished - started) / 1_000_000,
@@ -239,10 +242,11 @@ export const measure = (options: {
     const samples: Array<Sample> = []
     for (let pair = 0; pair < options.plan.pairs; pair++)
       for (const side of sidesInOrder(options.cell.order)) samples.push(yield* runOnce({ plan: options.plan, cell: options.cell, side, env, cwd: options.cwd }))
+
     return { cell: options.cell, samples }
   })
 
-/** The p50 and p90 of a column, on the convention `bench/generated-table.ts` uses: a sorted index, never an average. */
+/** The p50 and p90 of a column, on the convention `verification/bench/generated-table.ts` uses: a sorted index, never an average. */
 export const percentile = (samples: ReadonlyArray<number>, q: number): number => {
   const sorted = [...samples].toSorted((left, right) => left - right)
   return sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? Number.NaN

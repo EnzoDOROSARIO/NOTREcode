@@ -27,6 +27,7 @@ export const namespaceOf = (home: string): Effect.Effect<string, never, Path.Pat
       const digest = yield* Digest.Digest
       return yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(path.resolve(home)))
     }).pipe(Effect.provide(Digest.layerWebCrypto))
+
     return `${standardNamespace}-${hex.slice(0, 8)}`
   }).pipe(Effect.withSpan('secret store namespace'))
 
@@ -36,20 +37,20 @@ export const namespaceOf = (home: string): Effect.Effect<string, never, Path.Pat
  * that cannot be read reports why, and the chain then falls back to the file, which `notre secrets set` names in its
  * output.
  */
-export const defaultBackends = (options: {
+export const defaultBackends = Effect.fn('default backends')(function* (options: {
   readonly home: string
   readonly platform: string
-}): Effect.Effect<ReadonlyArray<SecretBackend>, never, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner> =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const host = yield* Host
-    const namespace = yield* namespaceOf(options.home)
-    const file = yield* fileBackend({ home: options.home })
-    const os =
-      options.platform === 'darwin'
-        ? [yield* keychainBackend({ home: options.home, namespace, directory: path.join(options.home, 'secrets') })]
-        : options.platform === 'linux'
-          ? [yield* secretServiceBackend({ namespace, environment: yield* host.env })]
-          : [wincredBackend]
-    return [...os, file]
-  })
+}): Effect.fn.Return<ReadonlyArray<SecretBackend>, never, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner> {
+  const path = yield* Path.Path
+  const host = yield* Host
+  const namespace = yield* namespaceOf(options.home)
+  const file = yield* fileBackend({ home: options.home })
+  const os =
+    options.platform === 'darwin'
+      ? [yield* keychainBackend({ home: options.home, namespace, directory: path.join(options.home, 'secrets') })]
+      : options.platform === 'linux'
+        ? [yield* secretServiceBackend({ namespace, environment: yield* host.env })]
+        : [wincredBackend]
+
+  return [...os, file]
+})

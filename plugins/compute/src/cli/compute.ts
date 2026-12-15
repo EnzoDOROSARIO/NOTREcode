@@ -29,6 +29,7 @@ const onCompute = <A>(call: Effect.Effect<A, CliFailure>): Effect.Effect<A, CliF
 const terminalWidth = Effect.gen(function* () {
   const terminal = yield* Terminal.Terminal
   const columns = yield* terminal.columns
+
   return columns > 0 ? columns : 80
 })
 
@@ -37,47 +38,45 @@ const terminalWidth = Effect.gen(function* () {
  * laid out here, at this terminal's width: `renderOutput` gives the cells, the width decides how much of a prose cell
  * fits, and an id or a command is never the cell that paid for the room.
  */
-const printed = <O, I>(operation: string, output: O, input: I) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    const spec = computeRender(operation)
-    const rendered = spec === undefined ? undefined : renderOutput({ spec, output, input })
-    if (rendered === undefined) return yield* render(output, out.line(JSON.stringify(output, null, 2)))
-    const lines =
-      rendered.table === undefined ? rendered.lines : TableLayout.lines({ table: rendered.table, after: rendered.after, width: yield* terminalWidth })
-    yield* render(
-      output,
-      Effect.forEach(lines, line => (line.status ? out.status(line.text) : out.line(line.text)), { discard: true }),
-    )
-  })
+const printed = Effect.fn('compute printed')(function* <O, I>(operation: string, output: O, input: I) {
+  const out = yield* Output
+  const spec = computeRender(operation)
+  const rendered = spec === undefined ? undefined : renderOutput({ spec, output, input })
+  if (rendered === undefined) return yield* render(output, out.line(JSON.stringify(output, null, 2)))
+  const lines = rendered.table === undefined ? rendered.lines : TableLayout.lines({ table: rendered.table, after: rendered.after, width: yield* terminalWidth })
+  yield* render(
+    output,
+    Effect.forEach(lines, line => (line.status ? out.status(line.text) : out.line(line.text)), { discard: true }),
+  )
+})
 
-const providers = () =>
-  Effect.gen(function* () {
-    const server = yield* Server
-    return yield* printed(computeProviders.id, yield* onCompute(server.invoke(computeProviders, {})), {})
-  })
+const providers = Effect.fn('compute providers')(function* () {
+  const server = yield* Server
+  return yield* printed(computeProviders.id, yield* onCompute(server.invoke(computeProviders, {})), {})
+})
 
-const provision = (options: { readonly provider: string; readonly machineId: string | undefined; readonly spec: ComputeSpec }) =>
-  Effect.gen(function* () {
-    const server = yield* Server
-    const asked = { provider: options.provider, spec: options.spec }
-    const input = options.machineId === undefined ? asked : { ...asked, machineId: options.machineId }
-    return yield* printed(computeProvision.id, yield* onCompute(server.invoke(computeProvision, input)), input)
-  })
+const provision = Effect.fn('compute provision')(function* (options: {
+  readonly provider: string
+  readonly machineId: string | undefined
+  readonly spec: ComputeSpec
+}) {
+  const server = yield* Server
+  const asked = { provider: options.provider, spec: options.spec }
+  const input = options.machineId === undefined ? asked : { ...asked, machineId: options.machineId }
+  return yield* printed(computeProvision.id, yield* onCompute(server.invoke(computeProvision, input)), input)
+})
 
-const list = (options: { readonly states: ReadonlyArray<MachineState> | undefined }) =>
-  Effect.gen(function* () {
-    const server = yield* Server
-    const input = options.states === undefined ? {} : { states: options.states }
-    return yield* printed(computeList.id, yield* onCompute(server.invoke(computeList, input)), input)
-  })
+const list = Effect.fn('compute list')(function* (options: { readonly states: ReadonlyArray<MachineState> | undefined }) {
+  const server = yield* Server
+  const input = options.states === undefined ? {} : { states: options.states }
+  return yield* printed(computeList.id, yield* onCompute(server.invoke(computeList, input)), input)
+})
 
-const show = (options: { readonly machineId: string }) =>
-  Effect.gen(function* () {
-    const server = yield* Server
-    const input = { machineId: options.machineId }
-    return yield* printed(computeGet.id, yield* onCompute(server.invoke(computeGet, input)), input)
-  })
+const show = Effect.fn('compute show')(function* (options: { readonly machineId: string }) {
+  const server = yield* Server
+  const input = { machineId: options.machineId }
+  return yield* printed(computeGet.id, yield* onCompute(server.invoke(computeGet, input)), input)
+})
 
 const release = (options: { readonly machineId: string; readonly confirm: boolean }) =>
   options.confirm

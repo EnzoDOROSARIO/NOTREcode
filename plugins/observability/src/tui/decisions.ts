@@ -1,6 +1,6 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
-import { decisionsRecent } from '@notrecode/observability/contracts'
-import { Schema } from 'effect'
+import { decisionsRecent } from '../decisions-contracts.ts'
+import { Match, Schema } from 'effect'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
@@ -38,17 +38,13 @@ const RowKey = Schema.Struct({ sequence: Schema.Int })
 
 const mark = (entry: Entry) => (entry.verdict._tag === 'Deny' ? '✗' : entry.verdict._tag === 'Ask' ? '?' : '·')
 
-const why = (entry: Entry): string => {
-  switch (entry.verdict._tag) {
-    case 'Deny':
-    case 'Ask':
-      return `${entry.contribution} · ${entry.verdict.reason}`
-    case 'Allow':
-      return entry.approvedBy === undefined ? `${entry.contribution} · allowed` : `${entry.contribution} · approved by ${entry.approvedBy}`
-    case 'Defer':
-      return `${entry.contribution} · deferred`
-  }
-}
+const why = (entry: Entry): string =>
+  Match.valueTags(entry.verdict, {
+    Deny: deny => `${entry.contribution} · ${deny.reason}`,
+    Ask: ask => `${entry.contribution} · ${ask.reason}`,
+    Allow: () => (entry.approvedBy === undefined ? `${entry.contribution} · allowed` : `${entry.contribution} · approved by ${entry.approvedBy}`),
+    Defer: () => `${entry.contribution} · deferred`,
+  })
 
 /** The order the sections appear in: refusals first, then what a person still has to answer. */
 const rank = (verdict: Entry['verdict']['_tag']): number => ({ Deny: 0, Ask: 1, Defer: 2, Allow: 3 })[verdict]

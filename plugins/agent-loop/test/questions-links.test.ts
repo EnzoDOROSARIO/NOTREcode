@@ -1,7 +1,9 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { threadsCreate } from '@notrecode/threads/contracts'
@@ -21,7 +23,7 @@ import {
 import { questionContributions } from '../src/questions.ts'
 
 /**
- * Slice 2 of docs/research/thread-questions-2026-12-08.md, op 5: a question is linked to the work that resolved it by an
+ * Slice 2 of plugins/agent-loop/README.md, op 5: a question is linked to the work that resolved it by an
  * explicit id the caller passes, never by a commit's trailers and never by a URL. A link is a claim with no proof of its
  * own, so a commit link carries no trunk state: the workstream ledger proves that, not this record.
  */
@@ -58,6 +60,7 @@ const asked = (kernel: KernelShape, thread: string, question: string, runId: str
       const listed = yield* kernel.invoke(questionsList, { status: 'open' }).pipe(withInvocation(alice))
       found = listed.find(each => each.question === question)
     }
+
     return { asking, question: found }
   })
 

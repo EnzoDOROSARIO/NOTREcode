@@ -56,6 +56,7 @@ export const makePrestart: (options: {
           Effect.provideService(Scope.Scope, scope),
           Effect.onError(() => Scope.close(scope, Exit.void).pipe(Effect.ignore)),
         )
+
         return { handle, scope }
       }).pipe(
         Effect.tap(child => Effect.annotateCurrentSpan({ 'sandbox.pid': Number(child.handle.pid) })),
@@ -84,6 +85,7 @@ export const makePrestart: (options: {
     if (current._tag === 'ready') return Option.some(Number(current.child.handle.pid))
     if (current._tag === 'empty') return Option.none<number>()
     const settled = yield* Deferred.await(current.ready)
+
     return Option.map(settled, child => Number(child.handle.pid))
   })
 
@@ -100,10 +102,12 @@ export const makePrestart: (options: {
     })
     // Also refills after a dead child was dropped: the slot stays warm with one idle process, no retry loop.
     yield* refill
+
     return taken
   })
 
   // Eager start: setup starts the first child now, so not even the first program pays the process start.
   yield* refill
+
   return { pid, claim }
 })

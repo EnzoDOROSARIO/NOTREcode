@@ -7,8 +7,11 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
+    "./http-mount": "./src/http-mount.ts",
+    "./settings": "./src/settings.ts",
     "./cli/triggers": "./src/cli/triggers.ts",
     "./tui/triggers": "./src/tui/triggers.ts",
+    "./ui/thread-reminders": "./src/ui/thread-reminders.ts",
     "./ui/triggers": "./src/ui/triggers.ts"
   },
   "dependencies": {
@@ -18,16 +21,22 @@
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {
     "id": "triggers",
+    "mounts": [
+      {
+        "prefix": "/hooks/",
+        "module": "./http-mount"
+      }
+    ],
     "tui": [
       {
         "screen": "triggers",
@@ -78,6 +87,14 @@
         "remote": {
           "localOnly": "runs the trigger supervisor in this process; a server already runs it under `notre serve`"
         }
+      }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "triggers"
+        ],
+        "summary": "Triggers: what wakes an agent or starts work (timers, runs, threads, processes, tests, events, webhooks, polls, scripts, PRs) and why each fired."
       }
     ]
   }

@@ -1,9 +1,9 @@
 import { BootFlags } from '../url-state.ts'
 import { BrowserHost } from '@effect/ui/html'
 import { Effect, Schema } from 'effect'
-import { css } from '../design/css.ts'
-import { Recording } from '../shell/thread/thread-view-part.ts'
-import { timelineChannels } from '../views/timeline-facts.ts'
+import { css } from '@notrecode/design/css'
+import { Recording } from '@notrecode/threads/web/thread-view-part'
+import { timelineChannels } from '@notrecode/threads/web/timeline-facts'
 import { threadReplay } from './player.ts'
 import { ReplayPage, replayPanel } from './replay-page.ts'
 import { webReplayOperations } from './scene.ts'
@@ -154,16 +154,16 @@ const reasonOf = (failure: ReadingFailure): ReplayOpenFailure => {
  * follow): folding to a single record's seq would cut that dispatch short and the fold would stop on the missing
  * witness. Seeking is then a pure Model change — the waypoints are already computed, and no effect is reversed.
  */
-const waypointsOf = (archive: string) =>
-  Effect.gen(function* () {
-    const replay = yield* threadReplay({ archive, operations: webReplayOperations }).pipe(Effect.mapError(reasonOf))
-    const full = yield* Effect.scoped(replay.run()).pipe(Effect.mapError(reasonOf))
-    const waypoints = [
-      ...full.markers.map(marker => ({ seq: marker.seq, tag: marker.tag, model: marker.model })),
-      { seq: Number.MAX_SAFE_INTEGER, tag: 'end', model: full.model },
-    ]
-    return { full, waypoints }
-  })
+const waypointsOf = Effect.fn('waypoints of')(function* (archive: string) {
+  const replay = yield* threadReplay({ archive, operations: webReplayOperations }).pipe(Effect.mapError(reasonOf))
+  const full = yield* Effect.scoped(replay.run()).pipe(Effect.mapError(reasonOf))
+
+  const waypoints = [
+    ...full.markers.map(marker => ({ seq: marker.seq, tag: marker.tag, model: marker.model })),
+    { seq: Number.MAX_SAFE_INTEGER, tag: 'end', model: full.model },
+  ]
+  return { full, waypoints }
+})
 
 const fail = (container: HTMLElement, failure: ReplayOpenFailure) => {
   const page = document.createElement('div')
@@ -181,36 +181,35 @@ const fail = (container: HTMLElement, failure: ReplayOpenFailure) => {
 }
 
 /** Mounts the player once the archive is in hand; a file that does not decode renders the reason, never a blank page. */
-export const mountReplayPage = (options: ReplayPageOptions) =>
-  Effect.gen(function* () {
-    // `?replay` alone asks for a file; `?replay=<url>` reads the one named. An empty value is the bare form, not a URL
-    // to fetch, because that is what a person gets when they type the flag themselves.
-    const requested = BootFlags.read(options.search).replay
-    const loaded = yield* (
-      requested === undefined || requested === ''
-        ? pickFile(options.container)
-        : readServed(requested).pipe(Effect.map(archive => ({ name: requested, archive })))
-    ).pipe(Effect.match({ onSuccess: value => value, onFailure: error => error }))
-    if (loaded instanceof ReplayOpenFailure) {
-      fail(options.container, loaded)
-      return
-    }
-    const prepared = yield* waypointsOf(loaded.archive).pipe(Effect.match({ onSuccess: value => value, onFailure: error => error }))
-    if (prepared instanceof ReplayOpenFailure) {
-      fail(options.container, prepared)
-      return
-    }
-    const waypoints = prepared.waypoints.map(waypoint => ({ seq: waypoint.seq, tag: waypoint.tag, facts: Recording.timeline(waypoint.model) }))
-    const first = waypoints[0]
-    if (first !== undefined) timelineChannels.of(replayPanel).publish(first.facts)
-    document.title = 'Replay · NOTREcode'
-    const player = Effect.scoped(
-      Effect.gen(function* () {
-        yield* BrowserHost.mountEffect(ReplayPage, { name: loaded.name, archive: loaded.archive, waypoints }, options.container, { head: false })
-        yield* Effect.never
-      }),
-    )
-    // SAFETY: the timeline's plugin slots are lazy plugin components typed with `any` requirements; this page loads no plugin,
-    // so it draws no slot and needs no service.
-    yield* Effect.forkDetach(player as Effect.Effect<never>)
-  })
+export const mountReplayPage = Effect.fn('mount replay page')(function* (options: ReplayPageOptions) {
+  // `?replay` alone asks for a file; `?replay=<url>` reads the one named. An empty value is the bare form, not a URL
+  // to fetch, because that is what a person gets when they type the flag themselves.
+  const requested = BootFlags.read(options.search).replay
+  const loaded = yield* (
+    requested === undefined || requested === ''
+      ? pickFile(options.container)
+      : readServed(requested).pipe(Effect.map(archive => ({ name: requested, archive })))
+  ).pipe(Effect.match({ onSuccess: value => value, onFailure: error => error }))
+  if (loaded instanceof ReplayOpenFailure) {
+    fail(options.container, loaded)
+    return
+  }
+  const prepared = yield* waypointsOf(loaded.archive).pipe(Effect.match({ onSuccess: value => value, onFailure: error => error }))
+  if (prepared instanceof ReplayOpenFailure) {
+    fail(options.container, prepared)
+    return
+  }
+  const waypoints = prepared.waypoints.map(waypoint => ({ seq: waypoint.seq, tag: waypoint.tag, facts: Recording.timeline(waypoint.model) }))
+  const first = waypoints[0]
+  if (first !== undefined) timelineChannels.of(replayPanel).publish(first.facts)
+  document.title = 'Replay · NOTREcode'
+  const player = Effect.scoped(
+    Effect.gen(function* () {
+      yield* BrowserHost.mountEffect(ReplayPage, { name: loaded.name, archive: loaded.archive, waypoints }, options.container, { head: false })
+      yield* Effect.never
+    }),
+  )
+  // SAFETY: the timeline's plugin slots are lazy plugin components typed with `any` requirements; this page loads no plugin,
+  // so it draws no slot and needs no service.
+  yield* Effect.forkDetach(player as Effect.Effect<never>)
+})

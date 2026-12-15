@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Schema } from 'effect'
 import { type Message, messagesList, type ReplayMarker, type ThreadReplay } from './contracts.ts'
 import { ModelChanges } from './model-changes.ts'
@@ -102,6 +102,7 @@ const read = Effect.fn('threads replay read')(function* (input: { readonly threa
     truncated = page === pages - 1
   }
   const operations = yield* kernel.operations
+
   const mutations = new Set(operations.flatMap(operation => (operation.kind === 'mutation' ? [operation.id] : [])))
   const messages = newestFirst.toReversed()
   return {

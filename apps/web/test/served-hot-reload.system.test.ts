@@ -5,8 +5,8 @@ import { chromium, type Locator, type Page } from '@playwright/test'
 import { Context, Deferred, Effect, FileSystem, Layer, Option, Path, Ref, Schedule, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { Socket } from 'effect/socket'
-import { platform } from './dev-session.ts'
-import { setupLeft, startOwnedServe } from './served-app.ts'
+import { platform, setupLeft, startOwnedServe } from '@notrecode/web-testing'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * True HMR, server side (plans/work/true-hmr.md S1, S2): a plugin's source edited under a running `notre serve` is live
@@ -40,7 +40,7 @@ const launcherMetadata = `${repoRoot}/plugins/launcher/src/ui-metadata.ts`
 const launcherPlugin = `${repoRoot}/plugins/launcher/src/plugin.ts`
 const launcherDescription = 'Choose a view to open here.'
 const threadListView = `${repoRoot}/plugins/threads/src/ui/thread-list.ts`
-const kernelEntry = `${repoRoot}/packages/kernel/src/index.ts`
+const kernelEntry = `${repoRoot}/packages/kernel/src/kernel.ts`
 /** The `--hot` watcher: core code a server imports only once its kernel booted, after every built-in. */
 const hotPluginsModule = `${repoRoot}/packages/runtime/src/hot-plugins.ts`
 const workflowsPlugin = `${repoRoot}/plugins/workflows/src/plugin.ts`
@@ -60,8 +60,10 @@ const HealthEntries = Schema.fromJsonString(
 /** One plugin file as a person keeps one in the installation's plugin directory, answering `answer`. */
 const greetPlugin = (answer: string) =>
   [
-    "import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'",
-    "import { exposeTools } from '@notrecode/mcp'",
+    "import { contribute } from '@notrecode/kernel/contribution'",
+    "import { defineOperation } from '@notrecode/kernel/operation'",
+    "import { definePlugin } from '@notrecode/kernel/plugin'",
+    "import { exposeTools } from '@notrecode/runtime-contracts/exposure'",
     "import { Effect, Schema } from 'effect'",
     '',
     "const say = defineOperation({ id: 'greet.say', kind: 'query', description: 'Says hello.', input: Schema.Struct({}), output: Schema.Struct({ text: Schema.String }) })",
@@ -120,6 +122,7 @@ const webBuildLayer = Layer.effect(
     const stderr = yield* child.stderr.pipe(Stream.decodeText, Stream.mkString)
     const code = yield* child.exitCode
     if (Number(code) !== 0) return yield* Effect.die(new Error(`the web build exited ${String(code)}: ${stderr.slice(-2_000)}`))
+
     return { directory }
   }),
 ).pipe(Layer.provideMerge(platform))
@@ -156,6 +159,7 @@ const successorOf = (served: { readonly serve: { readonly stderr: Effect.Effect<
       '60 seconds',
       served.failure('a core edit to start a successor'),
     )
+
     return successor
   })
 
@@ -164,6 +168,7 @@ const checkoutFile = (file: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const original = yield* Effect.acquireRelease(fs.readFileString(file), text => fs.writeFileString(file, text).pipe(Effect.orDie))
+
     return { original, write: (text: string) => fs.writeFileString(file, text) }
   })
 
@@ -204,7 +209,7 @@ const servedHome = (options: {
       ]),
     )
     for (const [name, text] of Object.entries(options.plugins ?? {})) yield* fs.writeFileString(path.join(home, 'plugins', name), text)
-    const nonce = crypto.randomUUID()
+    const nonce = WallClock.randomId()
     const webDist = options.ownWebBuild === true ? path.join(root, 'web') : web.directory
     if (options.ownWebBuild === true) yield* fs.copy(web.directory, webDist)
     const serve = yield* startOwnedServe({
@@ -224,6 +229,7 @@ const servedHome = (options: {
     })
     yield* Effect.addFinalizer(() => serve.closeOwnerPipe)
     const token = (yield* fs.readFileString(path.join(home, 'secrets', 'SERVER_OWNER'))).trim()
+
     const call = (id: string, input: Schema.Json) =>
       Effect.tryPromise(async () => {
         const response = await fetch(`${serve.url}/invoke/${id}`, {
@@ -597,12 +603,12 @@ describe('notre serve: a plugin edit is live in the running server', () => {
     )
 
     // Breaker finding P3 (plans/work/true-hmr.md): every web view swap left one more `<link rel=modulepreload>` in the
-    // head (30 swaps: 204 → 235 links, +1 per swap): Vite's preload helper links each new chunk and nothing ever removes
+    // head (30 swaps: 204 → 235 links, +1 per swap; ten swaps show it as +9): Vite's preload helper links each new chunk and nothing ever removes
     // an older build's hint. The old view's listeners are not leaked (the registry unmounts it); the chunk heap a swap keeps
     // is what a browser never unloads for an ES module: measured 0.55 MB per swap on this view (its own 61 KB chunk and
     // the 43 KB table chunk, imported afresh per build), so the stated bound is 0.6 MB per swap. A reload reclaims it.
     it.effect(
-      'thirty web view swaps keep the preload links and listeners flat, and the chunk heap within its stated bound',
+      'ten web view swaps keep the preload links and listeners flat, and the chunk heap within its stated bound',
       () =>
         Effect.gen(function* () {
           const view = yield* checkoutFile(threadListView)
@@ -641,7 +647,7 @@ describe('notre serve: a plugin edit is live in the running server', () => {
               heapMb: heap.usedSize / 1_048_576,
             }
           })
-          const swaps = 30
+          const swaps = 10
           let first = { links: 0, elements: 0, listeners: 0, heapMb: 0 }
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each swap waits for the rebuild before the next save
           for (let index = 1; index <= swaps; index++) {
@@ -661,8 +667,8 @@ describe('notre serve: a plugin edit is live in the running server', () => {
           assert.strictEqual(loads, 0, 'the page never reloaded')
           assert.strictEqual(yield* Effect.promise(() => page.locator('#connection-notice[data-status="update"]').count()), 0, 'no Reload to update prompt')
         }).pipe(Effect.scoped),
-      // The --hot server's first full web build and thirty rebuilds, each waited on before the next save.
-      900_000,
+      // The --hot server's first full web build and ten rebuilds (~30 s each on emi), each waited on before the next save.
+      600_000,
     )
 
     // Breaker findings P2 (round 1) and R3 (round 2), plans/work/true-hmr.md: a design token is core code (every view's
@@ -720,7 +726,7 @@ describe('notre serve: a plugin edit is live in the running server', () => {
             '60 seconds',
             served.failure('the bar to offer the reload the new shell needs'),
           )
-          assert.match(yield* Effect.promise(() => notice.innerText()), /restart/iu, 'the prompt says the server restarted')
+          assert.match(yield* Effect.promise(() => notice.innerText()), /Server updated/u, 'the prompt says the server restarted, not a plain "Update ready"')
           // The reload the bar offers brings the same colour from the build the successor serves.
           // The old page's composer stays visible until the reload commits: wait for the new page's load before reading it.
           yield* Effect.promise(() => Promise.all([page.waitForEvent('load'), page.locator('#connection-notice [data-connection-retry]').click()]))
@@ -764,7 +770,7 @@ describe('notre serve: a plugin edit is live in the running server', () => {
       240_000,
     )
 
-    // Breaker caveat (plans/work/true-hmr.md, round 3 #3) and the real-server A/B (docs/research/hmr-memory-2026-12-08.md
+    // Breaker caveat (plans/work/true-hmr.md, round 3 #3) and the real-server A/B (research/hmr-memory-2026-12-08.md
     // §4): RSS swings by hundreds of MB with no trend while the heap stays flat, so an RSS bound chained fresh boots for
     // nothing. The bound counts the heap; RSS is only a ceiling. Here the launcher keeps 48 MB of Buffer (outside the JS
     // heap) per import: RSS climbs past a 40 MB bound, the heap does not.

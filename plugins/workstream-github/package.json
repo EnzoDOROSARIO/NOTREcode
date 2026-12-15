@@ -1,0 +1,30 @@
+{
+  "name": "@notrecode/workstream-github",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/contracts.ts"
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@notrecode/backlog": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/sync": "workspace:*",
+    "@notrecode/workstream": "workspace:*",
+    "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "workstream-github",
+    "name": "GitHub Issues tracker",
+    "description": "Projects the work files onto GitHub Issues: a phase owns a milestone, a plan an issue whose body is its task list."
+  }
+}

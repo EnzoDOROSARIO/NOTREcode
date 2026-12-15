@@ -1,4 +1,7 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, type Invocation, Kernel, type ParticipantKind, Verdict } from '@notrecode/kernel'
+import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Invocation, type ParticipantKind } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { DecisionAdvice, DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { Effect, Option, Schema } from 'effect'
 import {
@@ -118,6 +121,7 @@ const riskAdvice = (described: string) =>
       Effect.timeoutOption('20 seconds'),
       Effect.catchCause(cause => Effect.logDebug('the approval risk advice abstained', cause).pipe(Effect.as(Option.none<unknown>()))),
     )
+
     return Option.flatMap(answer, encoded =>
       Option.map(DecisionAdvice.reasoned(encoded), verdict => (verdict.verdict === 'pass' ? 'looks routine' : `risky, ${preview(verdict.reason, 200)}`)),
     )
@@ -150,6 +154,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
             const configured = yield* options.threadMode(scope.thread)
             if (Option.isSome(configured)) return { mode: configured.value, source: 'thread' } as const
           }
+
           const project = scope.project === undefined ? undefined : modes.project.get(scope.project)
           if (project !== undefined) return { mode: project, source: 'project' } as const
           return { mode: options.defaultMode ?? 'ask', source: 'default' } as const
@@ -170,6 +175,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
           }
           if (options.riskAdvice !== 'decide' && options.riskAdvice !== 'gate') return Verdict.ask(reason)
           const advice = yield* riskAdvice(described)
+
           return Verdict.ask(Option.match(advice, { onNone: () => reason, onSome: clause => `${reason} · advisor: ${clause}` }))
         })
 
@@ -208,6 +214,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
                 participant: invocation.participant.id,
                 hint: 'Only a person can change approval modes. Ask the user to run approvals.setMode themselves.',
               })
+
             if (input.mode === null) modes[input.level].delete(input.id)
             else modes[input.level].set(input.id, input.mode)
             return { level: input.level, id: input.id, mode: input.mode }

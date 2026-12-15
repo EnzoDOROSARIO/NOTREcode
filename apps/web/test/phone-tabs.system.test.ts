@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, type Viewport } from './dev-session.ts'
+import { openSession, platform, type Viewport } from '@notrecode/web-testing'
 
 /**
  * On a phone every tab can be closed and every panel has a way back (user feedback 2026-11-25 item 2): the switcher's
@@ -54,7 +54,9 @@ describe('phone tabs', () => {
           // Close Usage from its switcher item: its item goes away (the docks' Threads and Traces panels stay listed).
           yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'Usage' }).locator('xpath=..').locator('[data-wb-switch-close]').click())
           yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'Usage' }).waitFor({ state: 'detached' }))
-          yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'New thread' }).click())
+          // The panel shown before (New thread) comes back: this page's bar is the drawer, the title and the ⋯, and the
+          // switcher keeps its strip (a thread's own bar has no strip: `phone-tab-menu.system.test.ts`).
+          yield* Effect.promise(() => page.locator('[data-wb-switch][aria-selected="true"]', { hasText: 'New thread' }).waitFor({ state: 'attached' }))
           yield* Effect.promise(() => page.locator('#message-draft').waitFor())
           yield* paths.shoot(page, 'phone-tabs-03-closed.png')
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
@@ -75,11 +77,15 @@ describe('phone tabs', () => {
             await page.setViewportSize(phone)
             await page.locator('[data-wb-root][data-phone]').waitFor()
           })
-          // Traces is shown, then closed: the panel shown before it comes back (the main area's New thread).
-          yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'Traces' }).click())
+          // Traces is shown, then closed: the panel shown before it comes back (the main area's New thread). A panel that
+          // is not a thread keeps the switcher's strip: More panels, the shown tab and its ×.
+          yield* Effect.promise(async () => {
+            await page.locator('[data-wb-panels-more]').click()
+            await page.locator('[data-wb-tab-list-item]', { hasText: 'Traces' }).click()
+          })
           yield* Effect.promise(() => page.locator('[data-wb-switch][aria-selected="true"]', { hasText: 'Traces' }).waitFor())
           yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'Traces' }).locator('xpath=..').locator('[data-wb-switch-close]').click())
-          yield* Effect.promise(() => page.locator('[data-wb-switch][aria-selected="true"]', { hasText: 'New thread' }).waitFor())
+          yield* Effect.promise(() => page.locator('[data-wb-switch][aria-selected="true"]', { hasText: 'New thread' }).waitFor({ state: 'attached' }))
           yield* paths.shoot(page, 'phone-tabs-05-back.png')
           // Every tab closes, the last one included; the main area then offers a new thread. Only the shown tab has its
           // × on a phone (dogfood 2026-12-04 #12), so each close shows the next tab and its ×.

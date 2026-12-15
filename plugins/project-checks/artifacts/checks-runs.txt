@@ -1,0 +1,2 @@
+$ notre checks runs --thread t1
+13913399	<time>	failed	manual	1/2 passed · Unit tests failed (exit 1)

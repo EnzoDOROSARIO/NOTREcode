@@ -13,7 +13,10 @@
           "file": "plugins/compute/test/render.test.ts",
           "test": "providers, provision, list, show and release print readable lines on every channel"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/compute-session.txt" }
+        {
+          "kind": "cli",
+          "recording": "plugins/compute/artifacts/compute-session.txt"
+        }
       ]
     },
     {
@@ -44,7 +47,10 @@
           "file": "plugins/compute/test/compute.test.ts",
           "test": "a provisioning whose worker cannot start fails with a hint, and the created machine is destroyed"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/compute-session.txt" }
+        {
+          "kind": "cli",
+          "recording": "plugins/compute/artifacts/compute-session.txt"
+        }
       ]
     },
     {
@@ -75,16 +81,14 @@
       "operations": ["compute.fork"],
       "proof": [
         {
-          "kind": "system",
-          "file": "plugins/compute/test/microvm.system.test.ts",
-          "test": "smolvm: a libkrun microVM gets its token through --secret-env, and compute.fork copies it into two machines that each enroll on their own"
+          "kind": "cli",
+          "recording": "plugins/compute/artifacts/compute-microvm-fork.txt"
         },
         {
           "kind": "system",
-          "file": "plugins/compute/test/microvm.system.test.ts",
-          "test": "Firecracker fork: one snapshot of the paused source, two restored copies each on its own tap with a fresh MMDS token and address, the source keeps running"
-        },
-        { "kind": "cli", "recording": "apps/cli/artifacts/compute-microvm-fork.txt" }
+          "file": "plugins/compute/test/microvm-lifecycle.system.test.ts",
+          "test": "boots a rootless Firecracker VM over ssh, its worker enrolls through MMDS, runs fleet.run in the guest, and release removes it"
+        }
       ]
     },
     {
@@ -103,27 +107,6 @@
       ]
     },
     {
-      "id": "microvm-hosts",
-      "title": "Probe a microVM host and build its rootfs image",
-      "summary": "compute.microvm.probe asks each configured host over ssh what it can run (`linux-64`, KVM, smolvm, microsandbox) without changing anything, and reports the isolation a provision would choose there. compute.microvm.image.build builds a Firecracker rootfs with the worker, the guest init and the recipe files on the host that will boot it, and finds it again by content hash.",
-      "surfaces": ["cli", "agent"],
-      "operations": ["compute.microvm.probe", "compute.microvm.image.build"],
-      "proof": [
-        {
-          "kind": "system",
-          "file": "plugins/compute/test/microvm-real.system.test.ts",
-          "test": "probes each host read-only and reports the isolation provisioning would choose there"
-        },
-        {
-          "kind": "system",
-          "file": "plugins/compute-microvm/test/image.system.test.ts",
-          "test": "builds a rootfs with the worker, the guest init and the recipe files, finds it again by content hash, and rebuilds it byte for byte"
-        },
-        { "kind": "cli", "recording": "apps/cli/artifacts/compute-microvm-session.txt" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/compute-microvm-image.txt" }
-      ]
-    },
-    {
       "id": "enrollment-token",
       "title": "The enrollment token is one-time, bound to its machine and never stored",
       "summary": "Each machine enrolls with a token bound to its machine id and spent by its first join. The token travels as a redacted value handed over out of band (an environment variable, ssh's stdin, docker's environment) and is never written to the machine record or the journal, so a database read cannot mint a worker.",
@@ -134,11 +117,6 @@
           "kind": "system",
           "file": "plugins/compute/test/compute.test.ts",
           "test": "the enrollment token is one-time, bound to the machine id, and never stored"
-        },
-        {
-          "kind": "system",
-          "file": "plugins/compute/test/adapters.system.test.ts",
-          "test": "compute-ssh: a fake ssh runs the remote script here; the token travels on stdin and never on any command line"
         }
       ]
     }

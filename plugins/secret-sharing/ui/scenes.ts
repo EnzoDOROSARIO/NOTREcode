@@ -2,10 +2,10 @@ import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
 
 /**
  * The Secrets page's scenes (`plugins/secret-sharing/src/ui/secrets.ts`): what `secrets.list` and `secrets.grants.list`
- * answer on an owner machine that shares two keys with cachyos and one with a laptop, and has one grant an agent proposed.
+ * answer on an owner machine that shares two keys with a build box and one with a laptop, and has one grant an agent proposed.
  */
 
-const cachyos = 'did:key:z6MkhqYWyttFkKKoCiFn718qpMzfEmnMrQKgtppHrFnw3dQP'
+const buildBox = 'did:key:z6MkhqYWyttFkKKoCiFn718qpMzfEmnMrQKgtppHrFnw3dQP'
 const laptop = 'did:key:z6MkoQ7Dmkae9AjRkJ1fq1iAxgunjTi4wLog8jZ5HEJP4551'
 
 const use = (where: string) => ({ source: 'config', where })
@@ -37,7 +37,7 @@ const grant = (id: string, secretAlias: string, machine: string, machineLabel: s
   machineLabel,
   scope,
   state,
-  note: state === 'proposed' ? 'the eval worker on cachyos needs it for nightly runs' : null,
+  note: state === 'proposed' ? 'the eval worker on the build box needs it for nightly runs' : null,
   proposedBy,
   createdAt: 1_766_000_000_000,
   approvedAt: state === 'active' ? 1_766_000_000_000 : null,
@@ -50,19 +50,19 @@ const grants = {
   ok: true as const,
   output: {
     grants: [
-      grant('sgr_discordbridge', 'DISCORD_TOKEN', cachyos, 'cachyos', 'bridge', 'active'),
-      grant('sgr_discordagent', 'DISCORD_TOKEN', laptop, 'm1-perso', 'agent', 'active'),
-      grant('sgr_hetznerfleet', 'HETZNER_TOKEN', cachyos, 'cachyos', 'fleet', 'active'),
-      grant('sgr_openaifleet', 'OPENAI_API_KEY', cachyos, 'cachyos', 'fleet', 'proposed', 'claude'),
+      grant('sgr_discordbridge', 'DISCORD_TOKEN', buildBox, 'build-box', 'bridge', 'active'),
+      grant('sgr_discordagent', 'DISCORD_TOKEN', laptop, 'laptop', 'agent', 'active'),
+      grant('sgr_hetznerfleet', 'HETZNER_TOKEN', buildBox, 'build-box', 'fleet', 'active'),
+      grant('sgr_openaifleet', 'OPENAI_API_KEY', buildBox, 'build-box', 'fleet', 'proposed', 'claude'),
     ],
   },
 }
 
-/** What the share form's picker lists: the peer cachyos by key, and a fleet worker that never advertised one. */
+/** What the share form's picker lists: the peer build-box by key, and a fleet worker that never advertised one. */
 const machines = {
   ok: true as const,
   output: [
-    { did: cachyos, name: 'cachyos', kind: 'peer', online: null },
+    { did: buildBox, name: 'build-box', kind: 'peer', online: null },
     { did: null, name: 'mini', kind: 'worker', online: true },
     { did: null, name: 'old-mac', kind: 'worker', online: false },
   ],

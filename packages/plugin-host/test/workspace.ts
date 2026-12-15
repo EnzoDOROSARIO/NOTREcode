@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, FileSystem, Layer, Option, Path, PubSub } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { makePluginHost, type PluginHostOptions, type ReloadOutcome } from '../src/index.ts'
@@ -58,7 +58,8 @@ const pluginSource = (version: Version) => {
         ? `export const check = Effect.fail('${version.check.fail}')`
         : `export const check = gate('${version.check.gate}')`
   return `
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 import { born, crash, explode, gate, greet, ticker } from '../../../test/fixtures.ts'
 ${version.helper ? "import './helper.ts'" : ''}
@@ -79,13 +80,16 @@ export default definePlugin({
 export const workspace = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  const runtime = path.join(import.meta.dirname, '..', '.runtime')
+  yield* fs.makeDirectory(runtime, { recursive: true })
+  const root = yield* fs.makeTempDirectory({ directory: runtime })
   const sources = [
     { name: 'installation', directory: path.join(root, 'installation') },
     { name: 'project', directory: path.join(root, 'project') },
   ]
   yield* Effect.forEach(sources, source => fs.makeDirectory(source.directory, { recursive: true }), { discard: true })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
+
   const fileOf = (source: 'installation' | 'project', name: string) => path.join(root, source, name)
   const write = (source: 'installation' | 'project', name: string, version: Version) => fs.writeFileString(fileOf(source, name), pluginSource(version))
   const read = (source: 'installation' | 'project', name: string) => fs.readFileString(fileOf(source, name))
@@ -96,20 +100,28 @@ export const workspace = Effect.gen(function* () {
     Effect.gen(function* () {
       const kernel = yield* makeKernel([basePlugin])
       const host = yield* makePluginHost({ kernel, sources, historyDirectory: history, base: [basePlugin], ...options })
+
       return { kernel, host }
     })
   return { write, read, remove, fileOf, boot }
 })
 
 /**
- * fs.watch arms asynchronously and gives no ready signal, so an edit can land before it. Re-apply the edit until the
- * watcher reports an outcome: a bounded wait on a signal, not a sleep. A save can fire twice; the second pass reports Unchanged, so those are skipped.
+ * The next outcome that changed something, after `edit` landed. The subscription is made before the edit (the caller's
+ * `host.subscribe`), so an outcome published while the edit runs is buffered, not missed. One write is enough because
+ * the host reconciles a source the moment the OS arms its watcher (`plugin-host.ts`): this never re-applies the edit,
+ * since a retry would hide a lost event behind a second save. Every save can report `Unchanged` first (the arming
+ * reload, a save that changed nothing), so the ones that follow are skipped. The bound is the live clock (`it.live`).
  */
 export const untilOutcome = <E, R>(edit: Effect.Effect<void, E, R>, outcomes: PubSub.Subscription<ReloadOutcome>) =>
   edit.pipe(
-    Effect.andThen(Effect.timeoutOption(Effect.repeat(PubSub.take(outcomes), { until: outcome => outcome._tag !== 'Unchanged' }), '100 millis')),
-    Effect.flatMap(outcome => (Option.isSome(outcome) ? Effect.succeed(outcome.value) : Effect.fail('no outcome yet' as const))),
-    Effect.retry({ times: 20 }),
+    Effect.andThen(
+      Effect.suspend(function loop(): Effect.Effect<ReloadOutcome> {
+        return Effect.flatMap(PubSub.take(outcomes), outcome => (outcome._tag === 'Unchanged' ? loop() : Effect.succeed(outcome)))
+      }),
+    ),
+    Effect.timeoutOption('10 seconds'),
+    Effect.map(Option.getOrThrowWith(() => new Error('no reload outcome within 10 s of the edit: the watcher missed it'))),
   )
 
 /** Narrows an outcome for assertions, failing the test with the outcome it got instead. */

@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsApprove, runsGet } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Option, type Scope } from 'effect'
@@ -8,7 +8,7 @@ import { agentRun } from '../src/index.ts'
 import { scratch, session } from './harness.ts'
 
 /**
- * B1 of the daily-driver report (docs/research/daily-driver-web-cli-2026-12-08.md): with the default `ask` approvals, an
+ * A daily-driver finding: with the default `ask` approvals, an
  * agent that read a file and then edits it is refused `FileNotRead` (`never-read`) once the edit is approved, because
  * the CLI is one process per command: the turn parks in the first, and `notre runs approve` resumes the run in the second,
  * where the read receipt lived only in the first process's memory. The read then comes back from the run journal, never
@@ -51,6 +51,7 @@ describe('a read receipt across a parked approval', () => {
           const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'default', wait: true })
           assert.strictEqual(run.state, 'waitingApproval', 'the edit waits for the person')
           const approval = (yield* kernel.invoke(runsGet, { runId: run.runId })).pendingApproval
+
           assert.include(approval?.request?.tool ?? '', 'fs.edit')
           return { runId: run.runId, key: approval?.key ?? '' }
         }),

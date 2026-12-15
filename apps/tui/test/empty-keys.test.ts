@@ -5,7 +5,7 @@ import { localConnection } from '@notrecode/sdk'
 import { Effect, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { step } from '../src/app/loop.ts'
-import { emptyField, type Model, TuiModel } from '../src/app/model.ts'
+import { type Command, emptyField, type Model, TuiModel } from '../src/app/model.ts'
 import { ScreenRegistry } from '../src/app/screens/index.ts'
 import { darkTheme } from '../src/app/theme.ts'
 import { view } from '../src/app/view.ts'
@@ -118,7 +118,7 @@ describe('a screen key whose input reads no row', () => {
     ScreenRegistry.remember(activityScreen)
     let model: Model = { ...TuiModel.initial({ width: 80, height: 24, channel: 'local' }), connection: 'ready', overlay: emptyScreen('activity') }
     let screen = view(model, darkTheme)
-    const commands: Array<{ readonly _tag: string } & Record<string, unknown>> = []
+    const commands: Array<Command> = []
     const decode = makeInputDecoder()
     assert.include(Canvas.toPlainText(screen.screen), 'nothing yet', 'the activity screen lists nothing in this frame')
 
@@ -130,7 +130,7 @@ describe('a screen key whose input reads no row', () => {
       screen = view(model, darkTheme)
     }
 
-    const ran = commands.find(command => command._tag === 'ScreenAction')
+    const ran = commands.find((command): command is Extract<Command, { readonly _tag: 'ScreenAction' }> => command._tag === 'ScreenAction')
     assert.isDefined(ran, 'the key runs the read it names')
     assert.strictEqual(ran?.operation, 'activity.list', 'the read is the one the spec names')
     assert.deepStrictEqual(ran?.input, { since: '7d', level: 'warn' }, 'with the input the spec fills, not a row’s')

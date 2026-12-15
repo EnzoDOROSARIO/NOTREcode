@@ -23,7 +23,7 @@ import { FilesPackage } from './files-package.ts'
 import { type ChangeBlock, type ChangedFolder, type DeletedLine, FilesText, type Match } from './files-text.ts'
 
 /**
- * The Files panel (`plans/work/dsh-gap-2026-12-04.md` row 4), ported from dshfiles' `editor` panel and laid out like it:
+ * The Files panel (`plugins/tools-core/README.md`), ported from dshfiles' `editor` panel and laid out like it:
  * a bar with the tree toggle, the open file's path and its actions; the workspace tree above (folders listed one level
  * at a time, as they open: `fs.list`); the file below with line numbers (`fs.readText`, images through `fs.readImage`);
  * a status line. Edit turns the file into a text box and Save (⌘S) writes it with `fs.write`, which refuses a file an
@@ -436,6 +436,7 @@ export class StartFiles extends Command.Service<StartFiles>()('files-island/Star
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+
       return () =>
         Effect.map(filesUrl.open, url => {
           const thread = params['threadId'] ?? ''
@@ -465,6 +466,7 @@ export class ListFolder extends Command.Service<ListFolder>()('files-island/List
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread, path }) =>
         client.invoke(fsList, path === '' ? { thread } : { thread, path }).pipe(
           Effect.match({
@@ -485,6 +487,7 @@ export class OpenFile extends Command.Service<OpenFile>()('files-island/OpenFile
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread, path }) =>
         isImage(path)
           ? client.invoke(fsReadImage, { thread, path }).pipe(
@@ -516,6 +519,7 @@ export class OpenPath extends Command.Service<OpenPath>()('files-island/OpenPath
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread, path }) =>
         client.invoke(fsOpen, thread === '' ? { path } : { path, thread }).pipe(
           Effect.match({
@@ -551,6 +555,7 @@ export class LoadRoots extends Command.Service<LoadRoots>()('files-island/LoadRo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(fsBrowseRoots, {}).pipe(
           Effect.match({
@@ -573,6 +578,7 @@ export class SaveFile extends Command.Service<SaveFile>()('files-island/SaveFile
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread, path, text, overwrite }) =>
         (overwrite ? client.invoke(fsReadText, { thread, path }).pipe(Effect.ignore) : Effect.void).pipe(
           Effect.andThen(client.invoke(fsWrite, { thread, path, content: text })),
@@ -598,6 +604,7 @@ const watching = ([thread, path]: ReadonlyArray<string | number | boolean | null
   Stream.unwrap(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       const watched = String(path)
       return client
         .stream(fsWatch, watched === '' ? { thread: String(thread) } : { thread: String(thread), path: watched })
@@ -617,6 +624,7 @@ export class LoadChanges extends Command.Service<LoadChanges>()('files-island/Lo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread }) =>
         client.invokeById('reviews.threadDiff', { threadId: thread }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(ThreadChanges)),
@@ -638,6 +646,7 @@ export class LoadDrafts extends Command.Service<LoadDrafts>()('files-island/Load
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread }) =>
         client.invokeById('annotations.list', { threadId: thread }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(DraftsAnswer)),
@@ -668,6 +677,7 @@ export class WriteComments extends Command.Service<WriteComments>()('files-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       const drafts = (answer: Schema.Json) =>
         Effect.map(Schema.decodeUnknownEffect(DraftsAnswer)(answer), decoded =>
           FilesMessage.LoadedDrafts({ drafts: decoded.annotations.filter(draft => draft.path !== '') }),
@@ -707,6 +717,7 @@ export class LoadThreads extends Command.Service<LoadThreads>()('files-island/Lo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invokeById('threads.list', { limit: 30 }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(ThreadsAnswer)),
@@ -731,6 +742,7 @@ export class SearchFiles extends Command.Service<SearchFiles>()('files-island/Se
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread, query }) =>
         client.invoke(fsMentions, { query, thread, limit: resultLimit }).pipe(
           Effect.match({
@@ -1660,15 +1672,14 @@ const folderRows = (h: H, model: FilesModel, folder: string, depth: number, curs
                 h.span.attr('aria-hidden', 'true').class(classes(open ? iconMasks.chevronDown : iconMasks.chevron, styles.chevron)),
                 typedIcon(h, { className: FileIcons.folder({ path, open, ignored: entry.ignored }), kind: 'folder' }),
                 h.span.class(truncate).children(entry.name),
-                holdsChanges(model, path) ? h.span.attr('data-files-holds-changes', '').attr('aria-label', 'holds changes').class(styles.folderDot) : null,
+                holdsChanges(model, path) && h.span.attr('data-files-holds-changes', '').attr('aria-label', 'holds changes').class(styles.folderDot),
               ),
-            open
-              ? h.ul
-                  .attr('role', 'group')
-                  .class(styles.nested)
-                  .style(indentGuide(depth))
-                  .children(...folderRows(h, model, path, depth + 1, cursor))
-              : null,
+            open &&
+              h.ul
+                .attr('role', 'group')
+                .class(styles.nested)
+                .style(indentGuide(depth))
+                .children(...folderRows(h, model, path, depth + 1, cursor)),
           ),
       ]
     }
@@ -1964,7 +1975,7 @@ const commentBox = (h: H, model: FilesModel, range: readonly [number, number]) =
             },
             { preventDefault: true },
           ),
-        model.commentError === '' ? null : h.p.attr('role', 'alert').class(styles.commentError).children(model.commentError),
+        model.commentError !== '' && h.p.attr('role', 'alert').class(styles.commentError).children(model.commentError),
         h.div.class(styles.commentActions).children(
           h.button
             .attr('type', 'button')
@@ -2063,7 +2074,7 @@ const commentsBar = (h: H, model: FilesModel) => {
         .disabled(model.sendingComments)
         .on('click', FilesMessage.ClickedSendComments())
         .children(model.sendingComments ? 'Sending…' : `Send ${String(count)}`),
-      model.commentError !== '' && !model.commenting ? h.p.attr('role', 'alert').class(styles.commentError).children(model.commentError) : null,
+      model.commentError !== '' && !model.commenting && h.p.attr('role', 'alert').class(styles.commentError).children(model.commentError),
     )
 }
 
@@ -2097,7 +2108,7 @@ const viewer = (h: H, model: FilesModel) => {
       .attr('tabindex', '0')
       .class(model.editing ? styles.codeEditing : styles.code)
       .children(
-        model.editing ? editorBox(h, model) : null,
+        model.editing && editorBox(h, model),
         ...drawn.flatMap((text, index) => {
           const number = index + 1
           const selected = model.line > 0 && number >= range[0] && number <= range[1]
@@ -2121,7 +2132,7 @@ const viewer = (h: H, model: FilesModel) => {
                 )
                 .on('click', ({ shift }) => FilesMessage.ClickedLine({ line: number, shift }))
                 .children(String(number)),
-              block === undefined ? null : changeMarker(h, { model, blocks, index: block, line: number, removed: removedAbove?.length ?? 0 }),
+              block !== undefined && changeMarker(h, { model, blocks, index: block, line: number, removed: removedAbove?.length ?? 0 }),
               h.span
                 .class(styles.text)
                 .children(...lineText(h, text, model.highlighted?.[index], { ranges: found.get(number) ?? [], current: model.findIndex })),
@@ -2132,9 +2143,7 @@ const viewer = (h: H, model: FilesModel) => {
           ]
         }),
         ...(inline ? deletedRows(h, drawn.length + 1, marks.deletedBefore.get(drawn.length + 1) ?? []) : []),
-        lines.length > drawnLines
-          ? h.p.class(styles.note).children(`${lines.length - drawnLines} more lines are not drawn: open the file in your editor.`)
-          : null,
+        lines.length > drawnLines && h.p.class(styles.note).children(`${lines.length - drawnLines} more lines are not drawn: open the file in your editor.`),
       )
   )
 }
@@ -2269,8 +2278,8 @@ const browseCrumbs = (h: H, model: FilesModel) => {
         .class(classes(styles.crumb, root.path === model.browseDir && styles.crumbCurrent, truncate))
         .on('click', FilesMessage.PickedRoot({ path: root.path }))
         .children(root.label),
-      root.label === '~' && kept.length > 0 ? h.span.key('~/').attr('aria-hidden', 'true').class(styles.crumbSep).children('/') : null,
-      folders.length > kept.length ? h.span.key('…').attr('aria-hidden', 'true').class(styles.crumbSep).children('…/') : null,
+      root.label === '~' && kept.length > 0 && h.span.key('~/').attr('aria-hidden', 'true').class(styles.crumbSep).children('/'),
+      folders.length > kept.length && h.span.key('…').attr('aria-hidden', 'true').class(styles.crumbSep).children('…/'),
       ...kept.flatMap(({ segment, path }, index) => {
         return [
           h.button
@@ -2375,8 +2384,8 @@ const rootsPicker = (h: H, model: FilesModel) => {
     .attr('aria-label', 'Browse folders on this machine')
     .class(styles.roots)
     .children(
-      model.roots.status === 'failed' ? h.p.class(styles.failed).children(model.roots.error) : null,
-      model.roots.status === 'loading' ? h.p.class(styles.note).children('Looking for folders…') : null,
+      model.roots.status === 'failed' && h.p.class(styles.failed).children(model.roots.error),
+      model.roots.status === 'loading' && h.p.class(styles.note).children('Looking for folders…'),
       ...(model.roots.status !== 'loaded'
         ? []
         : [
@@ -2465,8 +2474,8 @@ const treeColumn = (h: H, model: FilesModel) => {
               .children(h.span.attr('aria-hidden', 'true').class(iconMasks.close)),
           ]),
     ),
-    model.rootsOpen && model.query === '' ? rootsPicker(h, model) : null,
-    model.browseDir === '' || (model.rootsOpen && model.query === '') ? null : h.div.class(styles.browseCrumbs).children(browseCrumbs(h, model)),
+    model.rootsOpen && model.query === '' && rootsPicker(h, model),
+    !(model.browseDir === '' || (model.rootsOpen && model.query === '')) && h.div.class(styles.browseCrumbs).children(browseCrumbs(h, model)),
     treeBody(h, model),
     treeHandle(h, model),
   )
@@ -2579,10 +2588,10 @@ const changedFileRow = (
         .disabled(file.status === 'deleted')
         .on('click', FilesMessage.PickedChange({ path: file.path }))
         .children(
-          options.folder ? null : h.span.class(styles.spacer),
+          !options.folder && h.span.class(styles.spacer),
           typedIcon(h, FileIcons.file({ path: file.path, ignored: false })),
           h.span.class(classes(options.folder ? styles.resultName : styles.changeName, truncate, nameTone(file.status))).children(nameOf(file.path)),
-          options.folder ? h.span.class(classes(styles.resultFolder, truncate)).children(folderOf(file.path)) : null,
+          options.folder && h.span.class(classes(styles.resultFolder, truncate)).children(folderOf(file.path)),
           h.span
             .class(styles.changeCounts)
             .children(h.span.class(styles.additions).children(`+${file.additions}`), h.span.class(styles.deletions).children(`−${file.deletions}`)),
@@ -2615,13 +2624,12 @@ const changedFolderRows = (h: H, model: FilesModel, folder: ChangedFolder<Change
             typedIcon(h, { className: FileIcons.folder({ path: child.path, open, ignored: false }), kind: 'folder' }),
             h.span.class(truncate).children(child.label),
           ),
-        open
-          ? h.ul
-              .attr('role', 'group')
-              .class(styles.nested)
-              .style(indentGuide(depth))
-              .children(...changedFolderRows(h, model, child, depth + 1, cursor))
-          : null,
+        open &&
+          h.ul
+            .attr('role', 'group')
+            .class(styles.nested)
+            .style(indentGuide(depth))
+            .children(...changedFolderRows(h, model, child, depth + 1, cursor)),
       )
   }),
   ...folder.files.map(file => changedFileRow(h, model, file, { indent: indentOf(depth), cursor, folder: false })),
@@ -2691,7 +2699,7 @@ const queryField = (h: H, model: FilesModel) =>
           preventDefault: true,
         },
       ),
-    model.query === '' ? h.kbd.attr('aria-hidden', 'true').class(styles.kbd).children('⌘P') : null,
+    model.query === '' && h.kbd.attr('aria-hidden', 'true').class(styles.kbd).children('⌘P'),
   )
 
 const folderOf = (path: string) => (PortablePaths.isAbsolute(path) ? anyFolderOf(path) : path.slice(0, Math.max(0, path.lastIndexOf('/'))))
@@ -2766,7 +2774,7 @@ const results = (h: H, model: FilesModel) => {
             h.span.class(classes(styles.resultFolder, truncate)).children(folderOf(result)),
           ),
       ),
-      model.results.length === 0 ? h.li.attr('role', 'none').class(styles.note).children(`No file matches “${path}”.`) : null,
+      model.results.length === 0 && h.li.attr('role', 'none').class(styles.note).children(`No file matches “${path}”.`),
     )
 }
 
@@ -2815,7 +2823,7 @@ const crumbs = (h: H, model: FilesModel) => {
           h.span.key(`${path}/`).attr('aria-hidden', 'true').class(styles.crumbSep).children('/'),
         ]
       }),
-      name === '' ? null : h.span.attr('data-files-crumb-file', '').attr('data-tip', model.file).class(classes(styles.crumbFile, truncate)).children(name),
+      name !== '' && h.span.attr('data-files-crumb-file', '').attr('data-tip', model.file).class(classes(styles.crumbFile, truncate)).children(name),
     )
 }
 
@@ -2845,9 +2853,9 @@ const fileBar = (h: H, model: FilesModel) =>
     ),
     crumbs(h, model),
     h.span.attr('role', 'status').attr('data-files-state', '').class(styles.meta).children(statusOf(model)),
-    model.readOnly && (model.doc === 'text' || model.doc === 'image' || model.doc === 'binary')
-      ? h.span.attr('data-files-readonly', '').attr('aria-hidden', 'true').class(styles.narrowMeta).children('Read-only')
-      : null,
+    model.readOnly &&
+      (model.doc === 'text' || model.doc === 'image' || model.doc === 'binary') &&
+      h.span.attr('data-files-readonly', '').attr('aria-hidden', 'true').class(styles.narrowMeta).children('Read-only'),
     viewToggle(h, model),
     diffButton(h, model),
     ...actions(h, model),
@@ -2969,8 +2977,8 @@ const fileColumn = (h: H, model: FilesModel) =>
     .class(model.pane === 'file' ? styles.file.shown : styles.file.wideOnly)
     .children(
       fileBar(h, model),
-      model.conflict ? conflictBanner(h) : null,
-      model.findOpen && model.doc === 'text' ? findBox(h, model) : null,
+      model.conflict && conflictBanner(h),
+      model.findOpen && model.doc === 'text' && findBox(h, model),
       h.div.class(styles.body).children(content(h, model)),
       commentsBar(h, model),
     )

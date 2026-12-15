@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./options": "./src/options.ts"
+    "./builtin": "./src/builtin.ts",
+    "./builtin-plugin": "./src/plugin.ts"
   },
   "dependencies": {
     "@notrecode/compute": "workspace:*",

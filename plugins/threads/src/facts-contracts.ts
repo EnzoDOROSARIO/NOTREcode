@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 import { ReadError } from './contracts.ts'
 
@@ -47,12 +47,24 @@ export const ThreadFacts = Schema.Struct({
    * you. `''` when no run waits on a person.
    */
   waitingOn: Schema.String,
+  /**
+   * When its latest work began: its latest turn's start, or for a thread that mirrors a CLI subagent the subagent's.
+   * `null` when none is on record.
+   */
+  startedAt: Schema.NullOr(Schema.Number),
+  /** When that work ended; `null` while it still runs, or when none is on record. */
+  endedAt: Schema.NullOr(Schema.Number),
+  /** The model the last turn ran, as `<provider>/<name>`; `''` while unknown. */
+  model: Schema.String,
+  /** The display name of the account the last turn was routed to; `''` when none. */
+  account: Schema.String,
 })
 export type ThreadFacts = typeof ThreadFacts.Type
 
 export const threadsFacts = defineOperation({
   id: 'threads.facts',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "A thread list row's facts for up to 100 threads at once: unread for the caller, state and activity, the caller's notices, running jobs and subagents. Read-only.",
   input: Schema.Struct({ threads: Schema.Array(Schema.String).check(Schema.isMaxLength(100)) }),
@@ -79,6 +91,7 @@ export const ThreadCounts = Schema.Struct({
 export const threadsCounts = defineOperation({
   id: 'threads.counts',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or settled: no write for the settle delay; never pinned), unread, working (a turn queued, running, waiting, parked or waiting on the person) and attention (waiting on the caller: an approval or a question). `project` counts that project's threads only. Read-only.",
   input: Schema.Struct({ project: Schema.optionalKey(Schema.String).annotate({ description: "A project's path; `''` counts the threads with no project." }) }),
@@ -103,6 +116,10 @@ export const emptyFacts = (thread: string): ThreadFacts => ({
   empty: false,
   host: '',
   waitingOn: '',
+  startedAt: null,
+  endedAt: null,
+  model: '',
+  account: '',
 })
 
 /**
@@ -113,6 +130,7 @@ export const emptyFacts = (thread: string): ThreadFacts => ({
 export const threadsMark = defineOperation({
   id: 'threads.mark',
   kind: 'mutation',
+  exposure: ['ui'],
   description:
     "Pins or unpins a thread, marks it done or not, snoozes it until a time (`snoozedUntil`, epoch ms; `null` wakes it) or marks it unread (`unread: true`) — the caller's own marks, as the thread list's row menu does. Runs only when the user asked.",
   input: Schema.Struct({

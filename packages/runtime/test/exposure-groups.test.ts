@@ -1,13 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { adminOperations, clientOperations, exposureOf, guestExposure, toolsExposure, uiOperations } from '../src/index.ts'
+import { guestExposure, toolsExposure } from '../src/index.ts'
+import { expand } from './distributed-operations.ts'
 
 /**
  * Whether a credential carrying these exposure groups reaches an operation, as the transport decides it: the expanded
  * set holds it, else `ensureExposed` answers `OperationDenied` (`packages/transport/src/exposure.ts`).
  */
-const mayCall = (groups: ReadonlyArray<string>, operation: string) => exposureOf(groups).includes(operation)
+const mayCall = (groups: ReadonlyArray<string>, operation: string) => expand(groups).includes(operation)
 
 /**
  * Pins the exposure group of the operations the UI reads (plans/work/ui-parity.md W0, lead decision): a group edit that
@@ -28,23 +29,23 @@ describe('exposure groups the web UI depends on', () => {
     }
   })
   it('serves traces to @admin only: a stored span carries tool inputs, paths and payloads', () => {
-    const plain = exposureOf(['@default'])
-    const admin = exposureOf(['@admin'])
+    const plain = expand(['@default'])
+    const admin = expand(['@admin'])
     for (const operation of ['traces.list', 'traces.get']) {
       assert.notInclude(plain, operation, `${operation} reveals run payloads, so a @default client must not reach it`)
-      assert.notInclude(exposureOf(['@default', '@ui']), operation, `${operation} is not a full-tab read either`)
+      assert.notInclude(expand(['@default', '@ui']), operation, `${operation} is not a full-tab read either`)
       assert.include(admin, operation, `@admin serves ${operation}`)
     }
   })
 
-  it('serves installation.info to a full client (@ui), not to a @default token', () => {
-    assert.notInclude(exposureOf(['@default']), 'installation.info', 'installation.info is a full client read')
-    assert.include(exposureOf(['@default', '@ui']), 'installation.info', 'the UI names this installation')
+  it('serves federation.installation.info to a full client (@ui), not to a @default token', () => {
+    assert.notInclude(expand(['@default']), 'federation.installation.info', 'federation.installation.info is a full client read')
+    assert.include(expand(['@default', '@ui']), 'federation.installation.info', 'the UI names this installation')
   })
 
   it('keeps the device family on @admin, with devices.self the one read a paired device has', () => {
-    const plain = exposureOf(['@default'])
-    const admin = exposureOf(['@admin'])
+    const plain = expand(['@default'])
+    const admin = expand(['@admin'])
     for (const operation of ['devices.list', 'devices.pair', 'devices.confirm', 'devices.revoke']) {
       assert.notInclude(plain, operation, `${operation} stays @admin`)
       assert.include(admin, operation, `@admin serves ${operation}`)
@@ -53,8 +54,8 @@ describe('exposure groups the web UI depends on', () => {
   })
 
   it('serves the Workspaces and Checkpoints panel reads to a full client, never to a @default token', () => {
-    const plain = exposureOf(['@default'])
-    const ui = exposureOf(['@default', '@ui'])
+    const plain = expand(['@default'])
+    const ui = expand(['@default', '@ui'])
     for (const operation of ['workspaces.get', 'workspaces.diff', 'checkpoints.list', 'checkpoints.diff']) {
       assert.notInclude(plain, operation, `${operation} reads a workspace's tree or a thread's past: not a @default read`)
       assert.include(ui, operation, `the panel the owner opens reads ${operation}`)
@@ -62,7 +63,7 @@ describe('exposure groups the web UI depends on', () => {
     // The writes in the same family stay with the owner: a client token cannot branch or delete a workspace, or rewind.
     for (const operation of ['workspaces.create', 'workspaces.integrate', 'workspaces.remove', 'checkpoints.rewind']) {
       assert.notInclude(ui, operation, `${operation} stays @admin`)
-      assert.include(exposureOf(['@admin']), operation, `@admin serves ${operation}`)
+      assert.include(expand(['@admin']), operation, `@admin serves ${operation}`)
     }
   })
 
@@ -74,7 +75,7 @@ describe('exposure groups the web UI depends on', () => {
    */
   it('serves the secret stores to @admin only, and no group reaches the internal seams', () => {
     for (const operation of ['secrets.backends', 'secrets.set', 'secrets.remove']) {
-      assert.include(adminOperations, operation, `@admin serves ${operation}`)
+      assert.include(expand(['@admin']), operation, `@admin serves ${operation}`)
       assert.isTrue(mayCall(['@admin'], operation), `an @admin token reaches ${operation}`)
       for (const groups of [['@default'], ['@default', '@ui'], [toolsExposure], [guestExposure]])
         assert.isFalse(mayCall(groups, operation), `${groups.join(' + ')} must be refused ${operation}`)
@@ -86,35 +87,36 @@ describe('exposure groups the web UI depends on', () => {
     }
   })
 
+  // The `profiles.*` half (the config plugin the CLI adds) is pinned in apps/cli/test/exposure-audiences.test.ts.
   it('serves the reads the Profile tab and the thread header open, never to a @default token', () => {
-    const plain = exposureOf(['@default'])
-    const ui = exposureOf(['@default', '@ui'])
-    for (const operation of ['profiles.list', 'profiles.get', 'agentPresets.list', 'agentPresets.resolve', 'todos.get']) {
+    const plain = expand(['@default'])
+    const ui = expand(['@default', '@ui'])
+    for (const operation of ['agentPresets.list', 'agentPresets.resolve', 'todos.get']) {
       assert.notInclude(plain, operation, `${operation} is a page read, not a @default client read`)
       assert.include(ui, operation, `the owner's page reads ${operation}`)
     }
   })
 
   it("keeps the web's installation writes on @admin, so a page token cannot change the installation", () => {
-    const ui = exposureOf(['@default', '@ui'])
-    for (const operation of ['profiles.use', 'checks.run', 'processes.restart']) {
+    const ui = expand(['@default', '@ui'])
+    for (const operation of ['checks.run', 'processes.restart']) {
       assert.notInclude(ui, operation, `${operation} writes the installation, a repository or a process: not a @ui write`)
-      assert.include(exposureOf(['@default', '@ui', '@admin']), operation, `the owner's page reaches ${operation}`)
+      assert.include(expand(['@default', '@ui', '@admin']), operation, `the owner's page reaches ${operation}`)
     }
   })
 
   it('serves the sign-in requests the Access requests panel lists to @admin only, never to a client token', () => {
-    const owner = exposureOf(['@default', '@ui', '@admin'])
-    const ui = exposureOf(['@default', '@ui'])
+    const owner = expand(['@default', '@ui', '@admin'])
+    const ui = expand(['@default', '@ui'])
     for (const operation of ['web.accessRequests', 'web.approveAccess', 'web.denyAccess']) {
-      assert.notInclude(exposureOf(['@default']), operation, `${operation} names who wants in: not a @default read`)
+      assert.notInclude(expand(['@default']), operation, `${operation} names who wants in: not a @default read`)
       assert.notInclude(ui, operation, `${operation} is an owner decision, not a @ui one`)
       assert.include(owner, operation, `the Access requests panel invokes ${operation}`)
     }
   })
 
   it('serves the inbox family to @default, since each call reaches only the caller’s own rows; the notify seams to no group', () => {
-    const plain = exposureOf(['@default'])
+    const plain = expand(['@default'])
     const inbox = ['list', 'watch', 'counts', 'get', 'act', 'markRead', 'markAllRead', 'markSeen', 'markUnread', 'archive', 'unarchive', 'snooze']
     for (const operation of inbox.map(verb => `inbox.${verb}`)) assert.include(plain, operation, `a paired client reaches ${operation}`)
     const everyGroup = ['@default', '@ui', '@admin', toolsExposure, guestExposure]
@@ -124,7 +126,7 @@ describe('exposure groups the web UI depends on', () => {
   })
 
   it('names each operation in one group only, so a read is never widened by an overlap', () => {
-    const groups = { '@default': clientOperations, '@ui': uiOperations, '@admin': adminOperations }
+    const groups = { '@default': expand(['@default']), '@ui': expand(['@ui']), '@admin': expand(['@admin']) }
     for (const [name, operations] of Object.entries(groups)) {
       assert.deepStrictEqual(operations.length, new Set(operations).size, `${name} lists an operation twice`)
     }
@@ -153,8 +155,13 @@ const movedIslands: ReadonlyArray<string> = [
   'plugins/members/src/ui/members.ts',
   'plugins/memory/src/ui/memory.ts',
   'plugins/models/src/ui/models.ts',
+  'plugins/plugin-manager/src/ui/onboarding.ts',
+  'plugins/plugin-manager/src/ui/setup-first-visit.ts',
   'plugins/portals/src/ui/portals.ts',
+  'plugins/presence/src/web/follow.ts',
   'plugins/reviews/src/ui/review.ts',
+  'plugins/runs/src/ui/run-control-part.ts',
+  'plugins/runs/src/ui/waiting-question.ts',
   'plugins/self-improve/src/ui/improve.ts',
   'plugins/sessions/src/ui/past-sessions.ts',
   'plugins/side-chat/src/ui/side-chat.ts',
@@ -165,6 +172,7 @@ const movedIslands: ReadonlyArray<string> = [
   'plugins/web-auth/src/ui/access-requests.ts',
   'plugins/web-auth/src/ui/browsers.ts',
   'plugins/web-auth/src/ui/sign-out-timer.ts',
+  'plugins/webmcp/src/web/page-agent.ts',
 ]
 
 /** The source files the page runs: the shell under `apps/web/src`, every plugin's `ui/` module and the moved islands. */
@@ -197,11 +205,8 @@ const importAliases = (text: string): ReadonlyMap<string, string> => {
  * another read supplied, and the transport still checks it as for any client.
  */
 const runtimeDispatch = (file: string, argument: string) =>
-  // The WebMCP bridge: a tool call the page published (`tools.surface`, itself asserted below) names the operation.
-  (file === 'apps/web/src/web/page-agent.ts' && argument === 'call.operation') ||
-  // The onboarding step's command runs the id `onboarding.status` named; `RunOnboardingAction` moved from
-  // onboarding-body.ts to onboarding-component.ts when the Effect UI view landed.
-  (file === 'apps/web/src/web/views/onboarding-component.ts' && argument === 'operation') ||
+  // The onboarding step's command runs the id `onboarding.status` named (`RunOnboardingAction`, in plugin-manager's view).
+  (file === 'plugins/plugin-manager/src/ui/onboarding.ts' && argument === 'operation') ||
   // The palette's tool forms: `tools.list` names the operation each form runs, by id and JSON in/out.
   (file === 'apps/web/src/web/views/palette-tools-body.ts' && argument === 'operation') ||
   // A palette form's picker reads the list operation its field's completion source names (`tools.list`, by id).
@@ -211,18 +216,21 @@ const runtimeDispatch = (file: string, argument: string) =>
   // The page's client forwards every call to the transport, holding the ones a newer server's contract refuses.
   (file === 'apps/web/src/web/kernel-client.ts' && argument === 'operation') ||
   // `liveStreams` / `directStreams` key a thread's kept streams; `.stream(key, source)` is not an operation call.
-  (file === 'apps/web/src/web/shell/thread/thread-view-part.ts' && argument === 'key') ||
+  (file === 'plugins/threads/src/ui/thread-view-part.ts' && argument === 'key') ||
   // The composer's `/` menu: a plugin's `ComposerCommand` (`ui.contributions`) names the operation its row runs.
   (file === 'apps/web/src/web/views/mention-composer.ts' && argument === 'run.operation') ||
   // The composer's `@` list: each plugin's `MentionSource` (`ui.contributions`) names the query its section reads.
   (file === 'apps/web/src/web/views/mention-rows.ts' && (argument === 'source.operation' || argument === 'skillSource.operation')) ||
   // The composer's ⋯ menu: the same `ComposerCommand` runs, from the entries `ui.contributions` lists.
-  (file === 'apps/web/src/web/views/composer-more-component.ts' && argument === 'payload.operation') ||
+  (file === 'plugins/threads/src/ui/composer-more-component.ts' && argument === 'payload.operation') ||
   // A plugin's page command (`PageCommand.run`): the operation its contribution names, checked on the server as any call.
   // Its `PageCommand.rows`: the query the palette reads for that command's rows, checked the same way.
   (file === 'apps/web/src/web/views/palette-component.ts' && argument === 'rows.operation') ||
   // A palette tab (`PaletteScope`, `ui.contributions`): the query its plugin names for its rows, and the facts it reads.
   (file === 'apps/web/src/web/views/palette-scopes.ts' && (argument === 'read.operation' || argument === 'facts.operation')) ||
+  // The palette's quick add (`PaletteScope.capture`, `ui.contributions`): the operation its plugin declares for the typed
+  // title, with the input that declaration built, checked on the server as any call.
+  (file === 'apps/web/src/web/views/palette-capture.ts' && argument === 'input.operation') ||
   (file === 'apps/web/src/web/views/palette-tools-body.ts' && argument === 'request.operation') ||
   // A panel kind's count pill (`PanelKind.badge`): the query its plugin names, checked on the server as any call.
   // The new-thread start bar's host call: it forwards the operation its caller names to this server, or to a paired one
@@ -234,13 +242,13 @@ const runtimeDispatch = (file: string, argument: string) =>
   // module itself), checked on the server as any call.
   (file === 'apps/web/src/web/shell/plugin-contributions.ts' && argument.startsWith('encodedOperation(operation')) ||
   // A run card's declared answer: the operation its plugin's `ApprovalView` (`ui.contributions`) names, checked on the server.
-  (file === 'apps/web/src/web/shell/thread/run-control-part.ts' && argument === 'operation') ||
+  (file === 'plugins/runs/src/ui/run-control-part.ts' && argument === 'operation') ||
   // The inbox ask row's chips run the same declared answers.
   (file === 'plugins/inbox/src/ui/notifications.ts' && argument === 'input.operation') ||
   // A reference chip's lookup: the operation its plugin's `MentionSource.chip.read` names (R13-D), checked on the server.
   (file === 'apps/web/src/web/views/mention-labels.ts' && argument === 'read.operation') ||
   // A setting's id picker: the query its plugin's config Schema names (`x-source`), checked on the server as any call.
-  (file === 'apps/web/src/web/views/config-component.ts' && argument === 'source.operation') ||
+  (file === 'plugins/config/src/ui/settings-form.ts' && argument === 'source.operation') ||
   (file === 'apps/web/src/web/shell/panel-badge-counts.ts' && (argument === 'source.badge.operation' || argument.startsWith('encodedOperation(watch')))
 
 const workspaceSources = Effect.gen(function* () {
@@ -262,6 +270,7 @@ const workspaceSources = Effect.gen(function* () {
       '.tmp',
     ],
   })).filter(file => sourceFile.test(file))
+
   const read = (file: string) => fs.readFileString(path.join(root, file))
   return { files, read }
 })
@@ -279,6 +288,7 @@ const operationsThePageInvokes = Effect.gen(function* () {
   })
   const contractOf = new Map<string, string>()
   const ownerOnly = new Set<string>()
+  const declared = new Set<string>()
   for (const { file, text } of definitionTexts) {
     for (const match of text.matchAll(/export const (\w+)\s*=\s*defineOperation\(\{/gu)) {
       const name = match[1]
@@ -286,8 +296,10 @@ const operationsThePageInvokes = Effect.gen(function* () {
       const found = /id:\s*'([^']+)'/u.exec(head)
       const operation = found?.[1]
       if (name === undefined || operation === undefined) continue
-      // The contract's own flag (`ownerOnly: true`, next to `id` and `kind`): the owner alone reaches it.
+      // The contract's own flags, next to `id` and `kind`: `ownerOnly: true` (the owner alone reaches it) and the
+      // audiences it declares (`exposure: [...]`), which reach a group even where this runtime does not load its plugin.
       if (/\n\s*ownerOnly:\s*true,/u.test(head)) ownerOnly.add(operation)
+      if (/\n\s*exposure:\s*\['/u.test(head)) declared.add(operation)
       const previous = contractOf.get(name)
       assert.isTrue(
         previous === undefined || previous === operation,
@@ -318,7 +330,10 @@ const operationsThePageInvokes = Effect.gen(function* () {
         continue
       }
       const named = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/u.exec(argument)
-      const names = named === null ? (argument.match(/[A-Za-z_$][\w$]*/gu) ?? []) : [argument.split('.').at(-1) ?? '']
+      // `invokeById(webPublicOrigin.id, …)` names the contract before its `.id`.
+      const segments = argument.split('.')
+      const contract = segments.length > 1 && segments.at(-1) === 'id' ? segments.at(-2) : segments.at(-1)
+      const names = named === null ? (argument.match(/[A-Za-z_$][\w$]*/gu) ?? []) : [contract ?? '']
       const resolved = names.flatMap(name => {
         const original = aliases.get(name) ?? name
         const id = contractOf.get(original)
@@ -328,8 +343,9 @@ const operationsThePageInvokes = Effect.gen(function* () {
       for (const id of resolved) invoked.set(id, where)
     }
   }
+
   assert.isAbove(invoked.size, 60, "the call-site scan reached the page's operations")
-  return { invoked, ownerOnly }
+  return { invoked, ownerOnly, declared }
 })
 
 /**
@@ -347,10 +363,10 @@ describe('the operations the page invokes', () => {
       'are all named by an exposure group or declared owner-only by their contract',
       () =>
         Effect.gen(function* () {
-          const { invoked, ownerOnly } = yield* operationsThePageInvokes
+          const { invoked, ownerOnly, declared } = yield* operationsThePageInvokes
           for (const operation of ['web.accessRequests', 'web.approveAccess', 'web.denyAccess'])
             assert.isTrue(invoked.has(operation), `the Access requests panel invokes ${operation}; the scan missed the island`)
-          const named = [...exposureOf(['@default', '@ui', '@admin']), ...ownerOnly]
+          const named = [...expand(['@default', '@ui', '@admin']), ...ownerOnly, ...declared]
           const refused = new Map(refusedByDesign.map(entry => [entry.operation, entry.reason]))
           const missing = [...invoked]
             .filter(([operation]) => !named.includes(operation) && !refused.has(operation))

@@ -3,7 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { BestOfBatch, BestOfCandidate, BestOfComparison, BestOfEvidence } from '@notrecode/best-of/contracts'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Schema } from 'effect'
 import { AskBestOf, BestOfEvents, BestOfMessage, BestOfNoDeps, CancelBatch, KeepOthers, LoadBatches, OpenBatch } from '../src/ui/best-of.ts'
 import Island from '../src/ui/best-of.ts'
@@ -146,6 +146,7 @@ const inCandidate = (index: number, locator: Parameters<typeof Locator.inside>[1
 const opened = (message: typeof BestOfMessage.Type = loaded([])) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(BestOfNoDeps, {})
+
     return s.resolve(LoadBatches, message)
   })
 
@@ -153,6 +154,7 @@ const opened = (message: typeof BestOfMessage.Type = loaded([])) =>
 const openedBatchOf = (compared: BestOfComparison) =>
   Effect.gen(function* () {
     const s = yield* opened(loaded([batch()]))
+
     return s
       .click(inBatch('b-0001', Locator.attr('data-best-of-action', 'open')))
       .resolve(OpenBatch, BestOfMessage.Opened({ batch: batch(), comparison: compared }))

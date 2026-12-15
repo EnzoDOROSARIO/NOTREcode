@@ -1,5 +1,5 @@
 // The import order is the point of this file: `../src/start.ts` enables Effect Schema's JIT compiler as its first import
-// (bench/schema-compilers/README.md), and every codec below must be constructed after that, or the enable misses them.
+// (verification/bench/schema-compilers/README.md), and every codec below must be constructed after that, or the enable misses them.
 import '../src/start.ts'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
@@ -221,6 +221,7 @@ describe('the compiler this process installs', () => {
             [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
             { concurrency: 'unbounded' },
           )
+
           const code = Number(exitCode)
           assert.equal(code, 0, `the interpreter child exited ${code}: ${stderr}`)
           return stdout

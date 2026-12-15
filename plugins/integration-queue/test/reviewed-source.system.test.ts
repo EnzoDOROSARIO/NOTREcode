@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import type { CheckDefinition } from '@notrecode/project-checks/contracts'
 import { Effect, FileSystem, Path, Schedule, Schema, Stream, Tracer } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -29,6 +30,7 @@ const git = (args: ReadonlyArray<string>, cwd: string) =>
         const handle = yield* spawner.spawn(ChildProcess.make('git', [...args], { cwd, env: gitEnvironment, extendEnv: true }))
         const [exitCode, stdout] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 2 })
         if (Number(exitCode) !== 0) return yield* Effect.die(new Error(`git ${args.join(' ')} exited ${Number(exitCode)}: ${stdout}`))
+
         return stdout.trim()
       }),
     )
@@ -57,6 +59,7 @@ const titles = (command: string, root: string) =>
 const remoteRefs = (remote: string, root: string) =>
   Effect.gen(function* () {
     const listed = yield* git(['--git-dir', remote, 'for-each-ref', '--format=%(refname) %(objectname)'], root)
+
     const refs = new Map<string, string>()
     for (const line of listed.split('\n')) {
       const [name, commit] = line.trim().split(' ')
@@ -75,6 +78,7 @@ const repoWithRemote = Effect.gen(function* () {
   yield* git(['init', '--bare', remote], root)
   yield* jj(command, ['git', 'remote', 'add', 'origin', remote], root)
   yield* jj(command, ['git', 'push', '--remote', 'origin', '--bookmark', 'main'], root)
+
   return { root, command, remote }
 })
 
@@ -98,6 +102,7 @@ const gitProjectWithRemote = Effect.gen(function* () {
   yield* git(['commit', '-m', 'base'], root)
   yield* git(['remote', 'add', 'origin', remote], root)
   yield* git(['push', 'origin', 'main'], root)
+
   return { root, remote }
 })
 
@@ -107,6 +112,7 @@ const moveCommit = (command: string, root: string, from: string, message: string
     yield* jj(command, ['new', from, '-m', message], root)
     const change = yield* jj(command, ['log', '--no-graph', '-r', '@', '-T', 'change_id.shortest(12)'], root)
     yield* jj(command, ['new'], root)
+
     return change.trim()
   })
 
@@ -158,6 +164,7 @@ describe('integration queue (reviewed source pin)', () => {
             const fs = yield* FileSystem.FileSystem
             const path = yield* Path.Path
             yield* fs.writeFileString(path.join(stale.workspace, 'unowned.txt'), 'edited after review\n')
+
             return { stale, clean }
           }).pipe(Effect.provide(platform)),
         )
@@ -218,6 +225,7 @@ describe('integration queue (reviewed source pin)', () => {
             const again = yield* kernel
               .invoke(integrationsEnqueue, { thread: thread.id, expectedSourceCommit: source })
               .pipe(withInvocation(asThread(thread.id)))
+
             assert.strictEqual(again.id, first.id, 'a duplicate enqueue with the same pin returns the entry already queued')
             return { thread, source }
           }).pipe(Effect.provide(platform)),
@@ -235,6 +243,7 @@ describe('integration queue (reviewed source pin)', () => {
                 })
                 .pipe(withInvocation(asThread(reviewed.thread.id))),
             )
+
             return { rows, refused }
           }).pipe(Effect.provide(platform)),
         )
@@ -274,6 +283,7 @@ describe('integration queue (reviewed source pin)', () => {
             // The base moves before the first stack: that stack rebases the unit onto it, which rewrites the very source
             // the review pinned. A landing is a candidate, and a rewrite is no longer the candidate a person read.
             yield* jj(command, ['bookmark', 'set', 'main', '-r', first], root)
+
             return { thread, source }
           }).pipe(Effect.provide(platform)),
         )
@@ -308,6 +318,7 @@ describe('integration queue (reviewed source pin)', () => {
             const kernel = yield* boot({ filename, paused: true })
             const prepared = yield* preparedThread(kernel, { root, title: 'git lands', file: 'git.txt', content: 'git\n', message: 'adds git.txt' })
             yield* kernel.invoke(integrationsEnqueue, { thread: prepared.id }).pipe(withInvocation(asThread(prepared.id)))
+
             return prepared
           }).pipe(Effect.provide(platform)),
         )

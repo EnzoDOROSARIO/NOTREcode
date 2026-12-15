@@ -30,6 +30,7 @@ const sample = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const start = yield* Clock.currentTimeNanos
     yield* effect
+
     return Number((yield* Clock.currentTimeNanos) - start) / 1e6
   })
 

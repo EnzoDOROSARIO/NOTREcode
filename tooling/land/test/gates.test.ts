@@ -11,6 +11,7 @@ import { Gates, testReportSchema } from '../gates.ts'
 const fixtures = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   const read = (name: string) =>
     Effect.flatMap(fs.readFileString(path.join(import.meta.dirname, 'fixtures', name)), text =>
       Schema.decodeUnknownEffect(Schema.fromJsonString(testReportSchema))(text),

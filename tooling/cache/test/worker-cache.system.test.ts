@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host, layerNode } from '@notrecode/host'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { assert, describe, it } from '@effect/vitest'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
@@ -68,6 +68,7 @@ const command = (input: {
         [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
         { concurrency: 'unbounded' },
       )
+
       return { code: Number(code), stdout, stderr } satisfies Ran
     }),
   )
@@ -160,6 +161,7 @@ const worktree = (revision: string) =>
       git(repository, ['worktree', 'remove', '--force', root]).pipe(Effect.andThen(git(repository, ['worktree', 'prune'])), Effect.ignore),
     )
     yield* mirrorInstalled({ root })
+
     return root
   })
 
@@ -175,6 +177,7 @@ const review = (input: { readonly base: string; readonly files: Readonly<Record<
     }
     yield* git(root, ['add', '-A'])
     yield* git(root, ['-c', 'user.email=worker@notrecode', '-c', 'user.name=worker', 'commit', '-qm', input.name])
+
     return { root, sha: (yield* git(root, ['rev-parse', 'HEAD'])).stdout.trim() } satisfies Reviewed
   })
 
@@ -193,6 +196,7 @@ const machineKey = (input: { readonly name: string; readonly home: string }) =>
     const file = path.join(input.home, 'signer.json')
     yield* writeSignerFile({ file, signer: yield* generateMachineKey({ name: input.name }) })
     const stored = Option.getOrThrow(yield* readSignerFile(file))
+
     return { name: stored.name, publicKey: stored.publicKey, signer: signerOf(stored) } satisfies MachineKey
   })
 
@@ -207,6 +211,7 @@ export interface Machine extends Reviewed {
 const machineOf = (input: { readonly reviewed: Reviewed; readonly key: MachineKey; readonly home: string }) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
+
     return {
       ...input.reviewed,
       key: input.key,
@@ -261,6 +266,7 @@ const runsOf = (marker: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const text = yield* fs.readFileString(marker).pipe(Effect.orElseSucceed(() => ''))
+
     return text.split('\n').filter(line => line.trim().length > 0).length
   })
 
@@ -275,12 +281,14 @@ const entriesIn = (store: string) =>
       const files = yield* fs.readDirectory(path.join(store, directory)).pipe(Effect.orElseSucceed(() => []))
       count += files.filter(file => file.endsWith('.json')).length
     }
+
     return count
   })
 
 const cachedEntries = Effect.gen(function* () {
   const kernel = yield* Kernel
   const stats = yield* Schema.decodeUnknownEffect(Schema.Struct({ entries: Schema.Number }))(yield* kernel.invokeEncoded('cache.stats', {}))
+
   return stats.entries
 })
 

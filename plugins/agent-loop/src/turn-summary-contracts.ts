@@ -1,4 +1,5 @@
-import { defineOperation } from '@notrecode/kernel'
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /**
@@ -60,6 +61,7 @@ const ThreadInput = {
 export const turnsTiming = defineOperation({
   id: 'turns.timing',
   kind: 'query',
+  exposure: ['ui'],
   description: "When each tool call of a thread's agent turns started and how long it took (from the run journal), by call id. Read-only.",
   input: Schema.Struct(ThreadInput),
   output: Schema.Struct({ calls: Schema.Array(ToolTiming) }),
@@ -69,6 +71,7 @@ export const turnsTiming = defineOperation({
 export const turnsSummary = defineOperation({
   id: 'turns.summary',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "One line per agent turn of a thread, newest first: commands run (and failed), files edited and read, searches, other tool calls, and how long the turn took. Read-only (a configured summary model's line is cached).",
   input: Schema.Struct(ThreadInput),
@@ -84,7 +87,7 @@ export const TurnSummaryOptions = Schema.Struct({
    * A cheap model (`provider/model`) that writes each finished turn's line from its tool calls and last answer. Unset
    * (default): the deterministic line, which costs nothing.
    */
-  model: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[\w.-]+\/[\w.:@-]+$/))),
+  model: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[\w.-]+\/[\w.:@-]+$/)).annotate({ [settingKindKey]: 'model' })),
   /** The line under each turn in the web timeline. Default on. */
   footer: Schema.optionalKey(Schema.Boolean),
   /** Start time and duration beside each tool row in the web timeline. Default on. */

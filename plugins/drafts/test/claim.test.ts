@@ -1,5 +1,5 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Layer } from 'effect'
 import { draftsClaim } from '../src/contracts.ts'

@@ -3,13 +3,13 @@ import { Html } from '@effect/ui/html'
 import { ContractManifestSchema } from '@notrecode/transport/contracts'
 import { OperationFormEvents, OperationFormProps } from '@notrecode/web-plugin/operation-form'
 import { SelectField } from '@notrecode/web-plugin/select-field'
-import { Effect, Schema } from 'effect'
-import { css } from '../design/css.ts'
+import { Effect, Record, Schema } from 'effect'
+import { css } from '@notrecode/design/css'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { PickOption, ToolCatalog } from './palette-tool-catalog.ts'
 import { loadedPaletteTools, loadPaletteTools, PaletteTool, ToolForm } from './palette-tools.ts'
-import { descriptionNodes, shapeControl } from './setting-controls.ts'
+import { descriptionNodes, shapeControl } from '@notrecode/web-plugin/settings-form/controls'
 
 /**
  * The palette's operation form for a view outside the palette (`@notrecode/web-plugin/operation-form`): the fields the
@@ -35,6 +35,7 @@ export class LoadTool extends Command.Service<LoadTool>()('operation-form/LoadTo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       const fromContract = (operation: string) =>
         client.invokeById('operations.contracts', { ids: [operation] }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(ContractManifestSchema)),
@@ -82,6 +83,7 @@ class ReadPicks extends Command.Service<ReadPicks>()('operation-form/ReadPicks',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({
         field,
         ...source
@@ -156,7 +158,7 @@ export const OperationForm = OperationFormDef.make({
       const body = loadedPaletteTools()
       if (tool === null || body === undefined) return $
       const key = path.join('/')
-      const drafts = Object.fromEntries(Object.entries($.model.form.drafts).filter(([draft]) => draft !== key && draft !== `${key}/$new`))
+      const drafts = Record.filter($.model.form.drafts, (_, draft) => draft !== key && draft !== `${key}/$new`)
       const form = { ...$.model.form, value: body.setValue(tool, $.model.form.value, path, value), drafts }
       return $.evolve({ form }).emit(changedOf(tool, form))
     },
@@ -165,7 +167,7 @@ export const OperationForm = OperationFormDef.make({
       const body = loadedPaletteTools()
       if (tool === null || body === undefined) return $
       const key = path.join('/')
-      const drafts = Object.fromEntries(Object.entries($.model.form.drafts).filter(([draft]) => draft !== key))
+      const drafts = Record.filter($.model.form.drafts, (_, draft) => draft !== key)
       const form = { ...$.model.form, value: body.unsetValue($.model.form.value, path), drafts }
       return $.evolve({ form }).emit(changedOf(tool, form))
     },

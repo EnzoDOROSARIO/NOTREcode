@@ -1,6 +1,9 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { contribute, CurrentInvocation, definePlugin, whenLoaded } from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -79,6 +82,7 @@ export const agentPlanPlugin = (options: AgentPlanOptions = {}) =>
       const read = (threadId: string) =>
         Effect.gen(function* () {
           const writes = yield* store.recent(threadId)
+
           return viewOf(threadId, writes, yield* store.count(threadId), yield* Clock.currentTimeMillis)
         })
 

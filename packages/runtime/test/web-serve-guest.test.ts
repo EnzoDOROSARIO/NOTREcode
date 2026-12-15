@@ -1,6 +1,8 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, OperationDenied, withInvocation } from '@notrecode/kernel'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { threadsShare } from '@notrecode/members/contracts'
 import { messagesList, messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
@@ -47,6 +49,7 @@ const post = (options: { readonly url: string; readonly body: string; readonly h
     const request = HttpClientRequest.post(options.url).pipe(HttpClientRequest.bodyText(options.body, 'application/json'))
     const sent = Object.entries(options.headers ?? {}).reduce((each, [name, value]) => HttpClientRequest.setHeader(each, name, value), request)
     const response = yield* client.execute(sent)
+
     return { status: response.status, body: yield* response.text }
   }).pipe(Effect.orDie)
 
@@ -101,6 +104,7 @@ const invitation = (options: { readonly origin: string }) =>
         origin: options.origin,
       })
       .pipe(withInvocation(root))
+
     return { invited, minted }
   })
 

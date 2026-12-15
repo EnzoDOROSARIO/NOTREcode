@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
-import { Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schema, Stream } from 'effect'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schedule, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { type FleetExecEvent, fleetExec, FleetFailure } from '../src/contracts.ts'
 import { fleetEnroll, fleetOperationIds, fleetPlugin } from '../src/index.ts'
@@ -34,9 +34,7 @@ const hangScript = 'console.log("pid:" + process.pid); setInterval(() => {}, 1_0
 
 /** Polls an OS fact that sends no signal: a bounded wait, then the assertion decides. */
 const waitUntilGone = (pid: number) =>
-  Effect.gen(function* () {
-    while (yield* isAlive(pid)) yield* Effect.sleep('25 millis')
-  }).pipe(Effect.timeout('5 seconds'))
+  isAlive(pid).pipe(Effect.repeat({ schedule: Schedule.spaced('25 millis'), while: alive => alive }), Effect.asVoid, Effect.timeout('5 seconds'))
 
 /** A worker whose `onMessage` is observable, so a test can prove the coordinator sent `Cancel`. */
 const startObservedWorker = Effect.fn('exec test worker')(function* (input: { readonly workerId: string }) {
@@ -65,6 +63,7 @@ const startObservedWorker = Effect.fn('exec test worker')(function* (input: { re
     ),
   )
   yield* Deferred.await(joined)
+
   return { coordinator, kernel, cancelled, seen }
 })
 
@@ -142,6 +141,62 @@ describe('fleet.exec', () => {
         }),
       ),
     deadline,
+  )
+
+  // 20 s: a real worker, a real child, and one run directory the worker cannot delete.
+  it.live(
+    'a run whose directory cannot be deleted still answers its exit, and says so on stderr',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 1 })
+          const workspace = yield* makeWorkspace([])
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const runs = path.join(cluster.homes, 'worker-1', 'runs')
+          // Prints, holds the run open long enough for this test to take the write permission away, then exits green.
+          const script = 'console.log("ready"); setTimeout(() => process.exit(0), 2_000)'
+          const collecting = yield* Effect.forkScoped(
+            Stream.runCollect(
+              cluster.kernel.stream(fleetExec, {
+                workerId: 'worker-1',
+                binary: process.execPath,
+                args: ['-e', script],
+                workspace: workspace.root,
+                timeoutMs: 60_000,
+              }),
+            ),
+          )
+          // The run directory exists once the snapshot is materialized: a bounded wait on the OS fact, not a fixed sleep.
+          const waitForRun = Effect.gen(function* () {
+            const present = yield* fs.readDirectory(runs)
+            if (present.length === 0) return yield* Effect.fail('not yet')
+
+            return present
+          })
+          const runDirectories = yield* waitForRun.pipe(Effect.retry({ schedule: Schedule.spaced('50 millis'), times: 100 }))
+          assert.strictEqual(runDirectories.length, 1)
+          const runDirectory = path.join(runs, runDirectories[0] ?? '')
+          // A directory with no write bit: removing what it holds now fails the way a real worker hit it.
+          yield* fs.chmod(runDirectory, 0o500)
+          const seen = Array.from(
+            yield* Effect.ensuring(
+              Fiber.join(collecting),
+              Effect.gen(function* () {
+                yield* fs.chmod(runDirectory, 0o700).pipe(Effect.ignore)
+                // A directory the worker kept is the next cache pass's job; this test removes it itself.
+                yield* fs.remove(runDirectory, { recursive: true, force: true }).pipe(Effect.ignore)
+              }),
+            ),
+          )
+          const exited = seen.filter(event => event._tag === 'Exited')
+          assert.deepStrictEqual(exited, [{ _tag: 'Exited', exitCode: 0, signal: null, timedOut: false, ranOn: 'worker-1' }])
+          const stderr = seen.flatMap(event => (event._tag === 'Stderr' ? [event.text] : [])).join('')
+          assert.include(stderr, 'could not be deleted')
+          assert.include(stderr, 'the next cache pass retries')
+        }),
+      ),
+    20_000,
   )
 
   // 15 s: a real worker over a loopback WebSocket plus real `node` processes.

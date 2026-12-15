@@ -1,6 +1,6 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Effect, Fiber } from 'effect'
 import { type MessagesEvent, messagesList, messagesSend, presenceGet, threadsCreate } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
@@ -127,6 +127,7 @@ describe('messages', () => {
             seen.push(page.messages.map(message => message.seq))
             next = page.next
           }
+
           return seen
         })
       assert.deepStrictEqual(yield* pages('asc'), [[1, 2], [3, 4], [5]])
@@ -168,6 +169,7 @@ describe('messages', () => {
           const first = yield* watchMessages(kernel, { thread: thread.id })
           record(first.first)
           yield* send(kernel, thread.id, 'm2')
+
           return record(yield* first.next)
         }),
       )

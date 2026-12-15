@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { backendSecretsLookup, secretBackends, secretsLookup, secretsSet } from '@notrecode/runtime-contracts/secret-backends'
 import { layerEnvSecrets, SecretNotFound, Secrets, type SecretsShape } from '@notrecode/runtime-contracts/secrets'
 import { fileBackend, secretStoresPlugin } from '@notrecode/secret-stores'
@@ -39,6 +40,7 @@ const session = (options: { readonly vaults?: SecretVaultsOptions; readonly prob
     const lookup = backendSecretsLookup({ kernel: Effect.succeed(Option.some(kernel)) })
     const layer = layerEnvSecrets({ lookup }).pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))))
     const secrets = yield* Effect.service(Secrets).pipe(Effect.provide(layer))
+
     return { fake, home, kernel, secrets } satisfies Session
   }).pipe(Effect.provide(NodeServices.layer))
 

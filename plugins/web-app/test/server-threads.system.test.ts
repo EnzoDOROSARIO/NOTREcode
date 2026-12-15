@@ -3,10 +3,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { agentEvents, agentRun, agentSteer } from '@notrecode/agent-loop/contracts'
 import { hostWhere } from '@notrecode/host-open/contracts'
-import { CallerGrant, contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CallerGrant, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { threadsAccess } from '@notrecode/members/contracts'
 import { presenceList } from '@notrecode/presence/contracts'
-import { usageThreadRoutes } from '@notrecode/observability/contracts'
+import { usageThreadRoutes } from '@notrecode/observability/usage'
 import { runsGet, runsList } from '@notrecode/runs/contracts'
 import { temporaryDatabaseFile } from '@notrecode/kernel-test/database'
 import { human } from '@notrecode/kernel-test/invocation'
@@ -165,6 +168,7 @@ const serveB = (kernel: KernelShape, port: number) =>
       ],
       port,
     }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(tokens)), Scope.provide(scope))
+
     return { url: running.url, port: Number(new URL(running.url).port), stop: Scope.close(scope, Exit.void) }
   })
 
@@ -234,6 +238,7 @@ describe("fleet threads: a paired server's threads in this server's list", () =>
           Effect.repeat({ until: each => each._tag === 'Upserted' && each.thread.id === `server:b/${started.id}` }),
           Effect.timeoutOption('1 second'),
         )
+
         return Option.map(seen, each => ({ each, started }))
       }).pipe(Effect.repeat({ until: Option.isSome, times: 10 }))
       const found = yield* upserted
@@ -353,6 +358,7 @@ describe("fleet threads: opening a paired server's thread here", () => {
           Stream.runForEach(event => Queue.offer(events, event)),
           Effect.forkScoped,
         )
+
         return events
       })
       const first = yield* follow
@@ -503,6 +509,7 @@ describe('fleet threads: a restart of this server while a paired one is off', ()
         const first = yield* Effect.scoped(
           Effect.gen(function* () {
             const a = yield* aOn
+
             return titles(yield* a.invoke(threadsList, {}).pipe(withInvocation(owner)))
           }),
         )

@@ -5,7 +5,7 @@ import { PluginUi } from '@notrecode/docklayout/sources'
 import { IslandParams } from '@notrecode/web-plugin'
 import { Effect, Layer, type Schema, type Stream } from 'effect'
 import { mountIsland } from '../../src/web/effect-ui/island.ts'
-import { pluginEffectUi } from '../../src/web/effect-ui/plugin-module.ts'
+import { loadPluginModuleEffectUi } from '@notrecode/web-plugin/module'
 import './popover-api.ts'
 
 /** A call by operation id with encoded JSON, as the page sends it over the transport. */
@@ -30,11 +30,10 @@ export const pluginModules = (options: {
   PluginUi.registerContributions({
     registry,
     entries: options.entries,
-    builtins: {},
     invoke: options.invoke,
     invokeById: options.invokeById,
     streamById: options.streamById,
-    effectUi: pluginEffectUi,
+    effectUi: { load: loadPluginModuleEffectUi },
   })
   const keyOf = (id: string) => {
     const entry = options.entries.find(candidate => candidate.id === id)
@@ -62,6 +61,7 @@ export const pluginModules = (options: {
           events.push(event)
         },
       })
+
       return element
     })
   return { mount, events }

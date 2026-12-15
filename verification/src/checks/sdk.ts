@@ -55,6 +55,7 @@ export const browserBundle: Check = {
         code.length <= limitBytes,
         `the bundle is ${Math.round(code.length / 1024)} kB, over the ${Math.round(limitBytes / 1024)} kB cap: a server module leaked in`,
       )
+
       return Checks.passed(
         `one ${Math.round(code.length / 1024)} kB browser chunk, no node: builtin and no Node environment global`,
         `entry: packages/sdk/src/remote.ts · chunks: ${built.output.length} · bytes: ${code.length}`,

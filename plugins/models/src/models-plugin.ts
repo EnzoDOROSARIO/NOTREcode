@@ -1,6 +1,10 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { modelsSettingsSection } from './ui-metadata.ts'
-import { contribute, definePlugin, invoke, type InvokeError, Kernel } from '@notrecode/kernel'
+import { readinessImpl } from './readiness.ts'
+import { modelPicker, modelsEffortCommand, modelsSettingsSection, modelsStatusItems } from './ui-metadata.ts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { reportHealth } from '@notrecode/observability/health'
 import { Cause, Clock, Context, Duration, Effect, ExecutionPlan, Exit, Option, Schema, Stream } from 'effect'
@@ -24,6 +28,7 @@ import {
   modelsLimits,
   modelsList,
   modelsListRender,
+  modelsReadiness,
   modelsRecommend,
   providerOf,
   type RouteAttempt,
@@ -32,6 +37,8 @@ import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { planRoutes } from './routes.ts'
 import { modelsPayers, modelsRoutes, type RouteAttemptPlan } from './routes-contracts.ts'
 import { type ModelProvider, modelsProviders } from './providers-contracts.ts'
+import { modelsFallbacksGet, modelsFallbacksSet, modelsRouteGet, modelsRouteSet } from './picker-contracts.ts'
+import { pickerSettingsContributions } from './picker-settings.ts'
 
 /** Providers whose key buys a plan: every catalog row under their prefix is a model the key may call. */
 const planProviders: ReadonlyArray<string> = ['opencode-go']
@@ -256,9 +263,14 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
       modelsPayers,
       modelsRoutes,
       modelsRecommend,
+      modelsReadiness,
       modelsLimits,
       modelsCatalogRefresh,
       modelsProviders,
+      modelsRouteGet,
+      modelsRouteSet,
+      modelsFallbacksGet,
+      modelsFallbacksSet,
     ],
     setup: Effect.gen(function* () {
       const settings = yield* currentSettings
@@ -287,6 +299,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
               if (yield* InsideFallback) return next(asked)
               const kernel = yield* Kernel
               const planned = yield* kernel.invoke(modelsRoutes, { routes: chain })
+
               const [first, ...rest] = planned.attempts
               if (first === undefined)
                 return Stream.fail(
@@ -335,6 +348,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
                   const route = steps[metadata.stepIndex] ?? first
                   if (failure) yield* Effect.annotateCurrentSpan({ 'fallback.from': failure.model, 'fallback.reason': failure.reason })
                   yield* Effect.annotateCurrentSpan({ 'model.id': route.model })
+
                   return attempt(route, metadata.stepIndex)
                 }),
               )
@@ -386,6 +400,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
             Effect.gen(function* () {
               const audit = yield* ModelRouteAudit
               const rung = yield* CurrentRung
+
               const attempt = (number: number): Stream.Stream<ModelPart, ModelError | InvokeError, Kernel> =>
                 Stream.suspend(() => {
                   let emitted = false
@@ -515,7 +530,9 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
       })
 
       return [
-        contributeUi({ plugin: 'models', entries: [modelsSettingsSection] }),
+        contributeUi({ plugin: 'models', entries: [modelsSettingsSection, modelPicker, modelsEffortCommand, ...modelsStatusItems] }),
+        ...pickerSettingsContributions(),
+        readinessImpl,
         contribute(modelsList).impl({ name: 'catalog', strength: 'default', run: () => Effect.succeed([]) }),
         contribute(modelsListRender).impl({
           name: 'text',
@@ -530,6 +547,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
               // Only when no provider lists a callable model: an API model already answers, and the rows say so.
               if (rows.some(model => model.available)) return { lines }
               const recommendation = yield* kernel.invoke(modelsRecommend, {}).pipe(Effect.orElseSucceed(() => undefined))
+
               return {
                 lines: [
                   ...lines,
@@ -554,6 +572,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
                     Effect.as(Effect.logWarning(`models.recommend could not read the catalog (${error._tag}); recommending none`), []),
                   ),
                 )
+
               return recommend(input.vision === true ? models.filter(model => model.vision === true) : models)
             }),
         }),
@@ -570,6 +589,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
                     Effect.as(Effect.logWarning(`models.providers could not read the catalog (${error._tag}); listing no provider`), []),
                   ),
                 )
+
               return providersOf(models)
             }),
         }),
@@ -610,6 +630,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
                   ),
                 { concurrency: 'unbounded' },
               )
+
               const payers = new Map(read)
               return planRoutes({ routes: input.routes, payersOf: provider => payers.get(provider) ?? [] })
             }),

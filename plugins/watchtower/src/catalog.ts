@@ -66,7 +66,7 @@ const no = (evidence: string): Curated => ['no', evidence]
  * The feature catalog and its curated baseline. Evidence sources: VISION.md marks, plans/14-gap-audit.md, plans/26-tool-context.md
  * and the plugin READMEs (notrecode), plans/13-cli.md §2.1 (CLI surfaces), the local checkouts at their *tip* on 2026-11-25/26 —
  * ~/.references/{t3code,opencode,codex,pi,claude-code,goose,paperclip,gascity,symphony,multica,vibe-kanban,
- * temporal-agent-harness,paseo,cmux,emdash,happier,orca,paradev,rat-stack,mischief,peons,rat-king,joelclaw}, ~/dev/dshfiles,
+ * temporal-agent-harness,paseo,cmux,emdash,happier,orca,paradev,rat-stack,mischief,peons,rat-king,joelclaw}, <dshfiles>,
  * the DSH packages installed with the harness, the changelogs each checkout ships (t3code `docs/user/workflows.md`, opencode
  * `CHANGELOG.md`, claude-code `CHANGELOG.md`, pi `packages/coding-agent/CHANGELOG.md`, codex once its changelog moved to the
  * releases page) and the public docs of Conductor, Cursor, Zed, Amp, Delta, Factory, boat.dev and jj-musubi. plans/15-inspiration.md
@@ -109,7 +109,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     priority: 50,
     patterns: [/\bexecutors?\b/i, /\bcoding agent clis?\b/i, /\bany (cli |coding )?agent\b/i, /\bexternal agents?\b/i, /\bagent-runtimes\b/i],
     curated: {
-      notrecode: yes('plugins/agent-runtimes: `claude-code`, `codex` (exec), `codex-app-server`, `opencode`, `copilot`, `vibe`, `pi`'),
+      notrecode: yes('plugins/agent-runtimes: `claude-code`, `codex` (exec), `codex-app-server`, `commandcode`, `opencode`, `copilot`, `vibe`, `pi`'),
       t3code: yes('Codex, Claude, OpenCode, pi, Cursor runtimes'),
       paperclip: yes('claude_local, codex_local, pi_local, process, http adapters'),
       gascity: yes('Claude Code, Codex, Gemini via tmux/subprocess/ACP'),
@@ -214,7 +214,9 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     priority: 30,
     patterns: [/\beffort\b/i, /^--thinking\b/i, /\bmodel[- ]selection\b/i, /\bmodel-effort-picker\b/i, /\bmodel variants?\b/i],
     curated: {
-      notrecode: partial('web model picker, REPL `/model`, per-thread model; `reasoningEffort` is a setting, not per step (H12, H1)'),
+      notrecode: yes(
+        'web model picker, REPL `/model`, per-run model and `reasoningEffort`, per-agent and per-thread/project/installation setting (not per step)',
+      ),
       t3code: yes('provider switching docs'),
       opencode: yes('model variants'),
       dsh: yes('model + effort picker'),
@@ -433,7 +435,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bmemor(y|ies)\b/i, /\boptmem\b/i],
     operations: ['memory.'],
     curated: {
-      notrecode: yes('plugins/memory (H20 partial: no supersede/embeddings)'),
+      notrecode: yes('plugins/memory (`replaces`/`supersededBy` + opt-in `supersedeAdvice`; no embeddings)'),
       t3code: no('not in docs'),
       dsh: yes('memory_search / memory_note'),
       dshfiles: yes('memory, optmem-core'),
@@ -672,7 +674,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bfederat/i, /\bdid:key\b/i],
     operations: ['identities.', 'capabilities.'],
     curated: {
-      notrecode: yes('did:key federation: signed peers over the relay (VT8), thread handoff, `agents.remote.run` on another machine (VT1)'),
+      notrecode: yes('did:key federation: signed peers over the relay (VT8), thread handoff, `federation.agents.remote.run` on another machine (VT1)'),
       t3code: no('not in docs'),
       opencode: no('not in docs'),
       dsh: no('not in packages'),
@@ -935,7 +937,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bproviders?\b/i, /\bopenrouter\b/i, /^--provider\b/i, /^models\b/i],
     operations: ['models.invoke'],
     curated: {
-      notrecode: yes('anthropic, openai, deepseek, openrouter, compatible'),
+      notrecode: yes('anthropic, openai, deepseek, mistral, opencode-go, openrouter, compatible'),
       t3code: yes('Codex, Claude, OpenCode, pi, Cursor, Grok, Muse, ACP'),
       opencode: yes('models.dev catalog'),
       dsh: yes('provider routes'),
@@ -1027,10 +1029,10 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     name: 'Rich artifacts: HTML/mermaid/image previews, deliverables, whiteboard',
     priority: 27,
     patterns: [/\bhtml[- ]render/i, /\bmermaid\b/i, /\bwhiteboard\b/i, /\bdeliverables?\b/i, /\bvisual replies\b/i, /\battachments?\b/i, /\bartifacts?\b/i],
-    operations: ['artifacts.'],
+    operations: ['artifacts.', 'whiteboard.'],
     curated: {
-      notrecode: partial(
-        'plugins/artifacts: content-addressed attachments that reach vision models, sandboxed HTML and diagram artifact cards, offline Mermaid fences in the transcript; no deliverables view or whiteboard',
+      notrecode: yes(
+        'plugins/artifacts (content-addressed attachments reaching vision models, sandboxed HTML/Mermaid cards, Deliverables and Media panels) and plugins/whiteboard (Excalidraw, opt-in)',
       ),
       t3code: yes('docs/user/html-renders.md (visual replies)'),
       opencode: partial('artifact.ts; `generate_video` and a browser pane (v2.4.0)'),
@@ -1183,7 +1185,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bworktrees?\b/i, /\bjj\b/i, /\bjujutsu\b/i, /^-w\b/i],
     operations: ['workspaces.'],
     curated: {
-      notrecode: yes('plugins/workspace-jj with recipes'),
+      notrecode: yes('plugins/workspace with recipes'),
       t3code: yes('source-control packages'),
       opencode: yes('worktree.ts, `run --worktree`'),
       dsh: yes('jj thread workspaces'),
@@ -1313,7 +1315,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bcode ?mode\b/i],
     operations: ['codemode.'],
     curated: {
-      notrecode: yes('`code.run`/`code.api` through the opt-in codemode built-in; its host sandbox is a child process, so no Workers sandbox'),
+      notrecode: yes('`codemode.run`/`codemode.api` through the opt-in codemode built-in; its host sandbox is a child process, so no Workers sandbox'),
       opencode: yes('packages/codemode, core/src/codemode'),
       dsh: partial('workflow scripts orchestrate subagents'),
       pi: yes('packages/codemode: QuickJS, tools only'),
@@ -1329,7 +1331,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bmulti-agent workflows?\b/i, /\bworkflow (scripts?|graphs?)\b/i, /\borchestrat/i, /\bfan[- ]out\b/i, /\bbest-of-n\b/i],
     operations: ['workflows.'],
     curated: {
-      notrecode: no('G20: no best-of-N or workflow scripts'),
+      notrecode: yes('plugins/workflows (`workflows.run` DAG of subagent steps with `dependsOn` and fan-out/join), `bestof.*`, `agent.delegate`'),
       t3code: yes(
         'durable TypeScript workflows: step/wait/agent/ask/sleep/queue, pools, run tags, versions (docs/user/workflows.md, `packages/contracts/src/workflow.ts`, 2026-11-22/24)',
       ),
@@ -1364,11 +1366,13 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bevals?\b/i, /\bbenchmarks?\b/i],
     operations: ['evals.'],
     curated: {
-      notrecode: partial('evals/: agent evals comparing tool calls with code mode; no plugin evals with cost (plans/11)'),
+      notrecode: yes(
+        'plugins/evals (`evals.tasks/new/estimate/run/results/history`, opt-in): isolated runs across models, presets, agents and plugins with hard per-run `budgetMicros` and total cost gates',
+      ),
       dshfiles: partial('project-checks, test-runs'),
-      paperclip: yes('Skill Studio test runs, evals/'),
+      paperclip: yes('Skill Studio test runs, verification/evals/'),
       pi: partial('packages/evals'),
-      goose: partial('evals/'),
+      goose: partial('verification/evals/'),
     },
   },
   {
@@ -1400,9 +1404,11 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     name: 'Durable work graph: units of work with dependencies, fan-out and gates',
     priority: 21,
     patterns: [/\bbeads?\b/i, /\bformulas?\b/i, /\bconvoys?\b/i, /\bdecision gates?\b/i, /\bdag\b/i, /\btask graph\b/i],
-    operations: ['work.'],
+    operations: ['work.', 'swarm.', 'tasks.'],
     curated: {
-      notrecode: partial('runs journal activities; no task graph across agents'),
+      notrecode: yes(
+        'plugins/swarm (`swarm.plan/start/land/status` DAG with isolated workspaces, claim-checked layers and review gate), backlog `depends-on`/`blocks` and `tasks.*` pool with blocker checks',
+      ),
       t3code: partial('durable workflow runs with parent/child runs, queue pools and ask gates (docs/user/workflows.md); not a backlog of work items'),
       dsh: partial('workflow tool, not durable'),
       gascity: yes('beads + formulas + convoys; blockers gate readiness'),
@@ -1458,7 +1464,9 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     priority: 36,
     patterns: [/\borg(anization)? ?chart\b/i, /\bsquads?\b/i, /\breporting lines?\b/i, /\bhire requests?\b/i, /\bteammates?\b/i],
     curated: {
-      notrecode: partial('plugins/members: organizations, projects, members, roles, invitations; no reporting lines or hiring approvals (M11)'),
+      notrecode: yes(
+        'plugins/members: organizations, projects, members, roles, invitations, reporting lines (`reportsTo`) and hiring approvals (`orgs.hiring`, `members.hire`/`decide`)',
+      ),
       joelclaw: partial('roles: system, gateway, workers (ROLE.md)'),
       dsh: partial('agent tree (subagent names)'),
       paperclip: yes('org chart, delegation, hire requests'),
@@ -1513,7 +1521,9 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       /\b(desktop|push|native) notifications?\b/i,
     ],
     curated: {
-      notrecode: yes('thread-list unread badges, inbox needs-you list, opt-in macOS notification, terminal escapes (plugins/inbox)'),
+      notrecode: yes(
+        'thread-list unread badges, inbox needs-you list, opt-in Linux (`notify-send`) and macOS notifications + `forward` (plugins/notification-os), terminal escapes (plugins/inbox)',
+      ),
       t3code: yes('mobile notifications'),
       opencode: yes('push notifications for the mobile apps (4c2977b82); Windows taskbar progress and flash (CHANGELOG v2.4.0)'),
       cmux: yes('pane rings, unread badges, OSC 9/99/777'),
@@ -1612,7 +1622,9 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     priority: 31,
     patterns: [/\bauto[- ]approval\b/i, /\brisk (level|score)\b/i, /\bapproval review\b/i, /\bguardian\b/i],
     curated: {
-      notrecode: no('approval modes, deny policies and review gates; no model-scored approval'),
+      notrecode: partial(
+        'approval modes, deny policies and review gates, plus opt-in `tools.riskAdvice` (`decide` second opinion on parked calls, `gate` synchronous review that parks risky allowed calls); no risk score or auto-approval',
+      ),
       codex: yes(
         'Guardian auto-approval review per action type: `status`, `riskLevel`, `rationale`; adaptive vs synchronous (`codex-rs/config/src/guardian.rs`, app-server `GuardianApprovalReview`, 2026-11-25)',
       ),
@@ -1681,7 +1693,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bnamed layouts?\b/i, /\blayout presets?\b/i, /\bworkspace layouts?\b/i],
     operations: ['docklayout.presets.', 'docklayout.'],
     curated: {
-      notrecode: yes('packages/docklayout: `docklayout.presets.list/get/save/remove`, layouts per device, phone layout (apps/web)'),
+      notrecode: yes('plugins/docklayout: `docklayout.presets.list/get/save/remove`, layouts per device, phone layout (apps/web)'),
       dshfiles: yes('named layouts (Pane options › Layouts)'),
     },
   },
@@ -1694,7 +1706,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bcommit trailers?\b/i, /\bthread trailer\b/i, /\bNotrecode-Thread\b/, /\bAmp-Thread-ID\b/],
     curated: {
       notrecode: yes(
-        'plugins/team + plugins/workspace-jj: `Notrecode-Thread: notre://…` on `workspaces.snapshot`/`integrate`, `team.commitTrailers` on/off, `notre thread-of <commit>`',
+        'plugins/team + plugins/workspace: `Notrecode-Thread: notre://…` on `workspaces.snapshot`/`integrate`, `team.commitTrailers` on/off, `notre thread-of <commit>`',
       ),
       amp: yes(
         '`Amp-Thread-ID: <thread-url>` on every agent commit, on by default; `AMP_DISABLE_AMP_THREAD_TRAILER=1` turns it off (ampcode.com/docs/cli/settings, /docs/github)',
@@ -1724,7 +1736,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     operations: ['portals.'],
     curated: {
       notrecode: partial(
-        'plugins/portals: loopback portals with thread rights, expiry, extend, revoke and audit, served over the relay and a browser gateway, with a CLI, a web panel and a read-only TUI screen; public links and annotate-to-agent are not built',
+        'plugins/portals: loopback portals with thread rights, expiry, extend, revoke, audit and opt-in public links (`portals.publish`/`unpublish` via `portals.publish.command`), served over the relay and a browser gateway, with a CLI, a web panel and a read-only TUI screen; annotate-to-agent is not built',
       ),
       amp: yes(
         'an authenticated URL to an orb or runner port, one Portal tab per thread, annotate and send to the agent; public for 1 h–7 d (ampcode.com/docs/orbs/portals)',

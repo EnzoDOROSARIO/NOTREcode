@@ -7,12 +7,15 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
-    "./policy": "./src/policy.ts"
+    "./policy": "./src/policy.ts",
+    "./terminal": "./src/terminal.ts"
   },
   "dependencies": {
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/ui-control": "workspace:*",
     "effect": "catalog:"
   }
 }

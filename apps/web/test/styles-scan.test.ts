@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Path } from 'effect'
 import { createServer } from 'vite'
-import { buttonClasses } from '../src/web/ui/button-classes.ts'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { cssExtractor, webViteConfig } from '../src/vite-config.ts'
 
 /**

@@ -1,9 +1,7 @@
 /**
- * What `activity.list` offers each channel, as data. They live in this package so the timeline and its rendering are
- * described next to the operation they show, and the runtime built-in (which already depends on mcp) turns them into
- * contributions. Nothing here imports those packages, because `@notrecode/runtime` wires them and this package may only
- * depend on the kernel and Effect. The web panel is an Effect UI island of the page (`apps/web/src/web/effect-ui/
- * islands.ts`), not a panel module this package serves.
+ * What `activity.list` offers each channel, as data, described next to the operation it shows; the built-in entry
+ * (`src/builtin.ts`) turns them into contributions. The web panel is an Effect UI island of the page
+ * (`apps/web/src/web/effect-ui/islands.ts`), not a panel module this package serves.
  */
 
 /** One exposure entry: a tool every channel gets, or an internal seam no agent is offered. */

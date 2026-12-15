@@ -1,0 +1,4 @@
+$ notre shares list
+c0278687	worker	a-worker	did:key:z6MknNphQrK9EbJc…	workers.remote.describe,workers.remote.run	<time>
+bbdab200	agent	default	did:key:z6MknNphQrK9EbJc…	federation.agents.remote.describe,federation.agents.remote.run,federation.agents.remote.events	<time>
+2bcdf5c3	thread	<thread>	did:key:z6MknNphQrK9EbJc…	messages.send,messages.list,messages.watch	<time>

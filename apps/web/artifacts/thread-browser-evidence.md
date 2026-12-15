@@ -4,10 +4,10 @@ Work order NN5. Claim: the **existing** Thread browser panel (`browserPanelUi`, 
 `plugins/agent-browser/src/{ui-metadata.ts,ui/browser-panel.ts}`) draws, for the thread it belongs to, the frame a real
 browser captured — at a desk and on a phone, in light and in dark. The panel's code is unchanged by this proof.
 
-Proof: `apps/web/test/thread-browser-panel.system.test.ts`
+Proof: `plugins/agent-browser/test/thread-browser-panel.system.test.ts`
 
 ```
-TMPDIR=<roomy dir> MAOCODE_SCREENSHOTS=1 pnpm exec vitest run apps/web/test/thread-browser-panel.system.test.ts
+TMPDIR=<roomy dir> NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run plugins/agent-browser/test/thread-browser-panel.system.test.ts
 ```
 
 The heavy test boots one scripted dev session on a scratch home with `agent-browser` enabled, then for each of the four

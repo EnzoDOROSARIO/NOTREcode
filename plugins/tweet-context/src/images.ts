@@ -1,5 +1,6 @@
 import { type ArtifactPutInput, artifactsPut } from '@notrecode/artifacts/contracts'
-import { CurrentInvocation, Kernel } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Schema, type Types } from 'effect'
 import { Base64 } from 'effect/encoding'
 import type { StoredImage } from './contracts.ts'
@@ -43,5 +44,6 @@ export const storeImages = Effect.fn('tweet context store images')(function* (im
     )
   })
   yield* Effect.annotateCurrentSpan({ 'tweet_context.images': stored.length })
+
   return stored
 })

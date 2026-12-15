@@ -38,13 +38,12 @@ const encodeHeader = (header: EnvelopeHeader): Uint8Array =>
 const infoOf = (options: { readonly dropId: string; readonly recipient: string; readonly recipientKey: string }): Uint8Array =>
   utf8.encode(`${dropProtocolId}|${options.dropId}|${options.recipient}|${options.recipientKey}`)
 
-const deriveKey = (options: { readonly shared: Uint8Array; readonly salt: Uint8Array; readonly info: Uint8Array }) =>
-  Effect.gen(function* () {
-    const kdf = yield* Kdf.Kdf
-    return yield* kdf
-      .derive(Kdf.hkdfSha256, options.shared, { salt: options.salt, info: options.info, length: 32 })
-      .pipe(Effect.mapError(() => invalid('the drop key could not be derived', 'Retry; if it keeps failing, check the drop plugin version on both sides.')))
-  })
+const deriveKey = Effect.fn('derive key')(function* (options: { readonly shared: Uint8Array; readonly salt: Uint8Array; readonly info: Uint8Array }) {
+  const kdf = yield* Kdf.Kdf
+  return yield* kdf
+    .derive(Kdf.hkdfSha256, options.shared, { salt: options.salt, info: options.info, length: 32 })
+    .pipe(Effect.mapError(() => invalid('the drop key could not be derived', 'Retry; if it keeps failing, check the drop plugin version on both sides.')))
+})
 
 export const seal = (options: {
   readonly recipientKey: string
@@ -83,6 +82,7 @@ export const seal = (options: {
     const ciphertext = yield* aead
       .encrypt(aesKey, options.plaintext, { nonce, aad: headerBytes })
       .pipe(Effect.mapError(() => invalid('the drop could not be sealed', 'Retry; if it keeps failing, check the drop plugin version on both sides.')))
+
     return {
       v: 1,
       ephemeral: ephemeralPublic,

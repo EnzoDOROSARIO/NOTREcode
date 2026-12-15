@@ -63,6 +63,7 @@ export const runsFaultSweep: Check = {
         Checks.tail(property.stdout, property.stderr),
       )
       yield* Checks.requireThat(passedOf(property.stdout) >= 1, 'the property run reported no passing test', Checks.quote(property.stdout, 12))
+
       return Checks.passed(
         `a crash before every journal write of five scenarios ended like the crash-free run, and ${RUNS} seeded schedules kept I1–I6`,
         [Checks.quote(sweep.stdout, 4), Checks.quote(property.stdout, 4)].join('\n'),

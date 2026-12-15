@@ -87,6 +87,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
           VALUES (${input.handle}, ${input.threadId}, ${input.title}, ${input.at}, ${input.at})`
         yield* sql`DELETE FROM agents_threads WHERE handle = ${input.handle} AND thread_id NOT IN (
             SELECT thread_id FROM agents_threads WHERE handle = ${input.handle} ORDER BY last_run_at DESC LIMIT ${agentLimits.threads})`
+
         return true
       }).pipe(
         sql.withTransaction,
@@ -106,6 +107,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
         const threads = yield* asThreads(
           rows.map(row => ({ threadId: row.thread_id, title: row.title, startedAt: row.started_at, lastRunAt: row.last_run_at })),
         )
+
         return { total: count?.total ?? 0, lastUsedAt: count?.last ?? null, threads }
       }).pipe(Effect.mapError(storageFailure)),
 

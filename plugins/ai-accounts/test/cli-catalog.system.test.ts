@@ -1,6 +1,7 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentExternalModels } from '@notrecode/agent-runtime-contracts'
-import { Effect, Tracer } from 'effect'
+import { agentExternalModels } from '@notrecode/agent-runtime-contracts/cli'
+import { Clock, Effect, FileSystem, Path, Tracer } from 'effect'
 import { accountsAdd, accountsDisable } from '../src/contracts.ts'
 import { maintainedModelIds } from '../src/maintained-models.ts'
 import { accountsKernel, recordingTracer } from './harness.ts'
@@ -44,6 +45,35 @@ if (mode !== 'app-server') {
       if (line.trim() === '') continue
       process.stdout.write(JSON.stringify(answer(JSON.parse(line))) + '\\n')
     }
+  })
+}
+`
+
+/**
+ * `claude -p` in stream-json, as Claude Code answers the `initialize` control request: the models its picker offers for
+ * the login, aliases with the id each resolves to. It answers only for the profile `CLAUDE_CONFIG_DIR` names.
+ */
+const claudeStreamJson = `
+const expected = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence']
+if (process.argv.slice(-expected.length).join(' ') !== expected.join(' ')) {
+  process.stderr.write('fake claude: unexpected args\\n')
+  process.exitCode = 2
+} else if (!(process.env.CLAUDE_CONFIG_DIR ?? '').endsWith('/claude-1')) process.exitCode = 1
+else {
+  process.stdin.setEncoding('utf8')
+  let buffer = ''
+  process.stdin.on('data', chunk => {
+    buffer += chunk
+    if (!buffer.includes('\\n')) return
+    const request = JSON.parse(buffer.slice(0, buffer.indexOf('\\n')))
+    const models = [
+      { value: 'default', resolvedModel: 'claude-opus-9' },
+      { value: 'opus', resolvedModel: 'claude-opus-9' },
+      { value: 'haiku', resolvedModel: 'claude-haiku-9' },
+      { value: 'claude-opus-8', resolvedModel: 'claude-opus-8', overflow: true },
+    ]
+    const response = { subtype: 'success', request_id: request.request_id, response: { models } }
+    process.stdout.write(JSON.stringify({ type: 'control_response', response }) + '\\n')
   })
 }
 `
@@ -99,16 +129,16 @@ describe('an account-backed CLI model catalog', () => {
     () =>
       Effect.gen(function* () {
         const { kernel } = yield* accountsKernel({
-          accounts: { cli: { claude: { binary: '/nonexistent/claude', models: ['claude-opus-4-1', 'claude-sonnet-4-5'] } }, probeOnSelect: false },
+          accounts: { cli: { copilot: { binary: '/nonexistent/copilot', models: ['gpt-5', 'claude-sonnet-4-5'] } }, probeOnSelect: false },
         })
-        yield* kernel.invoke(accountsAdd, { id: 'claude-1', kind: 'claude' })
-        const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'claude-code', read: true })
+        yield* kernel.invoke(accountsAdd, { id: 'copilot-1', kind: 'copilot' })
+        const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'copilot', read: true })
         assert.deepStrictEqual(idsOf(catalog), [
-          ['claude-opus-4-1', 'configured'],
+          ['gpt-5', 'configured'],
           ['claude-sonnet-4-5', 'configured'],
         ])
         assert.strictEqual(catalog.state, 'configured')
-        assert.match(catalog.detail, /cli\.claude\.models/, 'the way to add or change them is named')
+        assert.match(catalog.detail, /cli\.copilot\.models/, 'the way to add or change them is named')
         assert.notInclude(catalog.detail.toLowerCase(), 'verified', 'a configured id is never called verified')
       }),
     20_000,
@@ -170,6 +200,67 @@ describe('an account-backed CLI model catalog', () => {
           ['gpt-5-codex', 'discovered'],
         ])
         assert.strictEqual(runs(), 1, 'the recorded reading answers, with no second process')
+      }),
+    20_000,
+  )
+
+  it.live(
+    'a plain ask answers the models Codex itself last fetched for the login, newer than the kept list, with no process',
+    () =>
+      Effect.gen(function* () {
+        const { spans, tracer } = recordingTracer()
+        const { kernel, profilesRoot } = yield* catalogKernel()
+        const added = yield* kernel.invoke(accountsAdd, { id: 'codex-1', kind: 'codex' })
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // As Codex writes it on each run: the provider's list for this plan and client, hidden routes flagged.
+        const cache = {
+          fetched_at: new Date(yield* Clock.currentTimeMillis).toISOString(),
+          client_version: '0.177.4',
+          models: [
+            { slug: 'gpt-next-astra', visibility: 'list' },
+            { slug: 'gpt-next-sol', visibility: 'list' },
+            { slug: 'gpt-reserve', visibility: 'hide' },
+          ],
+        }
+        yield* fs.writeFileString(path.join(added.profileDir ?? '', 'models_cache.json'), JSON.stringify(cache))
+        const catalog = yield* Effect.provideService(kernel.invoke(agentExternalModels, { agent: 'codex' }), Tracer.Tracer, tracer)
+        assert.deepStrictEqual(idsOf(catalog), [
+          ['gpt-next-astra', 'discovered'],
+          ['gpt-next-sol', 'discovered'],
+        ])
+        assert.strictEqual(catalog.state, 'discovered')
+        assert.strictEqual(spans.filter(span => span.name === 'account catalog run').length, 0, 'no CLI started')
+        assert.notInclude(JSON.stringify(catalog), profilesRoot)
+      }).pipe(Effect.provide(NodeServices.layer)),
+    20_000,
+  )
+
+  it.live(
+    'Claude Code answers the models its picker offers for the login when a stream-json session starts, with no prompt',
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* accountsKernel({
+          accounts: { cli: { claude: { binary: process.execPath, args: ['-e', claudeStreamJson, '--'] } }, cliTimeoutMs: 10_000, probeOnSelect: false },
+        })
+        yield* kernel.invoke(accountsAdd, { id: 'claude-1', kind: 'claude' })
+        const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'claude-code', read: true })
+        assert.deepStrictEqual(idsOf(catalog), [
+          ['opus', 'discovered'],
+          ['claude-opus-9', 'discovered'],
+          ['haiku', 'discovered'],
+          ['claude-haiku-9', 'discovered'],
+          ['claude-opus-8', 'discovered'],
+        ])
+        assert.deepStrictEqual(
+          catalog.choices.flatMap(choice => (choice.resolves === undefined ? [] : [[choice.id, choice.resolves]])),
+          [
+            ['opus', 'claude-opus-9'],
+            ['haiku', 'claude-haiku-9'],
+          ],
+          'each alias names the id it resolves to, so a picker lists the model once',
+        )
+        assert.strictEqual(catalog.state, 'discovered')
       }),
     20_000,
   )

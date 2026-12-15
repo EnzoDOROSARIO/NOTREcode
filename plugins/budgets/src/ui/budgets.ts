@@ -43,7 +43,7 @@ type DraftField = typeof DraftField.Type
  * and `budgets.resume`. It reads and writes through the page's connection, and tells the header chip when a write moved
  * what it shows (`SpendChanges`, page-local).
  *
- * It replicates GitHub's Budgets and alerts page and Vercel's spend management (docs/research/panels-b14-2026-12-06.md):
+ * It replicates GitHub's Budgets and alerts page and Vercel's spend management (research/panels-b14-2026-12-06.md):
  * one row per budget named by what it counts and over what window, the id in mono under it, the spend as a bar with
  * "$5.20 of $5.00 this month" and the percent as a chip; "New budget" is the page's one primary and opens the form, which
  * asks for the limit in the metric's own unit (dollars, not micro-dollars) and names the budget itself unless told.
@@ -77,6 +77,7 @@ export class LoadBudget extends Command.Service<LoadBudget>()('budgets-island/Lo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.all([client.invoke(budgetsList, {}), client.invoke(budgetsStatus, {})]).pipe(
           Effect.match({
@@ -106,6 +107,7 @@ export class SaveBudget extends Command.Service<SaveBudget>()('budgets-island/Sa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ draft }: { readonly draft: Draft }) =>
         writeThenLoad(
           client,
@@ -124,6 +126,7 @@ export class RemoveBudget extends Command.Service<RemoveBudget>()('budgets-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) => writeThenLoad(client, client.invoke(budgetsRemove, { id, confirm: true }))
     }),
   )
@@ -156,6 +159,7 @@ export class AskResume extends Command.Service<AskResume>()('budgets/AskResume',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({
         id,
         runId,
@@ -190,6 +194,7 @@ export class ResumeBudget extends Command.Service<ResumeBudget>()('budgets-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) => resumeThenLoad(client, client.invoke(budgetsResume, { id }), resumedNote)
     }),
   )
@@ -207,6 +212,7 @@ export class ResumeHeldRun extends Command.Service<ResumeHeldRun>()('budgets-isl
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, runId, mode }: { readonly id: string; readonly runId: string; readonly mode: HeldRun['mode'] }) =>
         resumeThenLoad(client, mode === 'paused' ? client.invoke(runsResume, { runId }) : client.invoke(runsRetry, { runId }), () =>
           resumedRunNote({ budgetId: id, runId, mode }),
@@ -496,14 +502,14 @@ const spendLine = (status: BudgetStatus) =>
     .join(' · ')
 
 /** Remove, for a budget this page stored: one quiet button at the row's end, never on a budget the config file holds. */
-const removeButton = BudgetsDef.fragment((h, model: BudgetsModel, id: string, entry: BudgetEntry | undefined) =>
-  entry?.source === 'stored'
-    ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: BudgetsMessage.Removed({ id }) })
-        .attr('id', `remove-${id}`)
-        .attr('aria-label', `Remove budget ${id}`)
-        .class(classes(buttonClasses.ghostSm, styles.tap))
-        .children('Remove')
-    : null,
+const removeButton = BudgetsDef.fragment(
+  (h, model: BudgetsModel, id: string, entry: BudgetEntry | undefined) =>
+    entry?.source === 'stored' &&
+    Button(h, { props: { type: 'button', disabled: model.busy }, onPress: BudgetsMessage.Removed({ id }) })
+      .attr('id', `remove-${id}`)
+      .attr('aria-label', `Remove budget ${id}`)
+      .class(classes(buttonClasses.ghostSm, styles.tap))
+      .children('Remove'),
 )
 
 /** One budget, GitHub's row: what it counts over what window and for whom, its id, the spend bar, the line under it. */
@@ -824,14 +830,13 @@ export const BudgetsNoDeps = BudgetsDef.make({
             .attr('id', 'budgets-summary')
             .class(panelClasses.note)
             .children(nothing ? '' : listSummary(model)),
-          model.adding || model.loading || (nothing && model.error === '')
-            ? null
-            : Button(h, { props: { type: 'button' }, onPress: BudgetsMessage.AddAsked() })
-                .attr('id', 'budgets-add')
-                .class(classes(buttonClasses.primarySm, styles.tap, styles.end))
-                .children('New budget'),
+          !(model.adding || model.loading || (nothing && model.error === '')) &&
+            Button(h, { props: { type: 'button' }, onPress: BudgetsMessage.AddAsked() })
+              .attr('id', 'budgets-add')
+              .class(classes(buttonClasses.primarySm, styles.tap, styles.end))
+              .children('New budget'),
         ),
-        model.adding ? budgetForm(h, model) : null,
+        model.adding && budgetForm(h, model),
         model.error === '' ? h.p.attr('id', 'budgets-error') : PanelParts.error(h, { id: 'budgets-error', message: model.error }),
         model.loading
           ? PanelParts.loading(h, { label: 'Reading the budgets', rows: 2, marker: 'data-budgets-loading' })

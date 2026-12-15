@@ -1,27 +1,15 @@
-import { contribute, contributeEach, definePlugin } from '@notrecode/kernel'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { maxLibraryCharacters, maxPrompts, promptsList, promptsRemove, promptsSave } from './contracts.ts'
+import { maxLibraryCharacters, maxPrompts, promptsList, promptsRemove, promptsSave, PromptStashOptions } from './contracts.ts'
+import { entries as catalogRows } from './exposures.ts'
 import { makeLibrary } from './library.ts'
 import { migrations } from './store.ts'
 import { promptsPanel, savedPromptsCommand } from './ui-metadata.ts'
-
-/**
- * The plugin configuration (`plugins.builtin.prompt-stash.config` once a runtime lists it). Both bounds default to the
- * values the DSH plugin shipped, so installing the plugin changes nothing until a configuration narrows them.
- */
-export const PromptStashOptions = Schema.Struct({
-  /** Rows the library keeps; a write past it returns `limit` and changes nothing. Default 50. */
-  maxPrompts: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))).annotate({
-    description: 'Rows the library keeps; a write past it returns `limit` and changes nothing. Default 50.',
-  }),
-  /** Total title + body characters the library keeps; a write past it returns `limit` and changes nothing. Default 450 000. */
-  maxLibraryCharacters: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 10_000_000 }))).annotate({
-    description: 'Total title + body characters the library keeps; a write past it returns `limit` and changes nothing. Default 450 000.',
-  }),
-})
-export type PromptStashOptions = typeof PromptStashOptions.Type
 
 /**
  * Saved prompts over SQLite, migrated from `@dshfiles/prompt-stash` (MIT). Setup needs the `SqlClient` the entry point
@@ -44,7 +32,9 @@ export const promptStashPlugin = (options: PromptStashOptions = {}) =>
           maxLibraryCharacters: settings.maxLibraryCharacters ?? maxLibraryCharacters,
         },
       })
+
       return [
+        whenLoaded(exposeTools({ name: 'prompt-stash-catalog', defaults: true, entries: catalogRows })),
         contribute(promptsList).impl({ name: 'sqlite', strength: 'default', run: input => library.list(input) }),
         contribute(promptsSave).impl({ name: 'sqlite', strength: 'default', run: input => library.save(input) }),
         contribute(promptsRemove).impl({ name: 'sqlite', strength: 'default', run: input => library.remove(input) }),

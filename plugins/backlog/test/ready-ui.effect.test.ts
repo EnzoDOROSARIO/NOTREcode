@@ -3,7 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Schema, type Scope } from 'effect'
 import type { Readiness } from '../src/contracts.ts'
 import Island, { LoadReady, ReadyEvents, ReadyMessage, ReadyNoDeps } from '../src/ui/ready.ts'
@@ -59,6 +59,7 @@ const row = (id: string) => Locator.attr('data-ready-row', id)
 const opened = (entries: ReadonlyArray<Readiness>) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(ReadyNoDeps, {})
+
     return s.resolve(LoadReady, ReadyMessage.Loaded({ entries: [...entries] }))
   })
 

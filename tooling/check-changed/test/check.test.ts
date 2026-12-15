@@ -48,6 +48,7 @@ const scratch = (input: { readonly steps: Readonly<Partial<Record<StepName, stri
     const jj = (args: ReadonlyArray<string>) =>
       Effect.gen(function* () {
         const result = yield* Gates.runCommand({ command: 'jj', args, cwd: root, env, timeout: '20 seconds' })
+
         expect(result.code, result.stderr).toBe(0)
         return result.stdout.trim()
       })
@@ -68,6 +69,7 @@ const scratch = (input: { readonly steps: Readonly<Partial<Record<StepName, stri
         2,
       )}\n`,
     )
+
     return {
       root,
       run: (...args: ReadonlyArray<string>) => Gates.runCommand({ command: 'node', args: [tool, ...args], cwd: root, env, timeout: '60 seconds' }),
@@ -75,7 +77,7 @@ const scratch = (input: { readonly steps: Readonly<Partial<Record<StepName, stri
   })
 
 /** The script names the fixture declares: the same three steps, in the order the tool must run them. */
-const allSteps = (script: (name: StepName) => string): Readonly<Partial<Record<StepName, string>>> => ({
+const allSteps = (script: (name: StepName) => string) => ({
   typecheck: script('typecheck'),
   'lint:changed': script('lint:changed'),
   'test:select': script('test:select'),
@@ -214,6 +216,7 @@ const stacked = Effect.gen(function* () {
   const exec = (command: string, args: ReadonlyArray<string>, cwd: string) =>
     Effect.gen(function* () {
       const result = yield* Gates.runCommand({ command, args, cwd, env, timeout: '20 seconds' })
+
       expect(result.code, result.stderr).toBe(0)
       return result.stdout.trim()
     })
@@ -239,6 +242,7 @@ const stacked = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(root, '.gitignore'), 'node_modules/\n')
   yield* exec('jj', ['commit', '-m', 'work'], root)
   const main = yield* exec('jj', ['log', '-r', 'main@origin', '--no-graph', '-T', 'commit_id'], root)
+
   return {
     main,
     run: (...args: ReadonlyArray<string>) => Gates.runCommand({ command: 'node', args: [tool, ...args], cwd: root, env, timeout: '60 seconds' }),

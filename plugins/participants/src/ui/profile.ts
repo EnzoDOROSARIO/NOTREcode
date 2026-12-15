@@ -70,6 +70,7 @@ export class LoadMe extends Command.Service<LoadMe>()('profile-settings/LoadMe',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(participantsGet, {}).pipe(
           Effect.flatMap(me => Effect.map(pictureOf(client, me), avatar => ProfileMessage.Loaded({ me, avatar }))),
@@ -83,6 +84,7 @@ export class LoadPeople extends Command.Service<LoadPeople>()('profile-settings/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(participantsList, {}).pipe(
           Effect.match({
@@ -105,6 +107,7 @@ export class SaveProfile extends Command.Service<SaveProfile>()('profile-setting
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ change }: { readonly change: typeof ProfileChange.Type }) =>
         client.invoke(participantsSet, change).pipe(
           Effect.flatMap(me => Effect.map(pictureOf(client, me), avatar => ProfileMessage.Saved({ me, avatar }))),
@@ -121,6 +124,7 @@ export class SaveNickname extends Command.Service<SaveNickname>()('profile-setti
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ participant, name }: { readonly participant: string; readonly name: string | null }) =>
         client.invoke(participantsNickname, { participant, name }).pipe(
           Effect.match({

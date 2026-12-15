@@ -13,7 +13,8 @@ import {
   type ServerShape,
   type ServerTarget,
 } from '@notrecode/cli-plugin'
-import { type KernelShape, type OperationDef, type UnaryKind } from '@notrecode/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
 import { Effect, Schema, Stream } from 'effect'
 import { TestsRunOutput } from '../src/contracts.ts'
 import { testsRunCommand } from '../src/cli/tests.ts'

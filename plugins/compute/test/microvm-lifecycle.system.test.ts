@@ -1,10 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
 import { microvmComputePlugin } from '@notrecode/compute-microvm'
 import { fleetRun, fleetWorkers } from '@notrecode/fleet'
-import { contribute, definePlugin } from '@notrecode/kernel'
-import { Config, Effect } from 'effect'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { Config, Duration, Effect } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
-import { computeAdapterDestroy, computeFork, computeProvision, computeRelease } from '../src/index.ts'
+import { computeAdapterDestroy, computeFork, computeProvision, computeRelease } from '../src/contracts.ts'
 import { Shell } from '../src/shell.ts'
 import { boot, platformLayer, scratch } from './harness.ts'
 import { makeTestCoordinator } from '@notrecode/fleet/testing'
@@ -129,9 +130,8 @@ describe('microvm provider: a real Firecracker microVM', () => {
         // enrolls with its own token on its own port, and the source keeps serving.
         if (env.fork === '1') {
           yield* kernel.invoke(fleetRun, { command: 'echo prepared-in-memory > /tmp/notrecode-prepared', workerId: 'fc-real' })
-          const forkStarted = Date.now()
-          const [copy] = yield* kernel.invoke(computeFork, { machineId: 'fc-real' })
-          const forkMs = Date.now() - forkStarted
+          const [forkTime, [copy]] = yield* Effect.timed(kernel.invoke(computeFork, { machineId: 'fc-real' }))
+          const forkMs = Duration.toMillis(forkTime)
           assert.deepStrictEqual([copy?.state, copy?.forkedFrom, copy?.isolation?.via], ['ready', 'fc-real', 'firecracker (rootless)'])
           const inCopy = yield* kernel.invoke(fleetRun, { command: 'cat /tmp/notrecode-prepared', workerId: copy?.id ?? '' })
           assert.strictEqual(inCopy.result.stdout, 'prepared-in-memory\n')

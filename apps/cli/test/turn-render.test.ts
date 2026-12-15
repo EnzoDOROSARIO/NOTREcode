@@ -4,8 +4,8 @@ import type { RunSummary } from '@notrecode/runs/contracts'
 import { Effect, Fiber, Layer, type Scope, Stdio, Stream } from 'effect'
 import { bufferedOutput } from '../src/output.ts'
 import { CliSettings, type CliSettingsShape } from '../src/settings.ts'
-import { type TurnEvent, turns } from '../src/turn.ts'
-import { turnRender } from '../src/turn-render.ts'
+import { type TurnEvent, turns } from '@notrecode/agent-loop/cli/turn'
+import { turnRender } from '@notrecode/agent-loop/cli/turn-render'
 import { runCliIn, scratch, withScript } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
@@ -132,6 +132,7 @@ const walked = (events: ReadonlyArray<TurnEvent>, settings: CliSettingsShape) =>
       const transcript = turns.transcript()
       yield* Effect.forEach(events, event => turnRender.textRenderer(transcript.push, progress)({ runId: 'run-1', event }), { discard: true })
     }).pipe(Effect.provide(buffered.layer), Effect.provideService(CliSettings, settings))
+
     return { transcript: yield* buffered.text, stdout: yield* buffered.stdout, stderr: yield* buffered.stderr }
   })
 

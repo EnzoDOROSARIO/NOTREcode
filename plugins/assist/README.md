@@ -75,7 +75,7 @@ The same plugin holds the helper's half of the reverse direction: someone helps 
 
 `assist.deliver` states who may call it: a paired device of this installation (the host an invite was handed to), never a
 local caller; an invite delivers once. `plugins/assist/test/invite-plugin.test.ts` covers both refusals and
-`apps/cli/test/assist.system.test.ts` drives the whole flow through two CLI processes and a real relay.
+`plugins/assist/test/assist-cli.system.test.ts` drives the whole flow through two CLI processes and a real relay.
 
 ## What it is not
 
@@ -90,7 +90,7 @@ local caller; an invite delivers once. `plugins/assist/test/invite-plugin.test.t
 
 ```
 pnpm exec vitest run plugins/assist
-pnpm exec vitest run apps/cli/test/get-help.system.test.ts
+pnpm exec vitest run plugins/assist/test/get-help-cli.system.test.ts
 ```
 
 `plugins/assist/test/session.test.ts` is the proof of the four rules, against a real tools-core kernel and workspace:
@@ -99,9 +99,9 @@ no file behind; `a` stops asking; a different caller (the host's own agent) is n
 refuses everything; an unanswered change times out. `scopes.test.ts` proves the scopes nest and stay off the registry;
 `audit.test.ts` proves the 160-character line, the JSONL record and the append.
 
-`apps/cli/test/get-help.system.test.ts` drives the command itself against a loopback relay and a real paired device: the
+`plugins/assist/test/get-help-cli.system.test.ts` drives the command itself against a loopback relay and a real paired device: the
 printed link, the match code both screens show, a read logged without asking, a write parked until the host answers, `q`
 revoking the device with the next connection refused. It also pins that a closed terminal (EOF) admits nothing before the
 code is compared and stops a live session like `q`, and drives `--method code` end to end with a second installation
 running `notre join`: no device while the request waits, one code on both screens, and one confirmed device after the
-approval. The recorded sample is `apps/cli/artifacts/get-help.txt`.
+approval. The recorded sample is `plugins/assist/artifacts/get-help.txt`.

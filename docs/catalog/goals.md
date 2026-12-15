@@ -1,7 +1,7 @@
 ---
 readme: plugins/goals/README.md
-screenshots: apps/web/artifacts/goal-banner/desktop-01-paused.png, apps/web/artifacts/goal-banner/desktop-04-complete.png, apps/web/artifacts/goal-banner/phone-01-paused.png, apps/web/artifacts/goal-banner/phone-04-complete.png
-recordings: apps/cli/artifacts/goals-session.txt
+screenshots: plugins/goals/artifacts/desktop-01-paused.png, plugins/goals/artifacts/desktop-04-complete.png, plugins/goals/artifacts/phone-01-paused.png, plugins/goals/artifacts/phone-04-complete.png
+recordings: plugins/goals/artifacts/goals-session.txt
 ---
 
 Long-running goals: a thread keeps working in automatic continuation rounds until the goal is complete with evidence, blocked, paused, out of rounds or stalled.

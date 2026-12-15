@@ -248,6 +248,34 @@
       ]
     },
     {
+      "id": "archive-holds-panel",
+      "title": "See what keeps a thread from archiving",
+      "summary": "⌘K › Archive holds on a focused thread (page.threads.holds) opens its Archive holds panel: one row per plugin that holds the thread, what it holds for and how to release it, read from threads.archiveHolds. Two panels on two threads keep their own rows. The thread is not changed.",
+      "surfaces": ["web"],
+      "operations": ["threads.archiveHolds"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/holds.effect.test.ts",
+          "test": "lists each plugin’s hold with its reason and how to release it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/holds.effect.test.ts",
+          "test": "two panels keep their own state: a failed read in one leaves the other’s holds alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/scenes.test.ts",
+          "test": "every answer decodes as threads.archiveHolds output"
+        },
+        {
+          "kind": "debt",
+          "id": "EUI1"
+        }
+      ]
+    },
+    {
       "id": "share-and-handoff",
       "title": "Share a thread and hand it off",
       "summary": "A shared thread is readable by the members it is shared with and read-only to a viewer, a member works in shared threads but makes private only the ones it created, and making a thread private removes it from other members lists and refuses their reads. A handoff summarize starts a new linked thread with the brief and continue moves the same thread to another agent, later turns following it.",
@@ -333,7 +361,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/timeline.test.ts",
+          "file": "plugins/threads/test/timeline.test.ts",
           "test": "draws the first model and each change as a notice inside the run, old → new with the reason"
         },
         {
@@ -442,17 +470,17 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/timeline-long.system.test.ts",
+          "file": "plugins/timestamps/test/timeline-long.system.test.ts",
           "test": "reads earlier pages ahead of the top with no button and no jump, jumps to an old message, folds a long message, and stamps every message"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/timeline/long-message-folded-desktop.png",
-          "phone": "apps/web/artifacts/timeline/long-message-folded-phone.png"
+          "desktop": "plugins/timestamps/artifacts/long-message-folded-desktop.png",
+          "phone": "plugins/timestamps/artifacts/long-message-folded-phone.png"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/thread-view-part.test.ts",
+          "file": "plugins/models/test/thread-view-part.test.ts",
           "test": "a jump to a message older than the loaded pages reads them one at a time, then draws and reveals it"
         }
       ]
@@ -486,7 +514,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/thread-view-part.test.ts",
+          "file": "plugins/models/test/thread-view-part.test.ts",
           "test": "a new thread is created in the folder its chip chose; a thread that exists never moves"
         },
         {

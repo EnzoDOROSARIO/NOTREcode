@@ -1,5 +1,6 @@
 import { seal } from '@notrecode/drop/seal'
-import { CallerGrant, CallerOwner, CurrentInvocation, Kernel, type Participant } from '@notrecode/kernel'
+import { CallerGrant, CallerOwner, CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { type Context, Effect, Option, Redacted, Schema } from 'effect'
 import type { Aead, Kdf, KeyAgreement, SecureRandom } from 'effect/crypto'
@@ -102,6 +103,7 @@ export const makeSharing = (deps: SharingDeps) => {
         lastUsedAt: null,
       }
       yield* deps.store.insertGrant(grant)
+
       return { grant }
     }).pipe(Effect.withSpan('secret grant propose', { attributes: { secret: input.secret, scope: input.scope } }))
 
@@ -118,6 +120,7 @@ export const makeSharing = (deps: SharingDeps) => {
         )
       const approved: Grant = { ...grant, state: 'active', approvedAt: yield* deps.now, approvedBy: person }
       yield* deps.store.saveGrant(approved)
+
       return { grant: approved }
     }).pipe(Effect.withSpan('secret grant approve', { attributes: { grant: input.id } }))
 
@@ -130,6 +133,7 @@ export const makeSharing = (deps: SharingDeps) => {
       const revoked: Grant = grant.state === 'revoked' ? grant : { ...grant, state: 'revoked', revokedAt: now }
       yield* deps.store.saveGrant(revoked)
       const leases = yield* deps.store.endLeases({ grant: grant.id, at: now })
+
       return { grant: revoked, leases, applied: true }
     }).pipe(Effect.withSpan('secret grant revoke', { attributes: { grant: input.id } }))
 
@@ -194,6 +198,7 @@ export const makeSharing = (deps: SharingDeps) => {
             Effect.provide(deps.crypto),
             Effect.mapError(error => failure('invalid', error.message, error.hint)),
           )
+
           return { secret: grant.secret, envelope }
         }),
       )
@@ -207,6 +212,7 @@ export const makeSharing = (deps: SharingDeps) => {
           ),
         { discard: true },
       )
+
       return { lease, expiresAt, sealed }
     }).pipe(Effect.withSpan('secret share resolve', { attributes: { scope: input.scope, secrets: input.secrets.length } }))
 
@@ -215,6 +221,7 @@ export const makeSharing = (deps: SharingDeps) => {
       const invocation = yield* CurrentInvocation
       const found = yield* deps.store.getLease(input.lease)
       const now = yield* deps.now
+
       if (Option.isNone(found) || found.value.machine !== machineOf(invocation.participant)) return { live: false }
       return { live: found.value.ended_at === null && found.value.issued_at + deps.leaseTtlMs > now }
     })

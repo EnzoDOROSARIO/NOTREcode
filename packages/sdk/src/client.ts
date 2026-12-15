@@ -1,13 +1,7 @@
-import {
-  isStreamingOperation,
-  isUnaryOperation,
-  type AnyOperation,
-  type OperationDef,
-  type Participant,
-  type StreamKind,
-  type UnaryKind,
-} from '@notrecode/kernel'
-import { Cause, Effect, Exit, type Schema, Stream } from 'effect'
+import { type Participant } from '@notrecode/kernel/invocation'
+import { type AnyOperation, type OperationDef, type StreamKind, type UnaryKind } from '@notrecode/kernel/operation'
+import { isStreamingOperation, isUnaryOperation } from '@notrecode/kernel/operation-kind'
+import { Cause, Effect, Exit, Record, type Schema, Stream } from 'effect'
 import { chatEffect, type ChatOptions, type ChatResult } from './chat.ts'
 import { type Connection, decodeJsonInput } from './connection.ts'
 import type { OperationRegistry } from './registry.ts'
@@ -58,6 +52,7 @@ export interface NotrecodeClient extends Namespaces {
 
 /** Runs a self-contained effect, rejecting with its typed failure (not a FiberFailure wrapper). */
 export const runPromise = <A, E>(effect: Effect.Effect<A, E>, options?: { readonly signal?: AbortSignal }): Promise<A> =>
+  // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- the SDK's Promise client is the outer boundary that runs effects
   Effect.runPromiseExit(effect, options).then(exit => {
     if (Exit.isSuccess(exit)) return exit.value
     throw Cause.squash(exit.cause)
@@ -87,13 +82,13 @@ export const makeClient = (connection: Connection): NotrecodeClient => {
    * The operation objects carry no output type once erased, so the methods build here with the erased output they
    * dispatch to: the `Bound` overloads in `Namespaces` are their typed view (see the SAFETY note at the return).
    */
-  const namespaces = Object.fromEntries(
-    Object.entries(surfaces).map(([name, methods]) => [
-      name,
-      Object.fromEntries(
-        Object.entries(methods).map(([method, operation]) => [method, (...input: ReadonlyArray<unknown>) => callOperation(operation, emptyInput(input))]),
-      ),
-    ]),
+  const namespaces = Record.map(surfaces, (methods: Record.ReadonlyRecord<string, AnyOperation>) =>
+    Record.map(
+      methods,
+      (operation: AnyOperation) =>
+        (...input: ReadonlyArray<unknown>) =>
+          callOperation(operation, emptyInput(input)),
+    ),
   )
   const close = () => runPromise(connection.close)
 

@@ -29,6 +29,8 @@ export const PaletteAction = Schema.Union([
     title: Schema.String,
     /** An explicit keyboard open (Enter on a row): the composer takes the caret, a phone included. */
     focus: Schema.optionalKey(Schema.Boolean),
+    /** A single click on a row: open in the focused group's preview tab (VS Code's italic tab). */
+    preview: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.TaggedStruct('ChangeModel', {}),
   // `correlationId`: the WebMCP call that asked (`webmcp:page.<name>:<n>`), carried by the kernel call.
@@ -59,6 +61,17 @@ export const PaletteAction = Schema.Union([
   }),
   /** A shell action (`shell-actions.ts`, the same declaration WebMCP registers as `page.<name>`) with its input. */
   Schema.TaggedStruct('Page', { name: Schema.String, input: Schema.Json }),
+  /**
+   * A scope's create row (`PaletteScope.capture`): the operation the typed text becomes, with its input built, so the
+   * palette runs it and keeps the rows on screen to confirm what it made.
+   */
+  Schema.TaggedStruct('Capture', {
+    scope: Schema.String,
+    operation: Schema.String,
+    input: Schema.Record(Schema.String, Schema.Json),
+    /** The answer's items at a path (default: the answer itself), as the scope's declaration names it. */
+    list: Schema.optionalKey(Schema.String),
+  }),
 ])
 export type PaletteAction = typeof PaletteAction.Type
 
@@ -77,10 +90,28 @@ export const PaletteState = Schema.Struct({
   object: Schema.NullOr(RowObject),
   /** The object's actions are the whole list (Mod+.), rather than Everything's first group (⌘K on its row). */
   objectOnly: Schema.Boolean,
+  /** A scope's create the next body runs at once (`PaletteAction.Capture`), or null. */
+  capture: Schema.NullOr(
+    Schema.Struct({
+      scope: Schema.String,
+      operation: Schema.String,
+      input: Schema.Record(Schema.String, Schema.Json),
+      list: Schema.optionalKey(Schema.String),
+    }),
+  ),
 })
 export type PaletteState = typeof PaletteState.Type
 
-export const paletteInitial: PaletteState = { open: false, query: '', tool: '', error: '', revision: 0, object: null, objectOnly: false }
+export const paletteInitial: PaletteState = {
+  open: false,
+  query: '',
+  tool: '',
+  error: '',
+  revision: 0,
+  object: null,
+  objectOnly: false,
+  capture: null,
+}
 
 /** What the shell reads for the palette's rows: the thread it acts on and what that thread can do now. */
 export const PaletteContext = Schema.Struct({
@@ -97,8 +128,6 @@ export const PaletteContext = Schema.Struct({
   /** The thread on screen is in Replay mode: its rows step and leave it instead of opening it. */
   replaying: Schema.optionalKey(Schema.Boolean),
   pendingApproval: Schema.NullOr(Schema.Struct({ runId: Schema.String, approval: Schema.String })),
-  /** The thread's review waiting for a decision. */
-  pendingReview: Schema.NullOr(Schema.Struct({ reviewId: Schema.String })),
   /** Budgets holding runs (paused or refused), with how many. */
   /** A thread tab (or the new-thread page) with its message box is focused. */
   composerOpen: Schema.Boolean,
@@ -123,6 +152,14 @@ export interface PaletteRow {
   readonly action: PaletteAction
   /** The heading the row sits under: consecutive rows of one group share it. */
   readonly group: string
+  /** The noun at the row's right edge (`Thread`, `Command`), from the row's contributor. */
+  readonly kind: string
+  /** An `iconMasks` name, from the row's contributor; `''` draws the neutral plate's default glyph. */
+  readonly icon: string
+  /** The identity slot of the row's glyph plate (`thread`, `backlog`); `''` draws it neutral. */
+  readonly tone: string
+  /** The object the row stands for, when its scope declares a `rowKind`: ⌘K opens its curated actions. */
+  readonly object?: RowObject
   /** A scope row's state word (`working`, `failed`…), drawn as its mark; `''` for none. */
   readonly state?: string
   /** The nested page this row opens instead of running (`page:<action>`), as Linear's `Change theme…`. */
@@ -133,6 +170,15 @@ export interface PaletteRow {
   readonly fills?: string
   /** The keys that run this row from anywhere in the list (a row's primary and secondary action), in the shell's grammar. */
   readonly keys?: ReadonlyArray<string>
+  /** A verb that takes something away: its label and plate wear the danger ink, on the actions page (council 2026-12-14). */
+  readonly danger?: boolean
+  /** A hairline above this row, splitting the page's reversible verbs from the one that takes something away. */
+  readonly divided?: boolean
+  /**
+   * A row the palette lists only because nothing matched (`PaletteFallback`, Raycast's `Use "…" with…`): the list draws its
+   * own heading for it, even while a query is typed.
+   */
+  readonly fallback?: boolean
 }
 
 /** The palette's seed: opening it, or reseeding the open one. Its rows are `palette-rows.ts`, in the palette's own chunk. */
@@ -140,7 +186,14 @@ export class Palette {
   /** Opens the palette, or reseeds the open one: a new revision is a fresh body with this seed. */
   static seeded(
     state: PaletteState,
-    seed: { readonly query?: string; readonly tool?: string; readonly error?: string; readonly object?: RowObject | null; readonly objectOnly?: boolean },
+    seed: {
+      readonly query?: string
+      readonly tool?: string
+      readonly error?: string
+      readonly object?: RowObject | null
+      readonly objectOnly?: boolean
+      readonly capture?: PaletteState['capture']
+    },
   ): PaletteState {
     // A reseed (a typed query, a form, a refusal) keeps the row it opened on, so the form's Back returns to its actions.
     return {
@@ -151,6 +204,7 @@ export class Palette {
       revision: state.revision + 1,
       object: seed.object === undefined ? state.object : seed.object,
       objectOnly: seed.objectOnly ?? state.objectOnly,
+      capture: seed.capture ?? null,
     }
   }
 }

@@ -1,23 +1,17 @@
 import { type AccountView, accountsList } from '@notrecode/ai-accounts/contracts'
 import { allowPeerOperations, identitiesEnsure, ResourceIds } from '@notrecode/federation/contracts'
 import { KeyIdentities, loadInstallationIdentity } from '@notrecode/federation'
-import {
-  contribute,
-  contributeEach,
-  CurrentInvocation,
-  definePlugin,
-  type InvokeError,
-  Kernel,
-  type OperationDef,
-  Verdict,
-  type WireError,
-  withInvocation,
-  whenLoaded,
-} from '@notrecode/kernel'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { type InvokeError, type WireError } from '@notrecode/kernel/errors'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { type OperationDef } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { type ModelError, type ModelPart, type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
 import { usageRecord } from '@notrecode/runtime-contracts/usage'
-import { Clock, Effect, Layer, Option, Ref, Schema, Stream } from 'effect'
+import { Clock, Effect, Layer, Match, Option, Ref, Schema, Stream } from 'effect'
 import { SecureRandom, Signature } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
 import {
@@ -73,7 +67,7 @@ export interface PoolsOptions {
   readonly grantTtlMs?: number
 }
 
-export const defaultBoundedOperations = ['models.invoke', 'fleet.run'] as const
+const defaultBoundedOperations = ['models.invoke', 'fleet.run'] as const
 
 const cryptoLayer = KeyIdentities.layer.pipe(Layer.provide(Signature.layerWebCrypto), Layer.provideMerge(SecureRandom.layerWebCrypto))
 
@@ -294,56 +288,54 @@ interface Folded {
   readonly finish: Option.Option<{ readonly model: string; readonly usage: ModelResult['usage']; readonly costMicros: number; readonly measured: boolean }>
 }
 
-const foldPart = (state: Folded, part: ModelPart): Folded => {
-  switch (part._tag) {
-    case 'TextDelta':
-      return { ...state, text: state.text + part.delta }
-    case 'ToolCall':
-      return { ...state, toolCalls: [...state.toolCalls, { id: part.id, name: part.name, params: part.params }] }
-    case 'Finish':
-      return { ...state, finish: Option.some({ model: part.model, usage: part.usage, costMicros: part.costMicros, measured: part.measured }) }
-    case 'ReasoningDelta':
-      return state
-  }
-}
+const foldPart = (state: Folded, part: ModelPart): Folded =>
+  Match.valueTags(part, {
+    TextDelta: (text): Folded => ({ ...state, text: state.text + text.delta }),
+    ToolCall: (call): Folded => ({ ...state, toolCalls: [...state.toolCalls, { id: call.id, name: call.name, params: call.params }] }),
+    Finish: (finish): Folded => ({
+      ...state,
+      finish: Option.some({ model: finish.model, usage: finish.usage, costMicros: finish.costMicros, measured: finish.measured }),
+    }),
+    ReasoningDelta: (): Folded => state,
+  })
 
 const emptyUsage = { inputTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 0, reasoningTokens: 0 }
 
 /** Collects a model stream on the owner: only the answer and its measured usage leave this installation. */
-const modelWork = (request: ModelRequest): Effect.Effect<Ran, InvokeError | ModelError, Kernel> =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const folded = yield* Stream.runFold(kernel.stream(modelsInvoke, request), (): Folded => ({ text: '', toolCalls: [], finish: Option.none() }), foldPart)
-    const finish = Option.getOrElse(folded.finish, () => ({ model: request.model, usage: emptyUsage, costMicros: 0, measured: false }))
-    return {
-      output: {
-        _tag: 'Model',
-        result: { text: folded.text, toolCalls: folded.toolCalls, model: finish.model, usage: finish.usage, measured: finish.measured },
-      },
-      tokens: finish.usage.inputTokens + finish.usage.outputTokens,
-      costMicros: finish.costMicros,
-      measured: finish.measured,
-      slotMillis: 0,
-    }
-  })
+const modelWork = Effect.fn('model work')(function* (request: ModelRequest): Effect.fn.Return<Ran, InvokeError | ModelError, Kernel> {
+  const kernel = yield* Kernel
+  const folded = yield* Stream.runFold(kernel.stream(modelsInvoke, request), (): Folded => ({ text: '', toolCalls: [], finish: Option.none() }), foldPart)
+
+  const finish = Option.getOrElse(folded.finish, () => ({ model: request.model, usage: emptyUsage, costMicros: 0, measured: false }))
+  return {
+    output: {
+      _tag: 'Model',
+      result: { text: folded.text, toolCalls: folded.toolCalls, model: finish.model, usage: finish.usage, measured: finish.measured },
+    },
+    tokens: finish.usage.inputTokens + finish.usage.outputTokens,
+    costMicros: finish.costMicros,
+    measured: finish.measured,
+    slotMillis: 0,
+  }
+})
 
 /** Runs a command through the owner's fleet (`fleet.run`): its duration is the slot time the receipt charges. */
-const commandWork = (use: Extract<Use, { readonly _tag: 'Command' }>): Effect.Effect<Ran, WireError, Kernel> =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const input: FleetCommand = use.timeoutMs === undefined ? { command: use.command } : { command: use.command, timeoutMs: use.timeoutMs }
-    const raw = yield* kernel.invokeEncoded('fleet.run', input)
-    const decoded = yield* Schema.decodeUnknownEffect(FleetRunOutput)(raw).pipe(Effect.orDie)
-    const { exitCode, status, stdout, stderr } = decoded.result
-    const durationMs = Math.max(0, Math.round(decoded.result.durationMs))
-    return {
-      output: { _tag: 'Command', result: { exitCode, status, stdout, stderr, durationMs } },
-      tokens: 0,
-      costMicros: 0,
-      measured: true,
-      slotMillis: durationMs,
-    }
-  })
+const commandWork = Effect.fn('command work')(function* (use: Extract<Use, { readonly _tag: 'Command' }>): Effect.fn.Return<Ran, WireError, Kernel> {
+  const kernel = yield* Kernel
+  const input: FleetCommand = use.timeoutMs === undefined ? { command: use.command } : { command: use.command, timeoutMs: use.timeoutMs }
+  const raw = yield* kernel.invokeEncoded('fleet.run', input)
+  const decoded = yield* Schema.decodeUnknownEffect(FleetRunOutput)(raw).pipe(Effect.orDie)
+
+  const { exitCode, status, stdout, stderr } = decoded.result
+  const durationMs = Math.max(0, Math.round(decoded.result.durationMs))
+  return {
+    output: { _tag: 'Command', result: { exitCode, status, stdout, stderr, durationMs } },
+    tokens: 0,
+    costMicros: 0,
+    measured: true,
+    slotMillis: durationMs,
+  }
+})
 
 const modelOf = (use: Use) => (use._tag === 'Model' ? use.request.model : undefined)
 
@@ -419,6 +411,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
           const remote = (yield* store.remotes).find(pool => pool.resource === ref)
           const owner = ResourceIds.parseAny(ref)
           if (owner === undefined || owner.kind !== 'pool' || owner.owner === self) return yield* Peers.notFound(ref)
+
           return { _tag: 'Remote', resource: ref, pool: Option.fromUndefinedOr(remote) } satisfies Located
         })
 
@@ -469,6 +462,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
           const account = capacity._tag === 'Model' ? capacity.account : undefined
           if (limits.length === 0 || account === undefined) return undefined
           const view = Option.getOrUndefined(yield* accountViews)?.find(entry => entry.account.id === account)
+
           const windows = view?.quota?.windows ?? []
           for (const limit of limits) {
             const relevant = windows.filter(window =>
@@ -564,6 +558,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
           }
           const receipt = yield* signReceipt(body)
           yield* store.addOwnerUsage(lease.id, receipt.units)
+
           return { output: ran.output, receipt }
         })
 
@@ -573,6 +568,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
         Effect.gen(function* () {
           const totals = yield* store.totals(pool.id)
           const members = (yield* store.members(pool.id)).map(member => member.member)
+
           const names = [...new Set([...members, ...totals.given.map(row => row.member), ...totals.taken.map(row => row.member)])].sort()
           const rows = names.map((member): LedgerRow => {
             const given = totals.given.find(row => row.member === member)?.units ?? 0
@@ -640,6 +636,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
                   signature: yield* identity.sign(Schema.encodeSync(LeaseGrant)(grant)),
                 }
                 yield* store.putLease(lease)
+
                 return lease
               }),
             )
@@ -706,6 +703,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
           const after = yield* store.lease(lease.id)
           const next = after ?? lease
           if (next.state === 'active' && PoolPolicy.leaseBlock(next, yield* now) === 'exhausted') yield* store.setLeaseState(lease.id, 'exhausted')
+
           return {
             output: ran.output,
             receipt: stored,
@@ -748,6 +746,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
             offeredAt: at,
           }
           yield* store.putOffer(offer)
+
           return offer
         })
 
@@ -823,6 +822,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
               }
               yield* store.putPool(pool)
               yield* store.putMember({ pool: pool.id, member: participant.id, installation: participant.installation ?? null, joinedAt: at })
+
               return pool
             }),
         }),
@@ -839,6 +839,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
               const participant = yield* caller
               const member = { pool: located.pool.id, member: participant.id, installation: participant.installation ?? null, joinedAt: yield* now }
               yield* store.putMember(member)
+
               return { pool: located.pool, member }
             }),
         }),
@@ -853,7 +854,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
               if (pool.resource === null || !(yield* hasOperation('capabilities.grant')))
                 return yield* new PoolsFailure({
                   message: 'inviting a peer needs federation',
-                  hint: 'Enable federation (`federation.enabled` in the installation file) and retry.',
+                  hint: 'Enable federation (`notre plugins enable federation`) and retry.',
                 })
               const kernel = yield* Kernel
               const invitation = yield* kernel
@@ -869,6 +870,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
                       new PoolsFailure({ message: `could not sign the invitation: ${error._tag}`, hint: 'Check `notre federation id` works, then retry.' }),
                   ),
                 )
+
               return { resource: pool.resource, invitation: Schema.decodeUnknownSync(Schema.Json)(invitation) }
             }),
         }),
@@ -889,6 +891,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
               const leases = (yield* store.leases(pool.id)).filter(lease => lease.holder === participant.id && lease.state === 'active')
               yield* Effect.forEach(leases, lease => store.setLeaseState(lease.id, 'released'), { discard: true })
               yield* store.leave(pool.id, participant.id, yield* now)
+
               return { pool: pool.id, withdrawn: offers.length, released: leases.length }
             }),
         }),
@@ -899,6 +902,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
               const local = yield* store.pools
               const rows = yield* Effect.forEach(local, pool => Effect.map(store.members(pool.id), members => ({ pool, members, remote: false })))
               const remote = (yield* store.remotes).map(pool => ({ pool, members: [], remote: true }))
+
               return [...rows, ...remote]
             }),
         }),
@@ -942,6 +946,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
               })
               // The owner's own copy keeps the account, which never leaves this installation.
               yield* store.putOffer({ ...offered, pool: located.resource, owner: participant.id, installation: self, capacity: input.offer.capacity })
+
               return offered
             }),
         }),
@@ -960,6 +965,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
                   'Only the member who offered it or the pool owner withdraws it.',
                 )
               yield* store.withdraw(offer.id)
+
               return { ...offer, state: 'withdrawn' as const }
             }),
           ),
@@ -982,6 +988,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
               yield* requireMember(pool)
               yield* expireDue
               const leases = yield* store.leases(pool.id)
+
               return input.holder === undefined ? leases : leases.filter(lease => lease.holder === input.holder)
             }),
           ),
@@ -1001,6 +1008,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
               if (lease.holder !== participant.id && pool.owner !== participant.id)
                 return yield* Peers.refused('not-owner', `lease ${lease.id} belongs to ${lease.holder}`, 'Only its holder or the pool owner releases it.')
               if (lease.state === 'active') yield* store.setLeaseState(lease.id, 'released')
+
               return { ...lease, state: lease.state === 'active' ? ('released' as const) : lease.state }
             }),
           ),
@@ -1064,6 +1072,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
               if (pool === undefined || pool.reciprocity === null) return Verdict.allow
               const participant = yield* caller
               const row = (yield* ledgerOf(pool)).rows.find(entry => entry.member === participant.id)
+
               const allowance = row?.allowance ?? PoolPolicy.allowanceOf(pool.reciprocity, { given: 0, taken: 0 })
               const wanted = Math.max(1, input.estimate ?? input.limits?.units ?? 1)
               if (wanted <= allowance) return Verdict.allow
@@ -1091,6 +1100,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
                   { ...lease, used: { units: Math.max(lease.used.units, owned.units), calls: Math.max(lease.used.calls, owned.calls) } },
                   yield* now,
                 )
+
                 return block === undefined ? Verdict.allow : Verdict.deny(`lease ${lease.id} is ${block}: ${leaseHints[block]}`)
               }).pipe(Effect.orElseSucceed(() => Verdict.deny('lease: its state could not be read; retry once the database is writable'))),
           }),

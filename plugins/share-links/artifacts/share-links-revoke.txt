@@ -1,0 +1,17 @@
+$ notre share-links revoke <share> --yes
+{
+  "id": "<share>",
+  "thread": "<thread>",
+  "mode": "live",
+  "include": "text",
+  "protected": false,
+  "createdBy": {
+    "id": "local",
+    "kind": "human"
+  },
+  "createdAt": <ms>,
+  "expiresAt": null,
+  "revokedAt": <ms>,
+  "views": 0,
+  "lastViewedAt": null
+}

@@ -1,8 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
-import { contribute, definePlugin, type Invocation, makeKernel, withInvocation } from '@notrecode/kernel'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { uiContextCards } from '@notrecode/runtime-contracts/ui'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Exit, FileSystem, Path } from 'effect'
@@ -45,6 +48,7 @@ const scratchRepository = Effect.gen(function* () {
     '- [ ] Highlight ^aaaa0001',
   ])
   yield* write('terminal.md', ['---', 'work: plan', 'id: pn000002', 'workstream: ws000001', '---', '# Terminal'])
+
   return { root, database: path.join(yield* fs.makeTempDirectoryScoped(), 'workstream.db') }
 })
 
@@ -53,7 +57,7 @@ describe('workstream thread links', () => {
     Effect.gen(function* () {
       const scratch = yield* scratchRepository
       yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([exposureBase, layoutPlugin(), workstreamPlugin()])
+        const kernel = yield* makeKernel([exposureBase, uiHostPlugin(), workstreamPlugin()])
         assert.deepStrictEqual(yield* kernel.invoke(uiContextCards, { threadId: 't1' }), [], 'no links: no card')
         yield* TestClock.setTime(1_000)
         const linked = yield* kernel
@@ -96,7 +100,7 @@ describe('workstream thread links', () => {
     Effect.gen(function* () {
       const scratch = yield* scratchRepository
       yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([exposureBase, layoutPlugin(), workstreamPlugin()])
+        const kernel = yield* makeKernel([exposureBase, uiHostPlugin(), workstreamPlugin()])
         const unknown = yield* Effect.exit(kernel.invoke(workstreamLink, { threadId: 't1', root: scratch.root, nodes: ['pn000001', 'zzzz0009'] }))
         assert.isTrue(Exit.isFailure(unknown))
         assert.match(JSON.stringify(unknown), /zzzz0009/u)
@@ -112,7 +116,7 @@ describe('workstream thread links', () => {
       const one = yield* scratchRepository
       const two = yield* scratchRepository
       yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([exposureBase, layoutPlugin(), workstreamPlugin()])
+        const kernel = yield* makeKernel([exposureBase, uiHostPlugin(), workstreamPlugin()])
         yield* kernel.invoke(workstreamLink, { threadId: 't1', root: two.root, nodes: ['aaaa0001'] })
         const board = yield* kernel.invoke(workstreamBoard, { roots: [one.root, two.root, one.root], now: 1_000 })
         assert.deepStrictEqual(

@@ -82,6 +82,7 @@ const seed = Effect.gen(function* () {
   const work = path.join(root, 'plans', 'work')
   yield* fs.makeDirectory(work, { recursive: true })
   for (const [name, text] of Object.entries(files)) yield* fs.writeFileString(path.join(work, name), text)
+
   return { home, root }
 })
 

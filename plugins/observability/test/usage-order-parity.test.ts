@@ -1,19 +1,10 @@
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, Layer, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import {
-  memoryUsageStore,
-  UsageQuery,
-  type UsageRecordInput,
-  type UsageReport,
-  type UsageStore,
-  sqlUsageStore,
-  usagePlugin,
-  usageRecord,
-  usageReport,
-} from '../src/index.ts'
+import { UsageQuery, type UsageRecordInput, type UsageReport, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
+import { memoryUsageStore, type UsageStore, sqlUsageStore, usagePlugin } from '../src/index.ts'
 
 /**
  * Both stores answer one shared group report (`usage.report`), so their group order is part of that report's contract:
@@ -68,6 +59,7 @@ const bothStores = (rows: ReadonlyArray<UsageRecordInput>, groupBy: UsageGroupBy
   Effect.gen(function* () {
     const memory = yield* reportOn(memoryUsageStore, rows, groupBy)
     const sql = yield* reportOn(sqlStore, rows, groupBy)
+
     return { memory, sql }
   })
 

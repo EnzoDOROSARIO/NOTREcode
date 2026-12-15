@@ -7,7 +7,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
-import { Clock, Effect, Schema, Stream } from 'effect'
+import { Clock, Effect, Record, Schema, Stream } from 'effect'
 import { processesFollow, processesList, processesShutdown, processesStop } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
@@ -52,6 +52,7 @@ export class LoadProcessRows extends Command.Service<LoadProcessRows>()('process
     Effect.gen(function* () {
       const client = yield* KernelClient
       const threadId = (yield* IslandParams).threadId ?? ''
+
       return () =>
         threadId === ''
           ? Effect.succeed(ProcessRowsMessage.Loaded({ threadId, rows: [], now: 0 }))
@@ -86,6 +87,7 @@ export class RestartSupervisor extends Command.Service<RestartSupervisor>()('pro
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(processesShutdown, { confirm: true }).pipe(
           Effect.match({
@@ -102,6 +104,7 @@ export class StopProcessRow extends Command.Service<StopProcessRow>()('process-r
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name }: { readonly name: string }) =>
         client.invoke(processesStop, { name }).pipe(
           Effect.match({
@@ -196,32 +199,31 @@ const rowView = Def.fragment((h, model: Model, row: Row) => {
           .children(TextKit.duration({ millis: model.now - row.startedAt })),
         openIn('open'),
       ),
-      open
-        ? h.div.class(classes(stackRow.body, phoneTargets)).children(
-            h.pre
-              .class(stackRow.tail)
-              .attr('data-process-row-part', 'output')
-              .children(lastLines(model.output[row.name] ?? '')),
-            h.div.class(stackRow.foot).children(
-              h.span.class(stackRow.footStart).children('Started by this thread'),
-              h.button
-                .attr('type', 'button')
-                .class(stackRow.action)
-                .attr('data-process-row-action', 'open-foot')
-                .attr('aria-label', `Open ${row.name} in Processes`)
-                .on('click', ProcessRowsMessage.PressedOpen({ name: row.name }))
-                .children('Open in Processes'),
-              h.button
-                .attr('type', 'button')
-                .class(stackRow.action)
-                .attr('data-process-row-action', 'stop')
-                .attr('aria-label', `Stop ${row.name}`)
-                .disabled(model.stopping.includes(row.name))
-                .on('click', ProcessRowsMessage.PressedStop({ name: row.name }))
-                .children('Stop'),
-            ),
-          )
-        : null,
+      open &&
+        h.div.class(classes(stackRow.body, phoneTargets)).children(
+          h.pre
+            .class(stackRow.tail)
+            .attr('data-process-row-part', 'output')
+            .children(lastLines(model.output[row.name] ?? '')),
+          h.div.class(stackRow.foot).children(
+            h.span.class(stackRow.footStart).children('Started by this thread'),
+            h.button
+              .attr('type', 'button')
+              .class(stackRow.action)
+              .attr('data-process-row-action', 'open-foot')
+              .attr('aria-label', `Open ${row.name} in Processes`)
+              .on('click', ProcessRowsMessage.PressedOpen({ name: row.name }))
+              .children('Open in Processes'),
+            h.button
+              .attr('type', 'button')
+              .class(stackRow.action)
+              .attr('data-process-row-action', 'stop')
+              .attr('aria-label', `Stop ${row.name}`)
+              .disabled(model.stopping.includes(row.name))
+              .on('click', ProcessRowsMessage.PressedStop({ name: row.name }))
+              .children('Stop'),
+          ),
+        ),
     )
 })
 
@@ -239,7 +241,7 @@ export const ProcessRowsNoDeps = Def.make({
         // A process that stopped leaves the stack, and its fold and output with it.
         open: $.model.open.filter(name => names.has(name)),
         stopping: $.model.stopping.filter(name => names.has(name)),
-        output: Object.fromEntries(Object.entries($.model.output).filter(([name]) => names.has(name))),
+        output: Record.filter($.model.output, (_, name) => names.has(name)),
       })
     },
     Failed: ($, { message }) => $.evolve({ error: message, stopping: [], restart: 'none' }),
@@ -272,18 +274,17 @@ export const ProcessRowsNoDeps = Def.make({
       .class(styles.rows)
       .children(
         ...model.rows.map(row => rowView(h, model, row)),
-        model.error === '' ? null : h.p.class(inlineError).attr('role', 'alert').attr('data-process-rows-error', '').children(model.error),
-        model.restart === 'none'
-          ? null
-          : h.div.class(phoneTargets).children(
-              h.button
-                .attr('type', 'button')
-                .class(stackRow.action)
-                .attr('data-process-rows-action', 'restart-supervisor')
-                .disabled(model.restart === 'restarting')
-                .on('click', ProcessRowsMessage.PressedRestart())
-                .children(model.restart === 'restarting' ? 'Restarting supervisor…' : 'Restart supervisor'),
-            ),
+        model.error !== '' && h.p.class(inlineError).attr('role', 'alert').attr('data-process-rows-error', '').children(model.error),
+        model.restart !== 'none' &&
+          h.div.class(phoneTargets).children(
+            h.button
+              .attr('type', 'button')
+              .class(stackRow.action)
+              .attr('data-process-rows-action', 'restart-supervisor')
+              .disabled(model.restart === 'restarting')
+              .on('click', ProcessRowsMessage.PressedRestart())
+              .children(model.restart === 'restarting' ? 'Restarting supervisor…' : 'Restart supervisor'),
+          ),
       ),
 })
 

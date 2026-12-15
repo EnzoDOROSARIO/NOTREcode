@@ -1,7 +1,7 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { RunState, RunStates, runsGet, runsWatch } from '@notrecode/runs'
 import { type Message, messagesWatch, participantKinds } from '@notrecode/threads/contracts'
-import { Effect, Option, Ref, Schema, Stream } from 'effect'
+import { Effect, Option, Record, Ref, Schema, Stream } from 'effect'
 import { SourceFailed, type SourceEvent } from '../contracts.ts'
 import { triggerSource } from '../source.ts'
 import { type Json, Template } from '../template.ts'
@@ -23,19 +23,19 @@ const RunConfig = Schema.Struct({
 })
 type RunConfig = typeof RunConfig.Type
 
-const runData = (runId: string) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const run = yield* kernel.invoke(runsGet, { runId })
-    return {
-      runId: run.runId,
-      kind: run.kind,
-      threadId: run.threadId,
-      state: run.state,
-      reason: run.reason,
-      output: Template.bounded(run.output ?? null, 2_000),
-    }
-  })
+const runData = Effect.fn('data run')(function* (runId: string) {
+  const kernel = yield* Kernel
+  const run = yield* kernel.invoke(runsGet, { runId })
+
+  return {
+    runId: run.runId,
+    kind: run.kind,
+    threadId: run.threadId,
+    state: run.state,
+    reason: run.reason,
+    output: Template.bounded(run.output ?? null, 2_000),
+  }
+})
 
 /** What a run event carries: one run, or every listed run of a batched "all done" event. */
 const RunEventData = Schema.Struct({
@@ -81,9 +81,10 @@ export const runSource = triggerSource({
           const settledBefore = Template.objectOf(previous['settled'] ?? null)
           const state = yield* Ref.make({
             after: Object.fromEntries(runIds.map(runId => [runId, numberAt(after, runId) ?? 0])),
-            settled: Object.fromEntries(Object.entries(settledBefore).filter(([, value]) => typeof value === 'string')),
+            settled: Record.filter(settledBefore, value => typeof value === 'string'),
             emitted: previous['emitted'] === true,
           })
+
           const cursorOf = Effect.map(Ref.get(state), current => ({ after: current.after, settled: current.settled, emitted: current.emitted }) satisfies Json)
           const perRun = (runId: string) =>
             Stream.unwrap(
@@ -110,7 +111,11 @@ export const runSource = triggerSource({
                         return Option.some<SourceEvent>({ key: null, subject: null, summary: '', data: null, cursor: yield* cursorOf, checkpoint: true })
                       yield* Ref.update(state, current => ({ ...current, emitted: true }))
                       const runs = yield* Effect.forEach(runIds, runData)
-                      const counts = runs.reduce<Record<string, number>>((tally, run) => ({ ...tally, [run.state]: (tally[run.state] ?? 0) + 1 }), {})
+
+                      const counts = runs.reduce<Record.ReadonlyRecord<string, number>>(
+                        (tally, run) => ({ ...tally, [run.state]: (tally[run.state] ?? 0) + 1 }),
+                        {},
+                      )
                       return Option.some<SourceEvent>({
                         key: `runs:all:${runIds.toSorted().join(',')}`,
                         subject: null,
@@ -140,6 +145,7 @@ export const runSource = triggerSource({
           const cursor = { after: event.cursor }
           if (event.event._tag !== 'Lifecycle' || !watched(event.event.state)) return Option.none<SourceEvent>()
           const data = yield* runData(event.runId)
+
           if ((config.kind !== undefined && data.kind !== config.kind) || (config.threadId !== undefined && data.threadId !== config.threadId))
             return Option.some<SourceEvent>({ key: null, subject: null, summary: '', data: null, cursor, checkpoint: true })
           return Option.some<SourceEvent>({
@@ -406,19 +412,19 @@ const outcomePlugins = (outcome: ReloadOutcome): ReadonlyArray<string> => [
  * for a reload that happened before it was created. `plugins.history` (whose entries carry `at`) is the only timestamp
  * available: an outcome naming an old entry, or naming none while nothing at all happened since, is history.
  */
-const historyBefore = (createdAt: number) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const entries = yield* kernel.invokeEncoded('plugins.history', {}).pipe(
-      Effect.flatMap(encoded => decodedHistory(encoded)),
-      // A kernel without the plugin host has no outcomes either: the stream below is where that shows.
-      Effect.orElseSucceed((): ReadonlyArray<{ readonly id: number; readonly at: number }> => []),
-    )
-    return {
-      old: new Set(entries.filter(entry => entry.at < createdAt).map(entry => entry.id)),
-      quiet: entries.every(entry => entry.at < createdAt),
-    }
-  })
+const historyBefore = Effect.fn('history before')(function* (createdAt: number) {
+  const kernel = yield* Kernel
+  const entries = yield* kernel.invokeEncoded('plugins.history', {}).pipe(
+    Effect.flatMap(encoded => decodedHistory(encoded)),
+    // A kernel without the plugin host has no outcomes either: the stream below is where that shows.
+    Effect.orElseSucceed((): ReadonlyArray<{ readonly id: number; readonly at: number }> => []),
+  )
+
+  return {
+    old: new Set(entries.filter(entry => entry.at < createdAt).map(entry => entry.id)),
+    quiet: entries.every(entry => entry.at < createdAt),
+  }
+})
 
 const pluginSummary = (outcome: ReloadOutcome) => {
   const named = outcomePlugins(outcome)
@@ -461,6 +467,7 @@ export const pluginSource = triggerSource({
       Effect.gen(function* () {
         const kernel = yield* Kernel
         const history = yield* historyBefore(context.createdAt)
+
         const old = (outcome: ReloadOutcome) => (outcome.entry === undefined ? history.quiet : history.old.has(outcome.entry))
         return kernel.streamEncoded('plugins.outcomes', {}).pipe(
           Stream.mapEffect(encoded =>

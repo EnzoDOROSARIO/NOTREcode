@@ -1,4 +1,4 @@
-import type { Participant, ScopeChain } from '@notrecode/kernel'
+import type { Participant, ScopeChain } from '@notrecode/kernel/invocation'
 import { Context, Effect, Layer } from 'effect'
 import { Unauthenticated } from './errors.ts'
 

@@ -16,6 +16,7 @@ export const git = (cwd: string, ...args: ReadonlyArray<string>) =>
         )
         const [code, output] = yield* Effect.all([handle.exitCode, handle.all.pipe(Stream.decodeText, Stream.mkString)], { concurrency: 'unbounded' })
         if (Number(code) !== 0) return yield* Effect.die(new Error(`git ${args.join(' ')} exited ${code}: ${output}`))
+
         return output.trim()
       }),
     )
@@ -44,5 +45,6 @@ export const behindCheckout = (incoming: ReadonlyArray<string>) =>
       yield* git(origin, 'commit', '--quiet', '-m', message)
     }
     yield* git(checkout, 'fetch', '--quiet', 'origin', 'main')
+
     return checkout
   })

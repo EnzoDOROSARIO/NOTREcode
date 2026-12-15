@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { assert, describe, it } from '@effect/vitest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Clock, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
@@ -24,6 +24,7 @@ const ledgerOf = (file: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const text = yield* fs.readFileString(file).pipe(Effect.option)
+
     if (Option.isNone(text)) return []
     return Option.getOrElse(decodeLedger(text.value), () => [])
   })

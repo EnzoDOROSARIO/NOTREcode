@@ -1,4 +1,4 @@
-import type { KernelShape } from '@notrecode/kernel'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { Duration, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 
@@ -64,16 +64,16 @@ const trustedPassKeysFile = 'tooling/cache/trusted-keys.json'
  * all mean no pass counts, so the gate runs every check. A read never fails a landing, which is why the answer is a list
  * and not an error.
  */
-export const readTrustedPassKeys = (project: string): Effect.Effect<ReadonlyArray<TrustedPassKey>> =>
-  Effect.gen(function* () {
-    const [files, path] = yield* Effect.all([Effect.serviceOption(FileSystem.FileSystem), Effect.serviceOption(Path.Path)])
-    if (Option.isNone(files) || Option.isNone(path) || project.trim().length === 0) return []
-    const text = yield* files.value.readFileString(path.value.join(project, trustedPassKeysFile)).pipe(Effect.option)
-    return Option.match(text, {
-      onNone: () => [],
-      onSome: content => Option.match(decodeTrustedKeys(content), { onNone: () => [], onSome: document => document.keys }),
-    })
+export const readTrustedPassKeys = Effect.fn('trusted pass keys read')(function* (project: string): Effect.fn.Return<ReadonlyArray<TrustedPassKey>> {
+  const [files, path] = yield* Effect.all([Effect.serviceOption(FileSystem.FileSystem), Effect.serviceOption(Path.Path)])
+  if (Option.isNone(files) || Option.isNone(path) || project.trim().length === 0) return []
+  const text = yield* files.value.readFileString(path.value.join(project, trustedPassKeysFile)).pipe(Effect.option)
+
+  return Option.match(text, {
+    onNone: () => [],
+    onSome: content => Option.match(decodeTrustedKeys(content), { onNone: () => [], onSome: document => document.keys }),
   })
+})
 
 /** One stored entry as `cache.get` answers it: the body byte for byte, because a signature covers those bytes. */
 const StoredEntry = Schema.Struct({ key: Schema.String, body: Schema.String, storedAt: Schema.Number })
@@ -131,6 +131,7 @@ const crypto = Layer.mergeAll(Digest.layerWebCrypto, Signature.layerWebCrypto.pi
 export const passKey = Effect.fn('integration queue cache key')(function* (input: { readonly treeHash: string; readonly checkId: string }) {
   const digest = yield* Digest.Digest
   const hash = yield* digest.digestHex(Digest.sha256, encoder.encode(`${passKeyVersion}\n${input.treeHash}\n${input.checkId}`))
+
   return `${passKeyVersion}-${hash}`
 })
 
@@ -159,6 +160,7 @@ const cachedPass = Effect.fn('integration queue cache pass')(function* (input: {
     const publicKey = yield* Signature.publicKey(Signature.ed25519, fromBase64(known.publicKey))
     return yield* service.verify(publicKey, fromBase64(signature), signedBytes(entry))
   }).pipe(Effect.orElseSucceed(() => false))
+
   return valid ? Option.some({ checkId: entry.task, signer, at: entry.at } satisfies CachedPass) : Option.none<CachedPass>()
 })
 
@@ -218,6 +220,7 @@ const consult = Effect.fn('integration queue cache consult')(function* (input: C
           const stored = Schema.decodeUnknownOption(StoredEntry)(answer.success)
           if (Option.isNone(stored)) return { checkId, pass: Option.none<CachedPass>(), trouble: null }
           const pass = yield* cachedPass({ body: stored.value.body, key, checkId, trusted: input.trusted })
+
           return { checkId, pass, trouble: null }
         }),
       { concurrency: 'unbounded' },
