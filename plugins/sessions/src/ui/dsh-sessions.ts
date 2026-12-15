@@ -10,6 +10,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { shellChannel } from '@notrecode/web-plugin/shell-channel'
 import { Clock, Effect, Schema, Stream } from 'effect'
 import { DshSession, sessionsDshWatch } from '../contracts.ts'
+import { PortablePaths } from '@notrecode/host/paths'
 
 /**
  * The thread list's DSH group (`sidebar.sections`): DSH's own sessions under the list, newest first, as the list draws
@@ -122,7 +123,7 @@ const styles = {
 }
 
 /** The folder's last name, as the list's second line names a project. */
-const folderName = (cwd: string | null): string => (cwd === null ? '' : (cwd.split(/[\\/]/u).findLast(part => part !== '') ?? cwd))
+const folderName = (cwd: string | null): string => (cwd === null ? '' : PortablePaths.lastSegment(cwd))
 
 const DshSessionsDef = Html.component({ name: 'DshSessions', model: Model, message: DshSessionsMessage, events: IslandEvents })
 

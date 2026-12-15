@@ -44,6 +44,7 @@ const ProjectRow = Schema.Struct({
   position: Schema.NullOr(Schema.Number),
 })
 const UsageRow = Schema.Struct({ path: Schema.String, last_used: Schema.Number, open: Schema.Number })
+const decodePathRows = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ path: Schema.String })))
 const decodeProjectRows = Schema.decodeUnknownEffect(Schema.Array(ProjectRow))
 const decodeUsageRows = Schema.decodeUnknownEffect(Schema.Array(UsageRow))
 
@@ -51,11 +52,7 @@ const storageFailure = (cause: { readonly message: string }) =>
   new ThreadsStorageFailure({ message: cause.message, hint: 'Check the server can write its database, then retry.' })
 
 /** A folder's last name, whichever separator its platform wrote (`/home/me/app`, `C:\Users\me\app`). */
-const nameOf = (path: string): string =>
-  path
-    .split(/[\\/]/u)
-    .filter(segment => segment !== '')
-    .at(-1) ?? path
+const nameOf = PortablePaths.lastSegment
 
 /** Every known project, newest use first: the added ones and the folders threads name, minus the removed ones. */
 const listProjects = (sql: SqlClient.SqlClient) =>
@@ -132,6 +129,9 @@ const expand = (files: Files, typed: string): string => {
   if (typed.startsWith('~/') || typed.startsWith('~\\')) return files.path.join(files.home, typed.slice(2))
   return typed
 }
+
+/** A Windows file system ignores case, so `C:\Dev\app` and `c:\dev\app` are one folder there; elsewhere the spelling is the identity. */
+const samePath = (windows: boolean, left: string, right: string) => (windows ? left.toLowerCase() === right.toLowerCase() : left === right)
 
 /**
  * A folder path without the separator a person typed at its end (`~/dev/app/`, `C:\Users\me\app\`), so one folder is
@@ -253,11 +253,15 @@ const add = Effect.fn('projects add')(function* (context: ProjectsContext, typed
   const directory = yield* directoryAt(files.value, typed)
   yield* refuseOutsideProjects(context, files.value, directory.real)
   const at = yield* Clock.currentTimeMillis
-  yield* context.sql`INSERT INTO projects (path, added_at, removed_at) VALUES (${directory.named}, ${at}, NULL)
+  // The spelling a project was first stored with stays: adding `c:\dev\app` again reuses `C:\Dev\app`.
+  const windows = files.value.path.sep === '\\'
+  const stored = yield* context.sql`SELECT path FROM projects`.pipe(Effect.flatMap(decodePathRows), Effect.mapError(storageFailure))
+  const path = stored.find(row => samePath(windows, row.path, directory.named))?.path ?? directory.named
+  yield* context.sql`INSERT INTO projects (path, added_at, removed_at) VALUES (${path}, ${at}, NULL)
       ON CONFLICT (path) DO UPDATE SET added_at = ${at}, removed_at = NULL`.pipe(Effect.mapError(storageFailure))
   const known = yield* listProjects(context.sql)
-  const project = known.find(each => each.path === directory.named)
-  return project ?? { path: directory.named, name: nameOf(directory.named), addedAt: at, lastUsedAt: at, threads: 0, position: null }
+  const project = known.find(each => each.path === path)
+  return project ?? { path, name: nameOf(path), addedAt: at, lastUsedAt: at, threads: 0, position: null }
 })
 
 const remove = Effect.fn('projects remove')(function* (context: ProjectsContext, typed: string) {
@@ -267,8 +271,13 @@ const remove = Effect.fn('projects remove')(function* (context: ProjectsContext,
     onSome: each => withoutTrailingSeparator(each.path.normalize(expand(each, typed.trim()))),
   })
   const known = yield* listProjects(context.sql)
-  // A project an earlier build stored with its trailing separator (`C:\…\app\`) is the same folder.
-  const stored = known.find(project => project.path === path || withoutTrailingSeparator(project.path) === path)?.path
+  const stored = known.find(project =>
+    samePath(
+      Option.exists(files, each => each.path.sep === '\\'),
+      project.path,
+      path,
+    ),
+  )?.path
   if (stored === undefined) return { path, removed: false }
   const at = yield* Clock.currentTimeMillis
   yield* context.sql`INSERT INTO projects (path, added_at, removed_at) VALUES (${stored}, NULL, ${at})

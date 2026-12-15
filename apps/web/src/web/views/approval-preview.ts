@@ -1,3 +1,4 @@
+import { PortablePaths } from '@notrecode/host/paths'
 import { Schema } from 'effect'
 
 /**
@@ -43,9 +44,12 @@ const decodeFields = Schema.decodeUnknownOption(Fields)
  */
 export const shortPath = (options: { readonly path: string; readonly cwd?: string | null }): string => {
   const { path, cwd } = options
-  if (cwd !== undefined && cwd !== null && cwd !== '' && path.startsWith(`${cwd}/`)) return path.slice(cwd.length + 1)
-  if (!path.startsWith('/')) return path
-  const parts = path.split('/').filter(part => part !== '')
+  if (cwd !== undefined && cwd !== null && cwd !== '' && PortablePaths.isAbsolute(path)) {
+    const inside = PortablePaths.relativeInside(path, cwd)
+    if (inside !== undefined && inside !== '') return inside
+  }
+  if (!PortablePaths.isAbsolute(path)) return path
+  const parts = path.split(/[\\/]/u).filter(part => part !== '')
   return parts.length <= 2 ? path : `…/${parts.slice(-2).join('/')}`
 }
 
@@ -55,7 +59,7 @@ const lines = (text: string, sign: PreviewLine['sign']): ReadonlyArray<PreviewLi
 
 /** A path that leaves the project: absolute outside the working directory, or climbing out of it. */
 const outside = (path: string, cwd: string | null) =>
-  path.startsWith('../') || path.includes('/../') || (path.startsWith('/') && (cwd === null || !path.startsWith(`${cwd}/`)))
+  /(?:^|[\\/])\.\.[\\/]/u.test(path) || (PortablePaths.isAbsolute(path) && (cwd === null || PortablePaths.relativeInside(path, cwd) === undefined))
 
 /** Commands that lose work no undo brings back. */
 const destructive = /\brm\s+-[a-z]*[rf]|\bgit\s+(push\s+.*--force|reset\s+--hard|clean\s+-[a-z]*f)|\bsudo\b|\bmkfs\b|\bdd\s+if=/u

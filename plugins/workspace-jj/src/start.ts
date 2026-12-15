@@ -16,6 +16,7 @@ import {
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
 import { resolveProject } from './project.ts'
+import { PortablePaths } from '@notrecode/host/paths'
 
 /** A picker shows the newest bases; a repository with thousands of bookmarks is searched by typing in the terminal. */
 const maxBases = 50
@@ -194,7 +195,7 @@ export const startContributions = ({ sql, jj, git, fs, path, base }: StartDepend
       const byHead = new Map(rows(revisions).map(cells => [cells[0] ?? '', revisionAt(cells, 1)]))
       return yield* Effect.forEach(trees, tree =>
         Effect.map(real(tree.path), path => ({
-          name: tree.branch ?? path.split(/[\\/]/u).at(-1) ?? path,
+          name: tree.branch ?? PortablePaths.lastSegment(path),
           path,
           ...(byHead.get(tree.head) ?? { date: null, author: '', description: '' }),
         })),

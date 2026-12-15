@@ -1188,6 +1188,36 @@ describe('the Files panel anywhere on the machine', () => {
     }),
   )
 
+  it.effect('opens a typed Windows path: a drive path is machine-wide, never a workspace path, and reads from ~ under the home', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      const query = Locator.attr('data-files-query')
+      const typed = 'C:\\Users\\me\\notes\\checklist.md'
+      s.type(query, typed)
+        .keydown(query, 'Enter')
+        .expectExact(OpenPath.make({ thread: 't1', path: typed }))
+        .resolve(
+          OpenPath,
+          FilesMessage.OpenedAny({
+            requested: typed,
+            path: typed,
+            home: 'C:\\Users\\me',
+            insideWorkspace: false,
+            kind: 'text',
+            text: '# Today\n',
+            mediaType: null,
+            base64: null,
+            bytes: 9,
+          }),
+        )
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: typed, text: '# Today\n', lines: null }))
+        .expect(Locator.attr('data-files-crumb', 'C:\\Users\\me'))
+        .toHaveText('~')
+        .expect(Locator.attr('data-files-crumb', 'C:/Users/me/notes'))
+        .toHaveText('notes')
+    }),
+  )
+
   it.effect('browses from a volume: Browse… lists home and the volumes, a folder opens in the tree, a file opens read-only', () =>
     Effect.gen(function* () {
       const s = yield* opened()

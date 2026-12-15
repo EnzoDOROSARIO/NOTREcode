@@ -14,6 +14,7 @@ import { checksGet } from '@notrecode/project-checks/contracts'
 import { IntegrationEntry, integrationsCancel, integrationsList, integrationsMove, integrationsRetry, integrationsWatch, isCancellable } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { threadsGet } from '@notrecode/threads/contracts'
+import { PortablePaths } from '@notrecode/host/paths'
 
 /**
  * The Landing queue panel (work order NN1): until now the integration queue was a set of generated commands with no
@@ -341,7 +342,7 @@ const titleOf = (titles: Readonly<Record<string, string>>, entry: QueueEntry): s
   titles[entry.thread] ?? entry.description ?? `thread ${entry.thread.slice(0, 8)}`
 
 /** `/home/me/fleet/notre-live-proj` + `main` → `notre-live-proj › main`: the full target stays in the chip's tip. */
-const targetLabel = (entry: QueueEntry): string => `${entry.project.split(/[\\/]/u).findLast(part => part !== '') ?? entry.project} › ${entry.base}`
+const targetLabel = (entry: QueueEntry): string => `${PortablePaths.lastSegment(entry.project)} › ${entry.base}`
 
 /** `12s`, `4m 05s`, `1h 02m`: how long a step took. */
 const duration = (millis: number): string => {

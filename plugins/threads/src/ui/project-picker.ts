@@ -6,6 +6,7 @@ import { threadsGet } from '../contracts.ts'
 import { Effect, Schema, Stream } from 'effect'
 import { classes, phoneTargets, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
+import { PortablePaths } from '@notrecode/host/paths'
 import { folderPicker } from '@notrecode/web-plugin/folder-picker'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
@@ -71,7 +72,7 @@ const pick = (path: string) => `pick:${path}`
 const open = (path: string) => `open:${path}`
 
 /** `/…`, `~…`, or a Windows path (`C:\…`, `\\server\share`). */
-const isTypedPath = (query: string) => query.startsWith('/') || query.startsWith('~') || query.startsWith('\\') || /^[A-Za-z]:/u.test(query)
+const isTypedPath = (query: string) => query.startsWith('~') || PortablePaths.isAbsolute(query)
 
 /** The last separator of a typed path, `/` or the `\` a Windows path uses. */
 const lastSeparator = (path: string) => Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
@@ -104,11 +105,11 @@ const browseRequest = (query: string) => {
   return typed.leaf.startsWith('.') ? `${typed.directory}.` : typed.directory
 }
 
-/** `~` for the home folder, so a row reads `~/dev/maocode`, never `/Users/me/dev/notrecode`. */
+/** `~` for the home folder, so a row reads `~/dev/maocode`, never `/Users/me/dev/notrecode`; after the `~` a Windows server's `\` reads `/`, which it accepts and expands. */
 const tilde = (path: string, home: string) => {
   if (home === '' || home === '/') return path
   if (path === home) return '~'
-  return path.startsWith(`${home}/`) || path.startsWith(`${home}\\`) ? `~${path.slice(home.length)}` : path
+  return path.startsWith(`${home}/`) || path.startsWith(`${home}\\`) ? `~${path.slice(home.length).replace(/\\/gu, '/')}` : path
 }
 
 /** What `runtime.info` says of the server's own folder, the one field the picker reads. */

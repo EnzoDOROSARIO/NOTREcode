@@ -18,6 +18,23 @@ describe('paths written on one platform and read on any', () => {
     for (const path of ['src/a.ts', 'a\\b.ts', '.', '../x', '~/dev', 'C', '']) assert.isFalse(PortablePaths.isAbsolute(path), path)
   })
 
+  it('reads a folder’s last name whichever separator wrote it', () => {
+    assert.strictEqual(PortablePaths.lastSegment('/home/me/app'), 'app')
+    assert.strictEqual(PortablePaths.lastSegment('C:\\Users\\me\\app\\'), 'app')
+    assert.strictEqual(PortablePaths.lastSegment('C:/Users/me/app//'), 'app')
+    assert.strictEqual(PortablePaths.lastSegment('/'), '/')
+    assert.strictEqual(PortablePaths.lastSegment('app'), 'app')
+  })
+
+  it('tells what lies inside a folder with either separator, and ignores case on a Windows drive only', () => {
+    assert.strictEqual(PortablePaths.relativeInside('/work/app/src/a.ts', '/work/app'), 'src/a.ts')
+    assert.isUndefined(PortablePaths.relativeInside('/work/application/a.ts', '/work/app'))
+    assert.isUndefined(PortablePaths.relativeInside('/WORK/app/a.ts', '/work/app'))
+    assert.strictEqual(PortablePaths.relativeInside('C:\\Users\\me\\app\\src\\a.ts', 'C:\\Users\\me\\app'), 'src/a.ts')
+    assert.strictEqual(PortablePaths.relativeInside('c:/users/ME/app/a.ts', 'C:\\Users\\me\\app'), 'a.ts')
+    assert.isUndefined(PortablePaths.relativeInside('C:\\Windows\\system32\\x', 'C:\\Users\\me\\app'))
+  })
+
   it('knows a Bun binary’s embedded files on every platform, as a path or a URL', () => {
     for (const inside of [
       '/$bunfs/root/notre',

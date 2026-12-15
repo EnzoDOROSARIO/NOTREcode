@@ -1,6 +1,7 @@
 import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
+import { PortablePaths } from '@notrecode/host/paths'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { ColumnHandle } from '@notrecode/web-plugin/column-handle'
 import { type MarkdownRefs, markdownNodes } from '@notrecode/web-plugin/markdown'
@@ -856,10 +857,15 @@ const loadingDir: DirState = { status: 'loading', entries: [], truncated: false,
 const clearedQuery = { query: '', results: [], resultCursor: 0, resultsError: '' } as const
 
 /** Whether Go to file's text names a place on the machine rather than a workspace path (VS Code's Quick Open does both). */
-const isAnyPath = (typed: string) => typed.startsWith('/') || typed === '~' || typed.startsWith('~/')
+const isAnyPath = (typed: string) => PortablePaths.isAbsolute(typed) || typed === '~' || typed.startsWith('~/')
 
 /** The folder holding an absolute path; `/` for the root itself. */
-const anyFolderOf = (path: string) => (path === '/' ? '/' : path.slice(0, Math.max(1, path.lastIndexOf('/'))))
+const anyFolderOf = (path: string) => {
+  const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  if (cut < 0) return path
+  // `C:\x` lists the drive's root `C:/`, not the drive-relative `C:`.
+  return /^[A-Za-z]:$/u.test(path.slice(0, cut)) ? `${path.slice(0, cut)}/` : path.slice(0, Math.max(1, cut))
+}
 
 /**
  * The folders opened on this device, newest first: VS Code's Open Recent is per profile, and nothing is written on the
@@ -2235,14 +2241,13 @@ const treeClass = (model: FilesModel) => {
  * it, each with the absolute path it opens. The last two folders stay when a narrow column cannot hold them all.
  */
 const machineCrumbs = (absolute: string, home: string) => {
-  const underHome = home !== '' && home !== '/' && (absolute === home || absolute.startsWith(`${home}/`))
-  const base = underHome ? home : ''
-  const rest = absolute
-    .slice(base.length)
-    .split('/')
-    .filter(segment => segment !== '')
+  const inHome = home !== '' && home !== '/' ? PortablePaths.relativeInside(absolute, home) : undefined
+  const drive = /^[A-Za-z]:/u.exec(absolute)?.[0]
+  const base = inHome === undefined ? (drive ?? '') : home.replace(/\\/gu, '/')
+  const rest = (inHome ?? absolute.slice(drive?.length ?? 0)).split(/[\\/]/u).filter(segment => segment !== '')
   const folders = rest.map((segment, index) => ({ segment, path: `${base}/${rest.slice(0, index + 1).join('/')}` }))
-  return { root: underHome ? { label: '~', path: home } : { label: '/', path: '/' }, folders }
+  const root = inHome !== undefined ? { label: '~', path: home } : drive === undefined ? { label: '/', path: '/' } : { label: drive, path: `${drive}/` }
+  return { root, folders }
 }
 
 /** The browsed folder as one button per folder of its absolute path (Finder's column title, GitHub's breadcrumbs). */
@@ -2689,7 +2694,7 @@ const queryField = (h: H, model: FilesModel) =>
     model.query === '' ? h.kbd.attr('aria-hidden', 'true').class(styles.kbd).children('⌘P') : null,
   )
 
-const folderOf = (path: string) => (path.startsWith('/') ? anyFolderOf(path) : path.slice(0, Math.max(0, path.lastIndexOf('/'))))
+const folderOf = (path: string) => (PortablePaths.isAbsolute(path) ? anyFolderOf(path) : path.slice(0, Math.max(0, path.lastIndexOf('/'))))
 const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 
 /** The ranked paths, name first and its folder dimmed after it (VS Code's Quick Open rows); `:42` offers its line. */
@@ -2769,7 +2774,7 @@ const results = (h: H, model: FilesModel) => {
 const crumbs = (h: H, model: FilesModel) => {
   // An absolute path (opened anywhere on the machine) starts at `~` or `/`, and its folders browse there, not in the
   // workspace; only its last two folders stay, so the file's own name keeps its room.
-  const absolute = model.file.startsWith('/')
+  const absolute = PortablePaths.isAbsolute(model.file)
   const machine = absolute ? machineCrumbs(model.file, model.roots.home) : undefined
   const workspaceSegments = model.file.split('/')
   const name = (absolute ? machine?.folders.at(-1)?.segment : workspaceSegments.at(-1)) ?? ''
@@ -3044,7 +3049,7 @@ export const FilesNoDeps = FilesDef.make({
       const shown =
         file === ''
           ? started
-          : file.startsWith('/')
+          : PortablePaths.isAbsolute(file)
             ? openAnyPath(started.evolve({ pane: 'file' }), file)
             : openFile(started.evolve({ pane: 'file' }), file, line)
       return goto === true ? goToFile(shown) : shown
@@ -3070,7 +3075,7 @@ export const FilesNoDeps = FilesDef.make({
       view === 'source'
         ? $.evolve({ view }).run(filesUrl.save({ view: 'source' }))
         : $.evolve({ view, line: 0, findOpen: false, diff: false }).run(filesUrl.save({ view: '', line: '', diff: '' })),
-    ClickedLink: ($, { path, line }) => (path.startsWith('/') ? openAnyPath($, path) : pickPath($, { path, line, diff: false })),
+    ClickedLink: ($, { path, line }) => (PortablePaths.isAbsolute(path) ? openAnyPath($, path) : pickPath($, { path, line, diff: false })),
     ClickedChangesAs: ($, { as }) => $.evolve({ changesAs: as }).run(filesUrl.save({ changesAs: as === 'tree' ? 'tree' : '' })),
     ClickedChangeFolder: ($, { path }) => toggleFolder($.evolve({ cursor: path }), path),
     ClickedChangeMarker: ($, { index }) =>
@@ -3192,7 +3197,7 @@ export const FilesNoDeps = FilesDef.make({
       )
     },
     ClickedCrumb: ($, { path }) => {
-      if (path.startsWith('/')) return browseTo($, path)
+      if (PortablePaths.isAbsolute(path)) return browseTo($, path)
       const folders = path === '' ? [''] : [...ancestorsOf(`${path}/`)]
       const unlisted = folders.filter(folder => $.model.dirs[folder] === undefined)
       return $.evolve({

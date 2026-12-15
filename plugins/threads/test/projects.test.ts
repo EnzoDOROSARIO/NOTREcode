@@ -143,6 +143,27 @@ describe('projects', () => {
     }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 
+  // `C:\\Dev\\app` and `c:\\dev\\app` are one folder on a Windows server, so one project that keeps its first spelling.
+  it.live('on a Windows server a different case of a project path is the same project', () =>
+    Effect.gen(function* () {
+      const { home, path } = yield* scratchHome
+      if (path.sep !== '\\') return
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const notes = path.join(home, 'dev', 'notes')
+      const swapped = notes.replace(/[A-Za-z]/gu, letter => (letter === letter.toLowerCase() ? letter.toUpperCase() : letter.toLowerCase()))
+      assert.notStrictEqual(swapped, notes)
+      yield* kernel.invoke(projectsAdd, { path: notes }).pipe(Effect.provide(withHome(home)))
+      const again = yield* kernel.invoke(projectsAdd, { path: swapped }).pipe(Effect.provide(withHome(home)))
+      assert.strictEqual(again.path, notes, 'the first spelling stays')
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(projectsList, {})).projects.map(project => project.path),
+        [notes],
+      )
+      assert.isTrue((yield* kernel.invoke(projectsRemove, { path: swapped }).pipe(Effect.provide(withHome(home)))).removed)
+      assert.deepStrictEqual((yield* kernel.invoke(projectsList, {})).projects, [])
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
   it.live('a remote caller browses and adds only inside the known projects', () =>
     Effect.gen(function* () {
       const { home, path } = yield* scratchHome

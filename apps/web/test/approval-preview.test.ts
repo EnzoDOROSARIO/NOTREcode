@@ -15,6 +15,19 @@ describe('the approval card’s reading of a parked call', () => {
     assert.strictEqual(shortPath({ path: 'notes.txt', cwd }), 'notes.txt')
   })
 
+  it('a Windows path outside the project is flagged, one inside reads relative, in either separator', () => {
+    const win = 'C:\\Users\\me\\app'
+    assert.strictEqual(shortPath({ path: 'C:\\Users\\me\\app\\src\\a.ts', cwd: win }), 'src/a.ts')
+    assert.strictEqual(shortPath({ path: 'c:/users/me/app/a.ts', cwd: win }), 'a.ts')
+    assert.strictEqual(shortPath({ path: 'C:\\Windows\\system32\\drivers\\x' }), '…/drivers/x')
+    const risk = (path: string) => describeApproval({ operation: 'fs.write', label: 'Fs write', input: { path, content: 'x' }, cwd: win }).risk
+    assert.strictEqual(risk('C:\\Windows\\system32\\x'), 'Outside the project')
+    assert.strictEqual(risk('..\\other\\x'), 'Outside the project')
+    assert.strictEqual(risk('src\\..\\..\\x'), 'Outside the project')
+    assert.isNull(risk('C:\\Users\\me\\app\\src\\x'))
+    assert.isNull(risk('src\\x'))
+  })
+
   it('a write leads with Write and its file, previews its lines as additions, and is not risky inside the project', () => {
     const read = describeApproval({ operation: 'fs.write', label: 'Fs write', input: { path: 'notes.txt', content: 'plan\nretry three times\n' }, cwd })
     assert.deepInclude(read, { verb: 'Write', noun: 'a file', target: 'notes.txt', risk: null })

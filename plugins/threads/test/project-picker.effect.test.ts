@@ -48,6 +48,35 @@ describe('the folder picker', () => {
     }),
   )
 
+  it.effect('a Windows server: picking a folder after a typed ~/ keeps forward slashes, and the home folder still reads as ~', () =>
+    Effect.gen(function* () {
+      const winHome = 'C:\\Users\\me'
+      const s = yield* Story.make(ProjectPickerNoDeps, { id: 'windows-home', mode: 'add', project: '', threadId: '' })
+      s.send(PickerMessage.Toggled({ open: true }))
+        .expectExact(LoadProjects.make({ host: '' }))
+        .resolve(LoadProjects, PickerMessage.Loaded({ projects: [], server: '', home: winHome }))
+      s.send(PickerMessage.Typed({ value: '~/Documents/' })).expectExact(BrowseFolders.make({ query: '~/Documents/', host: '' }))
+      s.resolve(
+        BrowseFolders,
+        PickerMessage.Browsed({
+          query: '~/Documents/',
+          result: {
+            ...listing(`${winHome}\\Documents`, []),
+            home: winHome,
+            folders: [{ name: 'work', path: `${winHome}\\Documents\\work`, repository: false }],
+          },
+          error: '',
+        }),
+      )
+      s.send(PickerMessage.Picked({ value: `open:${winHome}\\Documents\\work` })).expectExact(BrowseFolders.make({ query: '~/Documents/work/', host: '' }))
+      assert.strictEqual(s.model.query, '~/Documents/work/')
+      s.resolve(
+        BrowseFolders,
+        PickerMessage.Browsed({ query: '~/Documents/work/', result: { ...listing(`${winHome}\\Documents\\work`, []), home: winHome }, error: '' }),
+      )
+    }),
+  )
+
   it.effect("a paired server's thread names its machine and never offers this machine's folders", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: 'server:cachyos/t1' })

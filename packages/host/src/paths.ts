@@ -45,8 +45,27 @@ const isAbsolute = (path: string): boolean => /^(?:[\\/]|[A-Za-z]:)/u.test(path)
  */
 const isInsideBinary = (pathOrUrl: string): boolean => /[\\/](?:\$|%24)bunfs[\\/]|[\\/](?:~|%7E)BUN[\\/]/iu.test(pathOrUrl)
 
+/** A folder or file's last name, whichever separator wrote the path and however many trailing ones it carries; the whole path when it has no name (`/`, `C:\`). */
+const lastSegment = (path: string): string => path.split(/[\\/]/u).findLast(part => part !== '') ?? path
+
+/**
+ * What follows `root` in `path`, with `/` separators, or `undefined` when `path` is not inside it. Either separator
+ * splits both, and a Windows drive path (`C:…`, `\\server\share`) compares case-insensitively like its file system.
+ */
+const relativeInside = (path: string, root: string): string | undefined => {
+  const parts = (value: string) => value.split(/[\\/]+/u).filter(part => part !== '' && part !== '.')
+  const windows = /^(?:[A-Za-z]:|\\\\)/u.test(root)
+  const same = (left: string, right: string) => (windows ? left.toLowerCase() === right.toLowerCase() : left === right)
+  const base = parts(root)
+  const target = parts(path)
+  if (target.length < base.length || !base.every((part, index) => same(part, target[index] ?? ''))) return undefined
+  return target.slice(base.length).join('/')
+}
+
 /** Paths that are written on one platform and read on any. */
 export class PortablePaths {
   static readonly isAbsolute = isAbsolute
+  static readonly lastSegment = lastSegment
+  static readonly relativeInside = relativeInside
   static readonly isInsideBinary = isInsideBinary
 }

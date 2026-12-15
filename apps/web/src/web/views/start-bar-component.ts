@@ -9,6 +9,7 @@ import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { HostCall } from '@notrecode/web-plugin/host-call'
 import { compactAge } from '../ui/compact-age.ts'
+import { PortablePaths } from '@notrecode/host/paths'
 
 /**
  * Where a new thread works, beside its folder chip on the new-thread page: t3code's run context ("Current checkout" /
@@ -319,7 +320,7 @@ interface Row {
 const metaOf = (entry: { readonly author: string; readonly description: string }) =>
   [entry.author, entry.description === '' ? '(no description)' : entry.description].filter(part => part !== '').join(' · ')
 
-const folderName = (project: string) => project.split(/[\\/]/u).findLast(part => part !== '') ?? project
+const folderName = PortablePaths.lastSegment
 
 const whereRows = (model: StartBarModel, props: typeof StartBarProps.Type): ReadonlyArray<Row> => {
   const options = model.options
