@@ -209,7 +209,7 @@ describe('the first-run card', () => {
   // QA 2026-12-12 #9: after Finish later the new-thread page drew a second full card, whose button sat under the composer.
   // Owner 2026-12-15: Continue setup tunnelled into the full page even with almost every step done; it opens what is left
   // in place, and the full page stays one link away.
-  it.effect('scene: after Finish later the card is one line whose Continue setup opens the steps left in place', () =>
+  it.effect('scene: after Finish later the card is one line whose count opens the steps left in place', () =>
     Effect.gen(function* () {
       const left: OnboardingReport = { ...given, resume: { screen: 'accounts', savedAt: 1 } }
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(left) })
@@ -218,7 +218,7 @@ describe('the first-run card', () => {
         .toExist()
         .expect(Locator.attr('id', 'onboarding-essentials'))
         .toBeAbsent()
-        .click(button('Continue setup'))
+        .click(button('4 left'))
         .expect(Locator.attr('data-onboarding-collapsed', ''))
         .toBeAbsent()
         .expect(Locator.text('Use the CLI logins already on this machine'))
@@ -228,13 +228,99 @@ describe('the first-run card', () => {
     }),
   )
 
+  /** The setup line after Finish later, over `steps`: what it shows is decided by the report alone. */
+  const line = (steps: ReadonlyArray<OnboardingStepStatus>) => {
+    const left: OnboardingReport = { complete: false, steps: [...steps], resume: { screen: 'accounts', savedAt: 1 } }
+    return HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(left) }).pipe(
+      Effect.map(s => s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: left }))),
+    )
+  }
+  const settled = (status: OnboardingStepStatus['status']) => essentials.map(each => ({ ...each, status }))
+  const plugins = step({
+    plugin: 'harness',
+    id: 'recommended-plugins',
+    title: 'Turn on the recommended plugins',
+    action: { operation: 'plugins.applyRecommended', input: {}, label: 'Enable', prompts: [] },
+  })
+
+  // Council 2026-12-15: the line names the next step to do, not a ratio of done ones.
+  it.effect('scene: the setup line names the next step and how many are left, not how many are done', () =>
+    Effect.gen(function* () {
+      const s = yield* line(given.steps)
+      s.expect(Locator.attr('id', 'onboarding-next'))
+        .toHaveText('Use the CLI logins already on this machine')
+        .expect(button('4 left'))
+        .toExist()
+        .expect(Locator.text('1 of 5 done'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: with one step left the line drops the count, and Trust opens the card at the trust step instead of granting', () =>
+    Effect.gen(function* () {
+      const s = yield* line([{ ...essentials[0], status: 'todo' }, ...settled('done').slice(1)])
+      s.expect(Locator.attr('id', 'onboarding-left'))
+        .toBeAbsent()
+        .expect(Locator.attr('id', 'onboarding-next'))
+        .toHaveText('Trust this project')
+        .click(button('Trust'))
+        .expectNone()
+        .expect(Locator.attr('data-onboarding-collapsed', ''))
+        .toBeAbsent()
+        .expect(Locator.attr('id', 'onboarding-question'))
+        .toHaveText('Trust this project')
+    }),
+  )
+
+  it.effect('scene: an account step on the line opens the card at it rather than signing in from the line', () =>
+    Effect.gen(function* () {
+      const s = yield* line(given.steps)
+      s.click(button('Adopt logins')).expectNone().expect(Locator.attr('data-inline-accounts', 'ai-accounts/adopt-logins')).toExist()
+    }),
+  )
+
+  it.effect('scene: a one-click step runs from the line, and its Skip skips only that step', () =>
+    Effect.gen(function* () {
+      const s = yield* line([...settled('done'), plugins])
+      s.click(button('Enable'))
+        .expectExact(RunOnboardingAction.make({ operation: 'plugins.applyRecommended', input: {} }))
+        .resolve(RunOnboardingAction, OnboardingMessage.ActionDone({ output: {} }))
+        .expectExact(LoadOnboarding)
+        .resolve(
+          LoadOnboarding,
+          OnboardingMessage.Loaded({ report: { complete: false, steps: [...settled('done'), plugins], resume: { screen: 'accounts', savedAt: 1 } } }),
+        )
+        .click(button('Skip'))
+        .expectExact(SkipOnboardingStep.make({ plugin: 'harness', step: 'recommended-plugins', skipped: true }))
+        .resolve(SkipOnboardingStep, OnboardingMessage.Done())
+        .expectExact(LoadOnboarding)
+        .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: { complete: false, steps: [...settled('done'), { ...plugins, status: 'skipped' }] } }))
+        .expect(Locator.attr('id', 'onboarding'))
+        .toHaveAttribute('hidden')
+    }),
+  )
+
+  it.effect('scene: skipped steps are settled, so a line with nothing left to do goes away', () =>
+    Effect.gen(function* () {
+      const s = yield* line([...settled('skipped'), ...extras])
+      s.expect(Locator.attr('id', 'onboarding')).toHaveAttribute('hidden')
+    }),
+  )
+
+  it.effect('scene: Skip all of setup moves into the open card’s header', () =>
+    Effect.gen(function* () {
+      const s = yield* line(given.steps)
+      s.expect(button('Skip all of setup')).toBeAbsent().click(button('4 left')).expect(button('Skip all of setup')).toExist()
+    }),
+  )
+
   it.effect('story: the card opened after Finish later stays open when a step lands and the report reloads', () =>
     Effect.gen(function* () {
       const left: OnboardingReport = { ...given, resume: { screen: 'accounts', savedAt: 1 } }
       const s = yield* Story.make(OnboardingNoDeps, { report: JSON.stringify(left) })
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: left }))
       assert.strictEqual(s.model.collapsed, true)
-      s.send(OnboardingMessage.Expanded())
+      s.send(OnboardingMessage.Expanded({}))
       s.send(OnboardingMessage.Generation())
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: left }))
       assert.strictEqual(s.model.collapsed, false)
@@ -340,7 +426,7 @@ describe('the first-run card', () => {
     }),
   )
 
-  it.effect('story: Skip for now is the card’s one event, which the page turns into keeping it away', () =>
+  it.effect('story: Skip all of setup is the card’s one event, which the page turns into keeping it away', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(OnboardingNoDeps, { report: JSON.stringify(given) })
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))

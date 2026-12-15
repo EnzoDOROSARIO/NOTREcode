@@ -51,6 +51,12 @@ const isEssential = (step: OnboardingStepStatus) => essentialKeys.has(stepKey(st
  */
 const accountsSteps: ReadonlySet<string> = new Set(['ai-accounts/adopt-logins', 'harness/model-source'])
 
+/**
+ * The steps the setup line never acts on itself (owner council 2026-12-15): trusting loads the project's code and
+ * `trust.grant` is the person's own call, and connecting an account signs in. Their button opens the card at the step.
+ */
+const consentSteps: ReadonlySet<string> = new Set(['harness/trust', ...accountsSteps])
+
 const glyph = { done: '✓', todo: '', unavailable: '–', skipped: '↷' } as const
 
 /** The palette key on the user's platform: what the shell's `Mod` resolves to. */
@@ -149,7 +155,8 @@ export const OnboardingMessage = UiSchema.TaggedEnum({
   /** A step's action landed, with what it answered (the first thread's id). */
   ActionDone: { output: Schema.Json },
   Dismissed: {},
-  Expanded: {},
+  /** The setup line opened into the card, at `step` (`<plugin>/<step>`) when its button named one. */
+  Expanded: { step: Schema.optionalKey(Schema.String) },
   LayoutPicked: { layout: Schema.Literals(['steps', 'list']) },
   Generation: {},
   AccountsChanged: {},
@@ -532,18 +539,10 @@ const styles = {
     paddingInline: 2,
     phone: { marginBlock: 1, gap: 1, paddingBlock: 1, paddingInline: 1.5 },
   }),
-  collapsedTitle: css.class({
-    flex: '1 1 auto',
-    minWidth: 0,
-    margin: 0,
-    fontSize: 'md',
-    fontWeight: 'medium',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  }),
-  // A narrow pane keeps the title and the two actions on the line; the count is in the card once it opens.
-  collapsedProgress: css.class({ flex: 'none', paneNarrow: { display: 'none' } }),
+  // A narrow pane drops the title first; the step's name ellipsizes next, and the two buttons always stay on the line.
+  collapsedPrefix: css.class({ display: 'flex', flex: 'none', alignItems: 'center', gap: 1.5, paneNarrow: { display: 'none' } }),
+  collapsedTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'medium', whiteSpace: 'nowrap' }),
+  collapsedStep: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   inline: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
 }
 
@@ -1460,6 +1459,16 @@ const pageView = (h: H, model: Model) => {
     )
 }
 
+const lineLabels: ReadonlyMap<string, string> = new Map([['harness/trust', 'Trust']])
+
+/** What the setup line's button says and does for its step: run the step's one-click action in place, else open the card at it. */
+const lineAction = (step: Step) => {
+  const key = stepKey(step)
+  const label = lineLabels.get(key) ?? step.action?.label ?? 'Open'
+  const inPlace = step.action !== null && step.action.prompts.length === 0 && !consentSteps.has(key)
+  return { label, press: inPlace ? OnboardingMessage.Ran({ plugin: step.plugin, step: step.id }) : OnboardingMessage.Expanded({ step: key }) }
+}
+
 const view = (h: H, model: Model) => {
   if (model.layout === 'page') return pageView(h, model)
   const report = model.report
@@ -1473,23 +1482,47 @@ const view = (h: H, model: Model) => {
   const nextTodo = essentials.find(step => step.status === 'todo')
   const current = model.layout === 'steps' ? nextTodo : undefined
   // Finish later left a place on the setup page: the empty page keeps one line, not a second full card under the composer
-  // (QA 2026-12-12); it opens the steps left here, the full page stays one link away in the open card.
-  if (model.collapsed)
+  // (QA 2026-12-12). The line names the next step and acts on it (owner council 2026-12-15); a skipped step is settled, so
+  // once no essential is left to do the line goes.
+  if (model.collapsed) {
+    const left = steps.filter(step => isEssential(step) && step.status === 'todo')
+    const next = left[0]
+    if (next === undefined) return h.section.attr('id', 'onboarding').attr('hidden', '').children()
+    const action = lineAction(next)
     return h.section
       .attr('id', 'onboarding')
       .attr('aria-labelledby', 'onboarding-title')
       .attr('data-onboarding-collapsed', '')
       .class(classes(styles.card, styles.collapsed, phoneTargets))
       .children(
-        h.h2.attr('id', 'onboarding-title').class(styles.collapsedTitle).children('Set up NOTREcode'),
-        h.span.attr('id', 'onboarding-progress').class(classes(settingsNote, styles.collapsedProgress)).children(progress),
-        Button(h, { props: { type: 'button' }, onPress: OnboardingMessage.Expanded() })
-          .attr('data-onboarding-expand', '')
-          .attr('aria-expanded', 'false')
+        h.div
+          .class(styles.collapsedPrefix)
+          .children(
+            h.h2.attr('id', 'onboarding-title').class(styles.collapsedTitle).children('Set up NOTREcode'),
+            h.span.attr('aria-hidden', 'true').children('·'),
+          ),
+        left.length > 1 &&
+          Button(h, { props: { type: 'button' }, onPress: OnboardingMessage.Expanded({}) })
+            .attr('id', 'onboarding-left')
+            .attr('data-onboarding-expand', '')
+            .attr('aria-expanded', 'false')
+            .class(buttonClasses.ghostSm)
+            .children(`${left.length} left`),
+        left.length > 1 && h.span.attr('aria-hidden', 'true').class(settingsNote).children('·'),
+        h.span.attr('id', 'onboarding-next').attr('data-tip', next.title).class(styles.collapsedStep).children(next.title),
+        Button(h, { props: { type: 'button', disabled: model.running !== '' }, onPress: action.press })
+          .attr('id', 'onboarding-line-act')
           .class(buttonClasses.secondarySm)
-          .children(report.resume === undefined ? 'Continue' : 'Continue setup'),
-        skipButton(h, 'Skip'),
+          .children(model.running === stepKey(next) ? 'Working…' : action.label),
+        Button(h, {
+          props: { type: 'button', disabled: model.running !== '' },
+          onPress: OnboardingMessage.Skipped({ plugin: next.plugin, step: next.id, skipped: true }),
+        })
+          .attr('id', 'onboarding-line-skip')
+          .class(buttonClasses.ghostSm)
+          .children('Skip'),
       )
+  }
   return h.section
     .attr('id', 'onboarding')
     .attr('aria-labelledby', 'onboarding-title')
@@ -1509,7 +1542,7 @@ const view = (h: H, model: Model) => {
             .attr('href', '?setup')
             .class(buttonClasses.secondarySm)
             .children(report.resume === undefined ? 'Open setup' : 'Continue setup'),
-          skipButton(h, 'Skip for now'),
+          skipButton(h, 'Skip all of setup'),
         ),
       ),
       current === undefined
@@ -1596,7 +1629,8 @@ export const OnboardingNoDeps = OnboardingDef.make({
       const place = settled ? (screens.find(each => SetupScreens.status(each) === 'todo')?.id ?? saved) : saved
       return loaded.evolve({ screen: place, resumed: true }).run(ResumeSetup.make({ screen: place }))
     },
-    Failed: ($, { message }) => $.evolve({ running: '', after: '', error: message }),
+    // The setup line has no room for an error: a step it ran or skipped that failed opens the card, which says why.
+    Failed: ($, { message }) => $.evolve({ running: '', after: '', error: message, collapsed: collapsed => collapsed && $.model.running === '' }),
     Answered: ($, { key, value }) => $.evolve({ answers: current => ({ ...current, [key]: value }) }),
     Toggled: ($, { key }) => $.evolve({ expanded: () => (openStep($.model) === key ? '-' : key) }),
     ToggledDone: $ => $.evolve({ showDone: open => !open }),
@@ -1628,7 +1662,7 @@ export const OnboardingNoDeps = OnboardingDef.make({
       return $.evolve({ thread: created, screen: 'done' }).run(LoadOnboarding.make(), PlaceSetupScreen.make({ screen: 'done' }))
     },
     Dismissed: $ => $.evolve({ dismissed: true }).emit(OnboardingEvents.Dismissed()),
-    Expanded: $ => $.evolve({ collapsed: false }),
+    Expanded: ($, { step }) => $.evolve({ collapsed: false, expanded: current => step ?? current }),
     LayoutPicked: ($, { layout }) => $.evolve({ layout, expanded: '' }),
     Generation: $ => $.run(LoadOnboarding.make()),
     AccountsChanged: $ => $.run(LoadOnboarding.make()),
