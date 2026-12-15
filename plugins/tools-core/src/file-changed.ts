@@ -70,6 +70,7 @@ export const makeFileChanged = Effect.fn('file changed make')(function* (options
       if (Option.isNone(bytes)) return { key, text: `was removed or moved since you read it at ${stamp(receipt.readAt)}.` }
       const version = ledger.versionOf(info.value, yield* contentHash(bytes.value))
       if (ledger.sameVersion(receipt, version)) return undefined
+
       return {
         key,
         text: `changed since you read it at ${stamp(receipt.readAt)}: it was last written at ${stamp(version.mtime)}. Read it again before relying on what it said, or fs.write and fs.edit refuse it.`,

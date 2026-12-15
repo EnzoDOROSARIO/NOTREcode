@@ -98,6 +98,7 @@ const withMentions = Effect.fn('with mentions')(function* (input: { readonly ent
           block === '' ? entry : { ...entry, text: `${entry.text}\n\n${block}` },
         ),
   )
+
   return resolved
 })
 

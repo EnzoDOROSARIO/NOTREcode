@@ -29,6 +29,7 @@ const sseServer = (body: string) =>
       yield* HttpServer.serveEffect(Effect.succeed(HttpServerResponse.text(body, { contentType: 'text/event-stream' })))
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     return baseUrl
   })
 

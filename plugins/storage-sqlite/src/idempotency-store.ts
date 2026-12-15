@@ -37,6 +37,7 @@ export const sqlIdempotencyStore: Layer.Layer<IdempotencyStore, SqlError, SqlCli
       get: key =>
         Effect.gen(function* () {
           const [row] = yield* sql<{ readonly at: number; readonly result: string }>`SELECT at, result FROM idempotency WHERE key = ${key}`
+
           return Option.map(decodeResult(row?.result ?? ''), result => ({ at: row?.at ?? 0, result }))
         }).pipe(Effect.catchCause(unwritable('be read'))),
       put: (key, record) =>

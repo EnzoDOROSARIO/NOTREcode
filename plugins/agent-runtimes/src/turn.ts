@@ -70,6 +70,7 @@ import { runCodexAppServerTurn } from './protocol-codex-app-server.ts'
 import { vibeSubscriptionEnvironment } from './protocol-vibe.ts'
 import { RemoteTurnNotDispatched, runRemoteExternalProcess } from './remote-process.ts'
 import { cliQuestionTool } from './tool-views.ts'
+import { lostSessionIn } from './lost-session.ts'
 
 const participantIdOf = (agent: string) => `agent:${agent}`
 
@@ -191,19 +192,6 @@ export const refusalOf = (text: string): 'quota' | 'auth' | null => {
 
 const noAccount: ExternalAccountLease = { account: null, environment: {} }
 
-/**
- * What a CLI prints, before any output, when `--resume` names a session its profile no longer holds: Claude Code's
- * wording, Codex's missing thread/rollout, and the session-not-found wording OpenCode, Copilot, pi, Vibe and Command
- * Code use.
- */
-const lostSessionPatterns: ReadonlyArray<RegExp> = [
-  /No conversation found with session ID/u,
-  /thread not found|no rollout found for (?:thread|session)|session rollout .* not found/iu,
-  /session (?:id )?not found|no session found|unknown session|session (?:does not exist|has expired|is no longer valid)/iu,
-]
-
-/** True when a CLI's output says the stored session it was asked to resume is gone. */
-export const lostSessionIn = (text: string) => lostSessionPatterns.some(pattern => pattern.test(text))
 /** How many sign-in waits one turn survives before it fails, so a signal that never frees an account cannot spin it. */
 const maxSignInWaits = 8
 
@@ -224,7 +212,6 @@ const signInWaitSpec = (error: { readonly message: string; readonly hint: string
     retryNow: accountsSignedInEvent,
   },
 })
-
 
 const artifactScheme = 'artifact:'
 

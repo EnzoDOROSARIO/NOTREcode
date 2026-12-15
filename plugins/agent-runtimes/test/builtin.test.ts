@@ -13,22 +13,22 @@ describe('the agent-runtimes entry', () => {
     const decode = Schema.decodeUnknownSync(AgentRuntimesConfig)
     assert.deepStrictEqual(
       decode({}),
-      { auth: 'oidc', mcpGateway: true, globalInstructions: true, claudeSessions: false },
+      { auth: 'oidc', mcpGateway: true, globalInstructions: true, claudeSessions: false, waitForSignIn: false },
       'no auth setting bills the subscription',
     )
     assert.deepStrictEqual(
       decode({ auth: 'cli' }),
-      { auth: 'cli', mcpGateway: true, globalInstructions: true, claudeSessions: false },
+      { auth: 'cli', mcpGateway: true, globalInstructions: true, claudeSessions: false, waitForSignIn: false },
       'an explicit cli stays explicit',
     )
     assert.deepStrictEqual(
       decode({ auth: 'oidc', mcpGateway: false }),
-      { auth: 'oidc', mcpGateway: false, globalInstructions: true, claudeSessions: false },
+      { auth: 'oidc', mcpGateway: false, globalInstructions: true, claudeSessions: false, waitForSignIn: false },
       'the MCP gateway turns off',
     )
     assert.deepStrictEqual(
       decode({ globalInstructions: false, claudeSessions: false }),
-      { auth: 'oidc', mcpGateway: true, globalInstructions: false, claudeSessions: false },
+      { auth: 'oidc', mcpGateway: true, globalInstructions: false, claudeSessions: false, waitForSignIn: false },
       "a person's global instructions can be left out",
     )
   })

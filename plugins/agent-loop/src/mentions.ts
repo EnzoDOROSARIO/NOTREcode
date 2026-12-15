@@ -135,7 +135,7 @@ const blocksOf = Effect.fn('blocks of')(function* (input: { readonly kept: Reado
  * The prompt block a mentioned text resolves to, or `''` when it mentions nothing. The loop puts it at the end of the
  * message that mentions them, so the mention stays where the person typed it and its resolution rides with it.
  */
-export const mentionsBlock = Effect.fn('mentions block')(function* (input: { readonly threadId: string; readonly text: string }) {
+const mentionsBlock = Effect.fn('mentions block')(function* (input: { readonly threadId: string; readonly text: string }) {
   const mentions = Mentions.parse(input.text).filter(isLoopMention)
   if (mentions.length === 0) return ''
   const kept = mentions.slice(0, mentionLimits.tokens)
@@ -173,5 +173,6 @@ export const mentionsForMessage = Effect.fn('mentions for message')(function* (i
     const oldest = snapshots.keys().next()
     if (!oldest.done) snapshots.delete(oldest.value)
   }
+
   return block
 })

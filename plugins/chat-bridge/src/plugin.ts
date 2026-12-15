@@ -289,6 +289,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           const wait = retryDelay(attempts)
           yield* store.retryOutbox({ messageId: entry.messageId, attempts, nextAt: now + wait })
           yield* Effect.logWarning(`a message was not mirrored to ${where} (attempt ${attempts}); it is retried in ${wait}ms: ${posted.failure.message}`)
+
           return false
         }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning(`a queued message was not mirrored to ${where}: ${Cause.pretty(cause)}`), true)))
       const relayOutgoing = Effect.gen(function* () {

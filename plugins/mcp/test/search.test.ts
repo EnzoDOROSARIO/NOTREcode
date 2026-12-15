@@ -81,7 +81,7 @@ describe('pagination', () => {
         const first = yield* kernel.invoke(toolsList, { limit: 2 })
         assert.strictEqual(first.tools.length, 2)
         assert.isString(first.nextCursor)
-        const seen = [...first.tools.map(tool => tool.operation)]
+        const seen = first.tools.map(tool => tool.operation)
         let cursor = first.nextCursor
         while (cursor !== undefined) {
           const page = yield* kernel.invoke(toolsList, { limit: 2, cursor })

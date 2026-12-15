@@ -4,27 +4,26 @@ import { ApprovalRequired, InvalidInput, type InvokeError, OperationDenied, Oper
 import { errorHints } from './hints.ts'
 import type { AnyOperation } from './operation.ts'
 
+/** The issues one issue wraps: none for a leaf. */
+const childrenOf = (issue: SchemaIssue.Issue): ReadonlyArray<SchemaIssue.Issue> => {
+  if (issue._tag === 'Composite' || issue._tag === 'AnyOf') return issue.issues
+  if (issue._tag === 'Pointer' || issue._tag === 'Filter' || issue._tag === 'Encoding') return [issue.issue]
+  return []
+}
+
 /** The first argument path a Schema issue tree points at, if any (`['city']`). */
 const firstPath = (issue: SchemaIssue.Issue, prefix: ReadonlyArray<string> = []): ReadonlyArray<string> | undefined => {
-  switch (issue._tag) {
-    case 'Pointer': {
-      const path = [...prefix, ...issue.path.map(key => String(key))]
-      return firstPath(issue.issue, path) ?? (path.length > 0 ? path : undefined)
-    }
-    case 'Composite':
-    case 'AnyOf': {
-      for (const child of issue.issues) {
-        const found = firstPath(child, prefix)
-        if (found !== undefined) return found
-      }
-      return undefined
-    }
-    case 'Filter':
-    case 'Encoding':
-      return firstPath(issue.issue, prefix)
-    default:
-      return prefix.length > 0 ? prefix : undefined
+  if (issue._tag === 'Pointer') {
+    const path = [...prefix, ...issue.path.map(key => String(key))]
+    return firstPath(issue.issue, path) ?? (path.length > 0 ? path : undefined)
   }
+  const children = childrenOf(issue)
+  if (children.length === 0) return prefix.length > 0 ? prefix : undefined
+  for (const child of children) {
+    const found = firstPath(child, prefix)
+    if (found !== undefined) return found
+  }
+  return undefined
 }
 
 const MaxLengthFilter = Schema.Struct({
@@ -35,51 +34,37 @@ const MaxLengthFilter = Schema.Struct({
     }),
   }),
 })
-const RecordOfUnknown = Schema.Record(Schema.String, Schema.Unknown)
+const decodeMaxLengthFilter = Schema.decodeUnknownOption(MaxLengthFilter)
+const decodeJson = Schema.decodeUnknownOption(Schema.Json)
 
 const maxLengthOf = (issue: SchemaIssue.Issue): number | undefined => {
-  switch (issue._tag) {
-    case 'Filter': {
-      const decoded = Schema.decodeUnknownOption(MaxLengthFilter)(issue.filter)
-      if (Option.isSome(decoded)) return decoded.value.annotations.representation.payload.maxLength
-      return maxLengthOf(issue.issue)
-    }
-    case 'Composite':
-    case 'AnyOf': {
-      for (const child of issue.issues) {
-        const found = maxLengthOf(child)
-        if (found !== undefined) return found
-      }
-      return undefined
-    }
-    case 'Pointer':
-    case 'Encoding':
-      return maxLengthOf(issue.issue)
-    default:
-      return undefined
+  if (issue._tag === 'Filter') {
+    const decoded = decodeMaxLengthFilter(issue.filter)
+    if (Option.isSome(decoded)) return decoded.value.annotations.representation.payload.maxLength
   }
+  for (const child of childrenOf(issue)) {
+    const found = maxLengthOf(child)
+    if (found !== undefined) return found
+  }
+  return undefined
 }
 
-const valueAt = (input: unknown, path: ReadonlyArray<string>): unknown => {
-  let current = input
+const isJsonArray = (value: Schema.Json): value is ReadonlyArray<Schema.Json> => Array.isArray(value)
+
+const valueAt = (input: Schema.Json, path: ReadonlyArray<string>): Schema.Json | undefined => {
+  let current: Schema.Json | undefined = input
   for (const key of path) {
-    if (Array.isArray(current)) {
-      const index = Number(key)
-      current = Number.isInteger(index) ? current[index] : undefined
-      continue
-    }
-    const record = Option.getOrUndefined(Schema.decodeUnknownOption(RecordOfUnknown)(current))
-    if (record === undefined) return undefined
-    current = record[key]
+    if (current === null || typeof current !== 'object') return undefined
+    current = isJsonArray(current) ? current[Number(key)] : current[key]
   }
   return current
 }
 
-const lengthNote = (issue: SchemaIssue.Issue, path: ReadonlyArray<string> | undefined, input: unknown): string => {
-  if (path === undefined) return ''
+const lengthNote = (issue: SchemaIssue.Issue, path: ReadonlyArray<string> | undefined, input: Option.Option<Schema.Json>): string => {
+  if (path === undefined || Option.isNone(input)) return ''
   const maxLength = maxLengthOf(issue)
   if (maxLength === undefined) return ''
-  const value = valueAt(input, path)
+  const value = valueAt(input.value, path)
   if (typeof value === 'string') return ` (got ${value.length} characters, limit ${maxLength})`
   if (Array.isArray(value)) return ` (got ${value.length} items, limit ${maxLength})`
   return ''
@@ -92,7 +77,7 @@ const decodeInput = (operation: AnyOperation, input: unknown) =>
       return new InvalidInput({
         operationId: operation.id,
         by: 'boundary',
-        message: `${error.message}${lengthNote(error.issue, path, input)}`,
+        message: `${error.message}${lengthNote(error.issue, path, decodeJson(input))}`,
         ...(path === undefined ? {} : { path }),
         hint: errorHints.boundaryInput(operation.id),
       })

@@ -31,6 +31,7 @@ const agentToolset = definePlugin({
           loaded: [],
           catalog: { size: 1, estimatedTokens: 40, ...(input.catalog === true ? { operations: ['notes.get'] } : {}) },
           offered: { tools: 1, estimatedTokens: 40 },
+          oversized: [],
         }),
     }),
     contribute(agentsGet).impl({ name: 'fixture', run: () => Effect.die('agent.tools answers first') }),

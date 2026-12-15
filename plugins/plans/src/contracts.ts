@@ -475,7 +475,7 @@ export const plansReject = defineOperation({
     reason: Schema.optionalKey(Schema.Trimmed.check(Schema.isMaxLength(2_000))).annotate({ description: 'Why the approval was rejected.' }),
   }),
   output: PlanSummary,
-  error: PlansError,
+  error: Schema.Union([PlansError, ApprovalChanged]),
 })
 
 /** One plan event: the run’s own event, so a watcher of a plan needs no second stream. */

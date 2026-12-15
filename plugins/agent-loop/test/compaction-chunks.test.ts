@@ -19,7 +19,7 @@ const coder = agent('agent:default', { onBehalfOf: alice.participant })
 
 type Entry = ThreadHistory['entries'][number]
 
-const said = (seq: number, text: string): Entry => ({ _tag: 'User', seq, text, attachments: [] })
+const said = (seq: number, text: string): Entry => ({ _tag: 'User', seq, id: `m${seq}`, text, attachments: [], person: true })
 
 const transcriptOf = (entries: ReadonlyArray<Entry>, summary: ThreadHistory['summary']) =>
   Conversation.transcript(Conversation.toModelMessages({ entries, summary, pruned: new Map() }))

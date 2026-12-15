@@ -15,6 +15,8 @@ const turn = (over: Partial<TurnSummary> = {}): TurnSummary => ({
   state: 'completed',
   startedAt: 1_796_490_000_000,
   durationMs: 4_000,
+  activeMs: 4_000,
+  waitingMs: 0,
   line: 'ran 1 command · edited 1 file · 4s',
   source: 'counts',
   counts: { commands: 1, failedCommands: 0, edited: ['src/a.ts'], read: [], searches: 0, otherCalls: 0, failedCalls: 0 },

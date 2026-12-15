@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, type Scope } from 'effect'
-import { missingJournalMessages } from '../src/step-record.ts'
+import { missingJournalMessages } from '../src/missing-journal-messages.ts'
 import { scratch, session } from './harness.ts'
 
 const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>

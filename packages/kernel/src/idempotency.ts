@@ -39,6 +39,7 @@ export const makeMemoryIdempotencyStore = (): IdempotencyStoreShape => {
     get: key =>
       Effect.gen(function* () {
         prune(yield* Clock.currentTimeMillis)
+
         return Option.fromUndefinedOr(records.get(key))
       }),
     put: (key, record) =>

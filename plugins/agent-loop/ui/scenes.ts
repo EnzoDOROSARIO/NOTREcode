@@ -48,6 +48,8 @@ const turn: TurnSummary = {
   state: 'completed',
   startedAt: at,
   durationMs: 41_000,
+  activeMs: 41_000,
+  waitingMs: 0,
   line: 'ran 3 commands (1 failed) · edited 2 files · 41s',
   source: 'counts',
   counts: { commands: 3, failedCommands: 1, edited: ['src/a.ts', 'src/b.ts'], read: [], searches: 0, otherCalls: 0, failedCalls: 1 },

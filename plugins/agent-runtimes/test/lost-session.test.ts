@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { lostSessionIn } from '../src/turn.ts'
+import { lostSessionIn } from '../src/lost-session.ts'
 
 describe('a missing CLI session on resume', () => {
   it('recognizes each CLI wording for a session it no longer holds', () => {

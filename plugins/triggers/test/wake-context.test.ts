@@ -71,6 +71,7 @@ describe('wake context', () => {
             if (opened === undefined) return { fire, opened: null, messages: [], original: [] }
             const messages = (yield* kernel.invoke(messagesList, { thread: opened.id })).messages
             const original = (yield* kernel.invoke(messagesList, { thread: thread.id })).messages
+
             return { fire, opened, messages, original }
           }),
         )
@@ -115,6 +116,7 @@ describe('wake context', () => {
           const fire = yield* Queue.take(fires)
           const threads = (yield* kernel.invoke(threadsList, { limit: 50 })).threads
           const messages = (yield* kernel.invoke(messagesList, { thread: thread.id })).messages
+
           return { fire, threads, messages }
         }),
       )

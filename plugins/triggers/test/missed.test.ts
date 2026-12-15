@@ -29,7 +29,7 @@ const eventsOf = (
   kernel.stream(triggersSource, { triggerId: 'probe', ...input }).pipe(
     Stream.take(count),
     Stream.runCollect,
-    Effect.map(events => [...events] as ReadonlyArray<SourceEvent>),
+    Effect.map(events => [...events]),
     Effect.orDie,
   )
 

@@ -90,15 +90,18 @@ const attempt = (client: HttpClient.HttpClient, url: string) =>
  * to 127.0.0.1 only and a page on another host can never load it. Only an address on the framing page's own host can be
  * a `localhost` the panel rewrote, so an unrelated unreachable site on a standard port is never given this hint.
  */
-const loopbackHint = (client: HttpClient.HttpClient, input: { readonly url: string; readonly origin: string | undefined }) =>
-  Effect.gen(function* () {
-    if (input.origin === undefined || !URL.canParse(input.origin)) return undefined
-    if (new URL(input.origin).hostname !== new URL(input.url).hostname) return undefined
-    const loopback = PreviewAddress.loopbackUrl(input.url)
-    if (loopback === undefined) return undefined
-    const answered = yield* attempt(client, loopback)
-    return Option.isNone(answered) ? undefined : loopbackOnlyHint(input.url)
-  })
+const loopbackHint = Effect.fn('preview loopback hint')(function* (
+  client: HttpClient.HttpClient,
+  input: { readonly url: string; readonly origin: string | undefined },
+) {
+  if (input.origin === undefined || !URL.canParse(input.origin)) return undefined
+  if (new URL(input.origin).hostname !== new URL(input.url).hostname) return undefined
+  const loopback = PreviewAddress.loopbackUrl(input.url)
+  if (loopback === undefined) return undefined
+  const answered = yield* attempt(client, loopback)
+
+  return Option.isNone(answered) ? undefined : loopbackOnlyHint(input.url)
+})
 
 /** One GET, headers only, from the server; `unreachable` carries the loopback-only hint when the server sees the port. */
 const probe = (client: HttpClient.HttpClient) => (input: typeof processesProbe.input.Type) =>
@@ -127,6 +130,7 @@ const probe = (client: HttpClient.HttpClient) => (input: typeof processesProbe.i
       xFrameOptions: answered.value.headers['x-frame-options'],
       contentSecurityPolicy: answered.value.headers['content-security-policy'],
     })
+
     return { url, verdict: detail === '' ? 'open' : 'refused', status: answered.value.status, detail } satisfies FrameProbe
   }).pipe(Effect.withSpan('preview probe'))
 

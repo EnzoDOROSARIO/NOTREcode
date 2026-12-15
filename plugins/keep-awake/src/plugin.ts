@@ -9,7 +9,7 @@ import { type KeepAwakeShape, makeKeepAwake } from './counter.ts'
 import { keepAwakeExposureEntries } from './exposures.ts'
 import { type InhibitorCommands, SleepInhibitor, systemInhibitorLayer } from './inhibitor.ts'
 import { defaultWatched, type KeepAwakeWatch, type SleepWatchSettings } from './settings.ts'
-import { hostResumedEntries, type HostResumption, type InjectedEntry, type SleepSample, sleepWatchDefaults, watchSleep } from './sleep-resume.ts'
+import { type HostResumption, type InjectedEntry, SleepResume, type SleepSample } from './sleep-resume.ts'
 import { keepAwakeChip, keepAwakeStatusItem } from './ui-metadata.ts'
 
 /**
@@ -110,7 +110,7 @@ export const keepAwakePlugin = (options: KeepAwakeOptions = {}) =>
       const sleepWatch = options.sleepWatch
       if (sleepWatch?.enabled !== false) {
         yield* Effect.forkScoped(
-          watchSleep({
+          SleepResume.watch({
             options: sleepWatch ?? {},
             onResume: resumption => Ref.update(resumptions, list => [...list.slice(-3), resumption]),
           }).pipe(
@@ -137,11 +137,12 @@ export const keepAwakePlugin = (options: KeepAwakeOptions = {}) =>
             name: 'host-resumed',
             map: (entries: ReadonlyArray<InjectedEntry>) =>
               Effect.gen(function* () {
-                const pending = hostResumedEntries({
+                const pending = SleepResume.entries({
                   resumptions: yield* Ref.get(resumptions),
                   now: yield* Clock.currentTimeMillis,
-                  noticeMs: sleepWatch?.noticeMs ?? sleepWatchDefaults.noticeMs,
+                  noticeMs: sleepWatch?.noticeMs ?? SleepResume.defaults.noticeMs,
                 })
+
                 return pending.length === 0 ? entries : [...entries, ...pending]
               }),
           }),

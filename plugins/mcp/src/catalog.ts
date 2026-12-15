@@ -204,7 +204,7 @@ const selectTools = Effect.fn('tools select')(function* (input: ToolsListInput) 
 })
 
 /** One page of a tool list; `nextCursor` is set only when more items follow. */
-export const pageOf = <T>(items: ReadonlyArray<T>, options: { readonly limit?: number | undefined; readonly cursor?: string | undefined }) => {
+const pageOf = <T>(items: ReadonlyArray<T>, options: { readonly limit?: number | undefined; readonly cursor?: string | undefined }) => {
   const parsed = Number(options.cursor ?? '0')
   const start = Number.isInteger(parsed) && parsed > 0 ? parsed : 0
   if (options.limit === undefined) return { items: items.slice(start), nextCursor: undefined }

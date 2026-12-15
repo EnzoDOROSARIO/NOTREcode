@@ -8,7 +8,7 @@ import { Effect, Layer, Option, Ref, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { SleepInhibitor, type SleepInhibitorShape } from '../src/inhibitor.ts'
 import { keepAwakePlugin } from '../src/plugin.ts'
-import { hostResumedEntries, hostResumedText, sleepGapMs, type SleepSample } from '../src/sleep-resume.ts'
+import { SleepResume, type SleepSample } from '../src/sleep-resume.ts'
 
 const seconds = (value: number) => value * 1_000
 
@@ -16,22 +16,25 @@ describe('the sleep gap detector', () => {
   it('reads a gap as sleep only when wall time outran the monotonic clock past the threshold', () => {
     const sample = (wallMs: number, monotonicMs: number): SleepSample => ({ wallMs, monotonicMs })
     // An ordinary interval: both clocks moved 30 s.
-    assert.isUndefined(sleepGapMs({ previous: sample(1_000, 1_000), current: sample(seconds(31), seconds(31)), thresholdMs: seconds(60) }))
+    assert.isUndefined(SleepResume.gapMs({ previous: sample(1_000, 1_000), current: sample(seconds(31), seconds(31)), thresholdMs: seconds(60) }))
     // Five minutes asleep: wall time jumped 300 s, monotonic time moved 10 s.
-    assert.strictEqual(sleepGapMs({ previous: sample(1_000, 1_000), current: sample(seconds(301), seconds(11)), thresholdMs: seconds(60) }), seconds(290))
+    assert.strictEqual(
+      SleepResume.gapMs({ previous: sample(1_000, 1_000), current: sample(seconds(301), seconds(11)), thresholdMs: seconds(60) }),
+      seconds(290),
+    )
     // A gap under the threshold is an ordinary interval.
-    assert.isUndefined(sleepGapMs({ previous: sample(0, 0), current: sample(seconds(59), 0), thresholdMs: seconds(60) }))
+    assert.isUndefined(SleepResume.gapMs({ previous: sample(0, 0), current: sample(seconds(59), 0), thresholdMs: seconds(60) }))
     // The wall clock corrected backwards: not a sleep.
-    assert.isUndefined(sleepGapMs({ previous: sample(seconds(100), 0), current: sample(seconds(40), seconds(10)), thresholdMs: seconds(60) }))
+    assert.isUndefined(SleepResume.gapMs({ previous: sample(seconds(100), 0), current: sample(seconds(40), seconds(10)), thresholdMs: seconds(60) }))
   })
 
   it('names the minutes a thread reads, rounding to ≥ 1', () => {
     assert.strictEqual(
-      hostResumedText({ sleptMs: seconds(300) }),
+      SleepResume.text({ sleptMs: seconds(300) }),
       'The host resumed after sleeping 5 minutes: work that was in flight may have missed timers or leases while it slept.',
     )
     assert.strictEqual(
-      hostResumedText({ sleptMs: seconds(70) }),
+      SleepResume.text({ sleptMs: seconds(70) }),
       'The host resumed after sleeping 1 minute: work that was in flight may have missed timers or leases while it slept.',
     )
   })
@@ -39,17 +42,17 @@ describe('the sleep gap detector', () => {
   it('offers only the newest resumption, and only inside its notice window', () => {
     const earlier = { resumedAt: seconds(100), sleptMs: seconds(300) }
     const latest = { resumedAt: seconds(900), sleptMs: seconds(600) }
-    const entries = hostResumedEntries({ resumptions: [earlier, latest], now: seconds(950), noticeMs: seconds(600) })
+    const entries = SleepResume.entries({ resumptions: [earlier, latest], now: seconds(950), noticeMs: seconds(600) })
     assert.lengthOf(entries, 1)
     assert.deepStrictEqual(entries[0], {
       kind: 'host-resumed',
       key: `sleep-${seconds(900)}`,
-      text: hostResumedText({ sleptMs: seconds(600) }),
+      text: SleepResume.text({ sleptMs: seconds(600) }),
       source: 'keep-awake/sleep',
     })
-    assert.deepStrictEqual(hostResumedEntries({ resumptions: [latest], now: seconds(900) + seconds(601), noticeMs: seconds(600) }), [], 'expired')
-    assert.deepStrictEqual(hostResumedEntries({ resumptions: [latest], now: seconds(899), noticeMs: seconds(600) }), [], 'not yet')
-    assert.deepStrictEqual(hostResumedEntries({ resumptions: [], now: seconds(900), noticeMs: seconds(600) }), [])
+    assert.deepStrictEqual(SleepResume.entries({ resumptions: [latest], now: seconds(900) + seconds(601), noticeMs: seconds(600) }), [], 'expired')
+    assert.deepStrictEqual(SleepResume.entries({ resumptions: [latest], now: seconds(899), noticeMs: seconds(600) }), [], 'not yet')
+    assert.deepStrictEqual(SleepResume.entries({ resumptions: [], now: seconds(900), noticeMs: seconds(600) }), [])
   })
 })
 

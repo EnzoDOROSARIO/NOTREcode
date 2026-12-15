@@ -5,7 +5,6 @@ export type { ApprovalDecision } from './approval.ts'
 export { type ApprovalGrantsShape, makeApprovalGrants } from './approval-grants.ts'
 export {
   ActivityTimedOut,
-  type BatchDecision,
   JournalError,
   RunWaits,
   RunDetail,

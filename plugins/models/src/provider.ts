@@ -45,6 +45,18 @@ const StreamErrorPayload = Schema.Struct({
 })
 const decodeStreamError = Schema.decodeUnknownOption(StreamErrorPayload)
 
+/** The first rule that matches an error part's status and words names its reason; none matching reads `unknown`. */
+const streamErrorRules: ReadonlyArray<{ readonly reason: ModelErrorReason; readonly matches: (status: number | undefined, words: string) => boolean }> = [
+  { reason: 'rate-limited', matches: (status, words) => status === 429 || /rate.?limit|too many requests|\b429\b/iu.test(words) },
+  {
+    reason: 'overloaded',
+    matches: (status, words) => status === 503 || status === 529 || /overload|server_is_overloaded|\b503\b|\b529\b/iu.test(words),
+  },
+  { reason: 'server', matches: status => status !== undefined && status >= 500 && status <= 599 },
+  { reason: 'quota', matches: (_status, words) => /quota|insufficient_quota|usage limit/iu.test(words) },
+  { reason: 'context-length', matches: (_status, words) => /context[ _-]?length|too long/iu.test(words) },
+]
+
 /**
  * Classifies an error part inside a 200 stream by its type, code and status, so an overloaded or rate-limited stream is
  * the same retryable failure as an HTTP 529 or 429 instead of an unknown error the loop never retries.
@@ -65,18 +77,7 @@ const streamError = (input: {
   const words = [String(code ?? ''), value?.type, nested?.type, nested?.code === undefined ? undefined : String(nested.code), detail, status ?? '']
     .filter(part => part !== undefined)
     .join(' ')
-  const reason: ModelErrorReason =
-    status === 429 || /rate.?limit|too many requests|\b429\b/iu.test(words)
-      ? 'rate-limited'
-      : status === 503 || status === 529 || /overload|server_is_overloaded|\b503\b|\b529\b/iu.test(words)
-        ? 'overloaded'
-        : status !== undefined && status >= 500 && status <= 599
-          ? 'server'
-          : /quota|insufficient_quota|usage limit/iu.test(words)
-            ? 'quota'
-            : /context[ _-]?length|too long/iu.test(words)
-              ? 'context-length'
-              : 'unknown'
+  const reason = streamErrorRules.find(rule => rule.matches(status, words))?.reason ?? 'unknown'
   const label = code === undefined ? '' : ` (${String(code)})`
   const clipped = detail === undefined ? '' : `: ${detail.length > 240 ? `${detail.slice(0, 237)}…` : detail}`
   const message = scrub(`${input.provider} reported an error mid-stream${label}${clipped}`, input.secrets)

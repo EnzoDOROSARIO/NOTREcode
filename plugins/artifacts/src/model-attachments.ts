@@ -151,12 +151,16 @@ export const modelsAttachments = (options: {
               )
             : [],
         )
-        for (const uri of new Set(requested)) {
+        const materialize = options.materialize
+        const paths = yield* Effect.forEach([...new Set(requested)], uri => {
           const found = loaded.get(uri)
-          if (found === undefined || typeof found === 'string') continue
-          const path = yield* options.materialize(found.artifact).pipe(Effect.orElseSucceed(() => undefined))
-          if (path !== undefined) materialized.set(uri, path)
-        }
+          if (found === undefined || typeof found === 'string') return Effect.succeed(undefined)
+          return materialize(found.artifact).pipe(
+            Effect.orElseSucceed(() => undefined),
+            Effect.map(path => (path === undefined ? undefined : ([uri, path] as const))),
+          )
+        })
+        for (const entry of paths) if (entry !== undefined) materialized.set(entry[0], entry[1])
       }
       const sight = yield* sightOf(request.model)
 

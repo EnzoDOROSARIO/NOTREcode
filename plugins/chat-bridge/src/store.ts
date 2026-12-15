@@ -221,6 +221,7 @@ const LinkRow = Schema.Struct({
   summary: Schema.NullOr(Schema.String),
 })
 const decodeLinks = Schema.decodeUnknownEffect(Schema.Array(LinkRow))
+const decodeDigests = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ digest: Schema.String })))
 const linkOf = (row: typeof LinkRow.Type): ChatLink => ({
   entry: row.entry,
   project: row.project,
@@ -423,7 +424,7 @@ export const makeBridgeStore = (sql: SqlClient.SqlClient) => {
       ),
     approvalDigest: (run: string, key: string) =>
       sql`SELECT digest FROM chat_approval_buttons WHERE run = ${run} AND key = ${key}`.pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ digest: Schema.String })))),
+        Effect.flatMap(decodeDigests),
         Effect.map(rows => rows[0]?.digest),
         Effect.mapError(failure('read a chat approval button')),
       ),

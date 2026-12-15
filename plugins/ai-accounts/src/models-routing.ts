@@ -25,7 +25,7 @@ const apiAccountRows = Effect.flatMap(Effect.service(Kernel), kernel => kernel.i
 const apiAccountsFor = (provider: string) =>
   Effect.map(apiAccountRows, views => views.filter(view => view.account.provider === provider && view.account.host === localHost))
 
-const accountErrorTags = ['AccountNotFound', 'AccountExists', 'InvalidAccount', 'AccountCliFailure', 'AccountStoreFailure'] as const
+const accountErrorTags = ['AccountNotFound', 'AccountExists', 'InvalidAccount', 'IdentityMismatch', 'AccountCliFailure', 'AccountStoreFailure'] as const
 
 /** What stops an explicitly pinned account from paying, with the next step; built before its secret is resolved. */
 interface PinRefusal {
