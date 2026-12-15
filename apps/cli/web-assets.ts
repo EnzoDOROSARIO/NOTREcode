@@ -84,7 +84,7 @@ const withWebBuildLock = <A, E, R>(options: {
       Effect.retry({
         while: error => error.reason._tag === 'AlreadyExists',
         schedule: Schedule.spaced('250 millis'),
-        times: 240,
+        times: 1200,
       }),
       Effect.mapError(catchLock),
     )
