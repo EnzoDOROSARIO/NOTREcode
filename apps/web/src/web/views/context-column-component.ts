@@ -806,7 +806,7 @@ const rowView = (h: H, row: Cards[number]['rows'][number], now: number) => {
   // A row with an avatar reads as the panel's: who and when on a meta line under its words, no right-hand column.
   // A settled row with its answer is the transcript's decision row: the asker's mark and the question, muted, then
   // "✓ You answered · now" on one line and the answer whole on its own line below, as the transcript draws it.
-  const decision = tone === 'done' && row.detail !== null
+  const decision = tone === 'done' && row.detail !== null && row.avatar !== null
   const withMeta = row.avatar !== null || decision
   const metaUnder = linked || withMeta
   const valuePieces = () =>

@@ -377,6 +377,31 @@ it.effect('a settled row with its answer reads as the transcript decision row: t
   }),
 )
 
+// A finished background job has no avatar: its check sits inline before the title, not as a Questions decision row.
+it.effect('a passed row with a detail and no avatar keeps one row: glyph inline, title, muted detail, right-hand value', () =>
+  Effect.gen(function* () {
+    const row = { since: null, new: false, divider: null, open: null, links: [] }
+    const jobs = card('delegation.background-jobs', {
+      title: 'Background jobs',
+      rows: [
+        {
+          ...row,
+          label: 'Wake when any executor run finishes',
+          detail: 'until s=$(notre runs list …',
+          value: 'exit 0 · 4m 10s',
+          state: 'passed',
+          avatar: null,
+        },
+      ],
+    })
+    const column = yield* loaded([jobs])
+    column.expect(Locator.attr('data-part', 'context-row-decision')).toBeAbsent()
+    column.expect(Locator.attr('data-part', 'context-row-answer')).toBeAbsent()
+    column.expect(Locator.attr('data-part', 'context-row-mark')).toHaveCount(1)
+    column.expect(Locator.attr('data-part', 'context-row-value')).toHaveText('exit 0 · 4m 10s')
+  }),
+)
+
 describe("a phone's context strip", () => {
   // Council round 5 (codex-ask13): "1 answered of 1" wore the hollow pending ring.
   // Codex-ask14: the check comes from the card's declared `settled`, never from a "✓" at the end of its words.

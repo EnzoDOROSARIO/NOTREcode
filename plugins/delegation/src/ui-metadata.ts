@@ -153,7 +153,8 @@ export const backgroundJobsCard = {
   rows: {
     list: 'rows',
     label: ['{name}'],
-    detail: ['{command} · {result}', '{result}', '{command}'],
+    detail: ['{command}'],
+    value: ['{outcome}'],
     state: 'mark',
     since: 'since',
   },

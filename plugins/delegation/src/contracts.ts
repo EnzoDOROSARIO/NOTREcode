@@ -236,10 +236,11 @@ const ThreadBackgroundJob = Schema.Struct({
   callId: Schema.String,
   name: Schema.String,
   command: Schema.String,
-  mark: Schema.Literals(['running', 'passed', 'failed']),
+  mark: Schema.Literals(['running', 'passed', 'failed', 'unknown']),
   startedAt: Schema.Number,
   since: Schema.NullOr(Schema.Number),
   result: Schema.String,
+  outcome: Schema.String,
 })
 
 export const delegationThreadBackgroundJobs = defineOperation({

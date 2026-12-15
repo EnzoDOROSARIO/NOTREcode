@@ -1,3 +1,4 @@
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { Message } from '@notrecode/threads/contracts'
 import { Option, Schema } from 'effect'
 import { oneLine } from './turn-children.ts'
@@ -29,12 +30,21 @@ interface BackgroundJob {
   readonly name: string
   /** The command itself on one line, when the name is its description. */
   readonly command: string
-  readonly mark: 'running' | 'passed' | 'failed'
+  readonly mark: 'running' | 'passed' | 'failed' | 'unknown'
   readonly startedAt: number
-  /** While it runs, its live timer; null once ended. */
+  /** While it runs, its live timer; null once ended or unknown. */
   readonly since: number | null
   /** What it ended with (the notification's summary), else its status; `''` while it runs. */
   readonly result: string
+  /** Its right-hand line: `exit 0 · 4m 10s`, `stopped · 12s`, `No end reported` when nobody reports one, `''` while it runs. */
+  readonly outcome: string
+}
+
+/** The words an ended command's outcome opens with: its exit code, else a status other than `completed`, else nothing. */
+const exitOf = (summary: string, status: string): string => {
+  const exit = /exit code (\d+)/u.exec(summary)
+  if (exit !== null) return `exit ${exit[1] ?? ''}`
+  return status === 'completed' ? '' : status
 }
 
 const launchOf = (part: Extract<Message['parts'][number], { readonly _tag: 'ToolCall' }>) => {
@@ -51,7 +61,11 @@ const launchOf = (part: Extract<Message['parts'][number], { readonly _tag: 'Tool
 }
 
 /** The thread's background commands, running first then newest first; ended ones only within `finishedLingerMs` of `now`. */
-const of = (messages: ReadonlyArray<Message>, now: number): ReadonlyArray<BackgroundJob> => {
+const of = (messages: ReadonlyArray<Message>, now: number, followed: boolean): ReadonlyArray<BackgroundJob> => {
+  // A job whose end can no longer be reported (no run of the thread is active to wake and post it) stops showing a
+  // growing timer: it reads `No end reported` and leaves on the same linger as an ended one, counted from the thread's
+  // last message.
+  const lastAt = messages.at(-1)?.at ?? now
   const ends = new Map<string, { readonly status: string; readonly summary: string; readonly at: number }>()
   for (const message of messages)
     for (const part of message.parts) {
@@ -67,15 +81,23 @@ const of = (messages: ReadonlyArray<Message>, now: number): ReadonlyArray<Backgr
       if (launch === undefined) continue
       const end = ends.get(part.callId)
       if (end !== undefined && now - end.at > finishedLingerMs) continue
+      const unreported = end === undefined && !followed
+      if (unreported && now - lastAt > finishedLingerMs) continue
       const command = oneLine(launch.command, 120)
       jobs.push({
         callId: part.callId,
         name: oneLine(launch.description, 80) || command || part.tool,
         command: launch.description === '' ? '' : command,
-        mark: end === undefined ? 'running' : end.status === 'completed' ? 'passed' : 'failed',
+        mark: end === undefined ? (unreported ? 'unknown' : 'running') : end.status === 'completed' ? 'passed' : 'failed',
         startedAt: message.at,
-        since: end === undefined ? message.at : null,
+        since: end === undefined && !unreported ? message.at : null,
         result: end === undefined ? '' : oneLine(end.summary, 160) || end.status,
+        outcome:
+          end === undefined
+            ? unreported
+              ? 'No end reported'
+              : ''
+            : [exitOf(end.summary, end.status), TextKit.elapsed({ since: message.at, now: end.at })].filter(piece => piece !== '').join(' · '),
       })
     }
   return jobs.toSorted((a, b) => Number(b.mark === 'running') - Number(a.mark === 'running') || b.startedAt - a.startedAt)

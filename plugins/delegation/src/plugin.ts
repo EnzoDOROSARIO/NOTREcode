@@ -977,8 +977,15 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               const page = yield* kernel.invoke(messagesList, { thread: input.threadId, order: 'desc', limit: 300 })
               const now = yield* Clock.currentTimeMillis
 
-              const rows = BackgroundJobs.of(page.messages.toReversed(), now)
+              // A warm session's `*.background` run waits in `waiting` while it follows tasks, so any run still active
+              // on the thread can report a job's end. A failed read counts as not followed: a job whose end nobody can
+              // report reads `No end reported` rather than showing a timer forever.
+              const active = yield* kernel
+                .invoke(runsList, { threadId: input.threadId, states: ['queued', 'running', 'waiting', 'waitingApproval'], limit: 20 })
+                .pipe(Effect.orElseSucceed(() => []))
+              const rows = BackgroundJobs.of(page.messages.toReversed(), now, active.length > 0)
               const runningCount = rows.filter(row => row.mark === 'running').length
+
               return { rows, count: rows.length, running: runningCount, runningText: runningCount === 0 ? '' : `${String(runningCount)} running` }
             }).pipe(Effect.mapError(failure("reading the thread's background commands"))),
         }),
