@@ -4,7 +4,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents } from '@effect/ui-kit'
-import { Subscription } from '@effect/ui'
+import { Component, Subscription } from '@effect/ui'
 import { Effect, Option } from 'effect'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { IslandEvents } from '@notrecode/web-plugin'
@@ -28,6 +28,7 @@ import {
   UndoSelected,
   WaitSlowMore,
 } from '../src/ui/thread-list.ts'
+import { RememberListFolds } from '../src/ui/list-folds.ts'
 
 /**
  * The sidebar's thread list as an Effect UI component: its page, its paging cursor, its search, its presets and the
@@ -385,6 +386,7 @@ describe('the thread list empty drafts', () => {
       // Folded until opened: the group's own press shows the row there.
       s.expect(Locator.attr('data-thread', 'draft')).toBeAbsent()
       s.click(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.attr('aria-expanded')))
+      s.resolve(RememberListFolds, Component.noop)
       s.expect(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.attr('data-thread', 'draft'))).toExist()
       // The facts arriving change nothing: they never placed the row, so nothing moves when they land.
       s.subscription(
@@ -421,6 +423,7 @@ describe('the thread list empty drafts', () => {
       s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'answered'))).toExist()
       s.expect(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.text('1'))).toExist()
       s.click(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.attr('aria-expanded')))
+      s.resolve(RememberListFolds, Component.noop)
       s.expect(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.attr('data-thread', 'draft'))).toExist()
       s.expect(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.attr('data-thread', 'running'))).toBeAbsent()
       s.expect(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.attr('data-thread', 'answered'))).toBeAbsent()
@@ -1050,9 +1053,40 @@ describe("a thread's sub-threads in the list", () => {
         }),
       )
       s.expect(Locator.attr('aria-label', 'Show 1 subagent threads of lead')).toExist()
-      s.click(Locator.attr('data-row-children', 'lead'))
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.expect(Locator.attr('data-thread', 'sub-b')).toExist()
       s.expect(Locator.attr('data-thread', 'sub-a')).toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
+})
+
+// Owner 2026-12-15: a reload opened every section again and folded every row's subagents.
+describe('the thread list remembers what was folded on this device', () => {
+  it.effect('scene: a folded section and an opened row come back after a reload', () =>
+    Effect.gen(function* () {
+      globalThis.localStorage.clear()
+      const facts = [
+        { ...fact('lead', false), state: 'working' as const, activity: 'Thinking' },
+        { ...fact('sub', false), parent: 'lead' },
+        fact('quiet', false),
+      ]
+      const first = yield* loadedScene([thread('lead', 3), thread('sub', 2), thread('quiet', 1)])
+      first.subscription(Subscription.keyOf('facts', ['lead,sub,quiet', 0]), ThreadListMessage.LoadedFacts({ facts }))
+      first.click(Locator.attr('id', 'section-idle'))
+      const folded = RememberListFolds.make({ folds: { collapsed: ['section:idle'], expandedParents: [] } })
+      first.expectExact(folded).resolve(RememberListFolds, Component.noop)
+      yield* folded.effect
+      first.click(Locator.attr('data-row-children', 'lead'))
+      const opened = RememberListFolds.make({ folds: { collapsed: ['section:idle'], expandedParents: ['lead'] } })
+      first.expectExact(opened).resolve(RememberListFolds, Component.noop)
+      yield* opened.effect
+
+      const reloaded = yield* loadedScene([thread('lead', 3), thread('sub', 2), thread('quiet', 1)])
+      reloaded.subscription(Subscription.keyOf('facts', ['lead,sub,quiet', 0]), ThreadListMessage.LoadedFacts({ facts }))
+      reloaded.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('aria-expanded', 'false'))).toExist()
+      reloaded.expect(Locator.attr('data-thread', 'quiet')).toBeAbsent()
+      reloaded.expect(Locator.attr('data-thread', 'sub')).toExist()
+      globalThis.localStorage.clear()
     }).pipe(Effect.scoped),
   )
 })

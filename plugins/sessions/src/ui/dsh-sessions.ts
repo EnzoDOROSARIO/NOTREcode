@@ -1,10 +1,11 @@
-import { Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets, truncate } from '@notrecode/web-plugin/design'
+import { deviceStore } from '@notrecode/web-plugin/device-store'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { shellChannel } from '@notrecode/web-plugin/shell-channel'
@@ -33,6 +34,13 @@ const Model = Schema.Struct({
   active: Schema.String,
   error: Schema.String,
 })
+
+/** Whether this device folded the group: kept with the thread list's own folds, so a reload draws it as it was left. */
+const foldedStore = deviceStore('notrecode.sessions.dsh-folded', Schema.Boolean, false)
+
+export const RememberDshSessionsFolded = Command.make('RememberDshSessionsFolded', { args: { folded: Schema.Boolean } }, ({ folded }) =>
+  Effect.sync(() => foldedStore.write(folded)).pipe(Effect.as(Component.noop)),
+)
 
 const listed = Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(sessionsDshWatch, {})))).pipe(
   Stream.mapEffect(answer => Effect.map(Clock.currentTimeMillis, now => DshSessionsMessage.Listed({ sessions: answer.sessions, now }))),
@@ -158,11 +166,11 @@ const row = DshSessionsDef.fragment((h, model: typeof Model.Type, session: DshSe
 )
 
 export const dshSessionsComponent = DshSessionsDef.make({
-  init: $ => $.set({ sessions: null, now: 0, collapsed: false, active: shellChannel.current().activeThreadId, error: '' }),
+  init: $ => $.set({ sessions: null, now: 0, collapsed: foldedStore.read(), active: shellChannel.current().activeThreadId, error: '' }),
   update: {
     Listed: ($, { sessions, now }) => $.evolve({ sessions, now, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message }),
-    Toggled: $ => $.evolve({ collapsed: !$.model.collapsed }),
+    Toggled: $ => $.evolve({ collapsed: !$.model.collapsed }).run(RememberDshSessionsFolded.make({ folded: !$.model.collapsed })),
     Pressed: ($, { thread, title }) => $.emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: thread, title } })),
     ReceivedActive: ($, { thread }) => $.evolve({ active: thread }),
   },

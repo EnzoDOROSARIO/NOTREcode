@@ -38,6 +38,7 @@ import { toasts } from '@notrecode/web-plugin/toast'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { PageAddress } from '@notrecode/web-plugin/page-address'
 import { ListUrl, ThreadSort, ThreadFilter, ThreadGroup } from './list-url.ts'
+import { readListFolds, RememberListFolds } from './list-folds.ts'
 import { UrlSearch } from './search-writer.ts'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
@@ -1575,7 +1576,7 @@ const makeThreadList = (compact: boolean) =>
         counts: null,
         hosts: {},
         filtersOpen: false,
-        expandedParents: [],
+        expandedParents: readListFolds().expandedParents,
         facts: {},
         factsVersion: 0,
         factsRead: false,
@@ -1593,7 +1594,7 @@ const makeThreadList = (compact: boolean) =>
         renaming: null,
         toast: null,
         toastSeq: 0,
-        collapsed: [],
+        collapsed: readListFolds().collapsed,
         activeThreadId: shellChannel.current().activeThreadId,
         openThreadIds: shellChannel.current().openThreadIds,
         cursor: '',
@@ -1853,12 +1854,12 @@ const makeThreadList = (compact: boolean) =>
         return q.trim() === '' ? reloaded : reloaded.run(SearchThreads.make({ query: q }))
       },
       ToggledFilters: ($, { open }) => $.evolve({ filtersOpen: open }),
-      ToggledChildren: ($, { threadId }) =>
-        $.evolve({
-          expandedParents: $.model.expandedParents.includes(threadId)
-            ? $.model.expandedParents.filter(id => id !== threadId)
-            : [...$.model.expandedParents, threadId],
-        }),
+      ToggledChildren: ($, { threadId }) => {
+        const expandedParents = $.model.expandedParents.includes(threadId)
+          ? $.model.expandedParents.filter(id => id !== threadId)
+          : [...$.model.expandedParents, threadId]
+        return $.evolve({ expandedParents }).run(RememberListFolds.make({ folds: { collapsed: $.model.collapsed, expandedParents } }))
+      },
       ArchiveGroup: ($, { threadIds }) => {
         const picked = [...new Set(threadIds)].slice(0, maxSelected)
         return picked.length === 0 ? $.evolve({}) : $.evolve({ selected: picked }).run(ArchiveSelected.make({ threadIds: picked }))
@@ -1956,7 +1957,9 @@ const makeThreadList = (compact: boolean) =>
         const collapsed = $.model.collapsed.includes(project) ? $.model.collapsed.filter(key => key !== project) : [...$.model.collapsed, project]
         // A folded group's rows are not drawn, so they leave the batch with the screen.
         const shown = new Set(renderedThreads({ threads: $.model.threads, filter: $.model.filter, facts: $.model.facts, collapsed }).map(thread => thread.id))
-        return $.evolve({ collapsed, selected: $.model.selected.filter(threadId => shown.has(threadId)) })
+        return $.evolve({ collapsed, selected: $.model.selected.filter(threadId => shown.has(threadId)) }).run(
+          RememberListFolds.make({ folds: { collapsed, expandedParents: $.model.expandedParents } }),
+        )
       },
     },
     view: (h, model) => {
