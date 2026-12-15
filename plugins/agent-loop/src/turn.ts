@@ -9,7 +9,15 @@ import { CurrentPin } from '@notrecode/kernel/pin'
 import { invoke } from '@notrecode/kernel/kernel-service'
 import type { ApprovalGrantsShape } from '@notrecode/runs'
 import { activity, awaitApproval, awaitEvent, RunScope, StepRecords } from '@notrecode/runs/authoring'
-import { type AccountChoice, type Finish, type ModelMessage, type ModelRequest, ReasoningEffort, routeAttemptSink } from '@notrecode/models/contracts'
+import {
+  type AccountChoice,
+  type Finish,
+  type ModelMessage,
+  ModelError,
+  type ModelRequest,
+  ReasoningEffort,
+  routeAttemptSink,
+} from '@notrecode/models/contracts'
 import { modelsLimits } from '@notrecode/models'
 import { type MessagePart, type ModelChange, modelChangePartKind, messagesList } from '@notrecode/threads/contracts'
 import { Deferred, Duration, Effect, Ref, Schema } from 'effect'
@@ -539,16 +547,47 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           if (attempts.length === 0) return Effect.void
           return Effect.provideService(StepRecords.record(`step:${step}:routes`, { attempts, dropped: routes.dropped() }), RunScope, scope)
         }
+        let streamedText = ''
+        let streamedReasoning = ''
         const call = {
           // An effort nothing set sends no field at all, so the provider keeps its own default.
           request: { ...(reasoningEffort === undefined ? stepRequest : { ...stepRequest, reasoningEffort }), purpose: 'agent' as const },
           as,
-          onText: (delta: string) => deps.publish({ _tag: 'TextDelta', ...base, step, delta }),
-          onReasoning: (delta: string) => deps.publish({ _tag: 'ReasoningDelta', ...base, step, delta }),
+          onText: (delta: string) => {
+            streamedText += delta
+            return deps.publish({ _tag: 'TextDelta', ...base, step, delta })
+          },
+          onReasoning: (delta: string) => {
+            streamedReasoning += delta
+            return deps.publish({ _tag: 'ReasoningDelta', ...base, step, delta })
+          },
           abort,
           cut,
         }
+        /** Keeps the output a failed stream already sent, marked interrupted so the next step reads it as partial. */
+        const keepPartial = Effect.fn('keep partial step')(function* (error: ModelError) {
+          if (streamedText.length === 0 && streamedReasoning.length === 0) return
+          const partialMeta: StepMeta = {
+            runId,
+            step,
+            promptThrough: prompt.through,
+            prefix,
+            interrupted: true,
+            ...(section === undefined ? {} : { cacheBreak: section }),
+          }
+          const partial: Array<MessagePart> = []
+          if (streamedReasoning.length > 0) partial.push({ _tag: 'Extension', kind: partKinds.reasoning, data: { text: streamedReasoning } })
+          if (streamedText.length > 0) partial.push({ _tag: 'Text', text: streamedText })
+          yield* postOnce({
+            threadId: input.threadId,
+            parts: [{ _tag: 'Extension', kind: partKinds.step, data: partialMeta }, ...partial],
+            key: `${key}/partial`,
+            as,
+          })
+          yield* Effect.logWarning('a failed model step kept its partial text in the thread', { threadId: input.threadId, step, reason: error.reason })
+        })
         const answer = yield* callModel(routes === undefined ? call : { ...call, audit: routes.sink, onSettled: Effect.suspend(recordRoutes) }).pipe(
+          Effect.catchTag('ModelError', error => Effect.flatMap(keepPartial(error), () => Effect.fail(error))),
           Effect.ensuring(deps.steering.disarm({ threadId: input.threadId, cut })),
         )
         if (!answer.interrupted && !answer.steered) yield* deps.steering.applied({ ...base, step })
@@ -600,8 +639,13 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         const stepStamp: StepMeta = { runId, step, promptThrough: prompt.through, prefix }
         const stamp: StepMeta = section === undefined ? stepStamp : { ...stepStamp, cacheBreak: section }
         const answered = answer.finish
+        const cutShort = answer.interrupted || answer.steered
         const meta: StepMeta =
-          answered === undefined ? stamp : { ...stamp, model: { model: answered.model, provider: answered.provider, effort: answered.reasoningEffort ?? null } }
+          answered === undefined
+            ? cutShort
+              ? { ...stamp, interrupted: true }
+              : stamp
+            : { ...stamp, model: { model: answered.model, provider: answered.provider, effort: answered.reasoningEffort ?? null } }
         const content: Array<MessagePart> = []
         if (answer.reasoning.length > 0) content.push({ _tag: 'Extension', kind: partKinds.reasoning, data: { text: answer.reasoning } })
         if (answer.text.length > 0) content.push({ _tag: 'Text', text: answer.text })
@@ -772,13 +816,43 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           const tried = yield* activity(
             attempt === 1 ? `step:${step}:model` : `step:${step}:model:${attempt}`,
             ({ idempotencyKey }) =>
-              modelStep(step, idempotencyKey).pipe(
-                ModelRetry.withinCeiling({ model: input.model, settings: deps.settings.modelRetry }),
-                Effect.catchTag('ModelError', error => {
-                  const limited = deps.settings.modelRetry.maxAttempts === 0 ? undefined : ModelRetry.limitedOf(error)
-                  return limited === undefined ? Effect.fail(error) : Effect.succeed(limited)
-                }),
-              ),
+              Effect.gen(function* () {
+                // A provider that rejects the prompt as too long gets one forced compaction and one retry of the step.
+                let overflowRetried = false
+                while (true) {
+                  const attempted = yield* Effect.result(
+                    modelStep(step, idempotencyKey).pipe(ModelRetry.withinCeiling({ model: input.model, settings: deps.settings.modelRetry })),
+                  )
+                  if (attempted._tag === 'Success') return attempted.success
+                  const error = attempted.failure
+                  if (error._tag === 'ModelError' && error.reason === 'context-length' && !overflowRetried) {
+                    overflowRetried = true
+                    const result = yield* kernel
+                      .invoke(contextCompact, {
+                        threadId: input.threadId,
+                        agent: agent.id,
+                        model: input.model,
+                        force: true,
+                        idempotencyKey: `${idempotencyKey}/overflow-compact`,
+                      })
+                      .pipe(withInvocation(as))
+                    if (result.compacted)
+                      yield* deps.publish({
+                        _tag: 'Compacted',
+                        ...base,
+                        step,
+                        pruned: result.pruned.length,
+                        summarizedThrough: result.summarizedThrough,
+                      })
+                    continue
+                  }
+                  if (error._tag === 'ModelError') {
+                    const limited = deps.settings.modelRetry.maxAttempts === 0 ? undefined : ModelRetry.limitedOf(error)
+                    if (limited !== undefined) return limited
+                  }
+                  return yield* attempted.failure
+                }
+              }),
             { output: ModelAttempt, replayCheck: committed => ('_tag' in committed ? Effect.succeed({}) : replayModelStep(promptOptions)(committed)) },
           )
           if (!('_tag' in tried)) return tried

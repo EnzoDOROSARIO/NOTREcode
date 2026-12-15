@@ -38,6 +38,8 @@ const reasonFor = (turn: ScriptedTurn, failure: ScriptedFailure): AiError.AiErro
       return new AiError.QuotaExhaustedError({})
     case 'invalid-request':
       return new AiError.InvalidRequestError({ description: 'scripted invalid request' })
+    case 'context-length':
+      return new AiError.InvalidRequestError({ description: "This model's maximum context length is 128000 tokens; the prompt is too long" })
   }
 }
 

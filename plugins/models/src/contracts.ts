@@ -194,6 +194,7 @@ export const ModelErrorReason = Schema.Literals([
   'auth',
   'quota',
   'invalid-request',
+  'context-length',
   'content-policy',
   'invalid-output',
   'missing-account',

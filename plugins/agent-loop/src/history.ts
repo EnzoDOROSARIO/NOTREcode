@@ -41,6 +41,8 @@ export const StepMeta = Schema.Struct({
   prefix: Schema.optionalKey(StepPrefix),
   /** The section that moved first since the previous stamped step, when this step's request did not extend it. */
   cacheBreak: Schema.optionalKey(CacheBreakSection),
+  /** The step's stream was cut by an interrupt, a steer or a failure after some output: the text is partial. */
+  interrupted: Schema.optionalKey(Schema.Boolean),
 })
 export type StepMeta = typeof StepMeta.Type
 

@@ -80,6 +80,10 @@ const outputSuffix = (reason: OutputFailure): string => {
   return detail === undefined ? '' : ` (${detail})`
 }
 
+/** Provider wording for a prompt that outgrows the model's context window (Anthropic, OpenAI, DeepSeek…). */
+const contextLengthPattern =
+  /prompt is too long|input is too long|context[ _-]?length|maximum context|too many tokens|reduce the length|exceeds? (?:the )?(?:model'?s? )?context/i
+
 const classify = (reason: AiError.AiErrorReason, target: Target): Classified => {
   const fallbackHint = `configure a fallback chain starting with ${target.model} in models.fallbacks`
   return Match.value(reason).pipe(
@@ -124,11 +128,20 @@ const classify = (reason: AiError.AiErrorReason, target: Target): Classified => 
       message: `${target.provider} refused the content: ${policy.description}`,
       hint: 'Rephrase the request.',
     })),
-    Match.tag('InvalidRequestError', (invalid): Classified => ({
-      kind: 'invalid-request',
-      message: `${target.provider} rejected the request${invalid.parameter ? ` (parameter ${invalid.parameter})` : ''}: ${invalid.description ?? 'no description'}`,
-      hint: 'Check the model id and request options.',
-    })),
+    Match.tag('InvalidRequestError', (invalid): Classified => {
+      const description = invalid.description ?? 'no description'
+      if (contextLengthPattern.test(description))
+        return {
+          kind: 'context-length',
+          message: `${target.model} rejected the prompt as too long: ${description}`,
+          hint: 'The prompt is past the model context window. Let the turn compact it; if it repeats, switch to a model with a larger context window.',
+        }
+      return {
+        kind: 'invalid-request',
+        message: `${target.provider} rejected the request${invalid.parameter ? ` (parameter ${invalid.parameter})` : ''}: ${description}`,
+        hint: 'Check the model id and request options.',
+      }
+    }),
     Match.tag('ToolNotFoundError', (missing): Classified => ({
       kind: 'invalid-output',
       message: `${target.model} asked for a tool this turn did not offer: ${missing.toolName}`,
