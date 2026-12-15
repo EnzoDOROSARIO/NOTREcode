@@ -752,6 +752,6 @@ code's first answer (`runTui`'s `onLive`) instead of polling for a frame, which 
 
 ## SCR — Subagent call row captures
 
-| ID | Claim | Where | Status |
-| --- | --- | --- | --- |
+| ID   | Claim                                                                  | Where                                                       | Status                                                                                        |
+| ---- | ---------------------------------------------------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | SCR1 | Claude Code launch and message rows render at desktop and phone widths | `plugins/delegation/test/subagent-tool-rows.system.test.ts` | OPEN 2026-12-15: capture the desktop and phone screenshots and add them to the feature proof. |
