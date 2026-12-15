@@ -400,4 +400,89 @@ describe('the status bar account chips', () => {
         .toHaveText(/80%/)
     }),
   )
+
+  const off = chip({ id: 'codex-off', name: 'Codex off', enabled: false, windows: mine.windows, checkedAt: now - 60_000 })
+  const out = chip({ id: 'codex-out', name: 'Codex out', windows: [], signedOut: true })
+  const low = chip({
+    id: 'codex-low',
+    name: 'Codex low',
+    windows: [{ ...mine.windows[0]!, usedPercent: 95 }],
+    checkedAt: now - 60_000,
+  })
+
+  it.effect('scene: chips with a reading come first, then signed-out, and off accounts last, whatever the list order', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
+      s.resolve(LoadAccounts, loaded([off, out, low, mine], [], 'all'))
+        .resolve(RefreshAccounts, loaded([off, out, low, mine], [], 'all'))
+        .expectMount(FitChips({}))
+        .mounted(FindBar, 'page-statusbar')
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+        .expect(Locator.attr('data-part', 'account-status'))
+        .toHaveText(/5%.*80%.*sign in.*off/su)
+    }),
+  )
+
+  it.effect('scene: off accounts fold into "+N" before any account with a reading', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
+      s.resolve(LoadAccounts, loaded([off, out, low, mine], [], 'all'))
+        .resolve(RefreshAccounts, loaded([off, out, low, mine], [], 'all'))
+        .expectMount(FitChips({}))
+        .mounted(FindBar, 'page-statusbar')
+        .mounted(FitChips, 2)
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+        .expect(Locator.attr('data-account-chip', 'codex-low'))
+        .toExist()
+        .expect(Locator.attr('data-account-chip', 'codex-work'))
+        .toExist()
+        .expect(Locator.attr('data-account-chip', 'codex-off'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-part', 'account-overflow'))
+        .toHaveText('+2')
+    }),
+  )
+
+  it.effect('scene: a pinned off account stays first', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
+      const pinned = AccountStatusMessage.Loaded({
+        chips: [off, out, low, mine],
+        now,
+        thread: '',
+        prefs: { order: [], pinned: ['codex-off'], hidden: [], shortNames: true },
+        edits: 0,
+        bar: 'all',
+      })
+      s.resolve(LoadAccounts, pinned)
+        .resolve(RefreshAccounts, pinned)
+        .expectMount(FitChips({}))
+        .mounted(FindBar, 'page-statusbar')
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+        .expect(Locator.attr('data-part', 'account-status'))
+        .toHaveText(/off.*5%/su)
+    }),
+  )
+
+  it.effect('scene: Move left is disabled on the first live chip after a pinned one', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
+      const pinned = AccountStatusMessage.Loaded({
+        chips: [off, out, low, mine],
+        now,
+        thread: '',
+        prefs: { order: [], pinned: ['codex-off'], hidden: [], shortNames: true },
+        edits: 0,
+        bar: 'all',
+      })
+      s.resolve(LoadAccounts, pinned)
+        .resolve(RefreshAccounts, pinned)
+        .expectMount(FitChips({}))
+        .mounted(FindBar, 'page-statusbar')
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+        .fire(Locator.attr('data-account-chip', 'codex-low'), 'contextmenu')
+        .expect(Locator.attr('data-menu-item', 'left'))
+        .toHaveAttribute('data-disabled', '')
+    }),
+  )
 })

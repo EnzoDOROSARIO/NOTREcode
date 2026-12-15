@@ -32,7 +32,7 @@ import { AccountRule, RuleWords } from './rule-words.ts'
 /**
  * DSH's account chips in the status bar (`statusbar.items`), ported from `@dshfiles/ai-accounts`' `QuotaStatusLine`: one
  * segment per account in the person's order — the provider's mark, the short name, a thin meter of what is left of the
- * window that limits it, the percent and that window's reset. An account that is off stays in its place, dimmed, and
+ * window that limits it, the percent and that window's reset. An account that is off goes after the live ones, so it is the first to fold into +N, dimmed, and
  * reads "off". Hovering a segment shows its card of every window with its reset day and time, and whether the focused
  * thread uses it; a press opens the account cards (every account) with each window's bar, the limit-reached state,
  * when it was read, extra usage and the Enable switch; a right click opens the chip menu. It draws the last recorded
@@ -439,13 +439,23 @@ export const ResizeCards = Mount.makeStream('ResizeAccountCards', { args: {} }, 
   ),
 )
 
-/** The chips in the order the person set: pinned first, then their order, then the rest as the accounts list them. */
-const orderedChips = (chips: ReadonlyArray<Chip>, prefs: Prefs) => {
+const quotaOf = (each: Chip) => ({ windows: each.windows, enabled: each.enabled, exhausted: each.exhausted, signedOut: each.signedOut })
+
+/** Where a chip sits on the bar: 0 a reading (percent or limit), 1 on without one (sign in, unread), 2 off. */
+const tierOf = (chip: Chip, now: number) => (!chip.enabled ? 2 : QuotaSummary.segment(quotaOf(chip), now).metered ? 0 : 1)
+
+/** The chips in the order the bar shows them: pinned first; then accounts with a reading, then on without one, then off; inside each, the person's order, then routing priority. */
+const orderedChips = (chips: ReadonlyArray<Chip>, prefs: Prefs, now: number) => {
   const rank = (chip: Chip) => {
     const at = prefs.order.indexOf(chip.id)
     return at === -1 ? prefs.order.length + chips.indexOf(chip) : at
   }
-  return chips.toSorted((a, b) => Number(prefs.pinned.includes(b.id)) - Number(prefs.pinned.includes(a.id)) || rank(a) - rank(b))
+  return chips.toSorted(
+    (a, b) =>
+      Number(prefs.pinned.includes(b.id)) - Number(prefs.pinned.includes(a.id)) ||
+      (prefs.pinned.includes(a.id) || prefs.pinned.includes(b.id) ? 0 : tierOf(a, now) - tierOf(b, now)) ||
+      rank(a) - rank(b),
+  )
 }
 
 /** The preferences once the chip menu's `value` ran on `account` (`shown`: the chips drawn, in order). */
@@ -1126,7 +1136,7 @@ export const AccountStatusNoDeps = StatusDef.make({
       if (account === '') return closed
       if (value === 'use' || value === 'release')
         return $.model.thread === '' ? closed : closed.run(UseForThread.make({ thread: $.model.thread, account, release: value === 'release' }))
-      const shown = orderedChips($.model.chips, $.model.prefs)
+      const shown = orderedChips($.model.chips, $.model.prefs, $.model.now)
         .filter(chip => !$.model.prefs.hidden.includes(chip.id))
         .map(chip => chip.id)
       const prefs = nextPrefs($.model.prefs, value, account, shown)
@@ -1176,11 +1186,10 @@ export const AccountStatusNoDeps = StatusDef.make({
     ),
   ],
   view: (h, model) => {
-    const ordered = orderedChips(model.chips, model.prefs)
+    const ordered = orderedChips(model.chips, model.prefs, model.now)
     const shown = ordered.filter(chip => !model.prefs.hidden.includes(chip.id))
     const hiddenCount = ordered.length - shown.length
     if (ordered.length === 0) return h.span([])
-    const quotaOf = (each: Chip) => ({ windows: each.windows, enabled: each.enabled, exhausted: each.exhausted, signedOut: each.signedOut })
     // `ai-accounts.statusBar`: an account whose quota the bar cannot name (nothing read yet, a CLI that reports no
     // usage, a reading whose windows all reset since) takes none of the few chip places the one line has.
     const listed = model.bar === 'all' ? shown : shown.filter(each => QuotaSummary.hasKnownQuota(quotaOf(each), model.now))
@@ -1281,6 +1290,9 @@ export const AccountStatusNoDeps = StatusDef.make({
     }
     const target = model.chips.find(chip => chip.id === model.menuFor)
     const at = shown.findIndex(chip => chip.id === model.menuFor)
+    const pinned = (chip: Chip) => model.prefs.pinned.includes(chip.id)
+    const sameBand = (a?: Chip, b?: Chip) =>
+      a !== undefined && b !== undefined && pinned(a) === pinned(b) && (pinned(a) || tierOf(a, model.now) === tierOf(b, model.now))
     const entries = [
       ...(target === undefined || model.thread === ''
         ? []
@@ -1290,8 +1302,8 @@ export const AccountStatusNoDeps = StatusDef.make({
               : { value: 'use', label: 'Use this account for this thread', disabled: !target.enabled },
           ]),
       model.prefs.pinned.includes(model.menuFor) ? { value: 'unpin', label: 'Unpin from the status bar' } : { value: 'pin', label: 'Pin to the status bar' },
-      { value: 'left', label: 'Move left', disabled: at <= 0 },
-      { value: 'right', label: 'Move right', disabled: at === -1 || at >= shown.length - 1 },
+      { value: 'left', label: 'Move left', disabled: at <= 0 || !sameBand(shown[at], shown[at - 1]) },
+      { value: 'right', label: 'Move right', disabled: at === -1 || at >= shown.length - 1 || !sameBand(shown[at], shown[at + 1]) },
       { value: 'hide', label: `Hide ${target?.name ?? 'this account'}` },
       { value: 'show-hidden', label: `Show all hidden (${hiddenCount})`, disabled: hiddenCount === 0 },
       { value: 'short-names', label: model.prefs.shortNames ? 'Hide short names' : 'Show short names' },
