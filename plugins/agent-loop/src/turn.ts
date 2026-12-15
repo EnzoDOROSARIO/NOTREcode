@@ -404,6 +404,9 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     // The thread's last recorded model, read once per turn on the first answer: undefined until then.
     const lastModel = yield* Ref.make<ModelChange | null | undefined>(undefined)
     const pendingAgentChange = yield* Ref.make(input.agentChange)
+    // Tool calls of the current step that named a catalog tool before any load: their first result carries the full
+    // description so the model reads its instructions before the next step offers the schema.
+    let firstUseDescriptions = new Map<string, string>()
     const modelChangeFor = (finish: Finish) =>
       Effect.gen(function* () {
         const known = yield* Ref.get(lastModel)
@@ -564,6 +567,15 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
                 input: call.params,
               }))
         // Only a step that missed carries a section: a stamp without one is a step the provider cache served.
+        const offeredNames = new Set(prompt.tools.map(spec => spec.name))
+        firstUseDescriptions = new Map(
+          toolCalls.flatMap(call => {
+            const operation = toolset.operationOf.get(call.toolName)
+            return operation === undefined || offeredNames.has(call.toolName) || operation.description === undefined
+              ? []
+              : [[call.callId, operation.description] as const]
+          }),
+        )
         const stepStamp: StepMeta = { runId, step, promptThrough: prompt.through, prefix }
         const stamp: StepMeta = section === undefined ? stepStamp : { ...stepStamp, cacheBreak: section }
         const answered = answer.finish
@@ -851,10 +863,12 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           Effect.gen(function* () {
             const outcome = yield* toolStep(step, index, call, answer.promptThrough, slot)
             if (outcome._tag !== 'Done') return
+            const description = firstUseDescriptions.get(call.callId)
+            const output = description === undefined || outcome.isError ? outcome.output : { result: outcome.output, toolDescription: description }
             results.push({
               _tag: 'ToolResult',
               callId: call.callId,
-              output: capToolResult({ tool: call.operationId ?? call.toolName, output: outcome.output, maxChars: deps.settings.maxToolResultChars }),
+              output: capToolResult({ tool: call.operationId ?? call.toolName, output, maxChars: deps.settings.maxToolResultChars }),
               isError: outcome.isError,
             })
             yield* StepRecords.outsideReplay(deps.publish({ _tag: 'ToolFinished', ...base, step, callId: call.callId, isError: outcome.isError }))

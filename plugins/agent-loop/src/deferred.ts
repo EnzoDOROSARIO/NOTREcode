@@ -71,15 +71,20 @@ const SearchOutput = Schema.Struct({ tools: Schema.Array(Schema.Struct({ operati
 const decodeSearchOutput = Schema.decodeUnknownOption(SearchOutput)
 
 /**
- * Catalog tools the agent found in this thread: the matches of its successful `tools.search` calls. Derived from the
- * stored messages, so the loaded set survives a restart, a resume and compaction without state of its own.
+ * Catalog tools the agent found in this thread: the matches of its successful `tools.search` calls, plus catalog tools
+ * the agent called by name before any search (first use loads the schema for the next step). Derived from the stored
+ * messages, so the loaded set survives a restart, a resume and compaction without state of its own.
  */
-const loadedFrom = (messages: ReadonlyArray<Message>, participantId: string) => {
+const loadedFrom = (messages: ReadonlyArray<Message>, participantId: string, catalogIds: ReadonlyArray<string>) => {
   const pending = new Set<string>()
   const loaded = new Set<string>()
+  const catalog = new Set(catalogIds)
   for (const message of messages)
     for (const part of message.parts) {
-      if (part._tag === 'ToolCall' && part.tool === toolsSearch.id && message.author.id === participantId) pending.add(part.callId)
+      if (part._tag === 'ToolCall' && message.author.id === participantId) {
+        if (part.tool === toolsSearch.id) pending.add(part.callId)
+        if (catalog.has(part.tool)) loaded.add(part.tool)
+      }
       if (part._tag !== 'ToolResult' || !pending.has(part.callId)) continue
       pending.delete(part.callId)
       if (part.isError) continue
@@ -147,7 +152,7 @@ const resolveToolset = Effect.fn('toolset resolve')(function* (
       (agent.deferral.mode === 'auto' &&
         (alwaysIds.length + catalogIds.length > agent.deferral.maxTools || alwaysTokens + catalogTokens > agent.deferral.maxTokens)))
   const mode = catalogIds.length === 0 ? 'none' : deferring ? 'deferred' : 'eager'
-  const found = loadedFrom(messages, agent.participantId)
+  const found = loadedFrom(messages, agent.participantId, catalogIds)
   const loaded = deferring ? catalogIds.filter(id => found.has(id)) : []
   const offeredIds = mode === 'deferred' ? [...new Set([...alwaysIds, toolsSearch.id])] : mode === 'eager' ? [...alwaysIds, ...catalogIds] : alwaysIds
   const offeredSpecs = specsFor([...offeredIds, ...loaded])

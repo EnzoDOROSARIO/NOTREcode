@@ -156,6 +156,45 @@ describe.concurrent('deferred tools', () => {
     }),
   )
 
+  live('a catalog tool called by name before any search is loaded for the next step and its full description rides the first result', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const requests: Array<ModelRequest> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          plugins: [catalogPlugin],
+          agentLoop: { defaultModel: model },
+          turns: [
+            request => {
+              requests.push(request)
+              return { toolCalls: [{ name: 'catalog_forecast', params: { city: 'Paris' } }] }
+            },
+            request => {
+              requests.push(request)
+              return { text: ['Sunny in Paris.'] }
+            },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('What is the weather in Paris?')
+          const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
+          assert.strictEqual(run.state, 'completed')
+          assert.notInclude(namesOf(requests[0]), 'catalog_forecast', 'no search loaded it yet')
+          assert.include(namesOf(requests[1]), 'catalog_forecast', 'first use loads the full schema for the next call')
+          assert.deepInclude(requests[1]?.tools?.find(tool => tool.name === 'catalog_forecast')?.parameters, { required: ['city'] })
+          const firstResult = JSON.stringify(requests[1]?.messages.at(-1))
+          assert.include(firstResult, 'Weather forecast for a city: temperature and rain for the next days.', 'the first result carries the full description')
+          assert.include(firstResult, 'sunny, 24\u00b0C')
+          const after = yield* kernel.invoke(agentTools, { threadId })
+          assert.deepInclude(after.loaded, { operationId: 'catalog.forecast', toolName: 'catalog_forecast' })
+        }),
+      )
+    }),
+  )
+
   live('a single tool past the per-tool token budget has its description trimmed and is flagged; always tools count against the total budget', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
