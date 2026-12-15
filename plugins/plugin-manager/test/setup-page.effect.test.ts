@@ -318,6 +318,23 @@ describe('the setup page', () => {
     }),
   )
 
+  it.effect('scene: a saved place already finished resumes on the first screen still to do', () =>
+    Effect.gen(function* () {
+      const left: OnboardingReport = {
+        ...given,
+        steps: given.steps.map(each => (each.id === 'first-thread' ? { ...each, status: 'done' } : each)),
+        resume: { screen: 'thread', savedAt: 1 },
+      }
+      const s = yield* opened('')
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: left }))
+        .expectExact(ResumeSetup.make({ screen: 'accounts' }))
+        .expect(title)
+        .toHaveText('Connect your AI accounts')
+        .resolve(ResumeSetup, OnboardingMessage.Done())
+        .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: left }))
+    }),
+  )
+
   it.effect('scene: an address that names a screen wins over the saved place', () =>
     Effect.gen(function* () {
       const s = yield* opened('theme')

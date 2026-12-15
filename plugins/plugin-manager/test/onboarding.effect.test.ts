@@ -207,7 +207,9 @@ describe('the first-run card', () => {
   )
 
   // QA 2026-12-12 #9: after Finish later the new-thread page drew a second full card, whose button sat under the composer.
-  it.effect('scene: after Finish later the card is one line whose Continue setup returns to the page where the person left', () =>
+  // Owner 2026-12-15: Continue setup tunnelled into the full page even with almost every step done; it opens what is left
+  // in place, and the full page stays one link away.
+  it.effect('scene: after Finish later the card is one line whose Continue setup opens the steps left in place', () =>
     Effect.gen(function* () {
       const left: OnboardingReport = { ...given, resume: { screen: 'accounts', savedAt: 1 } }
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(left) })
@@ -216,8 +218,26 @@ describe('the first-run card', () => {
         .toExist()
         .expect(Locator.attr('id', 'onboarding-essentials'))
         .toBeAbsent()
+        .click(button('Continue setup'))
+        .expect(Locator.attr('data-onboarding-collapsed', ''))
+        .toBeAbsent()
+        .expect(Locator.text('Use the CLI logins already on this machine'))
+        .toExist()
         .expect(HtmlLocator.role('link', { name: 'Continue setup' }))
         .toHaveAttribute('href', '?setup')
+    }),
+  )
+
+  it.effect('story: the card opened after Finish later stays open when a step lands and the report reloads', () =>
+    Effect.gen(function* () {
+      const left: OnboardingReport = { ...given, resume: { screen: 'accounts', savedAt: 1 } }
+      const s = yield* Story.make(OnboardingNoDeps, { report: JSON.stringify(left) })
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: left }))
+      assert.strictEqual(s.model.collapsed, true)
+      s.send(OnboardingMessage.Expanded())
+      s.send(OnboardingMessage.Generation())
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: left }))
+      assert.strictEqual(s.model.collapsed, false)
     }),
   )
 

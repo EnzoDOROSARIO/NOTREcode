@@ -1472,10 +1472,9 @@ const view = (h: H, model: Model) => {
   const essentials = steps.filter(step => isEssential(step) && step.status !== 'unavailable')
   const nextTodo = essentials.find(step => step.status === 'todo')
   const current = model.layout === 'steps' ? nextTodo : undefined
-  // Finish later left a place on the setup page: the empty page keeps one line back to it, not a second full card under
-  // the composer (QA 2026-12-12).
-  const left = report.resume !== undefined
-  if (model.collapsed || left)
+  // Finish later left a place on the setup page: the empty page keeps one line, not a second full card under the composer
+  // (QA 2026-12-12); it opens the steps left here, the full page stays one link away in the open card.
+  if (model.collapsed)
     return h.section
       .attr('id', 'onboarding')
       .attr('aria-labelledby', 'onboarding-title')
@@ -1484,13 +1483,11 @@ const view = (h: H, model: Model) => {
       .children(
         h.h2.attr('id', 'onboarding-title').class(styles.collapsedTitle).children('Set up NOTREcode'),
         h.span.attr('id', 'onboarding-progress').class(classes(settingsNote, styles.collapsedProgress)).children(progress),
-        left
-          ? h.a.attr('id', 'onboarding-open-setup').attr('href', '?setup').class(buttonClasses.secondarySm).children('Continue setup')
-          : Button(h, { props: { type: 'button' }, onPress: OnboardingMessage.Expanded() })
-              .attr('data-onboarding-expand', '')
-              .attr('aria-expanded', 'false')
-              .class(buttonClasses.secondarySm)
-              .children('Continue'),
+        Button(h, { props: { type: 'button' }, onPress: OnboardingMessage.Expanded() })
+          .attr('data-onboarding-expand', '')
+          .attr('aria-expanded', 'false')
+          .class(buttonClasses.secondarySm)
+          .children(report.resume === undefined ? 'Continue' : 'Continue setup'),
         skipButton(h, 'Skip'),
       )
   return h.section
@@ -1562,7 +1559,7 @@ export const OnboardingNoDeps = OnboardingDef.make({
       showDone: false,
       showExtras: false,
       dismissed: $.props.dismissed === true,
-      collapsed: $.props.compact === true,
+      collapsed: $.props.compact === true || ($.props.page !== true && decodeProps($.props).report?.resume !== undefined),
       layout: $.props.page === true ? 'page' : 'steps',
       error: '',
       screen: $.props.screen ?? '',
@@ -1588,8 +1585,15 @@ export const OnboardingNoDeps = OnboardingDef.make({
         theme: current => painted?.mode ?? current,
         themeName: current => painted?.name ?? current,
       })
-      const place = report.resume?.screen ?? ''
-      if ($.model.layout !== 'page' || $.model.resumed || place === '') return loaded
+      const saved = report.resume?.screen ?? ''
+      if ($.model.resumed || saved === '') return loaded
+      // Finish later left a place: the card starts as one line, and stays open once the person opens it.
+      if ($.model.layout !== 'page') return loaded.evolve({ collapsed: true, resumed: true })
+      // A saved screen whose steps are settled since would land on a finished question: open the first one still to do.
+      const screens = SetupScreens.of(report)
+      const at = screens[SetupScreens.index(screens, saved)]
+      const settled = at !== undefined && ['done', 'skipped'].includes(SetupScreens.status(at))
+      const place = settled ? (screens.find(each => SetupScreens.status(each) === 'todo')?.id ?? saved) : saved
       return loaded.evolve({ screen: place, resumed: true }).run(ResumeSetup.make({ screen: place }))
     },
     Failed: ($, { message }) => $.evolve({ running: '', after: '', error: message }),
