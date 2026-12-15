@@ -74,10 +74,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build the four release binaries and SHA256SUMS
-        run: node apps/cli/build.ts --targets darwin-arm64,darwin-x64,linux-x64,linux-arm64
+      - name: Build the five release binaries and SHA256SUMS
+        run: node apps/cli/build.ts --targets darwin-arm64,darwin-x64,linux-x64,linux-arm64,windows-x64
 
-      # The UI ships inside the bundle every target compiles, so one check covers all four assets: without the map the
+      # The UI ships inside the bundle every target compiles, so one check covers all five assets: without the map the
       # binary would answer 503 on `GET /` and a released `notre serve` would have no page to hand a browser.
       - name: Verify the bundle carries the web UI
         working-directory: apps/cli/dist
@@ -90,7 +90,7 @@ jobs:
       - name: Verify SHA256SUMS against the built assets
         working-directory: apps/cli/dist
         run: |
-          ls -l notre-darwin-arm64 notre-darwin-x64 notre-linux-x64 notre-linux-arm64
+          ls -l notre-darwin-arm64 notre-darwin-x64 notre-linux-x64 notre-linux-arm64 notre-windows-x64.exe
           sha256sum -c SHA256SUMS
 
       # The one artifact `notre upgrade` will not install without: the Ed25519 signature over SHA256SUMS's exact bytes.
@@ -107,7 +107,7 @@ jobs:
       # attestation per asset so `gh attestation verify <file> --repo <owner>/<repo>` proves which run and workflow
       # produced it. Subjects are the same bytes uploaded below, attested before the release exists; a failed attestation
       # fails the release.
-      - name: Attest the build provenance of the six assets
+      - name: Attest the build provenance of the seven assets
         # GitHub offers attestations only for public repositories (and organisation-owned private ones).
         if: ${{ !github.event.repository.private }}
         uses: actions/attest-build-provenance@v4
@@ -117,6 +117,7 @@ jobs:
             apps/cli/dist/notre-darwin-x64
             apps/cli/dist/notre-linux-x64
             apps/cli/dist/notre-linux-arm64
+            apps/cli/dist/notre-windows-x64.exe
             apps/cli/dist/SHA256SUMS
             apps/cli/dist/SHA256SUMS.sig
 
@@ -143,6 +144,7 @@ jobs:
             apps/cli/dist/notre-darwin-x64
             apps/cli/dist/notre-linux-x64
             apps/cli/dist/notre-linux-arm64
+            apps/cli/dist/notre-windows-x64.exe
             apps/cli/dist/SHA256SUMS
             apps/cli/dist/SHA256SUMS.sig
           )
@@ -176,7 +178,7 @@ jobs:
           version="${TAG#cli-v}"
           prefix="cli/${version}"
           endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
-          for asset in notre-darwin-arm64 notre-darwin-x64 notre-linux-x64 notre-linux-arm64 SHA256SUMS SHA256SUMS.sig; do
+          for asset in notre-darwin-arm64 notre-darwin-x64 notre-linux-x64 notre-linux-arm64 notre-windows-x64.exe SHA256SUMS SHA256SUMS.sig; do
             aws s3 cp "apps/cli/dist/${asset}" "s3://${R2_BUCKET}/${prefix}/${asset}" \
               --endpoint-url "${endpoint}" --only-show-errors
           done
@@ -191,4 +193,11 @@ jobs:
             aws s3 cp "deploy/install/install.sh" "s3://${R2_BUCKET}/${key}" \
               --endpoint-url "${endpoint}" --only-show-errors
           done
-          echo "::notice title=release mirrored::${NOTRE_RELEASE_BASE_URL%/}/${prefix}/ (one-liner: curl -fsSL ${NOTRE_RELEASE_BASE_URL%/}/cli/install.sh | sh)"
+          # The Windows one-liner (`irm …/cli/install.ps1 | iex`), published the same way; PowerShell's own parser
+          # refuses a broken script before it is served.
+          pwsh -NoProfile -NonInteractive -Command '$errors = $null; [void][System.Management.Automation.Language.Parser]::ParseFile("deploy/install/install.ps1", [ref]$null, [ref]$errors); if ($errors) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }'
+          for key in "cli/install.ps1" "${prefix}/install.ps1"; do
+            aws s3 cp "deploy/install/install.ps1" "s3://${R2_BUCKET}/${key}" \
+              --endpoint-url "${endpoint}" --only-show-errors
+          done
+          echo "::notice title=release mirrored::${NOTRE_RELEASE_BASE_URL%/}/${prefix}/ (one-liners: curl -fsSL ${NOTRE_RELEASE_BASE_URL%/}/cli/install.sh | sh; irm ${NOTRE_RELEASE_BASE_URL%/}/cli/install.ps1 | iex)"

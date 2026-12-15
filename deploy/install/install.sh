@@ -42,7 +42,8 @@ Options:
   --setup             start it even when stdout is not a terminal
   --help              this message
 
-Re-running updates the binary in place. macOS arm64 and x64, Linux x64 and arm64 are covered.
+Re-running updates the binary in place. macOS arm64 and x64, Linux x64 and arm64 are covered; Windows has its own
+one-liner, in PowerShell: irm <release-root>/cli/install.ps1 | iex
 EOF
 }
 
@@ -118,6 +119,10 @@ case "$(uname -s)-$(uname -m)" in
     ;;
   Linux-aarch64 | Linux-arm64)
     target=linux-arm64
+    ;;
+  MINGW* | MSYS* | CYGWIN*)
+    # Git Bash on Windows: the Windows binary has its own installer, which puts notre.exe on the user PATH.
+    die "this is Windows: install the Windows binary from PowerShell instead: irm ${base_url%/}/cli/install.ps1 | iex"
     ;;
   *)
     die "no release binary for $(uname -s)-$(uname -m): macOS arm64, Intel Mac, Linux x64 and Linux arm64 are covered. Run from a checkout instead: pnpm install && node apps/cli/src/main.ts setup --web"
