@@ -143,6 +143,8 @@ const refreshConcurrency = 4
 export const makeAccounts = (deps: AccountsDeps) => {
   const local = CliRunners.local(deps.spawner)
   const runnerFor = (account: Account): CliRunner => (account.host === localHost ? local : CliRunners.fleet(account.host))
+  /** Accounts whose interactive sign-in is running in this process: a cancelled one clears its entry as it unwinds. */
+  const pendingLogins = new Set<string>()
 
   /** Wakes turns parked for sign-in once an account is reported signed in; a missing runs plugin is not a failure. */
   const signalSignedIn = () =>
@@ -967,13 +969,22 @@ export const makeAccounts = (deps: AccountsDeps) => {
         message: 'interactive login runs only on this machine',
         hint: `Use mode: 'instructions' and run the command on worker ${account.host}.`,
       })
+    if (pendingLogins.has(account.id))
+      return yield* new InvalidAccount({
+        message: `a sign-in is already in progress for ${account.id}`,
+        hint: 'Finish or cancel that sign-in, then run accounts.login again.',
+      })
+    pendingLogins.add(account.id)
     const exitCode = yield* CliRunners.interactive(deps.spawner, {
       binary,
       args: [...prefix, ...driver.login],
       environment,
       cwd: cwdOf(account),
       timeout: deps.settings.loginTimeout,
-    }).pipe(Effect.mapError(error => cliFailure(account, error.message, error.hint, error.timedOut === true)))
+    }).pipe(
+      Effect.mapError(error => cliFailure(account, error.message, error.hint, error.timedOut === true)),
+      Effect.ensuring(Effect.sync(() => pendingLogins.delete(account.id))),
+    )
     if (Option.isNone(exitCode)) {
       const checked = yield* status(account.id)
       yield* assertIdentity(account, checked)

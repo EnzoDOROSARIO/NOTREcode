@@ -183,10 +183,12 @@ const interactive = (spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
           stdin: 'inherit',
           stdout: 'inherit',
           stderr: 'inherit',
+          forceKillAfter: '1 second',
         }),
       )
+      const killGroup = Effect.ignore(handle.kill({ forceKillAfter: '1 second' }))
 
-      return Number(yield* handle.exitCode)
+      return Number(yield* handle.exitCode.pipe(Effect.onInterrupt(() => killGroup)))
     }),
   ).pipe(
     Effect.timeoutOption(call.timeout),
