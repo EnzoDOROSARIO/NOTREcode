@@ -15,6 +15,7 @@
     "./cli/runs": "./src/cli/runs.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/elsewhere": "./src/ui/elsewhere.ts",
+    "./ui/run-chip": "./src/ui/run-chip.ts",
     "./ui/runs": "./src/ui/runs.ts",
     "./web/run-control-component": "./src/ui/run-control-component.ts",
     "./web/run-control-part": "./src/ui/run-control-part.ts",

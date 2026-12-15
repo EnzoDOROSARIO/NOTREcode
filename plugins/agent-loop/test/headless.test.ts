@@ -109,6 +109,8 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         // Its status sections: the runs here and the ones on other machines.
         'here',
         'elsewhere',
+        // Its run chip for a run id an answer writes as inline code.
+        'runs.run-code',
         // The models plugin's Settings section (moved from apps/web, round 12 B1).
         'models',
         // Its model seat on the composer (the picker popover), the thread header's model chip and the verdict line.

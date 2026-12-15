@@ -1342,8 +1342,11 @@ export const Timeline = TimelineDef.make({
         },
         token: ({ scheme, value }) => {
           const named = scheme === 'code' ? MentionChips.ofCode(value) : null
-          // A thread id in inline code is its chip once its read found the thread; until then, and when none did, code.
-          if (named !== null) return model.mentionLabels[MentionChips.key(named)]?.found === true ? [chipView({ ...named, start: 0, end: 0 })] : null
+          const label = named === null ? undefined : model.mentionLabels[MentionChips.key(named)]
+          // A thread id in inline code is its chip once its read found the thread, and code while the read is out. A bare
+          // UUID no thread answered goes on to the plugins (the runs plugin's run chip); a `thread-<id>` stays code.
+          if (named !== null && label?.found === true) return [chipView({ ...named, start: 0, end: 0 })]
+          if (named !== null && (label === undefined || value !== named.target)) return null
           index += 1
           const items = slotItems(h, {
             slot: `markdown.inline:${scheme}`,

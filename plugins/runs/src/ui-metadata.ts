@@ -20,6 +20,8 @@ export interface RunsPanelKind {
   readonly icon?: string
   /** `true`: two panels of this kind are useful side by side, and each keeps its own filter. */
   readonly multiple?: boolean
+  /** The params the body reads (`IslandParams`). */
+  readonly params?: ReadonlyArray<string>
   /** The view's own actions, drawn by the frame on its title row or sidebar bar (`PanelKind.actions`). */
   readonly actions?: ReadonlyArray<{
     readonly id: string
@@ -57,6 +59,8 @@ export const runsPanel = {
   description: 'Every durable run: turns, jobs and workflows.',
   icon: 'clock',
   multiple: true,
+  /** `runId`: the run the panel opens on, filtered to it (a run id an answer names, `markdown.inline:code`). */
+  params: ['runId'],
   // What runs on the other machines this installation knows, one press from the local list.
   actions: [{ id: 'elsewhere', title: 'Show runs elsewhere', icon: 'monitor', command: 'page.panel.open', input: { kind: 'elsewhere' }, primary: true }],
   source: { _tag: 'Island', module: '@notrecode/runs/ui/runs' },
@@ -109,4 +113,18 @@ export const elsewhereStatusItem = {
   section: 'Elsewhere',
   hiddenByDefault: true,
   command: { command: 'page.panel.open', input: { kind: 'elsewhere' } },
+} satisfies UiContribution
+
+/**
+ * A run id an answer writes as inline code, as a link to it in the Runs panel: a slot item of `markdown.inline:code` for
+ * a bare UUID. The timeline offers one here only after no thread answered for it; the chip stays code when no run does.
+ */
+export const runChip = {
+  _tag: 'SlotItem',
+  plugin: 'runs',
+  slot: 'markdown.inline:code',
+  id: 'runs.run-code',
+  title: 'Run',
+  when: [{ param: 'value', matches: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' }],
+  source: { _tag: 'Island', module: '@notrecode/runs/ui/run-chip' },
 } satisfies UiContribution

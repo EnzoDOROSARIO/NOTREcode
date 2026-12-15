@@ -70,6 +70,7 @@ describe('Runs on Effect UI', () => {
         description: 'Every durable run: turns, jobs and workflows.',
         icon: 'clock',
         multiple: true,
+        params: ['runId'],
         actions: [{ id: 'elsewhere', title: 'Show runs elsewhere', icon: 'monitor', command: 'page.panel.open', input: { kind: 'elsewhere' }, primary: true }],
         source: { _tag: 'Island', module: '@notrecode/runs/ui/runs' },
       }),

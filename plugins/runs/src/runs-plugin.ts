@@ -80,7 +80,7 @@ import { parkedStates } from './run-schemas.ts'
 import { type ChildStatus, CurrentRunScope, type RunScopeShape } from './run-scope.ts'
 import { runsSimulate, simulateRuns } from './simulate.ts'
 import { statusLines } from './status-lines.ts'
-import { elsewherePanel, elsewhereStatusItem, runRowKind, runsPanel, runsStatusItem } from './ui-metadata.ts'
+import { elsewherePanel, elsewhereStatusItem, runChip, runRowKind, runsPanel, runsStatusItem } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** A decision lives in the journal under its wait key. `{ value }` is the pre-decision envelope, kept so an older run can resume after rePin. */
@@ -2485,7 +2485,13 @@ export const runsPlugin = (options: RunsOptions = {}) => {
             phase: 'finalize',
             name: 'ui-runs',
             map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
-              Effect.succeed(input.slot === undefined ? [...entries, runsPanel, elsewherePanel, runRowKind, runsStatusItem, elsewhereStatusItem] : entries),
+              Effect.succeed(
+                input.slot === undefined
+                  ? [...entries, runsPanel, elsewherePanel, runRowKind, runsStatusItem, elsewhereStatusItem, runChip]
+                  : input.slot === runChip.slot
+                    ? [...entries, runChip]
+                    : entries,
+              ),
           }),
         }),
       ]

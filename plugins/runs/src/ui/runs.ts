@@ -2,14 +2,14 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
-import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { explainError } from '@notrecode/web-plugin/errors'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { Clock, Effect, Schema, Stream } from 'effect'
+import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { RunSummary, RunWaits, runsList } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
@@ -92,7 +92,8 @@ const traceStep = (runId: string): string => `read the run with \`notre runs sho
 
 export const RunsMessage = UiSchema.TaggedEnum({
   /** The runs, the titles of the threads they drive (empty when the threads plugin is off), and when the read answered. */
-  Loaded: { rows: Schema.Array(RunSummary), titles: Schema.Array(ThreadTitle), now: Schema.Int },
+  /** `focus`: the run the panel was opened on (its `runId` param), which the filter starts on. */
+  Loaded: { rows: Schema.Array(RunSummary), titles: Schema.Array(ThreadTitle), now: Schema.Int, focus: Schema.optionalKey(Schema.String) },
   Failed: { message: Schema.String, tag: Schema.String },
   TypedQuery: { value: Schema.String },
   ClickedOpen: { runId: Schema.String },
@@ -127,6 +128,7 @@ export class LoadRuns extends Command.Service<LoadRuns>()('runs-island/LoadRuns'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      const focus = Option.match(yield* Effect.serviceOption(IslandParams), { onNone: () => '', onSome: params => params['runId'] ?? '' })
 
       const titles = client.invokeById('threads.list', { limit: 200, includeArchived: true }).pipe(
         Effect.flatMap(value => Schema.decodeUnknownEffect(ThreadTitles)(value)),
@@ -138,7 +140,11 @@ export class LoadRuns extends Command.Service<LoadRuns>()('runs-island/LoadRuns'
           Effect.flatMap(rows =>
             rows.some(row => row.threadId !== null) ? Effect.map(titles, found => ({ rows, titles: found })) : Effect.succeed({ rows, titles: noTitles }),
           ),
-          Effect.flatMap(read => Effect.map(Clock.currentTimeMillis, now => RunsMessage.Loaded({ rows: read.rows, titles: [...read.titles], now }))),
+          Effect.flatMap(read =>
+            Effect.map(Clock.currentTimeMillis, now =>
+              RunsMessage.Loaded(focus === '' ? { rows: read.rows, titles: [...read.titles], now } : { rows: read.rows, titles: [...read.titles], now, focus }),
+            ),
+          ),
           Effect.catch(error => {
             const explained = explainError(error)
             return Effect.succeed(RunsMessage.Failed({ message: explained.text, tag: explained.tag }))
@@ -270,6 +276,8 @@ const RunsModel = Schema.Struct({
   /** The run whose trace is being opened: a trace that fails still names it. */
   opening: Schema.String,
   busy: Schema.Boolean,
+  /** The run this panel was opened on: the filter while the address bar names none. */
+  focus: Schema.String,
 })
 
 type RunsModel = typeof RunsModel.Type
@@ -368,19 +376,22 @@ const rowView = RunsDef.fragment((h, model: RunsModel, row: RunRow) => {
 
 export const RunsNoDeps = RunsDef.make({
   init: $ =>
-    $.set({ rows: [], query: '', show: 'all', titles: [], now: 0, notice: '', error: '', step: '', opening: '', busy: false }).run(
+    $.set({ rows: [], query: '', show: 'all', titles: [], now: 0, notice: '', error: '', step: '', opening: '', busy: false, focus: '' }).run(
       LoadRuns.make({ show: 'all' }),
       runsUrl.load(values => RunsMessage.ReadUrl(values)),
     ),
   update: {
-    Loaded: ($, { rows, titles, now }) => $.evolve({ rows, titles, now, busy: false, error: '', step: '' }),
+    Loaded: ($, { rows, titles, now, focus }) => {
+      const loaded = $.evolve({ rows, titles, now, busy: false, error: '', step: '' })
+      return focus === undefined || focus === '' ? loaded : loaded.evolve({ focus, query: $.model.query === '' ? focus : $.model.query })
+    },
     Failed: ($, { message, tag }) => {
       const step = listStep({ message, tag })
       return $.evolve({ busy: false, error: step === runsOff ? (message.split(' — ')[0] ?? message) : message, step })
     },
     TypedQuery: ($, { value }) => $.evolve({ query: value }).run(runsUrl.save({ q: value })),
     ReadUrl: ($, { q, show }) => {
-      const next = $.evolve({ query: q, show })
+      const next = $.evolve({ query: q === '' ? $.model.focus : q, show })
       return show === $.model.show ? next : next.evolve({ busy: true, error: '', step: '' }).run(LoadRuns.make({ show }))
     },
     ClickedOpen: ($, { runId }) => {
@@ -506,6 +517,6 @@ export const RunsNoDeps = RunsDef.make({
 export const RunsEvents = IslandEvents
 
 /** Runs on Effect UI: its two reads and its navigation all run through the page's connection. */
-export const Runs = RunsNoDeps.pipe(Component.provide([LoadRuns.layer, LoadRunTrace.layer]))
+export const Runs = RunsNoDeps.pipe(Component.provide([LoadRuns.layer, LoadRunTrace.layer], { local: true }))
 
 export default { component: Runs, events: RunsEvents } satisfies IslandModule

@@ -769,8 +769,18 @@ describe("a sent message's parts in one bubble (owner round 12, r12-img1)", () =
   // Owner, 2026-12-15: an answer's `thread-<id>` in inline code was plain text. DSH reads a code span as a reference only
   // when it resolves (dshfiles chat `inline-references.tsx`): the thread's chip once its read found it, code before that
   // and when it found nothing; a span nobody resolves stays code.
+  // Owner, 2026-12-15: run ids are bare UUIDs too. A UUID no thread answered goes on to the plugins' code items (the runs
+  // plugin's run chip), never while the thread read is out, and never a `thread-<id>`.
   it.effect('a thread id an answer writes as inline code is the thread chip once its read finds it, and code until then', () =>
     Effect.gen(function* () {
+      const before = slotSource()
+      pageSlots.provide({
+        ordered: (slot, params) => (slot === 'markdown.inline:code' ? [{ id: `code-item:${params['value'] ?? ''}` }] : []),
+        load: () => new Promise(() => {}),
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(before)))
       const id = '0b6c6f9e-1111-4222-8333-444455556666'
       const gone = 'ffffffff-1111-4222-8333-444455556666'
       const s = yield* opened('t-code-ref', {
@@ -793,6 +803,8 @@ describe("a sent message's parts in one bubble (owner round 12, r12-img1)", () =
       const agent = Locator.attr('data-turn', 'agent')
       s.expect(Locator.inside(agent, Locator.attr('data-mention-chip'))).toBeAbsent()
       s.expect(Locator.inside(agent, Locator.text(`thread-${id}`))).toExist()
+      s.expect(Locator.attr('data-slot-item', `code-item:${gone}`)).toBeAbsent()
+      s.expect(Locator.attr('data-slot-item', 'code-item:cancelled')).toExist()
       const label = { chip: true, prefix: '', icon: 'chat', card: [], tone: null, open: null, actions: [] }
       s.subscription(
         `mention-labels::thread::${id} thread::${gone}`,
@@ -802,9 +814,9 @@ describe("a sent message's parts in one bubble (owner round 12, r12-img1)", () =
       )
       s.expect(Locator.inside(agent, Locator.attr('data-mention-chip', 'thread'))).toHaveAttribute('data-mention-target', id)
       s.expect(Locator.inside(agent, Locator.attr('data-mention-chip', 'thread'))).toHaveText('Fix the login flow')
-      s.expect(Locator.inside(agent, Locator.text(gone))).toExist()
-      s.expect(Locator.inside(agent, Locator.text('cancelled'))).toExist()
-    }),
+      s.expect(Locator.attr('data-slot-item', `code-item:${gone}`)).toExist()
+      s.expect(Locator.attr('data-slot-item', `code-item:thread-${id}`)).toBeAbsent()
+    }).pipe(Effect.scoped),
   )
 })
 
