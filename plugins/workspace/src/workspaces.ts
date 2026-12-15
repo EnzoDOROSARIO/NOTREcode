@@ -3,7 +3,8 @@ import { type InvokeError } from '@notrecode/kernel/errors'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { messagesSend, threadsArchive, threadsArchiveHolds, threadsCreate, threadsGet, ThreadsStorageFailure } from '@notrecode/threads/contracts'
+import { threadsArchiveHolds, threadsGet, ThreadsStorageFailure } from '@notrecode/threads/contracts'
+import { agentRun } from '@notrecode/agent-loop/contracts'
 import { workspaceReadRoots, workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Clock, Config, Effect, Exit, type FileSystem, Match, Option, type Path, Schema } from 'effect'
 import type { HttpClient } from 'effect/http'
@@ -264,9 +265,9 @@ export const workspaceContributions = ({
     )
 
   /**
-   * Where a thread `autoWorkspace` created starts: the project it records when that is an absolute path on this machine,
-   * else the installation's own root. Never a relative label, and never the caller's project: a thread started in another
-   * repository (or a subagent sub-thread) gets its workspace in that thread's repository.
+   * Where a thread's automatic workspace starts: the project the thread records when that is an absolute path on this
+   * machine, else the installation's own root. Never a relative label, and never the caller's project: a thread started
+   * in another repository (or a subagent sub-thread) gets its workspace in that thread's repository.
    */
   const autoWorkspaceProject = (recorded: string | null | undefined): string =>
     recorded !== null && recorded !== undefined && path.isAbsolute(recorded) ? recorded : (autoWorkspace?.projectRoot ?? '')
@@ -567,28 +568,6 @@ export const workspaceContributions = ({
     }).pipe(Effect.tapError(() => discard(workspace, created)))
 
   /**
-   * Compensation for `threads.create`: the thread is stored but its workspace is not, so archive the half-created thread
-   * and fail through the only error channel `threads.create` has, with the VCS failure and the way back.
-   */
-  const compensateAutoWorkspace = (error: ProvisionError, thread: string) =>
-    Effect.gen(function* () {
-      const kernel = yield* Kernel
-      const hint = hintOf(error)
-      const archived = yield* kernel.invoke(threadsArchive, { thread }).pipe(
-        Effect.as(true),
-        Effect.catch(archiveError =>
-          Effect.logWarning(`auto workspace: thread ${thread} could not be archived after its workspace failed`, archiveError).pipe(Effect.as(false)),
-        ),
-      )
-      return yield* new ThreadsStorageFailure({
-        message: `the thread was created but its workspace could not be: ${reasonOf(error)}`,
-        hint: archived
-          ? `Thread ${thread} was archived. Fix the repository (${hint}), then unarchive it (threads.unarchive) and call workspaces.create, or create a new thread without autoWorkspace.`
-          : `Thread ${thread} could not be archived either. Inspect it with threads.get, fix the repository (${hint}), then call workspaces.create for it.`,
-      })
-    })
-
-  /**
    * A base bookmark that a local move and a git import both moved is conflicted even when every side sits on one line
    * (the git ref lagged behind a landing). That is a fast-forward jj could not settle alone: move the bookmark to the
    * newest side, so this workspace and every later read of `base` resolve. Sides on different lines are left alone,
@@ -814,66 +793,50 @@ export const workspaceContributions = ({
 
   return [
     unlandedHold,
-    // Opt-in: a thread created with autoWorkspace gets its workspace in the same call, and an archived thread when that
-    // fails, so no caller keeps working in the project root believing it is isolated.
+    // Opt-in: a thread that has no workspace gets one before its first turn runs, so `threads.create` stays instant and a
+    // failure surfaces in the thread instead of archiving it.
     ...(autoWorkspace === undefined
       ? []
       : [
-          contribute(threadsCreate).around({
-            name: 'auto-workspace',
-            band: 'policy',
-            wrap: next => input =>
-              Effect.gen(function* () {
-                const thread = yield* next(input)
-                if (autoWorkspace.when !== undefined && !(yield* autoWorkspace.when({}))) return thread
-                const kernel = yield* Kernel
-                const project = autoWorkspaceProject(thread.project)
-                const request = autoWorkspace.base === undefined ? { thread: thread.id, project } : { thread: thread.id, project, base: autoWorkspace.base }
-                yield* kernel.invoke(workspacesCreate, request).pipe(Effect.catch(error => compensateAutoWorkspace(error, thread.id)))
-
-                return thread
-              }),
-          }),
-        ]),
-    // A thread whose own settings turn autoWorkspace on gets its workspace before the first message lands in it.
-    ...(autoWorkspace?.when === undefined
-      ? []
-      : [
-          contribute(messagesSend).around({
-            name: 'thread-auto-workspace',
-            band: 'policy',
-            wrap: next => input =>
-              Effect.gen(function* () {
-                const when = autoWorkspace.when
-                if (when === undefined) return yield* next(input)
-                const existing = yield* store.find(input.thread).pipe(
-                  Effect.mapError(
-                    error =>
-                      new ThreadsStorageFailure({
-                        message: `the workspace recorded for thread ${input.thread} could not be read: ${reasonOfStorage(error)}`,
-                        hint: 'Check that NOTRECODE_HOME is writable and that `notre doctor` reports no storage problem, then send again.',
-                      }),
-                  ),
-                )
-                if (Option.isSome(existing) || !(yield* when({ thread: input.thread }))) return yield* next(input)
-                const kernel = yield* Kernel
-                const found = yield* kernel.invoke(threadsGet, { thread: input.thread }).pipe(Effect.orElseSucceed(() => null))
-                const project = autoWorkspaceProject(found?.project)
-                const request =
-                  autoWorkspace.base === undefined ? { thread: input.thread, project } : { thread: input.thread, project, base: autoWorkspace.base }
-                yield* kernel.invoke(workspacesCreate, request).pipe(
-                  Effect.catch(error =>
-                    Effect.fail(
-                      new ThreadsStorageFailure({
-                        message: `the thread asks for its own workspace, which could not be created: ${reasonOf(error)}`,
-                        hint: `Fix the repository (${hintOf(error)}), or turn it off with \`notre config unset workspace.autoWorkspace --thread ${input.thread}\`, then send again.`,
-                      }),
+          whenLoaded(
+            contribute(agentRun).around({
+              name: 'auto-workspace',
+              band: 'policy',
+              wrap: next => input =>
+                Effect.gen(function* () {
+                  const existing = yield* store.find(input.threadId).pipe(
+                    Effect.mapError(
+                      error =>
+                        new ThreadsStorageFailure({
+                          message: `the workspace recorded for thread ${input.threadId} could not be read: ${reasonOfStorage(error)}`,
+                          hint: 'Check that NOTRECODE_HOME is writable and that `notre doctor` reports no storage problem, then send again.',
+                        }),
                     ),
-                  ),
-                )
-                return yield* next(input)
-              }),
-          }),
+                  )
+                  if (Option.isSome(existing)) return yield* next(input)
+                  const when = autoWorkspace.when
+                  if (when !== undefined && !(yield* when({ thread: input.threadId }))) return yield* next(input)
+                  const kernel = yield* Kernel
+                  const found = yield* kernel.invoke(threadsGet, { thread: input.threadId }).pipe(Effect.orElseSucceed(() => null))
+                  const project = autoWorkspaceProject(found?.project)
+                  const request =
+                    autoWorkspace.base === undefined ? { thread: input.threadId, project } : { thread: input.threadId, project, base: autoWorkspace.base }
+                  yield* kernel.invoke(workspacesCreate, request).pipe(
+                    Effect.catch(error =>
+                      error._tag === 'WorkspaceExists'
+                        ? Effect.void
+                        : Effect.fail(
+                            new ThreadsStorageFailure({
+                              message: `the thread asks for its own workspace, which could not be created: ${reasonOf(error)}`,
+                              hint: `Fix the repository (${hintOf(error)}), or turn it off with \`notre config unset workspace.autoWorkspace --thread ${input.threadId}\`, then send again.`,
+                            }),
+                          ),
+                    ),
+                  )
+                  return yield* next(input)
+                }),
+            }),
+          ),
         ]),
     contribute(workspacesProject).impl({
       name: 'project',

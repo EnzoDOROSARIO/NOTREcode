@@ -316,11 +316,11 @@ embedding, this plugin's own tests) has no trust model and applies the recipe as
 - `git`: `{ command, environment, timeoutMs }` for the git side (default `git` on `PATH`, with the plugin's
   `environment` plus these entries). Set `GIT_AUTHOR_NAME` / `GIT_AUTHOR_EMAIL` on a machine without a git identity.
 - `setupTimeoutMs` (default 10 min): a recipe setup command still running after this long is killed with its group.
-- `autoWorkspace: { projectRoot, base? }` (off by default): contribute an `around` on `threads.create` that creates the
-  new thread's workspace in the same call, so tools scoped to the thread work in it without a second explicit
-  `workspaces.create`. `base` defaults to the plugin's `base`. If provisioning fails, the around archives the thread it
-  just created and fails with the JJ reason plus the recovery path; a half-created thread never stays usable in the
-  project root.
+- `autoWorkspace: { projectRoot, base?, when? }` (off by default): contribute an `around` on `agent.run` that creates the
+  thread's workspace before its first turn runs when the thread has none, so tools scoped to the thread work in it
+  without a second explicit `workspaces.create`. `base` defaults to the plugin's `base`. If provisioning fails the run
+  fails with `ThreadsStorageFailure` carrying the JJ reason and the recovery path; the thread stays open and its error
+  shows in the thread view. `threads.create` itself stays instant and does no workspace work.
 
 **How jj is called.** Every `jj` call is scripted and classified. `makeJj` puts `--no-pager --color=never` in front of every command, and a read
 whose answer an unrecorded edit cannot change passes `{ ignoreWorkingCopy: true }` (`--ignore-working-copy`): history, a
@@ -336,7 +336,8 @@ Setup needs `SqlClient` (the `@notrecode/storage-sqlite` layer, whose migrations
 commands, so a contribution needs no service beyond the kernel. There is no service to provide: the
 plugin's setup captures the store and the JJ runner in its contributions. It contributes to `workspace.root`, which
 `@notrecode/tools-core` defines, so load both plugins in one kernel; with `autoWorkspace` it also contributes to
-`threads.create`, which `@notrecode/threads` defines, so that plugin must be loaded too.
+`agent.run`, which `@notrecode/agent-loop` defines, so that plugin must be loaded too, and it reads the thread record
+with `threads.get`, so `@notrecode/threads` must be loaded as well.
 
 ```ts
 import * as NodeServices from '@effect/platform-node/NodeServices'
@@ -396,12 +397,14 @@ program.pipe(
    re-parsed. Environment is the host's plus the plugin's overrides, output is capped at 64 KiB per stream, each
    command has a timeout and its own span, and a failure carries JJ's stderr with a hint to run it in a terminal.
 8. **Automatic workspaces are a composition, not a second create path.** `autoWorkspace` is an `around` on
-   `threads.create`: it calls the next implementation, then `workspaces.create`, so the thread still comes from the
-   threads plugin and the workspace from this one. Compensation is explicit because `threads.create` has no transaction
-   across plugins: on failure the thread is archived (read-only, hidden from lists, restorable) and the error carries
-   the JJ reason. The failure uses `ThreadsStorageFailure`, the only error channel `threads.create` exposes; the message
-   says the thread was created and archived, and the hint names `threads.unarchive`, `workspaces.create` and the
-   no-autoWorkspace escape.
+   `agent.run`: when the thread has no workspace and its settings (or the installation) ask for one, it creates the
+   workspace before the next implementation runs, so the thread still comes from the threads plugin and the workspace
+   from this one, while `threads.create` returns at once and does no workspace work. A failure fails the run with
+   `ThreadsStorageFailure` (which `agent.run` shares with `threads.create`): the message names the repository and the
+   JJ reason, and the hint gives the way back and how to turn it off for the thread (`notre config unset
+   workspace.autoWorkspace --thread <id>`). Nothing is archived on failure: archiving would close the tab and hide the
+   error, so the thread stays open and the client sends again. A `WorkspaceExists` from another provisioning in flight
+   is treated as success.
 9. **A multi-repo project is an explicit set, one root.** `workspaces.project` decides the members from the project path
    alone (a folder scan, a `.code-workspace` file, `.gitmodules`), never from what an agent names, and a single repository
    stays exactly what it was: one worktree at the recorded path, one row, no extra query and no extra VCS command. A
@@ -417,7 +420,7 @@ program.pipe(
     reports a submodule as up to date instead of moving a base it does not have, and removal skips it because removing the
     superproject's worktree removes it.
 12. **Provisioning is part of create, not a second operation.** `workspaces.create` reads the recipe, allocates the slot,
-    copies files and runs setup itself, so `autoWorkspace` (a `threads.create` decorator) provisions identically with no
+    copies files and runs setup itself, so `autoWorkspace` (an `agent.run` decorator) provisions identically with no
     second path to keep in sync. The plan (`planRecipe`) is shared with `workspaces.recipe`, so a preview and the real run
     cannot disagree; the applied definition is stored (`jj_workspace_recipes`), so the query reports what happened, not
     what the file says today. Copy uses the same resolver as everything else: the project root from `jj root`, tracked
@@ -486,8 +489,9 @@ program.pipe(
   reports "up to date"; a conflicting rebase that reports conflicts, leaves `main` alone, blocks unforced removal and
   is cleaned up by `force: true`.
 - `apps/cli/test/workspace.system.test.ts` composes this plugin with threads, runs, tools-core, models (scripted) and
-  the agent loop: `threads.create` with `autoWorkspace` leaves a real workspace beside the project, the agent's turn
-  writes inside it and not in the project root, and the default agent lists `workspaces.integrate`; and a folder of
+  the agent loop: `threads.create` leaves no workspace and returns at once, the first `agent.run` provisions a real
+  workspace beside the project before the turn writes inside it (not in the project root), and the default agent lists
+  `workspaces.integrate`; and a folder of
   repositories through the real CLI: `notre workspaces project` lists both, `create` branches both, `diff` reports both,
   `integrate` lands both. Recorded CLI session:
   [apps/cli/artifacts/workspaces-multirepo.txt](../../apps/cli/artifacts/workspaces-multirepo.txt) (refreshed by that
@@ -497,8 +501,7 @@ program.pipe(
 
 1. A `jj workspace add` that fails after creating its destination, or a record insert that loses a race after the
    workspace was created, can leave a folder or a registered JJ workspace without a row. The error hint points at
-   `jj workspace list`; no automatic cleanup runs. `autoWorkspace`'s compensation archives the thread but does not
-   delete such leftovers.
+   `jj workspace list`; no automatic cleanup runs. `autoWorkspace` does not delete such leftovers either.
 2. The recorded `base` is a verbatim revset resolved in the project checkout (so `base: '@'` means that checkout's
    working copy). If the bookmark behind it is renamed or deleted, `status`, `integrate` and an unforced `remove` fail
    with `JjCommandFailed`; `integrate`'s note explains how to recover, everything else needs `force: true`.

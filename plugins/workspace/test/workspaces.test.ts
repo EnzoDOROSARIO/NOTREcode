@@ -109,22 +109,18 @@ describe('auto workspace', () => {
     }).pipe(Effect.provide(services)),
   )
 
-  it.live('a failed provisioning archives the thread and fails with the JJ reason and a recovery hint', () =>
+  it.live('threads.create returns at once with autoWorkspace on and never archives', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const notARepo = yield* fs.makeTempDirectoryScoped()
       const kernel = yield* autoWorkspaceKernel(notARepo)
-      const failure = yield* Effect.flip(kernel.invoke(threadsCreate, { title: 'auto' }))
-      assert.strictEqual(failure._tag, 'ThreadsStorageFailure')
-      if (failure._tag === 'ThreadsStorageFailure') {
-        assert.include(failure.message, 'workspace could not be')
-        assert.include(failure.hint, 'threads.unarchive')
-      }
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'auto' })
       const listed = yield* kernel.invoke(threadsList, { includeArchived: true })
-      assert.lengthOf(listed.threads, 1, 'the thread exists so it can be inspected or restored')
-      const thread = listed.threads[0]
-      assert.isNotNull(thread?.archivedAt, 'the half-created thread is archived')
-      assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesGet, { thread: thread?.id ?? '' })))._tag, 'WorkspaceNotFound')
+      assert.lengthOf(listed.threads, 1, 'the thread exists so it can be inspected')
+      const entry = listed.threads[0]
+      assert.strictEqual(entry?.id, thread.id)
+      assert.isNull(entry?.archivedAt, 'the thread is not archived')
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesGet, { thread: thread.id })))._tag, 'WorkspaceNotFound')
     }).pipe(Effect.provide(services)),
   )
 })

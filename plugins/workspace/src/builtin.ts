@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 
 export const WorkspaceConfig = Schema.Struct({
   autoWorkspace: Schema.optionalKey(Schema.Boolean).annotate({
-    description: 'Give every new thread its own workspace when it is created; per thread, before its first message. Default off.',
+    description: 'Give every new thread its own workspace before its first turn runs. Default off.',
   }),
   /**
    * thread.pullRequest.open and thread.pullRequest.list. Unset keeps them off: publishing a pull request spends the user's

@@ -1,9 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
+import { agentRun } from '@notrecode/agent-loop'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { threadsCreate, threadsList } from '@notrecode/threads/contracts'
-import { Effect, Exit, FileSystem } from 'effect'
+import { ModelsConfig } from '@notrecode/models'
+import { messagesSend, threadsCreate, threadsList } from '@notrecode/threads/contracts'
+import { Effect, Exit, FileSystem, Layer } from 'effect'
 import { workspacesGet, workspacesStartDefault, workspacesStartOptions, workspacesStartThread } from '../src/contracts.ts'
-import { autoWorkspaceKernel, initGitRepo, initRepo, services } from './harness.ts'
+import { agentWorkspaceKernel, autoWorkspaceKernel, initGitRepo, initRepo, services } from './harness.ts'
 
 describe.concurrent('new-thread start options', () => {
   it.live(
@@ -174,7 +176,7 @@ describe.concurrent('new-thread start options', () => {
         const caller = yield* initRepo
         const parentProject = yield* initRepo
         const fs = yield* FileSystem.FileSystem
-        const kernel = yield* autoWorkspaceKernel(caller.root)
+        const kernel = yield* agentWorkspaceKernel(caller.root)
         const parent = yield* kernel.invoke(threadsCreate, { title: 'Parent', project: parentProject.root })
         // What agent-runtimes does for a CLI subagent: a thread created from the parent's scope, in the parent's project.
         const child = yield* kernel.invoke(threadsCreate, { title: 'Subagent', project: parentProject.root }).pipe(
@@ -184,13 +186,17 @@ describe.concurrent('new-thread start options', () => {
             correlationId: 'subagent',
           }),
         )
+        // The workspace is made before the sub-thread's first turn runs, in the project the thread records.
+        yield* kernel.invoke(messagesSend, { thread: child.id, parts: [{ _tag: 'Text', text: 'Report back.' }] })
+        const run = yield* kernel.invoke(agentRun, { threadId: child.id, wait: true })
+        assert.strictEqual(run.state, 'completed')
         const workspace = yield* kernel.invoke(workspacesGet, { thread: child.id })
         assert.strictEqual(workspace.project, parentProject.root, "the workspace belongs to the parent thread's project")
         assert.strictEqual(workspace.path, `${parentProject.root}-threads/thread-${child.id}`)
         assert.isTrue(yield* fs.exists(`${workspace.path}/README.md`), 'the workspace is a checkout of the parent project repo')
         const names = yield* caller.jj.text(['workspace', 'list', '-T', 'name ++ "\\n"'], { cwd: caller.root })
         assert.notInclude(names, workspace.name, "the caller's repository holds no workspace for the sub-thread")
-      }).pipe(Effect.provide(services)),
+      }).pipe(Effect.provide(Layer.mergeAll(services, Layer.succeed(ModelsConfig, {})))),
     30_000,
   )
 

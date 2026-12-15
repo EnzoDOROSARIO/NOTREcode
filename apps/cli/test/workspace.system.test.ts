@@ -56,7 +56,7 @@ const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.N
 
 describe.concurrent('automatic thread workspaces', () => {
   live(
-    'threads.create provisions the workspace and the agent edits inside it, not the project root',
+    'the first agent.run provisions the workspace and the agent edits inside it, not the project root',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -84,10 +84,8 @@ describe.concurrent('automatic thread workspaces', () => {
           ])
 
           const thread = yield* kernel.invoke(threadsCreate, { title: 'auto workspace' })
-          const workspace = yield* kernel.invoke(workspacesGet, { thread: thread.id })
-          assert.isTrue(yield* fs.exists(workspace.path), 'the thread workspace exists right after threads.create')
-          assert.strictEqual(workspace.thread, thread.id)
-          assert.strictEqual(workspace.base, 'main')
+          const missing = yield* Effect.flip(kernel.invoke(workspacesGet, { thread: thread.id }))
+          assert.strictEqual(missing._tag, 'WorkspaceNotFound', 'threads.create does no workspace work')
 
           const agent = yield* kernel.invoke(agentsGet, { id: 'default' })
           assert.include(
@@ -100,6 +98,10 @@ describe.concurrent('automatic thread workspaces', () => {
           const run = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
           assert.strictEqual(run.state, 'completed')
 
+          const workspace = yield* kernel.invoke(workspacesGet, { thread: thread.id })
+          assert.isTrue(yield* fs.exists(workspace.path), 'the thread workspace exists once its first turn ran')
+          assert.strictEqual(workspace.thread, thread.id)
+          assert.strictEqual(workspace.base, 'main')
           assert.isTrue(yield* fs.exists(path.join(workspace.path, 'inside.txt')), 'the file lands in the thread workspace')
           assert.isFalse(yield* fs.exists(path.join(dirs.project, 'inside.txt')), 'the project root is untouched')
           assert.strictEqual(yield* fs.readFileString(path.join(workspace.path, 'inside.txt')), 'thread work\n')

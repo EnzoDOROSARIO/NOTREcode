@@ -9706,6 +9706,9 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+      '@notrecode/models':
+        specifier: workspace:*
+        version: link:../models
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4

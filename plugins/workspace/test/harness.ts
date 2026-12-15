@@ -2,6 +2,9 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type Invocation } from '@notrecode/kernel/invocation'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
+import { agentLoopPlugin } from '@notrecode/agent-loop'
+import { modelsPlugin, scriptedModels } from '@notrecode/models'
+import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { human } from '@notrecode/kernel-test/invocation'
@@ -95,6 +98,22 @@ export const autoWorkspaceKernel = (projectRoot?: string) =>
           : { command: jj, git: { command: git }, environment: gitEnvironment, autoWorkspace: { projectRoot } },
       ),
       toolsCorePlugin(),
+    ])
+  })
+
+/** Threads, workspaces and the real agent loop in one kernel, with auto-workspace on: the first `agent.run` provisions. */
+export const agentWorkspaceKernel = (projectRoot: string) =>
+  Effect.gen(function* () {
+    const jj = yield* executable('jj')
+    const git = yield* executable('git')
+    return yield* makeKernelWithBus([
+      runsPlugin(),
+      threadsPlugin,
+      workspacePlugin({ command: jj, git: { command: git }, environment: gitEnvironment, autoWorkspace: { projectRoot } }),
+      toolsCorePlugin(),
+      modelsPlugin({ usage: false }),
+      scriptedModels({ turns: [{ text: ['Done.'] }] }),
+      agentLoopPlugin({ defaultModel: 'scripted/default' }),
     ])
   })
 

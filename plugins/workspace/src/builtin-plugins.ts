@@ -32,7 +32,7 @@ export const workspaceEntryPlugin = (config: WorkspaceConfig) =>
                     ? Effect.succeed(config.autoWorkspace ?? false)
                     : Effect.map(
                         resolveSetting({ key: 'workspace.autoWorkspace', threadId: scope.thread, schema: Schema.Boolean, threadOnly: true }),
-                        Option.getOrElse(() => false),
+                        Option.getOrElse(() => config.autoWorkspace ?? false),
                       ),
               },
       }).setup
