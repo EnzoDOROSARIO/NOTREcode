@@ -45,4 +45,10 @@ export const composerSeat = {
   shown: makePageChannel<Readonly<Record<string, ComposerRoute>>>({}, sameRoutes),
   requests: makePageChannel<ComposerSeatRequest>({ threadId: '', open: false, count: 0 }, (left, right) => left.count === right.count),
   open: makePageChannel<string>('', (left, right) => left === right),
+  /**
+   * What this browser's next new thread starts on, as the page keeps it (the model last picked in any thread), or null
+   * when none is kept. Read-only for a plugin: a pick elsewhere that should start from the same model (a backlog item's
+   * Start agent) reads it here instead of the page's storage.
+   */
+  newThread: makePageChannel<ComposerRoute | null>(null, (left, right) => (left === null || right === null ? left === right : sameRoute(left, right))),
 }

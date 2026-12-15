@@ -1,4 +1,5 @@
 import { Command, Component } from '@effect/ui'
+import { type ComposerRoute, composerSeat } from '@notrecode/web-plugin/composer-route'
 import { Effect, Schema } from 'effect'
 import { deviceStore } from '@notrecode/web-plugin/device-store'
 import { AgentChoice } from './shell-model.ts'
@@ -18,10 +19,28 @@ const NewThreadModel = Schema.NullOr(AgentChoice)
 
 const store = deviceStore(newThreadModelKey, NewThreadModel, null)
 
+/** The pick as the composer seat names a route, for a plugin that reads it (`composerSeat.newThread`). */
+const routeOf = (pick: AgentChoice | null): ComposerRoute | null =>
+  pick === null
+    ? null
+    : {
+        agent: pick.id,
+        model: pick.route?.model ?? pick.model,
+        effort: pick.route?.effort ?? pick.effort ?? '',
+        account: pick.route?.account ?? '',
+        accountName: pick.accountName ?? '',
+      }
+
+/** Keeps `composerSeat.newThread` on what this browser's new threads start on. */
+const published = (pick: AgentChoice | null) => {
+  composerSeat.newThread.publish(routeOf(pick))
+  return pick
+}
+
 /** The model this browser's new threads start on; `null` when none is stored, it no longer decodes, or there is no storage. */
-export const readNewThreadModel = (): AgentChoice | null => store.read()
+export const readNewThreadModel = (): AgentChoice | null => published(store.read())
 
 /** Stores the pick, or forgets it (`null`): the next new-thread page then starts on the installation's route. */
 export const RememberNewThreadModel = Command.make('RememberNewThreadModel', { args: { pick: NewThreadModel } }, ({ pick }) =>
-  Effect.sync(() => store.write(pick)).pipe(Effect.as(Component.noop)),
+  Effect.sync(() => store.write(published(pick))).pipe(Effect.as(Component.noop)),
 )
