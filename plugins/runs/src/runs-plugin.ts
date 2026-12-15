@@ -572,7 +572,10 @@ const makeEngine = (options: {
               key,
               reason,
               onReject: onReject === 'return' ? 'return' : null,
-              request: request === undefined ? null : { tool: request.tool, agent: request.agent, cwd: request.cwd, digest: approvalDigest(request) },
+              request:
+                request === undefined
+                  ? null
+                  : { tool: request.tool, agent: request.agent, cwd: request.cwd, account: request.account ?? null, digest: approvalDigest(request) },
               live: null,
             })
             // An approval delivered before the wait was persisted is applied here instead of being lost.
@@ -594,7 +597,7 @@ const makeEngine = (options: {
               key,
               reason,
               onReject: 'return',
-              request: { tool: request.tool, agent: request.agent, cwd: request.cwd, digest: approvalDigest(request) },
+              request: { tool: request.tool, agent: request.agent, cwd: request.cwd, account: request.account ?? null, digest: approvalDigest(request) },
               live: true,
             })
             // An answer given on another surface approves this same wait, recorded as the signal `runs.approve` records,

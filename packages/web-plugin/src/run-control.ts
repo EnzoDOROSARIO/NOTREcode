@@ -16,6 +16,8 @@ const RunApprovalRequest = Schema.Struct({
   tool: Schema.String,
   agent: Schema.NullOr(Schema.String),
   cwd: Schema.NullOr(Schema.String),
+  /** The AI account the run spends, when known (`notre accounts list`). */
+  account: Schema.optionalKey(Schema.NullOr(Schema.String)),
   digest: Schema.String,
 })
 type RunApprovalRequest = typeof RunApprovalRequest.Type

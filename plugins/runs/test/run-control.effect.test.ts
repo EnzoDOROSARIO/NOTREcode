@@ -137,6 +137,21 @@ describe('the run control card draws the run the thread panel publishes', () => 
     }),
   )
 
+  it.effect('the approval card names the AI account the run spends beside its agent and directory', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-account', {
+        ...parked,
+        pendingApproval: {
+          key: 'approval-1',
+          reason: 'The agent wants to run fs.write — fs.write is not in the allow list',
+          request: { tool: 'fs.write', agent: 'builder', cwd: '/work/app', account: 'claude-max', digest: 'd-acct' },
+        },
+      })
+      s.expect(Locator.attr('id', 'approval-where')).toHaveText('builder · claude-max · /work/app')
+      s.expect(Locator.attr('id', 'approval-where')).toHaveAttribute('data-tip', 'builder · claude-max · /work/app')
+    }),
+  )
+
   // QA 2026-12-11 codex-b row A: a Codex shell ask read only "codex wants to run shell" on a page that joined after it.
   it.effect('a CLI command ask shows its command inside the card, with or without the call row', () =>
     Effect.gen(function* () {

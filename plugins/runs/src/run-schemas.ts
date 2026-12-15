@@ -31,6 +31,8 @@ export const ApprovalRequest = Schema.Struct({
   agent: Schema.NullOr(Schema.String),
   /** The directory the call runs in; `null` when it has none (a plain chat). */
   cwd: Schema.NullOr(Schema.String),
+  /** The AI account the run spends (an id `notre accounts list` shows); `null` when the provider bills directly or none is known. */
+  account: Schema.optionalKey(Schema.NullOr(Schema.String)),
   digest: Schema.String,
 })
 export type ApprovalRequest = typeof ApprovalRequest.Type

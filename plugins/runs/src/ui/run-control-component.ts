@@ -648,10 +648,11 @@ export const RunControl = RunControlDef.make({
             ]),
       ]
     }
-    // Who asks and where the call runs (multiplayer M6, §8.8), with the folder cut to its last two names: the full path
-    // stays in the tooltip.
+    // Who asks, which account it spends and where the call runs (multiplayer M6, §8.8), with the folder cut to its last
+    // two names: the full path stays in the tooltip.
     const agent = pending.request?.agent ?? null
-    const whereText = [agent, cwd === null ? null : ToolViews.shortPath({ path: cwd })].filter(part => part !== null).join(' · ')
+    const account = pending.request?.account ?? null
+    const whereText = [agent, account, cwd === null ? null : ToolViews.shortPath({ path: cwd })].filter(part => part !== null).join(' · ')
     const question = facts.asksQuestion ? facts.question : null
     const where =
       whereText === '' || facts.asksQuestion
@@ -659,7 +660,7 @@ export const RunControl = RunControlDef.make({
         : [
             h.p
               .attr('id', id('approval-where'))
-              .attr('data-tip', [agent, cwd].filter(part => part !== null).join(' · '))
+              .attr('data-tip', [agent, account, cwd].filter(part => part !== null).join(' · '))
               .class(styles.where)
               .children(whereText),
           ]

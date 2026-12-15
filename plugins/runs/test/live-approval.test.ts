@@ -63,6 +63,7 @@ describe('a live approval', () => {
               tool: 'Bash',
               agent: 'claude-code',
               cwd: '/work/app',
+              account: null,
               digest: approvalDigest(request),
             })
             // The inbox and the card read the same pending list a native approval is in.

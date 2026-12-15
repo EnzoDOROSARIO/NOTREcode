@@ -28,7 +28,7 @@ const requestPlugin = definePlugin({
       run: input =>
         awaitApproval(`the agent wants to run ${input.tool}`, {
           key: 'call',
-          request: { tool: input.tool, input: input.args, cwd: input.cwd, agent: 'builder' },
+          request: { tool: input.tool, input: input.args, cwd: input.cwd, agent: 'builder', account: 'claude-max' },
         }),
     }),
   ]),
@@ -63,6 +63,7 @@ describe('an approval binds to the request it was asked for', () => {
               tool: 'shell.run',
               agent: 'builder',
               cwd: '/work/app',
+              account: 'claude-max',
               digest: approvalDigest({ tool: changed.tool, input: changed.args, cwd: changed.cwd }),
             })
             assert.notInclude(JSON.stringify(parked.pendingApproval), 'rm -rf', 'the wait never stores the arguments themselves')

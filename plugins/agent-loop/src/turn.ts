@@ -356,6 +356,9 @@ const approvalSentence = Effect.fn('approval sentence')(function* (options: {
  * thread or a preset picked has none of them; an agent with no account choice and no fallback sends none, so any
  * account pays as before.
  */
+/** The account id of an account choice, `null` when it names a set instead of one account or names none. */
+const accountIdOf = (choice: AccountChoice | null | undefined): string | null => (typeof choice === 'string' ? choice : null)
+
 const routesOf = (agent: Pick<ResolvedAgent, 'model' | 'account' | 'fallbacks'>, model: string): Pick<ModelRequest, 'routes'> => {
   if (agent.model !== model) return {}
   const routeOf = (route: { readonly model: string; readonly account?: AccountChoice | undefined }) =>
@@ -417,6 +420,8 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     let firstUseDescriptions = new Map<string, string>()
     // The previous step's provider-reported prompt tokens and message count: the next step adds only its new tail.
     let lastUsage: { readonly inputTokens: number; readonly messages: number } | undefined
+    // The account the latest model call was paid by, so an approval card can name who the run spends.
+    const accountUsed = yield* Ref.make<string | null>(null)
     const modelChangeFor = (finish: Finish) =>
       Effect.gen(function* () {
         const known = yield* Ref.get(lastModel)
@@ -640,6 +645,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         const stamp: StepMeta = section === undefined ? stepStamp : { ...stepStamp, cacheBreak: section }
         const answered = answer.finish
         const cutShort = answer.interrupted || answer.steered
+        if (answered?.account != null) yield* Ref.set(accountUsed, answered.account)
         const meta: StepMeta =
           answered === undefined
             ? cutShort
@@ -730,7 +736,13 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         const rememberKey = [input.threadId, operation.id, personOf(as.participant)].join('\u0000')
         const rememberedBy = yield* deps.remembered.find(rememberKey)
         const sentence = yield* approvalSentence({ agent, operation, reason: first.reason })
-        const request = { tool: operation.id, input: call.input, cwd: yield* callDirectory(call.input, as), agent: agent.id }
+        const request = {
+          tool: operation.id,
+          input: call.input,
+          cwd: yield* callDirectory(call.input, as),
+          agent: agent.id,
+          account: (yield* Ref.get(accountUsed)) ?? accountIdOf(input.route?.account) ?? accountIdOf(agent.account),
+        }
         // A remembered approval is journaled under its own name, so a replay reads who allowed it instead of asking.
         const approval =
           rememberedBy === undefined

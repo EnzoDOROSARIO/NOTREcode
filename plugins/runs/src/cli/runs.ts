@@ -255,9 +255,14 @@ const stop = Effect.fn('runs stop')(function* (options: { readonly runId: string
   )
 })
 
-/** The call an approval is for, as the card draws it above the answers: `fs.write for default in /work/app`. */
+/** The call an approval is for, as the card draws it above the answers: `fs.write for default as claude-max in /work/app`. */
 const requestLine = (request: ApprovalRequest) =>
-  [request.tool, request.agent === null ? '' : ` for ${request.agent}`, request.cwd === null ? '' : ` in ${request.cwd}`].join('')
+  [
+    request.tool,
+    request.agent === null ? '' : ` for ${request.agent}`,
+    request.account == null ? '' : ` as ${request.account}`,
+    request.cwd === null ? '' : ` in ${request.cwd}`,
+  ].join('')
 
 /** The run to answer: the one named (a prefix resolves), else the only one waiting for approval. */
 const waitingRun = Effect.fn('runs approve resolve')(function* (runId: string | undefined) {

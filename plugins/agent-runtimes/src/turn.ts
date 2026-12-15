@@ -437,7 +437,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         ? undefined
         : (request: PermissionRequest) =>
             Effect.gen(function* () {
-              const asked = { tool: request.tool, input: request.input, cwd: root.root, agent: input.agent }
+              const asked = {
+                tool: request.tool,
+                input: request.input,
+                cwd: root.root,
+                agent: input.agent,
+                account: (yield* Ref.get(currentAccount)) ?? input.execution?.account ?? input.account ?? input.sessionAccount ?? null,
+              }
               const reason = askedReason({ agent: input.agent, request, root: root.root })
               const rememberKey = [input.threadId, input.agent, request.tool, input.user.id].join('\u0000')
               // "Allow for this thread" is a stored row: a server that took this thread over still honours it (R7).
@@ -515,6 +521,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               input: { question: asked, options: question.options.map(option => option.label) },
               cwd: root.root,
               agent: input.agent,
+              account: (yield* Ref.get(currentAccount)) ?? input.execution?.account ?? input.account ?? input.sessionAccount ?? null,
             }
             const wait = yield* Ref.updateAndGet(questionWaits, count => count + 1)
             // Skip approves the wait: the person decided the question, so its older identical asks go with it.

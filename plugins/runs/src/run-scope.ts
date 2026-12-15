@@ -273,6 +273,8 @@ export interface ApprovalRequestInput {
   readonly input: Schema.Json
   readonly cwd: string | null
   readonly agent: string | null
+  /** The AI account the run spends, when known (`notre accounts list`); absent or null: no named account. */
+  readonly account?: string | null | undefined
 }
 
 export function awaitApproval(
