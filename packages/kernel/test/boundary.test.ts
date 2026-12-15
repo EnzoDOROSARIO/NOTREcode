@@ -112,6 +112,28 @@ const countedPlugin = definePlugin({
 })
 
 describe('encoded boundary', () => {
+  it.live('a schema max-length failure reports the actual length beside the limit', () =>
+    Effect.gen(function* () {
+      const bounded = defineOperation({
+        id: 'test.bounded',
+        kind: 'query',
+        input: Schema.Struct({ name: Schema.String.check(Schema.isMaxLength(5)) }),
+        output: Schema.Boolean,
+      })
+      const plugin = definePlugin({
+        id: 'bounded',
+        version: '1.0.0',
+        operations: [bounded],
+        setup: Effect.succeed([contribute(bounded).impl({ name: 'ok', run: () => Effect.succeed(true) })]),
+      })
+      const kernel = yield* makeKernel([plugin])
+      const invalid = yield* Effect.flip(kernel.invokeEncoded('test.bounded', { name: 'abcdefgh' }))
+      assert.strictEqual(invalid._tag, 'InvalidInput')
+      assert.include(invalid._tag === 'InvalidInput' ? invalid.message : '', 'got 8 characters, limit 5')
+      assert.deepStrictEqual(invalid._tag === 'InvalidInput' ? invalid.path : undefined, ['name'])
+    }),
+  )
+
   it.live('values cross as JSON: a Date arrives and leaves as an ISO string', () =>
     Effect.gen(function* () {
       const clock = definePlugin({

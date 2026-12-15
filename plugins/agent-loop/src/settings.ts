@@ -305,6 +305,7 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     droppedTools,
     promptCache,
     toolConcurrency: settings.toolConcurrency ?? 8,
+    maxToolResultChars: settings.maxToolResultChars ?? 100_000,
     maxStopContinues,
     modelRetry,
   }

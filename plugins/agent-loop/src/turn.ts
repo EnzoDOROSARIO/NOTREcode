@@ -38,6 +38,7 @@ import { ThreadSettings } from './thread-settings.ts'
 import type { Steering } from './steering.ts'
 import { scheduleTools, type ToolSlot } from './tool-scheduler.ts'
 import { AgentChange, agentChangePartKind } from './agent-change.ts'
+import { capToolResult } from './tools.ts'
 
 export const TurnInput = Schema.Struct({
   threadId: Schema.String,
@@ -850,7 +851,12 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           Effect.gen(function* () {
             const outcome = yield* toolStep(step, index, call, answer.promptThrough, slot)
             if (outcome._tag !== 'Done') return
-            results.push({ _tag: 'ToolResult', callId: call.callId, output: outcome.output, isError: outcome.isError })
+            results.push({
+              _tag: 'ToolResult',
+              callId: call.callId,
+              output: capToolResult({ tool: call.operationId ?? call.toolName, output: outcome.output, maxChars: deps.settings.maxToolResultChars }),
+              isError: outcome.isError,
+            })
             yield* StepRecords.outsideReplay(deps.publish({ _tag: 'ToolFinished', ...base, step, callId: call.callId, isError: outcome.isError }))
           }),
       })

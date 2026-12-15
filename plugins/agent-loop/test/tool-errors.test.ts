@@ -29,13 +29,22 @@ const city = defineOperation({
   output: Schema.Struct({ ok: Schema.Boolean }),
 })
 
+const big = defineOperation({
+  id: 'fixture.big',
+  kind: 'query',
+  description: 'Returns a large result.',
+  input: Schema.Struct({ size: Schema.Int }),
+  output: Schema.Struct({ text: Schema.String }),
+})
+
 const oddPlugin = definePlugin({
   id: 'fixture-odd',
   version: '1.0.0',
-  operations: [odd, city],
+  operations: [odd, city, big],
   setup: Effect.succeed([
     contribute(odd).impl({ name: 'nan', run: () => Effect.succeed(Number.NaN) }),
     contribute(city).impl({ name: 'ok', run: () => Effect.succeed({ ok: true }) }),
+    contribute(big).impl({ name: 'fill', run: input => Effect.succeed({ text: 'x'.repeat(input.size) }) }),
   ]),
 })
 
@@ -92,6 +101,42 @@ describe('tool failures', () => {
           assert.include(JSON.stringify(output), 'fixture.odd')
           assert.match(JSON.stringify(output), /could not be encoded/)
           assert.include(JSON.stringify(requests[1]?.messages.at(-1)), 'could not be encoded', 'the model sees the encode failure')
+        }),
+      )
+    }),
+  )
+
+  live('a tool result past the size cap is truncated with its size, the limit and how far over it went', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const requests: Array<ModelRequest> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          plugins: [oddPlugin],
+          agentLoop: { maxToolResultChars: 100, agents: [{ id: 'default', model, tools: ['fixture.big'] }] },
+          turns: [
+            request => {
+              requests.push(request)
+              return { toolCalls: [{ name: 'fixture_big', params: { size: 500 } }] }
+            },
+            request => {
+              requests.push(request)
+              return { text: ['Read.'] }
+            },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('get a big result')
+          const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
+          assert.strictEqual(run.state, 'completed')
+          const size = JSON.stringify({ text: 'x'.repeat(500) }).length
+          const [result] = yield* toolResults(threadId)
+          assert.strictEqual(result?.isError, false)
+          assert.include(String(result?.output), `truncated: ${size} characters, limit 100, ${size - 100} over the limit`)
+          assert.include(JSON.stringify(requests[1]?.messages.at(-1)), `limit 100, ${size - 100} over the limit`)
         }),
       )
     }),

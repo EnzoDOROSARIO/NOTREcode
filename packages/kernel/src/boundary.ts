@@ -27,6 +27,64 @@ const firstPath = (issue: SchemaIssue.Issue, prefix: ReadonlyArray<string> = [])
   }
 }
 
+const MaxLengthFilter = Schema.Struct({
+  annotations: Schema.Struct({
+    representation: Schema.Struct({
+      id: Schema.Literal('effect/schema/isMaxLength'),
+      payload: Schema.Struct({ maxLength: Schema.Number }),
+    }),
+  }),
+})
+const RecordOfUnknown = Schema.Record(Schema.String, Schema.Unknown)
+
+const maxLengthOf = (issue: SchemaIssue.Issue): number | undefined => {
+  switch (issue._tag) {
+    case 'Filter': {
+      const decoded = Schema.decodeUnknownOption(MaxLengthFilter)(issue.filter)
+      if (Option.isSome(decoded)) return decoded.value.annotations.representation.payload.maxLength
+      return maxLengthOf(issue.issue)
+    }
+    case 'Composite':
+    case 'AnyOf': {
+      for (const child of issue.issues) {
+        const found = maxLengthOf(child)
+        if (found !== undefined) return found
+      }
+      return undefined
+    }
+    case 'Pointer':
+    case 'Encoding':
+      return maxLengthOf(issue.issue)
+    default:
+      return undefined
+  }
+}
+
+const valueAt = (input: unknown, path: ReadonlyArray<string>): unknown => {
+  let current = input
+  for (const key of path) {
+    if (Array.isArray(current)) {
+      const index = Number(key)
+      current = Number.isInteger(index) ? current[index] : undefined
+      continue
+    }
+    const record = Option.getOrUndefined(Schema.decodeUnknownOption(RecordOfUnknown)(current))
+    if (record === undefined) return undefined
+    current = record[key]
+  }
+  return current
+}
+
+const lengthNote = (issue: SchemaIssue.Issue, path: ReadonlyArray<string> | undefined, input: unknown): string => {
+  if (path === undefined) return ''
+  const maxLength = maxLengthOf(issue)
+  if (maxLength === undefined) return ''
+  const value = valueAt(input, path)
+  if (typeof value === 'string') return ` (got ${value.length} characters, limit ${maxLength})`
+  if (Array.isArray(value)) return ` (got ${value.length} items, limit ${maxLength})`
+  return ''
+}
+
 const decodeInput = (operation: AnyOperation, input: unknown) =>
   Schema.decodeUnknownEffect(Codecs.json(operation.input))(input).pipe(
     Effect.mapError(error => {
@@ -34,7 +92,7 @@ const decodeInput = (operation: AnyOperation, input: unknown) =>
       return new InvalidInput({
         operationId: operation.id,
         by: 'boundary',
-        message: error.message,
+        message: `${error.message}${lengthNote(error.issue, path, input)}`,
         ...(path === undefined ? {} : { path }),
         hint: errorHints.boundaryInput(operation.id),
       })

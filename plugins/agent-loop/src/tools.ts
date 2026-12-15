@@ -51,6 +51,18 @@ const specOf = (operation: AnyOperation, toolName: string) => {
   })
 }
 
+/**
+ * The largest tool result the loop sends the model: past `maxChars` characters (the JSON, or a result string itself) it
+ * is cut and a note tells the model the original size, the limit and how far over it went. `0` turns the cap off.
+ */
+export const capToolResult = (input: { readonly tool: string; readonly output: Schema.Json; readonly maxChars: number }): Schema.Json => {
+  if (input.maxChars <= 0) return input.output
+  const text = typeof input.output === 'string' ? input.output : JSON.stringify(input.output)
+  if (text.length <= input.maxChars) return input.output
+  const over = text.length - input.maxChars
+  return `${text.slice(0, input.maxChars)}\n\n[tool result from ${input.tool} truncated: ${text.length} characters, limit ${input.maxChars}, ${over} over the limit]`
+}
+
 export interface Toolset {
   readonly specs: ReadonlyArray<ToolSpec>
   /** Model tool name → operation id. */
