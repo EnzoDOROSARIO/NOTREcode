@@ -93,7 +93,8 @@ stalled handoff and landing-queue place computed server-side; the panel and the 
 3. **Everything shareable is URL state**: view, filters, sort, selection, the changelog window. The page uses the
    shared document column the shell's handle resizes.
 4. **The changelog** is one entry per landed `Changelog:` line, grouped by day then project, nested by area from the
-   revision's conventional-commit scope, with Copy as Markdown in the same shape.
+   revision's conventional-commit scope, with Copy as Markdown in the same shape. Its day rail marks the day at the
+   top of the scroll and jumps to a day when pressed (a Jump to day select on a phone).
 5. **The thread's card acts, no strip over the composer.** It is pinned first when an ask needs the person and carries
    their Close and Decline; a row opens the panel.
 

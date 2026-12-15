@@ -3,11 +3,12 @@ import { Html } from '@effect/ui/html'
 import { Menu, MenuTrigger } from '@effect/ui-kit'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { TurnScope, turnScopeLabels } from './turn-scope.ts'
-import { Effect, Queue, Schema, Stream } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
 import { classes } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { watchInView } from '@notrecode/web-plugin/in-view'
 
 /**
  * DSH's minimap as an Effect UI component (owner round 3, r3-img14), loaded with the first thread that has two turns: a
@@ -69,62 +70,13 @@ const TurnRailEvents = UiSchema.TaggedEnum({ Pressed: { elementId: Schema.String
  * once per frame, from the scroll box the rail sits beside; the ids are the rail's own marks.
  */
 export const WatchTurns = Mount.makeStream('WatchTurns', { args: {} }, (rail: HTMLElement) =>
-  Stream.callback<string>(queue =>
-    Effect.gen(function* () {
-      // The scroll box is found on each read: the rail can mount before it sits in its panel.
-      const scrollerOf = () => rail.closest('[data-thread-panel]')?.querySelector<HTMLElement>('[id^="thread-scroll"]') ?? null
-      let frame = 0
-      let last = ''
-      const read = () => {
-        frame = 0
-        const scroller = scrollerOf()
-        if (scroller === null) return
-        const marks = rail.querySelectorAll<HTMLElement>('[data-turn-mark]')
-        const line = scroller.getBoundingClientRect().top + scroller.clientHeight / 3
-        let current = ''
-        for (const mark of marks) {
-          const target = document.getElementById(mark.dataset['turnMark'] ?? '')
-          if (target !== null && target.getBoundingClientRect().top <= line) current = mark.dataset['turnMark'] ?? ''
-        }
-        // Scrolled to the end: the last turn is in view even when its message sits below the line.
-        // The transcript scrolls from its end (column-reverse): its scrollTop is 0 there and negative above it.
-        const fromEnd =
-          getComputedStyle(scroller).flexDirection === 'column-reverse'
-            ? Math.abs(scroller.scrollTop)
-            : scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop
-        if (fromEnd <= 2) current = marks[marks.length - 1]?.dataset['turnMark'] ?? current
-        // Scrolled above the first turn: the first one is the turn in view.
-        if (current === '') current = marks[0]?.dataset['turnMark'] ?? ''
-        if (current !== last) {
-          last = current
-          Queue.offerUnsafe(queue, current)
-        }
-      }
-      const schedule = () => {
-        if (frame === 0) frame = requestAnimationFrame(read)
-      }
-      // A scroll does not bubble: the capture phase hears the transcript's, whichever box it is by then.
-      const onScroll = (event: Event) => {
-        if (event.target === scrollerOf()) schedule()
-      }
-      // A new turn or a message drawn moves the line too, without a scroll: one read per frame at most.
-      const changed = new MutationObserver(schedule)
-      yield* Effect.acquireRelease(
-        Effect.sync(() => {
-          document.addEventListener('scroll', onScroll, { capture: true, passive: true })
-          changed.observe(document.body, { childList: true, subtree: true })
-          schedule()
-        }),
-        () =>
-          Effect.sync(() => {
-            document.removeEventListener('scroll', onScroll, { capture: true })
-            changed.disconnect()
-            if (frame !== 0) cancelAnimationFrame(frame)
-          }),
-      )
-      return yield* Effect.never
-    }),
-  ),
+  watchInView(rail, {
+    scroller: () => rail.closest('[data-thread-panel]')?.querySelector<HTMLElement>('[id^="thread-scroll"]') ?? null,
+    marks: '[data-turn-mark]',
+    targetOf: m => document.getElementById(m.dataset['turnMark'] ?? ''),
+    idOf: m => m.dataset['turnMark'] ?? '',
+    line: s => s.getBoundingClientRect().top + s.clientHeight / 3,
+  }),
 )
 
 const styles = {
