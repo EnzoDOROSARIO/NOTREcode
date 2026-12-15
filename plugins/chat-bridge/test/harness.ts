@@ -8,10 +8,11 @@ import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@notrecode/mode
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
 import { type Message, messagesList } from '@notrecode/threads/contracts'
-import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Path, Queue, Schema, type Scope, Stream } from 'effect'
+import { ConfigProvider, Deferred, type Duration, Effect, FileSystem, Layer, Path, Queue, Schema, type Scope, Stream } from 'effect'
 import {
   type ChatAdapter,
   type ChatButton,
+  ChatAdapterFailed,
   type ChatChannelOption,
   type ChatPress,
   type ChatPressAnswer,
@@ -35,9 +36,11 @@ interface Post {
  * the post rather than a clock); `say` hands the bridge a person's message and `command` a slash command, as the
  * platform's listener would, and `command` resolves with the bridge's answer.
  */
-const recordingAdapter = (owners: ReadonlyArray<string>) =>
+const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
   Effect.gen(function* () {
     const opened: Array<{ readonly name: string; readonly channel: string | undefined; readonly guild: string | undefined; readonly fromMessage?: string }> = []
+    let failedPosts = 0
+    let remainingFailures = failPosts
     let listenedGuilds: ReadonlyArray<string> = []
     const posts: Array<Post> = []
     const history: Array<ChatInbound> = []
@@ -73,6 +76,11 @@ const recordingAdapter = (owners: ReadonlyArray<string>) =>
         }),
       post: input =>
         Effect.gen(function* () {
+          if (remainingFailures > 0) {
+            remainingFailures--
+            failedPosts++
+            return yield* new ChatAdapterFailed({ message: 'the chat platform rate limited this post', hint: 'The bridge retries it.' })
+          }
           const post = input.buttons === undefined ? { place: input.place, text: input.text } : { place: input.place, text: input.text, buttons: input.buttons }
           posts.push(post)
           yield* Queue.offer(posted, post)
@@ -125,6 +133,12 @@ const recordingAdapter = (owners: ReadonlyArray<string>) =>
       takeovers: () => takeovers,
       listenedGuilds: () => listenedGuilds,
       nextPost: Queue.take(posted).pipe(Effect.timeout('6 seconds')),
+      /** The next `count` posts fail, as a rate-limited platform answers. */
+      failNextPosts: (count: number) =>
+        Effect.sync(() => {
+          remainingFailures = count
+        }),
+      failedPosts: () => failedPosts,
       historyReads,
       offline: (message: ChatInbound) => Effect.sync(() => history.push(message)),
       say: (message: ChatInbound) =>
@@ -163,6 +177,10 @@ export interface SessionOptions {
   readonly profile?: string | null
   /** More plugins loaded beside the bridge: the operations an agent's tools call. */
   readonly plugins?: ReadonlyArray<Plugin>
+  /** How many posts fail with ChatAdapterFailed before the platform accepts one. */
+  readonly failPosts?: number
+  /** How long the bridge waits before retrying a failed post (default its own 1 second). */
+  readonly retryDelay?: Duration.Input
 }
 
 /** One process on a scratch home: the local runtime, scripted models `scripted/default` and `scripted/fast`, the bridge. */
@@ -174,7 +192,7 @@ export const session = <A, E>(
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-chat-bridge-' }), 'home')
-    const chat = yield* recordingAdapter(options.owners ?? ['discord-owner'])
+    const chat = yield* recordingAdapter(options.owners ?? ['discord-owner'], options.failPosts ?? 0)
     const script = options.script ?? (() => ({ text: ['parser fixed'] }))
     const runtime = local({
       project: null,
@@ -211,6 +229,7 @@ export const session = <A, E>(
           prompters: options.prompters ?? 'owner',
           promptChannels: options.promptChannels ?? 'all',
           profile: options.profile === null ? undefined : (options.profile ?? 'default'),
+          ...(options.retryDelay === undefined ? {} : { retryDelay: options.retryDelay }),
         }),
       ],
     })

@@ -125,7 +125,48 @@ export const migrations: ReadonlyArray<Migration> = [
       )`.pipe(Effect.asVoid),
     ),
   },
+  {
+    /** Messages the bridge has to post into chat: a failed post stays here and is retried with backoff, never rerun. */
+    id: '008-chat-bridge-outbox',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.andThen(
+        sql`CREATE TABLE chat_outbox (
+          message_id TEXT PRIMARY KEY,
+          thread TEXT NOT NULL,
+          place TEXT NOT NULL,
+          text TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          next_at INTEGER NOT NULL,
+          settled_at INTEGER
+        )`,
+        sql`CREATE INDEX chat_outbox_due ON chat_outbox (settled_at, next_at)`,
+      ).pipe(Effect.asVoid),
+    ),
+  },
 ]
+
+const OutboxRow = Schema.Struct({
+  message_id: Schema.String,
+  thread: Schema.String,
+  place: Schema.String,
+  text: Schema.String,
+  created_at: Schema.Int,
+  attempts: Schema.Int,
+  next_at: Schema.Int,
+})
+const decodeOutbox = Schema.decodeUnknownEffect(Schema.Array(OutboxRow))
+
+/** One message waiting to be posted into chat, with how many attempts failed and when the next one is due. */
+export interface OutboxEntry {
+  readonly messageId: string
+  readonly thread: string
+  readonly place: string
+  readonly text: string
+  readonly at: number
+  readonly attempts: number
+  readonly nextAt: number
+}
 
 const BindingRow = Schema.Struct({
   thread: Schema.String,
@@ -385,6 +426,43 @@ export const makeBridgeStore = (sql: SqlClient.SqlClient) => {
         Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ digest: Schema.String })))),
         Effect.map(rows => rows[0]?.digest),
         Effect.mapError(failure('read a chat approval button')),
+      ),
+    /** Queues one message for posting into chat; a message already queued stays queued once. */
+    enqueueOutbox: (entry: { readonly messageId: string; readonly thread: string; readonly place: string; readonly text: string; readonly at: number }) =>
+      sql`INSERT INTO chat_outbox (message_id, thread, place, text, created_at, attempts, next_at)
+          VALUES (${entry.messageId}, ${entry.thread}, ${entry.place}, ${entry.text}, ${entry.at}, 0, ${entry.at}) ON CONFLICT (message_id) DO NOTHING`.pipe(
+        Effect.asVoid,
+        Effect.mapError(failure('queue a message for chat')),
+      ),
+    /** The queued messages not settled yet, in the order notrecode wrote them; the one retried next is the oldest. */
+    pendingOutbox: (limit: number) =>
+      sql`SELECT message_id, thread, place, text, created_at, attempts, next_at FROM chat_outbox
+          WHERE settled_at IS NULL ORDER BY created_at, rowid LIMIT ${limit}`.pipe(
+        Effect.flatMap(decodeOutbox),
+        Effect.map(rows =>
+          rows.map((row): OutboxEntry => ({
+            messageId: row.message_id,
+            thread: row.thread,
+            place: row.place,
+            text: row.text,
+            at: row.created_at,
+            attempts: row.attempts,
+            nextAt: row.next_at,
+          })),
+        ),
+        Effect.mapError(failure('read the queued messages')),
+      ),
+    /** Marks a queued message done: posted, dropped by an ended or paused mirror, or out of attempts. */
+    settleOutbox: (input: { readonly messageId: string; readonly at: number }) =>
+      sql`UPDATE chat_outbox SET settled_at = ${input.at} WHERE message_id = ${input.messageId} AND settled_at IS NULL`.pipe(
+        Effect.asVoid,
+        Effect.mapError(failure('mark a message posted to chat')),
+      ),
+    /** Keeps a queued message for another attempt after a failed post, with the attempt count and the next due time. */
+    retryOutbox: (input: { readonly messageId: string; readonly attempts: number; readonly nextAt: number }) =>
+      sql`UPDATE chat_outbox SET attempts = ${input.attempts}, next_at = ${input.nextAt} WHERE message_id = ${input.messageId} AND settled_at IS NULL`.pipe(
+        Effect.asVoid,
+        Effect.mapError(failure('reschedule a message for chat')),
       ),
   }
 }

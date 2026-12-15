@@ -50,7 +50,7 @@ import {
 } from './contracts.ts'
 import { ChatLinks } from './links.ts'
 import { ChatPauses } from './pause.ts'
-import { makeBridgeStore, migrations, type StoredChannel } from './store.ts'
+import { makeBridgeStore, migrations, type OutboxEntry, type StoredChannel } from './store.ts'
 import { chatBridgeSettingsSection } from './ui-metadata.ts'
 
 export interface ChatBridgeOptions {
@@ -65,7 +65,12 @@ export interface ChatBridgeOptions {
   readonly promptChannels?: 'all' | ReadonlyArray<string>
   readonly profile?: string | undefined
   readonly catchUp?: 'offer' | 'off'
+  /** How long a failed post waits before its first retry; each retry doubles it, up to 5 attempts. Default 1 second. */
+  readonly retryDelay?: Duration.Input
 }
+
+/** Attempts one mirrored message makes before the bridge gives up on it. */
+const maxMirrorAttempts = 5
 
 const efforts = ['low', 'medium', 'high'] as const
 
@@ -248,21 +253,64 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         Effect.forever,
       )
 
-      /** Posts leave in the order notrecode wrote them, one at a time, outside the `messages.send` that caused them. */
-      const outbound = yield* Queue.unbounded<{ readonly binding: ChatBinding; readonly message: Message }>()
-      const relayOut = (input: { readonly binding: ChatBinding; readonly message: Message }) =>
+      /**
+       * Posts leave in the order notrecode wrote them, one at a time, outside the `messages.send` that caused them. Each
+       * one is queued durably first, so a failed post is retried with backoff without rerunning the turn that wrote it.
+       */
+      const outbound = yield* Queue.sliding<void>(1)
+      const retryBase = Duration.toMillis(Duration.fromInputUnsafe(options.retryDelay ?? '1 second'))
+      const retryDelay = (attempts: number) => Math.min(300_000, retryBase * 2 ** Math.max(0, attempts - 1))
+      /** One queued message: true when it settled (posted or dropped), false when it waits for its retry. */
+      const deliverOutbox = (entry: OutboxEntry) =>
         Effect.gen(function* () {
-          const text = textOf(input.message)
-          if (text === '') return
-          if (!(yield* store.claim(`out:${input.message.id}`, yield* Clock.currentTimeMillis))) return
+          const now = yield* Clock.currentTimeMillis
           // A binding ended while the message waited: nothing more is posted.
-          const current = yield* store.byThread(input.binding.thread)
-          if (current === undefined) return
+          const current = yield* store.byThread(entry.thread)
+          if (current === undefined) {
+            yield* store.settleOutbox({ messageId: entry.messageId, at: now })
+            return true
+          }
           // A paused mirror posts nothing: what notrecode writes meanwhile stays in notrecode.
-          if ((yield* isPaused(current)) || (yield* wasPaused(current, input.message.at))) return
-          yield* adapter.post({ place: input.binding.place, text: `**${labelOf(input.message)}**\n${text}` })
-        }).pipe(Effect.catchCause(cause => Effect.logWarning(`a message was not mirrored to ${where}: ${Cause.pretty(cause)}`)))
-      yield* Queue.take(outbound).pipe(Effect.flatMap(relayOut), Effect.forever, Effect.forkScoped)
+          if ((yield* isPaused(current)) || (yield* wasPaused(current, entry.at))) {
+            yield* store.settleOutbox({ messageId: entry.messageId, at: now })
+            return true
+          }
+          const posted = yield* adapter.post({ place: entry.place, text: entry.text }).pipe(Effect.result)
+          if (posted._tag === 'Success') {
+            yield* store.settleOutbox({ messageId: entry.messageId, at: now })
+            return true
+          }
+          const attempts = entry.attempts + 1
+          if (attempts >= maxMirrorAttempts) {
+            yield* store.settleOutbox({ messageId: entry.messageId, at: now })
+            yield* Effect.logWarning(`a message was not mirrored to ${where} after ${attempts} attempts; it stays in notrecode only: ${posted.failure.message}`)
+            return true
+          }
+          const wait = retryDelay(attempts)
+          yield* store.retryOutbox({ messageId: entry.messageId, attempts, nextAt: now + wait })
+          yield* Effect.logWarning(`a message was not mirrored to ${where} (attempt ${attempts}); it is retried in ${wait}ms: ${posted.failure.message}`)
+          return false
+        }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning(`a queued message was not mirrored to ${where}: ${Cause.pretty(cause)}`), true)))
+      const relayOutgoing = Effect.gen(function* () {
+        while (true) {
+          const pending = yield* store.pendingOutbox(25)
+          const now = yield* Clock.currentTimeMillis
+          const due = pending.findIndex(entry => entry.nextAt > now)
+          const ready = due === -1 ? pending : pending.slice(0, due)
+          if (ready.length > 0) {
+            // One at a time, in the order notrecode wrote them: a retried message holds back the ones written after it.
+            // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
+            for (const entry of ready) {
+              if (!(yield* deliverOutbox(entry))) break
+            }
+            continue
+          }
+          const head = pending[0]
+          if (head === undefined) yield* Queue.take(outbound)
+          else yield* Effect.raceFirst(Queue.take(outbound), Effect.sleep(Duration.millis(Math.max(0, head.nextAt - now))))
+        }
+      }).pipe(Effect.forkScoped)
+      yield* relayOutgoing
       const pluginScope = yield* Effect.scope
 
       const mirrorOut = whenLoaded(
@@ -271,8 +319,25 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           tap: event => {
             if (event._tag !== 'Succeeded' || event.output.author.id === bridgeParticipant.id) return Effect.void
             const message = event.output
+            const text = textOf(message)
+            if (text === '') return Effect.void
             return store.byThread(message.thread).pipe(
-              Effect.flatMap(binding => (binding === undefined ? Effect.void : Queue.offer(outbound, { binding, message }))),
+              Effect.flatMap(binding =>
+                binding === undefined
+                  ? Effect.void
+                  : Effect.gen(function* () {
+                      const now = yield* Clock.currentTimeMillis
+                      if (!(yield* store.claim(`out:${message.id}`, now))) return
+                      yield* store.enqueueOutbox({
+                        messageId: message.id,
+                        thread: message.thread,
+                        place: binding.place,
+                        text: `**${labelOf(message)}**\n${text}`,
+                        at: now,
+                      })
+                      yield* Queue.offer(outbound, undefined)
+                    }),
+              ),
               Effect.catchCause(cause => Effect.logWarning(`a message was not queued for ${where}: ${Cause.pretty(cause)}`)),
               Effect.asVoid,
             )
