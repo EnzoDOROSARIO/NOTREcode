@@ -74,6 +74,55 @@ describe.concurrent('jj thread workspaces', () => {
   )
 
   it.live(
+    'a clean stray jj workspace with no record is reclaimed, then the workspace is created',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const target = path.join(`${root}-threads`, 'thread-stray')
+        yield* fs.makeDirectory(path.dirname(target), { recursive: true })
+        yield* jj.text(['workspace', 'add', target, '--name', 'thread-stray'], { cwd: root })
+
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'stray', project: root })
+        assert.strictEqual(workspace.path, target)
+        assert.lengthOf(yield* kernel.invoke(workspacesList, { project: root }), 1)
+        const listed = yield* jj.text(['workspace', 'list', '-T', 'name ++ "\\t" ++ root ++ "\\n"'], { cwd: root })
+        const matches = listed.split('\n').filter(line => line.startsWith('thread-stray\t'))
+        assert.lengthOf(matches, 1, 'the stray registration is replaced by the recorded workspace')
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'a stray jj workspace that holds changes is refused with the folder named and nothing is deleted',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const target = path.join(`${root}-threads`, 'thread-dirty')
+        yield* fs.makeDirectory(path.dirname(target), { recursive: true })
+        yield* jj.text(['workspace', 'add', target, '--name', 'thread-dirty'], { cwd: root })
+        yield* fs.writeFileString(path.join(target, 'README.md'), 'stray work\n')
+
+        const error = yield* Effect.flip(kernel.invoke(workspacesCreate, { thread: 'dirty', project: root }))
+        assert.strictEqual(error._tag, 'WorkspaceExists')
+        if (error._tag === 'WorkspaceExists') {
+          assert.strictEqual(error.path, target)
+          assert.include(error.hint, target)
+          assert.match(error.hint, /inspect/iu)
+          assert.match(error.hint, /remove/iu)
+        }
+        assert.isTrue(yield* fs.exists(path.join(target, 'README.md')), 'the stray work is left in place')
+        assert.lengthOf(yield* kernel.invoke(workspacesList, { project: root }), 0)
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
     'a base bookmark conflicted along one line is settled forward and the workspace is created',
     () =>
       Effect.gen(function* () {

@@ -620,6 +620,48 @@ export const workspaceContributions = ({
       }),
     )
 
+  /**
+   * A repository can already hold a JJ workspace named for a thread that has no record: a creation interrupted before
+   * its record landed. A stray with no changes is forgotten and its folder removed so the create can run; one holding
+   * work is refused with the folder named, and nothing in it is deleted.
+   */
+  const clearStrayWorkspaces = (thread: string, planned: ReadonlyArray<PlannedRepo>, multi: boolean): Effect.Effect<void, WorkspaceCreateError> =>
+    Effect.gen(function* () {
+      for (const { repo } of planned) {
+        if (repo.vcs === 'git') continue
+        const name = multi ? `${workspaceName(thread)}-${repo.name}` : workspaceName(thread)
+        const listed = yield* jj.text(['workspace', 'list', '-T', 'name ++ "\\t" ++ root ++ "\\n"'], {
+          cwd: repo.project,
+          ignoreWorkingCopy: true,
+        })
+        const strayRoot = listed
+          .split('\n')
+          .map(line => line.split('\t'))
+          .find(([workspace]) => workspace === name)?.[1]
+        if (strayRoot === undefined || strayRoot === '') continue
+        if (yield* directoryExists(strayRoot)) {
+          // Snapshot the stray working copy so its edits count as changes instead of staying invisible untracked files.
+          yield* jj.text(['status'], { cwd: strayRoot }).pipe(Effect.ignore)
+        }
+        const changed = yield* jj.text(['log', '--no-graph', '-r', `"${name}"@ ~ empty()`, '-T', 'change_id'], {
+          cwd: repo.project,
+          ignoreWorkingCopy: true,
+        })
+        const emptiness = yield* jj.text(['log', '--no-graph', '-r', `"${name}"@`, '-T', 'if(empty, "empty", "content")'], {
+          cwd: repo.project,
+          ignoreWorkingCopy: true,
+        })
+        if (changed.trim() !== '' || emptiness.trim() !== 'empty')
+          return yield* new WorkspaceExists({
+            thread,
+            path: strayRoot,
+            hint: `A JJ workspace named ${name} already exists at ${strayRoot} and holds changes. Inspect it with \`jj status\` in that folder, integrate or remove its work, then forget it with \`jj workspace forget ${name}\` and delete the folder before creating the workspace again.`,
+          })
+        yield* jj.text(['workspace', 'forget', name], { cwd: repo.project, ignoreWorkingCopy: true })
+        yield* fs.remove(strayRoot, { recursive: true, force: true }).pipe(Effect.mapError(ioFailure(strayRoot)))
+      }
+    })
+
   /** Creates every worktree of a project: JJ workspaces and git worktrees on the thread's branch, submodules nested. */
   const createRepos = (thread: string, root: string, planned: ReadonlyArray<PlannedRepo>, multi: boolean) => {
     const created: Array<WorkspaceRepo> = []
@@ -877,6 +919,7 @@ export const workspaceContributions = ({
           const multi = project.kind === 'multi'
           const workspace = yield* Effect.uninterruptibleMask(restore =>
             Effect.gen(function* () {
+              yield* clearStrayWorkspaces(input.thread, planned, multi)
               const made = yield* createRepos(input.thread, root, planned, multi)
               const workspace = yield* store.insert({
                 thread: input.thread,
