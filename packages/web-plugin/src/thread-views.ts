@@ -40,8 +40,8 @@ interface QueueAdd<M> {
     /** Changes whenever the queue or the turn did, so the row reads again. */
     readonly version: string
     readonly busy: boolean
-    /** The turn was stopped: a queued message's Run next says so instead of steering it. */
-    readonly stopped: boolean
+    /** Why the queue sends nothing on its own: the thread's last turn was stopped or failed; null while it moves. */
+    readonly paused: 'stopped' | 'failed' | null
   }
   readonly onEmit: (event: QueueEvent) => M
 }

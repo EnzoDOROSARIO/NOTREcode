@@ -24,9 +24,16 @@ import { stackCard, stackIcons, stackReadable, stackText } from '@notrecode/web-
 
 /**
  * `version` changes whenever the queue may have: the panel queued or changed a message, or a turn started or ended.
- * `stopped`: the thread's last turn was stopped, which sends nothing from the queue until a person does.
+ * `paused`: the thread's last turn was stopped or failed, which sends nothing from the queue until a person does.
  */
-const QueueProps = Schema.Struct({ threadId: Schema.String, version: Schema.String, busy: Schema.Boolean, stopped: Schema.Boolean })
+const QueueProps = Schema.Struct({
+  threadId: Schema.String,
+  version: Schema.String,
+  busy: Schema.Boolean,
+  paused: Schema.NullOr(Schema.Literals(['stopped', 'failed'])),
+})
+
+const pausedWords = { stopped: 'Queue paused after Stop', failed: 'Queue paused after the turn failed' } as const
 
 /** A drag in progress, from the handle's pointer: the row it carries and where it would land. */
 const Drag = Schema.Union([
@@ -398,12 +405,12 @@ export const Queue = QueueDef.make({
     const top = model.messages[0]
     // Claude Code puts the queued text back in the input after Esc; here it stays queued, so the card says so (QA 2026-12-12).
     const paused =
-      h.props.stopped && !h.props.busy && top !== undefined
+      h.props.paused !== null && !h.props.busy && top !== undefined
         ? h.p
             .class(styles.paused)
             .attr('data-part', 'queue-paused')
             .children(
-              h.span.children('Queue paused after Stop'),
+              h.span.children(pausedWords[h.props.paused]),
               h.button
                 .attr('type', 'button')
                 .attr('data-queue-action', 'send-paused')

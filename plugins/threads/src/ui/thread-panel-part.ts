@@ -590,6 +590,10 @@ const activeRunStates = ['queued', 'running', 'waitingApproval', 'waiting', 'pau
 /** Whether the panel's run is live: the palette offers what only a live run can do. */
 const runActive = (model: ThreadPanelModel): boolean => activeRunStates.includes(model.runControl.state)
 
+/** A stopped or failed turn sends nothing from the queue on its own (owner, council decision 9): the queue says so. */
+const queuePausedBy = (state: ThreadPanelModel['runControl']['state']): 'stopped' | 'failed' | null =>
+  state === 'cancelled' ? 'stopped' : state === 'failed' ? 'failed' : null
+
 const runDotBase = { flex: 'none', width: '7px', height: '7px', borderRadius: 'round' } as const
 
 const runDots = {
@@ -1477,7 +1481,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                   return h.div.key(`queue:${inputs.panel}:${view.threadId}`).children(
                                     pageThreadViews.of().queue(h, {
                                       key: `queue:${inputs.panel}:${view.threadId}`,
-                                      props: { threadId: view.threadId, version, busy: view.busy, stopped: model.runControl.state === 'cancelled' },
+                                      props: { threadId: view.threadId, version, busy: view.busy, paused: queuePausedBy(model.runControl.state) },
                                       onEmit: event =>
                                         inputs.wrap(
                                           event._tag === 'OpenImages'

@@ -18,9 +18,9 @@ const row = (id: string) => Locator.attr('data-queued', id)
 const act = (id: string, part: string) => Locator.inside(row(id), Locator.attr('data-queue-action', part))
 const list = Locator.attr('data-part', 'queue-list')
 
-const loadedQueue = (busy: boolean, stopped = false) =>
+const loadedQueue = (busy: boolean, paused: 'stopped' | 'failed' | null = null) =>
   Effect.gen(function* () {
-    const s = yield* HtmlScene.make(Queue, { threadId: 't1', version: 'v1', busy, stopped })
+    const s = yield* HtmlScene.make(Queue, { threadId: 't1', version: 'v1', busy, paused })
 
     assert.deepStrictEqual(s.subscriptions, [Subscription.keyOf('queue', ['t1', 'v1'])])
     s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: three })).expectMount(DragQueued({}))
@@ -90,22 +90,35 @@ describe('the queue in the composer stack', () => {
   // QA 2026-12-12 #8: after Stop the queue kept `1 queued` and never said why nothing went out.
   it.effect('after Stop the queue says it is paused, once, and Send now sends the top message', () =>
     Effect.gen(function* () {
-      const s = yield* loadedQueue(false, true)
+      const s = yield* loadedQueue(false, 'stopped')
       const paused = Locator.attr('data-part', 'queue-paused')
       s.expect(paused).toHaveCount(1)
       s.expect(paused).toHaveText(/^Queue paused after Stop.*Send now$/u)
       s.click(Locator.inside(paused, Locator.attr('data-queue-action', 'send-paused'))).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'RunNext' } }))
       // A running turn, or a turn that ended on its own, keeps the queue moving: no line.
-      const running = yield* loadedQueue(true, true)
+      const running = yield* loadedQueue(true, 'stopped')
       running.expect(paused).toBeAbsent()
       const idle = yield* loadedQueue(false)
       idle.expect(paused).toBeAbsent()
     }),
   )
 
+  // Owner 2026-12-15 (council decision 9): a turn that failed sends nothing from the queue either, and nothing said so.
+  it.effect('after a failed turn the queue says it is paused, once, and Send now sends the top message', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedQueue(false, 'failed')
+      const paused = Locator.attr('data-part', 'queue-paused')
+      s.expect(paused).toHaveCount(1)
+      s.expect(paused).toHaveText(/^Queue paused after the turn failed.*Send now$/u)
+      s.click(Locator.inside(paused, Locator.attr('data-queue-action', 'send-paused'))).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'RunNext' } }))
+      const running = yield* loadedQueue(true, 'failed')
+      running.expect(paused).toBeAbsent()
+    }),
+  )
+
   it.effect('a failed row says why and offers Retry; an uncertain row offers Send again, which the panel asks about first', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(Queue, { threadId: 't1', version: 'v1', busy: false, stopped: false })
+      const s = yield* HtmlScene.make(Queue, { threadId: 't1', version: 'v1', busy: false, paused: null })
       const failed = { ...queued('q1', 'first'), state: 'failed' as const, error: 'the turn could not start' }
       const uncertain = { ...queued('q2', 'second'), state: 'uncertain' as const, error: 'The server stopped after this message was posted.' }
       s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [failed, uncertain, queued('q3', 'third')] })).expectMount(
@@ -125,7 +138,7 @@ describe('the queue in the composer stack', () => {
 
   it.effect('a row names the pictures, files and annotations it carries, which go out with it', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(Queue, { threadId: 't1', version: 'v1', busy: true, stopped: false })
+      const s = yield* HtmlScene.make(Queue, { threadId: 't1', version: 'v1', busy: true, paused: null })
       const picture = (n: number) => ({ _tag: 'AttachmentRef' as const, uri: `artifact:${n}`, mediaType: 'image/png', imageRef: `@Image${n}` })
       const quote = (text: string) => ({ _tag: 'Extension' as const, kind: 'quote', data: { text, comment: '', messageId: '' } })
       const carrying = {
@@ -154,7 +167,7 @@ describe('the queue in the composer stack', () => {
   // Owner 2026-12-12: a queued row showed "@Image1" as plain words and its "1 image" opened nothing.
   it.effect('a row draws each @ImageN it carries as the composer does, and its pictures open in the gallery', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(Queue, { threadId: 't1', version: 'v1', busy: true, stopped: false })
+      const s = yield* HtmlScene.make(Queue, { threadId: 't1', version: 'v1', busy: true, paused: null })
       const picture = (n: number) => ({
         _tag: 'AttachmentRef' as const,
         uri: `artifact:${n}`,
@@ -187,7 +200,7 @@ describe('the queue in the composer stack', () => {
 
   it.effect('an empty queue draws nothing but its anchor', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(Queue, { threadId: 't1', version: 'v1', busy: false, stopped: false })
+      const s = yield* HtmlScene.make(Queue, { threadId: 't1', version: 'v1', busy: false, paused: null })
       s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [] }))
       s.expect(Locator.attr('data-part', 'queue-header')).toBeAbsent()
     }),
