@@ -97,7 +97,13 @@ const threadUsage = {
 
 const meterFixtures = [
   { operation: 'usage.thread', reply: { ok: true as const, output: threadUsage } },
-  { operation: 'usage.threadTiming', reply: { ok: true as const, output: { llmMs: 39_660_000, toolMs: 114_000_000, ttftMs: 3_600, tokensPerSecond: 191.4 } } },
+  {
+    operation: 'usage.threadTiming',
+    reply: {
+      ok: true as const,
+      output: { llmMs: 39_660_000, toolMs: 114_000_000, turnMs: 150_000_000, activeMs: 118_000_000, ttftMs: 3_600, tokensPerSecond: 191.4 },
+    },
+  },
 ]
 
 export default defineScenes({

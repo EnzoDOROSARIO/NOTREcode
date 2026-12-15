@@ -147,6 +147,10 @@ export const MeterReadings = {
   timing: (timing: ThreadTiming): ReadonlyArray<readonly [string, string]> => [
     ...(timing.llmMs === null || timing.llmMs === 0 ? [] : [['LLM time', TextKit.duration({ millis: timing.llmMs })] as const]),
     ...(timing.toolMs === null || timing.toolMs === 0 ? [] : [['Tool time', TextKit.duration({ millis: timing.toolMs })] as const]),
+    ...(timing.activeMs === null || timing.activeMs === 0 ? [] : [['Active time', TextKit.duration({ millis: timing.activeMs })] as const]),
+    ...(timing.turnMs === null || timing.turnMs <= (timing.activeMs ?? 0)
+      ? []
+      : [['Waiting time', TextKit.duration({ millis: timing.turnMs - (timing.activeMs ?? 0) })] as const]),
     ...(timing.ttftMs === null ? [] : [['Avg time to first token (TTFT)', TextKit.duration({ millis: timing.ttftMs })] as const]),
     ...(timing.tokensPerSecond === null ? [] : [['Tokens per second (TPS)', `${Math.round(timing.tokensPerSecond)} tok/s`] as const]),
   ],

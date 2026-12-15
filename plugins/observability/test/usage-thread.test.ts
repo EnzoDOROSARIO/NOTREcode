@@ -4,8 +4,8 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { activity, runKind, runsPlugin, runsStart } from '@notrecode/runs'
-import { Effect, Layer, Schema } from 'effect'
+import { activity, awaitTimer, runKind, runsPlugin, runsStart, runsTimeline, runsWatch, RunStates } from '@notrecode/runs'
+import { Effect, Layer, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { type UsageRecordInput, usageRecord } from '@notrecode/runtime-contracts/usage'
 import { usageThread, usageThreadRoutes, usageThreadTiming } from '../src/usage-contracts.ts'
@@ -150,11 +150,20 @@ describe.each(stores)('usage.threadTiming on the %s store', (_, store) => {
       assert.deepStrictEqual(yield* kernel.invoke(usageThreadTiming, { threadId: 'th-1' }), {
         llmMs: 6_000,
         toolMs: 5_000,
+        turnMs: 5_000,
+        activeMs: 5_000,
         ttftMs: 1_000,
         tokensPerSecond: 25,
       })
       // Nothing timed is unknown, never a zero; the runs plugin answered, so no tool ran.
-      assert.deepStrictEqual(yield* kernel.invoke(usageThreadTiming, { threadId: 'th-none' }), { llmMs: null, toolMs: 0, ttftMs: null, tokensPerSecond: null })
+      assert.deepStrictEqual(yield* kernel.invoke(usageThreadTiming, { threadId: 'th-none' }), {
+        llmMs: null,
+        toolMs: 0,
+        turnMs: 0,
+        activeMs: 0,
+        ttftMs: null,
+        tokensPerSecond: null,
+      })
     }).pipe(Effect.provide(Layer.merge(store(), SqliteClient.layer({ filename: ':memory:' })))),
   )
 
@@ -163,7 +172,14 @@ describe.each(stores)('usage.threadTiming on the %s store', (_, store) => {
       const kernel = yield* makeKernel([usagePlugin])
       yield* kernel.invoke(usageRecord, call({ thread: 'th-1', durationMs: 1_000, outputTokens: 50 }))
       // No time to first token was reported: the whole call counts as decoding.
-      assert.deepStrictEqual(yield* kernel.invoke(usageThreadTiming, { threadId: 'th-1' }), { llmMs: 1_000, toolMs: null, ttftMs: null, tokensPerSecond: 50 })
+      assert.deepStrictEqual(yield* kernel.invoke(usageThreadTiming, { threadId: 'th-1' }), {
+        llmMs: 1_000,
+        toolMs: null,
+        turnMs: null,
+        activeMs: null,
+        ttftMs: null,
+        tokensPerSecond: 50,
+      })
     }).pipe(Effect.provide(store())),
   )
 })
@@ -226,6 +242,47 @@ describe.each(stores)('usage.threadTiming of external CLI turns on the %s store'
       const kernel = yield* makeKernel([runsPlugin(), cliTurns, threadMessages(runId), usagePlugin])
       yield* kernel.invoke(runsStart, { kind: 'agent.external.claude-code', input: {}, threadId: 'th-1', runId }).pipe(asBuilder)
       assert.strictEqual((yield* kernel.invoke(usageThreadTiming, { threadId: 'th-1' })).toolMs, 4_000)
+    }).pipe(Effect.provide(Layer.merge(store(), SqliteClient.layer({ filename: ':memory:' })))),
+  )
+})
+
+/** A turn that walks 5 s, waits 30 minutes for a timer, then ends: its wall time is mostly waiting. */
+const waitingTurn = definePlugin({
+  id: 'waiting-turn',
+  version: '1.0.0',
+  setup: Effect.succeed(
+    runKind({
+      kind: 'agent.turn',
+      description: 'One scripted turn that waits on a durable timer.',
+      input: Schema.Struct({}),
+      output: Schema.Void,
+      run: () =>
+        Effect.gen(function* () {
+          yield* activity('step:0:tool:0:shell.run', TestClock.adjust('3 seconds'), { output: Schema.Void })
+          yield* activity('step:0:tool:1:fs.read', TestClock.adjust('2 seconds'), { output: Schema.Void })
+          yield* awaitTimer({ duration: '30 minutes' })
+        }),
+    }),
+  ),
+})
+
+describe.each(stores)('turn time excluding waits on the %s store', (_, store) => {
+  it.effect('reports the active time of a turn that waited on a timer, and keeps its total', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([runsPlugin(), waitingTurn, usagePlugin])
+      yield* kernel.invoke(runsStart, { kind: 'agent.turn', input: {}, threadId: 'th-1', runId: 'wait-1' }).pipe(asBuilder)
+      yield* TestClock.adjust('30 minutes')
+      yield* kernel.stream(runsWatch, { runId: 'wait-1' }).pipe(
+        Stream.filter(event => event.event._tag === 'Lifecycle' && RunStates.isTerminal(event.event.state)),
+        Stream.runHead,
+      )
+      const timeline = yield* kernel.invoke(runsTimeline, { runId: 'wait-1' })
+      assert.strictEqual(timeline.waitingMs, 30 * 60_000, 'the timer wait is waiting, not runtime')
+      assert.strictEqual(timeline.activeMs, 5_000, 'the 5 s of tool work is the active time')
+      const timing = yield* kernel.invoke(usageThreadTiming, { threadId: 'th-1' })
+      assert.strictEqual(timing.activeMs, 5_000)
+      assert.strictEqual(timing.turnMs, 30 * 60_000 + 5_000, 'the total keeps the waited 30 minutes')
+      assert.strictEqual(timing.toolMs, 5_000)
     }).pipe(Effect.provide(Layer.merge(store(), SqliteClient.layer({ filename: ':memory:' })))),
   )
 })

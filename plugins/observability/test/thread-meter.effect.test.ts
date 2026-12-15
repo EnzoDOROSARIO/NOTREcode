@@ -47,7 +47,7 @@ describe('the thread meter on the composer’s meter line', () => {
       s.expect(Locator.attr('data-meter', 'stats')).toHaveAttribute('aria-expanded', 'true')
       s.expectHas(LoadTiming.make()).resolve(
         LoadTiming,
-        ThreadMeterMessage.TimingLoaded({ timing: { llmMs: 39_660_000, toolMs: null, ttftMs: 3_600, tokensPerSecond: 191.4 } }),
+        ThreadMeterMessage.TimingLoaded({ timing: { llmMs: 39_660_000, toolMs: null, turnMs: null, activeMs: null, ttftMs: 3_600, tokensPerSecond: 191.4 } }),
       )
       s.expectHas(LoadTurns.make()).resolve(LoadTurns, ThreadMeterMessage.TurnsRead({ turns: [] }))
       s.expect(Locator.attr('data-meter-rows', 'stats')).toHaveText('LLM time11h 01mAvg time to first token (TTFT)3.6sTokens per second (TPS)191 tok/s')
@@ -100,7 +100,7 @@ describe('the thread meter on the composer’s meter line', () => {
       // The rail's list is read when Thread statistics opens, as the timing is.
       s.expectHas(LoadTiming.make()).resolve(
         LoadTiming,
-        ThreadMeterMessage.TimingLoaded({ timing: { llmMs: 1_200, toolMs: null, ttftMs: 400, tokensPerSecond: 40 } }),
+        ThreadMeterMessage.TimingLoaded({ timing: { llmMs: 1_200, toolMs: null, turnMs: null, activeMs: null, ttftMs: 400, tokensPerSecond: 40 } }),
       )
       s.expectHas(LoadTurns.make()).resolve(LoadTurns, ThreadMeterMessage.TurnsRead({ turns }))
       // Newest first (Slack's and Linear's jump-to open on the last turn taken), each under what it did.
@@ -130,7 +130,10 @@ describe('the thread meter on the composer’s meter line', () => {
       const s = yield* HtmlScene.make(ThreadMeterNoDeps, {})
       s.expectHas(LoadUsage.make()).resolve(LoadUsage, ThreadMeterMessage.Loaded({ thread: 't3', usage }))
       s.childEmit(Popover, 'meter-stats', PopoverEvents.RequestedOpen({ triggerId: 'meter-stats-t3', reason: 'trigger-press' }))
-        .resolve(LoadTiming, ThreadMeterMessage.TimingLoaded({ timing: { llmMs: 1_200, toolMs: null, ttftMs: 400, tokensPerSecond: 40 } }))
+        .resolve(
+          LoadTiming,
+          ThreadMeterMessage.TimingLoaded({ timing: { llmMs: 1_200, toolMs: null, turnMs: null, activeMs: null, ttftMs: 400, tokensPerSecond: 40 } }),
+        )
         .resolve(LoadTurns, ThreadMeterMessage.TurnsRead({ turns }))
         // Pressing the row is the combobox's own pick (the kit's tests cover the press itself).
         .childEmit(Combobox, 'meter-jump:t3', ComboboxEvents.Picked({ value: 'msg-b', reason: 'item-press' }))

@@ -44,6 +44,10 @@ export const ThreadTiming = Schema.Struct({
   llmMs: Schema.NullOr(Count),
   /** Wall time of the tool calls of the thread's agent turns, summed from the run journal; `null` when no runs plugin answered. */
   toolMs: Schema.NullOr(Count),
+  /** Total wall time of the thread's agent turns, waiting included; `null` when no runs plugin answered. */
+  turnMs: Schema.NullOr(Count),
+  /** That wall time minus the time spent waiting for a person or a timer (approvals, questions, pauses, timers); `null` when no runs plugin answered. */
+  activeMs: Schema.NullOr(Count),
   /** The average time to the first token over the calls that reported one. */
   ttftMs: Schema.NullOr(Count),
   /** Output tokens per second of decoding (a call's wall time after its first token) over the timed calls. */
@@ -56,7 +60,7 @@ export const usageThreadTiming = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'Where one thread’s time went: the model calls’ wall time, the tool calls’ wall time (from the run journal), the average time to first token and the output tokens per second. A figure nothing measured is null, never zero. Read-only.',
+    'Where one thread’s time went: the model calls’ wall time, the tool calls’ wall time (from the run journal), the agent turns’ wall time and their active time excluding approval, question and timer waits, the average time to first token and the output tokens per second. A figure nothing measured is null, never zero. Read-only.',
   input: ThreadInput,
   output: ThreadTiming,
   error: UsageStoreError,

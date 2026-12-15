@@ -210,7 +210,13 @@ export const turnSummaryContributions = Effect.fn('turn summary contributions')(
       const page = yield* kernel.invoke(messagesList, { thread: input.threadId, order: 'desc', limit: 500 })
       const calls = callsByRun(page.messages.toReversed())
       return yield* Effect.forEach(selected, run =>
-        Effect.map(kernel.invoke(runsTimeline, { runId: run.runId }), timeline => ({ run, calls: calls.get(run.runId) ?? [], entries: timeline.entries })),
+        Effect.map(kernel.invoke(runsTimeline, { runId: run.runId }), timeline => ({
+          run,
+          calls: calls.get(run.runId) ?? [],
+          entries: timeline.entries,
+          activeMs: timeline.activeMs,
+          waitingMs: timeline.waitingMs,
+        })),
       )
     }).pipe(Effect.mapError(unavailable))
 
@@ -262,7 +268,10 @@ export const turnSummaryContributions = Effect.fn('turn summary contributions')(
             const counts = countsOf(turn.calls)
             const done = RunStates.isTerminal(turn.run.state)
             const durationMs = done ? Math.max(0, turn.run.updatedAt - turn.run.createdAt) : null
-            const fallback = lineOf(counts, durationMs)
+            // A turn that waited on an approval or a question did not run then: the line says how long it walked.
+            const activeMs = done ? turn.activeMs : null
+            const waitingMs = done ? turn.waitingMs : null
+            const fallback = lineOf(counts, activeMs)
             const written = settings.model !== undefined && done ? yield* modelLine(settings.model, turn.run, counts, fallback) : Option.none<string>()
 
             return {
@@ -271,9 +280,11 @@ export const turnSummaryContributions = Effect.fn('turn summary contributions')(
               state: turn.run.state,
               startedAt: turn.run.createdAt,
               durationMs,
+              activeMs,
+              waitingMs,
               line: Option.match(written, {
                 onNone: () => fallback,
-                onSome: line => (durationMs === null ? line : `${line} · ${TextKit.duration({ millis: durationMs })}`),
+                onSome: line => (activeMs === null ? line : `${line} · ${TextKit.duration({ millis: activeMs })}`),
               }),
               source: Option.isSome(written) ? 'model' : 'counts',
               counts,

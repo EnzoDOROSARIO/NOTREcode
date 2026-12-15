@@ -41,7 +41,12 @@ export const TurnSummary = Schema.Struct({
   threadId: Schema.String,
   state: Schema.String,
   startedAt: Schema.Number,
+  /** Total wall time of the turn, waiting included. Null while the turn runs. */
   durationMs: Schema.NullOr(Count),
+  /** The part of the turn not spent waiting for a person or a timer (approvals, questions, pauses). Null while the turn runs. */
+  activeMs: Schema.NullOr(Count),
+  /** The part of the turn spent waiting for a person or a timer. Null while the turn runs. */
+  waitingMs: Schema.NullOr(Count),
   /** "ran 3 commands (1 failed) · edited 2 files · read 4 files · 41s". */
   line: Schema.String,
   /** `model` when the configured summary model wrote `line`, `counts` for the deterministic one. */

@@ -40,8 +40,13 @@ const decodeTurns = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ crea
 const decodeRunIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ runId: Schema.String })))
 
 /** `runs.timeline`'s entries, only what a tool call's span needs. */
+/** `runs.timeline`'s entries and its waiting split, only what a tool call's span and the turn times need. */
 const decodeTimeline = Schema.decodeUnknownEffect(
-  Schema.Struct({ entries: Schema.Array(Schema.Struct({ kind: Schema.String, name: Schema.String, durationMillis: Schema.NullOr(Schema.Number) })) }),
+  Schema.Struct({
+    activeMs: Schema.Number,
+    waitingMs: Schema.Number,
+    entries: Schema.Array(Schema.Struct({ kind: Schema.String, name: Schema.String, durationMillis: Schema.NullOr(Schema.Number) })),
+  }),
 )
 
 /** The agent loop's tool step in the journal: `step:<n>:tool:<i>:<operation>`, and its approved retry. */
@@ -51,7 +56,10 @@ const toolStep = /^step:\d+:tool:\d+(?::|$)/
 const journalReads = 8
 
 /** `runs.list`'s rows with their kind: an external CLI turn is found by its kind's prefix. */
-const decodeRunRows = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ runId: Schema.String, kind: Schema.String })))
+/** `runs.list`'s rows with their kind and window: an external CLI turn is found by its kind's prefix. */
+const decodeRunRows = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ runId: Schema.String, kind: Schema.String, createdAt: Schema.Number, updatedAt: Schema.Number })),
+)
 
 /** `messages.list` pages (text view), only what a tool call's span needs: who posted it, when, and its call ids. */
 const MessagePage = Schema.Struct({
@@ -198,9 +206,15 @@ const threadUsage = (options: { readonly turns: number | null; readonly usage: U
 }
 
 /** The store's sums as the popover reads them: an average or a speed over nothing measured is unknown. */
-const threadTiming = (sums: UsageTimingSums, toolMs: number | null): ThreadTiming => ({
+const threadTiming = (
+  sums: UsageTimingSums,
+  toolMs: number | null,
+  turns: { readonly turnMs: number | null; readonly activeMs: number | null },
+): ThreadTiming => ({
   llmMs: sums.timedCalls === 0 ? null : sums.durationMs,
   toolMs,
+  turnMs: turns.turnMs,
+  activeMs: turns.activeMs,
   ttftMs: sums.ttftCalls === 0 ? null : Math.round(sums.ttftMs / sums.ttftCalls),
   tokensPerSecond: sums.decodeMs === 0 || sums.decodeTokens === 0 ? null : Math.round((sums.decodeTokens / sums.decodeMs) * 10_000) / 10,
 })
@@ -286,8 +300,8 @@ export const usagePlugin = definePlugin({
         name: 'store',
         run: Effect.fn('usage thread timing')(function* (input) {
           const kernel = yield* Kernel
-          // Tool time is the runs plugin's journal: without it the figure is unknown, never a zero.
-          const toolMs = kernel.invokeEncoded('runs.list', { threadId: input.threadId, kind: 'agent.turn', limit: turnsRead }).pipe(
+          // Tool time and turn time are the runs plugin's journal: without it the figures are unknown, never zeros.
+          const journaled = kernel.invokeEncoded('runs.list', { threadId: input.threadId, kind: 'agent.turn', limit: turnsRead }).pipe(
             Effect.flatMap(decodeRunIds),
             Effect.flatMap(runs =>
               Effect.forEach(
@@ -295,30 +309,52 @@ export const usagePlugin = definePlugin({
                 run =>
                   kernel.invokeEncoded('runs.timeline', { runId: run.runId }).pipe(
                     Effect.flatMap(decodeTimeline),
-                    Effect.map(timeline =>
-                      timeline.entries.reduce(
+                    Effect.map(timeline => ({
+                      toolMs: timeline.entries.reduce(
                         (sum, entry) => (entry.kind === 'activity' && toolStep.test(entry.name) ? sum + (entry.durationMillis ?? 0) : sum),
                         0,
                       ),
-                    ),
+                      activeMs: timeline.activeMs,
+                      waitingMs: timeline.waitingMs,
+                    })),
                   ),
                 { concurrency: journalReads },
               ),
             ),
-            Effect.map(sums => sums.reduce((total, sum) => total + sum, 0)),
+            Effect.map(sums =>
+              sums.reduce(
+                (total, sum) => ({
+                  toolMs: total.toolMs + sum.toolMs,
+                  activeMs: total.activeMs + sum.activeMs,
+                  waitingMs: total.waitingMs + sum.waitingMs,
+                }),
+                { toolMs: 0, activeMs: 0, waitingMs: 0 },
+              ),
+            ),
             Effect.orElseSucceed(() => null),
           )
-          // External turns, when the threads plugin can be read; without it they add nothing.
+          // External turns, when the threads plugin can be read; without it they add nothing. Their CLI journals no
+          // waits, so their wall time counts as active.
           const external = kernel.invokeEncoded('runs.list', { threadId: input.threadId, limit: turnsRead }).pipe(
             Effect.flatMap(decodeRunRows),
-            Effect.flatMap(runs => externalToolMs(kernel, input.threadId, new Set(runs.filter(run => isExternalTurn(run.kind)).map(run => run.runId)))),
-            Effect.orElseSucceed(() => 0),
+            Effect.flatMap(runs => {
+              const turns = runs.filter(run => isExternalTurn(run.kind))
+              return externalToolMs(kernel, input.threadId, new Set(turns.map(run => run.runId))).pipe(
+                Effect.map(toolMs => ({
+                  toolMs,
+                  activeMs: turns.reduce((sum, run) => sum + Math.max(0, run.updatedAt - run.createdAt), 0),
+                })),
+              )
+            }),
+            Effect.orElseSucceed(() => ({ toolMs: 0, activeMs: 0 })),
           )
-          const [sums, journaled, cli] = yield* Effect.all([store.timing({ thread: input.threadId }), toolMs, external], { concurrency: 3 })
-          const tools = journaled === null ? null : journaled + cli
+          const [sums, fromJournal, cli] = yield* Effect.all([store.timing({ thread: input.threadId }), journaled, external], { concurrency: 3 })
+          const tools = fromJournal === null ? null : fromJournal.toolMs + cli.toolMs
+          const active = fromJournal === null ? null : fromJournal.activeMs + cli.activeMs
+          const turn = fromJournal === null ? null : fromJournal.activeMs + fromJournal.waitingMs + cli.activeMs
           yield* Effect.annotateCurrentSpan({ 'usage.timedCalls': sums.timedCalls })
 
-          return threadTiming(sums, tools)
+          return threadTiming(sums, tools, { turnMs: turn, activeMs: active })
         }),
       }),
       contribute(usageThreadRoutes).impl({

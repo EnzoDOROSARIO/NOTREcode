@@ -746,6 +746,10 @@ export type ToolFailureGroup = typeof ToolFailureGroup.Type
 export const RunTimeline = Schema.Struct({
   run: RunSummary,
   duration: Schema.String,
+  /** Milliseconds the run spent walking: its total wall time minus the time it waited. */
+  activeMs: Schema.Number,
+  /** Milliseconds the run spent parked: approval and question waits, pauses, timer and event waits, queued before a driver took it. */
+  waitingMs: Schema.Number,
   entries: Schema.Array(TimelineEntry),
   /** Each run of consecutive failures of the same step for the same reason; a retried denial is one group with a count. */
   failures: Schema.Array(ToolFailureGroup),

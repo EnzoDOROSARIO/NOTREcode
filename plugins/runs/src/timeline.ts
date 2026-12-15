@@ -222,9 +222,22 @@ export const buildTimeline = (input: {
       }
     })
   const end = RunStates.isTerminal(input.run.state) ? input.run.updatedAt : input.now
+  const total = Math.max(0, end - base)
+  // Parking events: the lifecycle states no driver walks in, and approval waits (whose state entry is the approval itself).
+  const waitingMs = Math.min(
+    total,
+    entries.reduce((sum, entry) => {
+      const parked =
+        entry.kind === 'approval' ||
+        (entry.kind === 'state' && (entry.name === 'queued' || entry.name === 'waiting' || entry.name === 'waitingApproval' || entry.name === 'paused'))
+      return parked ? sum + Math.max(0, (entry.endedAt ?? end) - entry.startedAt) : sum
+    }, 0),
+  )
   return {
     run: input.run,
     duration: formatMillis(end - base),
+    activeMs: total - waitingMs,
+    waitingMs,
     entries,
     failures: failures.map(group => ({
       kind: group.kind,
