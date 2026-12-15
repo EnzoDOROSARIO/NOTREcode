@@ -25,6 +25,8 @@ export const Panel = Schema.Struct({
   title: Schema.optionalKey(Schema.String),
   /** A pinned tab sits before the unpinned ones of its strip, and Close other tabs / Close tabs to the right keep it. */
   pinned: Schema.optionalKey(Schema.Boolean),
+  /** A preview tab (`preview: true`, VS Code's italic tab): the next single click replaces its content; persists with the layout. */
+  preview: Schema.optionalKey(Schema.Boolean),
   /**
    * A second instance made on purpose (a ⌘- or Ctrl-drag, VS Code's split of one editor into two groups): it never stands
    * for its kind, so opening the kind again shows the first one and a restore keeps both.

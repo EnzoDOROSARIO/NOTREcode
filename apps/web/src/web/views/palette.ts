@@ -29,6 +29,8 @@ export const PaletteAction = Schema.Union([
     title: Schema.String,
     /** An explicit keyboard open (Enter on a row): the composer takes the caret, a phone included. */
     focus: Schema.optionalKey(Schema.Boolean),
+    /** A single click on a row: open in the focused group's preview tab (VS Code's italic tab). */
+    preview: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.TaggedStruct('ChangeModel', {}),
   // `correlationId`: the WebMCP call that asked (`webmcp:page.<name>:<n>`), carried by the kernel call.

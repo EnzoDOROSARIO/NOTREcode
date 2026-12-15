@@ -4,7 +4,7 @@ import { Effect } from 'effect'
 import { listOption, openSession, openThreads, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 
 /**
- * The thread list's row actions (plans/plugin-ui.md K, QA #6, #13, #14, #25): rename from the row (double-click or
+ * The thread list's row actions (plans/plugin-ui.md K, QA #6, #13, #14, #25): rename from the row (F2 or
  * the `⋯` menu, prefilled), Fork, Archive with a toast and Undo that closes the archived tab, a tab title that follows
  * a rename, and the open thread in the URL so a reload or a shared link reopens it. Project groups and the search box
  * that writes `q` are chunk N.
@@ -54,7 +54,7 @@ describe('thread row actions and the archive toast', () => {
           yield* seeText(page, '#messages', 'First answer.')
           yield* seeAttached(page, '#threads [data-thread]')
 
-          // Double-click the title: the row's own input opens, prefilled, and Enter renames. QA #6: no typed UUID.
+          // F2 on the focused row: the row's own input opens, prefilled, and Enter renames. QA #6: no typed UUID.
           const rowHeight = () =>
             Effect.promise(() =>
               page
@@ -63,7 +63,8 @@ describe('thread row actions and the archive toast', () => {
                 .evaluate(row => row.getBoundingClientRect().height),
             )
           const before = yield* rowHeight()
-          yield* Effect.promise(() => rowOf(page, 'Sidebar one').locator('button[id^="select-"]').dblclick())
+          yield* Effect.promise(() => rowOf(page, 'Sidebar one').locator('button[id^="select-"]').focus())
+          yield* Effect.promise(() => rowOf(page, 'Sidebar one').locator('button[id^="select-"]').press('F2'))
           const rename = page.locator('#threads input[aria-label^="Rename "]')
           yield* Effect.promise(() => rename.waitFor({ timeout: 0 }))
           assert.strictEqual(yield* Effect.promise(() => rename.inputValue()), 'Sidebar one', 'the input starts from the current title')

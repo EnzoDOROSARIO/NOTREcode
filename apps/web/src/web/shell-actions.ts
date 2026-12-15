@@ -2353,16 +2353,23 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       focus: Schema.optionalKey(Schema.Boolean).annotate({
         description: "Put the caret in the opened thread's composer, as Enter on a thread row does; a phone otherwise keeps its keyboard closed.",
       }),
+      preview: Schema.optionalKey(Schema.Boolean).annotate({
+        description:
+          "Open the thread in the focused group's preview tab (VS Code's italic tab), as a single click on a thread row does: the next preview replaces it; any other open keeps it.",
+      }),
     }),
     run: call =>
       call.input.newTab === true || call.input.to !== undefined
         ? [call.m.GotPanelsMessage({ message: threadTab(call.input) })]
         : [
             call.m.PaletteRan({
-              action:
-                call.input.focus === true
-                  ? { _tag: 'SwitchThread', threadId: call.input.threadId, title: call.input.title ?? '', focus: true }
-                  : { _tag: 'SwitchThread', threadId: call.input.threadId, title: call.input.title ?? '' },
+              action: {
+                _tag: 'SwitchThread',
+                threadId: call.input.threadId,
+                title: call.input.title ?? '',
+                ...(call.input.focus === true ? { focus: true } : {}),
+                ...(call.input.preview === true ? { preview: true } : {}),
+              },
             }),
           ],
     // The palette's thread rows are `threads.search` hits (views/palette.ts): each runs this action.
@@ -2389,6 +2396,17 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     input: Schema.Struct({ ...tabInput.fields, pinned: Schema.optionalKey(Schema.Boolean) }),
     run: call => onTab(call, call.input.panel, tab => [LayoutMessage.PinnedTab({ panel: tab.id, pinned: call.input.pinned ?? tab.pinned !== true })]),
     palette: () => [{ label: 'Pin or unpin the tab', icon: 'pin', keywords: 'pin tab keep sticky', input: empty, onQuery: true }],
+  }),
+  action({
+    name: 'tab.keep',
+    affects: ['layout.panels'],
+    webmcpLocal: true,
+    title: 'Keep a tab open',
+    description:
+      'Keeps a preview tab (`preview: true`, italic title) as a normal tab, as double-clicking it, typing or sending in its composer, ⌘Enter, a middle click or dragging does: the next preview opens beside it instead of replacing it. A tab that is already kept stays as it is.',
+    input: tabInput,
+    run: call => onTab(call, call.input.panel, tab => [LayoutMessage.KeptTab({ panel: tab.id })]),
+    palette: () => [{ label: 'Keep the tab open', icon: 'pin', keywords: 'keep preview tab pin persistent', input: empty, onQuery: true }],
   }),
   action({
     name: 'tab.close',

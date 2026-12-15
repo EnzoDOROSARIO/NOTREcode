@@ -68,6 +68,8 @@ export const LayoutModel = Schema.Struct({
   failed: Schema.Record(Schema.String, Schema.String),
   gesture: Gesture,
   phone: Schema.Boolean,
+  /** `web.maxTabs`: the most tabs the main area keeps open (the oldest closes beyond it). */
+  maxTabs: Schema.Number,
   /**
    * `menu:<group>` (group actions), `tabs:<group>` (every tab of a crowded strip), `tab:<panel>` (a tab's own menu),
    * `folder:<folder>` (a rail folder's popover), `add:<side>` (the rail `+`'s list of views) or `layouts` (the status
@@ -137,6 +139,8 @@ export const LayoutMessage = UiSchema.TaggedEnum({
     panel: Schema.optionalKey(Schema.String),
     /** An instance already open moves to `to` instead of only being shown where it is (a drop says where it goes). */
     move: Schema.optionalKey(Schema.Boolean),
+    /** Open in the focused group's preview tab (VS Code: a single click replaces that tab's thread). */
+    preview: Schema.optionalKey(Schema.Boolean),
   },
   /**
    * A panel pressed outside the layout (a thread list row): past the drag threshold it is dragged over the same drop
@@ -159,6 +163,10 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   /** Close other tabs (`others`) or Close tabs to the right (`right`) of this tab; pinned tabs stay. */
   ClosedTabs: { panel: Schema.String, which: Schema.Literals(['others', 'right']) },
   PinnedTab: { panel: Schema.String, pinned: Schema.Boolean },
+  /** Keeps a preview tab as a normal tab: clears its `preview` flag. */
+  KeptTab: { panel: Schema.String },
+  /** Sets `web.maxTabs`: the most tabs the main area keeps open. */
+  SetMaxTabs: { max: Schema.Number },
   /** The close question answered: Close closes the panels it named, Cancel (or Escape) keeps them. */
   ConfirmedClose: {},
   CancelledClose: {},

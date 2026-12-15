@@ -230,19 +230,28 @@ interface ThreadPanelOpening {
   replace: boolean
   title?: string
   panel?: string
+  preview?: boolean
 }
 
-const openingOf = (request: { readonly threadId: string; readonly title: string; readonly newTab: boolean; readonly panel: string }) => {
+const openingOf = (request: {
+  readonly threadId: string
+  readonly title: string
+  readonly newTab: boolean
+  readonly panel: string
+  readonly preview?: boolean | undefined
+}) => {
   const opened: ThreadPanelOpening = { kind: shellKinds.thread, params: { threadId: request.threadId }, replace: !request.newTab }
   if (request.title !== '') opened.title = request.title
   if (request.panel !== '') opened.panel = request.panel
+  if (request.preview === true) opened.preview = true
   return opened
 }
 
 const OpenThreadPanel = Command.make(
   'OpenThreadPanel',
-  { args: { threadId: Schema.String, title: Schema.String, replace: Schema.Boolean, panel: Schema.String } },
-  ({ threadId, title, replace, panel }) => Effect.succeed(toPanels(LayoutMessage.OpenedPanel(openingOf({ threadId, title, newTab: !replace, panel })))),
+  { args: { threadId: Schema.String, title: Schema.String, replace: Schema.Boolean, panel: Schema.String, preview: Schema.Boolean } },
+  ({ threadId, title, replace, panel, preview }) =>
+    Effect.succeed(toPanels(LayoutMessage.OpenedPanel(openingOf({ threadId, title, newTab: !replace, panel, preview })))),
 )
 
 /** Settings reads its sections when it opens, not at boot: an open always shows fresh values. */
@@ -398,12 +407,14 @@ const closeSettings = (model: ShellModel): ShellModel => ({
 })
 
 /** Shows a thread in the focused thread tab (`''` is the new-thread page); an unused new-thread model choice is dropped. */
-const openThreadFrom = (model: ShellModel, threadId: string, title: string): ShellModel => {
+const openThreadFrom = (model: ShellModel, threadId: string, title: string, preview = false): ShellModel => {
   const { [newThreadChoiceKey]: _discarded, ...choices } = model.agentChoices
+  // A focused empty New-thread tab is reused as the preview tab; a real thread stays where it is.
+  const fresh = ShellRead.focusedUrlState(model).thread === ''
   return {
     ...model,
     sidebarOpen: false,
-    threadPanelRequest: { threadId, title, newTab: false, panel: '' },
+    threadPanelRequest: preview ? { threadId, title, newTab: !fresh, panel: '', preview: true } : { threadId, title, newTab: false, panel: '' },
     palette: paletteInitial,
     paletteRequest: null,
     composerPopover: '',
@@ -541,7 +552,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     const namesThread = state.thread !== '' || shown.thread !== '' || named !== undefined
     if (kindred !== undefined && kindred.kind !== shellKinds.thread) {
       if (shown.panel !== kindred.id) commands.push(FollowUrlPanel.make({ panel: kindred.id }))
-    } else if (differs && namesThread) commands.push(OpenThreadPanel.make({ threadId: state.thread, title: '', replace: true, panel: state.panel }))
+    } else if (differs && namesThread)
+      commands.push(OpenThreadPanel.make({ threadId: state.thread, title: '', replace: true, panel: state.panel, preview: false }))
     if (state.settings === '') {
       if (!ShellRead.settingsShowing(model)) return step({ ...model, settingsTab: 'general' }, commands)
       return step({ ...closeSettings(model), settingsTab: 'general' }, commands)
@@ -890,6 +902,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
             title: message.request.title,
             replace: !message.request.newTab,
             panel: message.request.panel,
+            preview: message.request.preview === true,
           }),
         ]),
       ClosedThreadTabs: (message): ShellStep => {
@@ -1107,7 +1120,22 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const out = next.model.outbox
         const renamed =
           out?._tag === 'RenameThread' ? runCommand(asked, { id: pageCommandId('thread.rename'), input: { threadId: out.threadId, title: out.title } }) : null
-        return step(renamed?.model ?? asked, [...lifted(next.commands, toThreads(message.key)), ...opening, ...(renamed?.commands ?? [])])
+        // Typing or sending in a preview tab's composer keeps the tab (VS Code).
+        const typed =
+          message.message._tag === 'GotThreadViewMessage' &&
+          (message.message.message._tag === 'UpdatedDraft' ||
+            message.message.message._tag === 'Submitted' ||
+            message.message.message._tag === 'SubmittedNow' ||
+            message.message.message._tag === 'SubmittedQueue')
+        const base = renamed?.model ?? asked
+        const kept =
+          typed && model.panels.layout.panels[message.key]?.preview === true ? update(base, toPanels(LayoutMessage.KeptTab({ panel: message.key }))) : null
+        return step(kept?.model ?? base, [
+          ...lifted(next.commands, toThreads(message.key)),
+          ...opening,
+          ...(renamed?.commands ?? []),
+          ...(kept?.commands ?? []),
+        ])
       },
       // An archived thread's tab closes (QA #13): it is read-only now. A batch archives several in one go: each joins the
       // list, so none overwrites another before the tabs close.
@@ -1324,7 +1352,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       },
       SwitchThread: (action): ShellStep =>
         step(
-          openThreadFrom(model, action.threadId, action.title),
+          openThreadFrom(model, action.threadId, action.title, action.preview === true),
           action.focus === true ? [MoveFocus.make({ selector: ShellRead.inCurrent(model, '#message-draft') })] : focusComposer(model),
         ),
       ChangeModel: (): ShellStep =>

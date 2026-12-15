@@ -401,11 +401,22 @@ const resolveDock = (layout: Layout, to: DropTarget): DropTarget => {
  */
 const openPanel = (
   layout: Layout,
-  options: { readonly kind: string; readonly params?: Panel['params']; readonly title?: string; readonly to?: DropTarget; readonly copy?: boolean },
+  options: {
+    readonly kind: string
+    readonly params?: Panel['params']
+    readonly title?: string
+    readonly to?: DropTarget
+    readonly copy?: boolean
+    readonly preview?: boolean
+  },
 ): Layout => {
   const id = nextPanelId(layout)
   const titled: Panel = { id, kind: options.kind, params: options.params ?? {}, ...(options.title === undefined ? {} : { title: options.title }) }
-  const panel: Panel = options.copy === true ? { ...titled, copy: true } : titled
+  const panel: Panel = {
+    ...titled,
+    ...(options.copy === true ? { copy: true } : {}),
+    ...(options.preview === true ? { preview: true } : {}),
+  }
   const withPanel: Layout = { ...layout, seq: layout.seq + 1, panels: { ...layout.panels, [id]: panel } }
   const fallback: DropTarget = layout.active === null ? { _tag: 'Root', edge: 'right' } : { _tag: 'Center', group: layout.active }
   const to = options.to !== undefined && targetExists(layout, options.to) ? options.to : fallback
@@ -676,13 +687,24 @@ const resizeBottom = (layout: Layout, options: { readonly height: number }): Lay
     : layout
 
 /** Points a panel at another instance of its kind (the thread a sidebar click shows in the focused thread tab). */
-const retargetPanel = (layout: Layout, options: { readonly panel: PanelId; readonly params: Panel['params']; readonly title?: string }): Layout => {
+const retargetPanel = (
+  layout: Layout,
+  options: { readonly panel: PanelId; readonly params: Panel['params']; readonly title?: string; readonly preview?: boolean },
+): Layout => {
   const panel = layout.panels[options.panel]
   if (panel === undefined) return layout
   const { title: _previous, ...rest } = panel
   return {
     ...layout,
-    panels: { ...layout.panels, [panel.id]: { ...rest, params: options.params, ...(options.title === undefined ? {} : { title: options.title }) } },
+    panels: {
+      ...layout.panels,
+      [panel.id]: {
+        ...rest,
+        params: options.params,
+        ...(options.title === undefined ? {} : { title: options.title }),
+        ...(options.preview === true ? { preview: true } : {}),
+      },
+    },
   }
 }
 
@@ -705,6 +727,14 @@ const pinPanel = (layout: Layout, options: { readonly panel: PanelId; readonly p
     panels: { ...layout.panels, [panel.id]: options.pinned ? { ...rest, pinned: true } : rest },
     groups: { ...layout.groups, [group.id]: { ...group, panels: [first, ...tail] } },
   }
+}
+
+/** Keeps a preview tab as a normal tab: clears `preview` (double-click, typing in its composer, Keep tab). */
+const keepPanel = (layout: Layout, options: { readonly panel: PanelId }): Layout => {
+  const panel = layout.panels[options.panel]
+  if (panel === undefined || panel.preview !== true) return layout
+  const { preview: _previous, ...rest } = panel
+  return { ...layout, panels: { ...layout.panels, [panel.id]: rest } }
 }
 
 /**
@@ -761,5 +791,6 @@ export const Layouts = {
   toggleMaximize,
   retargetPanel,
   pinPanel,
+  keepPanel,
   closeTabs,
 }

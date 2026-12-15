@@ -234,6 +234,7 @@ describe('the web command catalog', () => {
       'tab.close',
       'tab.closeothers',
       'tab.closeright',
+      'tab.keep',
       'tab.layout',
       'tab.menu',
       'tab.new',

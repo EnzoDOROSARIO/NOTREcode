@@ -7,7 +7,13 @@ import { Schema } from 'effect'
  */
 
 /** The request the shell's subscription turns into a layout command: an empty thread id is the new-thread page. */
-export const ThreadPanelRequest = Schema.Struct({ threadId: Schema.String, title: Schema.String, newTab: Schema.Boolean, panel: Schema.String })
+export const ThreadPanelRequest = Schema.Struct({
+  threadId: Schema.String,
+  title: Schema.String,
+  newTab: Schema.Boolean,
+  panel: Schema.String,
+  preview: Schema.optionalKey(Schema.Boolean),
+})
 
 /**
  * What the empty new-thread page draws for setup: the card, one line naming the command only the host can run, or

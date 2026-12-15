@@ -186,6 +186,8 @@ const styles = {
     '&[aria-selected="true"] [data-wb-close]': { opacity: 1 },
     // The selected tab joins its panel: it covers the strip's bottom hairline.
     '&[aria-selected="true"]::after': { content: '""', position: 'absolute', insetInline: 0, bottom: '-1px', height: '1px', backgroundColor: 'bg' },
+    // A preview tab (VS Code): its title is italic until double-click, typing or a new tab keeps it.
+    '&[data-wb-preview]': { fontStyle: 'italic' },
     '&[data-focused="true"]::before': { content: '""', position: 'absolute', insetInline: 0, top: 0, height: '2px', backgroundColor: 'accent' },
     '&[data-insert="before"]::after': { content: '""', position: 'absolute', left: '-1px', top: 0, bottom: 0, width: '2px', backgroundColor: 'accent' },
     '&[data-insert="after"]::after': { content: '""', position: 'absolute', right: '-1px', top: 0, bottom: 0, width: '2px', backgroundColor: 'accent' },
@@ -1453,11 +1455,13 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .attr('data-tip-side', 'bottom')
           .attr('data-tip-align', 'start')
           .attr('data-wb-pinned', panel.pinned === true ? '' : undefined)
+          .attr('data-wb-preview', panel.preview === true ? '' : undefined)
           .attr('aria-haspopup', 'menu')
           .attr('aria-expanded', String(tabMenuOpen(panel)))
           .on('pointerdown', pointer =>
             wrap(LayoutMessage.PressedTab({ panel: panel.id, x: pointer.x, y: pointer.y, button: pointer.pointerType === 'mouse' ? pointer.button : 0 })),
           )
+          .on('dblclick', wrap(LayoutMessage.KeptTab({ panel: panel.id })))
           // A right click opens the tab's own menu (DSH's), not the browser's.
           .on('contextmenu', () => tabMenu(panel), { preventDefault: true })
           .on(

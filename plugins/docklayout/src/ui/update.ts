@@ -557,6 +557,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       closing: null,
       menuText: '',
       dropped: null,
+      maxTabs: 8,
     },
     commands: [LoadLayout.make()],
   })
@@ -705,8 +706,39 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
   }
 
   /**
+   * Beyond `web.maxTabs`, the main area's oldest tab closes: a preview tab first, then an unpinned kept tab, then a
+   * pinned one (least recent use first). Never the tab just opened, never one that asks before it closes.
+   */
+  const evict = (model: LayoutModel, layout: Layout, opened: string): Layout => {
+    const leastRecent = (candidates: ReadonlyArray<string>): string | undefined => {
+      const at = (id: string) => {
+        const index = model.recent.indexOf(id)
+        return index === -1 ? Number.MAX_SAFE_INTEGER : index
+      }
+      return [...candidates].sort((a, b) => at(b) - at(a))[0]
+    }
+    let next = layout
+    for (;;) {
+      const main = new Set(Layouts.mainGroups(next).flatMap(group => next.groups[group]?.panels ?? []))
+      const ids = Layouts.panelOrder(next)
+        .map(panel => panel.id)
+        .filter(id => next.panels[id] !== undefined && main.has(id))
+      if (ids.length <= model.maxTabs) return next
+      const candidates = ids.filter(id => id !== opened && model.prompts[id] === undefined)
+      const previews = candidates.filter(id => next.panels[id]?.preview === true)
+      const unpinned = candidates.filter(id => next.panels[id]?.preview !== true && next.panels[id]?.pinned !== true)
+      const pinned = candidates.filter(id => next.panels[id]?.pinned === true)
+      const victim = leastRecent(previews) ?? leastRecent(unpinned) ?? leastRecent(pinned)
+      if (victim === undefined) return next
+      next = Layouts.closePanel(next, { panel: victim })
+    }
+  }
+
+  /**
    * Opening a kind that is single-instance, or an instance whose key is already open, focuses the open panel; a kind that
-   * `retargets` also gives it the opener's params.
+   * `retargets` also gives it the opener's params. A `preview` open lands in the focused group's preview tab (VS Code):
+   * an existing preview tab of the kind takes the instance, a `replace` target of the kind becomes the preview tab, else
+   * a new preview tab opens. A phone has one tab visible, so it keeps its replace behaviour and opens no preview.
    */
   const open = (opened: LayoutModel, message: Opened): LayoutStep => {
     // Chosen from a group's menu: the menu closes like after any of its actions.
@@ -721,17 +753,51 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       // An open naming params goes there, as a Linear link navigates the open view: the palette's Backlog row opens the
       // one board on its item; one with none only shows the panel. A kind that `retargets` merges them over its own and
       // counts the reopen, so even an open naming nothing new mounts it again (a preview's Reload).
+      const kept = message.preview !== true && existing.preview === true ? Layouts.keepPanel(moved, { panel: existing.id }) : moved
       const merges = registry.kind(existing.kind)?.retargets === true
       const reopened = Number(existing.params['reopened'] ?? 0) + 1
       const params = merges ? { ...existing.params, ...message.params, reopened } : message.params
       const retarget = merges || (Object.keys(params).length > 0 && JSON.stringify(existing.params) !== JSON.stringify(params))
-      const shown = retarget ? Layouts.retargetPanel(moved, { panel: existing.id, params }) : moved
+      const shown = retarget ? Layouts.retargetPanel(kept, { panel: existing.id, params }) : kept
       return commit(model, Layouts.activatePanel(shown, { panel: existing.id }), [FocusSelector.make({ selector: tabSelector(existing.id, model.phone) })])
     }
     const into = openTarget(model)
     const group = into === undefined ? undefined : model.layout.groups[into]
     const focused = group === undefined ? undefined : model.layout.panels[group.active]
     const target = message.panel === undefined ? (message.replace === true ? focused : undefined) : model.layout.panels[message.panel]
+    if (message.preview === true && !model.phone) {
+      const previewTab = group?.panels.map(id => model.layout.panels[id]).find(panel => panel?.preview === true)
+      if (previewTab?.kind === message.kind)
+        return commit(
+          model,
+          Layouts.activatePanel(
+            Layouts.retargetPanel(
+              model.layout,
+              message.title === undefined
+                ? { panel: previewTab.id, params: message.params }
+                : { panel: previewTab.id, params: message.params, title: message.title },
+            ),
+            { panel: previewTab.id },
+          ),
+        )
+      if (message.replace === true && target?.kind === message.kind)
+        return commit(
+          model,
+          Layouts.activatePanel(
+            Layouts.retargetPanel(
+              model.layout,
+              message.title === undefined
+                ? { panel: target.id, params: message.params, preview: true }
+                : { panel: target.id, params: message.params, title: message.title, preview: true },
+            ),
+            { panel: target.id },
+          ),
+        )
+      const previewId = Layouts.nextPanelId(model.layout)
+      const previewPlaced = { kind: message.kind, params: message.params, to: message.to ?? fallbackTarget(into), preview: true }
+      const previewLayout = Layouts.openPanel(model.layout, message.title === undefined ? previewPlaced : { ...previewPlaced, title: message.title })
+      return commit(model, evict(model, previewLayout, previewId), [FocusSelector.make({ selector: tabSelector(previewId, model.phone) })])
+    }
     if (target?.kind === message.kind)
       return commit(
         model,
@@ -747,7 +813,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     const id = Layouts.nextPanelId(model.layout)
     const placed = { kind: message.kind, params: message.params, to: message.to ?? fallbackTarget(into) }
     const layout = Layouts.openPanel(model.layout, message.title === undefined ? placed : { ...placed, title: message.title })
-    return commit(model, layout, [FocusSelector.make({ selector: tabSelector(id, model.phone) })])
+    return commit(model, evict(model, layout, id), [FocusSelector.make({ selector: tabSelector(id, model.phone) })])
   }
 
   /**
@@ -946,6 +1012,8 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         commit({ ...model, menu: null }, Layouts.pinPanel(model.layout, { panel: message.panel, pinned: message.pinned }), [
           FocusSelector.make({ selector: tabSelector(message.panel, model.phone) }),
         ]),
+      KeptTab: message => commit(model, Layouts.keepPanel(model.layout, { panel: message.panel })),
+      SetMaxTabs: message => step({ ...model, maxTabs: message.max }),
       RequestedNewTab: message => {
         // A sidebar's new tab is its rail's compact list (Arc's, VS Code's activity bar), never a launcher squeezed into the list.
         const side = Layouts.dockOf(model.layout, message.group)

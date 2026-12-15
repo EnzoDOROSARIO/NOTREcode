@@ -332,6 +332,11 @@ const settingsPlacement = followWebSettings(['web.settingsOpensIn']).pipe(
   Stream.map(([opensIn]) => ShellMessage.ReceivedSettingsPlacement({ opensIn: opensIn === 'overlay' ? 'overlay' : 'tab' })),
 )
 
+/** The main area's tab cap (`web.maxTabs`), followed live. */
+const maxTabs = followWebSettings(['web.maxTabs']).pipe(
+  Stream.map(([max]) => ShellMessage.GotPanelsMessage({ message: LayoutMessage.SetMaxTabs({ max: typeof max === 'number' ? max : 8 }) })),
+)
+
 const decodeRegionLayout = Schema.decodeUnknownOption(RegionLayout)
 
 const decodePanelNames = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.String))
@@ -521,6 +526,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('thread-order', threadOrderChannel.changes.pipe(Stream.map(threads => ShellMessage.ReceivedThreadOrder({ threads: [...threads] })))),
       Subscription.make('threads-leaving', connected, on => (on ? threadsLeaving : Stream.empty)),
       Subscription.make('settings-placement', connected, on => (on ? settingsPlacement : Stream.empty)),
+      Subscription.make('max-tabs', connected, on => (on ? maxTabs : Stream.empty)),
       Subscription.make('region-layout', connected, on => (on ? regionLayout : Stream.empty)),
       Subscription.make('panel-names', connected, on => (on ? panelNames(options.registry) : Stream.empty)),
       // Read again on every Modified or search start, so a value written outside this page is listed.

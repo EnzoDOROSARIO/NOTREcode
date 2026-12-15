@@ -65,6 +65,13 @@ const WebConfig = Schema.Struct({
       default: 'tab',
     }),
   ),
+  maxTabs: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 50 })).annotate({
+      description:
+        'The most tabs the main area keeps open. Beyond it the oldest closes: a preview tab first, then unpinned tabs, then pinned ones, least recently used first, never the tab just opened or one whose close prompt asks. Every open page follows a change.',
+      default: 8,
+    }),
+  ),
   setupOpens: Schema.optionalKey(
     Schema.Literals(['first-visit', 'never']).annotate({
       description:

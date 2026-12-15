@@ -258,8 +258,8 @@ describe('the thread list tells the shell what was picked', () => {
   it.effect('a picked row selects its thread, in its panel or beside it', () =>
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 2)])
-      s.send(ThreadListMessage.Selected({ threadId: 'a', title: 'Alpha', newTab: false })).emitted(
-        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'a', title: 'Alpha' } }),
+      s.send(ThreadListMessage.Selected({ threadId: 'a', title: 'Alpha', newTab: false, preview: true })).emitted(
+        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'a', title: 'Alpha', preview: true } }),
       )
       s.send(ThreadListMessage.Selected({ threadId: 'a', title: 'Alpha', newTab: true })).emitted(
         IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'a', title: 'Alpha', newTab: true } }),
@@ -525,6 +525,14 @@ describe('the thread list rows', () => {
       s.expect(Locator.attr('id', 'rename-a')).toExist()
       s.expect(Locator.attr('id', 'rename-empty-a')).toExist()
       s.expect(HtmlLocator.role('alert')).toHaveText('A thread needs a title.')
+    }),
+  )
+
+  it.effect('scene: a double-click on a row keeps the thread open in its tab, and does not start a rename', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2)])
+      s.fire(Locator.attr('id', 'select-a'), 'dblclick').emitted(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'a', title: 'a' } }))
+      s.expect(Locator.attr('id', 'rename-a')).toBeAbsent()
     }),
   )
 

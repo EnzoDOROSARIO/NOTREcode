@@ -83,7 +83,7 @@ describe('the thread list is one Tab stop', () => {
       expectStop(s, 'a')
       s.click(row('c'))
         .emitted(IslandEvents.PressedSource({ kind: 'thread', params: { threadId: 'c' }, title: 'c', x: 0, y: 0 }))
-        .emitted(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'c', title: 'c' } }))
+        .emitted(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'c', title: 'c', preview: true } }))
       expectStop(s, 'c')
     }),
   )
