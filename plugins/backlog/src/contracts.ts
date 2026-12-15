@@ -257,7 +257,7 @@ export const backlogList = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'The board: configured columns and the items, highest priority then most recently updated first. Filters: `status` (column ids), `tag`, `assignee` (participant id), `attention` (true: only items asking for a person), `ready` (true: open items nobody claims, whose blockers — `depends-on` links, and `blocks` links other items hold on them — are all done, and whose children are all closed; backlog.ready says why an item is not), `search` (title and body, case-insensitive). Read-only.',
+    'The board: configured columns and the items, highest priority then most recently updated first. Filters: `status` (column ids), `tag`, `assignee` (participant id), `attention` (true: only items asking for a person), `ready` (true: open items nobody claims, whose blockers — `depends-on` links, and `blocks` links other items hold on them — are all done, and whose children are all closed; backlog.ready says why an item is not), `search` (ref, title and body, case-insensitive: `b:k3f9` or `k3f9` finds that item). Read-only.',
   input: Schema.Struct({
     status: Schema.optionalKey(Schema.Array(ColumnId)),
     tag: Schema.optionalKey(Tag),

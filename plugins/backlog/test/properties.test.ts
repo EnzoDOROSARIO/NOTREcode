@@ -92,3 +92,25 @@ describe('item properties', () => {
     }),
   )
 })
+
+describe('list search', () => {
+  // The composer's `@b:k3f9` and the palette's `b:k3f9` search `backlog.list` with what was typed: an item's ref finds it.
+  live('finds an item by its ref, with or without `b:`, as well as by its title and body', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Ship the strip', body: 'the release notes' })
+          yield* kernel.invoke(backlogCreate, { title: 'Another one' })
+          const found = (search: string) => kernel.invoke(backlogList, { search }).pipe(Effect.map(board => board.items.map(each => each.id)))
+          assert.deepStrictEqual(yield* found(item.id), [item.id])
+          assert.deepStrictEqual(yield* found(`b:${item.id.toUpperCase()}`), [item.id])
+          assert.deepStrictEqual(yield* found('STRIP'), [item.id])
+          assert.deepStrictEqual(yield* found('release notes'), [item.id])
+        }),
+      )
+    }),
+  )
+})
