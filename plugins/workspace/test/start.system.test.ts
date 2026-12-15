@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { threadsList } from '@notrecode/threads/contracts'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { Effect, Exit, FileSystem } from 'effect'
-import { workspacesStartDefault, workspacesStartOptions, workspacesStartThread } from '../src/contracts.ts'
+import { workspacesGet, workspacesStartDefault, workspacesStartOptions, workspacesStartThread } from '../src/contracts.ts'
 import { autoWorkspaceKernel, initGitRepo, initRepo, services } from './harness.ts'
 
 describe.concurrent('new-thread start options', () => {
@@ -142,6 +143,53 @@ describe.concurrent('new-thread start options', () => {
           (yield* kernel.invoke(workspacesStartOptions, { project: gitRoot })).bases.map(entry => entry.base),
           ['main'],
         )
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'starts a thread in the requested project when the caller runs in another repository',
+    () =>
+      Effect.gen(function* () {
+        const caller = yield* initRepo
+        const requested = yield* initRepo
+        const fs = yield* FileSystem.FileSystem
+        // autoWorkspace names the caller's repository: the server's own project is another repo's workspace.
+        const kernel = yield* autoWorkspaceKernel(caller.root)
+        const started = yield* kernel.invoke(workspacesStartThread, { title: 'In another repo', project: requested.root, base: 'main' })
+        assert.strictEqual(started.thread.project, requested.root)
+        assert.strictEqual(started.workspace.project, requested.root, 'the workspace belongs to the requested project')
+        assert.strictEqual(started.workspace.path, `${requested.root}-threads/thread-${started.thread.id}`)
+        assert.isTrue(yield* fs.exists(`${started.workspace.path}/README.md`), 'the workspace is a checkout of the requested repo')
+        const names = yield* caller.jj.text(['workspace', 'list', '-T', 'name ++ "\\n"'], { cwd: caller.root })
+        assert.notInclude(names, started.workspace.name, 'the caller repository holds no workspace for this thread')
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    "a subagent sub-thread gets its workspace in its parent thread's project, not the caller's repository",
+    () =>
+      Effect.gen(function* () {
+        const caller = yield* initRepo
+        const parentProject = yield* initRepo
+        const fs = yield* FileSystem.FileSystem
+        const kernel = yield* autoWorkspaceKernel(caller.root)
+        const parent = yield* kernel.invoke(threadsCreate, { title: 'Parent', project: parentProject.root })
+        // What agent-runtimes does for a CLI subagent: a thread created from the parent's scope, in the parent's project.
+        const child = yield* kernel.invoke(threadsCreate, { title: 'Subagent', project: parentProject.root }).pipe(
+          withInvocation({
+            participant: { id: 'agent:claude-code', kind: 'agent' },
+            scope: { thread: parent.id },
+            correlationId: 'subagent',
+          }),
+        )
+        const workspace = yield* kernel.invoke(workspacesGet, { thread: child.id })
+        assert.strictEqual(workspace.project, parentProject.root, "the workspace belongs to the parent thread's project")
+        assert.strictEqual(workspace.path, `${parentProject.root}-threads/thread-${child.id}`)
+        assert.isTrue(yield* fs.exists(`${workspace.path}/README.md`), 'the workspace is a checkout of the parent project repo')
+        const names = yield* caller.jj.text(['workspace', 'list', '-T', 'name ++ "\\n"'], { cwd: caller.root })
+        assert.notInclude(names, workspace.name, "the caller's repository holds no workspace for the sub-thread")
       }).pipe(Effect.provide(services)),
     30_000,
   )

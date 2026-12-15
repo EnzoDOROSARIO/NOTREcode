@@ -263,6 +263,14 @@ export const workspaceContributions = ({
           }),
     )
 
+  /**
+   * Where a thread `autoWorkspace` created starts: the project it records when that is an absolute path on this machine,
+   * else the installation's own root. Never a relative label, and never the caller's project: a thread started in another
+   * repository (or a subagent sub-thread) gets its workspace in that thread's repository.
+   */
+  const autoWorkspaceProject = (recorded: string | null | undefined): string =>
+    recorded !== null && recorded !== undefined && path.isAbsolute(recorded) ? recorded : (autoWorkspace?.projectRoot ?? '')
+
   /** A recorded workspace with its member repositories: the single-repo case still pays no extra query. */
   const load = (thread: string): Effect.Effect<Workspace, WorkspaceNotFound | WorkspaceStorageFailure> =>
     Effect.gen(function* () {
@@ -819,10 +827,8 @@ export const workspaceContributions = ({
                 const thread = yield* next(input)
                 if (autoWorkspace.when !== undefined && !(yield* autoWorkspace.when({}))) return thread
                 const kernel = yield* Kernel
-                const request =
-                  autoWorkspace.base === undefined
-                    ? { thread: thread.id, project: autoWorkspace.projectRoot }
-                    : { thread: thread.id, project: autoWorkspace.projectRoot, base: autoWorkspace.base }
+                const project = autoWorkspaceProject(thread.project)
+                const request = autoWorkspace.base === undefined ? { thread: thread.id, project } : { thread: thread.id, project, base: autoWorkspace.base }
                 yield* kernel.invoke(workspacesCreate, request).pipe(Effect.catch(error => compensateAutoWorkspace(error, thread.id)))
 
                 return thread
@@ -851,10 +857,10 @@ export const workspaceContributions = ({
                 )
                 if (Option.isSome(existing) || !(yield* when({ thread: input.thread }))) return yield* next(input)
                 const kernel = yield* Kernel
+                const found = yield* kernel.invoke(threadsGet, { thread: input.thread }).pipe(Effect.orElseSucceed(() => null))
+                const project = autoWorkspaceProject(found?.project)
                 const request =
-                  autoWorkspace.base === undefined
-                    ? { thread: input.thread, project: autoWorkspace.projectRoot }
-                    : { thread: input.thread, project: autoWorkspace.projectRoot, base: autoWorkspace.base }
+                  autoWorkspace.base === undefined ? { thread: input.thread, project } : { thread: input.thread, project, base: autoWorkspace.base }
                 yield* kernel.invoke(workspacesCreate, request).pipe(
                   Effect.catch(error =>
                     Effect.fail(
