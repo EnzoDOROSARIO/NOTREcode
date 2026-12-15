@@ -112,6 +112,8 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   Started: { id: Schema.String },
   StartChose: { route: ThreadModelRoute },
   StartCancelled: {},
+  /** The Start agent's picker asks the page for something (a Settings section, new threads' route saved). */
+  StartPageAsked: { event: IslandEvents },
   Reconciled: {},
   /** The display options or a filter changed: the whole next view, written to the URL. */
   Viewed: { view: BoardView },
@@ -2637,7 +2639,11 @@ const sheet = ({ h, model }: Board) => {
                 StartRoute(h, {
                   key: `start-route-${item.id}`,
                   props: { item: item.id },
-                  onEmit: { Chose: ({ route }) => BacklogMessage.StartChose({ route }), Cancelled: () => BacklogMessage.StartCancelled() },
+                  onEmit: {
+                    Chose: ({ route }) => BacklogMessage.StartChose({ route }),
+                    Cancelled: () => BacklogMessage.StartCancelled(),
+                    PageAsked: ({ event }) => BacklogMessage.StartPageAsked({ event }),
+                  },
                 }),
               ]
             : []),
@@ -3089,6 +3095,7 @@ export const BacklogNoDeps = BacklogDef.make({
     Started: ($, { id }) => $.evolve({ starting: id }),
     StartChose: ($, { route }) => ($.model.starting === '' ? $ : $.evolve({ busy: true, starting: '' }).run(StartItem.make({ id: $.model.starting, route }))),
     StartCancelled: $ => $.evolve({ starting: '' }),
+    StartPageAsked: ($, { event }) => $.emit(event),
     Reconciled: $ => $.evolve({ busy: true, overflow: false }).run(ReconcileBoard.make()),
     AcceptConfirmed: $ =>
       $.model.confirming === null

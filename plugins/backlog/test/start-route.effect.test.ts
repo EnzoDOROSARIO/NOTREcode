@@ -1,63 +1,59 @@
+// @vitest-environment happy-dom
 import { Component } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
-import type { PickerCatalog } from '@notrecode/models/picker-rows'
-import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
+import { ModelPicker } from '@notrecode/models/ui/picker'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import { LoadStartChoices, RememberStartRoute, StartRouteEvents, StartRouteMessage, StartRouteNoDeps } from '../src/ui/start-route.ts'
 
-const account = (id: string, name: string, left: number) => ({ id, name, kind: 'subscription', provider: 'openai', left, unavailable: '', reset: null })
-
-const catalog: PickerCatalog = {
-  agents: [
-    {
-      id: 'codex',
-      name: 'Codex',
-      isDefault: false,
-      external: true,
-      available: true,
-      modelChoices: [{ id: 'gpt-6-sol', accounts: ['codex-emialex', 'codex-work'], available: true }],
-    },
-  ],
-  models: [],
-  accounts: [account('codex-emialex', 'Codex Emialex', 20), account('codex-work', 'Codex Work', 80)],
-}
-
+const noPick = { agent: '', model: '', effort: '', account: '', accountName: '' }
 const confirm = Locator.attr('id', 'backlog-start-confirm-x2ct')
 const runs = Locator.attr('id', 'backlog-start-runs-x2ct')
 
+/** What the composer's picker reports for a pick. */
+const applied = (pick: typeof noPick) => IslandEvents.RunCommand({ command: 'picker.applied', input: { ...pick } })
+
 describe('what a backlog item’s Start agent runs on', () => {
-  it.effect('with nothing picked before, Start waits for a model; a pick names its account and starts on exactly that', () =>
+  it.effect('with nothing picked before, Start waits for a pick in the composer’s picker, and starts on exactly that', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(StartRouteNoDeps, { item: 'x2ct' })
-      s.resolve(LoadStartChoices, StartRouteMessage.Loaded({ catalog, chains: [], prefill: null }))
+      s.resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill: noPick, chains: [] }))
         .expect(confirm)
         .toBeDisabled()
         .expect(runs)
         .toHaveText('Pick a model to start.')
+      const pick = { agent: 'codex', model: 'codex/gpt-6-sol', effort: '', account: 'codex-work', accountName: 'Codex Work' }
+      s.childEmit(ModelPicker, 'picker-x2ct', applied(pick)).expect(runs).toHaveText('Runs codex/gpt-6-sol on Codex Work.')
       const route = { model: 'codex/gpt-6-sol', account: 'codex-work', effort: null }
-      s.childEmit(SelectField, 'model', SelectFieldEvents.Changed({ value: 'choice:codex:gpt-6-sol' }))
+      s.click(confirm).expectExact(RememberStartRoute.make({ pick })).emitted(StartRouteEvents.Chose({ route })).resolve(RememberStartRoute, Component.noop)
+    }),
+  )
+
+  it.effect('starts from the prefill with its account and effort, and names the models a failure moves to', () =>
+    Effect.gen(function* () {
+      const prefill = { agent: 'default', model: 'openai/gpt-6', effort: 'high', account: 'openai-key', accountName: 'OpenAI key' }
+      const s = yield* HtmlScene.make(StartRouteNoDeps, { item: 'x2ct' })
+      s.resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill, chains: [['openai/gpt-6', 'anthropic/claude-opus-5-5']] }))
         .expect(runs)
-        .toHaveText('Runs codex/gpt-6-sol on Codex Work.')
+        .toHaveText('Runs openai/gpt-6 on OpenAI key at high effort, then anthropic/claude-opus-5-5.')
         .click(confirm)
-        .expectExact(RememberStartRoute.make({ route }))
-        .emitted(StartRouteEvents.Chose({ route }))
+        .expectExact(RememberStartRoute.make({ pick: prefill }))
+        .emitted(StartRouteEvents.Chose({ route: { model: 'openai/gpt-6', account: 'openai-key', effort: 'high' } }))
         .resolve(RememberStartRoute, Component.noop)
     }),
   )
 
-  it.effect('starts from the last pick with its account and effort, and names the models a failure moves to', () =>
+  it.effect('what else the picker asks of the page is passed on, never taken as a pick', () =>
     Effect.gen(function* () {
-      const prefill = { model: 'codex/gpt-6-sol', account: 'codex-emialex', effort: 'high' as const }
       const s = yield* HtmlScene.make(StartRouteNoDeps, { item: 'x2ct' })
-      s.resolve(LoadStartChoices, StartRouteMessage.Loaded({ catalog, chains: [['codex/gpt-6-sol', 'anthropic/claude-opus-5-5']], prefill }))
-        .expect(runs)
-        .toHaveText('Runs codex/gpt-6-sol on Codex Emialex at high effort, then anthropic/claude-opus-5-5.')
-        .click(confirm)
-        .expectExact(RememberStartRoute.make({ route: prefill }))
-        .emitted(StartRouteEvents.Chose({ route: prefill }))
-        .resolve(RememberStartRoute, Component.noop)
+      s.resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill: noPick, chains: [] }))
+      const asked = IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:ai-accounts.accounts' } })
+      s.childEmit(ModelPicker, 'picker-x2ct', asked)
+        .emitted(StartRouteEvents.PageAsked({ event: asked }))
+        .expect(confirm)
+        .toBeDisabled()
     }),
   )
 })

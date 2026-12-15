@@ -55,6 +55,7 @@
     "plugins/backlog/src/service.ts \u2192 @notrecode/runs",
     "plugins/backlog/src/ui/start-route.ts \u2192 @notrecode/models/picker-contracts",
     "plugins/backlog/src/ui/start-route.ts \u2192 @notrecode/models/picker-rows",
+    "plugins/backlog/src/ui/start-route.ts \u2192 @notrecode/models/ui/picker",
     "plugins/best-of/src/plugin.ts \u2192 @notrecode/runs",
     "plugins/budgets/bench/admit.ts \u2192 @notrecode/observability",
     "plugins/budgets/bench/admit.ts \u2192 @notrecode/storage-sqlite",

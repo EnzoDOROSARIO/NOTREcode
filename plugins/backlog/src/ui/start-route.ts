@@ -2,43 +2,56 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { css } from '@notrecode/design/css'
-import { modelsList, ReasoningEffort } from '@notrecode/models/contracts'
+import { ReasoningEffort } from '@notrecode/models/contracts'
 import { FallbackChains, modelsFallbacksGet, modelsRouteGet } from '@notrecode/models/picker-contracts'
-import { AccountView, emptyCatalog, Picker, PickerAgent, PickerCatalog, type PickerRow } from '@notrecode/models/picker-rows'
+import { AccountView } from '@notrecode/models/picker-rows'
+import { ModelPicker } from '@notrecode/models/ui/picker'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { classes, inlineError } from '@notrecode/web-plugin/design'
-import { describeError } from '@notrecode/web-plugin/errors'
-import { SelectField } from '@notrecode/web-plugin/select-field'
+import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { Button } from '@effect/ui-kit'
-import { Clock, Effect, Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 
 /**
  * What a backlog item's Start agent runs on, asked before anything runs (owner, 2026-12-15: "I really need to know and
- * control what will run"): the model, as the composer's model picker lists it, the account that pays and the effort,
- * with the models a failure would move to. It starts on the last pick this browser started an item on, else the
- * installation's Use for new threads route; with neither, nothing is picked and Start waits for a pick.
+ * control what will run"): the composer's own model picker, for no thread, and a line naming the model, the account,
+ * the effort and the models a failure would move to. It starts on the route this browser last started an item on, else
+ * the model it last picked for a new thread, else the installation's Use for new threads route; with none of them,
+ * nothing is picked and Start waits for a pick.
  */
 
 /** The storage key of the route this browser last started a backlog item on. */
 const lastStartRouteKey = 'notrecode.backlog.startRoute'
 
-const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(ThreadModelRoute))
-const decodeAgents = Schema.decodeUnknownEffect(Schema.Array(PickerAgent))
+/** A pick as the picker reports it (`picker.applied`): the runtime, the model, who pays and the effort, `''` when unsaid. */
+const StartPick = Schema.Struct({
+  agent: Schema.String,
+  model: Schema.String,
+  effort: Schema.String,
+  account: Schema.String,
+  accountName: Schema.String,
+})
+type StartPick = typeof StartPick.Type
+
+const noPick: StartPick = { agent: '', model: '', effort: '', account: '', accountName: '' }
+
+const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(StartPick))
+const decodePick = Schema.decodeUnknownOption(StartPick)
 const decodeAccounts = Schema.decodeUnknownEffect(Schema.Array(AccountView))
 const decodeEffort = Schema.decodeUnknownOption(ReasoningEffort)
 
-const readLastRoute = (): ThreadModelRoute | null => {
+const readLastStart = (): StartPick | null => {
   const stored = decodeStored(globalThis.localStorage?.getItem(lastStartRouteKey) ?? '')
-  return stored._tag === 'Some' ? stored.value : null
+  return stored._tag === 'Some' && stored.value.model !== '' ? stored.value : null
 }
 
 export const StartRouteMessage = UiSchema.TaggedEnum({
-  Loaded: { catalog: PickerCatalog, chains: FallbackChains, prefill: Schema.NullOr(ThreadModelRoute) },
-  LoadFailed: { message: Schema.String },
-  PickedModel: { key: Schema.String },
-  PickedAccount: { account: Schema.String },
-  PickedEffort: { effort: Schema.String },
+  Loaded: { prefill: StartPick, chains: FallbackChains },
+  /** The picker kept a pick (`picker.applied`). */
+  Picked: { pick: StartPick },
+  /** Anything else the picker asks of the page (a Settings section, Use for new threads saved). */
+  PickerAsked: { event: IslandEvents },
   Confirmed: {},
   Cancelled: {},
 })
@@ -48,9 +61,11 @@ export const StartRouteEvents = UiSchema.TaggedEnum({
   /** Start on this route. */
   Chose: { route: ThreadModelRoute },
   Cancelled: {},
+  /** What the picker asks of the page, passed on. */
+  PageAsked: { event: IslandEvents },
 })
 
-/** The catalog the composer's picker lists, the fallback chains, and the route to start from. */
+/** The route to start from and the fallback chains the line names. */
 export class LoadStartChoices extends Command.Service<LoadStartChoices>()('backlog-start/LoadStartChoices', {
   args: {},
   success: StartRouteMessage,
@@ -62,75 +77,62 @@ export class LoadStartChoices extends Command.Service<LoadStartChoices>()('backl
       return () =>
         Effect.all(
           [
-            Effect.flatMap(client.invokeById('agents.list', { includeModels: true }), decodeAgents),
-            client.invoke(modelsList, {}),
-            Effect.flatMap(client.invokeById('accounts.list', {}), decodeAccounts).pipe(Effect.orElseSucceed((): ReadonlyArray<AccountView> => [])),
             client.invoke(modelsFallbacksGet, {}).pipe(Effect.orElseSucceed((): FallbackChains => [])),
             client.invoke(modelsRouteGet, { target: { _tag: 'Installation' } }).pipe(Effect.orElseSucceed(() => null)),
-            Clock.currentTimeMillis,
+            Effect.flatMap(client.invokeById('accounts.list', {}), decodeAccounts).pipe(Effect.orElseSucceed((): ReadonlyArray<AccountView> => [])),
           ],
           { concurrency: 'unbounded' },
         ).pipe(
-          Effect.map(([agents, models, accounts, chains, installation, now]) =>
-            StartRouteMessage.Loaded({
-              catalog: { agents, models, accounts: accounts.map(view => Picker.account(view, now)) },
-              chains,
-              prefill: readLastRoute() ?? installation,
-            }),
-          ),
-          Effect.catch(error => Effect.succeed(StartRouteMessage.LoadFailed({ message: describeError(error) }))),
+          Effect.map(([chains, installation, accounts]) => {
+            const named = (account: string | null) => accounts.find(view => view.account.id === account)?.account.displayName ?? ''
+            const fromInstallation: StartPick | null =
+              installation === null
+                ? null
+                : {
+                    agent: '',
+                    model: installation.model,
+                    effort: installation.effort ?? '',
+                    account: installation.account ?? '',
+                    accountName: named(installation.account),
+                  }
+            const prefill = readLastStart() ?? composerSeat.newThread.current() ?? fromInstallation ?? noPick
+            return StartRouteMessage.Loaded({ prefill, chains })
+          }),
         )
     }),
   )
 }
 
-/** Keeps the route a start ran on, so this browser's next Start agent begins from it. */
-export const RememberStartRoute = Command.make('backlog-start/RememberStartRoute', { args: { route: ThreadModelRoute } }, ({ route }) =>
+/** Keeps the pick a start ran on, so this browser's next Start agent begins from it. */
+export const RememberStartRoute = Command.make('backlog-start/RememberStartRoute', { args: { pick: StartPick } }, ({ pick }) =>
   Effect.sync(() => {
-    globalThis.localStorage?.setItem(lastStartRouteKey, JSON.stringify(route))
+    globalThis.localStorage?.setItem(lastStartRouteKey, JSON.stringify(pick))
     return Component.noop
   }),
 )
 
 const StartRouteModel = Schema.Struct({
-  catalog: Schema.NullOr(PickerCatalog),
+  loaded: Schema.Boolean,
+  pick: StartPick,
   chains: FallbackChains,
-  /** The picked row's key; `''` while nothing is picked. */
-  row: Schema.String,
-  account: Schema.String,
-  /** `''`: the provider decides. */
-  effort: Schema.String,
-  error: Schema.String,
 })
 type StartRouteModel = typeof StartRouteModel.Type
 
-const rowsOf = (catalog: PickerCatalog | null): ReadonlyArray<PickerRow> =>
-  Picker.rows({ ...(catalog ?? emptyCatalog), query: '' }).filter(row => row.available && !row.listModels)
-
-const pickedRow = (model: StartRouteModel) => rowsOf(model.catalog).find(row => row.key === model.row)
-
-const payersOf = (row: PickerRow | undefined) => (row?.accounts ?? []).filter(account => account.unavailable === '' || account.unavailable === 'Spent')
-
-/** The account a row starts on: the one named when it can pay, else the usable one with the most left. */
-const accountOf = (row: PickerRow, named: string) => (payersOf(row).some(account => account.id === named) ? named : (Picker.accountFor(row, named)?.id ?? ''))
-
-/** The route the picks name, or null while no model is picked. */
-export const routeOf = (model: StartRouteModel): ThreadModelRoute | null => {
-  const row = pickedRow(model)
-  if (row === undefined) return null
-  const effort = decodeEffort(model.effort)
-  return { model: Picker.runnableId(row), account: model.account === '' ? null : model.account, effort: effort._tag === 'Some' ? effort.value : null }
+/** The route the pick names, or null while no model is picked. */
+const routeOf = (pick: StartPick): ThreadModelRoute | null => {
+  if (pick.model === '') return null
+  const effort = decodeEffort(pick.effort)
+  return { model: pick.model, account: pick.account === '' ? null : pick.account, effort: effort._tag === 'Some' ? effort.value : null }
 }
 
-/** The models a retryable failure would move this one to, in order. */
-const fallbacksOf = (chains: FallbackChains, model: string) => chains.find(chain => chain[0] === model)?.slice(1) ?? []
-
-const effortOptions = [
-  { value: '', label: 'Provider decides' },
-  { value: 'low', label: 'Low' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'high', label: 'High' },
-]
+/** What the line says runs: the model, who pays, the effort, then the models a retryable failure moves to. */
+const runsLine = (model: StartRouteModel) => {
+  const pick = model.pick
+  if (pick.model === '') return 'Pick a model to start.'
+  const fallbacks = model.chains.find(chain => chain[0] === pick.model)?.slice(1) ?? []
+  const payer = pick.accountName || pick.account
+  return `Runs ${pick.model}${payer === '' ? '' : ` on ${payer}`}${pick.effort === '' ? '' : ` at ${pick.effort} effort`}${fallbacks.length === 0 ? '' : `, then ${fallbacks.join(' → ')}`}.`
+}
 
 const styles = {
   panel: css.class({
@@ -143,10 +145,9 @@ const styles = {
     borderColor: 'border',
     borderRadius: 'md',
   }),
-  fields: css.class({ display: 'grid', gridTemplateColumns: 'auto 1fr', alignItems: 'center', gap: 1 }),
-  name: css.class({ color: 'fg-muted', fontSize: 'sm' }),
-  line: css.class({ fontSize: 'sm', overflowWrap: 'anywhere' }),
-  actions: css.class({ display: 'flex', justifyContent: 'flex-end', gap: 1 }),
+  line: css.class({ margin: 0, fontSize: 'sm', overflowWrap: 'anywhere' }),
+  actions: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
+  spacer: css.class({ flex: 1 }),
 }
 
 const StartRouteDef = Html.component({
@@ -159,103 +160,51 @@ const StartRouteDef = Html.component({
 })
 
 export const StartRouteNoDeps = StartRouteDef.make({
-  init: $ => $.set({ catalog: null, chains: [], row: '', account: '', effort: '', error: '' }).run(LoadStartChoices.make()),
+  init: $ => $.set({ loaded: false, pick: noPick, chains: [] }).run(LoadStartChoices.make()),
   update: {
-    Loaded: ($, { catalog, chains, prefill }) => {
-      const row = prefill === null ? undefined : rowsOf(catalog).find(each => Picker.names(each, prefill.model))
-      return $.evolve({
-        catalog,
-        chains,
-        row: row?.key ?? '',
-        account: row === undefined ? '' : accountOf(row, prefill?.account ?? ''),
-        effort: row === undefined ? '' : (prefill?.effort ?? ''),
-        error: '',
-      })
-    },
-    LoadFailed: ($, { message }) => $.evolve({ catalog: emptyCatalog, error: message }),
-    PickedModel: ($, { key }) => {
-      const row = rowsOf($.model.catalog).find(each => each.key === key)
-      return row === undefined ? $ : $.evolve({ row: key, account: accountOf(row, $.model.account) })
-    },
-    PickedAccount: ($, { account }) => $.evolve({ account }),
-    PickedEffort: ($, { effort }) => $.evolve({ effort }),
+    Loaded: ($, { prefill, chains }) => $.evolve({ loaded: true, pick: prefill, chains }),
+    Picked: ($, { pick }) => $.evolve({ pick }),
+    PickerAsked: ($, { event }) => $.emit(StartRouteEvents.PageAsked({ event })),
     Confirmed: $ => {
-      const route = routeOf($.model)
-      return route === null ? $ : $.run(RememberStartRoute.make({ route })).emit(StartRouteEvents.Chose({ route }))
+      const route = routeOf($.model.pick)
+      return route === null ? $ : $.run(RememberStartRoute.make({ pick: $.model.pick })).emit(StartRouteEvents.Chose({ route }))
     },
     Cancelled: $ => $.emit(StartRouteEvents.Cancelled()),
   },
   view: (h, model) => {
     const id = (part: string) => `backlog-start-${part}-${h.props.item}`
-    const rows = rowsOf(model.catalog)
-    const row = pickedRow(model)
-    const route = routeOf(model)
-    const payers = payersOf(row)
-    const payer = payers.find(account => account.id === model.account)
-    const fallbacks = route === null ? [] : fallbacksOf(model.chains, route.model)
-    const runs =
-      route === null
-        ? 'Pick a model to start.'
-        : `Runs ${route.model}${payer === undefined ? '' : ` on ${payer.name}`}${route.effort === null ? '' : ` at ${route.effort} effort`}${fallbacks.length === 0 ? '' : `, then ${fallbacks.join(' → ')}`}.`
+    const anchor = id('route')
+    // The picker starts on the prefill, so it waits for it; its picks reach this panel, never the focused thread.
+    const picker = model.loaded
+      ? [
+          ModelPicker(h, {
+            key: `picker-${h.props.item}`,
+            props: { target: { anchor, ...model.pick } },
+            onEmit: event => {
+              if (event._tag !== 'RunCommand' || event.command !== 'picker.applied') return StartRouteMessage.PickerAsked({ event })
+              const pick = decodePick(event.input)
+              return pick._tag === 'Some' ? StartRouteMessage.Picked({ pick: pick.value }) : undefined
+            },
+          }),
+        ]
+      : []
     return h.div
-      .attr('id', id('route'))
+      .attr('id', anchor)
       .class(styles.panel)
       .attr('aria-label', 'Start agent on')
       .children(
-        h.div.class(styles.fields).children(
-          h.span.class(styles.name).children('Model'),
-          SelectField(h, {
-            key: 'model',
-            props: {
-              id: id('model'),
-              label: 'Model',
-              value: model.row,
-              placeholder: model.catalog === null ? 'Loading…' : 'Pick a model',
-              disabled: model.catalog === null,
-              wide: true,
-              options: rows.map(each => ({ value: each.key, label: `${each.group} · ${each.label}` })),
-            },
-            onEmit: { Changed: ({ value }) => StartRouteMessage.PickedModel({ key: value }) },
-          }),
-          ...(payers.length === 0
-            ? []
-            : [
-                h.span.class(styles.name).children('Account'),
-                SelectField(h, {
-                  key: 'account',
-                  props: {
-                    id: id('account'),
-                    label: 'Account',
-                    value: model.account,
-                    wide: true,
-                    options: payers.map(account => ({
-                      value: account.id,
-                      label:
-                        account.unavailable === ''
-                          ? account.left === null
-                            ? account.name
-                            : `${account.name} · ${account.left}% left`
-                          : `${account.name} · ${account.unavailable}`,
-                    })),
-                  },
-                  onEmit: { Changed: ({ value }) => StartRouteMessage.PickedAccount({ account: value }) },
-                }),
-              ]),
-          h.span.class(styles.name).children('Effort'),
-          SelectField(h, {
-            key: 'effort',
-            props: { id: id('effort'), label: 'Effort', value: model.effort, wide: true, options: effortOptions },
-            onEmit: { Changed: ({ value }) => StartRouteMessage.PickedEffort({ effort: value }) },
-          }),
-        ),
-        h.p.attr('id', id('runs')).class(styles.line).children(runs),
-        ...(model.error === '' ? [] : [h.p.class(classes(inlineError, styles.line)).attr('role', 'alert').children(model.error)]),
+        h.p
+          .attr('id', id('runs'))
+          .class(styles.line)
+          .children(model.loaded ? runsLine(model) : 'Loading…'),
         h.div.class(styles.actions).children(
+          ...picker,
+          h.span.class(styles.spacer).children(),
           Button(h, { props: { type: 'button' }, onPress: StartRouteMessage.Cancelled() })
             .attr('id', id('cancel'))
             .class(buttonClasses.ghostSm)
             .children('Cancel'),
-          Button(h, { props: { type: 'button', disabled: route === null }, onPress: StartRouteMessage.Confirmed() })
+          Button(h, { props: { type: 'button', disabled: routeOf(model.pick) === null }, onPress: StartRouteMessage.Confirmed() })
             .attr('id', id('confirm'))
             .class(buttonClasses.primarySm)
             .children('Start'),
