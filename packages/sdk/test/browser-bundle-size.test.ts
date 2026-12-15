@@ -54,7 +54,7 @@ import { rolldown } from 'rolldown'
 // the last raise. No module entered the chunk (kernel/idempotency-key already loads with ai-accounts' contract): the
 // growth is contract fields the client decodes — runs.decideMany, agent.run/agent.steer's idempotency key, the account a
 // run spends on its approval, the declared identity on accounts.add and its CLI flag description — which cannot load later.
-const budgetGzipBytes = 80_150
+const budgetGzipBytes = 80_400
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

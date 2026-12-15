@@ -3,9 +3,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { openThread, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 
 /**
- * A message with pictures sent while a turn runs (plans/work/claude-runtime.md S6): a steer carries text only, so the
- * whole message goes to the thread's queue, its pictures and their `@ImageN` names with it. The composer empties at the
- * press and a refused queue puts the words and pictures back. Nothing is refused and nothing is dropped.
+ * A message with pictures sent while a turn runs (plans/work/claude-runtime.md S6): the whole message goes to the
+ * thread's queue, its pictures and their `@ImageN` names with it. The composer empties at the press and a refused queue
+ * puts the words and pictures back. Nothing is refused and nothing is dropped.
  */
 
 const argsOf = (command: Command.Command<unknown, unknown> | undefined) => (command === undefined || command._tag === 'Interrupt' ? undefined : command.args)

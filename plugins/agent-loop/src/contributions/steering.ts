@@ -3,8 +3,8 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsCancel, runsGet } from '@notrecode/runs/contracts'
 import { type Message, messagesList, messagesSend } from '@notrecode/threads/contracts'
-import { Effect, Option } from 'effect'
-import { agentInterrupt, agentRun, agentSteer } from '../contracts.ts'
+import { Array, Effect, Option } from 'effect'
+import { agentInterrupt, agentRun, agentSteer, NothingToRun, steerParts } from '../contracts.ts'
 import { activeStates, runErrorTags, runsFailure } from './run-common.ts'
 import type { ContributionDomain } from './sources.ts'
 import { Turns } from './turns.ts'
@@ -26,6 +26,9 @@ export const steeringDomain: ContributionDomain = {
             const kernel = yield* Kernel
             const { detail, turn } = yield* Turns.loadTurn(input.runId)
             const mode = input.mode ?? 'next-step'
+            const parts = steerParts(input)
+            if (Array.isReadonlyArrayEmpty(parts))
+              return yield* new NothingToRun({ thread: turn.threadId, hint: 'Type a message or attach a picture, then steer again.' })
             const key = input.idempotencyKey
             const invocation = yield* CurrentInvocation
             // Posted under its key as the correlation id, so a steer resent after an answer never arrived finds its
@@ -41,7 +44,7 @@ export const steeringDomain: ContributionDomain = {
               : yield* kernel
                   .invoke(messagesSend, {
                     thread: turn.threadId,
-                    parts: [{ _tag: 'Text', text: input.text }],
+                    parts,
                     ...(key === undefined ? {} : { idempotencyKey: key }),
                   })
                   .pipe(effect => (key === undefined ? effect : Effect.provideService(effect, CurrentInvocation, { ...invocation, correlationId: key })))

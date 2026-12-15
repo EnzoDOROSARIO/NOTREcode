@@ -281,10 +281,11 @@ export const queueContributions = Effect.gen(function* () {
     })
 
   /**
-   * Sends one claimed row under its own id as the correlation id: a steer on the thread's last turn (read at its next
-   * step while it runs, a new turn once it ended, the same agent and model), or a first turn on a thread that never ran
-   * one. The row is deleted once its turn started; a refusal leaves it `failed` with the reason, and a stop in between
-   * leaves it `sending` for the next boot to settle.
+   * Sends one claimed row under its own id as the correlation id: while the thread's last turn is active the whole row
+   * (its text with its pictures, files and annotations) steers that turn, read at its next step; otherwise the message
+   * is posted whole and its next turn starts on the same agent and model, also on a thread that never ran one. The row
+   * is deleted once its turn started; a refusal leaves it `failed` with the reason, and a stop in between leaves it
+   * `sending` for the next boot to settle.
    */
   const send = (row: Row) =>
     Effect.gen(function* () {
@@ -313,31 +314,27 @@ export const queueContributions = Effect.gen(function* () {
           const turn: typeof agentRun.input.Type = agent === undefined ? { threadId } : { threadId, agent }
           return (yield* kernel.invoke(agentRun, turn).pipe(posted)).runId
         })
-      // A steer carries text only: a message with pictures or annotations waits for the running turn to end, then posts whole.
-      if (Array.isReadonlyArrayNonEmpty(attachments) && Option.isSome(last) && activeStates.includes(last.value.state))
-        return yield* stillQueued({
-          row,
-          heldBy: last.value.runId,
-          copy: undefined,
-          why: 'a message with pictures, files or annotations is sent as the next turn, not into the running one',
-        })
+      // A steer on an active turn carries the whole row, pictures and annotations included; a turn that already ended
+      // posts the message whole and starts its next turn.
       const started =
-        Array.isReadonlyArrayNonEmpty(attachments) || Option.isNone(last)
-          ? yield* postAndRun(last)
-          : yield* kernel.invoke(agentSteer, { runId: last.value.runId, text: row.text }).pipe(
-              posted,
-              Effect.tap(steered => (steered.messageSeq === undefined ? Effect.void : awaitAnswer(row.thread_id, steered.messageSeq))),
-              Effect.flatMap(steered =>
-                steered.delivered === 'queued'
-                  ? stillQueued({
-                      row,
-                      heldBy: last.value.runId,
-                      copy: steered.queuedId,
-                      why: 'the running turn reads a new message only when it ends, so Send now cannot reach it',
-                    })
-                  : Effect.succeed(steered.runId),
-              ),
-            )
+        Option.isSome(last) && (Array.isReadonlyArrayEmpty(attachments) || activeStates.includes(last.value.state))
+          ? yield* kernel
+              .invoke(agentSteer, { runId: last.value.runId, text: row.text, ...(Array.isReadonlyArrayNonEmpty(attachments) ? { attachments } : {}) })
+              .pipe(
+                posted,
+                Effect.tap(steered => (steered.messageSeq === undefined ? Effect.void : awaitAnswer(row.thread_id, steered.messageSeq))),
+                Effect.flatMap(steered =>
+                  steered.delivered === 'queued'
+                    ? stillQueued({
+                        row,
+                        heldBy: last.value.runId,
+                        copy: steered.queuedId,
+                        why: 'the running turn reads a new message only when it ends, so Send now cannot reach it',
+                      })
+                    : Effect.succeed(steered.runId),
+                ),
+              )
+          : yield* postAndRun(last)
       yield* sql`DELETE FROM message_queue WHERE id = ${row.id}`
 
       return { runId: started }

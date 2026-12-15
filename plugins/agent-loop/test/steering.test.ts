@@ -287,4 +287,33 @@ describe('steering', () => {
       )
     }),
   )
+
+  live('`next-step` posts the pictures and annotations it carries with the text', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.wait'] }] },
+          plugins: [fixtureTools(gates)],
+          turns: [{ toolCalls: [{ name: 'fixture_wait', params: {} }] }, { text: ['done, and seen'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('wait once')
+          const run = yield* kernel.invoke(agentRun, { threadId })
+          yield* Deferred.await(gates.reached)
+          const picture = { _tag: 'AttachmentRef' as const, uri: 'fixture://steering-test/shot.png', mediaType: 'image/png', name: 'shot.png', size: 70 }
+          const steer = yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'see', attachments: [picture] })
+          assert.deepInclude(steer, { delivered: 'next-step', mode: 'next-step' })
+          const posted = (yield* messagesOf(threadId)).find(message => message.parts.some(part => part._tag === 'Text' && part.text === 'see'))
+          assert.deepStrictEqual(posted?.parts, [{ _tag: 'Text', text: 'see' }, picture], 'the text and its picture, posted together')
+          yield* Deferred.succeed(gates.release, undefined)
+          assert.strictEqual((yield* settled(run.runId)).state, 'completed')
+        }),
+      )
+    }),
+  )
 })

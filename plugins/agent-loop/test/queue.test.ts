@@ -598,17 +598,6 @@ describe('the message queue', () => {
             .invoke(agentQueueAdd, { threadId: thread.id, text: 'look at this', attachments: [picture] })
             .pipe(withInvocation({ participant: { id: 'person-a', kind: 'human' }, scope: {}, correlationId: 'queue-person-a' }))
           assert.deepStrictEqual(queued.queued?.attachments, [picture], 'the queue keeps the picture with the text')
-          // Owner 2026-12-15: Send now refused a picture into the running turn and left the row `failed`, so the turn's end
-          // never sent it although the hint said it would.
-          const refused = yield* kernel.invoke(agentQueueSend, { threadId: thread.id, id: queued.queued?.id ?? '' }).pipe(Effect.flip)
-          assert.deepStrictEqual(
-            (yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages.map(message => [message.id, message.state, message.heldBy]),
-            [[queued.queued?.id ?? '', 'queued', run.runId]],
-            'refused into the running turn, the message stays queued in its place',
-          )
-          assert(refused._tag === 'QueueFailure')
-          assert.match(refused.hint, /sent as the next turn when this one completes/)
-          assert.match(refused.hint, /Send now/)
           const next = yield* nextCompleted(run.runId)
           yield* Deferred.succeed(gates.release, undefined)
           yield* Fiber.join(next)
@@ -618,6 +607,41 @@ describe('the message queue', () => {
           assert.strictEqual(sent?.author.id, 'person-a', 'posted as the person who queued it')
           assert.include(yield* messagesOf(thread.id), 'agent:seen it')
           assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages, [], 'sent once, then gone')
+        }),
+      )
+    }),
+  )
+
+  live('Send now on a queued message with a picture steers it into the running turn, picture included', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.wait'] }] },
+          plugins: [fixtureTools(gates)],
+          turns: [{ toolCalls: [{ name: 'fixture_wait', params: {} }] }, { text: ['seen it'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'steer picture' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id })
+          yield* Deferred.await(gates.reached)
+          const picture = { _tag: 'AttachmentRef' as const, uri: 'fixture://queue-test/shot.png', mediaType: 'image/png', name: 'shot.png', size: 70 }
+          const queued = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'look at this', attachments: [picture] })
+          const sent = yield* kernel.invoke(agentQueueSend, { threadId: thread.id, id: queued.queued?.id ?? '' })
+          assert.deepStrictEqual(sent, { sent: { runId: run.runId } }, 'steered into the turn in flight')
+          const page = yield* kernel.invoke(messagesList, { thread: thread.id, limit: 500 })
+          const posted = page.messages.find(message => message.parts.some(part => part._tag === 'Text' && part.text === 'look at this'))
+          assert.deepStrictEqual(posted?.parts, [{ _tag: 'Text', text: 'look at this' }, picture], 'posted whole: the text and its picture')
+          assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages, [], 'sent once, then gone')
+          yield* Deferred.succeed(gates.release, undefined)
+          yield* kernel
+            .invoke(runsGet, { runId: run.runId })
+            .pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: detail => detail.state === 'completed' }), Effect.timeout('5 seconds'))
         }),
       )
     }),

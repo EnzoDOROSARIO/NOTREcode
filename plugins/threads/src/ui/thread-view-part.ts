@@ -1727,8 +1727,8 @@ const guarded = (model: ThreadViewModel, mode: typeof SteerMode.Type): ThreadVie
     : { model: { ...model, guard: { ...model.others, now: 0, mode } }, commands: [RaiseGuard.make()] }
 
 /**
- * A draft with pictures or files sent while a turn runs: a steer carries text only, so the whole message waits in the
- * queue and is posted, pictures included, as the next turn. The draft clears once the queue answered (`QueuedMessage`).
+ * A draft with pictures or files sent while a turn runs: the whole message waits in the queue and is posted, pictures
+ * included, as the next turn. The draft clears once the queue answered (`QueuedMessage`).
  */
 const queuedWithFiles = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
   const text = model.draft.trim()
@@ -1740,8 +1740,8 @@ const queuedWithFiles = (model: ThreadViewModel, correlationId: string): ThreadV
 }
 
 /**
- * A draft of annotations alone while a turn runs: a steer carries words only, so it goes to the queue, which takes the
- * drafts with it (the annotations plugin's `agent.queue.add` prepare).
+ * A draft of annotations alone while a turn runs: it goes to the queue, which takes the drafts with it (the annotations
+ * plugin's `agent.queue.add` prepare).
  */
 const annotationsAlone = (model: ThreadViewModel) => model.busy && model.draft.trim() === '' && model.pending.length === 0 && sendsAlone(model)
 

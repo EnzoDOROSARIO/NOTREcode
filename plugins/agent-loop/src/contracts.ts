@@ -278,8 +278,14 @@ export const agentSteer = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    'Posts a user message to the thread of a turn. `mode: "next-step"` (default) lets a running turn read it at its next model call; `mode: "now"` interrupts the model call (and an interruptible tool) in flight and starts the next step with it. If the turn already ended, a new turn starts with the same agent and model (`delivered: "new-run"`). A runtime that cannot read a message mid-turn stores it in the thread\'s queue instead (`delivered: "queued"`, `queuedId`; agent.queue.list shows it) and sends it as the next turn. Its delivery (queued, delivered, applied) is reported on agent.events. Runs only when the user asked.',
-  input: Schema.Struct({ runId: Schema.String, text: Schema.NonEmptyString, mode: Schema.optionalKey(SteerMode), idempotencyKey: idempotencyKeyField }),
+    'Posts a user message to the thread of a turn. `mode: "next-step"` (default) lets a running turn read it at its next model call; `mode: "now"` interrupts the model call (and an interruptible tool) in flight and starts the next step with it. If the turn already ended, a new turn starts with the same agent and model (`delivered: "new-run"`). A runtime that cannot read a message mid-turn stores it in the thread\'s queue instead (`delivered: "queued"`, `queuedId`; agent.queue.list shows it) and sends it as the next turn. Its delivery (queued, delivered, applied) is reported on agent.events. Runs only when the user asked. `attachments` (pictures, files, annotations, as agent.queue.add takes them) are posted with the text.',
+  input: Schema.Struct({
+    runId: Schema.String,
+    text: Schema.String,
+    attachments: Schema.optionalKey(Schema.Array(MessagePart)),
+    mode: Schema.optionalKey(SteerMode),
+    idempotencyKey: idempotencyKeyField,
+  }),
   output: Schema.Struct({
     runId: Schema.String,
     /** The posted message's seq; absent when the message was queued, not posted. */
@@ -294,6 +300,12 @@ export const agentSteer = defineOperation({
   error: Schema.Union([AgentRunNotFound, AgentNotFound, AgentModelMissing, TurnRouteMissing, TurnRouteLost, NothingToRun, AgentLoopFailure, ...ThreadErrors]),
   idempotencyKey: input => input.idempotencyKey,
 })
+
+/** The parts a steer posts: its text (unless empty) then its pictures, files and annotations in order. */
+export const steerParts = (input: { readonly text: string; readonly attachments?: ReadonlyArray<MessagePart> | undefined }): ReadonlyArray<MessagePart> => [
+  ...(input.text === '' ? [] : [{ _tag: 'Text' as const, text: input.text }]),
+  ...(input.attachments ?? []),
+]
 
 export const agentInterrupt = defineOperation({
   id: 'agent.interrupt',
