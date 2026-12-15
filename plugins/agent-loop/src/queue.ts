@@ -5,7 +5,7 @@ import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { runsGet, runsKinds, runsList, runsWatch } from '@notrecode/runs/contracts'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type Message, MessagePart, messagesList, messagesSend } from '@notrecode/threads/contracts'
-import { Array, Cause, Clock, Effect, Option, Schema, Stream } from 'effect'
+import { Array, Cause, Clock, Effect, Option, Schema, Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentRun, agentSteer } from './contracts.ts'
 import {
@@ -155,6 +155,8 @@ const uncertainReason =
 
 export const queueContributions = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
+  /** The plugin's lifetime: a message added to an idle thread is sent on it, after its add answered. */
+  const scope = yield* Scope.Scope
   yield* migrate({ plugin: 'agent-queue', migrations })
 
   const list = (threadId: string) =>
@@ -474,14 +476,23 @@ export const queueContributions = Effect.gen(function* () {
                 return { row, fresh: true }
               }),
             )
-            if (!stored.fresh) return { queued: toMessage(stored.row), sent: null }
+            const queued = { queued: toMessage(stored.row) }
+            if (!stored.fresh) return queued
             // Queued first, checked second: a turn that ended in between is caught here, the follower catches the rest.
             const last = yield* lastTurn(input.threadId)
-            if (Option.isSome(last) && activeStates.includes(last.value.state)) return { queued: toMessage(stored.row), sent: null }
-            const claimed = yield* claim(input.threadId, stored.row.id)
+            if (Option.isSome(last) && activeStates.includes(last.value.state)) return queued
+            // The person's press is answered once the row is stored: posting it and starting its turn can take as long as
+            // the runtime does (owner 2026-12-15: an external turn's composer held the sent words until then). A send
+            // that fails marks the row `failed` with the reason, as the follower's does.
+            yield* Effect.forkIn(
+              claim(input.threadId, stored.row.id).pipe(
+                Effect.flatMap(claimed => (Option.isNone(claimed) ? Effect.void : send(claimed.value))),
+                Effect.catchCause(cause => Effect.logWarning(`a message queued on an idle thread was not sent: ${Cause.pretty(cause)}`)),
+              ),
+              scope,
+            )
 
-            if (Option.isNone(claimed)) return { queued: null, sent: null }
-            return { queued: null, sent: yield* send(claimed.value) }
+            return queued
           }).pipe(Effect.mapError(failure('queueing the message'))),
       }),
       contribute(agentQueueRemove).impl({

@@ -53,10 +53,7 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
                 }),
             ),
           )
-          if (queued.sent !== null) return { runId: queued.sent.runId, mode, delivered: 'new-run' as const }
-          return queued.queued === null
-            ? { runId: input.runId, mode, delivered: 'queued' as const }
-            : { runId: input.runId, queuedId: queued.queued.id, mode, delivered: 'queued' as const }
+          return { runId: input.runId, queuedId: queued.queued.id, mode, delivered: 'queued' as const }
         }
         const message = yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: input.text }] })
         const started = yield* sources.start(nextTurn(threadId, turn.value.model))

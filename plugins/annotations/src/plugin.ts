@@ -86,12 +86,10 @@ export const annotationsPlugin = () =>
           contribute(agentQueueAdd).finalize({
             name: 'annotations-queued',
             map: output =>
-              output.queued === null
-                ? Effect.succeed(output)
-                : drafts.sent(output.queued.threadId, Quotes.of(output.queued.attachments)).pipe(
-                    Effect.catchCause(cause => Effect.logWarning('the queued annotations stayed in the drafts', cause)),
-                    Effect.as(output),
-                  ),
+              drafts.sent(output.queued.threadId, Quotes.of(output.queued.attachments)).pipe(
+                Effect.catchCause(cause => Effect.logWarning('the queued annotations stayed in the drafts', cause)),
+                Effect.as(output),
+              ),
           }),
         ),
         whenLoaded(

@@ -55,7 +55,7 @@ export const agentQueueAdd = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    'Queues a message on a thread, with its pictures and files (`attachments`), to be sent as its next turn once the turn that runs now completes. A thread with no turn running sends it at once (`sent` names the turn). Runs only when the user asked.',
+    'Queues a message on a thread, with its pictures and files (`attachments`), to be sent as its next turn once the turn that runs now completes. It answers once the row is stored; on a thread with no turn running the row is then sent at once (`sending` in agent.queue.list, then gone, or `failed` with the reason). Runs only when the user asked.',
   input: Schema.Struct({
     threadId: Schema.String,
     text: Schema.String,
@@ -68,7 +68,7 @@ export const agentQueueAdd = defineOperation({
       }),
     ),
   }),
-  output: Schema.Struct({ queued: Schema.NullOr(QueuedMessage), sent: Schema.NullOr(Schema.Struct({ runId: Schema.String })) }),
+  output: Schema.Struct({ queued: QueuedMessage }),
   error: QueueFailure,
 })
 

@@ -252,9 +252,7 @@ const queueingRuntime = (gates: { readonly reached: Deferred.Deferred<void>; rea
             if (run.kind !== kind || run.threadId === null) return yield* next(input)
             if (run.state === 'running') {
               const queued = yield* kernel.invoke(agentQueueAdd, { threadId: run.threadId, text: input.text }).pipe(Effect.orDie)
-              return queued.queued === null
-                ? { runId: input.runId, delivered: 'queued' as const }
-                : { runId: input.runId, queuedId: queued.queued.id, delivered: 'queued' as const }
+              return { runId: input.runId, queuedId: queued.queued.id, delivered: 'queued' as const }
             }
             const message = yield* kernel.invoke(messagesSend, { thread: run.threadId, parts: [{ _tag: 'Text', text: input.text }] })
             const started = yield* start(run.threadId)
@@ -312,7 +310,7 @@ const queuedBehindAGate = (options: { readonly home: string; readonly workspace:
         yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
         yield* kernel.invoke(agentRun, { threadId: thread.id })
         yield* Deferred.await(gates.reached)
-        assert.isNull((yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })).sent)
+        assert.strictEqual((yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })).queued.state, 'queued')
         yield* Deferred.succeed(gates.release, undefined)
         yield* Deferred.await(hit)
 
@@ -375,8 +373,8 @@ describe('the message queue', () => {
           yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'wk' })
           yield* Deferred.await(gates.reached)
           const [run] = yield* kernel.invoke(runsList, { kind: 'fixture.wake.turn', threadId: thread.id })
-          assert.isNull((yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })).sent)
-          assert.isNull((yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'third' })).sent)
+          assert.strictEqual((yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })).queued.state, 'queued')
+          assert.strictEqual((yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'third' })).queued.state, 'queued')
           const next = yield* nextCompleted(run?.runId ?? '')
           yield* Deferred.succeed(gates.release, undefined)
           yield* Fiber.join(next)
@@ -417,7 +415,7 @@ describe('the message queue', () => {
 
           const third = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'third' })
           const second = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })
-          assert.isNull(second.sent, 'a running turn queues the message')
+          assert.strictEqual(second.queued.state, 'queued', 'a running turn queues the message')
           const listed = () => Effect.map(kernel.invoke(agentQueueList, { threadId: thread.id }), found => found.messages.map(message => message.text))
           assert.deepStrictEqual(yield* listed(), ['third', 'second'])
           // Move puts `second` first; an index past the end means last; a message that is gone moves nothing.
@@ -566,18 +564,38 @@ describe('the message queue', () => {
     }),
   )
 
-  live('sends at once on a thread with no turn running', () =>
+  // Owner 2026-12-15: on a thread whose external turn had ended, the composer held the words until the add answered,
+  // which waited for the post and the turn's start. The add answers once the row is stored; the send follows it.
+  live('sends at once on a thread with no turn running, after answering with the stored row', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
+      const posting = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      const slowPost = definePlugin({
+        id: 'fixture-slow-post',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(messagesSend).prepare({
+            name: 'fixture-slow-post',
+            map: input => Deferred.succeed(posting.reached, undefined).pipe(Effect.andThen(Deferred.await(posting.release)), Effect.as(input)),
+          }),
+        ]),
+      })
       yield* session(
-        { home: dirs.home, workspace: dirs.workspace, agentLoop: { defaultModel: model }, turns: [{ text: ['hello back'] }] },
+        { home: dirs.home, workspace: dirs.workspace, agentLoop: { defaultModel: model }, turns: [{ text: ['hello back'] }], plugins: [slowPost] },
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const thread = yield* kernel.invoke(threadsCreate, { title: 'idle' })
           const done = yield* nextCompleted('')
+          // The post is held: the add answers anyway, with the row it stored.
           const added = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'hello' })
-          assert.isNull(added.queued)
-          assert.isNotNull(added.sent)
+          assert.strictEqual(added.queued.text, 'hello')
+          yield* Deferred.await(posting.reached)
+          assert.deepStrictEqual(
+            (yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages.map(message => message.state),
+            ['sending'],
+            'the row is being sent',
+          )
+          yield* Deferred.succeed(posting.release, undefined)
           yield* Fiber.join(done)
           assert.deepStrictEqual(yield* messagesOf(thread.id), ['human:hello', 'agent:hello back'])
         }),
@@ -661,7 +679,7 @@ describe('the message queue', () => {
           yield* Deferred.await(gates.reached)
 
           const second = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })
-          assert.isNull(second.sent, 'the external turn runs: the message waits')
+          assert.strictEqual(second.queued.state, 'queued', 'the external turn runs: the message waits')
           assert.notInclude(yield* messagesOf(thread.id), 'human:second')
 
           yield* Deferred.succeed(gates.release, undefined)

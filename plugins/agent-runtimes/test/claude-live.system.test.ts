@@ -598,7 +598,7 @@ describe('a message that arrives as a warm Claude Code turn ends', () => {
             Effect.timeout('15 seconds'),
           )
           const queued = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'queued while the turn ran' })
-          assert.isNull(queued.sent, 'the turn still ran: the message waits in the queue')
+          assert.strictEqual(queued.queued.state, 'queued', 'the turn still ran: the message waits in the queue')
           yield* fs.writeFileString(files.gate, '')
           const text = yield* messagesOf(thread.id).pipe(
             Effect.map(textOf),
