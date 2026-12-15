@@ -17,6 +17,7 @@
     "./ui/elsewhere": "./src/ui/elsewhere.ts",
     "./ui/run-chip": "./src/ui/run-chip.ts",
     "./ui/runs": "./src/ui/runs.ts",
+    "./run-states": "./src/ui/run-states.ts",
     "./web/run-control-component": "./src/ui/run-control-component.ts",
     "./web/run-control-part": "./src/ui/run-control-part.ts",
     "./tui/runs": "./src/tui/runs.ts",
