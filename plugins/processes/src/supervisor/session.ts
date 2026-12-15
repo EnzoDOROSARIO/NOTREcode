@@ -4,7 +4,7 @@ import type { RestartPolicy } from '../contracts.ts'
 
 const encoder = new TextEncoder()
 
-export type RestartDecision = { readonly _tag: 'Restart' } | { readonly _tag: 'Finish'; readonly status: 'exited' | 'failed'; readonly note: string }
+export type RestartDecision = { readonly _tag: 'Restart' } | { readonly _tag: 'Finish'; readonly status: 'exited' | 'failed' | 'lost'; readonly note: string }
 
 /**
  * Whether the supervisor starts the command again after an exit. Pure, so the policy has one tested definition and
@@ -19,8 +19,8 @@ export const decideRestart = (input: {
   const { restart, exitCode, restarts } = input
   const restartable = restart.policy === 'always' || (restart.policy === 'on-failure' && exitCode !== 0)
   if (restartable && restarts < restart.maxRestarts) return { _tag: 'Restart' }
+  if (exitCode === null) return { _tag: 'Finish', status: 'lost', note: 'Ended by a signal.' }
   const status = exitCode === 0 ? 'exited' : 'failed'
-  if (exitCode === null) return { _tag: 'Finish', status, note: 'Ended by a signal.' }
   if (exitCode === 0) return { _tag: 'Finish', status, note: 'Exited with code 0.' }
   return { _tag: 'Finish', status, note: restartable ? input.gaveUpNote : `Exited with code ${exitCode}.` }
 }

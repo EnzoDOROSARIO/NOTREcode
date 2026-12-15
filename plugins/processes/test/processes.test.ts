@@ -47,8 +47,21 @@ describe('restart policy', () => {
     })
     assert.deepStrictEqual(decideRestart({ restart: restart('never'), exitCode: null, restarts: 0, gaveUpNote: 'gave up' }), {
       _tag: 'Finish',
-      status: 'failed',
+      status: 'lost',
       note: 'Ended by a signal.',
+    })
+  })
+
+  it('marks a process that ended without an exit code or vanished while the supervisor restarted as lost, not a clean exit', () => {
+    assert.deepStrictEqual(decideRestart({ restart: restart('never'), exitCode: null, restarts: 0, gaveUpNote: 'gave up' }), {
+      _tag: 'Finish',
+      status: 'lost',
+      note: 'Ended by a signal.',
+    })
+    assert.deepStrictEqual(decideRestart({ restart: restart('always', 1), exitCode: null, restarts: 1, gaveUpNote: 'gave up' }), {
+      _tag: 'Finish',
+      status: 'lost',
+      note: 'gave up',
     })
   })
 })

@@ -5,7 +5,7 @@ const Process = Schema.Struct({
   name: Schema.String,
   command: Schema.String,
   cwd: Schema.String,
-  status: Schema.Literals(['running', 'exited', 'failed', 'stopped', 'orphaned']),
+  status: Schema.Literals(['running', 'exited', 'failed', 'stopped', 'orphaned', 'lost']),
   pid: Schema.NullOr(Schema.Int),
   restarts: Schema.Int,
   note: Schema.NullOr(Schema.String),
@@ -21,7 +21,10 @@ const Logs = Schema.Struct({
 const RowKey = Schema.Struct({ name: Schema.String, command: Schema.String, cwd: Schema.String })
 
 /** How a status reads at a glance: a filled dot runs, a hollow one ended, a cross failed. */
-const glyphs = { running: '●', failed: '✗', stopped: '■', orphaned: '◌', exited: '○' } satisfies Record<Schema.Schema.Type<typeof Process>['status'], string>
+const glyphs = { running: '●', failed: '✗', stopped: '■', orphaned: '◌', exited: '○', lost: '?' } satisfies Record<
+  Schema.Schema.Type<typeof Process>['status'],
+  string
+>
 
 /** A process that printed nothing says which empty the log is: it has not written yet, or it ended without a line. */
 const silent = {
@@ -30,6 +33,7 @@ const silent = {
   failed: 'Failed without output.',
   stopped: 'Stopped without output.',
   orphaned: 'Orphaned without output.',
+  lost: 'Lost without output.',
 } satisfies Record<Schema.Schema.Type<typeof Process>['status'], string>
 
 /** One read of a log, then another every second while it stays open: the last 200 lines and how to keep following them. */

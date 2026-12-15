@@ -158,7 +158,7 @@ const reconcile = Effect.fn('processes reconcile')(function* (registry: Registry
               'The supervisor restarted while this process ran: it is still alive, but its output is not captured anymore. `processes.stop` can end it.',
               at,
             )
-          : registry.markFinished(record.name, 'exited', null, 'The supervisor restarted and this process was already gone.', at)
+          : registry.markFinished(record.name, 'lost', null, 'The supervisor restarted and this process was already gone.', at)
       }),
     { concurrency: 1, discard: true },
   )

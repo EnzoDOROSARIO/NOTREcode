@@ -3,8 +3,8 @@ import { Schema } from 'effect'
 
 const mutates = 'Mutates running processes: runs only when the user asked for this change.'
 
-/** A process the supervisor owns. `orphaned` means a supervisor restart found the pid alive but lost its output pipes. */
-export const processStatuses = ['running', 'exited', 'failed', 'stopped', 'orphaned'] as const
+/** A process the supervisor owns. `orphaned` means a supervisor restart found the pid alive but lost its output pipes; `lost` means it vanished without an exit code. */
+export const processStatuses = ['running', 'exited', 'failed', 'stopped', 'orphaned', 'lost'] as const
 
 /** What the supervisor does when the process exits: nothing, only on a nonzero exit, or always. */
 const restartPolicies = ['never', 'on-failure', 'always'] as const

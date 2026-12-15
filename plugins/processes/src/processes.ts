@@ -36,7 +36,8 @@ const defaultStopGraceMs = 5_000
 /** A start waits for the child to report its pid, longer than a plain control request. */
 const startTimeoutMs = 30_000
 
-const terminal = (status: ProcessStatus): boolean => status === 'exited' || status === 'failed' || status === 'stopped' || status === 'orphaned'
+const terminal = (status: ProcessStatus): boolean =>
+  status === 'exited' || status === 'failed' || status === 'stopped' || status === 'orphaned' || status === 'lost'
 
 const startFailed = (request: { readonly name: string; readonly command: string }, message: string) =>
   new ProcessStartFailed({

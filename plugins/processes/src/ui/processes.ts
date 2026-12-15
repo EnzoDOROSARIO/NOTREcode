@@ -41,7 +41,7 @@ const ThreadTitle = Schema.Struct({ id: Schema.String, title: Schema.String })
 const ThreadTitles = Schema.Struct({ threads: Schema.Array(ThreadTitle) })
 
 /** The states nothing runs in any more: they fold into the Finished group. */
-const finishedStatuses: ReadonlyArray<ProcessRow['status']> = ['exited', 'failed', 'stopped']
+const finishedStatuses: ReadonlyArray<ProcessRow['status']> = ['exited', 'failed', 'stopped', 'lost']
 
 export const ProcessesMessage = UiSchema.TaggedEnum({
   /** `focus`: the process the panel was opened on (its `process` param, Open in Processes from a thread's stack). */
@@ -255,6 +255,7 @@ const marks = {
   orphaned: css.class({ backgroundColor: 'warning' }),
   exited: css.class({ backgroundColor: 'fg-subtle' }),
   stopped: css.class({ backgroundColor: 'fg-subtle' }),
+  lost: css.class({ backgroundColor: 'warning' }),
 } as const
 
 const ProcessesModel = Schema.Struct({

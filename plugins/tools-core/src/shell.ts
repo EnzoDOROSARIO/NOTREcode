@@ -356,7 +356,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
           onFailure: error =>
             Effect.sync(() => {
               failure = error
-              job.status = 'exited'
+              job.status = 'spawnFailed'
               job.stderr.push(new TextEncoder().encode(`\n${error.message}\n`))
             }),
         }),

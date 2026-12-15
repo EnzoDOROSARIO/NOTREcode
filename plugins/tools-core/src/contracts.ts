@@ -453,7 +453,7 @@ export const fsGrep = defineOperation({
   error: GrepError,
 })
 
-export const shellStatuses = ['running', 'exited', 'timedOut', 'killed'] as const
+export const shellStatuses = ['running', 'exited', 'timedOut', 'killed', 'spawnFailed'] as const
 
 const ShellOutput = Schema.Struct({
   status: Schema.Literals(shellStatuses),
