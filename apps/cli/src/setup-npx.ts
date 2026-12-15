@@ -1,5 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import { Host } from '@notrecode/host'
+import { PortableCommands } from '@notrecode/host/portable-commands'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Config, Console, Effect, FileSystem, Option, Path, Schema, Stdio } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
@@ -188,6 +189,6 @@ if (import.meta.main)
     ),
     Effect.provide(Digest.layerWebCrypto),
     Effect.provide(FetchHttpClient.layer),
-    Effect.provide(NodeServices.layer),
+    Effect.provide(PortableCommands.layer(NodeServices.layer)),
     NodeRuntime.runMain,
   )

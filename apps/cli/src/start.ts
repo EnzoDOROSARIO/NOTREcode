@@ -98,18 +98,30 @@ const main = (onBootFailure: (error: unknown) => void) =>
   })
 
 // Compose against the same platform interfaces without evaluating process or terminal code for a non-interactive read.
+// On Windows the spawner is decorated so a `.cmd` shim and `shell: true` start as they do on macOS and Linux
+// (`@notrecode/host/portable-commands`); elsewhere it is Node's own.
 const childProcesses = Layer.effect(
   ChildProcessSpawner.ChildProcessSpawner,
   Effect.gen(function* () {
     const platform = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
+    const host = yield* Host
     const scope = yield* Effect.scope
     const spawner = yield* Effect.cached(
       Effect.flatMap(
-        Effect.promise(() => import('@effect/platform-node/NodeChildProcessSpawner')),
-        module => Layer.buildWithScope(module.layer, scope),
+        Effect.promise(() => Promise.all([import('@effect/platform-node/NodeChildProcessSpawner'), import('@notrecode/host/portable-commands')])),
+        ([module, portable]) =>
+          Effect.map(Layer.buildWithScope(module.layer, scope), context =>
+            portable.PortableCommands.portable({
+              spawner: Context.get(context, ChildProcessSpawner.ChildProcessSpawner),
+              platform: host.platform,
+              fs: Context.get(platform, FileSystem.FileSystem),
+              path: Context.get(platform, Path.Path),
+              inherited: host.env,
+            }),
+          ),
       ).pipe(Effect.provideContext(platform)),
     )
-    return ChildProcessSpawner.make(command => Effect.flatMap(spawner, context => Context.get(context, ChildProcessSpawner.ChildProcessSpawner).spawn(command)))
+    return ChildProcessSpawner.make(command => Effect.flatMap(spawner, each => each.spawn(command)))
   }),
 )
 
