@@ -163,7 +163,8 @@ flagged** (`attention: tracker`, with what to do); a person answers by moving th
 ### Auto-start
 
 `sources[].autoStart` turns a ready issue into an isolated run (`backlog.start { project }`): its workspace, its agent
-run, its review gate. It is off unless configured, because it spends tokens on outside input.
+run, its review gate. It is off unless configured, because it spends tokens on outside input, and it starts nothing
+until `agent` or `model` names what runs: without either, the item stays ready and its activity says why, once.
 
 ```json
 {
@@ -177,7 +178,7 @@ run, its review gate. It is off unless configured, because it spends tokens on o
         "project": "/path/to/repo",
         "label": "notrecode",
         "mention": { "text": "@notrecode", "authors": ["ana"] },
-        "agent": "default",
+        "model": "anthropic/claude-opus-5-5",
         "maxActive": 1,
         "budgetMicros": 2000000
       }
@@ -232,7 +233,13 @@ The web board is this plugin's `backlog.board` panel, an Effect UI island at [sr
 in [src/ui-metadata.ts](src/ui-metadata.ts) and opened by the rail foot's Board launcher or the palette; its filter is
 the URL's `p.backlog.board.filter`): columns,
 drag a card or focus it and press ← / →, an item sheet with status, links, spend, comments and activity, "Start agent"
-and "Reconcile". `backlog.watch` starts with `Subscribed` so a reader never misses a change between its read and its
+and "Reconcile". Start agent runs nothing until a person sees what will: it opens the composer's model picker (search,
+accounts, effort, fallbacks) for the item, with a line naming the model, the account, the effort and the models a
+failure moves to, starting from the route this browser last started an item on, else the model it last picked for a new
+thread, else Use for new threads; Start stays disabled until a model is picked, and the start carries that route.
+`backlog.start` itself refuses a start that is not an agent's own and names no `agent`, `model`, `route` or
+`execution` (`notre backlog start b:<id> --model <provider/model>`), so the TUI board's Start and an MCP call get the
+same refusal instead of a default. `backlog.watch` starts with `Subscribed` so a reader never misses a change between its read and its
 subscription. A `Ready work` panel (an Effect UI island reading `backlog.ready`, [src/ui/ready.ts](src/ui/ready.ts), the
 kind declared in [src/ui-metadata.ts](src/ui-metadata.ts)) lists what an agent can start, why every other item waits, and
 opens a row into its reasons, the items it depends on and its children.
