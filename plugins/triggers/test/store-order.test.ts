@@ -19,6 +19,7 @@ const trigger = (id: string, name: string, createdAt: number): Trigger => ({
   action: { _tag: 'Wake', threadId: 'thread-1' },
   dedupKey: null,
   rateLimit: { max: 60, perSeconds: 60 },
+  onMissed: 'latest',
   once: false,
   enabled: true,
   origin: 'api',

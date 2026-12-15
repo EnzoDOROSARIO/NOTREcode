@@ -1,5 +1,5 @@
 import { Clock, Cron, Duration, Effect, Option, Result, Schema, Stream } from 'effect'
-import type { SourceEvent } from '../contracts.ts'
+import type { MissedPolicy, SourceEvent } from '../contracts.ts'
 import { Durations } from '../duration.ts'
 import { triggerSource } from '../source.ts'
 import { type Json, Template } from '../template.ts'
@@ -32,10 +32,16 @@ const TimeEventData = Schema.Struct({ due: Schema.Number, firedAt: Schema.Number
 const sleepUntil = (due: number) => Effect.flatMap(Clock.currentTimeMillis, now => Effect.sleep(Duration.millis(Math.max(0, due - now))))
 
 /**
- * One event per due instant. A repeating timer that missed several instants while nothing ran fires once, for the
- * latest one, then continues on schedule (the same catch-up rule cron uses).
+ * One event per due instant. A repeating source that missed several instants while nothing ran fires once, for the
+ * latest one, then continues on schedule (the same catch-up rule cron uses); `onMissed: 'skip'` instead moves its saved
+ * position to that latest missed instant without firing.
  */
-const schedule = (options: { readonly first: number; readonly next: (due: number) => number | undefined; readonly summary: (due: number) => string }) =>
+const schedule = (options: {
+  readonly first: number
+  readonly next: (due: number) => number | undefined
+  readonly summary: (due: number) => string
+  readonly onMissed: MissedPolicy
+}) =>
   Stream.paginate(Option.some(options.first), (current: Option.Option<number>) =>
     Option.match(current, {
       onNone: () => Effect.never,
@@ -45,9 +51,22 @@ const schedule = (options: { readonly first: number; readonly next: (due: number
           const now = yield* Clock.currentTimeMillis
           let due = initial
           for (let next = options.next(due); next !== undefined && next <= now; next = options.next(due)) due = next
+          const following = Option.some(Option.fromUndefinedOr(options.next(due)))
+          if (due !== initial && options.onMissed === 'skip') {
+            // The missed instants are not replayed: one checkpoint moves the saved position to the latest of them.
+            const skipped: SourceEvent = {
+              key: `timer:${due}`,
+              subject: null,
+              summary: `${options.summary(due)} (skipped the missed ones)`,
+              data: { due, firedAt: now },
+              cursor: { last: due },
+              checkpoint: true,
+            }
+            return [[skipped], following] as const
+          }
           const event = yield* fired(due, options.summary(due))
 
-          return [[event], Option.some(Option.fromUndefinedOr(options.next(due)))] as const
+          return [[event], following] as const
         }),
     }),
   )
@@ -76,16 +95,22 @@ export const timerSource = triggerSource({
   },
   events: (config, context) => {
     const last = lastOf(context.cursor)
+    const onMissed = context.onMissed ?? 'latest'
     if (config.every !== undefined) {
       const every = Durations.parse(config.every) ?? 60_000
-      return schedule({ first: (last ?? context.createdAt) + every, next: due => due + every, summary: () => `every ${Durations.describe(every)}` })
+      return schedule({
+        first: (last ?? context.createdAt) + every,
+        next: due => due + every,
+        summary: () => `every ${Durations.describe(every)}`,
+        onMissed,
+      })
     }
     // A one-shot timer that already fired stays quiet.
     if (last !== undefined) return Stream.never
     const due =
       config.at !== undefined ? (Durations.parseInstant(config.at) ?? context.createdAt) : context.createdAt + (Durations.parse(config.after ?? '') ?? 0)
     const summary = config.at !== undefined ? `it is ${new Date(due).toISOString()}` : `${Durations.describe(due - context.createdAt)} elapsed`
-    return schedule({ first: due, next: () => undefined, summary: () => summary })
+    return schedule({ first: due, next: () => undefined, summary: () => summary, onMissed: 'latest' })
   },
 })
 
@@ -108,7 +133,12 @@ export const cronSource = triggerSource({
       onFailure: () => Stream.never,
       onSuccess: cron => {
         const after = lastOf(context.cursor) ?? context.createdAt
-        return schedule({ first: Cron.next(cron, after).getTime(), next: due => Cron.next(cron, due).getTime(), summary: () => `cron ${config.expression}` })
+        return schedule({
+          first: Cron.next(cron, after).getTime(),
+          next: due => Cron.next(cron, due).getTime(),
+          summary: () => `cron ${config.expression}`,
+          onMissed: context.onMissed ?? 'latest',
+        })
       },
     }),
 })

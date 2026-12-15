@@ -86,6 +86,10 @@ export const RateLimit = Schema.Struct({
 })
 export type RateLimit = typeof RateLimit.Type
 
+/** What a repeating time source does with the instants it missed while disabled: `latest` fires once for the newest one, `skip` moves its position to now. */
+export const MissedPolicy = Schema.Literals(['latest', 'skip'])
+export type MissedPolicy = typeof MissedPolicy.Type
+
 const Name = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(120))
 
 export const TriggerSpec = Schema.Struct({
@@ -97,6 +101,8 @@ export const TriggerSpec = Schema.Struct({
   dedupKey: Schema.optionalKey(Schema.String),
   /** Default: 30 fires per hour. A fire over the limit is recorded as `rateLimited`, not run. */
   rateLimit: Schema.optionalKey(RateLimit),
+  /** What a repeating time source (`timer` with `every`, `cron`) does with instants it missed while nothing ran. Default: `latest`. */
+  onMissed: Schema.optionalKey(MissedPolicy),
   /** Disable after the first fire. Default: true for one-shot sources (`timer` with `after`/`at`, `run` with `all`), else false. */
   once: Schema.optionalKey(Schema.Boolean),
   enabled: Schema.optionalKey(Schema.Boolean),
@@ -113,6 +119,7 @@ export const Trigger = Schema.Struct({
   action: TriggerAction,
   dedupKey: Schema.NullOr(Schema.String),
   rateLimit: RateLimit,
+  onMissed: MissedPolicy,
   once: Schema.Boolean,
   enabled: Schema.Boolean,
   origin: TriggerOrigin,
@@ -228,6 +235,7 @@ export const triggersUpdate = defineOperation({
     action: Schema.optionalKey(TriggerAction),
     dedupKey: Schema.optionalKey(Schema.NullOr(Schema.String)),
     rateLimit: Schema.optionalKey(RateLimit),
+    onMissed: Schema.optionalKey(MissedPolicy),
     once: Schema.optionalKey(Schema.Boolean),
   }),
   output: Trigger,
@@ -318,6 +326,7 @@ export const triggersSource = defineOperation({
     config: Schema.Json,
     cursor: Schema.NullOr(Schema.Json),
     createdAt: Schema.Number,
+    onMissed: Schema.optionalKey(MissedPolicy),
   }),
   output: SourceEvent,
   error: Schema.Union([SourceFailed, InvalidTrigger]),
@@ -404,6 +413,7 @@ export const WakeInput = Schema.Struct({
     description: "The model the woken turn runs on (`provider/model`); default: the thread's route.",
   }),
   once: Schema.optionalKey(Schema.Boolean),
+  onMissed: Schema.optionalKey(MissedPolicy),
 })
 export type WakeInput = typeof WakeInput.Type
 

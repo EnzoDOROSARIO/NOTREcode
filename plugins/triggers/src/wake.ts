@@ -99,8 +99,9 @@ export const expandWake = (input: WakeInput, threadId: string): Expanded => {
   if (input.message !== undefined) wake.message = input.message
   if (input.agent !== undefined) wake.agent = input.agent
   if (input.model !== undefined) wake.model = input.model
-  const optional: Writable<Pick<TriggerSpec, 'once'>> = {}
+  const optional: Writable<Pick<TriggerSpec, 'once' | 'onMissed'>> = {}
   if (once !== undefined) optional.once = once
+  if (input.onMissed !== undefined) optional.onMissed = input.onMissed
   const spec: TriggerSpec = {
     name: `wake ${threadId} on ${input.on}${target === '' ? '' : ` ${target}`}${input.event === undefined ? '' : ` (${input.event})`}`.slice(0, 120),
     source: { type: picked.type, config: picked.config },

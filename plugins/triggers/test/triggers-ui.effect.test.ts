@@ -22,6 +22,7 @@ const wait = (over: Partial<Trigger> = {}): Trigger => ({
   action: { _tag: 'Wake', threadId: 't1' },
   dedupKey: null,
   rateLimit: { max: 30, perSeconds: 3600 },
+  onMissed: 'latest',
   once: true,
   enabled: true,
   origin: 'api',

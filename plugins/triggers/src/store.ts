@@ -6,6 +6,7 @@ import {
   type Fire,
   FireOutcome,
   RateLimit,
+  MissedPolicy,
   SourceEvent,
   type Trigger,
   TriggerAction,
@@ -92,6 +93,10 @@ export const migrations: ReadonlyArray<Migration> = [
       ) WITHOUT ROWID`,
     ),
   },
+  {
+    id: '004-trigger-missed',
+    run: statements(`ALTER TABLE triggers ADD COLUMN on_missed TEXT NOT NULL DEFAULT 'latest'`),
+  },
 ]
 
 const json = <A, I>(schema: Schema.Codec<A, I>) => Schema.fromJsonString(Schema.toCodecJson(schema))
@@ -104,6 +109,7 @@ const TriggerRow = Schema.Struct({
   action: json(TriggerAction),
   dedup_key: Schema.NullOr(Schema.String),
   rate_limit: json(RateLimit),
+  on_missed: MissedPolicy,
   once: Schema.Number,
   enabled: Schema.Number,
   origin: TriggerOrigin,
@@ -172,6 +178,7 @@ const toTrigger = (row: TriggerRow): Trigger => {
     action: row.action,
     dedupKey: row.dedup_key,
     rateLimit: row.rate_limit,
+    onMissed: row.on_missed,
     once: row.once === 1,
     enabled: row.enabled === 1,
     origin: row.origin,
@@ -252,13 +259,13 @@ export const makeStore = Effect.gen(function* () {
           const action = yield* encodeAction(trigger.action)
           const rate = yield* encodeRate(trigger.rateLimit)
           const creator = trigger.creator === undefined ? null : yield* encodeParticipant(trigger.creator)
-          yield* sql`INSERT INTO triggers (id, name, source, conditions, action, dedup_key, rate_limit, once, enabled, origin, file, created_by, creator, created_at, updated_at, summary, wake_thread)
-            VALUES (${trigger.id}, ${trigger.name}, ${source}, ${conditions}, ${action}, ${trigger.dedupKey}, ${rate}, ${trigger.once ? 1 : 0}, ${trigger.enabled ? 1 : 0},
+          yield* sql`INSERT INTO triggers (id, name, source, conditions, action, dedup_key, rate_limit, on_missed, once, enabled, origin, file, created_by, creator, created_at, updated_at, summary, wake_thread)
+            VALUES (${trigger.id}, ${trigger.name}, ${source}, ${conditions}, ${action}, ${trigger.dedupKey}, ${rate}, ${trigger.onMissed}, ${trigger.once ? 1 : 0}, ${trigger.enabled ? 1 : 0},
               ${trigger.origin}, ${trigger.file}, ${trigger.createdBy}, ${creator}, ${trigger.createdAt}, ${trigger.updatedAt}, ${trigger.summary}, ${wakeThreadOf(trigger.action)})
             ON CONFLICT (id) DO UPDATE SET name = excluded.name,
               cursor = CASE WHEN triggers.source = excluded.source THEN triggers.cursor ELSE NULL END,
               source = excluded.source, conditions = excluded.conditions, action = excluded.action, dedup_key = excluded.dedup_key,
-              rate_limit = excluded.rate_limit, once = excluded.once, enabled = excluded.enabled, origin = excluded.origin, file = excluded.file, creator = excluded.creator,
+              rate_limit = excluded.rate_limit, on_missed = excluded.on_missed, once = excluded.once, enabled = excluded.enabled, origin = excluded.origin, file = excluded.file, creator = excluded.creator,
               updated_at = excluded.updated_at, summary = excluded.summary, wake_thread = excluded.wake_thread`
         }),
       ),

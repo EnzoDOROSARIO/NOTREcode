@@ -1,7 +1,7 @@
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { type Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Schema, Stream } from 'effect'
-import { InvalidTrigger, type SourceEvent, type SourceFailed, triggersCheck, triggersSource, triggersSources } from './contracts.ts'
+import { InvalidTrigger, type MissedPolicy, type SourceEvent, type SourceFailed, triggersCheck, triggersSource, triggersSources } from './contracts.ts'
 import type { Json } from './template.ts'
 
 interface SourceContext {
@@ -9,6 +9,8 @@ interface SourceContext {
   /** Where the previous run of this source stopped (the last handled event's `cursor`), or null on first start. */
   readonly cursor: Json | null
   readonly createdAt: number
+  /** What a repeating time source does with the instants it missed. */
+  readonly onMissed?: MissedPolicy | undefined
 }
 
 interface SourceDescription {
@@ -66,7 +68,7 @@ export const triggerSource = <C>(definition: SourceDefinition<C>): ReadonlyArray
       run: input =>
         Stream.unwrap(
           Effect.map(Effect.mapError(decode(input.config), invalid), config =>
-            definition.events(config, { triggerId: input.triggerId, cursor: input.cursor, createdAt: input.createdAt }),
+            definition.events(config, { triggerId: input.triggerId, cursor: input.cursor, createdAt: input.createdAt, onMissed: input.onMissed }),
           ),
         ),
     }),

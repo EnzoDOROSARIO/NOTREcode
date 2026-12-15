@@ -311,6 +311,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             action: input.action,
             dedupKey: input.dedupKey ?? null,
             rateLimit: input.rateLimit ?? defaultRateLimit,
+            onMissed: input.onMissed ?? Option.match(existing, { onNone: () => 'latest', onSome: stored => stored.trigger.onMissed }),
             once: input.once ?? described.once,
             enabled: input.enabled ?? true,
             origin: origin.origin,
@@ -439,6 +440,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
                 config: trigger.source.config,
                 cursor: stored.cursor,
                 createdAt: trigger.createdAt,
+                onMissed: trigger.onMissed,
               })
               .pipe(
                 Stream.runForEach(event =>
@@ -647,6 +649,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
                   where: input.where ?? current.where,
                   action: input.action ?? current.action,
                   rateLimit: input.rateLimit ?? current.rateLimit,
+                  onMissed: input.onMissed ?? current.onMissed,
                   once: input.once ?? current.once,
                   enabled: current.enabled,
                   ...optional,
