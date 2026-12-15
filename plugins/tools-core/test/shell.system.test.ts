@@ -129,6 +129,23 @@ describe.concurrent('shell.run', () => {
       }),
     spawns(2) + 2_000,
   )
+
+  it.live(
+    'keeps a timed-out foreground command as a background job when the setting or onTimeout asks, and a per-call kill still wins',
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* workspace({ tools: { shell: { timedOutToBackground: true } } })
+        const kept = yield* kernel.invoke(shellRun, { command: 'echo started; /bin/sleep 30', timeoutMs: 2_500 })
+        assert.deepInclude(kept, { _tag: 'Backgrounded', status: 'running', exitCode: null, stdout: 'started\n' })
+        if (kept._tag !== 'Backgrounded') return assert.fail('the timed-out command was expected to become a background job')
+        const killed = yield* kernel.invoke(shellKill, { jobId: kept.jobId })
+        assert.deepInclude(killed, { status: 'killed', exitCode: null })
+
+        const killedOnTimeout = yield* kernel.invoke(shellRun, { command: 'echo started; /bin/sleep 30', timeoutMs: 2_500, onTimeout: 'kill' })
+        assert.deepInclude(killedOnTimeout, { _tag: 'Completed', status: 'timedOut', exitCode: null, stdout: 'started\n' })
+      }),
+    spawns(2) + 3_000,
+  )
 })
 
 describe.concurrent('background jobs', () => {

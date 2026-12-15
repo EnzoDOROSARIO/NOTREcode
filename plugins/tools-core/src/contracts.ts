@@ -462,7 +462,11 @@ const ShellOutput = Schema.Struct({
 export const ShellJob = Schema.Struct({ jobId: Schema.String, command: Schema.String, ...ShellOutput.fields })
 export type ShellJob = typeof ShellJob.Type
 
-export const ShellRunResult = Schema.Union([Schema.TaggedStruct('Completed', ShellOutput.fields), Schema.TaggedStruct('Started', { jobId: Schema.String })])
+export const ShellRunResult = Schema.Union([
+  Schema.TaggedStruct('Completed', ShellOutput.fields),
+  Schema.TaggedStruct('Started', { jobId: Schema.String }),
+  Schema.TaggedStruct('Backgrounded', { jobId: Schema.String, ...ShellOutput.fields }),
+])
 export type ShellRunResult = typeof ShellRunResult.Type
 
 export const shellEnvironment = defineOperation({
@@ -476,12 +480,16 @@ export const shellEnvironment = defineOperation({
 export const shellRun = defineOperation({
   id: 'shell.run',
   kind: 'mutation',
-  description: `Runs a shell command in the workspace (\`cwd\` relative to the root) with an environment stripped of secrets. Returns the exit code and the tail of stdout and stderr. A command past \`timeoutMs\` is killed. With \`background: true\` it returns a job id at once: read it with shell.output, stop it with shell.kill. ${mutates}`,
+  description: `Runs a shell command in the workspace (\`cwd\` relative to the root) with an environment stripped of secrets. Returns the exit code and the tail of stdout and stderr. A command past \`timeoutMs\` is killed, unless \`onTimeout: "background"\` (or the \`shellTimedOutToBackground\` setting) keeps it running as a background job and returns its job id and output so far. With \`background: true\` it returns a job id at once: read it with shell.output, stop it with shell.kill. ${mutates}`,
   input: Schema.Struct({
     command: Schema.String,
     cwd: Schema.optionalKey(RelativePath),
     timeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
     background: Schema.optionalKey(Schema.Boolean),
+    onTimeout: Schema.optionalKey(Schema.Literals(['kill', 'background'])).annotate({
+      description:
+        'What to do with a foreground command past `timeoutMs`: `kill` (default) ends it and returns timedOut; `background` leaves it running as a background job and returns Backgrounded with its job id and output so far.',
+    }),
   }),
   output: ShellRunResult,
   error: ShellError,

@@ -45,7 +45,12 @@ export const toolsPlugins = (config: ToolsConfig) => {
       // No project, nothing to resolve in: the operations stay declared and the agent's tool list leaves them out.
       if (project === null) return []
       const participant = Option.getOrNull(yield* Effect.serviceOption(RuntimeDefaults))?.participant
-      const settings: ToolsCoreOptions = { readRoots: config.readRoots, localParticipant: participant, turnContext: { project } }
+      const settings: ToolsCoreOptions = {
+        readRoots: config.readRoots,
+        localParticipant: participant,
+        turnContext: { project },
+        ...(config.shellTimedOutToBackground === undefined ? {} : { shell: { timedOutToBackground: config.shellTimedOutToBackground } }),
+      }
       const plugin = toolsCorePlugin(config.sandbox === undefined ? settings : { ...settings, sandbox: config.sandbox })
       const services = yield* Layer.build(Layer.mergeAll(Workspace.layer(project), ShellJobs.layer))
       return yield* Effect.provide(plugin.setup, services)
