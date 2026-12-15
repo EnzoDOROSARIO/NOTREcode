@@ -219,6 +219,13 @@ const assignmentPattern =
 /** Tokenized URLs (`?token=…`, `&key=…`) would otherwise survive as a query string. */
 const tokenizedUrlPattern = /([?&#](?:token|access_token|key|api_key|auth|sig|signature)=)[^\s&#"')]+/gi
 
+/**
+ * A one-time or verification code named by its label (`verification code 123456`, `one-time code: ABCD-1234`, `code:
+ * ABCD-1234`). The label is the anchor: a bare number (`#1234`, `PR 1234`, `pull/1234`) is never a code.
+ */
+const verificationCodePattern =
+  /\b((?:(?:verification|one[- ]?time|device|login|sign[- ]?in|authentication|confirmation|security|recovery|access)\s+(?:code|pin)|(?:code|pin)\s*[:=：])\s*(?:(?:is|[:=：])\s*)?)([A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{2,8})?|\d{4,12})\b/gi
+
 const escapeRegExp = (literal: string): string => literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 export interface RedactionResult {
@@ -257,6 +264,11 @@ export const redactText = (text: string, literals: readonly string[] = []): Reda
   result = result.replace(tokenizedUrlPattern, (_match, prefix: string) => {
     count++
     return `${prefix}[REDACTED]`
+  })
+  result = result.replace(verificationCodePattern, (match, prefix: string, value: string) => {
+    if (value.startsWith('[REDACTED:')) return match
+    count++
+    return `${prefix}[REDACTED:verification-code]`
   })
   return { text: result, count }
 }

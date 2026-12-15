@@ -38,4 +38,24 @@ describe('redaction', () => {
     expect(result.text).toBe('open https://example.test/run?token=[REDACTED]&job=42')
     expect(result.count).toBe(1)
   })
+
+  it('redacts verification and one-time codes named by their label', () => {
+    const cases: ReadonlyArray<readonly [string, string]> = [
+      ['verification code 123456', 'verification code [REDACTED:verification-code]'],
+      ['one-time code: ABCD-1234', 'one-time code: [REDACTED:verification-code]'],
+      ['enter this device code WXYZ-2345 now', 'enter this device code [REDACTED:verification-code] now'],
+      ['code: ABCD-1234', 'code: [REDACTED:verification-code]'],
+      ['login code is 654321', 'login code is [REDACTED:verification-code]'],
+    ]
+    for (const [input, expected] of cases) {
+      const result = redactText(input, [])
+      expect(result.text).toBe(expected)
+      expect(result.count).toBe(1)
+    }
+  })
+
+  it('never redacts bare PR and issue numbers', () => {
+    for (const input of ['fixes #1234', 'PR 1234 merged', 'see pull/1234', 'issue #123456 closed', 'commit 123456'])
+      expect(redactText(input, [])).toEqual({ text: input, count: 0 })
+  })
 })
