@@ -876,10 +876,11 @@ const styles = {
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
   }),
   // The start group: its auto margin sends what follows to the row's end on a wide header, and gives way to a phone
-  // title that grows (a growing item takes the free width before an auto margin does).
+  // title that grows (a growing item takes the free width before an auto margin does). Its zero basis keeps the row
+  // from breaking on the lead's max-content size in a wide pane, and the container rule lets a narrow pane wrap.
   headerLead: css.class({
     display: 'flex',
-    flex: '0 1 auto',
+    flex: '1 1 0px',
     marginRight: 'auto',
     alignItems: 'center',
     gap: 0.5,
