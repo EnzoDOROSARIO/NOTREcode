@@ -51,6 +51,11 @@ export const ExternalRuntimeOptions = Schema.Struct({
    * Defaults to true; false runs a local turn with only the thread's instructions, where the CLI has a switch for it.
    */
   globalInstructions: Schema.optionalKey(Schema.Boolean),
+  /**
+   * With an account plugin loaded: park a turn that has no usable account as a durable wait for sign-in instead of
+   * failing, and resume the same turn once an account is signed in. Off by default.
+   */
+  waitForSignIn: Schema.optionalKey(Schema.Boolean),
 })
 export type ExternalRuntimeOptions = typeof ExternalRuntimeOptions.Type
 

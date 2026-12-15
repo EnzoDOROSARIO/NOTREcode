@@ -1,4 +1,5 @@
 import { CallerGrant } from '@notrecode/kernel/invocation'
+import { accountsSignedInEvent } from '@notrecode/runtime-contracts/accounts-sign-in'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Secrets } from '@notrecode/models'
 import { Clock, Deferred, Effect, FileSystem, Option, Path, Duration, Record, type Result, Schema, type Scope, Semaphore } from 'effect'
@@ -142,6 +143,13 @@ const refreshConcurrency = 4
 export const makeAccounts = (deps: AccountsDeps) => {
   const local = CliRunners.local(deps.spawner)
   const runnerFor = (account: Account): CliRunner => (account.host === localHost ? local : CliRunners.fleet(account.host))
+
+  /** Wakes turns parked for sign-in once an account is reported signed in; a missing runs plugin is not a failure. */
+  const signalSignedIn = () =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      yield* kernel.invokeEncoded('runs.signal', { event: accountsSignedInEvent }).pipe(Effect.ignore)
+    })
 
   const binaryOf = (driver: Driver) => {
     const override = deps.settings.cli[driver.kind]
@@ -498,7 +506,13 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const account = stored.account
     const checkedAt = yield* Clock.currentTimeMillis
     const recorded = (reading: Omit<AuthStatus, 'account' | 'checkedAt'>) =>
-      Effect.as(deps.store.saveAuth({ account: account.id, checkedAt, ...reading }), { account: account.id, checkedAt, ...reading })
+      Effect.gen(function* () {
+        const status = { account: account.id, checkedAt, ...reading }
+        yield* deps.store.saveAuth(status)
+        if (status.state === 'authenticated') yield* signalSignedIn()
+
+        return status
+      })
     const driver = driverOf(account)
     if (driver === null) {
       if (account.secret === null)
@@ -988,6 +1002,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
         detail: `signed in through ${binary} ${driver.login.join(' ')}`,
         checkedAt,
       })
+      yield* signalSignedIn()
     }
     const checked = yield* status(account.id)
     yield* assertIdentity(account, checked)
@@ -1049,6 +1064,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       detail: state.auth?.state === 'authenticated' ? state.auth.detail : 'signed in (its CLI reported rate limits during a turn)',
       checkedAt: now,
     })
+    yield* signalSignedIn()
     yield* Effect.annotateCurrentSpan({ 'account.id': account.id, 'windows.count': input.windows.length, exhausted: value.exhausted })
 
     return effectiveQuota({ ...(yield* deps.store.state(account.id)), quota: value }, now) ?? value
@@ -1123,6 +1139,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
                   : 'signed in (its CLI answered a usage read)',
             checkedAt: read.success.checkedAt,
           })
+          yield* signalSignedIn()
           return
         }
       }

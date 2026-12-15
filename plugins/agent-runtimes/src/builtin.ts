@@ -50,6 +50,11 @@ export const AgentRuntimesConfig = Schema.Struct({
       "Let Claude Code and OpenCode load your own global instructions (`~/.claude/CLAUDE.md`, `~/.config/opencode/AGENTS.md`) in a turn on this machine. Off runs them with the thread's instructions only (Claude Code then skips every CLAUDE.md); Codex has no switch and always reads `$CODEX_HOME/AGENTS.md`. Default true.",
     default: true,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  waitForSignIn: Schema.Boolean.annotate({
+    description:
+      'Park a turn with no usable account as a durable wait for sign-in instead of failing, and resume the same turn once an account is signed in. Off by default. Default false.',
+    default: false,
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   models: Schema.optionalKey(Schema.Record(Schema.String, Schema.NonEmptyString.annotate({ [settingKindKey]: 'model' }))).annotate({
     description:
       'The model each CLI runs when neither the turn nor its thread names one, by agent id, as the CLI spells it: { "codex": "gpt-6-sol" }. The model picker\'s Default sets it. Unset, a CLI runs its own default.',

@@ -129,6 +129,7 @@ export interface SessionOptions {
         readonly remoteTurnTimeoutMs?: number
         readonly remoteStallMs?: number
         readonly globalInstructions?: boolean
+        readonly waitForSignIn?: boolean
         readonly keeperAttachTimeoutMs?: number
         readonly claudeSessions?: boolean
         readonly claudeIdleMs?: number

@@ -586,6 +586,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               }
             : null,
         globalInstructions: definition.globalInstructions ?? true,
+        waitForSignIn: definition.waitForSignIn === true,
         mcpGateway: yield* McpGateway,
         plainChatRoot: yield* PlainChatRoot,
         publish: event => bus.publish(agentEventsTopic, event),

@@ -5,6 +5,7 @@ import { type InvokeError } from '@notrecode/kernel/errors'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { TerminalNotification } from '@notrecode/inbox/osc'
+import { accountsSignedInEvent } from '@notrecode/runtime-contracts/accounts-sign-in'
 import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { reportHealth } from '@notrecode/observability/health'
 import { activity, approvalDigest, type ApprovalGrantsShape, awaitApproval, RunScope, runsRecord } from '@notrecode/runs'
@@ -203,6 +204,27 @@ const lostSessionPatterns: ReadonlyArray<RegExp> = [
 
 /** True when a CLI's output says the stored session it was asked to resume is gone. */
 export const lostSessionIn = (text: string) => lostSessionPatterns.some(pattern => pattern.test(text))
+/** How many sign-in waits one turn survives before it fails, so a signal that never frees an account cannot spin it. */
+const maxSignInWaits = 8
+
+/** Whether a refusal is about sign-in, the one case a parked turn can resume once an account is signed in. */
+const signInWaitable = (error: ExternalAccountUnavailable) =>
+  /signed[ -]?out|not signed in|sign (?:it|the skipped accounts|an account|in)|accounts\.login/iu.test(`${error.message} ${error.hint}`)
+
+const signInWaitSpec = (error: { readonly message: string; readonly hint: string }) => ({
+  kind: 'event' as const,
+  until: null,
+  event: accountsSignedInEvent,
+  reason: {
+    label: 'Waiting for sign-in',
+    detail: error.message,
+    hint: error.hint,
+    attempt: null,
+    attempts: null,
+    retryNow: accountsSignedInEvent,
+  },
+})
+
 
 const artifactScheme = 'artifact:'
 
@@ -261,6 +283,8 @@ export interface TurnDeps {
   /** Accounts tried per turn when the account plugin reports a refused one (quota, sign-in). */
   readonly accountAttempts: number
   readonly auth: 'cli' | 'oidc'
+  /** Park a turn with no usable account as a durable wait for sign-in instead of failing. */
+  readonly waitForSignIn: boolean
   /** A program run once on the worker, in the run directory, before a remote turn's CLI (`remoteSetup`); absent by default. */
   readonly remoteSetup: ReadonlyArray<string> | undefined
   /** How long a turn on a fleet worker may run before the worker kills its process group. */
@@ -583,26 +607,20 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       if (input.strictQuota !== true) return pinned === null ? { ...request, ...policy } : { ...request, ...policy, requiredAccount: pinned.account }
       return pinned === null ? { ...request, ...policy, strictQuota: true } : { ...request, ...policy, strictQuota: true, requiredAccount: pinned.account }
     }
-    const lease = (exclude: ReadonlyArray<string>) =>
-      accountsLoaded
-        ? kernel.invoke(agentExternalAccount, leaseRequest(exclude)).pipe(
-            withInvocation(as),
-            // The run reason carries only the message, so the way out goes in it too.
-            Effect.catchTag('ExternalAccountUnavailable', error =>
-              Effect.fail(new ExternalAgentFailure({ message: `${error.message}. ${error.hint}`, hint: error.hint })),
-            ),
-          )
-        : boundTurn
-          ? Effect.fail(
-              new ExternalAgentFailure({
-                message:
-                  binding === undefined
-                    ? `a strict ${input.agent} turn has no account plugin, so it cannot prove an account's quota headroom`
-                    : `${input.agent} was bound to ${binding.account} on ${binding.workerId}, and no account plugin is loaded, so that account cannot be leased`,
-                hint: 'Load the account plugin (`notre plugins enable ai-accounts`), sign an account in (`notre accounts login <account>`), then call agent.run again.',
-              }),
-            )
-          : Effect.succeed(noAccount)
+    const lease = (exclude: ReadonlyArray<string>): Effect.Effect<ExternalAccountLease, ExternalAccountUnavailable | InvokeError | ExternalAgentFailure> =>
+      Effect.gen(function* () {
+        if (accountsLoaded) return yield* kernel.invoke(agentExternalAccount, leaseRequest(exclude)).pipe(withInvocation(as))
+        if (boundTurn)
+          return yield* new ExternalAgentFailure({
+            message:
+              binding === undefined
+                ? `a strict ${input.agent} turn has no account plugin, so it cannot prove an account's quota headroom`
+                : `${input.agent} was bound to ${binding.account} on ${binding.workerId}, and no account plugin is loaded, so that account cannot be leased`,
+            hint: 'Load the account plugin (`notre plugins enable ai-accounts`), sign an account in (`notre accounts login <account>`), then call agent.run again.',
+          })
+
+        return noAccount
+      })
 
     /** Why this turn's CLI session is new, in the words the continuation brief opens with. */
     const freshSessionCause = (at: { readonly lost: boolean; readonly to: string | null }) => {
@@ -1336,24 +1354,37 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       /** The CLI said the session it was asked to resume does not exist: the next attempt starts fresh, with the brief. */
       let sessionLost = false
       let refused: ExternalProcessResult | undefined
+      let signInWaits = 0
       while (true) {
         // Re-leased through the same request, so a caller's pinned account, the model and the quota rule stay as asked.
-        const candidate = yield* lease(failed).pipe(
-          Effect.mapError(error =>
+        const candidate = yield* lease(failed).pipe(Effect.result)
+        if (candidate._tag === 'Failure') {
+          const error = candidate.failure
+          if (
+            deps.waitForSignIn &&
+            refused === undefined &&
+            error._tag === 'ExternalAccountUnavailable' &&
+            signInWaitable(error) &&
+            signInWaits < maxSignInWaits
+          ) {
+            signInWaits += 1
+            yield* scope.wait(`sign-in:${signInWaits}`, signInWaitSpec(error))
+            continue
+          }
+          // The run reason carries only the message, so the way out goes in it too.
+          const leaseFailure =
+            error._tag === 'ExternalAccountUnavailable' ? new ExternalAgentFailure({ message: `${error.message}. ${error.hint}`, hint: error.hint }) : error
+          const mapped =
             notDispatched === null
-              ? error
+              ? leaseFailure
               : new ExternalAgentFailure({
                   message: notDispatched.message,
-                  hint: `${notDispatched.hint} The next account could not take the turn either: ${error.message}`,
-                }),
-          ),
-          Effect.result,
-        )
-        if (candidate._tag === 'Failure') {
-          if (refused === undefined) return yield* candidate.failure
+                  hint: `${notDispatched.hint} The next account could not take the turn either: ${leaseFailure.message}`,
+                })
+          if (refused === undefined) return yield* mapped
           // A failed fallback lease must not discard the completed CLI's receipt: Retry would see only a dispatch.
           const reason = (yield* Ref.get(failure)) ?? refused.stderr
-          yield* Ref.set(failure, `${reason}. ${candidate.failure.message}`)
+          yield* Ref.set(failure, `${reason}. ${mapped.message}`)
           return refused
         }
         const leased = candidate.success
@@ -1604,12 +1635,25 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     if (boundTurn) {
       const firstCheck = yield* Clock.currentTimeMillis
       const holds = new Set<number>()
+      let signInWaits = 0
       let check = 1
       while (pinned === null) {
         const admission: QuotaAdmission = yield* admit(check)
         if (admission._tag === 'ready') pinned = admission
-        else if (admission._tag === 'refused') return yield* new ExternalAgentFailure({ message: admission.message, hint: admission.hint })
-        else {
+        else if (admission._tag === 'refused') {
+          if (
+            deps.waitForSignIn &&
+            admission.reason === 'no-account' &&
+            /signed[ -]?out|not signed in|sign (?:it|the skipped accounts|an account|in)|accounts\.login/iu.test(`${admission.message} ${admission.hint}`) &&
+            signInWaits < maxSignInWaits
+          ) {
+            signInWaits += 1
+            yield* scope.wait(`sign-in:${signInWaits}`, signInWaitSpec(admission))
+            check += 1
+            continue
+          }
+          return yield* new ExternalAgentFailure({ message: admission.message, hint: admission.hint })
+        } else {
           // A reset this turn already waited through would spin a plan nobody refreshed: refuse instead of asking again.
           // Every other hold is one durable wait, so a deadline already due settles at once and costs one re-check.
           if (holds.has(admission.until))
