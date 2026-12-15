@@ -164,6 +164,8 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   OpenedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
   /** A queued message's row (or `page.thread.queue`): move, delete, steer with, run next or edit it. */
   ChangedQueue: { id: Schema.String, change: QueueChange },
+  /** The queue was paused or resumed (`page.thread.queue.pause`). */
+  PausedQueue: { paused: Schema.Boolean },
   /** The queue changed, or why not; `edited` is what an edit took out (its words and its files), for the composer. */
   QueueChanged: { error: Schema.String, edited: Schema.NullOr(Schema.Struct({ text: Schema.String, files: Schema.Array(Pending) })) },
   /** A file drag entered the panel, anywhere over the conversation or the composer. */
@@ -205,7 +207,28 @@ class ChangeQueue extends Command.Service<ChangeQueue>()('ChangeQueue', {
 
       return input =>
         Effect.promise(() => import('@notrecode/threads/web/queue-change-run')).pipe(
-          Effect.flatMap(({ runQueueChange }) => runQueueChange(client, dialogs, input)),
+          Effect.flatMap(({ QueueChanges }) => QueueChanges.run(client, dialogs, input)),
+          Effect.map(answer => ThreadPanelMessage.QueueChanged(answer)),
+        )
+    }),
+  )
+}
+
+/**
+ * Pauses or resumes the thread's queue (`agent.queue.pause` / `agent.queue.resume`), loaded with the first change as
+ * `ChangeQueue` is: a refusal answers `QueueChanged` with its words.
+ */
+class PauseQueue extends Command.Service<PauseQueue>()('PauseQueue', {
+  args: { threadId: Schema.String, paused: Schema.Boolean },
+  success: ThreadPanelMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return input =>
+        Effect.promise(() => import('@notrecode/threads/web/queue-change-run')).pipe(
+          Effect.flatMap(({ QueueChanges }) => QueueChanges.pause(client, input)),
           Effect.map(answer => ThreadPanelMessage.QueueChanged(answer)),
         )
     }),
@@ -343,7 +366,7 @@ const FollowTail = Mount.makeStream('FollowTail', { args: { reading: Schema.Null
 export type ThreadPanelMessage = typeof ThreadPanelMessage.Type
 
 /** What every thread panel's Commands need: the page's connection. */
-const layer = Layer.mergeAll(ThreadViewPart.layer, RunControlPart.layer, ChangeQueue.layer.pipe(Layer.provide(PageDialog.layer)))
+const layer = Layer.mergeAll(ThreadViewPart.layer, RunControlPart.layer, ChangeQueue.layer.pipe(Layer.provide(PageDialog.layer)), PauseQueue.layer)
 
 interface ThreadPanelStep {
   readonly model: ThreadPanelModel
@@ -473,6 +496,13 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
         : {
             model,
             commands: [ChangeQueue.make({ threadId: model.threadView.threadId, id: message.id, change: message.change, busy: model.threadView.busy })],
+          },
+    PausedQueue: (message): ThreadPanelStep =>
+      model.threadView.threadId === ''
+        ? { model, commands: [] }
+        : {
+            model,
+            commands: [PauseQueue.make({ threadId: model.threadView.threadId, paused: message.paused })],
           },
     // A failed change says why where a failed send does; an edit puts the words and the files back in the composer.
     QueueChanged: (message): ThreadPanelStep => {
@@ -1492,12 +1522,14 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                         inputs.wrap(
                                           event._tag === 'Change'
                                             ? ThreadPanelMessage.ChangedQueue({ id: event.id, change: event.change })
-                                            : ThreadPanelMessage.GotThreadViewMessage({
-                                                message:
-                                                  event._tag === 'Read'
-                                                    ? ThreadViewMessage.ReadQueue()
-                                                    : ThreadViewMessage.OpenedQueuedImages({ images: event.images }),
-                                              }),
+                                            : event._tag === 'Pause'
+                                              ? ThreadPanelMessage.PausedQueue({ paused: event.paused })
+                                              : ThreadPanelMessage.GotThreadViewMessage({
+                                                  message:
+                                                    event._tag === 'Read'
+                                                      ? ThreadViewMessage.ReadQueue()
+                                                      : ThreadViewMessage.OpenedQueuedImages({ images: event.images }),
+                                                }),
                                         ),
                                     }),
                                   )

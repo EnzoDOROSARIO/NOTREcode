@@ -151,6 +151,8 @@ interface AgentQueueReads {
   move(client: TransportClient, input: { readonly threadId: string; readonly id: string; readonly index: number }): Effect.Effect<unknown, unknown>
   remove(client: TransportClient, input: { readonly threadId: string; readonly id: string }): Effect.Effect<RemovedQueued, unknown>
   send(client: TransportClient, input: { readonly threadId: string; readonly id: string }): Effect.Effect<unknown, unknown>
+  pause(client: TransportClient, input: { readonly threadId: string }): Effect.Effect<unknown, unknown>
+  resume(client: TransportClient, input: { readonly threadId: string }): Effect.Effect<unknown, unknown>
 }
 
 /**
@@ -221,6 +223,8 @@ const empty: AgentReads = {
     move: unavailable,
     remove: () => Effect.succeed({ removed: null }),
     send: unavailable,
+    pause: unavailable,
+    resume: unavailable,
   },
 }
 

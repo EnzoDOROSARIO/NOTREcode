@@ -56,7 +56,7 @@ const filesOf = (client: KernelClient['Service'], parts: ReadonlyArray<QueuedAtt
  * again (an uncertain one, sent only after the person confirms in the page dialog: it may already be in the thread). A
  * refusal is answered as words.
  */
-export const runQueueChange = (
+const runQueueChange = (
   client: KernelClient['Service'],
   dialogs: DialogHost,
   input: { readonly threadId: string; readonly id: string; readonly change: QueueChange; readonly busy: boolean },
@@ -97,11 +97,18 @@ export const runQueueChange = (
   return run.pipe(Effect.catch(error => Effect.succeed({ error: describeError(error), edited: null })))
 }
 
+/** Pauses or resumes a thread's queue through `agent.queue.pause` / `agent.queue.resume`; a refusal is answered as words. */
+const runQueuePause = (client: KernelClient['Service'], input: { readonly threadId: string; readonly paused: boolean }): Effect.Effect<Changed> =>
+  (input.paused ? agentReads.of().queue.pause(client, { threadId: input.threadId }) : agentReads.of().queue.resume(client, { threadId: input.threadId })).pipe(
+    Effect.as<Changed>({ error: '', edited: null }),
+    Effect.catch(error => Effect.succeed({ error: describeError(error), edited: null })),
+  )
+
 /**
  * Every still-queued message steered into the running turn, top first (dshfiles' Cmd+Enter on an empty draft): they join
  * the turn's next step instead of each opening a turn of its own.
  */
-export const steerQueued = (client: KernelClient['Service'], threadId: string): Effect.Effect<void, unknown> =>
+const steerQueued = (client: KernelClient['Service'], threadId: string): Effect.Effect<void, unknown> =>
   Effect.flatMap(agentReads.of().queue.list(client, { threadId }), listed =>
     Effect.forEach(
       listed.filter(queued => queued.state === 'queued'),
@@ -109,3 +116,10 @@ export const steerQueued = (client: KernelClient['Service'], threadId: string): 
       { discard: true },
     ),
   )
+
+/** The queue's calls the panel and the composer run: one change, pause or resume, and steering every queued message. */
+export class QueueChanges {
+  static readonly run = runQueueChange
+  static readonly pause = runQueuePause
+  static readonly steer = steerQueued
+}

@@ -46,9 +46,10 @@ const Drag = Schema.Union([
 type Drag = typeof Drag.Type
 
 export const QueueMessage = UiSchema.TaggedEnum({
-  Loaded: { messages: Schema.Array(QueuedMessage) },
+  Loaded: { messages: Schema.Array(QueuedMessage), paused: Schema.Boolean },
   Failed: { message: Schema.String },
   Toggled: {},
+  PauseToggled: {},
   Pressed: { id: Schema.String, change: QueueChange },
   Dragged: { drag: Drag },
   /** A row's "N images" or one of its @ImageN names: the gallery opens on that picture. */
@@ -63,6 +64,8 @@ export const QueueEvents = UiSchema.TaggedEnum({
   OpenImages: { images: Schema.Array(QueuedImage) },
   /** The stored queue was read again: the panel's answered pending rows can go. */
   Read: {},
+  /** The header's pause button: pause the thread's queue, or resume it. */
+  Pause: { paused: Schema.Boolean },
 })
 
 /** A queued message's pictures in the order its words name them, `first` leading. */
@@ -102,6 +105,8 @@ const segmentsOf = (queued: QueuedMessage) => {
 
 const QueueModel = Schema.Struct({
   messages: Schema.Array(QueuedMessage),
+  /** A person paused the thread's queue: nothing moves it but a resume or a Send now. */
+  paused: Schema.Boolean,
   error: Schema.String,
   /** The header's fold: the rows hide, the header stays. */
   folded: Schema.Boolean,
@@ -113,11 +118,11 @@ const watchQueue = ([threadId]: readonly [string, string]) =>
   Stream.fromEffect(
     KernelClient.use(client =>
       client.invoke(agentQueueList, { threadId }).pipe(
-        Effect.map(found => QueueMessage.Loaded({ messages: found.messages })),
+        Effect.map(found => QueueMessage.Loaded({ messages: found.messages, paused: found.paused })),
         Effect.catch(error =>
           Effect.succeed(
             unlessNotExposed<typeof QueueMessage.Type>(error, {
-              quiet: QueueMessage.Loaded({ messages: [] }),
+              quiet: QueueMessage.Loaded({ messages: [], paused: false }),
               failed: said => QueueMessage.Failed({ message: `Could not read the queue: ${said}` }),
             }),
           ),
@@ -208,13 +213,13 @@ const action = css.class({
 })
 
 const styles = {
+  headerRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, width: '100%', paddingInline: 1.5 }),
   header: css.class({
     display: 'flex',
+    flex: 1,
     alignItems: 'center',
     gap: 1,
-    width: '100%',
     minHeight: '36px',
-    paddingInline: 1.5,
     border: 0,
     backgroundColor: 'transparent',
     color: 'fg-muted',
@@ -224,8 +229,28 @@ const styles = {
     cursor: 'pointer',
     _hover: { color: 'fg' },
   }),
-  count: css.class({ color: 'fg', fontWeight: 'medium' }),
-  hint: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
+  headerAction: css.class({ flex: 'none', phone: { width: '44px', height: '44px' } }),
+  status: css.class({ color: 'fg-muted', fontWeight: 'medium' }),
+  /** A paused queue's status line: neutral, never red (a person paused it). */
+  pausedStatus: css.class({ color: 'warning', fontWeight: 'medium' }),
+  /** Resume is a text button beside the paused status line, its label kept on a phone. */
+  resume: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    gap: 0.5,
+    minHeight: '28px',
+    paddingInline: 1,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'warning',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+  }),
   fold: css.class({ marginLeft: 'auto' }),
   /** After Stop: one line that says why nothing went out, and the one step that sends it. */
   paused: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingInline: 1.5, paddingBottom: 0.5, color: 'fg-muted', fontSize: 'sm' }),
@@ -389,16 +414,17 @@ const QueueDef = Html.component({ name: 'Queue', props: QueueProps, model: Queue
 
 /** The queue part on Effect UI: its read goes through the page's connection, provided by the panel at mount. */
 export const Queue = QueueDef.make({
-  init: $ => $.set({ messages: [], error: '', folded: false, drag: null }),
+  init: $ => $.set({ messages: [], paused: false, error: '', folded: false, drag: null }),
   subscriptions: $ => [Subscription.make('queue', [$.props.threadId, $.props.version] as const, watchQueue)],
   update: {
     // Only an answered pending row waits for a read: the panel hears of one then, and of none otherwise.
-    Loaded: ($, { messages }) => {
-      const loaded = $.evolve({ messages, error: '' })
+    Loaded: ($, { messages, paused }) => {
+      const loaded = $.evolve({ messages, paused, error: '' })
       return $.props.pending.some(entry => entry.settled) ? loaded.emit(QueueEvents.Read()) : loaded
     },
     Failed: ($, { message }) => $.evolve({ error: message }),
     Toggled: $ => $.evolve({ folded: !$.model.folded }),
+    PauseToggled: $ => $.emit(QueueEvents.Pause({ paused: !$.model.paused })),
     Pressed: ($, { id, change }) => {
       if (change._tag === 'Move') {
         const index = Math.min(change.index, Math.max(0, $.model.messages.length - 1))
@@ -425,7 +451,7 @@ export const Queue = QueueDef.make({
   },
   view: (h, model) => {
     const pending = pendingRows(h.props.pending, model.messages)
-    if (model.messages.length === 0 && pending.length === 0 && model.error === '') return h.div.attr('data-part', 'queue')
+    if (model.messages.length === 0 && pending.length === 0 && model.error === '' && !model.paused) return h.div.attr('data-part', 'queue')
     const count = model.messages.length + pending.length
     const last = count - 1
     const top = model.messages[0]
@@ -445,6 +471,7 @@ export const Queue = QueueDef.make({
                 .children('Send now'),
             )
         : null
+    const status = model.paused ? `Paused · ${count} queued` : `${count} queued · top runs first`
     /** A queued message's words, each @ImageN it carries drawn as the composer draws it. */
     const wordsOf = (queued: QueuedMessage) =>
       segmentsOf(queued).map(segment =>
@@ -606,19 +633,37 @@ export const Queue = QueueDef.make({
       .attr('data-version', h.props.version)
       .attr('aria-label', 'Queued messages')
       .children(
-        h.button
-          .attr('type', 'button')
-          .class(classes(styles.header, phoneTargets))
-          .attr('data-part', 'queue-header')
-          .attr('aria-expanded', model.folded ? 'false' : 'true')
-          .on('click', QueueMessage.Toggled())
-          .children(
-            h.span.class(iconMasks.queue).attr('aria-hidden', 'true'),
-            h.span.class(styles.count).children(`${count} queued`),
-            h.span.class(styles.hint).children('top runs first'),
-            h.span.class(classes(styles.fold, model.folded ? iconMasks.chevronDown : stackIcons.chevronUp)).attr('aria-hidden', 'true'),
-            h.span.class(srOnly).children(model.folded ? 'Show the queue' : 'Fold the queue'),
-          ),
+        h.div.class(styles.headerRow).children(
+          h.button
+            .attr('type', 'button')
+            .class(classes(styles.header, phoneTargets))
+            .attr('data-part', 'queue-header')
+            .attr('aria-expanded', model.folded ? 'false' : 'true')
+            .on('click', QueueMessage.Toggled())
+            .children(
+              h.span.class(iconMasks.queue).attr('aria-hidden', 'true'),
+              h.span.class(model.paused ? styles.pausedStatus : styles.status).children(status),
+              h.span.class(classes(styles.fold, model.folded ? iconMasks.chevronDown : stackIcons.chevronUp)).attr('aria-hidden', 'true'),
+              h.span.class(srOnly).children(model.folded ? 'Show the queue' : 'Fold the queue'),
+            ),
+          model.paused
+            ? h.button
+                .attr('type', 'button')
+                .class(classes(styles.resume, phoneTargets))
+                .attr('data-queue-action', 'resume')
+                .attr('aria-label', 'Resume the queue')
+                .attr('data-tip', 'Resume the queue')
+                .on('click', QueueMessage.PauseToggled())
+                .children(h.span.class(iconMasks.play).attr('aria-hidden', 'true'), 'Resume')
+            : h.button
+                .attr('type', 'button')
+                .class(classes(action, styles.headerAction, phoneTargets))
+                .attr('data-queue-action', 'pause')
+                .attr('aria-label', 'Pause the queue')
+                .attr('data-tip', 'Pause the queue')
+                .on('click', QueueMessage.PauseToggled())
+                .children(h.span.class(iconMasks.pause).attr('aria-hidden', 'true')),
+        ),
         paused,
         !model.folded &&
           h.ul

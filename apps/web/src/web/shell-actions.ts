@@ -2001,6 +2001,23 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     },
   }),
   action({
+    name: 'thread.queue.pause',
+    // The queue card reads the queue again: its header shows the pause and its button flips to resume.
+    affects: ['thread.queue', WebPaths.composer],
+    when: WebWhen.focused,
+    paletteless: 'it needs the pause or the resume: the queue card’s header button above the composer runs it',
+    title: 'Pause or resume the queue',
+    description:
+      "Pauses or resumes the focused thread's queue: while paused, a completed turn, the boot recovery and an add leave it alone, while Send now still sends. Run only when the user asked.",
+    input: Schema.Struct({ paused: Schema.Boolean }),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (thread.threadView.threadId === '') return 'The new-thread page has no queue yet: send a message first.'
+      return [call.m.GotThreadsMessage({ key: call.model.currentPanel, message: ThreadPanelMessage.PausedQueue({ paused: call.input.paused }) })]
+    },
+  }),
+  action({
     name: 'run.interrupt',
     affects: [WebPaths.items(WebItems.runs)],
     when: WebWhen.listed(WebItems.runs),

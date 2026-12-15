@@ -157,6 +157,10 @@ describe('two thread panels', () => {
       [],
     )
 
+    const paused = ThreadPanelPart.update(busy, ThreadPanelMessage.PausedQueue({ paused: true }))
+    assert.strictEqual(paused.commands[0]?.name, 'PauseQueue')
+    assert.deepStrictEqual(argsOf(paused.commands[0]), { threadId: 't1', paused: true })
+
     const changed = ThreadPanelPart.update(busy, ThreadPanelMessage.QueueChanged({ error: '', edited: null })).model
     assert.strictEqual(changed.queue, busy.queue + 1, 'the queue part reads again')
     const typed = ThreadPanelPart.update(busy, toView(ThreadViewMessage.UpdatedDraft({ value: 'draft first' }))).model

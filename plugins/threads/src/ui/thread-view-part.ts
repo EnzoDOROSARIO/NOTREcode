@@ -1377,8 +1377,8 @@ class SteerQueued extends Command.Service<SteerQueued>()('SteerQueued', {
       return ({ threadId }) =>
         Effect.gen(function* () {
           // The queue's contract loads with the queue's own changes (`queue-change-run.ts`), not with the page.
-          const { steerQueued } = yield* Effect.promise(() => import('@notrecode/threads/web/queue-change-run'))
-          yield* steerQueued(client, threadId)
+          const { QueueChanges } = yield* Effect.promise(() => import('@notrecode/threads/web/queue-change-run'))
+          yield* QueueChanges.steer(client, threadId)
 
           return ThreadViewMessage.QueuedMessage()
         }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: `Could not steer the queue: ${describeError(error)}` }))))

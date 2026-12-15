@@ -33,6 +33,7 @@ type QueueEvent =
   | { readonly _tag: 'Change'; readonly id: string; readonly change: QueueChange }
   | { readonly _tag: 'OpenImages'; readonly images: ReadonlyArray<QueuedImage> }
   | { readonly _tag: 'Read' }
+  | { readonly _tag: 'Pause'; readonly paused: boolean }
 
 /** A draft this page pressed into the queue, drawn as a pending row until the card reads it back. */
 interface PendingQueued {

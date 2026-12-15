@@ -91,6 +91,8 @@ const views: AgentReads = {
         Effect.map(client.invoke(queue.agentQueueRemove, input), answer => ({ removed: answer.removed === null ? null : queued(answer.removed) })),
       ),
     send: (client, input) => Effect.flatMap(queueContracts(), queue => client.invoke(queue.agentQueueSend, input)),
+    pause: (client, input) => Effect.flatMap(queueContracts(), queue => client.invoke(queue.agentQueuePause, input)),
+    resume: (client, input) => Effect.flatMap(queueContracts(), queue => client.invoke(queue.agentQueueResume, input)),
   },
 }
 
