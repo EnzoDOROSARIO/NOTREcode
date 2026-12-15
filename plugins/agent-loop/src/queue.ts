@@ -115,10 +115,6 @@ const decodeAttachments = Schema.decodeUnknownOption(Schema.fromJsonString(Schem
 const encodeAttachments = Schema.encodeSync(Schema.fromJsonString(Schema.Array(MessagePart)))
 const attachmentsOf = (row: Row): ReadonlyArray<MessagePart> => (row.attachments === null ? [] : Option.getOrElse(decodeAttachments(row.attachments), () => []))
 
-/** The request a turn was started with, read loosely: the agent its next turn keeps. */
-const TurnRequest = Schema.Struct({ agent: Schema.optionalKey(Schema.String) })
-const decodeTurnRequest = Schema.decodeUnknownOption(TurnRequest)
-
 /** A wake run's input (agent-runtimes): it reads a background task's late output, never the thread's new input. */
 const decodeWakeTurn = Schema.decodeUnknownOption(Schema.Struct({ wake: Schema.Struct({ keeperId: Schema.String }) }))
 const externalPrefix = 'agent.external.'
@@ -281,25 +277,17 @@ export const queueContributions = Effect.gen(function* () {
       const attachments = attachmentsOf(row)
       const parts: ReadonlyArray<MessagePart> = row.text === '' ? attachments : [{ _tag: 'Text', text: row.text }, ...attachments]
       const last = yield* lastTurn(row.thread_id)
-      /** Posts the whole message, pictures included, then starts the turn that answers it on the last turn's agent and the thread's route. */
+      /**
+       * Posts the whole message, pictures included, then starts the turn that answers it on the thread's agent and route
+       * (owner 2026-12-15: both stick to the thread). A thread a CLI runtime served keeps that runtime: its turns are
+       * not the loop's, so no `agent-loop.agent` names it.
+       */
       const postAndRun = (previous: Option.Option<{ readonly runId: string; readonly kind: string }>) =>
         Effect.gen(function* () {
-          const request = Option.isNone(previous)
-            ? {}
-            : yield* kernel
-                .invoke(runsGet, { runId: previous.value.runId })
-                .pipe(Effect.map(detail => Option.getOrElse(decodeTurnRequest(detail.input), () => ({}))))
-          const agent =
-            'agent' in request && request.agent !== undefined
-              ? request.agent
-              : Option.isSome(previous) && previous.value.kind.startsWith(externalPrefix)
-                ? previous.value.kind.slice(externalPrefix.length)
-                : undefined
+          const agent = Option.isSome(previous) && previous.value.kind.startsWith(externalPrefix) ? previous.value.kind.slice(externalPrefix.length) : undefined
           const message = yield* kernel.invoke(messagesSend, { thread: row.thread_id, parts }).pipe(posted)
           yield* awaitAnswer(row.thread_id, message.seq)
 
-          // The model is the thread's route alone (council 2026-12-15): the last turn's bare model would drop its account
-          // and effort, and outvote a pick made since.
           const threadId = row.thread_id
           const turn: typeof agentRun.input.Type = agent === undefined ? { threadId } : { threadId, agent }
           return (yield* kernel.invoke(agentRun, turn).pipe(posted)).runId

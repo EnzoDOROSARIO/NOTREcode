@@ -1,6 +1,6 @@
 import { CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { runsGet, runsList, runsSignal, runsStart } from '@notrecode/runs'
+import { runsSignal, runsStart } from '@notrecode/runs'
 import { Clock, Effect, Match, Option, Schema, type Scope } from 'effect'
 import {
   type Fire,
@@ -29,8 +29,6 @@ const triggerParticipant = (trigger: Trigger): Participant => ({
   onBehalfOf: trigger.creator ?? { id: trigger.createdBy, kind: trigger.createdBy.startsWith('agent:') ? 'agent' : 'human' },
 })
 
-const TurnInput = Schema.Struct({ agent: Schema.optionalKey(Schema.String) })
-const decodeTurnInput = Schema.decodeUnknownOption(TurnInput)
 const AgentRunOutput = Schema.Struct({ runId: Schema.String, started: Schema.Boolean, state: Schema.String, messageId: Schema.optionalKey(Schema.String) })
 const decodeAgentRun = Schema.decodeUnknownEffect(AgentRunOutput)
 const toJson = Schema.decodeUnknownEffect(Schema.Json)
@@ -95,21 +93,6 @@ export const makePipeline = (options: {
 }): Pipeline => {
   const store = options.store
 
-  const none: typeof TurnInput.Type = {}
-  /**
-   * The agent that last ran on the thread, so a wake resumes the same agent unless the action names one. The model is
-   * the action's, else the thread route alone (council 2026-12-15), never the last turn's bare model.
-   */
-  const lastAgent = (threadId: string) =>
-    Effect.gen(function* () {
-      const kernel = yield* Kernel
-      const [run] = yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId, limit: 1 })
-      if (run === undefined) return none
-      const detail = yield* kernel.invoke(runsGet, { runId: run.runId })
-
-      return Option.getOrElse(decodeTurnInput(detail.input), () => none)
-    }).pipe(Effect.orElseSucceed(() => none))
-
   /** One action of a fire that is not `Steps`: the effect that runs for it. */
   const actStep = (trigger: Trigger, action: StepAction, context: Json, produced: (subject: string) => Effect.Effect<void>) =>
     Effect.gen(function* () {
@@ -131,8 +114,8 @@ export const makePipeline = (options: {
                 },
               },
             ] satisfies Json
-            const remembered = yield* lastAgent(wake.threadId)
-            const agent = wake.agent ?? remembered.agent
+            // What the action names, else the thread's agent and route (owner 2026-12-15: both stick to the thread).
+            const agent = wake.agent
             const model = wake.model
             // agent.run posts the wake only once the turn starts or joins one, so a refused wake leaves no message behind.
             const started = yield* kernel

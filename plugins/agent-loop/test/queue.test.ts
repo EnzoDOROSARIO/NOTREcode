@@ -632,6 +632,32 @@ describe('the message queue', () => {
     }),
   )
 
+  // Owner 2026-12-15: the thread's agent is the only agent a queued message runs; a pick made since the last turn wins.
+  live("a queued message runs the thread's agent, not the agent the last turn ran", () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const agents = [
+        { id: 'reviewer', model },
+        { id: 'writer', model },
+      ]
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, config: true, agentLoop: { agents }, turns: [{ text: ['first done'] }, { text: ['second done'] }] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'agent' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'reviewer', wait: true })
+          yield* kernel.invoke(configSet, { key: 'agent-loop.agent', value: 'writer', scope: 'thread', thread: thread.id })
+          const done = yield* nextCompleted('')
+          yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })
+          yield* Fiber.join(done)
+          const [last] = yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId: thread.id, limit: 1 })
+          assert.include(JSON.stringify((yield* kernel.invoke(runsGet, { runId: last?.runId ?? '' })).input), '"agent":"writer"')
+        }),
+      )
+    }),
+  )
+
   // Owner 2026-12-15 (thread dbe0ea6f): Send now on a Claude Code turn that hung `running` only moved the message to the
   // end of the queue, so nothing the person did sent it; stopping the turn was the way out.
   live('Send now on a turn that reads nothing mid-turn keeps the message in its place and names Stop; after a stop it sends', () =>

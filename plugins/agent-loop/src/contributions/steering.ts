@@ -31,9 +31,9 @@ export const steeringDomain: ContributionDomain = {
             yield* sources.steering.queue({ runId: detail.runId, threadId: turn.threadId, messageId: message.id, seq: message.seq, mode })
             const state = (yield* kernel.invoke(runsGet, { runId: detail.runId })).state
             if (activeStates.some(candidate => candidate === state)) return { runId: detail.runId, ...sent, delivered: 'next-step' as const }
-            // A new turn on the same agent and the thread's route (council 2026-12-15): a model the last turn was named
-            // is the thread's route already (sticky), and a pick made since wins over it.
-            const started = yield* kernel.invoke(agentRun, { threadId: turn.threadId, agent: turn.agent })
+            // A new turn on the thread's agent and route (council 2026-12-15): an agent or model the last turn was named
+            // is the thread's already (sticky), and a pick made since wins over it.
+            const started = yield* kernel.invoke(agentRun, { threadId: turn.threadId })
 
             return {
               runId: started.runId,

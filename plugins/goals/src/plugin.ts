@@ -74,8 +74,6 @@ const goalsUi = contributeUi({ plugin: 'goals', entries: [goalsPanel, goalRowIte
 const activeStates: ReadonlyArray<RunState> = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
 const triggerPrefix = 'goal-'
 
-const TurnInput = Schema.Struct({ agent: Schema.optionalKey(Schema.String) })
-const decodeTurnInput = Schema.decodeUnknownOption(TurnInput)
 const AgentRunOutput = Schema.Struct({ runId: Schema.String })
 const decodeAgentRun = Schema.decodeUnknownEffect(AgentRunOutput)
 
@@ -253,21 +251,6 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           return Option.flatMap(DecisionAdvice.reasoned(answer.value), verdict => (verdict.verdict === 'pass' ? Option.some(verdict.reason) : Option.none()))
         }).pipe(Effect.withSpan('goal stall advice', { attributes: { goalId: stored.goal.id } }))
 
-      /**
-       * The agent of the thread's last turn, so every round runs with the agent the person chose. The model is the thread
-       * route alone (council 2026-12-15): the last turn's bare model dropped its account and effort and outvoted a pick
-       * made since.
-       */
-      const lastTurn = (threadId: string) =>
-        Effect.gen(function* () {
-          const kernel = yield* Kernel
-          const [run] = yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId, limit: 1 })
-          if (run === undefined) return {}
-          const detail = yield* kernel.invoke(runsGet, { runId: run.runId })
-
-          return Option.getOrElse(decodeTurnInput(detail.input), () => ({}))
-        }).pipe(Effect.orElseSucceed(() => ({})))
-
       const activeTurn = (threadId: string) =>
         Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(runsList, { kind: 'agent.turn', threadId, states: [...activeStates], limit: 1 })).pipe(
           Effect.map(runs => Option.fromUndefinedOr(runs[0])),
@@ -407,10 +390,8 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                     refused(`round ${round} could not be posted: ${error._tag}`, 'Check the thread (notre threads show), then resume the goal.'),
                   ),
                 )
-              const turn = yield* lastTurn(stored.goal.threadId)
-              const started = yield* kernel
-                .invokeEncoded('agent.run', { threadId: stored.goal.threadId, ...turn })
-                .pipe(Effect.flatMap(decodeAgentRun), Effect.result)
+              // The thread's agent and route alone (owner 2026-12-15: both stick to the thread), never the last turn's.
+              const started = yield* kernel.invokeEncoded('agent.run', { threadId: stored.goal.threadId }).pipe(Effect.flatMap(decodeAgentRun), Effect.result)
               if (started._tag === 'Failure') {
                 const detail = detailOf(started.failure)
                 const denied = detail.tag === 'OperationDenied' || detail.tag === 'ApprovalRequired'

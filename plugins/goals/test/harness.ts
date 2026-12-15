@@ -46,6 +46,8 @@ export const session = <A, E>(input: {
   readonly unrouted?: boolean
   /** The default agent's definition, on the scripted model (a goal round runs only on a model its thread or agent names); by default it has the goal tools always loaded. */
   readonly agent?: { readonly tools: ReadonlyArray<string>; readonly deferredTools?: ReadonlyArray<string>; readonly deferred?: 'always' }
+  /** More agents beside the default one, by id, each on the scripted model. */
+  readonly agents?: ReadonlyArray<string>
   readonly use: Effect.Effect<A, E, Kernel | Scope.Scope | SqlClient.SqlClient>
 }) => {
   const extra = [
@@ -78,6 +80,7 @@ export const session = <A, E>(input: {
               ...(input.unrouted === true ? {} : { model: 'scripted/default' }),
               ...(input.agent ?? { tools: ['goals.get', 'goals.complete', 'goals.block', 'goals.extend'] }),
             },
+            ...(input.agents ?? []).map(id => ({ id, model: 'scripted/default' })),
           ],
         }),
       ],

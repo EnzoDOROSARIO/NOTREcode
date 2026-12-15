@@ -39,7 +39,16 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
       config: AgentLoopSettings,
       threadSettings: ThreadSettings.fields,
       threadOnlySettings: ThreadSettings.threadOnlyFields,
-      plugins: () => [agentLoopPlugin({ defaultModel: 'scripted/default', agents: [{ id: 'default', tools: [] }] })],
+      plugins: () => [
+        agentLoopPlugin({
+          defaultModel: 'scripted/default',
+          agents: [
+            { id: 'default', tools: [] },
+            { id: 'reviewer', model: 'scripted/default', tools: [] },
+            { id: 'writer', model: 'scripted/default', tools: [] },
+          ],
+        }),
+      ],
     }),
   ]
   const runtime = local({
@@ -166,6 +175,28 @@ describe('wake', () => {
           const started = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.String }))(fire.result)
           const input = (yield* kernel.invoke(runsGet, { runId: started.runId })).input
           assert.include(JSON.stringify(input), '"model":"scripted/b"')
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect("a wake runs the thread's agent, not the agent the thread's last turn ran", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'agent' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'reviewer', wait: true })
+          // Owner 2026-12-15: the thread's agent is a wake's only agent unless the wake names one; a pick made since wins.
+          yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.agent', value: 'writer', scope: 'thread', thread: thread.id })
+          const woken = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the deploy.' })
+          const fire = yield* kernel.invoke(triggersFire, { id: woken.trigger.id })
+          const started = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.String }))(fire.result)
+          assert.include(JSON.stringify((yield* kernel.invoke(runsGet, { runId: started.runId })).input), '"agent":"writer"')
         }),
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

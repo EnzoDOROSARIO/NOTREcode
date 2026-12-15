@@ -414,6 +414,37 @@ describe('goals', () => {
   )
 
   it.live(
+    "a round runs the thread's agent, not the agent the thread's last turn ran",
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          yield* session({
+            home,
+            agents: ['reviewer', 'writer'],
+            script: () => ({ text: ['working'] }),
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* supervise(kernel)
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'agent' })
+              yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+              yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'reviewer', wait: true })
+              // Owner 2026-12-15: the thread's agent is a goal round's only agent; a pick made since the last turn wins.
+              yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.agent', value: 'writer', scope: 'thread', thread: thread.id })
+              yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'One round.', maxRounds: 1 })
+              yield* goalWhere(kernel, thread.id, goal => goal.phase !== 'active')
+              const agents = (yield* kernel.invoke(messagesList, { thread: thread.id, limit: 200 })).messages.flatMap(message =>
+                message.author.kind === 'agent' ? [message.author.id] : [],
+              )
+              assert.strictEqual(agents.at(-1), 'agent:writer')
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
     'a round on a thread nothing picked a model for pauses the goal with the way to pick one',
     () =>
       live(
