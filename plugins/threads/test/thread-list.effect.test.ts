@@ -501,6 +501,31 @@ describe('the thread list empty drafts', () => {
     }),
   )
 
+  // Owner 2026-12-15: past the hundredth loaded row no facts were read, so a settled thread stayed under Idle and a
+  // subagent's thread was drawn as a root row.
+  it.effect('scene: rows past the hundredth read their facts too: a settled one sits under Done, a subagent under its parent', () =>
+    Effect.gen(function* () {
+      const recent = Array.from({ length: 100 }, (_, index) => thread(`recent-${index}`, 1_000 - index))
+      const threads = [...recent, thread('old-settled', 2), thread('old-sub', 1)]
+      const s = yield* loadedScene(threads, { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', [threads.map(each => each.id).join(','), 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            ...recent.map(each => fact(each.id, false)),
+            { ...fact('old-settled', false), settled: true },
+            { ...fact('old-sub', false), parent: 'recent-0' },
+          ],
+        }),
+      )
+      // Done is folded: only the settled row puts it there.
+      s.expect(Locator.attr('data-section', 'done')).toExist()
+      s.expect(Locator.attr('data-thread', 'old-settled')).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'recent-99'))).toExist()
+      s.expect(Locator.attr('data-thread', 'old-sub')).toBeAbsent()
+    }),
+  )
+
   // QA 2026-12-11 codex-b row I: the header said Failed while the sidebar drew the thread under Idle.
   it.effect('scene: a thread whose last turn failed sits under Failed until it is marked done', () =>
     Effect.gen(function* () {

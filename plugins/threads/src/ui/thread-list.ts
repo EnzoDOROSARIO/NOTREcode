@@ -16,7 +16,7 @@ import {
   threadsUnarchive,
   threadsWatch,
 } from '../contracts.ts'
-import { Clock, Duration, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
+import { Array, Clock, Duration, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { ThreadGlyph } from './thread-glyph.ts'
@@ -146,18 +146,24 @@ const readKnownProjects = (_version: number) =>
     }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.ReceivedKnownProjects({ paths: [] })))),
   )
 
+/** The most rows one `threads.facts` call takes (its input's max length). */
+const factsBatch = 100
+
 /**
- * The facts of the rows on the page, read again when the page or a turn changes (`version`). A subscription rather than
- * a Command: a read the page did not ask a person for, so a scene that resolves pages never has to answer it.
+ * The facts of every loaded row, read again when the pages or a turn change (`version`), in calls of `factsBatch`: a row
+ * past the first hundred without facts drew under Idle and outside its parent. A subscription rather than a Command: a
+ * read the page did not ask a person for, so a scene that resolves pages never has to answer it.
  */
 const readFacts = (input: readonly [string, number]) =>
   Stream.fromEffect(
     Effect.gen(function* () {
       if (input[0] === '') return ThreadListMessage.LoadedFacts({ facts: [] })
       const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
-      const found = yield* KernelClient.use(client => client.invoke(contracts.threadsFacts, { threads: input[0].split(',') }))
+      const found = yield* Effect.forEach(Array.chunksOf(input[0].split(','), factsBatch), threads =>
+        KernelClient.use(client => client.invoke(contracts.threadsFacts, { threads })),
+      )
 
-      return ThreadListMessage.LoadedFacts({ facts: found.facts })
+      return ThreadListMessage.LoadedFacts({ facts: found.flatMap(batch => batch.facts) })
     }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedFacts({ facts: [] })))),
   )
 
@@ -1607,17 +1613,7 @@ const makeThreadList = (compact: boolean) =>
         [$.model.project, `${$.model.factsVersion}:${$.model.threads.length}:${$.model.threads[0]?.updatedAt ?? 0}`] as const,
         readCounts,
       ),
-      Subscription.make(
-        'facts',
-        [
-          $.model.threads
-            .slice(0, 100)
-            .map(thread => thread.id)
-            .join(','),
-          $.model.factsVersion,
-        ] as const,
-        readFacts,
-      ),
+      Subscription.make('facts', [$.model.threads.map(thread => thread.id).join(','), $.model.factsVersion] as const, readFacts),
       Subscription.make(
         'hosts',
         [[...new Set($.model.threads.map(thread => ThreadRow.hostOf(thread.id)).filter(host => host !== ''))].join(','), $.model.factsVersion] as const,
