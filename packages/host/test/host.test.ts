@@ -71,4 +71,17 @@ describe('Host', () => {
       assert.isFalse(yield* nodeHost.isGroupAlive(4_194_305))
     }),
   )
+
+  // 0 is the caller's own group on macOS and Linux and the caller itself on Windows: a pid nobody knows yet must never
+  // terminate the process that asks (this test would end the test runner if it did).
+  it.effect('never treats pid 0 or a negative pid as a process', () =>
+    Effect.gen(function* () {
+      for (const pid of [0, -1, Number.NaN]) {
+        assert.isFalse(yield* nodeHost.isAlive(pid))
+        assert.isFalse(yield* nodeHost.isGroupAlive(pid))
+        assert.strictEqual((yield* Effect.flip(nodeHost.signal({ pid, signal: 'SIGTERM' })))._tag, 'HostSignalFailed')
+        assert.strictEqual((yield* Effect.flip(nodeHost.signalGroup({ pid, signal: 'SIGKILL' })))._tag, 'HostSignalFailed')
+      }
+    }),
+  )
 })

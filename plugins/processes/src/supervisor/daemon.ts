@@ -252,7 +252,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
               yield* Deferred.succeed(gate, { _tag: 'Spawned' })
             })
           const size = request.terminal
-          const exit = yield* Effect.exit(
+          const exit = yield* Effect.exit<number, unknown, Env>(
             size === null
               ? runSession({
                   command: request.command,

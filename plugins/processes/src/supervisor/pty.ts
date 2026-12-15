@@ -1,9 +1,11 @@
-import { Duration, Effect, Schema } from 'effect'
+import { Host } from '@notrecode/host'
+import { PortableCommands, type ShellWords } from '@notrecode/host/portable-commands'
+import { Duration, Effect, FileSystem, Path, Schedule, Schema } from 'effect'
 
 /**
  * The supervisor's one door to a pseudo-terminal. `effect/process` spawns pipes, never a terminal, so a shell that needs
  * line editing, colours and a size gets one from the runtime it runs in. On Node that is the prebuilt `@lydell/node-pty`
- * (darwin and linux binaries, no install script), imported only here and only when a terminal starts: a supervisor that
+ * (darwin, linux and win32 binaries, no install script; ConPTY on Windows), imported only here and only when a terminal starts: a supervisor that
  * never opens one never loads the addon. Listed in `packages/transport/test/no-node-imports.test.ts`. On Bun (the release
  * binary and its supervisor) it is Bun's own PTY, `Bun.spawn({ terminal })`: node-pty loads there but loses the session's
  * output (oven-sh/bun#25822, `test/pty-runtime.system.test.ts`), and a binary has no platform package beside it anyway.
@@ -34,6 +36,22 @@ interface PtyOptions {
 }
 
 const terminalEnv = (env: Readonly<Record<string, string>>) => ({ ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor' })
+
+/**
+ * The program that runs the session's command and the environment it gets: `/bin/sh -c` on macOS and Linux; on Windows
+ * the shell `shell: true` runs everywhere else in notrecode (Git for Windows' bash, else PowerShell), so a terminal and
+ * a supervised process agree. Git Bash started from Windows has no `SHELL`, so a login terminal (`exec "${SHELL:-…}" -l`)
+ * is given bash rather than the bare `sh`.
+ */
+const shellWords = Effect.fn('pty shell resolve')(function* (options: PtyOptions) {
+  const host = yield* Host
+  if (host.platform !== 'win32') return { words: { command: '/bin/sh', args: ['-c', options.command] } satisfies ShellWords, env: options.env }
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const shell = yield* PortableCommands.resolveWindowsShell({ fs, path })({ ...(yield* host.env), ...options.env })
+  const env = shell.kind === 'posix' && (options.env['SHELL'] ?? '') === '' ? { ...options.env, SHELL: 'bash' } : options.env
+  return { words: PortableCommands.shellInvocation(shell, options.command), env }
+})
 
 /** The part of Bun's API this adapter calls (Bun ≥ 1.3.5); typed here because the workspace carries no Bun types. */
 interface BunTerminal {
@@ -82,7 +100,7 @@ const bunRuntime = (): BunRuntime | undefined => {
  */
 const eofGraceMs = 500
 
-const bunPty = Effect.fn('pty spawn bun')(function* (bun: BunRuntime, options: PtyOptions) {
+const bunPty = Effect.fn('pty spawn bun')(function* (bun: BunRuntime, options: PtyOptions, words: ShellWords) {
   const decoder = new TextDecoder()
   const pending: Array<string> = []
   let dataListener: ((data: string) => void) | undefined
@@ -106,7 +124,7 @@ const bunPty = Effect.fn('pty spawn bun')(function* (bun: BunRuntime, options: P
   }
   const spawned = yield* Effect.try({
     try: () =>
-      bun.spawn(['/bin/sh', '-c', options.command], {
+      bun.spawn([words.command, ...words.args], {
         cwd: options.cwd,
         env: terminalEnv(options.env),
         terminal: {
@@ -126,10 +144,18 @@ const bunPty = Effect.fn('pty spawn bun')(function* (bun: BunRuntime, options: P
   const terminal = spawned.terminal
   if (terminal === undefined) {
     spawned.kill('SIGKILL')
-    return yield* new PtyUnavailable({
-      message: 'this Bun has no pseudo-terminal (Bun.spawn ignored the terminal option)',
-      hint: 'Upgrade notre (`notre upgrade`): its binary needs Bun 1.3.5 or newer to open a terminal.',
-    })
+    // Bun's pseudo-terminal is POSIX only: a Windows binary has none to give, whatever its version.
+    return yield* new PtyUnavailable(
+      (yield* Host).platform === 'win32'
+        ? {
+            message: 'the Windows binary has no pseudo-terminal (Bun opens one on macOS and Linux only)',
+            hint: 'Run `notre serve` from a checkout with Node (`node apps/cli/src/main.ts serve`) to open terminals on Windows; supervised processes run either way.',
+          }
+        : {
+            message: 'this Bun has no pseudo-terminal (Bun.spawn ignored the terminal option)',
+            hint: 'Upgrade notre (`notre upgrade`): its binary needs Bun 1.3.5 or newer to open a terminal.',
+          },
+    )
   }
   closeTerminal = () => terminal.close()
   yield* Effect.promise(() => spawned.exited).pipe(
@@ -165,7 +191,7 @@ const bunPty = Effect.fn('pty spawn bun')(function* (bun: BunRuntime, options: P
   return opened
 })
 
-const nodePty = Effect.fn('pty spawn node')(function* (options: PtyOptions) {
+const nodePty = Effect.fn('pty spawn node')(function* (options: PtyOptions, words: ShellWords) {
   const binding = yield* Effect.tryPromise({
     try: () => import('@lydell/node-pty'),
     catch: error =>
@@ -176,7 +202,7 @@ const nodePty = Effect.fn('pty spawn node')(function* (options: PtyOptions) {
   })
   const pty = yield* Effect.try({
     try: () =>
-      binding.spawn('/bin/sh', ['-c', options.command], {
+      binding.spawn(words.command, [...words.args], {
         name: 'xterm-256color',
         cols: options.cols,
         rows: options.rows,
@@ -186,13 +212,41 @@ const nodePty = Effect.fn('pty spawn node')(function* (options: PtyOptions) {
     catch: error =>
       new PtyUnavailable({ message: messageOf(error), hint: 'Check that the shell and the working directory exist, then open the terminal again.' }),
   })
+  const windows = (yield* Host).platform === 'win32'
+  // Output is kept from the first byte, before the caller attaches a listener: on Windows the wait for the pid below lets
+  // the shell write meanwhile.
+  const pending: Array<string> = []
+  let dataListener: ((data: string) => void) | undefined
+  let exited: { readonly exitCode: number } | undefined
+  let exitListener: ((exit: { readonly exitCode: number }) => void) | undefined
+  pty.onData(data => (dataListener === undefined ? pending.push(data) : dataListener(data)))
+  pty.onExit(exit => {
+    exited = { exitCode: exit.exitCode }
+    exitListener?.(exited)
+  })
+  // ConPTY names the shell's pid only once its agent connected (node-pty reads 0 until then), and a pid of 0 is no
+  // process to stop: wait for the real one, briefly.
+  const pid = windows
+    ? yield* Effect.sync(() => pty.pid).pipe(
+        Effect.repeat({ schedule: Schedule.spaced('10 millis'), until: current => current > 0 || exited !== undefined }),
+        Effect.timeoutOption('5 seconds'),
+        Effect.map(found => (found._tag === 'Some' ? found.value : pty.pid)),
+      )
+    : pty.pid
   const opened: Pty = {
-    pid: pty.pid,
+    pid,
     write: data => pty.write(data),
     resize: size => pty.resize(size.cols, size.rows),
-    hangUp: () => pty.kill('SIGHUP'),
-    onData: listener => void pty.onData(listener),
-    onExit: listener => void pty.onExit(exit => listener({ exitCode: exit.exitCode })),
+    // ConPTY takes no signal: closing the pseudo-console is Windows' hang-up, and node-pty throws on a signal name there.
+    hangUp: () => (windows ? pty.kill() : pty.kill('SIGHUP')),
+    onData: listener => {
+      dataListener = listener
+      for (const text of pending.splice(0)) listener(text)
+    },
+    onExit: listener => {
+      exitListener = listener
+      if (exited !== undefined) listener(exited)
+    },
   }
   return opened
 })
@@ -201,7 +255,8 @@ const nodePty = Effect.fn('pty spawn node')(function* (options: PtyOptions) {
  * A terminal from the runtime this process runs in: Bun's own PTY under Bun, `@lydell/node-pty` under Node. The scope
  * owns the Bun session's exit watch; close it once the terminal is done with (the supervisor's session scope does).
  */
-export const spawnPty = (options: PtyOptions) => {
+export const spawnPty = Effect.fn('pty spawn')(function* (options: PtyOptions) {
+  const { words, env } = yield* shellWords(options)
   const bun = bunRuntime()
-  return bun === undefined ? nodePty(options) : bunPty(bun, options)
-}
+  return yield* bun === undefined ? nodePty({ ...options, env }, words) : bunPty(bun, { ...options, env }, words)
+})

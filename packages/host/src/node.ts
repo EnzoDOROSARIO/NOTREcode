@@ -33,7 +33,15 @@ const addresses = (): ReadonlyArray<HostAddress> => {
 
 const windows = (): boolean => current()?.platform === 'win32'
 
+/**
+ * A pid this process may signal: a positive integer. 0 is this process's own group on macOS and Linux and this very
+ * process on Windows (where signalling it terminates the caller), and a not-yet-known pid reads 0 (a ConPTY shell before
+ * it connects): neither is ever a target.
+ */
+const signallable = (pid: number): boolean => Number.isInteger(pid) && pid > 0
+
 const probe = (pid: number): boolean => {
+  if (!signallable(Math.abs(pid))) return false
   try {
     current()?.kill(pid, 0)
     return current() !== undefined
@@ -91,6 +99,7 @@ export const nodeHost: HostShape = {
   signal: input =>
     Effect.try({
       try: () => {
+        if (!signallable(input.pid)) throw new Error(`pid ${String(input.pid)} names no process`)
         if (windows() && mailboxSignals.has(input.signal)) postSignal(input.pid, input.signal)
         else current()?.kill(input.pid, input.signal)
       },
@@ -99,13 +108,14 @@ export const nodeHost: HostShape = {
   signalGroup: input =>
     Effect.try({
       try: () => {
+        if (!signallable(input.pid)) throw new Error(`pid ${String(input.pid)} names no process group`)
         if (!windows()) current()?.kill(-input.pid, input.signal)
         else if (mailboxSignals.has(input.signal)) postSignal(input.pid, input.signal)
         else terminateWindowsTree(input.pid)
       },
       catch: error => new HostSignalFailed({ pid: input.pid, signal: input.signal, message: messageOf(error) }),
     }),
-  spawnDetached,
+  spawnDetached: input => spawnDetached(input, { windows: windows(), inherited: { ...current()?.env } }),
   onSignal: (signal: HostSignal) => {
     const native = Stream.callback<HostSignal>(queue =>
       Effect.acquireRelease(
