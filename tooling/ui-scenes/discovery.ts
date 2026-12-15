@@ -92,9 +92,11 @@ export class SceneIndex {
           reason: 'not a plugins/<id>/ui/scenes.ts path',
           hint: 'Declare scenes beside the plugin UI: plugins/<id>/ui/scenes.ts.',
         })
-      // Importing the module runs its `defineScenes`, so a bad declaration throws here with the scene and its fix.
+      // Importing the module runs its `defineScenes`, so a bad declaration throws here with the scene and its fix. By URL:
+      // Node imports `C:\…` on Windows only as a `file:` URL.
+      const url = (yield* Effect.orDie(path.toFileUrl(source))).href
       const module: { readonly default?: PluginScenes } = yield* Effect.tryPromise({
-        try: () => import(source),
+        try: () => import(url),
         catch: error =>
           new SceneIndexError({
             file,
