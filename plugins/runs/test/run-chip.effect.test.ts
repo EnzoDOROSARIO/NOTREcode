@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { HtmlScene } from '@effect/ui/html/testing'
+import { PreviewCard, PreviewCardEvents } from '@effect/ui-kit'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
@@ -26,19 +27,59 @@ describe('a run id in inline code', () => {
     for (const value of ['thread-0b6c6f9e-1111-4222-8333-444455556666', 'run_aaaaaaaa', 'a8c03454', 'runs.list']) assert.isFalse(draws(value), value)
   })
 
-  it.effect('a run that exists is a link opening the Runs panel on it; one no run answers stays code', () =>
+  const id = '0b6c6f9e-1111-4222-8333-444455556666'
+  type Found = Parameters<typeof Message.Resolved>[0]['found']
+  const found = (over: Partial<Found> = {}): Found => ({
+    kind: 'agent.turn',
+    state: 'completed',
+    threadId: 't-other',
+    reason: null,
+    updatedAt: 1_700_000_000_000,
+    title: 'Fix the login flow',
+    readAt: 1_700_000_120_000,
+    ...over,
+  })
+  const hover = PreviewCardEvents.RequestedOpen({ triggerId: null, reason: 'trigger-hover' })
+
+  // Owner, 2026-12-15: the face is the state's mark and what the run is (Linear's mention, GitHub's check), never the raw
+  // id; the id, kind, state, age and failure live in the hover card, which reads the run again as it opens.
+  it.effect("draws the state's mark and the thread the run drove, and keeps the id, kind, state and age in its card", () =>
     Effect.gen(function* () {
-      const id = '0b6c6f9e-1111-4222-8333-444455556666'
       const s = yield* HtmlScene.make(RunChipNoDeps, {})
-      s.resolve(ReadParams, Message.Params({ runId: id }))
-      s.expectExact(Resolve.make({ runId: id }))
+      s.resolve(ReadParams, Message.Params({ runId: id, reading: 't-here' }))
+      s.expectExact(Resolve.make({ runId: id, reading: 't-here' }))
       s.expect(Locator.tag('code')).toHaveText(id)
-      s.resolve(Resolve, Message.Resolved({ found: { kind: 'agent.turn', state: 'completed' } }))
-      s.expect(Locator.attr('data-run-chip', id)).toHaveAttribute('data-tip', 'agent.turn run · completed')
+      s.resolve(Resolve, Message.Resolved({ found: found({ state: 'running' }) }))
+      s.expect(Locator.attr('data-run-chip', id)).toHaveText('●Fix the login flow')
+      s.expect(Locator.attr('data-run-chip', id)).toHaveAttribute('data-run-state', 'running')
+      s.childEmit(PreviewCard, 'run-card', hover)
+      s.expectExact(Resolve.make({ runId: id, reading: 't-here' }))
+      s.resolve(Resolve, Message.Resolved({ found: found({ state: 'failed', reason: 'Tests failed\nat line 3' }) }))
+      s.expect(Locator.attr('data-run-chip', id)).toHaveText('✕Fix the login flow')
+      s.expect(Locator.attr('data-run-card', id)).toHaveText(new RegExp(`${id}agent\\.turn · Failed · 2m ago`, 'u'))
+      s.expect(Locator.attr('data-run-card-reason')).toHaveText('Tests failed')
       s.click(Locator.attr('data-run-chip', id)).emitted(IslandEvents.OpenPanel({ kind: 'runs', params: { runId: id } }))
+    }),
+  )
+
+  it.effect('names a run of the thread being read by its kind, and one with no name by its short id', () =>
+    Effect.gen(function* () {
+      const own = yield* HtmlScene.make(RunChipNoDeps, {})
+      own.resolve(ReadParams, Message.Params({ runId: id, reading: 't-here' }))
+      own.resolve(Resolve, Message.Resolved({ found: found({ threadId: 't-here', title: '' }) }))
+      own.expect(Locator.attr('data-run-chip', id)).toHaveText('✓agent.turn')
+      const untitled = yield* HtmlScene.make(RunChipNoDeps, {})
+      untitled.resolve(ReadParams, Message.Params({ runId: id, reading: 't-here' }))
+      untitled.resolve(Resolve, Message.Resolved({ found: found({ title: '' }) }))
+      untitled.expect(Locator.attr('data-run-chip', id)).toHaveText('✓0b6c6f9e')
+    }),
+  )
+
+  it.effect('stays code when no run answers', () =>
+    Effect.gen(function* () {
       const gone = yield* HtmlScene.make(RunChipNoDeps, {})
-      gone.resolve(ReadParams, Message.Params({ runId: id }))
-      gone.expectExact(Resolve.make({ runId: id }))
+      gone.resolve(ReadParams, Message.Params({ runId: id, reading: 't-here' }))
+      gone.expectExact(Resolve.make({ runId: id, reading: 't-here' }))
       gone.resolve(Resolve, Message.Missing())
       gone.expect(Locator.attr('data-run-chip')).toBeAbsent()
       gone.expect(Locator.tag('code')).toHaveText(id)

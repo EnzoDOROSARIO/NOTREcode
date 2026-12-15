@@ -11,6 +11,7 @@
 import { AgentTones } from '@notrecode/web-plugin/agent-glyphs'
 import type { Mention, MentionKind } from '@notrecode/runtime-contracts/mention-tokens'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
+import { chipStyles } from '@notrecode/web-plugin/reference-chip'
 import { Schema } from 'effect'
 import { css } from '@notrecode/design/css'
 
@@ -101,42 +102,6 @@ export const mentionIcon = (name: string): string => {
   const own = Object.entries(mentionMasks).find(([key]) => key === name)?.[1]
   if (own !== undefined) return own
   return isMask(name) ? iconMasks[name] : iconMasks.dots
-}
-
-export const chipStyles = {
-  /**
-   * DSH's inline reference: accent text in the line's own metrics, a 4 px inset and a tint only on hover, so the text
-   * around it never moves. The label cuts with an ellipsis past 240 px.
-   */
-  chip: css.class({
-    display: 'inline-flex',
-    alignItems: 'baseline',
-    gap: 0.5,
-    maxWidth: 'min(240px, 100%)',
-    paddingInline: 0.5,
-    border: 0,
-    borderRadius: 'xs',
-    backgroundColor: 'transparent',
-    color: 'accent-ink',
-    font: 'inherit',
-    lineHeight: 'inherit',
-    verticalAlign: 'baseline',
-    textAlign: 'left',
-    cursor: 'pointer',
-    userSelect: 'none',
-    boxDecorationBreak: 'clone',
-    _hover: { backgroundColor: 'accent-subtle' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
-    // The composer's reference an arrow picked (`composer-editor.ts`): the focus ring a sent message's button shows.
-    '[data-picked] > &': { backgroundColor: 'accent-subtle', outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
-    '&[data-state="pending"]': { color: 'fg-muted' },
-    '&[data-state="gone"]': { color: 'danger-ink', textDecorationLine: 'line-through', opacity: 0.7 },
-  }),
-  /** The icon and label, as one part the hover card copies for its head. */
-  face: css.class({ display: 'contents' }),
-  icon: css.class({ flex: 'none', alignSelf: 'center', width: '14px', height: '14px' }),
-  prefix: css.class({ flex: 'none', fontWeight: 'medium' }),
-  label: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
 }
 
 /** A thread id or any long target as a person can tell it apart while its read is out: its first eight characters. */

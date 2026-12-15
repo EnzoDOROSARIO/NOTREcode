@@ -1,87 +1,191 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
+import { PreviewCard } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { classes } from '@notrecode/web-plugin/design'
+import { classes, idText } from '@notrecode/web-plugin/design'
 import { codeSpan } from '@notrecode/web-plugin/markdown-blocks'
-import { Effect, Schema } from 'effect'
-import { runsGet } from '../contracts.ts'
+import { chipStyles } from '@notrecode/web-plugin/reference-chip'
+import { Clock, Effect, Option, Schema } from 'effect'
+import { RunState, runsGet } from '../contracts.ts'
 import { runsPanel } from '../ui-metadata.ts'
+import { runShortId, runStateMarks } from './run-states.ts'
 
 /**
- * A run id an answer writes as inline code (a bare UUID no thread answered), as DSH draws a code-surface reference
- * (dshfiles chat `inline-references.tsx`): the same code span in the accent, opening the Runs panel on that run. A slot
- * item of `markdown.inline:code`; the timeline offers a UUID here only once it is known to be no thread. One `runs.get`
- * finds no run for stays code.
+ * A run id an answer writes as inline code (a bare UUID no thread answered), drawn as Linear draws an issue mention and
+ * GitHub a check: the state's mark first, then what the run is — the title of the thread it drove, or its kind when it is
+ * a run of the thread being read — never the raw id, which moves to the hover card with the kind, state, age and the
+ * failure's first line. With no name to show, the mark and the id's first eight characters. A click opens the Runs panel
+ * on it. A slot item of `markdown.inline:code`; the timeline offers a UUID here only once it is known to be no thread. An
+ * id `runs.get` finds no run for stays code. The card reads the run again as it opens, so a running mark never goes stale.
  */
 
-const Found = Schema.Struct({ kind: Schema.String, state: Schema.String })
+const Found = Schema.Struct({
+  kind: Schema.String,
+  state: RunState,
+  threadId: Schema.NullOr(Schema.String),
+  reason: Schema.NullOr(Schema.String),
+  updatedAt: Schema.Number,
+  /** The title of the thread the run drove, when it is another thread's and that thread answered; `''` otherwise. */
+  title: Schema.String,
+  /** When this read answered: the age is measured from it. */
+  readAt: Schema.Number,
+})
+type Found = typeof Found.Type
 
 export const Message = UiSchema.TaggedEnum({
-  Params: { runId: Schema.String },
+  /** The id the timeline handed over and the thread being read. */
+  Params: { runId: Schema.String, reading: Schema.String },
   Resolved: { found: Found },
   Missing: {},
   Clicked: {},
+  RequestedOpen: {},
+  RequestedClose: {},
 })
 
 export class ReadParams extends Command.Service<ReadParams>()('run-chip/ReadParams', { args: {}, success: Message }) {
-  static readonly layer = this.toLayer(Effect.map(IslandParams, params => () => Effect.succeed(Message.Params({ runId: params['value'] ?? '' }))))
+  static readonly layer = this.toLayer(
+    Effect.map(IslandParams, params => () => Effect.succeed(Message.Params({ runId: params['value'] ?? '', reading: params['threadId'] ?? '' }))),
+  )
 }
 
-/** The run behind the id (`runs.get`); any refusal reads as "no such run", and the span stays code. */
-export class Resolve extends Command.Service<Resolve>()('run-chip/Resolve', { args: { runId: Schema.String }, success: Message }) {
+const ThreadTitle = Schema.Struct({ title: Schema.String })
+
+/**
+ * The run behind the id (`runs.get`), and the title of the thread it drove when that is not the thread being read, by
+ * operation id so the threads plugin stays an optional peer. Any refusal of the run reads as "no such run".
+ */
+export class Resolve extends Command.Service<Resolve>()('run-chip/Resolve', { args: { runId: Schema.String, reading: Schema.String }, success: Message }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ runId }) =>
-        client.invoke(runsGet, { runId }).pipe(
-          Effect.map(run => Message.Resolved({ found: { kind: run.kind, state: run.state } })),
-          Effect.orElseSucceed(() => Message.Missing()),
-        )
+      return ({ runId, reading }) =>
+        Effect.gen(function* () {
+          const run = yield* client.invoke(runsGet, { runId }).pipe(Effect.option)
+          if (Option.isNone(run)) return Message.Missing()
+          const other = run.value.threadId !== null && run.value.threadId !== reading ? run.value.threadId : null
+          const title =
+            other === null
+              ? ''
+              : yield* client.invokeById('threads.get', { thread: other }).pipe(
+                  Effect.flatMap(Schema.decodeUnknownEffect(ThreadTitle)),
+                  Effect.map(thread => thread.title),
+                  Effect.orElseSucceed(() => ''),
+                )
+          const readAt = yield* Clock.currentTimeMillis
+
+          return Message.Resolved({
+            found: {
+              kind: run.value.kind,
+              state: run.value.state,
+              threadId: run.value.threadId,
+              reason: run.value.reason,
+              updatedAt: run.value.updatedAt,
+              title,
+              readAt,
+            },
+          })
+        })
     }),
   )
 }
 
 const styles = {
-  chip: css.class({
-    borderWidth: 0,
-    color: 'accent-ink',
-    lineHeight: 'inherit',
-    cursor: 'pointer',
-    textUnderlineOffset: '2px',
-    _hover: { textDecoration: 'underline' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+  glyph: css.class({ flex: 'none' }),
+  positioner: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible', outline: 'none' }),
+  popup: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.5,
+    maxWidth: 'min(420px, 92vw)',
+    paddingBlock: 1,
+    paddingInline: 1.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'popover',
+    fontSize: 'sm',
   }),
+  line: css.class({ margin: 0 }),
+  meta: css.class({ margin: 0, color: 'fg-muted' }),
+  reason: css.class({ margin: 0, color: 'danger-ink', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
 }
 
-const Model = Schema.Struct({ runId: Schema.String, found: Schema.NullOr(Found) })
+const Model = Schema.Struct({ runId: Schema.String, reading: Schema.String, found: Schema.NullOr(Found), open: Schema.Boolean })
+type Model = typeof Model.Type
 
 const Def = Html.component({ name: 'RunChip', model: Model, message: Message, events: IslandEvents })
 
+/** What the run is: its kind when it is the read thread's own (or no thread's), its thread's title, else nothing. */
+const nameOf = (model: Model, found: Found): string => (found.threadId === null || found.threadId === model.reading ? found.kind : found.title)
+
+const cardBody = <M>(h: Html.H<M>, model: Model, found: Found) => {
+  const mark = runStateMarks[found.state]
+  const reason = found.reason?.split('\n')[0]?.trim() ?? ''
+  return [
+    h.p.class(classes(styles.line, idText)).attr('data-run-card-id', '').children(model.runId),
+    h.p.class(styles.meta).children(`${found.kind} · ${mark.word} · ${TextKit.age({ now: found.readAt, at: found.updatedAt, style: 'detail' })}`),
+    reason !== '' && h.p.class(styles.reason).attr('data-run-card-reason', '').children(reason),
+  ]
+}
+
 export const RunChipNoDeps = Def.make({
-  init: $ => $.set({ runId: '', found: null }).run(ReadParams.make()),
+  init: $ => $.set({ runId: '', reading: '', found: null, open: false }).run(ReadParams.make()),
   update: {
-    Params: ($, { runId }) => (runId === '' ? $ : $.evolve({ runId }).run(Resolve.make({ runId }))),
+    Params: ($, { runId, reading }) => (runId === '' ? $ : $.evolve({ runId, reading }).run(Resolve.make({ runId, reading }))),
     Resolved: ($, { found }) => $.evolve({ found }),
-    Missing: $ => $.evolve({ found: null }),
-    Clicked: $ => $.emit(IslandEvents.OpenPanel({ kind: runsPanel.id, params: { runId: $.model.runId } })),
+    // A run already drawn keeps its chip when a later read fails: only a first read that finds nothing leaves code.
+    Missing: $ => $,
+    Clicked: $ => $.evolve({ open: false }).emit(IslandEvents.OpenPanel({ kind: runsPanel.id, params: { runId: $.model.runId } })),
+    RequestedOpen: $ => $.evolve({ open: true }).run(Resolve.make({ runId: $.model.runId, reading: $.model.reading })),
+    RequestedClose: $ => $.evolve({ open: false }),
   },
   view: (h, model) => {
     const found = model.found
     if (found === null) return h.code.class(codeSpan).children(model.runId)
-    return h.button
-      .attr('type', 'button')
-      .class(classes(codeSpan, styles.chip))
-      .attr('data-run-chip', model.runId)
-      .attr('data-tip', `${found.kind} run · ${found.state}`)
-      .attr('aria-label', `Run ${model.runId}, ${found.kind}, ${found.state}: open in Runs`)
-      .on('click', Message.Clicked())
-      .children(model.runId)
+    const mark = runStateMarks[found.state]
+    const name = nameOf(model, found)
+    const label = name === '' ? runShortId(model.runId) : name
+    return PreviewCard(h, {
+      key: 'run-card',
+      props: { open: model.open, side: 'top', align: 'start', sideOffset: 6, collisionPadding: 8 },
+      onEmit: { RequestedOpen: () => Message.RequestedOpen(), RequestedClose: () => Message.RequestedClose(), Settled: () => undefined },
+      view: card =>
+        h.span.children(
+          card
+            .trigger({ element: h.a })
+            .attr('role', 'link')
+            .attr('tabindex', '0')
+            .attr('data-run-chip', model.runId)
+            .attr('data-run-state', found.state)
+            .attr('aria-label', `${label}, ${mark.word} run: open in Runs`)
+            .class(chipStyles.chip)
+            .on('click', Message.Clicked())
+            .on('keydown', ({ key }) => (key === 'Enter' ? Message.Clicked() : undefined))
+            .children(
+              h.span.class(classes(styles.glyph, mark.tone)).attr('aria-hidden', 'true').children(mark.glyph),
+              h.span.class(chipStyles.label).children(label),
+            ),
+          card.portal(h.div)?.children(
+            card.positioner(h.div.class(styles.positioner)).children(
+              card
+                .popup(h.div.class(styles.popup))
+                .attr('data-run-card', model.runId)
+                .children(...cardBody(h, model, found)),
+            ),
+          ),
+        ),
+    })
   },
 })
 
+/** The chip on Effect UI: its reads take this instance's id and thread (`local`), never a sibling chip's. */
 export const RunChip = RunChipNoDeps.pipe(Component.provide([ReadParams.layer, Resolve.layer], { local: true }))
 
 export default { component: RunChip, events: IslandEvents } satisfies IslandModule

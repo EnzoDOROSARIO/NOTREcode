@@ -8,7 +8,8 @@ import { Mentions, type MentionSpan } from '@notrecode/runtime-contracts/mention
 import { Effect, Queue } from 'effect'
 import type { ComposerEditor } from '@notrecode/threads/web/composer-editor'
 import { bindMentionCards } from '@notrecode/threads/web/mention-card'
-import { chipStyles, type MentionLabels, MentionChips } from '@notrecode/threads/web/mention-chips'
+import { type MentionLabels, MentionChips } from '@notrecode/threads/web/mention-chips'
+import { chipStyles } from '@notrecode/web-plugin/reference-chip'
 import { MentionLabelReads } from '@notrecode/threads/web/mention-labels'
 
 /** One reference's node in the editor: its face, its kind, state, card and click as the card module reads them. */

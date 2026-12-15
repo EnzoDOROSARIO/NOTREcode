@@ -11,6 +11,7 @@ import { explainError } from '@notrecode/web-plugin/errors'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { RunSummary, RunWaits, runsList } from '../contracts.ts'
+import { runShortId, runStateMarks } from './run-states.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
@@ -247,18 +248,6 @@ const styles = {
   }),
 }
 
-/** A state's mark and colour: Temporal's words, GitHub Actions' glyphs. */
-const stateMarks = {
-  queued: { glyph: '○', word: 'Queued', tone: css.class({ color: 'fg-subtle' }) },
-  running: { glyph: '●', word: 'Running', tone: css.class({ color: 'accent' }) },
-  waitingApproval: { glyph: '◐', word: 'Waiting for approval', tone: css.class({ color: 'warning' }) },
-  waiting: { glyph: '◐', word: 'Waiting', tone: css.class({ color: 'warning' }) },
-  paused: { glyph: '‖', word: 'Paused', tone: css.class({ color: 'warning' }) },
-  completed: { glyph: '✓', word: 'Completed', tone: css.class({ color: 'success' }) },
-  failed: { glyph: '✕', word: 'Failed', tone: css.class({ color: 'danger' }) },
-  cancelled: { glyph: '⊘', word: 'Cancelled', tone: css.class({ color: 'fg-subtle' }) },
-} satisfies Record<RunRow['state'], { readonly glyph: string; readonly word: string; readonly tone: string }>
-
 const RunsModel = Schema.Struct({
   rows: Schema.Array(RunSummary),
   /** The filter the field holds: what narrows the list, kept in this instance alone. */
@@ -297,9 +286,6 @@ const titleOf = (model: RunsModel, row: RunRow): string => {
 /** Running runs first (what a person looks for), then the list's own order: most recently updated first. */
 const ordered = (rows: ReadonlyArray<RunRow>): ReadonlyArray<RunRow> => rows.toSorted((a, b) => Number(b.state === 'running') - Number(a.state === 'running'))
 
-/** The id's first 8 hex digits (a UUID's head, wherever it sits), else its last segment: what a person can compare. */
-const shortId = (runId: string): string => /[0-9a-f]{8}/u.exec(runId)?.[0] ?? (runId.split(':').at(-1) ?? runId).slice(0, 12)
-
 const isStuck = (model: RunsModel, row: RunRow) => row.state === 'running' && model.now - row.updatedAt > stuckAfter
 
 /** What a waiting or parked run waits for: the decision or the timer the row would otherwise hide. */
@@ -321,7 +307,7 @@ const visible = (model: RunsModel): ReadonlyArray<RunRow> => {
 
 /** One run: one button that opens its trace — state mark, name, kind and short id, the failure's first line, time. */
 const rowView = RunsDef.fragment((h, model: RunsModel, row: RunRow) => {
-  const mark = stateMarks[row.state]
+  const mark = runStateMarks[row.state]
   const reason = row.reason?.split('\n')[0]?.trim() ?? ''
   const waiting = waitingFor(row, model.now)
   return h.li
@@ -347,7 +333,7 @@ const rowView = RunsDef.fragment((h, model: RunsModel, row: RunRow) => {
               h.span.children(mark.word),
               h.span.attr('aria-hidden', 'true').children('·'),
               h.span.children(row.kind),
-              h.span.class(panelClasses.mono).attr('data-tip', row.runId).children(shortId(row.runId)),
+              h.span.class(panelClasses.mono).attr('data-tip', row.runId).children(runShortId(row.runId)),
               isStuck(model, row)
                 ? h.span
                     .attr('data-run-stuck', row.runId)
