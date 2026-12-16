@@ -122,7 +122,9 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
   Object.assign(svg.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', display: 'block' })
   const world = document.createElementNS(svgNs, 'g')
   const screen = document.createElementNS(svgNs, 'g')
-  svg.append(world, screen)
+  /** main, in screen space under the rays. */
+  const trunk = document.createElementNS(svgNs, 'g')
+  svg.append(trunk, world, screen)
   const mini = document.createElement('div')
   mini.dataset['branchMapMinimap'] = ''
   Object.assign(mini.style, {
@@ -317,14 +319,12 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
 
   // ----------------------------------------------------------------------------------------------- the world layer
   const buildWorld = () => {
+    lastStrokes = ''
     world.replaceChildren()
     if (layout === null) return
-    const left = layout.bounds.left
-    const parts: Array<string> = [
-      `<line x1="${left}" x2="${layout.now}" y1="0" y2="0" stroke="${trunkColor}" stroke-opacity=".18" stroke-width="12" vector-effect="non-scaling-stroke" stroke-linecap="round"/>`,
-      `<line x1="${left}" x2="${layout.now}" y1="0" y2="0" stroke="${trunkColor}" stroke-width="4" vector-effect="non-scaling-stroke" stroke-linecap="round"/>`,
-      `<path d="M${layout.now},-7 L${layout.now + 14},0 L${layout.now},7 Z" fill="${trunkColor}"/>`,
-    ]
+    // main is drawn in the screen layer, clipped to the view: a long non-scaling stroke in this transformed group is
+    // re-rasterised whole on every pan frame (250 ms frames in the mockup, 17 ms once it moved).
+    const parts: Array<string> = []
     for (const bridge of layout.bridges) {
       const first = layout.segments.get(bridge.id)
       const branch = byId.get(bridge.id)
@@ -381,9 +381,41 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
   const jointGlyph = ([x, y]: Point, color: string, micro: boolean, opacity: number) =>
     `<circle cx="${x}" cy="${y}" r="${micro ? 6.5 : 5}" fill="var(--notre-color-bg)" stroke="${color}" stroke-width="${micro ? 3 : 2.5}" opacity="${opacity}"/><circle cx="${x}" cy="${y}" r="${micro ? 9 : 7.5}" fill="none" stroke="var(--notre-color-bg)" stroke-width="2" opacity="${opacity}"/>`
 
+  let lastStrokes = ''
+  /** The rays' widths and opacities; only zoom bands, the selection, the hover and the filter change them, never a pan. */
+  const restyleRays = (micro: boolean, px: number, lights: ReadonlySet<string> | null) => {
+    if (layout === null) return
+    for (const element of world.querySelectorAll<SVGElement>('[data-ray], [data-bridge]')) {
+      const id = element.dataset['ray'] ?? element.dataset['bridge'] ?? ''
+      const branch = byId.get(id)
+      const segment = layout.segments.get(id)
+      if (branch === undefined) continue
+      const isLive = liveStates.has(branch.state)
+      const base = micro ? (isLive ? 5 : 3) : isLive ? 2.2 : 1.3
+      const depth = segment === undefined ? 0 : Math.min(segment.index + (layout.units[segment.unit]?.parentUnit === null ? 0 : 1), 3)
+      element.setAttribute('stroke-width', String((input.selected === id || focus === id ? base + 2 : base) * (1 - depth * 0.12)))
+      element.setAttribute('opacity', String(rayOpacity({ dimmed: lights !== null && !lights.has(id), isLive, micro, px })))
+    }
+  }
+
+  /** main from its oldest fork to now, clipped to the view, with its arrow: pixel-sized and only as long as what shows. */
+  const mainLine = (width: number, height: number) => {
+    if (layout === null) return ''
+    const [ax, ay] = screenOf([layout.bounds.left, 0])
+    const [bx, by] = screenOf([layout.now, 0])
+    const clip = (value: number, high: number) => Math.min(high + 20, Math.max(-20, value))
+    const [x1, y1, x2, y2] = [clip(ax, width), clip(ay, height), clip(bx, width), clip(by, height)]
+    const [dx, dy] = orient(input.orientation, [1, 0])
+    const [nx, ny] = [-dy, dx]
+    const arrow = `<path d="M${bx - nx * 7},${by - ny * 7} L${bx + dx * 14},${by + dy * 14} L${bx + nx * 7},${by + ny * 7} Z" fill="${trunkColor}"/>`
+    if (x1 === x2 && y1 === y2) return arrow
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${trunkColor}" stroke-opacity=".18" stroke-width="12" stroke-linecap="round"/><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${trunkColor}" stroke-width="4" stroke-linecap="round"/>${arrow}`
+  }
+
   const draw = () => {
     if (layout === null) {
       screen.innerHTML = ''
+      trunk.innerHTML = ''
       drawChips()
       return
     }
@@ -401,18 +433,13 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     const { width, height } = size()
     const inView = ([x, y]: Point, margin = 60) => x > -margin && x < width + margin && y > -margin && y < height + margin
 
-    for (const element of world.querySelectorAll<SVGElement>('[data-ray], [data-bridge]')) {
-      const id = element.dataset['ray'] ?? element.dataset['bridge'] ?? ''
-      const branch = byId.get(id)
-      const segment = layout.segments.get(id)
-      if (branch === undefined) continue
-      const isLive = liveStates.has(branch.state)
-      const base = micro ? (isLive ? 5 : 3) : isLive ? 2.2 : 1.3
-      const depth = segment === undefined ? 0 : Math.min(segment.index + (layout.units[segment.unit]?.parentUnit === null ? 0 : 1), 3)
-      element.setAttribute('stroke-width', String((input.selected === id || focus === id ? base + 2 : base) * (1 - depth * 0.12)))
-      element.setAttribute('opacity', String(rayOpacity({ dimmed: lights !== null && !lights.has(id), isLive, micro, px })))
+    const strokesKey = `${micro}|${px < 100}|${input.selected}|${focus}|${hover}|${input.filter}`
+    if (strokesKey !== lastStrokes) {
+      lastStrokes = strokesKey
+      restyleRays(micro, px, lights)
     }
 
+    trunk.innerHTML = mainLine(width, height)
     const out: Array<string> = []
     const tips: Array<Tip> = []
     const obstacles: Array<Obstacle> = []
