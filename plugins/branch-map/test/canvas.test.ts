@@ -1,0 +1,240 @@
+// @vitest-environment happy-dom
+import { assert, describe, it } from '@effect/vitest'
+import { type Branch, type BranchMapSnapshot, liveStates } from '../src/contracts.ts'
+import { frame, layoutBranches, orient, type Orientation, type Point } from '../src/layout.ts'
+import { type Edge, encodeView, repoKey } from '../src/opening.ts'
+import { attachCanvas, type CanvasEvent, type CanvasInput } from '../src/ui/canvas.ts'
+
+/**
+ * The branch map canvas: the off-screen chips of the live side sit in the two outer corners of that side, the canvas
+ * keeps the whole panel, and Fit frames that whole viewport rather than an inset plot.
+ */
+
+const hour = 3_600_000
+const now = 10 * hour
+const root = '/repo'
+const width = 980
+const height = 660
+const edges: ReadonlyArray<Edge> = ['left', 'right', 'top', 'bottom']
+
+const branch = (id: string, state: Branch['state'], forkHours: number, tipHours: number): Branch => ({
+  id,
+  name: id,
+  kind: 'bookmark',
+  parent: null,
+  forkAt: now - forkHours * hour,
+  tipAt: now - tipHours * hour,
+  state,
+  thread: null,
+  question: null,
+  revisions: [],
+})
+
+const snapshotOf = (branches: ReadonlyArray<Branch>): BranchMapSnapshot => ({
+  root,
+  trunk: 'main',
+  branches: [...branches],
+  sources: [],
+  truncated: false,
+  windowDays: 14,
+  readAt: now,
+})
+
+const inputFor = (
+  snapshot: BranchMapSnapshot,
+  orientation: Orientation,
+  savedCamera?: { readonly k: number; readonly x: number; readonly y: number },
+): CanvasInput => ({
+  snapshot,
+  orientation,
+  selected: '',
+  filter: '',
+  request: { kind: 'none', id: '', nonce: 0 },
+  saved: savedCamera === undefined ? '' : encodeView({ camera: savedCamera, at: snapshot.readAt, orientation, repo: repoKey(snapshot.root) }),
+})
+
+const layoutOf = (snapshot: BranchMapSnapshot) =>
+  layoutBranches(
+    snapshot.branches.map(each => ({ id: each.id, parent: each.parent, forkAt: each.forkAt, tipAt: each.tipAt, live: liveStates.has(each.state) })),
+  )
+
+const tipOf = (snapshot: BranchMapSnapshot, id: string): Point => {
+  const segment = layoutOf(snapshot).segments.get(id)
+  if (segment === undefined) throw new Error(`no segment for ${id}`)
+  return [segment.x1, segment.y1]
+}
+
+const cameraAt = (orientation: Orientation, point: Point, target: Point) => {
+  const [ox, oy] = orient(orientation, point)
+  return { k: 1, x: target[0] - ox, y: target[1] - oy }
+}
+
+const expectedCorner = {
+  landscape: { left: 'start', top: 'start', right: 'end', bottom: 'end' },
+  portrait: { top: 'start', left: 'start', bottom: 'end', right: 'end' },
+} as const satisfies Record<Orientation, Record<Edge, 'start' | 'end'>>
+
+const expectedPlace = {
+  landscape: {
+    start: { top: '8px', right: '', bottom: '', left: '8px' },
+    end: { top: '8px', right: '8px', bottom: '', left: '' },
+  },
+  portrait: {
+    start: { top: '8px', right: '', bottom: '', left: '8px' },
+    end: { top: '', right: '', bottom: '8px', left: '8px' },
+  },
+} as const satisfies Record<Orientation, Record<'start' | 'end', Record<'top' | 'right' | 'bottom' | 'left', string>>>
+
+const targetFor = {
+  left: [-120, height / 2],
+  right: [width + 120, height / 2],
+  top: [width / 2, -120],
+  bottom: [width / 2, height + 120],
+} as const satisfies Record<Edge, Point>
+
+const arrowFor = { left: '◀', right: '▶', top: '▲', bottom: '▼' } as const satisfies Record<Edge, string>
+
+const setGlobal = <A>(name: string, value: A) => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, name)
+  Object.defineProperty(globalThis, name, { configurable: true, writable: true, value })
+  return () => {
+    if (descriptor === undefined) {
+      Reflect.deleteProperty(globalThis, name)
+      return
+    }
+    Object.defineProperty(globalThis, name, descriptor)
+  }
+}
+
+const mount = (input: CanvasInput) => {
+  const frames = new Map<number, FrameRequestCallback>()
+  let nextFrame = 1
+  const restoreRaf = setGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    const id = nextFrame++
+    frames.set(id, callback)
+    return id
+  })
+  const restoreCancel = setGlobal('cancelAnimationFrame', (id: number) => {
+    frames.delete(id)
+  })
+  const restoreResize = setGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  )
+  const flush = (at: number) => {
+    for (let round = 0; round < 8; round++) {
+      if (frames.size === 0) return
+      const pending = [...frames.values()]
+      frames.clear()
+      for (const callback of pending) callback(at)
+    }
+  }
+  const host = document.createElement('div')
+  document.body.append(host)
+  const events: Array<CanvasEvent> = []
+  const canvas = attachCanvas(host, input, event => events.push(event))
+  const viewport = host.querySelector<HTMLElement>('[data-branch-map-viewport]')
+  if (viewport === null) throw new Error('the canvas drew no viewport')
+  Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: width })
+  Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: height })
+  const update = (next: CanvasInput, at = performance.now()) => {
+    canvas.update(next)
+    flush(at)
+  }
+  update(input)
+  return {
+    host,
+    viewport,
+    events,
+    update,
+    flush,
+    detach: () => {
+      canvas.detach()
+      host.remove()
+      restoreResize()
+      restoreCancel()
+      restoreRaf()
+    },
+  }
+}
+
+const withCanvas = <A>(input: CanvasInput, use: (mounted: ReturnType<typeof mount>) => A): A => {
+  const mounted = mount(input)
+  try {
+    return use(mounted)
+  } finally {
+    mounted.detach()
+  }
+}
+
+const layersOf = (host: HTMLElement) => [...host.querySelectorAll<HTMLDivElement>('[data-branch-map-chips]')]
+
+const assertFullCanvas = (viewport: HTMLElement) => {
+  assert.strictEqual(viewport.style.position, 'absolute')
+  for (const side of ['top', 'right', 'bottom', 'left'] as const) {
+    const value = viewport.style[side]
+    assert.isTrue(value === '' || value === '0' || value === '0px', `the canvas viewport is inset by ${side}=${value}`)
+  }
+}
+
+describe('the branch map edge chips', () => {
+  it('anchor to the two outer corners of the live side, in both orientations and after a reorientation', () => {
+    const snapshot = snapshotOf([branch('only', 'working', 3, 2)])
+    withCanvas(inputFor(snapshot, 'landscape'), ({ host, update }) => {
+      for (const orientation of ['landscape', 'portrait'] as const) {
+        if (orientation === 'portrait') update(inputFor(snapshot, orientation))
+        const layers = layersOf(host)
+        assert.deepStrictEqual(layers.map(layer => layer.dataset['branchMapChips']).toSorted(), ['end', 'start'])
+        for (const layer of layers) {
+          const corner = layer.dataset['branchMapChips'] === 'end' ? 'end' : 'start'
+          const place = expectedPlace[orientation][corner]
+          for (const side of ['top', 'right', 'bottom', 'left'] as const) {
+            assert.strictEqual(layer.style[side], place[side], `${orientation} ${corner} ${side}`)
+          }
+        }
+      }
+    })
+  })
+
+  it('puts every edge chip in the corner of its live side, keeps its edge and arrow, and leaves the canvas full', () => {
+    for (const orientation of ['landscape', 'portrait'] as const)
+      for (const edge of edges) {
+        const snapshot = snapshotOf([branch('only', 'working', 3, 2)])
+        const camera = cameraAt(orientation, tipOf(snapshot, 'only'), targetFor[edge])
+        withCanvas(inputFor(snapshot, orientation, camera), ({ host, viewport }) => {
+          assertFullCanvas(viewport)
+          const button = host.querySelector<HTMLButtonElement>(`[data-branch-map-chip="${edge}:working"]`)
+          assert.isNotNull(button, `${orientation} ${edge} chip`)
+          assert.strictEqual(button?.dataset['branchMapChip'], `${edge}:working`)
+          assert.isTrue(button?.textContent?.startsWith(`${arrowFor[edge]} 1 working`), `${orientation} ${edge} label is ${button?.textContent}`)
+          const layer = button?.closest<HTMLDivElement>('[data-branch-map-chips]')
+          assert.strictEqual(layer?.dataset['branchMapChips'], expectedCorner[orientation][edge], `${orientation} ${edge} corner`)
+          assert.strictEqual(button?.closest('[data-branch-map-chips]')?.querySelectorAll('[data-branch-map-chip]').length, 1)
+        })
+      }
+  })
+
+  it('keeps Fit framing the whole viewport, not a gutter inset', () => {
+    const snapshot = snapshotOf([branch('live', 'working', 3, 2), branch('parked', 'idle', 4, 1)])
+    const layout = layoutOf(snapshot)
+    withCanvas(inputFor(snapshot, 'landscape', { k: 0.4, x: 0, y: 0 }), ({ host, viewport, update }) => {
+      assertFullCanvas(viewport)
+      const base = inputFor(snapshot, 'landscape', { k: 0.4, x: 0, y: 0 })
+      update({ ...base, request: { kind: 'fit', id: '', nonce: 1 } }, performance.now() + 1000)
+      const world = host.querySelector<SVGGElement>('svg g[transform]')
+      const match = /matrix\(([^)]+)\)/.exec(world?.getAttribute('transform') ?? '')
+      if (match === null) throw new Error('the world has no transform')
+      const matrix = (match[1] ?? '').split(' ').map(Number)
+      assert.strictEqual(matrix.length, 6)
+      const fitted = frame('landscape', { width, height }, layout.bounds)
+      assert.closeTo(matrix[0] ?? 0, fitted.k, 1e-6, 'Fit zoom frames the whole canvas')
+      assert.closeTo(matrix[4] ?? 0, fitted.x, 1e-6, 'Fit centre frames the whole canvas')
+      assert.closeTo(matrix[5] ?? 0, fitted.y, 1e-6, 'Fit height frames the whole canvas')
+      const inset = frame('landscape', { width: width - 288, height: height - 72 }, layout.bounds)
+      assert.isTrue(Math.abs((matrix[0] ?? 0) - inset.k) > 1e-3, 'Fit must not use a gutter-inset viewport')
+    })
+  })
+})

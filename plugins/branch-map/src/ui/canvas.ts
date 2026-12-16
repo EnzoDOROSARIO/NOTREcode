@@ -84,12 +84,20 @@ const byStateKey = (state: string): Branch['state'] | undefined =>
 
 const chipWords = { question: 'waiting', conflict: 'conflicted', landing: 'landing', working: 'working', idle: 'idle', landed: 'landed' } as const
 const edgeArrows = { left: '◀', right: '▶', top: '▲', bottom: '▼' } as const satisfies Record<Edge, string>
-const edgePlaces = {
-  left: { left: '8px', top: '50%', transform: 'translateY(-50%)', flexDirection: 'column', alignItems: 'flex-start' },
-  right: { right: '8px', top: '50%', transform: 'translateY(-50%)', flexDirection: 'column', alignItems: 'flex-end' },
-  top: { top: '8px', left: '50%', transform: 'translateX(-50%)', flexDirection: 'row' },
-  bottom: { bottom: '8px', left: '50%', transform: 'translateX(-50%)', flexDirection: 'row' },
-} as const satisfies Record<Edge, Partial<CSSStyleDeclaration>>
+type Corner = 'start' | 'end'
+const cornerEdges = {
+  landscape: { start: ['left', 'top'], end: ['right', 'bottom'] },
+  portrait: { start: ['top', 'left'], end: ['bottom', 'right'] },
+} as const satisfies Record<Orientation, Record<Corner, ReadonlyArray<Edge>>>
+const cornerPlaces = (orientation: Orientation) =>
+  ({
+    start: { top: '8px', left: '8px', flexDirection: 'column', alignItems: 'flex-start' },
+    end:
+      orientation === 'portrait'
+        ? { bottom: '8px', left: '8px', flexDirection: 'column', alignItems: 'flex-start' }
+        : { top: '8px', right: '8px', flexDirection: 'column', alignItems: 'flex-end' },
+  }) satisfies Record<Corner, Partial<CSSStyleDeclaration>>
+const cornerFor = (orientation: Orientation, edge: Edge): Corner => (cornerEdges[orientation].start.some(each => each === edge) ? 'start' : 'end')
 
 const reducedMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
 
@@ -158,14 +166,22 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     Object.assign(hidden.style, { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' })
   viewport.setAttribute('aria-owns', tree.id)
   viewport.append(svg, mini)
-  const chipLayers = new Map<Edge, HTMLDivElement>(
-    (['left', 'right', 'top', 'bottom'] as const).map(edge => {
+  const chipLayers = new Map<Corner, HTMLDivElement>(
+    (['start', 'end'] as const).map(corner => {
       const layer = document.createElement('div')
-      layer.dataset['branchMapChips'] = edge
-      Object.assign(layer.style, { position: 'absolute', display: 'flex', gap: '6px', pointerEvents: 'none', ...edgePlaces[edge] })
-      return [edge, layer]
+      layer.dataset['branchMapChips'] = corner
+      Object.assign(layer.style, { position: 'absolute', display: 'flex', gap: '6px', padding: '4px', boxSizing: 'border-box', pointerEvents: 'none' })
+      return [corner, layer]
     }),
   )
+  const placeChipLayers = () => {
+    const places = cornerPlaces(input.orientation)
+    for (const [corner, layer] of chipLayers) {
+      Object.assign(layer.style, { top: '', right: '', bottom: '', left: '' })
+      Object.assign(layer.style, places[corner])
+    }
+  }
+  placeChipLayers()
   host.append(viewport, ...chipLayers.values(), live, tree)
 
   const size = () => ({ width: viewport.clientWidth, height: viewport.clientHeight })
@@ -257,16 +273,16 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     const nextKey = chips.map(chip => `${chip.edge}${chip.state}${chip.count}${shortAge(chip.oldest, now())}`).join('|')
     if (nextKey === chipKey) return
     chipKey = nextKey
-    for (const [edge, layer] of chipLayers)
+    for (const [corner, layer] of chipLayers)
       layer.replaceChildren(
         ...chips
-          .filter(chip => chip.edge === edge)
+          .filter(chip => cornerFor(input.orientation, chip.edge) === corner)
           .map(chip => {
             const button = document.createElement('button')
             button.type = 'button'
-            button.dataset['branchMapChip'] = `${edge}:${chip.state ?? 'more'}`
+            button.dataset['branchMapChip'] = `${chip.edge}:${chip.state ?? 'more'}`
             const words = chip.state === null ? `+${chip.count}` : `${chip.count} ${chipWords[chip.state]} · ${shortAge(chip.oldest, now())}`
-            button.textContent = `${edgeArrows[edge]} ${words}`
+            button.textContent = `${edgeArrows[chip.edge]} ${words}`
             button.setAttribute('aria-label', `${words}, off screen; fly there`)
             Object.assign(button.style, {
               pointerEvents: 'auto',
@@ -711,6 +727,10 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     input = next
     const reoriented = previous.orientation !== next.orientation
     sizeMinimap()
+    if (reoriented) {
+      placeChipLayers()
+      chipKey = ''
+    }
     if (previous.snapshot !== next.snapshot || reoriented) relayout()
     if (!placed || reoriented) place()
     if (next.request.nonce !== previous.request.nonce) handleRequest(next.request)
