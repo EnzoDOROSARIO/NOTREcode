@@ -226,11 +226,24 @@ const SteeringSettings = Schema.Struct({
 })
 type SteeringSettings = typeof SteeringSettings.Type
 
+/** How the loop parks a run that is stuck repeating itself instead of spending more model calls. */
+const LoopGuardSettings = Schema.Struct({
+  /** Consecutive calls to tools the model was not offered before the run parks as resumable; 0 turns it off. Default 3. */
+  unknownToolCalls: Schema.optionalKey(Count).annotate({
+    description: 'Consecutive calls to tools the model was not offered before the run parks as resumable; 0 turns it off. Default 3.',
+  }),
+})
+type LoopGuardSettings = typeof LoopGuardSettings.Type
+
 /** Plugin configuration (`plugins.builtin.agent-loop.config` once the runtime lists it). */
 export const AgentLoopSettings = Schema.Struct({
   /** How `agent.steer { mode: 'now' }` treats a tool call in flight: which operations a `now` steer may cancel. */
   steering: Schema.optionalKey(SteeringSettings).annotate({
     description: "How `agent.steer { mode: 'now' }` treats a tool call in flight: which operations a `now` steer may cancel.",
+  }),
+  /** Loop guards: park a run that keeps repeating itself instead of letting it spin. */
+  loopGuard: Schema.optionalKey(LoopGuardSettings).annotate({
+    description: 'Loop guards: park a run as resumable after repeated unknown-tool calls; 0 turns it off. Default 3.',
   }),
   agents: Schema.optionalKey(Schema.Array(AgentDefinition)),
   /**

@@ -8,6 +8,7 @@ import { type AnyOperation } from '@notrecode/kernel/operation'
 import { CurrentPin } from '@notrecode/kernel/pin'
 import { invoke } from '@notrecode/kernel/kernel-service'
 import type { ApprovalGrantsShape } from '@notrecode/runs'
+import type { WaitReason } from '@notrecode/runs/contracts'
 import { activity, awaitApproval, awaitEvent, RunScope, StepRecords } from '@notrecode/runs/authoring'
 import {
   type AccountChoice,
@@ -834,6 +835,27 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     const stepCap = agent.maxSteps
     // A stop check's reason is posted by the loop itself, so the model reads it as input rather than as its own words.
     const stopper: Invocation = { ...as, participant: { id: 'agent-loop/stop-check', kind: 'service' } }
+    // A loop guard's notice is the loop's own words too: the model reads it as input, never as its own text.
+    const guard: Invocation = { ...as, participant: { id: 'agent-loop/loop-guard', kind: 'service' } }
+    /** The event that wakes a run parked by a loop guard or the step limit: Retry now on any surface, or runs.signal. */
+    const continueEvent = `agent.continue:${runId}`
+    /** Wakes the run on its results and returns once someone continued it: `runs.signal` on `continueEvent`. */
+    const parkForContinue = (options: { readonly key: string; readonly label: string; readonly detail: string; readonly hint: string }) =>
+      awaitEvent(continueEvent, {
+        key: options.key,
+        reason: {
+          label: options.label,
+          detail: options.detail,
+          hint: options.hint,
+          attempt: null,
+          attempts: null,
+          retryNow: continueEvent,
+        } satisfies WaitReason,
+      })
+    // Consecutive calls that named a tool the model was not offered: a call to an offered tool resets the count.
+    let unknownToolStreak = 0
+    let lastUnknownTool = ''
+    const unknownToolLimit = deps.settings.loopGuard.unknownToolCalls
     /**
      * The step's model call, waited out and tried again while a rate limit, an overload or a quota with a known reset
      * stops it (owner round 52; `model-retry.ts`). Each failed attempt is committed, and each wait is a durable
@@ -976,6 +998,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         return { steps: step, stopReason: 'stop', seenThrough } satisfies TurnOutput
       }
       const results: Array<MessagePart> = []
+      const outcomes = new Map<string, ToolOutcome>()
       yield* scheduleTools({
         calls: answer.toolCalls,
         concurrency: deps.settings.toolConcurrency,
@@ -996,6 +1019,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         run: (call, index, slot) =>
           Effect.gen(function* () {
             const outcome = yield* toolStep(step, index, call, answer.promptThrough, slot)
+            outcomes.set(call.callId, outcome)
             if (outcome._tag !== 'Done') return
             const description = firstUseDescriptions.get(call.callId)
             const output = description === undefined || outcome.isError ? outcome.output : { result: outcome.output, toolDescription: description }
@@ -1020,5 +1044,35 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         { output: Seq },
       )
       if (resultsJournaled) yield* verifyResumed([resultsSeq])
+      for (const call of answer.toolCalls) {
+        const outcome = outcomes.get(call.callId)
+        if (outcome === undefined || outcome._tag !== 'Done') continue
+        if (call.operationId === null && outcome.isError) {
+          unknownToolStreak += 1
+          lastUnknownTool = call.toolName
+        } else unknownToolStreak = 0
+      }
+      if (unknownToolLimit > 0 && unknownToolStreak >= unknownToolLimit) {
+        const notice = `The model called ${lastUnknownTool}, a tool it was not offered, ${unknownToolStreak} times in a row. Parked the turn as resumable: call one of the offered tools, or find one with tools_search, then Continue.`
+        yield* activity(
+          `step:${step}:loop-guard`,
+          ({ idempotencyKey }) =>
+            postOnce({
+              threadId: input.threadId,
+              parts: [{ _tag: 'Text', text: notice }],
+              key: idempotencyKey,
+              as: guard,
+            }).pipe(Effect.map(message => message.seq)),
+          { output: Seq },
+        )
+        yield* parkForContinue({
+          key: `step:${step}:loop-guard`,
+          label: 'Unknown tool loop',
+          detail: notice,
+          hint: 'Continue resumes the run on its results; Stop cancels this turn.',
+        })
+        unknownToolStreak = 0
+        lastUnknownTool = ''
+      }
     }
   }).pipe(Effect.scoped)

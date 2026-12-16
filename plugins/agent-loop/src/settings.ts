@@ -312,6 +312,9 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     toolConcurrency: settings.toolConcurrency ?? 8,
     maxToolResultChars: settings.maxToolResultChars ?? 100_000,
     maxStopContinues,
+    loopGuard: {
+      unknownToolCalls: settings.loopGuard?.unknownToolCalls ?? 3,
+    },
     modelRetry,
   }
 }
