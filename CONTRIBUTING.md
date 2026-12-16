@@ -41,10 +41,11 @@ node apps/cli/build.ts                    # bundle (apps/cli/dist/notre.mjs) and
    stopping at the first red.
 2. `node --run preflight`: every static step a landing gate runs, each to its end, one verdict naming every red step.
    Run it before you queue; `node --run test:remote -- preflight` runs it on a fleet worker.
-3. Test batches and the whole-repository typecheck go to the fleet on a busy machine:
-   `node --run test:remote -- unit --changed --typecheck`. The workers come from the untracked
-   `.notrecode/test-workers.json` (`{ "workers": [{ "name": "w", "ssh": "you@w" }] }`); without it the batch runs
-   here. One test file locally is fine: `./node_modules/.bin/vitest run <file>`.
+3. Test batches, whole-repository typechecks and land gates go to the fleet, never local on the M4 orchestrator:
+   `node --run test:remote -- unit --changed --typecheck` (or `unit <files>`, `typecheck`, `preflight`). The workers
+   come from the untracked `.notrecode/test-workers.json` (`{ "workers": [{ "name": "w", "ssh": "you@w" }] }`);
+   with no host answering the batch runs here and says why. Run only the narrowest scoped checks, at most 1–2 at a time,
+   and never a full or system suite locally.
    ([verification/README.md](verification/README.md#unit-batches-off-a-loaded-machine))
 
 Landing never needs the whole unit project: the gate selects what your change can reach and main runs the rest.
