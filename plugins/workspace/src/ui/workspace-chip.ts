@@ -24,13 +24,15 @@ import { workspacesIntegrate, workspacesStatus } from '../contracts.ts'
  * question for both, so there is one landing path.
  */
 
+const RevisionStats = Schema.Struct({ files: Schema.Int, additions: Schema.Int, deletions: Schema.Int })
+
 const Where = Schema.Struct({
   name: Schema.String,
   base: Schema.String,
   ahead: Schema.Number,
   vcs: Schema.String,
   /** The revisions above the base with changes, newest first: what the Land confirmation lists. */
-  revisions: Schema.Array(Schema.Struct({ changeId: Schema.String, description: Schema.String })),
+  revisions: Schema.Array(Schema.Struct({ changeId: Schema.String, description: Schema.String, stats: Schema.optionalKey(RevisionStats) })),
 })
 type Where = typeof Where.Type
 
@@ -53,6 +55,8 @@ export const Message = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   /** The turn's offer opened or closed its list of the revisions it would land. */
   ToggledList: {},
+  /** A revision's change id pressed: its diff opens in the Review panel. */
+  OpenedRevision: { revision: Schema.String },
 })
 
 /**
@@ -97,7 +101,11 @@ export class Load extends Command.Service<Load>()('workspace-chip/Load', { args:
                     base: status.workspace.base,
                     ahead: ahead.length,
                     vcs: status.workspace.vcs,
-                    revisions: ahead.map(revision => ({ changeId: revision.changeId, description: revision.description })),
+                    revisions: ahead.map(revision => ({
+                      changeId: revision.changeId,
+                      description: revision.description,
+                      ...(revision.stats === undefined ? {} : { stats: revision.stats }),
+                    })),
                   },
                 })
               }),
@@ -209,9 +217,20 @@ const styles = {
     maxHeight: '224px',
     overflowY: 'auto',
   }),
-  revision: css.class({ display: 'flex', gap: 1, minWidth: 0, fontSize: 'xs' }),
-  changeId: css.class({ flex: 'none', color: 'fg-subtle' }),
-  title: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg' }),
+  revision: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0, fontSize: 'xs' }),
+  changeId: css.class({
+    flex: 'none',
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    font: 'inherit',
+    cursor: 'pointer',
+    _hover: { color: 'fg', textDecorationLine: 'underline' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+  }),
+  title: css.class({ minWidth: 0, flex: '1', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg' }),
+  stats: css.class({ flex: 'none', color: 'fg-muted', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
   error: css.class({ color: 'danger', fontSize: 'xs' }),
   landed: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'fg-subtle', fontSize: 'xs' }),
 }
@@ -303,6 +322,7 @@ const behavior = {
     Landed: ($, landed) => $.evolve({ busy: false, error: landError(landed), notice: landNotice(landed) }).run(Load.make()),
     Failed: ($, { message }) => $.evolve({ pending: false, busy: false, error: message }),
     ToggledList: $ => $.evolve({ listed: !$.model.listed }),
+    OpenedRevision: ($, { revision }) => $.emit(IslandEvents.OpenPanel({ kind: 'review', params: { threadId: $.model.thread, revision } })),
   },
 } satisfies Omit<Parameters<typeof Def.make>[0], 'view'>
 
@@ -391,8 +411,24 @@ export const TurnLandNoDeps = Def.make({
                     .class(styles.revision)
                     .attr('data-turn-land-revision', revision.changeId)
                     .children(
-                      h.span.class(classes(styles.changeId, idText)).children(revision.changeId.slice(0, 8)),
+                      h.button
+                        .attr('type', 'button')
+                        .class(classes(styles.changeId, idText))
+                        .attr('data-turn-land-change', revision.changeId)
+                        .attr('aria-label', `Open revision ${revision.changeId.slice(0, 8)} in Review`)
+                        .on('click', Message.OpenedRevision({ revision: revision.changeId }))
+                        .children(revision.changeId.slice(0, 8)),
                       h.span.class(styles.title).children(firstLine(revision.description) || '(no description)'),
+                      ...(revision.stats === undefined
+                        ? []
+                        : [
+                            h.span
+                              .class(styles.stats)
+                              .attr('data-turn-land-stats', '')
+                              .children(
+                                `${revision.stats.files} ${revision.stats.files === 1 ? 'file' : 'files'} · +${revision.stats.additions} −${revision.stats.deletions}`,
+                              ),
+                          ]),
                     ),
                 ),
               )

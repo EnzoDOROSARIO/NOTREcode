@@ -374,7 +374,7 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
 
         return { commitId: parseHead(yield* text(['rev-parse', 'HEAD'], { cwd })) }
       }),
-    revisions: ({ cwd, base }) => Effect.map(text(['log', '--format=%H%x09%s', `${base}..HEAD`], { cwd }), parseGitLog),
+    revisions: ({ cwd, base }) => Effect.map(text(['log', '--format=%H%x09%s', '--numstat', `${base}..HEAD`], { cwd }), output => parseGitLog(output, true)),
     pending,
     head: (cwd: string) => Effect.map(text(['rev-parse', 'HEAD'], { cwd }), parseHead),
     integrate,
@@ -392,16 +392,39 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
   } satisfies Git
 })
 
-/** `git log --format=%H%x09%s` lines as revisions. A git change id is its commit hash: unique and accepted by revsets. */
-const parseGitLog = (output: string): ReadonlyArray<Revision> =>
-  output
-    .split('\n')
-    .map(line => line.trimEnd())
-    .filter(line => line.length > 0)
-    .flatMap(line => {
-      const tab = line.indexOf('\t')
-      const commitId = tab === -1 ? line : line.slice(0, tab)
-      const description = tab === -1 ? '' : line.slice(tab + 1)
-      if (commitId.length === 0) return []
-      return [{ changeId: commitId, commitId: commitId.slice(0, 12), description, conflicted: false, empty: false }]
-    })
+/**
+ * `git log --format=%H%x09%s` lines as revisions, with the `--numstat` lines after each commit counted into `stats`
+ * when `withStats` asks. A git change id is its commit hash: unique and accepted by revsets.
+ */
+const parseGitLog = (output: string, withStats = false): ReadonlyArray<Revision> => {
+  const revisions: Array<Revision> = []
+  let current: { readonly revision: Revision; stats: { files: number; additions: number; deletions: number } } | undefined
+  const close = () => {
+    if (current === undefined) return
+    revisions.push(withStats ? { ...current.revision, stats: current.stats } : current.revision)
+    current = undefined
+  }
+  for (const raw of output.split('\n')) {
+    const line = raw.trimEnd()
+    if (line.length === 0) continue
+    const tab = line.indexOf('\t')
+    if (tab === -1) continue
+    const head = line.slice(0, tab)
+    if (/^[0-9a-f]{40}$/u.test(head)) {
+      close()
+      current = {
+        revision: { changeId: head, commitId: head.slice(0, 12), description: line.slice(tab + 1), conflicted: false, empty: false },
+        stats: { files: 0, additions: 0, deletions: 0 },
+      }
+      continue
+    }
+    if (current === undefined) continue
+    const [added = '', deleted = '', ...path] = line.split('\t')
+    if (path.length === 0) continue
+    current.stats.files += 1
+    current.stats.additions += added === '-' ? 0 : Number(added) || 0
+    current.stats.deletions += deleted === '-' ? 0 : Number(deleted) || 0
+  }
+  close()
+  return revisions
+}

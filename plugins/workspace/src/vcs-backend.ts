@@ -34,6 +34,8 @@ export interface VcsBackend {
   readonly status: (repo: VcsRepository) => Effect.Effect<string, VcsBackendError>
   /** The working copy against `base`, untracked files included, as a `--git` patch. */
   readonly diff: (repo: VcsRepository) => Effect.Effect<string, VcsBackendError>
+  /** One revision's change against its parent, as a `--git` patch (the Review panel's per-revision diff). */
+  readonly revisionDiff: (repo: { readonly cwd: string }, revision: string) => Effect.Effect<string, VcsBackendError>
   /** Records the working copy as one revision; `null` when there was nothing to record. */
   readonly snapshot: (options: { readonly cwd: string; readonly message: string }) => Effect.Effect<VcsSnapshot, VcsBackendError | WorkspaceRevisionMissing>
   /** The revisions above `base`, newest first. */

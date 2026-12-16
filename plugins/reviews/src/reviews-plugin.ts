@@ -622,8 +622,13 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
       /** The whole change set of the thread's workspace, with each file's Viewed mark. */
       const threadDiff = (input: typeof reviewsThreadDiff.input.Type) =>
         Effect.gen(function* () {
-          const changes = yield* RunChanges.thread({ threadId: input.threadId, maxBytes: input.maxBytes ?? maxPatchBytes })
+          const changes = yield* RunChanges.thread({
+            threadId: input.threadId,
+            maxBytes: input.maxBytes ?? maxPatchBytes,
+            ...(input.revision === undefined ? {} : { revision: input.revision }),
+          })
           const viewed = yield* store.viewedFiles(input.threadId)
+          const revision = 'revision' in changes && typeof changes.revision === 'string' ? changes.revision : undefined
 
           const value: ThreadDiff = {
             threadId: input.threadId,
@@ -636,6 +641,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             stats: changes.stats,
             repos: changes.repos,
             truncated: changes.truncated,
+            ...(revision === undefined ? {} : { revision }),
             note: changes.note,
           }
           return value

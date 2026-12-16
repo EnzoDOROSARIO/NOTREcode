@@ -33,7 +33,7 @@ import { reviewPanel } from '../src/ui-metadata.ts'
 describe('Review is the reviews plugin’s panel', () => {
   it('is a per-thread panel kind drawn by the plugin’s island', () => {
     assert.deepInclude(reviewPanel, { plugin: 'reviews', id: 'review', multiple: true })
-    assert.deepStrictEqual(reviewPanel.params, ['threadId'])
+    assert.deepStrictEqual(reviewPanel.params, ['threadId', 'revision'])
     assert.deepStrictEqual(reviewPanel.source, { _tag: 'Island', module: '@notrecode/reviews/ui/review' })
     assert.strictEqual(Island.component, Review)
   })

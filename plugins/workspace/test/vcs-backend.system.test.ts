@@ -65,6 +65,12 @@ const contract = (
       above.map(revision => revision.description),
       [message],
     )
+    assert.deepInclude(
+      above[0]?.stats,
+      options.tracksEveryPath ? { files: 2, additions: 2, deletions: 0 } : { files: 2, additions: 3, deletions: 1 },
+      'each revision carries its diff stats',
+    )
+    assert.include(yield* backend.revisionDiff({ cwd }, above[0]?.changeId ?? ''), 'thread work', 'one revision is diffed against its parent')
     assert.include(yield* backend.diff({ cwd, base: repo.base }), 'thread work', 'the change is still diffed after the snapshot')
     assert.isFalse(yield* backend.reachedBase({ cwd, base: repo.base }), 'work the base does not hold has not reached it')
 

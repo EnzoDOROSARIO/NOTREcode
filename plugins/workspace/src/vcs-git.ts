@@ -22,6 +22,7 @@ export const gitVcsBackend = (git: Git): VcsBackend => ({
   vcs: 'git',
   status: repo => git.status(repo.cwd),
   diff: repo => git.diff({ cwd: repo.cwd, base: repo.base }),
+  revisionDiff: ({ cwd }, revision) => git.text(['show', '--format=', '--patch', '--find-renames', revision], { cwd }),
   snapshot: ({ cwd, message }) =>
     Effect.map(git.snapshot({ cwd, message }), committed => ({
       changeId: committed?.commitId ?? '',

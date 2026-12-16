@@ -1142,13 +1142,17 @@ export const workspaceContributions = ({
           const workspace = yield* load(input.thread)
           yield* requireDirectory(workspace)
           const maxBytes = input.maxBytes ?? 60_000
+          const revision = input.revision
           const perRepo: ReadonlyArray<WorkspaceRepoDiff> = yield* Effect.forEach(
             workspaceRepos(workspace),
             repo =>
               Effect.gen(function* () {
-                const output = yield* vcsOf(repo.vcs).diff({ cwd: repo.path, base: repo.base })
+                const output =
+                  revision === undefined
+                    ? yield* vcsOf(repo.vcs).diff({ cwd: repo.path, base: repo.base })
+                    : yield* vcsOf(repo.vcs).revisionDiff({ cwd: repo.path }, revision)
 
-                return { name: repo.name, vcs: repo.vcs, base: repo.base, ...clipPatch(output, maxBytes) } satisfies WorkspaceRepoDiff
+                return { name: repo.name, vcs: repo.vcs, base: revision ?? repo.base, ...clipPatch(output, maxBytes) } satisfies WorkspaceRepoDiff
               }),
             { concurrency: 1 },
           )
@@ -1157,9 +1161,10 @@ export const workspaceContributions = ({
           const patch = multi ? perRepo.map(entry => `# ${entry.name}\n${entry.patch}`).join('\n') : (perRepo[0]?.patch ?? '')
           return {
             thread: workspace.thread,
-            base: multi ? workspace.base : (perRepo[0]?.base ?? workspace.base),
+            base: revision ?? (multi ? workspace.base : (perRepo[0]?.base ?? workspace.base)),
             patch,
             truncated: perRepo.some(entry => entry.truncated),
+            ...(revision === undefined ? {} : { revision }),
             repos: multi ? perRepo : [],
           }
         }),

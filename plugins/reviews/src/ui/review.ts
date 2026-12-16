@@ -125,8 +125,8 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   OpenedFile: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
 })
 
-/** The parameters this panel reads: the thread whose change set it shows. */
-const ThreadParams = Schema.Struct({ threadId: ThreadId })
+/** The parameters this panel reads: the thread whose change set it shows, and optionally one revision of it. */
+const ThreadParams = Schema.Struct({ threadId: ThreadId, revision: Schema.optionalKey(Schema.String) })
 
 /** `reviews.threadDiff` and the person's comments on its lines (annotation drafts naming a file). */
 export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-island/LoadThreadDiff', {
@@ -143,10 +143,10 @@ export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-is
       return () =>
         islandParams(ThreadParams).pipe(
           Effect.provideService(IslandParams, params),
-          Effect.flatMap(({ threadId }) =>
+          Effect.flatMap(({ threadId, revision }) =>
             Effect.all(
               [
-                client.invoke(reviewsThreadDiff, { threadId }),
+                client.invoke(reviewsThreadDiff, revision === undefined || revision === '' ? { threadId } : { threadId, revision }),
                 client.invokeById('annotations.list', { threadId }).pipe(
                   Effect.flatMap(Schema.decodeUnknownEffect(DraftsAnswer)),
                   Effect.map(answer => answer.annotations.filter(draft => draft.path !== '')),
@@ -1630,14 +1630,23 @@ const summaryView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff)
           ]),
       h.span
         .class(styles.progress)
-        .attr('data-tip', diff.base === '' ? 'No base revision' : `Against ${diff.base.slice(0, 12)}`)
+        .attr(
+          'data-tip',
+          diff.revision !== undefined
+            ? `Revision ${diff.revision.slice(0, 12)} against its parent`
+            : diff.base === ''
+              ? 'No base revision'
+              : `Against ${diff.base.slice(0, 12)}`,
+        )
         .children(
           h.span.class(classes(diffColors.added, styles.added)).children(`+${diff.stats.additions}`),
           h.span.class(classes(diffColors.removed, styles.removed)).children(`−${diff.stats.deletions}`),
           blocksView(h, { additions: diff.stats.additions, deletions: diff.stats.deletions }),
         ),
       ...(diff.stats.binary === 0 ? [] : [h.span.class(styles.aside).children(`${diff.stats.binary} binary`)]),
-      h.span.class(styles.aside).children(diff.base === '' ? 'no base' : `base ${diff.base.slice(0, 12)}`),
+      h.span
+        .class(styles.aside)
+        .children(diff.revision !== undefined ? `revision ${diff.revision.slice(0, 12)}` : diff.base === '' ? 'no base' : `base ${diff.base.slice(0, 12)}`),
       ...(diff.repos.length === 0
         ? []
         : [h.span.class(styles.aside).children(TextKit.plural({ count: diff.repos.length, one: 'repository', many: 'repositories' }))]),

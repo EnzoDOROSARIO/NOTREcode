@@ -17,15 +17,31 @@ const globalArgs = ['--no-pager', '--color=never']
 export const commandText = (error: { readonly stderr: string; readonly hint: string }) => error.stderr.trim() || error.hint
 
 // One line per revision, tab-separated; the description keeps its own tabs as the last field.
-const revisionTemplate = String.raw`change_id ++ "\t" ++ commit_id.short() ++ "\t" ++ if(conflict, "conflict", "clear") ++ "\t" ++ if(empty, "empty", "content") ++ "\t" ++ description.first_line() ++ "\n"`
+const revisionTemplate = String.raw`change_id ++ "\t" ++ commit_id.short() ++ "\t" ++ if(conflict, "conflict", "clear") ++ "\t" ++ if(empty, "empty", "content") ++ "\t" ++ diff.stat().files().len() ++ "\t" ++ diff.stat().total_added() ++ "\t" ++ diff.stat().total_removed() ++ "\t" ++ description.first_line() ++ "\n"`
 
 /** Full change id: unique, stable across rewrites, and accepted in revsets. */
 const changeIdTemplate = 'change_id'
 
 const parseRevision = (line: string): Revision | undefined => {
-  const [changeId, commitId, conflict, emptiness, ...description] = line.split('\t')
-  if (changeId === undefined || commitId === undefined || conflict === undefined || emptiness === undefined) return undefined
-  return { changeId, commitId, description: description.join('\t'), conflicted: conflict === 'conflict', empty: emptiness === 'empty' }
+  const [changeId, commitId, conflict, emptiness, files, additions, deletions, ...description] = line.split('\t')
+  if (
+    changeId === undefined ||
+    commitId === undefined ||
+    conflict === undefined ||
+    emptiness === undefined ||
+    files === undefined ||
+    additions === undefined ||
+    deletions === undefined
+  )
+    return undefined
+  return {
+    changeId,
+    commitId,
+    description: description.join('\t'),
+    conflicted: conflict === 'conflict',
+    empty: emptiness === 'empty',
+    stats: { files: Number(files) || 0, additions: Number(additions) || 0, deletions: Number(deletions) || 0 },
+  }
 }
 
 interface JjResult {

@@ -134,6 +134,14 @@ export const workspaceRepos = (workspace: Workspace): ReadonlyArray<WorkspaceRep
         },
       ]
 
+/** One revision's diff size against its parent: files touched and lines added and removed. */
+export const RevisionStats = Schema.Struct({
+  files: Schema.Int,
+  additions: Schema.Int,
+  deletions: Schema.Int,
+})
+export type RevisionStats = typeof RevisionStats.Type
+
 export const Revision = Schema.Struct({
   changeId: Schema.String,
   commitId: Schema.String,
@@ -141,6 +149,8 @@ export const Revision = Schema.Struct({
   conflicted: Schema.Boolean,
   /** No content change against its parent: a fresh working copy or a description-only edit. */
   empty: Schema.Boolean,
+  /** What the revision changed against its parent, when the VCS was asked for it (`workspaces.status` asks). */
+  stats: Schema.optionalKey(RevisionStats),
 })
 export type Revision = typeof Revision.Type
 
@@ -459,12 +469,16 @@ export const workspacesDiff = defineOperation({
   input: Schema.Struct({
     thread: ThreadId,
     maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 5_000_000 }))),
+    /** One revision (change id or commit id) to diff against its parent, instead of the workspace against its base. */
+    revision: Schema.optionalKey(Schema.NonEmptyString),
   }),
   output: Schema.Struct({
     thread: Schema.String,
     base: Schema.String,
     patch: Schema.String,
     truncated: Schema.Boolean,
+    /** The revision the patch compares, when `revision` named one. */
+    revision: Schema.optionalKey(Schema.String),
     /** One entry per member repository of a multi-repo workspace; empty for a single-repo project (its `patch` above). */
     repos: Schema.Array(WorkspaceRepoDiff),
   }),

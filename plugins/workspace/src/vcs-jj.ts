@@ -36,6 +36,7 @@ export const jjVcsBackend = (jj: Jj, landedCopies = makeLandedCopies(jj)): VcsBa
   vcs: 'jj',
   status: repo => jj.text(['status'], { cwd: repo.cwd }),
   diff: repo => jj.text(['diff', '--git', '--from', repo.base, '--to', '@'], { cwd: repo.cwd }),
+  revisionDiff: ({ cwd }, revision) => jj.text(['diff', '--git', '-r', revision], { cwd, ignoreWorkingCopy: true }),
   snapshot: ({ cwd, message }) =>
     Effect.gen(function* () {
       const [current] = yield* jj.log('@', { cwd })

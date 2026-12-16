@@ -43,6 +43,8 @@ export const ThreadDiff = Schema.Struct({
   /** One entry per member repository of a multi-repo workspace; empty for a single-repo project. */
   repos: Schema.Array(ThreadDiffRepo),
   truncated: Schema.Boolean,
+  /** The revision this change set compares against its parent, when `revision` named one instead of the base. */
+  revision: Schema.optionalKey(Schema.String),
   /** Why `source` is `none`: what to run to get a workspace, or that workspace is not loaded. */
   note: Schema.NullOr(Schema.String),
 })
@@ -53,9 +55,11 @@ export const reviewsThreadDiff = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "A thread's whole change set against the base its workspace branched from: every file with its hunks, added and removed lines, renames and binary markers, and the totals. Read-only. A patch over `maxBytes` (default 60000) is cut at a file boundary and `truncated` is true.",
+    "A thread's whole change set against the base its workspace branched from, or one revision against its parent with `revision`: every file with its hunks, added and removed lines, renames and binary markers, and the totals. Read-only. A patch over `maxBytes` (default 60000) is cut at a file boundary and `truncated` is true.",
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'The thread whose workspace is reviewed.' }),
+    /** One revision (change id or commit id) to diff against its parent, instead of the whole change set against the base. */
+    revision: Schema.optionalKey(Schema.NonEmptyString),
     maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 5_000_000 }))),
   }),
   output: ThreadDiff,

@@ -68,7 +68,7 @@ export const reviewPanel = {
   title: 'Review',
   icon: 'branch',
   multiple: true,
-  params: ['threadId'],
+  params: ['threadId', 'revision'],
   threadLauncher: true,
   description: 'What this thread changed, file by file, with comments.',
   source: { _tag: 'Island', module: '@notrecode/reviews/ui/review' },

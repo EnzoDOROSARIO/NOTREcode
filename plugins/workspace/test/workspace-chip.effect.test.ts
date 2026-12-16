@@ -2,6 +2,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import { AskConfirm, Land, Load, Message, TurnLandNoDeps, WorkspaceChipNoDeps } from '../src/ui/workspace-chip.ts'
 
@@ -17,7 +18,13 @@ const revisions = [
 ]
 
 const where = (
-  over: Partial<{ name: string; base: string; ahead: number; vcs: string; revisions: ReadonlyArray<{ changeId: string; description: string }> }> = {},
+  over: Partial<{
+    name: string
+    base: string
+    ahead: number
+    vcs: string
+    revisions: ReadonlyArray<{ changeId: string; description: string; stats?: { files: number; additions: number; deletions: number } }>
+  }> = {},
 ) => ({
   name: 'thread-t1',
   base: 'main',
@@ -147,6 +154,21 @@ describe('Land at the end of the turn', () => {
       s.expect(Locator.attr('data-turn-land-revision')).toBeAbsent()
       s.click(Locator.attr('data-turn-land-summary', ''))
       s.expect(Locator.attr('data-turn-land-revision', 'k2')).toHaveText('k2fix: the flaky test')
+    }),
+  )
+
+  it.effect('shows each revision’s diff stat and opens that revision’s diff in Review from its change id', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TurnLandNoDeps, {})
+      s.resolve(
+        Load,
+        loaded({
+          revisions: [{ changeId: 'k2', description: 'fix: the flaky test', stats: { files: 2, additions: 120, deletions: 5 } }, ...revisions.slice(0, 1)],
+        }),
+      )
+      s.click(Locator.attr('data-turn-land-summary', ''))
+      s.expect(Locator.inside(Locator.attr('data-turn-land-revision', 'k2'), Locator.attr('data-turn-land-stats', ''))).toHaveText('2 files · +120 −5')
+      s.click(Locator.attr('data-turn-land-change', 'k2')).emitted(IslandEvents.OpenPanel({ kind: 'review', params: { threadId: 't1', revision: 'k2' } }))
     }),
   )
 

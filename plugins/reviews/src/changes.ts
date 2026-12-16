@@ -112,7 +112,11 @@ const statsOf = (files: ReadonlyArray<DiffFile>): ThreadDiff['stats'] => ({
  * The whole change set of a thread's workspace against the base it branched from, with no run to narrow it: the files
  * grouped by path, their hunks, renames, binary markers and totals. `source: 'none'` carries what to do about it.
  */
-const threadChanges = Effect.fn('thread changes')(function* (input: { readonly threadId: string; readonly maxBytes: number }) {
+const threadChanges = Effect.fn('thread changes')(function* (input: {
+  readonly threadId: string
+  readonly maxBytes: number
+  readonly revision?: string | undefined
+}) {
   const kernel = yield* Kernel
   const empty = { base: '', files: [], stats: noFiles, repos: [], truncated: false } as const
   if (Option.isNone(yield* Effect.option(kernel.operation(workspacesDiff.id))))
@@ -121,7 +125,13 @@ const threadChanges = Effect.fn('thread changes')(function* (input: { readonly t
       source: 'none',
       note: 'workspace is not loaded: a thread needs its own workspace, so its change set cannot be read.',
     } satisfies ThreadChanges
-  const outcome = yield* Effect.result(kernel.invoke(workspacesDiff, { thread: input.threadId, maxBytes: input.maxBytes }))
+  const outcome = yield* Effect.result(
+    kernel.invoke(workspacesDiff, {
+      thread: input.threadId,
+      maxBytes: input.maxBytes,
+      ...(input.revision === undefined ? {} : { revision: input.revision }),
+    }),
+  )
   if (outcome._tag === 'Failure') {
     if (outcome.failure._tag === 'WorkspaceNotFound')
       return {
@@ -151,7 +161,16 @@ const threadChanges = Effect.fn('thread changes')(function* (input: { readonly t
         )
       : parseGitPatch(value.patch)
   const repos: ThreadDiff['repos'] = value.repos.map(repo => ({ name: repo.name, base: repo.base }))
-  return { base: value.base, source: 'jj', files, stats: statsOf(files), repos, truncated: value.truncated, note: null } satisfies ThreadChanges
+  return {
+    base: value.base,
+    source: 'jj',
+    files,
+    stats: statsOf(files),
+    repos,
+    truncated: value.truncated,
+    ...(value.revision === undefined ? {} : { revision: value.revision }),
+    note: null,
+  } satisfies ThreadChanges
 })
 
 /**
