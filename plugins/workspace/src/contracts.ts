@@ -351,7 +351,7 @@ export const workspacesStatus = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    "A thread workspace's `jj status` (or `git status`) plus the revisions it holds above its base, per member repository. Read-only: it never changes the repository.",
+    "A thread workspace's `jj status` (or `git status`) plus the revisions it holds above its base, per member repository, leaving out those the base already holds under a new commit id (the same first description line, as the History view's Hide landed reads it). Read-only: it never changes the repository.",
   input: Schema.Struct({ thread: ThreadId }),
   output: Status,
   error: CommandError,
@@ -362,7 +362,7 @@ export const workspacesChanges = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    "What a thread workspace holds, in figures: its name, the base it branched from, its bookmark (null when none or several), the revisions it has to land (non-empty ones above its base), the files it changed against its base and whether any revision is conflicted. What the context column's Changes card shows. Read-only: it never changes the repository.",
+    "What a thread workspace holds, in figures: its name, the base it branched from, its bookmark (null when none or several), the revisions it has to land (non-empty ones above its base that the base does not already hold under a new commit id), the files it changed against its base and whether any revision is conflicted. What the context column's Changes card shows. Read-only: it never changes the repository.",
   input: Schema.Struct({ thread: ThreadId }),
   output: Schema.Struct({
     workspace: Schema.String,

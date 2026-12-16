@@ -30,6 +30,8 @@ export const gitVcsBackend = (git: Git): VcsBackend => ({
       Effect.flatMap(value => (value.changeId === '' ? Effect.map(git.head(cwd), head => ({ changeId: head, description: message })) : Effect.succeed(value))),
     ),
   log: (repo, _options) => git.revisions({ cwd: repo.cwd, base: repo.base }),
+  // Git work that landed rewritten is read by `reachedBase`, over the whole range.
+  landedCopies: () => Effect.succeed(new Set<string>()),
   reachedBase: repo =>
     Effect.gen(function* () {
       if ((yield* untrackedFiles(git, repo.cwd)).length > 0) return false

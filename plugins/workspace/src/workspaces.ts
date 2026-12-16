@@ -64,7 +64,7 @@ import type { RecipeStore, WorkspaceStore } from './store.ts'
 import { withTrailers } from './trailers.ts'
 import type { VcsBackend } from './vcs-backend.ts'
 import { gitVcsBackend } from './vcs-git.ts'
-import { jjVcsBackend } from './vcs-jj.ts'
+import { jjLandedCopies, jjVcsBackend } from './vcs-jj.ts'
 import type { VcsFileChange } from './vcs-contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
@@ -308,12 +308,22 @@ export const workspaceContributions = ({
     git,
   })
 
-  /** The workspace's own revisions above its base in log order (newest first), for one repository. */
+  /**
+   * The workspace's own revisions above its base in log order (newest first), for one repository, without the ones the
+   * base already holds under a new commit id: they are landed, not left to land.
+   */
   const revisionsOf = (
     repo: WorkspaceRepo,
     options: { readonly ignoreWorkingCopy?: boolean } = {},
   ): Effect.Effect<ReadonlyArray<Revision>, JjCommandFailed | GitCommandFailed> =>
-    vcsOf(repo.vcs).log({ cwd: repo.path, base: repo.base }, { ignoreWorkingCopy: options.ignoreWorkingCopy === true })
+    Effect.gen(function* () {
+      const backend = vcsOf(repo.vcs)
+      const where = { cwd: repo.path, base: repo.base }
+      const revisions = yield* backend.log(where, { ignoreWorkingCopy: options.ignoreWorkingCopy === true })
+      const landed = yield* backend.landedCopies(where, revisions, { ignoreWorkingCopy: true })
+
+      return revisions.filter(revision => !landed.has(revision.changeId))
+    })
 
   /**
    * A jj repository's operation heads, read from `.jj/repo/op_heads/heads/` without starting a process: every command that
@@ -1164,7 +1174,9 @@ export const workspaceContributions = ({
               const baseCommit = yield* jj.text(['log', '--no-graph', '-r', repo.base, '-T', 'commit_id'], { cwd: repo.project, ignoreWorkingCopy: true })
               const head = yield* jj.changeId('@', { cwd: repo.path })
               const range = `(${repo.base})..(${head})`
-              const pending = yield* jj.log(range, { cwd: repo.path })
+              const listed = yield* jj.log(range, { cwd: repo.path })
+              const copies = yield* jjLandedCopies(jj, { cwd: repo.path, base: repo.base, revisions: listed, ignoreWorkingCopy: true })
+              const pending = listed.filter(revision => !copies.has(revision.changeId))
               if (!pending.some(revision => !revision.empty))
                 return {
                   name: repo.name,
@@ -1176,7 +1188,10 @@ export const workspaceContributions = ({
                   upToDate: true,
                   baseCommit,
                   baseMoved: false,
-                  note: 'The workspace has no changes above its base; nothing to integrate.',
+                  note:
+                    copies.size === 0
+                      ? 'The workspace has no changes above its base; nothing to integrate.'
+                      : `\`${repo.base}\` already holds every revision above it under a new commit id; nothing to integrate.`,
                 } satisfies WorkspaceRepoIntegration
               const expected = input.expectedBaseCommits?.[repo.name]
               if (expected !== undefined && expected !== baseCommit)
@@ -1218,8 +1233,9 @@ export const workspaceContributions = ({
                     }),
                   { concurrency: 1, discard: true },
                 )
-              // `-s` moves the oldest thread revision and everything above it onto the base; it never pushes.
-              yield* jj.text(['rebase', '-s', `roots(${range})`, '-d', repo.base], { cwd: repo.project })
+              // `-s` moves the oldest thread revision and everything above it onto the base; it never pushes. A landed copy
+              // under unlanded work moves too, and `--skip-emptied` drops it once the base makes its change a no-op.
+              yield* jj.text(['rebase', '-s', `roots(${range})`, '-d', repo.base, '--skip-emptied'], { cwd: repo.project })
               const revisions = yield* jj.log(range, { cwd: repo.project })
               const conflicts = yield* jj.log(`conflicts() & (${range})`, { cwd: repo.project })
               const none = {

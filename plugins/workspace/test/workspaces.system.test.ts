@@ -3,6 +3,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, Fiber, FileSystem, Path } from 'effect'
 import {
+  workspacesChanges,
   workspacesCreate,
   workspacesGet,
   workspacesForgeInspection,
@@ -314,6 +315,57 @@ describe.concurrent('jj thread workspaces', () => {
         assert.isFalse(again.baseAdvanced)
       }).pipe(Effect.provide(services)),
     30_000,
+  )
+
+  it.live(
+    'revisions main already holds under new commit ids are not counted or landed again; work stacked on them still is',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 't1', project: root })
+        yield* fs.writeFileString(path.join(workspace.path, 'a.txt'), 'a\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 't1', message: 'feat: a' })
+        yield* fs.writeFileString(path.join(workspace.path, 'b.txt'), 'b\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 't1', message: 'feat: b' })
+        // The land queue lands copies: the same descriptions and changes on main, under new commit ids.
+        yield* jj.text(['new', 'main', '-m', 'feat: a'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'a.txt'), 'a\n')
+        yield* jj.text(['new', '-m', 'feat: b'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'b.txt'), 'b\n')
+        yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+        yield* jj.text(['new'], { cwd: root })
+        const mainCommit = yield* jj.text(['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], { cwd: root })
+
+        const landed = yield* kernel.invoke(workspacesStatus, { thread: 't1' })
+        assert.deepStrictEqual(
+          landed.revisions.filter(revision => !revision.empty),
+          [],
+          'landed copies are not left to land',
+        )
+        assert.strictEqual((yield* kernel.invoke(workspacesChanges, { thread: 't1' })).ahead, 0)
+        const integrated = yield* kernel.invoke(workspacesIntegrate, { thread: 't1' })
+        assert.isTrue(integrated.upToDate)
+        assert.strictEqual(yield* jj.text(['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], { cwd: root }), mainCommit, 'main is not moved')
+
+        yield* fs.writeFileString(path.join(workspace.path, 'c.txt'), 'c\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 't1', message: 'feat: c' })
+        const stacked = yield* kernel.invoke(workspacesStatus, { thread: 't1' })
+        assert.deepStrictEqual(
+          stacked.revisions.filter(revision => !revision.empty).map(revision => revision.description),
+          ['feat: c'],
+        )
+        const landedC = yield* kernel.invoke(workspacesIntegrate, { thread: 't1' })
+        assert.isTrue(landedC.baseAdvanced)
+        assert.deepStrictEqual(
+          (yield* jj.text(['log', '--no-graph', '-r', '::main ~ root()', '-T', 'description.first_line() ++ "\\n"'], { cwd: root })).split('\n'),
+          ['feat: c', 'feat: b', 'feat: a', 'base'],
+          'the copies are not landed a second time',
+        )
+      }).pipe(Effect.provide(services)),
+    45_000,
   )
 
   it.live(

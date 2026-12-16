@@ -38,6 +38,12 @@ export interface VcsBackend {
   readonly snapshot: (options: { readonly cwd: string; readonly message: string }) => Effect.Effect<VcsSnapshot, VcsBackendError | WorkspaceRevisionMissing>
   /** The revisions above `base`, newest first. */
   readonly log: (repo: VcsRepository, options?: { readonly ignoreWorkingCopy?: boolean }) => Effect.Effect<ReadonlyArray<Revision>, VcsBackendError>
+  /** The change ids among `revisions` that `base` already holds under a new commit id (`log` still lists them). */
+  readonly landedCopies: (
+    repo: VcsRepository,
+    revisions: ReadonlyArray<Revision>,
+    options?: { readonly ignoreWorkingCopy?: boolean },
+  ) => Effect.Effect<ReadonlySet<string>, VcsBackendError>
   /**
    * Whether every path the work above `base` changed already reads the same at `base`: work a land queue rewrote or
    * squashed into the base is no longer pending, though `log` still lists it. False whenever that cannot be shown.
