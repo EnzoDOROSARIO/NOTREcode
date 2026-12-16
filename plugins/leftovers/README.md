@@ -37,7 +37,7 @@ names the `owner` it was started for (thread, participant, test run, pid, since)
 | `unlanded-thread` | `workspace` | A live thread that settled (`threads.settleAfterHours`, never a pinned one) and that auto-archive keeps because its workspace holds unlanded revisions; `olderThanDays` does not apply | never removed: `leftovers.land` or `leftovers.abandon`, then the sweep archives it |
 | `jj-workspace`    | `workspace` | A JJ workspace no thread record owns (`agent-<name>`), gone or older than the threshold                                                                                                | `jj workspace forget`, then its folder                                             |
 | `run`             | `runs`      | A run parked in `waitingApproval`, `waiting` or `paused` longer than the threshold                                                                                                     | `runs.cancel`                                                                      |
-| `artifact`     | `artifacts` | An unpinned artifact no holder keeps, past its `expiresAt` or of a thread archived longer than the threshold | `artifacts.remove`                     |
+| `artifact`        | `artifacts` | An unpinned artifact no holder keeps, past its `expiresAt` or of a thread archived longer than the threshold                                                                           | `artifacts.remove`                                                                 |
 | `worker-run`      | `fleet`     | A run directory a connected worker reported idle (no shard or command in it) and older than the threshold                                                                              | the worker's Release                                                               |
 
 `worker-run` lists only directories on a worker connected right now: nobody here can delete one on a disconnected
@@ -73,14 +73,14 @@ read are refusals naming the next step, never a guess.
 
 `plugins.builtin.leftovers.config`:
 
-| Field                     | Default                                                                                             | Meaning                                                              |
-| ------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `kinds`                   | `process`, `workspace`, `unlanded-thread`, `jj-workspace`, `run`, `artifact`, `owned`, `worker-run` | The kinds to fan out over                                            |
-| `olderThanDays`           | `7`                                                                                                 | Grace period: a younger leftover is left alone                       |
-| `autoScan`                | `false`                                                                                             | Answer the last scan while it is fresh instead of scanning on open   |
-| `autoScanIntervalMinutes` | `60`                                                                                                | How long a scan stays fresh with auto-scan on, and the sweep period  |
-| `autoReap`                | `false`                                                                          | Remove removable workspaces, and the scratch homes and artifacts of long-archived threads, on a timer |
-| `autoReapAfterDays`       | `7`                                                                              | With `autoReap` on, how many days after its thread's archive a scratch home or artifact goes          |
+| Field                     | Default                                                                                             | Meaning                                                                                               |
+| ------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `kinds`                   | `process`, `workspace`, `unlanded-thread`, `jj-workspace`, `run`, `artifact`, `owned`, `worker-run` | The kinds to fan out over                                                                             |
+| `olderThanDays`           | `7`                                                                                                 | Grace period: a younger leftover is left alone                                                        |
+| `autoScan`                | `false`                                                                                             | Answer the last scan while it is fresh instead of scanning on open                                    |
+| `autoScanIntervalMinutes` | `60`                                                                                                | How long a scan stays fresh with auto-scan on, and the sweep period                                   |
+| `autoReap`                | `false`                                                                                             | Remove removable workspaces, and the scratch homes and artifacts of long-archived threads, on a timer |
+| `autoReapAfterDays`       | `7`                                                                                                 | With `autoReap` on, how many days after its thread's archive a scratch home or artifact goes          |
 
 Nothing runs until an operation is called: loading the plugin registers the operations and the Settings section only. With `autoReap` on, a sweep every `autoScanIntervalMinutes` takes the receipt a person's removal takes and removes what it says would go, through each owner's own reap and as the `automation:leftovers-reap` participant:
 
