@@ -531,7 +531,7 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
     '& > [data-part="tool-icon"]': { width: '14px', height: '14px', color: 'fg-subtle' },
-    '&[data-status="running"] > [data-part="tool-icon"]': { color: 'accent', animation: 'pulse 1.6s ease-in-out infinite' },
+    '&[data-status="running"] > [data-part="tool-icon"]': { color: 'accent' },
     '&[data-status="failed"] > [data-part="tool-icon"]': { color: 'danger-ink' },
     '&[data-status="approval"] > [data-part="tool-icon"]': { color: 'warning-ink' },
     // A tool's own meta reads on from its title (dshfiles' "Send message · land-10x-i · Message delivered").
@@ -1020,7 +1020,7 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
     '& > [data-part="calls-icon"]': { color: 'fg-subtle' },
-    '&[data-status="running"] > [data-part="calls-icon"]': { color: 'accent', animation: 'pulse 1.6s ease-in-out infinite' },
+    '&[data-status="running"] > [data-part="calls-icon"]': { color: 'accent' },
   }),
   callsLabel: css.class({ textDecoration: 'underline', textDecorationColor: 'border-strong', textUnderlineOffset: '3px' }),
   /** The running call the head names, in mono like a call line; the head stays one line, so a long command is cut. */
@@ -1839,11 +1839,8 @@ export const Timeline = TimelineDef.make({
       const runningWords =
         running === undefined
           ? ''
-          : [
-              'Running',
-              firstLine(runningView === undefined ? Format.summarizeInput(running.input) : ToolViews.summary(runningView, running)) ||
-                (runningView === undefined ? Format.toolLabel(running.tool) : runningView.label),
-            ].join(' ')
+          : firstLine(runningView === undefined ? Format.summarizeInput(running.input) : ToolViews.summary(runningView, running)) ||
+            (runningView === undefined ? Format.toolLabel(running.tool) : runningView.label)
       const lines = group.calls.flatMap((call, index) => [
         ...group.thoughts.filter(thought => thought.before === index).map(thoughtLine),
         facts.expanded.includes(call.callId) ? h.li.key(call.key).children(...toolView(call)) : lineOf(call),
@@ -1868,7 +1865,10 @@ export const Timeline = TimelineDef.make({
                 ...(running === undefined
                   ? [h.span.class(styles.callsLabel).children(callsLabel(group.calls))]
                   : [
-                      h.span.class(classes(styles.callsRunning, truncate)).attr('data-part', 'calls-running').children(runningWords),
+                      h.span
+                        .class(classes(styles.callsRunning, truncate))
+                        .attr('data-part', 'calls-running')
+                        .children(h.span.class(textShimmer).attr('data-shimmer', '').children('Running'), ` ${runningWords}`),
                       settled.length === 0 ? null : h.span.class(styles.callsDone).children(`${String(settled.length)} done`),
                     ]),
                 ...(failed === 0 ? [] : [h.span.class(styles.foldFailed).children(`${failed} failed`)]),

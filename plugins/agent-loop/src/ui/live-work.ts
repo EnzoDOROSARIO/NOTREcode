@@ -176,7 +176,6 @@ const stepMarks = {
     height: '6px',
     borderRadius: 'round',
     backgroundColor: 'accent',
-    animation: 'pulse 1.4s ease-in-out infinite',
   }),
   approval: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'round', backgroundColor: 'warning' }),
   done: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'round', backgroundColor: 'success' }),

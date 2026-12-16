@@ -40,9 +40,9 @@ keeps its geometry (see "Panels").
    an outcome; warning marks attention, never selection: a warning-colored selected row says two contradicting things
    at once. "Jobs for colour" below is the whole assignment.
 9. **A state is a glyph and a label, colour only reinforces it.** Every run state and every alert carries a shape and
-   a word: check = done, cross = failed, diamond = waiting on you, dot = unseen result, ring = working. A row whose
-   only cue is a tint fails a colour-blind reader and a greyscale screenshot; a status word is never truncated to a
-   bare dot when a label fits.
+   a word: check = done, cross = failed, diamond = waiting on you, dot = unseen result, still accent dot = working. A
+   row whose only cue is a tint fails a colour-blind reader and a greyscale screenshot; a status word is never
+   truncated to a bare dot when a label fits.
 10. **One title, one action.** A view draws its name once: a panel does not restate its tab, a card does not restate
     the page, and a section does not restate the view (the `h1` stays for screen readers either way). A surface has at
     most one primary action; its destructive action comes last and separated by a divider, never beside Send. The same
@@ -212,8 +212,10 @@ dialog), `control` (none: a bordered control at rest has no shadow). On dark eac
    `bg-active` wash over its own fill, one step darker on a ghost or raised control and a filled one's fill one step
    deeper; 32 px × 0.98 moved 0.6 px and read as nothing (lead, 2026-12-06).
    Enter: opacity + 4 px rise from `scale(0.98)`, never `scale(0)`. Exit faster than enter.
-3. No animation on the palette, picker or anything opened by a key. Live state may pulse opacity or sweep its words
-   (`textShimmer`, a static tint under reduced motion); nothing spins (owner, 2026-12-16), nothing else loops.
+3. No animation on the palette, picker or anything opened by a key. Running state is a still accent dot, or a light
+   sweep on its words (`textShimmer`, a static tint under reduced motion); spinners are the exception (the composer
+   send progress only, owner 2026-12-16, `apps/web/test/running-mark-guard.test.ts`). The streaming caret blinks;
+   nothing else loops.
 4. Reduced motion: transforms drop, opacity fades stay (`base.css`).
 
 ## Iconography
@@ -246,7 +248,7 @@ states; a view that needs another variant adds it there, not inline.
 | Diff                    | line numbers `fg-subtle`, `+` lines `success-subtle`, `-` lines `danger-subtle`, comment button per line                                                                                                                                                                                                          | selected line                                                                                                                                           |
 | Markdown                | prose 14/1.6, 65ch measure, headings 1.2em 600, inline code `bg-muted`                                                                                                                                                                                                                                            | streaming caret                                                                                                                                         |
 | Page                    | 24 px page inset (12 narrow), one `viewTitle` and no second visual title inside it; at most one primary action, the destructive one last after a divider                                                                                                                                                          | —                                                                                                                                                       |
-| State mark              | an 8 px glyph and a label: check (done, `fg-subtle`), cross (failed, `danger`), diamond (needs you, `warning`), dot (unseen result, `success`), ring (working, `accent`, the only one that moves)                                                                                                                 | a bare color with no shape, or a shape with no word                                                                                                     |
+| State mark              | an 8 px glyph and a label: check (done, `fg-subtle`), cross (failed, `danger`), diamond (needs you, `warning`), dot (unseen result, `success`), still dot (working, `accent`)                                                                                                                                     | a bare color with no shape, or a shape with no word                                                                                                     |
 | Empty / loading / error | one title (`md` 500), one line, one action; loading is a skeleton row, not a spinner wall; error in `danger-subtle` with the recovery                                                                                                                                                                             | —                                                                                                                                                       |
 | Four states             | unknown: the word, its `fg-subtle` mark and a Retry, never a blank box or a `0`; `PanelParts.unknown`; loading: `PanelParts.loading` with `aria-busy`; empty: `PanelParts.empty`; failure: `PanelParts.error` with its `recovery` (`@notrecode/web-plugin/panel`)                                                 | unknown, loading, empty, failure                                                                                                                        |
 | Tooltip                 | the shell's tip (`data-tip`, `data-tip-side`) everywhere: a rail item names itself there since its label truncates; a native `title` is refused (`apps/web/test/native-title-guard.test.ts`)                                                                                                                      | hover after 300 ms, the next one at once while moving between tips (DSH's Radix provider, Linear), focus at once                                        |

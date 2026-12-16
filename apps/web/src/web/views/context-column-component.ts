@@ -245,8 +245,8 @@ const markTone = (state: string | null): 'running' | 'done' | 'failed' | 'waitin
 
 const markBase = { flex: 'none', width: '8px', height: '8px', borderRadius: 'round' } as const
 const marks = {
-  // DESIGN's state marks: a ring is working, a diamond waits on you, and a filled accent dot only ever means new.
-  running: css.class(markBase, { borderWidth: '2px', borderStyle: 'solid', borderColor: 'accent', animation: 'pulse 1.4s ease-in-out infinite' }),
+  // DESIGN's state marks: a still accent dot is working, a diamond waits on you.
+  running: css.class(markBase, { backgroundColor: 'accent' }),
   // DESIGN's check for done: the answered glyph, never a dot.
   done: classes(iconMasks.check, css.class({ color: 'success' })),
   failed: css.class(markBase, { backgroundColor: 'danger' }),

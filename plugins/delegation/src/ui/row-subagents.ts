@@ -8,7 +8,6 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets, truncate } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
-import { stackRow } from '@notrecode/web-plugin/stack-card'
 import { Clock, Effect, Schema, Stream } from 'effect'
 import { delegationRunning, TurnChild } from '../contracts.ts'
 import { SubagentLabels } from './subagent-labels.ts'
@@ -96,6 +95,17 @@ const styles = {
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
   }),
   glyph: css.class({ gridRow: 'span 2', alignSelf: 'start', marginTop: 0.5, width: '12px', height: '12px' }),
+  // A still accent dot while the subagent runs (owner 2026-12-16: no spinner anywhere).
+  running: css.class({
+    gridRow: 'span 2',
+    alignSelf: 'start',
+    justifySelf: 'center',
+    marginTop: 0.5,
+    width: '7px',
+    height: '7px',
+    borderRadius: 'full',
+    backgroundColor: 'accent',
+  }),
   done: css.class({ color: 'success-ink' }),
   failed: css.class({ color: 'danger-ink' }),
   model: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, color: 'fg-muted', fontSize: 'xs' }),
@@ -118,7 +128,7 @@ const styles = {
 }
 
 const glyphOf = <M>(h: Html.H<M>, row: TurnChild) => {
-  if (row.state === 'running') return h.span.class(classes(stackRow.spinner, styles.glyph)).attr('aria-hidden', 'true')
+  if (row.state === 'running') return h.span.class(styles.running).attr('aria-hidden', 'true')
   return h.span
     .class(classes(styles.glyph, row.state === 'failed' ? styles.failed : styles.done))
     .attr('aria-hidden', 'true')

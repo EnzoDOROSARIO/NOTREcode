@@ -1,7 +1,7 @@
 import { css } from '@notrecode/design/css'
 
 /**
- * The row's state glyph (DSH's): a ring that pulses while a turn works, a half ring while it waits, a cross when it
+ * The row's state glyph (DSH's): a still accent dot while a turn works, a half ring while it waits, a cross when it
  * failed, a check when done, an empty ring when idle. Its words stay for a screen reader.
  */
 const style = css.class({
@@ -15,18 +15,13 @@ const style = css.class({
   // The mark is drawn, the words are the element's text: a screen reader reads them, the eye reads the mark.
   fontSize: 0,
   '&::before': { content: 'attr(data-mark)', fontSize: 'sm' },
-  // A working turn spins, as DSH's and Linear's working rows do: a pulsing dotted ring read as idle (owner 2026-12-11).
+  // A working turn shows a still accent dot (owner 2026-12-16: no spinner anywhere).
   '&[data-state="running"]::before, &[data-state="working"]::before': {
     content: '""',
-    boxSizing: 'border-box',
-    width: '11px',
-    height: '11px',
-    borderWidth: '1.5px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderTopColor: 'accent',
+    width: '7px',
+    height: '7px',
     borderRadius: 'full',
-    animation: 'spin 0.9s linear infinite',
+    backgroundColor: 'accent',
   },
   '&[data-state="waiting"]': { color: 'warning-ink' },
   '&[data-state="failed"]': { color: 'danger-ink' },

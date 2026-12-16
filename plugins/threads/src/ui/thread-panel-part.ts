@@ -639,7 +639,7 @@ const runDotBase = { flex: 'none', width: '7px', height: '7px', borderRadius: 'r
 
 const runDots = {
   idle: css.class(runDotBase, { backgroundColor: 'fg-subtle' }),
-  running: css.class(runDotBase, { backgroundColor: 'accent', animation: 'pulse 1.4s ease-in-out infinite' }),
+  running: css.class(runDotBase, { backgroundColor: 'accent' }),
   waitingApproval: css.class(runDotBase, { backgroundColor: 'warning' }),
   failed: css.class(runDotBase, { backgroundColor: 'danger' }),
 }

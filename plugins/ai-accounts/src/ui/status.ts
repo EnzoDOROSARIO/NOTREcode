@@ -750,9 +750,8 @@ const styles = {
     '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
     touch: { minWidth: '44px', height: '44px' },
   }),
-  headTool: css.class({
-    '&[aria-busy="true"] > span': { animation: 'spin 0.9s linear infinite', '@media (prefers-reduced-motion: reduce)': { animation: 'none' } },
-  }),
+  // A refresh in flight: a still accent dot in its icon's place (owner 2026-12-16: no spinner anywhere).
+  refreshing: css.class({ width: '7px', height: '7px', borderRadius: 'full', backgroundColor: 'accent' }),
   toolGlyph: css.class({ width: '14px', height: '14px' }),
   cardsGrid: css.class({
     display: 'grid',
@@ -1468,9 +1467,13 @@ export const AccountStatusNoDeps = StatusDef.make({
                             .attr('data-tip-side', 'bottom')
                             .attr('data-part', 'account-refresh')
                             .attr('aria-busy', model.refreshing ? 'true' : undefined)
-                            .class(styles.addButton, styles.headTool)
+                            .class(styles.addButton)
                             .on('click', Message.PressedRefresh())
-                            .children(h.span.class(panelGlyphs.refresh, styles.toolGlyph).attr('aria-hidden', 'true')),
+                            .children(
+                              model.refreshing
+                                ? h.span.class(styles.refreshing).attr('aria-hidden', 'true')
+                                : h.span.class(panelGlyphs.refresh, styles.toolGlyph).attr('aria-hidden', 'true'),
+                            ),
                           h.button
                             .attr('type', 'button')
                             .attr('aria-label', 'Add account')

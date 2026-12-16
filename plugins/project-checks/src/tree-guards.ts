@@ -32,6 +32,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'apps/web/test/native-title-guard.test.ts',
   'apps/web/test/no-native-select.test.ts',
   'apps/web/test/rail-icons.test.ts',
+  // Running state is a still dot or a sweep on its words; the composer send progress is the one spinner (owner, 2026-12-16).
+  'apps/web/test/running-mark-guard.test.ts',
   'apps/web/test/raw-token-debt.test.ts',
   'apps/web/test/shell-actions.test.ts',
   'apps/web/test/slot-catalog.test.ts',

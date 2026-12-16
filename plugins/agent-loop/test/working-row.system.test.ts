@@ -76,14 +76,13 @@ describe('web: the Working card names the tool call it holds', () => {
                   selectors.map(selector => {
                     const region = document.querySelector(selector)
                     const elements = region === null ? [] : [region, ...region.querySelectorAll('*')]
-                    const animations = elements.flatMap(element =>
-                      [null, '::before', '::after'].map(pseudo => getComputedStyle(element, pseudo).animationName),
-                    )
+                    const animations = elements.flatMap(element => [null, '::before', '::after'].map(pseudo => getComputedStyle(element, pseudo).animationName))
                     const word = region?.querySelector('[data-shimmer]')
                     return {
                       selector,
                       loops: animations.filter(name => name !== 'none' && name !== 'shimmer'),
-                      word: word === null || word === undefined ? null : { animation: getComputedStyle(word).animationName, color: getComputedStyle(word).color },
+                      word:
+                        word === null || word === undefined ? null : { animation: getComputedStyle(word).animationName, color: getComputedStyle(word).color },
                     }
                   }),
                 working,
@@ -100,6 +99,44 @@ describe('web: the Working card names the tool call it holds', () => {
             assert.strictEqual(region.word?.animation, 'none', `${region.selector} holds still under reduced motion`)
             assert.notStrictEqual(region.word?.color, 'rgba(0, 0, 0, 0)', `${region.selector} keeps its words visible under reduced motion`)
           }
+          // Nothing else turns while the turn runs: the thread list row and the subagent rows draw a still accent dot, the
+          // tab keeps its icon under a still ring, and the running calls' head sweeps its "Running".
+          yield* Effect.promise(() => page.emulateMedia({ reducedMotion: 'no-preference' }))
+          const still = yield* Effect.promise(() =>
+            page.evaluate(() => {
+              const spinning = [...document.querySelectorAll('*')].flatMap(element =>
+                [null, '::before', '::after'].flatMap(pseudo =>
+                  getComputedStyle(element, pseudo).animationName === 'spin' && element.closest('[data-running-tool]') === null
+                    ? [`${element.tagName.toLowerCase()}${pseudo ?? ''} ${element.getAttribute('data-part') ?? element.className}`]
+                    : [],
+                ),
+              )
+              const glyph = document.querySelector('[data-part="run-state"][data-state="running"], [data-part="row-glyph"][data-state="running"]')
+              const glyphMark = glyph === null ? null : getComputedStyle(glyph, '::before')
+              const ring = document.querySelector('[data-wb-busy] [data-wb-busy-ring]')
+              const head = document.querySelector('#messages [data-part="calls-head"][data-status="running"]')
+              const headWord = head?.querySelector('[data-shimmer]')
+              const headIcon = head?.querySelector('[data-part="calls-icon"]')
+              return {
+                spinning,
+                glyph: glyphMark === null ? null : { animation: glyphMark.animationName, width: glyphMark.width, background: glyphMark.backgroundColor },
+                ring: ring === null ? null : getComputedStyle(ring).animationName,
+                tabIcons: document.querySelector('[data-wb-busy]')?.children.length ?? 0,
+                headWord:
+                  headWord === null || headWord === undefined ? null : { text: headWord.textContent, animation: getComputedStyle(headWord).animationName },
+                headIcon: headIcon === null || headIcon === undefined ? null : getComputedStyle(headIcon).animationName,
+              }
+            }),
+          )
+          yield* Effect.promise(() => page.emulateMedia({ reducedMotion: 'reduce' }))
+          assert.deepStrictEqual(still.spinning, [], 'nothing spins but the composer send progress')
+          assert.deepStrictEqual(still.glyph?.animation, 'none', 'the thread list row draws a still mark')
+          assert.strictEqual(still.glyph?.width, '7px', 'the thread list row draws a 7 px dot')
+          assert.notStrictEqual(still.glyph?.background, 'rgba(0, 0, 0, 0)', 'the thread list dot is filled')
+          assert.strictEqual(still.ring, 'none', 'the busy tab wears a still ring')
+          assert.isAtLeast(still.tabIcons, 2, 'the busy tab keeps its icon beside the ring')
+          assert.deepStrictEqual(still.headWord, { text: 'Running', animation: 'shimmer' }, 'the running calls head sweeps its word')
+          assert.strictEqual(still.headIcon, 'none', 'the running calls head icon holds still')
           yield* paths.shoot(page, 'working-row/desktop-01-running-tool.png')
 
           yield* fs.writeFileString(gate, '')
