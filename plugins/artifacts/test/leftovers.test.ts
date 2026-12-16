@@ -66,4 +66,27 @@ describe('leftovers kind artifact', () => {
     // It boots a SQLite store and migrates two tables.
     15_000,
   )
+
+  it.effect(
+    'never lists an artifact a holder keeps, though it has no lifetime of its own',
+    () =>
+      Effect.gen(function* () {
+        const kernel = yield* makeKernel([artifactsPlugin({ expose: false }), leftoversPlugin({ kinds: ['artifact'] })])
+        const held = yield* kernel.invoke(artifactsPut, { text: "a run's recorded prompt", holder: 'run:r1' })
+        const unheld = yield* kernel.invoke(artifactsPut, { text: 'expires in a second', ttlSeconds: 1 })
+        yield* TestClock.adjust('2 seconds')
+
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['artifact'] })
+        assert.deepStrictEqual(
+          listed.items.map(entry => entry.id),
+          [`artifact:${unheld.id}`],
+          'the held artifact is past its own expiry, yet its holder keeps it, as artifacts.prune does',
+        )
+        const removed = yield* kernel.invoke(leftoversRemove, { ids: [`artifact:${held.id}`], confirm: true })
+        assert.deepStrictEqual(removed.outcomes, [{ id: `artifact:${held.id}`, removed: false, message: 'Not a current leftover: run leftovers.list again.' }])
+        assert.strictEqual((yield* kernel.invoke(artifactsGet, { id: held.id })).artifact.id, held.id)
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database))),
+    // It boots a SQLite store and migrates two tables.
+    15_000,
+  )
 })

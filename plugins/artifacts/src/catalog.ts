@@ -163,6 +163,16 @@ export const makeCatalog = (sql: SqlClient.SqlClient) => ({
       Effect.mapError(storageFailure),
     ),
 
+  /** The ids among `ids` some holder keeps: what `prune` and the leftovers scan leave alone whatever their expiry. */
+  heldAmong: (ids: ReadonlyArray<string>) =>
+    ids.length === 0
+      ? Effect.succeed<ReadonlySet<string>>(new Set())
+      : sql`SELECT DISTINCT artifact_id FROM artifact_holders WHERE ${sql.in('artifact_id', ids)}`.pipe(
+          Effect.flatMap(decodeIds),
+          Effect.map((rows): ReadonlySet<string> => new Set(rows.map(row => row.artifact_id))),
+          Effect.mapError(storageFailure),
+        ),
+
   expired: (now: number) =>
     sql
       .unsafe(

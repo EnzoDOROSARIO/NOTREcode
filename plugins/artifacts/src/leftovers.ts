@@ -29,18 +29,25 @@ const readAll = Effect.fn('all read')(function* (
   )
 })
 
+/** What the scan reads beside `artifacts.list`: which artifacts a holder (`run:<id>`, `space:<pageId>`) keeps. */
+interface ArtifactLeftoversDeps {
+  readonly heldAmong: (ids: ReadonlyArray<string>) => Effect.Effect<ReadonlySet<string>, ArtifactStorageFailure>
+}
+
 /**
- * The artifacts side of the leftovers seam: an artifact past the `expiresAt` its retention set, and not pinned, is a
- * delete candidate (`artifacts.prune` would take it too). The age threshold is not applied: the artifact's own expiry is
- * already the grace period.
+ * The artifacts side of the leftovers seam: an artifact past the `expiresAt` its retention set, not pinned and not kept
+ * by a holder, is a delete candidate (`artifacts.prune` would take it too). The age threshold is not applied: the
+ * artifact's own expiry is already the grace period.
  */
-const scan = () =>
+const scanWith = (deps: ArtifactLeftoversDeps) => () =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
     const artifacts = yield* readAll(null, 0)
+    const expired = artifacts.filter(artifact => !artifact.pinned && artifact.expiresAt !== null && artifact.expiresAt <= now)
+    const held = yield* deps.heldAmong(expired.map(artifact => artifact.id))
 
-    return artifacts
-      .filter(artifact => !artifact.pinned && artifact.expiresAt !== null && artifact.expiresAt <= now)
+    return expired
+      .filter(artifact => !held.has(artifact.id))
       .map((artifact): Leftover => ({
         id: `artifact:${artifact.id}`,
         kind: 'artifact',
@@ -56,7 +63,7 @@ const scan = () =>
       }))
   }).pipe(Effect.withSpan('leftovers scan artifacts'), Effect.mapError(leftoverFailure))
 
-const reap = (input: { readonly ids: ReadonlyArray<string> } & Criteria) =>
+const reapWith = (scan: ReturnType<typeof scanWith>) => (input: { readonly ids: ReadonlyArray<string> } & Criteria) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const fresh = yield* scan()
@@ -78,7 +85,10 @@ const reap = (input: { readonly ids: ReadonlyArray<string> } & Criteria) =>
   }).pipe(Effect.withSpan('leftovers reap artifacts'), Effect.mapError(leftoverFailure))
 
 /** Contributed by the artifacts plugin under kind `artifact`, only when the leftovers plugin is loaded too. */
-export const artifactLeftovers = [
-  whenLoaded(contribute(leftoversScan).impl({ name: 'artifacts', match: { keys: ['artifact'] }, run: scan })),
-  whenLoaded(contribute(leftoversReap).impl({ name: 'artifacts', match: { keys: ['artifact'] }, run: reap })),
-]
+export const artifactLeftovers = (deps: ArtifactLeftoversDeps) => {
+  const scan = scanWith(deps)
+  return [
+    whenLoaded(contribute(leftoversScan).impl({ name: 'artifacts', match: { keys: ['artifact'] }, run: scan })),
+    whenLoaded(contribute(leftoversReap).impl({ name: 'artifacts', match: { keys: ['artifact'] }, run: reapWith(scan) })),
+  ]
+}

@@ -153,6 +153,11 @@
           "kind": "unit",
           "file": "plugins/artifacts/test/leftovers.test.ts",
           "test": "lists and deletes only unpinned artifacts past their expiry, and refuses an id that is not a current leftover"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/leftovers.test.ts",
+          "test": "never lists an artifact a holder keeps, though it has no lifetime of its own"
         }
       ]
     },

@@ -819,7 +819,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         }).map(whenLoaded),
         ...(options.expose === false ? [] : [whenLoaded(exposures)]),
         // Its leftover kind: contributed only when the leftovers plugin is in the generation too.
-        ...artifactLeftovers,
+        ...artifactLeftovers({ heldAmong: entries.heldAmong }),
       ]
     }),
   })
