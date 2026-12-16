@@ -68,6 +68,9 @@ R=$LANDER_CLONE; W=${LAND_W:-$LANDER_WT}; G=${LAND_G:-$LANDER_GATES}
 # helper <name> <tree dir>: a fleet helper deployed beside this script, else the gated tree's copy.
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 helper() { if [ -f "$HERE/$1" ]; then echo "$HERE/$1"; else echo "$W/$2/$1"; fi; }
+# During the shell -> TypeScript helper migration a gated tree may hold either format; prefer the .ts helper, run each by its interpreter.
+helper_ext() { local ts sh; ts=$(helper "$1.ts" "$2"); sh=$(helper "$1.sh" "$2"); if [ -f "$ts" ]; then echo "$ts"; elif [ -f "$sh" ]; then echo "$sh"; else echo "$ts"; fi; }
+run_helper() { local h=$1; shift; case $h in *.ts) node "$h" "$@" ;; *) bash "$h" "$@" ;; esac; }
 BASE=${LAND_BASE:-origin/main}  # what test-select reads the stack against; a replay of a landed line names its parent
 # 2026-12-06 (previous version: land-git.sh.bak-known-reds): the tests gate runs the WHOLE unit project. It used to run
 # a fixed list plus the test files the branch changed, so a test that reads the tree instead of importing it
@@ -480,7 +483,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
       # Sharded like a full run, so the queue gives it the full budget: it reads FULL in select.note while the gate runs
       # (2026-12-07: a 2060-file selection on cachyos alone went over the 600 s selected budget three times).
       echo "$SELECTNOTE; ~${work}s here, sharded with the FULL budget" >"$G/select.note"
-      local rc; SHARD_FILES="$G/extra.files" bash "$(helper shard-unit.sh tooling/land-shard)" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1; rc=$?
+      local rc h; h=$(helper_ext shard-unit tooling/land-shard); SHARD_FILES="$G/extra.files" run_helper "$h" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1; rc=$?
       cp "$G/shards/tests.log" "$G/tests.log" 2>/dev/null || cp "$G/shards.out" "$G/tests.log"
       SELECTNOTE="$SELECTNOTE; ~${work}s here, sharded: $(cat "$G/shards/shards.note" 2>/dev/null)"; echo "$SELECTNOTE" >"$G/select.note"
       [ "$rc" = 75 ] && echo "selected unit run: a shard never completed ($(cat "$G/shards/shards.note" 2>/dev/null))" >"$G/tests.host"
@@ -686,7 +689,7 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
     # two tries, and a test is new red only when it failed on every try (rerun-alone.sh, versioned in
     # tooling/land-shard): rerun here, beside every gate at once, files that pass alone bounced lines.
     if [ "$n" = tests ] && [ -f "$RERUN_ALONE" ]; then
-      bash "$RERUN_ALONE" . "$G/$n-rerun.log" $files >"$G/$n.rerunwhere" 2>&1; rr=$?
+      run_helper "$RERUN_ALONE" . "$G/$n-rerun.log" $files >"$G/$n.rerunwhere" 2>&1; rr=$?
     else
       timeout 1800 pnpm exec vitest run --maxWorkers=1 --reporter=default --reporter=json "--outputFile.json=$G/$n-rerun.vitest.json" $files >"$G/$n-rerun.log" 2>&1; rr=$?
       echo "RERAN lander" >"$G/$n.rerunwhere"
@@ -982,11 +985,14 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # The gate runs its helpers from the gated tree, never from hand-copied host files (2026-12-07: cachyos had a land-git
   # but no shard-unit/rerun-alone/set-budgets, so a failover batch died at 127 mid-gate). main supplies them.
   local tool missing=""
-  for tool in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.sh tooling/land-shard/rerun-alone.sh tooling/land-line/set-budgets.ts tooling/land-queue/gates.ts; do
+  for tool in tooling/land-queue/gates-main.ts tooling/land-line/set-budgets.ts tooling/land-queue/gates.ts; do
     [ -f "$W/$tool" ] || missing="$missing $tool"
   done
+  for pair in shard-unit rerun-alone; do
+    [ -f "$W/tooling/land-shard/$pair.ts" ] || [ -f "$W/tooling/land-shard/$pair.sh" ] || missing="$missing tooling/land-shard/$pair.sh"
+  done
   if [ -n "$missing" ]; then FAILGATE=host; FAILLINE="missing gate scripts in the gated tree:$missing"; return 1; fi
-  RERUN_ALONE=${LAND_RERUN_ALONE:-$(helper rerun-alone.sh tooling/land-shard)}
+  RERUN_ALONE=${LAND_RERUN_ALONE:-$(helper_ext rerun-alone tooling/land-shard)}
   timeout 900 pnpm install --frozen-lockfile --prefer-offline >"$G/install.log" 2>&1; IRC=$?; echo $(($(date +%s) - GATESTART)) >"$G/install.secs"
   [ "$IRC" = 0 ] || { FAILGATE=install; FAILLINE=$(grep -m1 -E 'ERR|rror' "$G/install.log" | cut -c1-200); return 1; }
   if [ "${REGEN:-0}" = 1 ]; then
