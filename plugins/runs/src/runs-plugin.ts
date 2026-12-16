@@ -1028,7 +1028,8 @@ const makeEngine = (options: {
         row.lease_until > (yield* Clock.currentTimeMillis)
       )
         return { _tag: 'Leased', owner: row.owner, until: row.lease_until } satisfies Advanced
-      // An explicit resume or retry on drifted plugins fails before it changes anything. Recovery cannot ask anyone: the
+      // An explicit resume or retry fails before it changes anything when a plugin the run depends on is gone; one that
+      // only lost plugins it never called continues on the current plugins, as recovery does. Recovery cannot ask anyone: the
       // generation a stranded run pinned lives only in the process that started it, so after a restart onto a new build
       // (the same plugins, a changed operation surface) it continues on this process's plugins, and with a pinned plugin
       // gone it fails below, saying how to run it again. Reporting the drift alone left the run `running` with no driver
@@ -1037,7 +1038,11 @@ const makeEngine = (options: {
         request.event !== undefined && !request.rePin
           ? yield* kernel.invoke(runsKinds, {}, { pin: pinOf(row) }).pipe(
               Effect.as(Option.none<PlanDrift>()),
-              Effect.catchTag('PlanDrift', drifted => (request.redrive === true ? Effect.succeed(Option.some(drifted)) : Effect.fail(drifted))),
+              Effect.catchTag('PlanDrift', drifted =>
+                request.redrive === true || removedDependencies(row, drifted.removed).length === 0
+                  ? Effect.succeed(Option.some(drifted))
+                  : Effect.fail(drifted),
+              ),
             )
           : Option.none<PlanDrift>()
       const rePin = request.rePin || Option.isSome(drift)

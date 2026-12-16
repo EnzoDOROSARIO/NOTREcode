@@ -323,7 +323,7 @@ export const runsResume = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Resumes a run from its journal on the plugins it was pinned to: after a crash or restart, or to continue a paused run. On PlanDrift, reinstall the `removed` plugin versions, or pass `rePin: true` to resume on the current plugins. Runs only when the user asked.',
+    'Resumes a run from its journal on the plugins it was pinned to: after a crash or restart, or to continue a paused run. When only plugins the run never called are gone, it continues on the current plugins. On PlanDrift, reinstall the `removed` plugin versions, or pass `rePin: true` to resume on the current plugins. Runs only when the user asked.',
   input: Schema.Struct({ runId: Schema.String, rePin }),
   output: RunSummary,
   error: RunError,

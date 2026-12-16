@@ -7,7 +7,7 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Deferred, Effect, Fiber, Layer, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { activity, runKind } from '../src/authoring.ts'
-import { runsDriving, runsGet, runsHandover, runsRecover, runsStart } from '../src/index.ts'
+import { runsDriving, runsGet, runsHandover, runsRecover, runsResume, runsStart } from '../src/index.ts'
 import { fileLines, fixtureAppend, LinesInput, platform, restart, scratch } from './fixtures.ts'
 
 /** The appended lines without the idempotency key each one carries. */
@@ -481,6 +481,39 @@ describe('runs.recover: a removed plugin fails only the runs that depend on it',
             assert.include(run.reason ?? '', 'stamp@1.0.0')
             assert.notInclude(run.reason ?? '', 'unrelated@1.0.0')
             assert.include(run.reason ?? '', 'notre runs retry run-1 --re-pin')
+            assert.deepStrictEqual(yield* written(file), ['A', 'B'])
+          }),
+      })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('an explicit resume continues a run when a pinned plugin it never called is removed', () =>
+    Effect.gen(function* () {
+      const { db, file, gate: held } = yield* handedOver([ownerPlugin, stampPlugin, unrelatedPlugin])
+      yield* restart({
+        db,
+        plugins: [held, ownerPlugin, stampPlugin],
+        use: session =>
+          Effect.gen(function* () {
+            const resumed = yield* session.kernel.invoke(runsResume, { runId: 'run-1' })
+            assert.strictEqual(resumed.state, 'completed')
+            assert.deepStrictEqual(yield* written(file), ['A', 'B', 'C'])
+          }),
+      })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('an explicit resume refuses with PlanDrift when a plugin the run depends on is removed', () =>
+    Effect.gen(function* () {
+      const { db, file, gate: held } = yield* handedOver([ownerPlugin, stampPlugin, unrelatedPlugin])
+      yield* restart({
+        db,
+        plugins: [held, ownerPlugin, unrelatedPlugin],
+        use: session =>
+          Effect.gen(function* () {
+            const refused = yield* Effect.flip(session.kernel.invoke(runsResume, { runId: 'run-1' }))
+            assert.strictEqual(refused._tag, 'PlanDrift')
+            assert.strictEqual((yield* session.kernel.invoke(runsGet, { runId: 'run-1' })).state, 'running', 'a refused resume changes nothing')
             assert.deepStrictEqual(yield* written(file), ['A', 'B'])
           }),
       })
