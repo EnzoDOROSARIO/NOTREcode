@@ -627,7 +627,7 @@ const foldRegeneratedOutput = Effect.fn('fold regenerated output')(function* (co
   yield* write({
     context,
     step: `fold ${changed.length} regenerated file(s) into ${tipChangeId}`,
-    args: ['squash', '--into', tipChangeId],
+    args: ['squash', '--into', tipChangeId, '--use-destination-message'],
     verify: Effect.gen(function* () {
       const left = yield* workingCopyDiff(context)
       if (left.length > 0) {
