@@ -222,11 +222,6 @@ const program = Effect.gen(function* () {
       yield* log(`main-system ${mainSha.slice(0, 12)}: INCOMPLETE (checkout or install failed in ${worktree}), known reds kept`)
       return 1
     }
-    if (workers !== '') {
-      yield* fs.makeDirectory(path.join(worktree, '.notrecode'), { recursive: true })
-      yield* fs.writeFileString(path.join(worktree, '.notrecode/test-workers.json'), yield* fs.readFileString(workers))
-    }
-
     const runLog = path.join(outDir, `system-${mainSha}.log`)
     const durationsFile = path.join(outDir, 'durations.tsv')
     const durationsText = yield* readText(durationsFile)

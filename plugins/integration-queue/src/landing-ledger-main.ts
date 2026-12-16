@@ -230,11 +230,6 @@ const program = Effect.gen(function* () {
           yield* cleanup()
           return { ok: false as const, reason: `pnpm install failed on the reverted tip: ${installed.output.slice(-200)}` }
         }
-        if (Option.isSome(config.mainSystem)) {
-          const workers = yield* readText(config.mainSystem.value.workers)
-          yield* fs.makeDirectory(path.join(worktree, '.notrecode'), { recursive: true }).pipe(Effect.ignore)
-          yield* fs.writeFileString(path.join(worktree, '.notrecode', 'test-workers.json'), workers).pipe(Effect.ignore)
-        }
         const tested = yield* capture('bash', [
           '-c',
           'cd -- "$1" && shift && node --run test:remote -- unit "$@"',
