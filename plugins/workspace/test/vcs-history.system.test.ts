@@ -559,6 +559,33 @@ describe('vcs history', () => {
   )
 
   it.live(
+    'jj: work whose title the trunk holds with a different change stays listed',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const commitOf = (revset: string) => Effect.map(jj.text(['log', '--no-graph', '-r', revset, '-T', 'commit_id'], { cwd: root }), id => id.trim())
+        yield* jj.text(['new', 'main', '-m', 'same title'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'work.txt'), 'work\n')
+        yield* jj.text(['bookmark', 'create', 'work', '-r', '@'], { cwd: root })
+        yield* jj.text(['new', 'main', '-m', 'same title'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'work.txt'), 'another change\n')
+        yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+        yield* jj.text(['new', 'main'], { cwd: root })
+        const work = yield* commitOf('work')
+
+        const view = yield* kernel.invoke(vcsLog, { root })
+        assert.include(
+          view.revisions.map(revision => revision.commitId),
+          work,
+        )
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
     'git: the commits the remote trunk already holds are hidden by default, and `hideLanded: false` lists them again',
     () =>
       Effect.gen(function* () {

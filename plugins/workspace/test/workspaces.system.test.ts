@@ -370,6 +370,34 @@ describe.concurrent('jj thread workspaces', () => {
   )
 
   it.live(
+    'a revision whose title main holds with a different change is still left to land',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 't1', project: root })
+        yield* fs.writeFileString(path.join(workspace.path, 'a.txt'), 'thread\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 't1', message: 'feat: a' })
+        // main lands another change under the same title: the thread's work is not on main.
+        yield* jj.text(['new', 'main', '-m', 'feat: a'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'a.txt'), 'main\n')
+        yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+        yield* jj.text(['new'], { cwd: root })
+
+        const status = yield* kernel.invoke(workspacesStatus, { thread: 't1' })
+        assert.deepStrictEqual(
+          status.revisions.filter(revision => !revision.empty).map(revision => revision.description),
+          ['feat: a'],
+        )
+        assert.strictEqual((yield* kernel.invoke(workspacesChanges, { thread: 't1' })).ahead, 1)
+        assert.isFalse((yield* kernel.invoke(workspacesIntegrate, { thread: 't1' })).upToDate)
+      }).pipe(Effect.provide(services)),
+    45_000,
+  )
+
+  it.live(
     "stack lands threads whose repository makes other workspaces' working copies immutable",
     () =>
       Effect.gen(function* () {

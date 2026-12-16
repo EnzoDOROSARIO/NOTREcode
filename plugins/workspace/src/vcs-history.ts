@@ -10,6 +10,7 @@ import { GitCommandFailed } from './command-errors.ts'
 import { FileChanges } from './file-changes.ts'
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
+import { makeLandedCopies } from './landed-copies.ts'
 import { layoutGraph } from './vcs-graph.ts'
 import {
   type VcsCheckout,
@@ -217,8 +218,8 @@ const placed = (revisions: ReadonlyArray<Unplaced>, joinTo: string | null = null
 }
 
 /**
- * The work revisions the land queue already landed under a new commit id: a revision whose first description line the
- * trunk holds, or an empty one with no description standing on landed revisions only (an idle workspace parked on a
+ * The work revisions the land queue already landed under a new commit id: a revision `copies` names (its first
+ * description line and its change are on the trunk, `makeLandedCopies`' rule), or an empty one with no description standing on landed revisions only (an idle workspace parked on a
  * landed copy or on an older trunk revision; one on the trunk's head is a fresh workspace and stays). One leaves only
  * when every descendant the view lists leaves too, so unlanded work keeps the revisions it builds on and the graph stays
  * connected; the trunk's heads and the current working copy always stay. `revisions` is jj's log order, every descendant
@@ -227,7 +228,7 @@ const placed = (revisions: ReadonlyArray<Unplaced>, joinTo: string | null = null
 const landedCopies = (input: {
   readonly revisions: ReadonlyArray<Unplaced>
   readonly trunkHeads: ReadonlySet<string>
-  readonly trunkDescriptions: ReadonlySet<string>
+  readonly copies: ReadonlySet<string>
 }): ReadonlySet<string> => {
   const listed = new Set(input.revisions.map(revision => revision.commitId))
   const landed = new Set<string>()
@@ -235,7 +236,7 @@ const landedCopies = (input: {
     const description = revision.description.trim()
     const standsOnLanded = revision.parents.every(parent => !listed.has(parent) || landed.has(parent))
     const isLanded =
-      !input.trunkHeads.has(revision.commitId) && (description.length > 0 ? input.trunkDescriptions.has(description) : revision.empty && standsOnLanded)
+      !input.trunkHeads.has(revision.commitId) && (description.length > 0 ? input.copies.has(revision.commitId) : revision.empty && standsOnLanded)
     if (isLanded) landed.add(revision.commitId)
   }
   const kept = new Set<string>()
@@ -458,6 +459,8 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
     return lines(output).length
   })
 
+  const landedCopiesOf = makeLandedCopies(jj)
+
   /** Each repository's trunk descriptions, under its trunk heads' commit ids: the panel refreshes often, the trunk rarely moves. */
   const trunkDescriptionsByRoot = new Map<string, { readonly heads: string; readonly descriptions: ReadonlySet<string> }>()
 
@@ -488,7 +491,16 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
     for (;;) {
       const read = yield* jjLog(root, jjWorkRevset, readLimit)
       const trunk = yield* jjTrunkDescriptions(root)
-      const hidden = landedCopies({ revisions: read.revisions, trunkHeads: trunk.heads, trunkDescriptions: trunk.descriptions })
+      // The cached trunk titles narrow the read: only a revision whose title the trunk holds can be a copy.
+      const copies = yield* landedCopiesOf({
+        cwd: root,
+        base: jjTrunk,
+        candidates: read.revisions.flatMap(revision => {
+          const subject = revision.description.trim()
+          return subject !== '' && !trunk.heads.has(revision.commitId) && trunk.descriptions.has(subject) ? [{ commitId: revision.commitId, subject }] : []
+        }),
+      })
+      const hidden = landedCopies({ revisions: read.revisions, trunkHeads: trunk.heads, copies })
       const revisions = read.revisions.filter(revision => !hidden.has(revision.commitId))
       const exhausted = read.revisions.length <= readLimit || readLimit >= landedReadBound
       if (exhausted || revisions.length > limit) return { ...read, revisions, landedHidden: hidden.size }

@@ -1,8 +1,9 @@
 import { Effect } from 'effect'
-import { type Revision, WorkspaceIoFailure, WorkspaceRevisionMissing } from './contracts.ts'
+import { WorkspaceIoFailure, WorkspaceRevisionMissing } from './contracts.ts'
 import { FileChanges } from './file-changes.ts'
 import { fileListLimit } from './ignored-files.ts'
 import type { Jj } from './jj.ts'
+import { makeLandedCopies } from './landed-copies.ts'
 import { truncatedListing, type VcsBackend } from './vcs-backend.ts'
 
 /** A repository-relative path as a jj fileset naming exactly that file, whatever characters it holds. */
@@ -28,35 +29,10 @@ export const jjContentReachedBase = Effect.fn('jj content reached base')(functio
 })
 
 /**
- * The revisions among `revisions` that `base` already holds under a new commit id, by change id: the land queue rebases
- * what it lands, so the originals stay above the base. The rule is the History view's Hide landed: a non-empty revision
- * whose first description line a revision of `::base` carries.
- */
-export const jjLandedCopies = Effect.fn('jj landed copies')(function* (
-  jj: Jj,
-  options: { readonly cwd: string; readonly base: string; readonly revisions: ReadonlyArray<Revision>; readonly ignoreWorkingCopy: boolean },
-) {
-  const candidates = options.revisions.filter(revision => !revision.empty && revision.description.trim() !== '')
-  const subjects = [...new Set(candidates.map(revision => revision.description.trim()))]
-  if (subjects.length === 0) return new Set<string>()
-  const revset = `::(${options.base}) & (${subjects.map(subject => `subject(exact:${JSON.stringify(subject)})`).join(' | ')})`
-  const onBase = new Set(
-    (yield* jj.text(['log', '--no-graph', '-r', revset, '-T', 'description.first_line() ++ "\\n"'], {
-      cwd: options.cwd,
-      ignoreWorkingCopy: options.ignoreWorkingCopy,
-    }))
-      .split('\n')
-      .map(line => line.trim()),
-  )
-
-  return new Set(candidates.filter(revision => onBase.has(revision.description.trim())).map(revision => revision.changeId))
-})
-
-/**
  * The jj implementation of the workspace VCS seam: each verb is one scripted `jj` command over the repository, with the
  * working-copy snapshot taken where a read has to see edits no command recorded yet.
  */
-export const jjVcsBackend = (jj: Jj): VcsBackend => ({
+export const jjVcsBackend = (jj: Jj, landedCopies = makeLandedCopies(jj)): VcsBackend => ({
   vcs: 'jj',
   status: repo => jj.text(['status'], { cwd: repo.cwd }),
   diff: repo => jj.text(['diff', '--git', '--from', repo.base, '--to', '@'], { cwd: repo.cwd }),
@@ -76,8 +52,15 @@ export const jjVcsBackend = (jj: Jj): VcsBackend => ({
       return { changeId: current.changeId, description: message }
     }),
   log: (repo, options) => jj.log(`(${repo.base})..@`, { cwd: repo.cwd, ignoreWorkingCopy: options?.ignoreWorkingCopy === true }),
-  landedCopies: (repo, revisions, options) =>
-    jjLandedCopies(jj, { cwd: repo.cwd, base: repo.base, revisions, ignoreWorkingCopy: options?.ignoreWorkingCopy === true }),
+  landedCopies: (repo, revisions) =>
+    Effect.map(
+      landedCopies({
+        cwd: repo.cwd,
+        base: repo.base,
+        candidates: revisions.flatMap(revision => (revision.empty ? [] : [{ commitId: revision.commitId, subject: revision.description }])),
+      }),
+      copies => new Set(revisions.flatMap(revision => (copies.has(revision.commitId) ? [revision.changeId] : []))),
+    ),
   reachedBase: (repo, options) =>
     jjContentReachedBase(jj, { cwd: repo.cwd, base: repo.base, tip: '@', ignoreWorkingCopy: options?.ignoreWorkingCopy === true }),
   revision: ({ cwd }) =>

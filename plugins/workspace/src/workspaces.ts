@@ -64,7 +64,7 @@ import type { RecipeStore, WorkspaceStore } from './store.ts'
 import { withTrailers } from './trailers.ts'
 import type { VcsBackend } from './vcs-backend.ts'
 import { gitVcsBackend } from './vcs-git.ts'
-import { jjLandedCopies, jjVcsBackend } from './vcs-jj.ts'
+import { jjVcsBackend } from './vcs-jj.ts'
 import type { VcsFileChange } from './vcs-contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
@@ -320,7 +320,7 @@ export const workspaceContributions = ({
       const backend = vcsOf(repo.vcs)
       const where = { cwd: repo.path, base: repo.base }
       const revisions = yield* backend.log(where, { ignoreWorkingCopy: options.ignoreWorkingCopy === true })
-      const landed = yield* backend.landedCopies(where, revisions, { ignoreWorkingCopy: true })
+      const landed = yield* backend.landedCopies(where, revisions)
 
       return revisions.filter(revision => !landed.has(revision.changeId))
     })
@@ -1175,7 +1175,7 @@ export const workspaceContributions = ({
               const head = yield* jj.changeId('@', { cwd: repo.path })
               const range = `(${repo.base})..(${head})`
               const listed = yield* jj.log(range, { cwd: repo.path })
-              const copies = yield* jjLandedCopies(jj, { cwd: repo.path, base: repo.base, revisions: listed, ignoreWorkingCopy: true })
+              const copies = yield* jjBackend.landedCopies({ cwd: repo.path, base: repo.base }, listed)
               const pending = listed.filter(revision => !copies.has(revision.changeId))
               if (!pending.some(revision => !revision.empty))
                 return {
