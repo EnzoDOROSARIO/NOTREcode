@@ -2354,6 +2354,10 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         description:
           "Open the thread in the focused group's preview tab (VS Code's italic tab), as a single click on a thread row does: the next preview replaces it; any other open keeps it.",
       }),
+      picker: Schema.optionalKey(Schema.Boolean).annotate({
+        description:
+          "Then open the thread's agent and model picker in the focused thread tab, as page.picker.open does: a thread that lost its model sets a new one there. Not with `newTab` or `to`.",
+      }),
     }),
     run: call =>
       call.input.newTab === true || call.input.to !== undefined
@@ -2366,6 +2370,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
                 title: call.input.title ?? '',
                 ...(call.input.focus === true ? { focus: true } : {}),
                 ...(call.input.preview === true ? { preview: true } : {}),
+                ...(call.input.picker === true ? { picker: true } : {}),
               },
             }),
           ],

@@ -552,6 +552,9 @@ export const InboxBellNoDeps = Def.make({
       if (row === undefined) return $
       const closed = $.evolve({ open: false })
       const read = row.item.status === 'unread' ? closed.run(Write.make({ write: 'read', id: row.item.id })) : closed
+      // A thread that lost its model opens on its picker, as the row's Pick a model does in the panel.
+      const picker = row.item.answers?.find(answer => answer.primary && answer.command === 'page.thread.open' && answer.input['picker'] === true)
+      if (picker !== undefined) return read.emit(IslandEvents.RunCommand({ command: 'thread.open', input: picker.input }))
       return read.emit(
         row.item.thread === null
           ? IslandEvents.OpenPanel({ kind: 'notification-inbox', params: {} })

@@ -715,6 +715,18 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         return { answers: [open, ...quiet] }
       }
 
+      /** A thread that lost its model (`agent.routeLost`) opens on its model picker, where the person sets a new one. */
+      const withPicker = (item: InboxItem): InboxItem =>
+        item.notification?.kind !== 'agent.routeLost' || item.thread === null
+          ? item
+          : {
+              ...item,
+              answers: [
+                { label: 'Pick a model', command: 'page.thread.open', input: { threadId: item.thread, picker: true }, primary: true, quiet: false },
+                ...(item.answers ?? []),
+              ],
+            }
+
       /**
        * The rows waiting on a tool whose plugin declares how it is answered (`ApprovalView`) carry those answers, filled
        * from the row's run: a run row from its own run, an open notice about a subject of that tool's name (the question
@@ -1138,7 +1150,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               const limit = input.limit ?? 50
               const candidates = yield* store.list({ ...filter, cursor: input.cursor, limit: limit + 1 })
               const nextCursor = candidates.length > limit ? candidates[limit - 1]?.id : undefined
-              const items = yield* Effect.flatMap(visible(candidates.slice(0, limit)), withAnswers)
+              const items = (yield* Effect.flatMap(visible(candidates.slice(0, limit)), withAnswers)).map(withPicker)
 
               const page = nextCursor === undefined ? { items } : { items, nextCursor }
               if (input.group !== true) return page

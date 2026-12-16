@@ -182,12 +182,21 @@ const watchShown = (input: { readonly threadId: string; readonly anchor: string 
     Stream.map(route => PickerMessage.GotFacts({ facts: { ...input, ...route } })),
   )
 
-/** The page's requests to this thread's seat, from the one after it mounted on. */
+/** The last request a seat answered when it mounted, so a seat mounting again never reopens on an answered one. */
+const mountAnswered = { count: 0 }
+
+/**
+ * The page's requests to this thread's seat. The one waiting when the seat mounts counts once, if it asks this thread to
+ * open: `page.thread.open` with `picker` asks before the opened thread's seat is drawn.
+ */
 const watchRequests = (threadId: string) =>
   composerSeat.requests.changes.pipe(
-    Stream.drop(1),
-    Stream.filter(request => request.threadId === threadId),
-    Stream.map(request => PickerMessage.Asked({ open: request.open })),
+    Stream.zipWithIndex,
+    Stream.filter(([request, index]) => request.threadId === threadId && (index > 0 || (request.open && request.count > mountAnswered.count))),
+    Stream.map(([request]) => {
+      mountAnswered.count = Math.max(mountAnswered.count, request.count)
+      return PickerMessage.Asked({ open: request.open })
+    }),
   )
 
 /** Says which card's picker is open (`''`: none), so the page's state reports it as an overlay. */

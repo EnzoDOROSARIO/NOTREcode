@@ -31,6 +31,8 @@ export const PaletteAction = Schema.Union([
     focus: Schema.optionalKey(Schema.Boolean),
     /** A single click on a row: open in the focused group's preview tab (VS Code's italic tab). */
     preview: Schema.optionalKey(Schema.Boolean),
+    /** Then open the thread's agent and model picker, once its composer is drawn. */
+    picker: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.TaggedStruct('ChangeModel', {}),
   // `correlationId`: the WebMCP call that asked (`webmcp:page.<name>:<n>`), carried by the kernel call.

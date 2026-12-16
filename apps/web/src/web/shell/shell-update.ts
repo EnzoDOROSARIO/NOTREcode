@@ -1351,10 +1351,11 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         ])
       },
       SwitchThread: (action): ShellStep =>
-        step(
-          openThreadFrom(model, action.threadId, action.title, action.preview === true),
-          action.focus === true ? [MoveFocus.make({ selector: ShellRead.inCurrent(model, '#message-draft') })] : focusComposer(model),
-        ),
+        step(openThreadFrom(model, action.threadId, action.title, action.preview === true), [
+          ...(action.focus === true ? [MoveFocus.make({ selector: ShellRead.inCurrent(model, '#message-draft') })] : focusComposer(model)),
+          // The thread is shown by a later layout step: the seat request names it, and its seat answers once it mounts.
+          ...(action.picker === true ? [AskSeat.make({ threadId: action.threadId, open: true })] : []),
+        ]),
       ChangeModel: (): ShellStep =>
         step({ ...model, palette: paletteInitial, composerPopover: '' }, [AskSeat.make({ threadId: ShellRead.currentThreadId(model), open: true })]),
     })
