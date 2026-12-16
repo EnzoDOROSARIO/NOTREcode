@@ -3,6 +3,7 @@ import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { PanelBadges } from '@notrecode/runtime-contracts/ui'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { Link, type LinkIntent } from '@notrecode/web-plugin/link'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { focusedThread } from '@notrecode/web-plugin/focused-thread'
@@ -43,11 +44,11 @@ export const LauncherMessage = UiSchema.TaggedEnum({
   /** What the server answered after the list drew: the plugins that are off, and each badged view's count. */
   Refined: { off: Schema.Array(Schema.String), counts: Schema.Array(Count) },
   Typed: { query: Schema.String },
-  Picked: { kind: Schema.String },
+  Picked: { kind: Schema.String, background: Schema.optionalKey(Schema.Boolean), beside: Schema.optionalKey(Schema.Boolean) },
   /** Enter in the search opens the first view it matches. */
   Submitted: {},
   /** New project: a new thread's page in this tab's place, on its Clone a repository… form. */
-  StartedProject: {},
+  StartedProject: { background: Schema.optionalKey(Schema.Boolean), beside: Schema.optionalKey(Schema.Boolean) },
 })
 
 /** The installation's plugins that are on, as `plugins.list` answers; only the fields the launcher reads. */
@@ -268,10 +269,21 @@ const shown = (model: Model): ReadonlyArray<View> => {
 const Def = Html.component({ name: 'Launcher', model: Model, message: LauncherMessage, events: IslandEvents })
 
 /** A pick replaces this tab with the view: the launcher was only the way there, on the focused thread when it shows one. */
-const opened = (view: { readonly kind: string; readonly thread?: boolean | undefined }) => {
+const opened = (
+  view: { readonly kind: string; readonly thread?: boolean | undefined },
+  input: { readonly background?: boolean | undefined; readonly beside?: boolean | undefined } = {},
+) => {
   const threadId = view.thread === true ? focusedThread.current() : ''
-  return IslandEvents.OpenPanel({ kind: view.kind, params: threadId === '' ? {} : { threadId }, replace: true })
+  const params = threadId === '' ? {} : { threadId }
+  return input.beside === true
+    ? IslandEvents.OpenPanel({ kind: view.kind, params, beside: true })
+    : input.background === true
+      ? IslandEvents.OpenPanel({ kind: view.kind, params, background: true })
+      : IslandEvents.OpenPanel({ kind: view.kind, params, replace: true })
 }
+
+const picked = (kind: string, intent: LinkIntent): typeof LauncherMessage.Type =>
+  intent === 'current' ? LauncherMessage.Picked({ kind }) : LauncherMessage.Picked({ kind, ...(intent === 'split' ? { beside: true } : { background: true }) })
 
 /** The new-thread page's kind: it leads the launcher as New thread, not as one view among the others. */
 const newThreadKind = 'thread'
@@ -281,7 +293,6 @@ type Start = {
   readonly title: string
   readonly description: string
   readonly icon: string
-  readonly message: typeof LauncherMessage.Type
 }
 
 /** VS Code's empty editor group and Arc's new tab: what to start comes before where to go. */
@@ -291,10 +302,21 @@ const startEntries = (views: ReadonlyArray<View>): ReadonlyArray<Start> => [
     title: 'New thread',
     description: 'A conversation with an agent.',
     icon: views.find(view => view.kind === newThreadKind)?.icon ?? panelIcons.inbox,
-    message: LauncherMessage.Picked({ kind: newThreadKind }),
   },
-  { key: 'project', title: 'New project', description: 'Clone a repository to work in.', icon: panelIcons.branch, message: LauncherMessage.StartedProject() },
+  {
+    key: 'project',
+    title: 'New project',
+    description: 'Clone a repository to work in.',
+    icon: panelIcons.branch,
+  },
 ]
+
+const startMessage = (key: Start['key'], intent: LinkIntent): typeof LauncherMessage.Type =>
+  key === 'thread'
+    ? picked(newThreadKind, intent)
+    : intent === 'current'
+      ? LauncherMessage.StartedProject({})
+      : LauncherMessage.StartedProject(intent === 'split' ? { beside: true } : { background: true })
 
 const startSection = Def.fragment((h, entries: ReadonlyArray<Start>) =>
   h.section
@@ -305,15 +327,13 @@ const startSection = Def.fragment((h, entries: ReadonlyArray<Start>) =>
       h.ul.class(styles.grid).children(
         ...entries.map(entry =>
           h.li.key(entry.key).children(
-            h.button
-              .attr('type', 'button')
-              .attr('data-launcher-start', entry.key)
-              .class(styles.entry)
-              .on('click', () => entry.message)
-              .children(
-                h.span.class(styles.glyph).attr('aria-hidden', 'true').children(h.span.class(entry.icon)),
-                h.span.class(styles.text).children(h.span.class(styles.name).children(entry.title), h.span.class(styles.line).children(entry.description)),
-              ),
+            Link.on(h.button.attr('type', 'button').attr('data-launcher-start', entry.key).attr('data-list-row', '').class(styles.entry), {
+              as: 'button',
+              activate: intent => startMessage(entry.key, intent),
+            }).children(
+              h.span.class(styles.glyph).attr('aria-hidden', 'true').children(h.span.class(entry.icon)),
+              h.span.class(styles.text).children(h.span.class(styles.name).children(entry.title), h.span.class(styles.line).children(entry.description)),
+            ),
           ),
         ),
       ),
@@ -362,38 +382,40 @@ const section = Def.fragment(
         h.ul.class(styles.grid).children(
           ...options.views.map(view =>
             h.li.key(view.kind).children(
-              h.button
-                .attr('type', 'button')
-                .attr('data-launcher-view', view.kind)
-                .attr('data-tip', view.description ?? undefined)
-                // The layout reads a press on it as a panel source and drags it over its drop targets (PP1); a click
-                // still opens the view in this tab's place.
-                .attr('data-grip', view.kind)
-                .class(styles.entry, grabHandle)
-                .on('click', () => LauncherMessage.Picked({ kind: view.kind }))
-                .children(
-                  h.span
-                    .class(styles.glyph, viewToneClassOf({ id: view.kind, plugin: view.plugin }))
-                    .attr('aria-hidden', 'true')
-                    .children(h.span.class(view.icon ?? panelIcons.box)),
-                  h.span
-                    .class(styles.text)
-                    .children(
-                      h.span
-                        .class(styles.nameRow)
-                        .children(
-                          h.span.class(styles.name).children(view.title),
-                          !(view.count <= 0) &&
-                            h.span
-                              .class(CountBadge.pill)
-                              .attr('data-launcher-count', view.kind)
-                              .attr('data-tone', view.tone)
-                              .attr('aria-label', `${view.count} waiting`)
-                              .children(CountBadge.text(view.count)),
-                        ),
-                      view.description !== null && h.span.class(styles.line).children(view.description),
-                    ),
-                ),
+              Link.on(
+                h.button
+                  .attr('type', 'button')
+                  .attr('data-launcher-view', view.kind)
+                  .attr('data-list-row', '')
+                  .attr('data-tip', view.description ?? undefined)
+                  // The layout reads a press on it as a panel source and drags it over its drop targets (PP1); a click
+                  // still opens the view in this tab's place.
+                  .attr('data-grip', view.kind)
+                  .class(styles.entry, grabHandle),
+                { as: 'button', activate: intent => picked(view.kind, intent) },
+              ).children(
+                h.span
+                  .class(styles.glyph, viewToneClassOf({ id: view.kind, plugin: view.plugin }))
+                  .attr('aria-hidden', 'true')
+                  .children(h.span.class(view.icon ?? panelIcons.box)),
+                h.span
+                  .class(styles.text)
+                  .children(
+                    h.span
+                      .class(styles.nameRow)
+                      .children(
+                        h.span.class(styles.name).children(view.title),
+                        !(view.count <= 0) &&
+                          h.span
+                            .class(CountBadge.pill)
+                            .attr('data-launcher-count', view.kind)
+                            .attr('data-tone', view.tone)
+                            .attr('aria-label', `${view.count} waiting`)
+                            .children(CountBadge.text(view.count)),
+                      ),
+                    view.description !== null && h.span.class(styles.line).children(view.description),
+                  ),
+              ),
             ),
           ),
         ),
@@ -416,8 +438,16 @@ export const LauncherNoDeps = Def.make({
         ),
       }),
     Typed: ($, { query }) => $.evolve({ query }),
-    Picked: ($, { kind }) => $.evolve({}).emit(opened($.model.views.find(view => view.kind === kind) ?? { kind })),
-    StartedProject: $ => $.evolve({}).emit(IslandEvents.OpenPanel({ kind: newThreadKind, params: { threadId: '', add: 'clone' }, replace: true })),
+    Picked: ($, { kind, background, beside }) =>
+      $.evolve({}).emit(opened($.model.views.find(view => view.kind === kind) ?? { kind }, { background, beside })),
+    StartedProject: ($, { background, beside }) =>
+      $.evolve({}).emit(
+        beside === true
+          ? IslandEvents.OpenPanel({ kind: newThreadKind, params: { threadId: '', add: 'clone' }, beside: true })
+          : background === true
+            ? IslandEvents.OpenPanel({ kind: newThreadKind, params: { threadId: '', add: 'clone' }, background: true })
+            : IslandEvents.OpenPanel({ kind: newThreadKind, params: { threadId: '', add: 'clone' }, replace: true }),
+      ),
     Submitted: $ => {
       if (!$.model.loaded) return $.evolve({ pending: true })
       const first = shown($.model)[0]
@@ -434,6 +464,7 @@ export const LauncherNoDeps = Def.make({
       .attr('data-launcher', '')
       .attr('aria-busy', String(!model.loaded))
       .class(styles.page)
+      .attr('data-list', '')
       .children(
         h.div.class(styles.head).children(
           h.h1.class(styles.title).children('Choose a view'),

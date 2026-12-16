@@ -4,6 +4,7 @@ import { Effect, Match, Schema } from 'effect'
 import { classes } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
+import { Link } from '@notrecode/web-plugin/link'
 import { documentColumnClass } from '@notrecode/web-plugin/document-column'
 import { SettingsGroups, type SettingsIndex, type SettingsSection } from '../settings-groups.ts'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
@@ -58,7 +59,12 @@ export const SettingsSectionsMessage = UiSchema.TaggedEnum({
   Back: {},
   FocusSet: {},
   /** The section's `Open …` row: the view it names opens in the layout (`r85 forms`, item 5). */
-  OpenedView: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.Json), section: Schema.String },
+  OpenedView: {
+    kind: Schema.String,
+    params: Schema.Record(Schema.String, Schema.Json),
+    section: Schema.String,
+    background: Schema.optionalKey(Schema.Boolean),
+  },
 })
 export type SettingsSectionsMessage = typeof SettingsSectionsMessage.Type
 
@@ -82,11 +88,11 @@ const FocusPanel = Command.make('FocusSettingsPanel', { args: {} }, () =>
  */
 const OpenPanel = Command.make(
   'OpenSettingsSectionView',
-  { args: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.Json) } },
-  ({ kind, params }) =>
+  { args: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.Json), background: Schema.Boolean } },
+  ({ kind, params, background }) =>
     // Beside the settings, as an island's own Open beside does: the settings a person was shaping stay in view next to
     // the view they shape (VS Code's settings editor opens an extension's page in a tab of the same group).
-    Effect.succeed(LayoutMessage.OpenedPanel({ kind, params })),
+    Effect.succeed(background ? LayoutMessage.OpenedPanel({ kind, params, background: true }) : LayoutMessage.OpenedPanel({ kind, params })),
 )
 
 /**
@@ -195,7 +201,7 @@ const update = (model: SettingsSectionsModel, message: SettingsSectionsMessage):
     // The same open a view's declared action runs (`page.panel.open`): no drop target, so it lands in the focused group.
     OpenedView: (message): SettingsSectionsStep => ({
       model,
-      commands: [OpenPanel.make({ kind: message.kind, params: message.params })],
+      commands: [OpenPanel.make({ kind: message.kind, params: message.params, background: message.background === true })],
       selected: message.section,
     }),
     Opened: (message): SettingsSectionsStep => {
@@ -637,20 +643,28 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
     // (Back on that push returns to the list, not to the settings the view came from). A screen reader gets no press.
     const disabled = inputs.phone
     return h.div.class(styles.openRow).children(
-      h.button
-        .attr('type', 'button')
-        .attr('data-settings-open', link.kind)
-        .attr('disabled', disabled ? 'true' : undefined)
-        .attr('aria-disabled', String(disabled))
-        .class(styles.openLink)
-        .attr('aria-label', disabled ? `${link.label} beside the settings, on a wider screen` : `${link.label} beside the settings`)
-        // A phone's press does nothing: the row says it opens on a wider screen, and the button is `disabled` there.
-        .on('click', () =>
-          disabled
-            ? inputs.wrap(SettingsSectionsMessage.FocusSet())
-            : inputs.wrap(SettingsSectionsMessage.OpenedView({ kind: link.kind, params: { ...link.params }, section: section.value })),
-        )
-        .children(link.label, h.span.class(styles.openArrow).attr('aria-hidden', 'true').children('→')),
+      Link.on(
+        h.button
+          .attr('type', 'button')
+          .attr('data-settings-open', link.kind)
+          .attr('disabled', disabled ? 'true' : undefined)
+          .attr('aria-disabled', String(disabled))
+          .class(styles.openLink)
+          .attr('aria-label', disabled ? `${link.label} beside the settings, on a wider screen` : `${link.label} beside the settings`),
+        {
+          as: 'button',
+          disabled,
+          activate: intent =>
+            inputs.wrap(
+              SettingsSectionsMessage.OpenedView({
+                kind: link.kind,
+                params: { ...link.params },
+                section: section.value,
+                ...(intent === 'current' ? {} : { background: true }),
+              }),
+            ),
+        },
+      ).children(link.label, h.span.class(styles.openArrow).attr('aria-hidden', 'true').children('→')),
     )
   }
   const panel = searching

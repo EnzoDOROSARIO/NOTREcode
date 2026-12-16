@@ -37,6 +37,7 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { Link, type LinkIntent } from '@notrecode/web-plugin/link'
 import { shotGallery } from './shot-gallery.ts'
 import { DiscoverSteps } from './steps.ts'
 import { render } from './render.ts'
@@ -128,7 +129,7 @@ export const DiscoverMessage = UiSchema.TaggedEnum({
     registries: Schema.Array(Schema.String),
     badges: Schema.Array(Schema.String),
   },
-  Selected: { id: Schema.String },
+  Selected: { id: Schema.String, newTab: Schema.optionalKey(Schema.Boolean), beside: Schema.optionalKey(Schema.Boolean) },
   /** Back to the list from a plugin's page. */
   Closed: {},
   AnatomyLoaded: { id: Schema.String, anatomy: PluginAnatomy },
@@ -1137,14 +1138,20 @@ const pictureless = (entry: MarketEntry, shots: DiscoverModel['shots']) => {
   return file === null || (shots[file]?.error ?? '') !== ''
 }
 
+const openPlugin = (id: string, intent: LinkIntent): DiscoverMessage =>
+  intent === 'current' ? DiscoverMessage.Selected({ id }) : DiscoverMessage.Selected({ id, newTab: intent === 'newTab', beside: intent === 'split' })
+
 const cardTitle = (h: Html.H<DiscoverMessage>, entry: MarketEntry) =>
-  h.button
-    .attr('type', 'button')
-    .attr('id', `discover-open-${entry.id}`)
-    .attr('data-card-title', '')
-    .class(styles.open)
-    .on('click', DiscoverMessage.Selected({ id: entry.id }))
-    .children(h.span.class(styles.openText).children(entry.name))
+  Link.on(
+    h.button
+      .attr('type', 'button')
+      .attr('id', `discover-open-${entry.id}`)
+      .attr('data-card-title', '')
+      .attr('data-discover-open', '')
+      .attr('data-list-row', '')
+      .class(styles.open),
+    { as: 'button', activate: intent => openPlugin(entry.id, intent) },
+  ).children(h.span.class(styles.openText).children(entry.name))
 
 /** The badges under a card's pitch; a small card keeps the state and the signature, the switch beside them. */
 /** A card's "Updated" day, in UTC so every reader sees the day the commit landed (Steam prints a row's date the same way). */
@@ -1234,16 +1241,21 @@ const rowView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: Discover
     .attr('data-state', entry.status)
     .children(
       pluginTile(h, entry, { size: 'row', shots: model.shots }),
-      h.div.class(panelClasses.rowMain).children(
-        h.button
-          .attr('type', 'button')
-          .attr('id', `discover-open-${entry.id}`)
-          .attr('data-card-title', '')
-          .class(styles.open)
-          .on('click', DiscoverMessage.Selected({ id: entry.id }))
-          .children(h.span.class(styles.openText).children(entry.name)),
-        h.p.class(styles.rowPitch).children(InlineMarkdown(h, entry.pitch ?? entry.description)),
-      ),
+      h.div
+        .class(panelClasses.rowMain)
+        .children(
+          Link.on(
+            h.button
+              .attr('type', 'button')
+              .attr('id', `discover-open-${entry.id}`)
+              .attr('data-card-title', '')
+              .attr('data-discover-open', '')
+              .attr('data-list-row', '')
+              .class(styles.open),
+            { as: 'button', activate: intent => openPlugin(entry.id, intent) },
+          ).children(h.span.class(styles.openText).children(entry.name)),
+          h.p.class(styles.rowPitch).children(InlineMarkdown(h, entry.pitch ?? entry.description)),
+        ),
       h.div.class(`${styles.meta} ${styles.rowMeta}`).children(...cardMeta(h, entry, { full: true, catalogs: model.catalogs.length })),
       switchButton(h, entry, { pending: model.pending === entry.id, page: false }),
     )
@@ -1285,6 +1297,7 @@ const pluginsView = (h: Html.H<DiscoverMessage>, model: DiscoverModel, visible: 
   return h.div
     .attr('id', 'discover-plugins')
     .attr('data-layout', model.layout)
+    .attr('data-list', '')
     .class(styles.groups)
     .children(
       ...groupsOf(model, visible)
@@ -2272,7 +2285,9 @@ export const DiscoverNoDeps = DiscoverDef.make({
     },
     DisplayToggled: $ => $.evolve({ display: !$.model.display }),
     DisplayClosed: $ => $.evolve({ display: false }),
-    Selected: ($, { id }) => {
+    Selected: ($, { id, newTab, beside }) => {
+      if (beside === true) return $.evolve({}).emit(IslandEvents.OpenPanel({ kind: 'discover', params: { plugin: id }, beside: true }))
+      if (newTab === true) return $.evolve({}).emit(IslandEvents.OpenPanel({ kind: 'discover', params: { plugin: id }, background: true }))
       toTop()
       return $.evolve({ selected: id, gallery: null, notice: null, anatomy: null, impact: null, detailError: '' }).run(
         discoverUrl.save({ plugin: id }, 'push'),

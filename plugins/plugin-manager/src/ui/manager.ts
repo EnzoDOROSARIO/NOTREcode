@@ -13,6 +13,7 @@ import { classes, inlineError, settingsNote, settingsPanel, truncate } from '@no
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { Link } from '@notrecode/web-plugin/link'
 import { pluginSettings } from '@notrecode/web-plugin/settings-form'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Layer, Match, Option, Schema, Stream } from 'effect'
@@ -75,7 +76,7 @@ export const PluginManagerMessage = UiSchema.TaggedEnum({
   ProfileCreated: { error: Schema.String },
   Typed: { value: Schema.String },
   Toggled: { id: Schema.String, enabled: Schema.Boolean },
-  Opened: { id: Schema.String },
+  Opened: { id: Schema.String, background: Schema.optionalKey(Schema.Boolean), beside: Schema.optionalKey(Schema.Boolean) },
   /** The address bar as the section opens, or after Back or Forward: this search and this open sheet are the ones it names now. */
   OpenedByUrl: {
     q: Schema.String,
@@ -787,34 +788,38 @@ const rowView = PluginManagerDef.fragment((h, model: PluginManagerModel, plugin:
     .attr('data-plugin', plugin.id)
     .attr('data-status', plugin.status)
     .children(
-      h.button
-        .attr('type', 'button')
-        .class(styles.open)
-        .attr('aria-label', `${plugin.name} details`)
-        .on('click', () => PluginManagerMessage.Opened({ id: plugin.id }))
-        .children(
-          h.span.class(dots[plugin.status]).attr('data-tip', statusWords[plugin.status]),
-          h.span
-            .class(styles.text)
-            .children(
-              h.span.class(styles.name).children(plugin.name),
-              h.span
-                .class(classes(styles.meta, truncate))
-                .children(
-                  [
-                    plugin.kind === 'builtin' ? '' : plugin.kind,
-                    plugin.version ?? '',
-                    statusWords[plugin.status],
-                    plugin.missing.length > 0 ? `needs ${plugin.missing.map(each => each.id).join(', ')}` : '',
-                    plugin.status === 'failed' ? (plugin.diagnostics[0] ?? 'not serving') : '',
-                    plugin.onboarding > 0 ? 'setup pending' : '',
-                    plugin.description,
-                  ]
-                    .filter(part => part !== '')
-                    .join(' · '),
-                ),
-            ),
-        ),
+      Link.on(
+        h.button.attr('type', 'button').class(styles.open).attr('aria-label', `${plugin.name} details`).attr('data-plugin-open', '').attr('data-list-row', ''),
+        {
+          as: 'button',
+          activate: intent =>
+            intent === 'current'
+              ? PluginManagerMessage.Opened({ id: plugin.id })
+              : PluginManagerMessage.Opened({ id: plugin.id, ...(intent === 'split' ? { beside: true } : { background: true }) }),
+        },
+      ).children(
+        h.span.class(dots[plugin.status]).attr('data-tip', statusWords[plugin.status]),
+        h.span
+          .class(styles.text)
+          .children(
+            h.span.class(styles.name).children(plugin.name),
+            h.span
+              .class(classes(styles.meta, truncate))
+              .children(
+                [
+                  plugin.kind === 'builtin' ? '' : plugin.kind,
+                  plugin.version ?? '',
+                  statusWords[plugin.status],
+                  plugin.missing.length > 0 ? `needs ${plugin.missing.map(each => each.id).join(', ')}` : '',
+                  plugin.status === 'failed' ? (plugin.diagnostics[0] ?? 'not serving') : '',
+                  plugin.onboarding > 0 ? 'setup pending' : '',
+                  plugin.description,
+                ]
+                  .filter(part => part !== '')
+                  .join(' · '),
+              ),
+          ),
+      ),
       plugin.configurable
         ? Button(h, { props: { type: 'button' }, onPress: PluginManagerMessage.Opened({ id: plugin.id }) })
             .attr('id', `plugin-settings-${plugin.id}`)
@@ -1052,6 +1057,7 @@ const listView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
       ? h.p.attr('id', 'plugin-empty').class(settingsNote).children('No plugin matches.')
       : h.div
           .attr('id', 'plugin-list')
+          .attr('data-list', '')
           .class(styles.groups)
           .children(
             PluginGroups.group(visible).map(group =>
@@ -1299,7 +1305,12 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
       ),
     Undo: $ =>
       $.model.undo.length === 0 ? $ : $.evolve({ busy: true, error: '' }).run(EnablePlugins.make({ ids: $.model.undo, scope: switchScope($.model) })),
-    Opened: ($, { id }) => $.evolve({ selected: id, detail: null, error: '' }).run(managerUrl.save({ plugin: id }, 'push'), LoadPluginDetail.make({ id })),
+    Opened: ($, { id, background, beside }) =>
+      background === true
+        ? $.evolve({}).emit(IslandEvents.OpenPanel({ kind: 'plugin', params: { plugin: id }, background: true }))
+        : beside === true
+          ? $.evolve({}).emit(IslandEvents.OpenPanel({ kind: 'plugin', params: { plugin: id }, beside: true }))
+          : $.evolve({ selected: id, detail: null, error: '' }).run(managerUrl.save({ plugin: id }, 'push'), LoadPluginDetail.make({ id })),
     ReceivedDetail: ($, { detail }) => {
       if ($.model.selected !== detail.id) return $
       const next = $.evolve({ detail, busy: false })

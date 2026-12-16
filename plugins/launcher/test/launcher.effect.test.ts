@@ -84,6 +84,26 @@ describe('the launcher', () => {
     }),
   )
 
+  it.effect('Cmd/Ctrl-click and middle-click open a view in a background tab, Shift-click splits beside it', () =>
+    Effect.gen(function* () {
+      const s = (yield* HtmlScene.make(LauncherNoDeps, {})).mounted(FocusSearch)
+      s.resolve(LoadViews, LauncherMessage.Loaded({ views })).resolve(Refine, LauncherMessage.Refined({ off: [], counts: [] }))
+      const pointer = { button: 0, shift: false, ctrl: false, alt: false, meta: false, pointerType: 'mouse' }
+      s.fire(Locator.attr('data-launcher-view', 'usage'), 'click', { ...pointer, meta: true }).emitted(
+        IslandEvents.OpenPanel({ kind: 'usage', params: {}, background: true }),
+      )
+      s.fire(Locator.attr('data-launcher-view', 'usage'), 'click', { ...pointer, ctrl: true }).emitted(
+        IslandEvents.OpenPanel({ kind: 'usage', params: {}, background: true }),
+      )
+      s.fire(Locator.attr('data-launcher-view', 'usage'), 'pointerdown', { ...pointer, button: 1 }).emitted(
+        IslandEvents.OpenPanel({ kind: 'usage', params: {}, background: true }),
+      )
+      s.fire(Locator.attr('data-launcher-view', 'usage'), 'click', { ...pointer, shift: true }).emitted(
+        IslandEvents.OpenPanel({ kind: 'usage', params: {}, beside: true }),
+      )
+    }),
+  )
+
   it.effect('an Enter typed before the list arrives opens the first match once it does', () =>
     Effect.gen(function* () {
       const s = (yield* HtmlScene.make(LauncherNoDeps, {})).mounted(FocusSearch)
