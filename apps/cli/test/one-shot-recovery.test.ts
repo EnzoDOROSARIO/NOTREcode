@@ -53,9 +53,16 @@ const live = (name: string, test: (dirs: { readonly home: string; readonly proje
 /**
  * A one-shot `notre` command boots the runs plugin with boot recovery on by default. Behind a live `notre serve` that
  * adopted every stranded run, that recovery claims the run, drives it in the query's own process, and dies with the
- * query: each query spent one `maxRedrives` and the run failed with "restarts did not get it past the same point".
+ * query: each query spent one `maxRedrives` and the run failed with "restarts did not get it past the same point". The
+ * `notre mcp serve` a Claude Code turn starts stays open only while that turn runs: it recovered the server's runs too,
+ * drove them beside the server and failed them when its turn ended (thread 77c9093f, 2026-12-15).
  */
-describe('a one-shot CLI command behind a live server', () => {
+const surfaces = [
+  { name: 'a one-shot CLI command', pluginLoad: 'off' },
+  { name: 'an open surface that is not the server (notre mcp serve)', pluginLoad: 'config' },
+] as const
+
+describe.each(surfaces)('$name behind a live server', surface => {
   live('runs no boot recovery and leaves a stranded run to the server that holds the home', dirs =>
     Effect.gen(function* () {
       const reached = yield* Deferred.make<void>()
@@ -73,7 +80,6 @@ describe('a one-shot CLI command behind a live server', () => {
             }),
           ),
         })
-      const options = { capabilities: ['ai-accounts'], pluginLoad: 'off' } as const
       const runId = 'one-shot-read-run'
       const state = (kernel: KernelShape) => Effect.map(kernel.invoke(runsGet, { runId }), run => run.state)
       yield* withCliRuntime(
@@ -84,7 +90,7 @@ describe('a one-shot CLI command behind a live server', () => {
             yield* Fiber.interrupt(driving)
             assert.strictEqual(yield* state(kernel), 'running')
           }),
-        { ...options, recoverRuns: false, plugins: [fixture(true)] },
+        { capabilities: ['ai-accounts'], pluginLoad: 'off', recoverRuns: false, plugins: [fixture(true)] },
       )
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -93,10 +99,10 @@ describe('a one-shot CLI command behind a live server', () => {
       yield* withCliRuntime(
         ({ kernel, runtime }) =>
           Effect.gen(function* () {
-            assert.strictEqual(yield* state(kernel), 'running', 'the one-shot command adopted and drove the stranded run')
-            assert.isTrue(Option.isNone(yield* runtime.recovery), 'the one-shot command ran boot recovery behind a live server')
+            assert.strictEqual(yield* state(kernel), 'running', 'this process adopted and drove the stranded run')
+            assert.isTrue(Option.isNone(yield* runtime.recovery), 'this process ran boot recovery behind a live server')
           }),
-        { ...options, plugins: [fixture(false)] },
+        { capabilities: ['ai-accounts'], pluginLoad: surface.pluginLoad, plugins: [fixture(false)] },
       )
     }),
   )

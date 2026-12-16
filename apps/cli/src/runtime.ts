@@ -320,10 +320,11 @@ export const withCliRuntime = Effect.fn('with cli runtime')(function* <A, E>(
   const pinned: Pick<CliRuntimeOptions, 'builtins'> = only === undefined ? {} : { builtins: only }
   // A read that limits capabilities must not recover a run pinned to a full generation: recovery is a write.
   const scopedRead = options.readOnly === true && options.capabilities !== undefined
-  // Only a surface that stays open runs boot recovery on a home a live server holds (`notre serve`, `notre mcp serve`,
-  // `notre repl`, `notre tui`). A one-shot command would adopt the server's runs and exit mid-turn, spending a redrive
-  // each time it is killed (2026-12-15 11:47: three turns failed at the redrive cap this way).
-  const staysOpen = options.mode === 'server' || options.pluginLoad === 'config'
+  // Only `notre serve` runs boot recovery on a home a live server holds: it takes that server's place. Any other process
+  // would adopt the server's runs and die mid-turn: a one-shot command spent a redrive each time it was killed
+  // (2026-12-15 11:47), and the `notre mcp serve` each Claude Code turn starts re-armed the server's warm-session wakes,
+  // drove them beside the server's live turns and failed them when its turn ended (thread 77c9093f, 21:26).
+  const takesOverServer = options.mode === 'server'
   const liveServerHoldsHome = Effect.gen(function* () {
     const home = yield* Effect.option(installationHome)
     if (Option.isNone(home)) return false
@@ -332,7 +333,7 @@ export const withCliRuntime = Effect.fn('with cli runtime')(function* <A, E>(
     const host = yield* Host
     return yield* host.isAlive(holder.value)
   }).pipe(Effect.orElseSucceed(() => false))
-  const recoversRuns = options.recoverRuns ?? (scopedRead ? false : staysOpen ? true : !(yield* liveServerHoldsHome))
+  const recoversRuns = options.recoverRuns ?? (scopedRead ? false : takesOverServer ? true : !(yield* liveServerHoldsHome))
   const baseOptions = {
     project,
     recoverRuns: recoversRuns,
