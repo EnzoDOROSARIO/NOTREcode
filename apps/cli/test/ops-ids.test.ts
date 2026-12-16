@@ -53,6 +53,7 @@ agent.mode
 agent.plan.approve
 agent.run
 agent.steer
+agent.threadRoute
 agent.tools
 agents.enable
 agents.events
