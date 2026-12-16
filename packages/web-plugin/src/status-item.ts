@@ -1,8 +1,9 @@
-import { Subscription, UiSchema } from '@effect/ui'
+import { Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { type StatusItem, StatusItems } from '@notrecode/runtime-contracts/status-items'
-import { Schema, Stream } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
+import { FocusedThread } from './focused-thread.ts'
 import { IslandEvents, type IslandModule } from './island.ts'
 import { queryAnswers } from './query-answers.ts'
 
@@ -41,30 +42,51 @@ const styles = {
   }),
 }
 
+/**
+ * One item's answers, following the page's focused thread: its query input is refilled with `{threadId}` from
+ * `FocusedThread`, or switched to `withoutThread` (and to nothing when the item declares none) while no thread is
+ * focused. A focus change restarts the query so the literal placeholder is never sent.
+ */
+export const statusItemAnswers = (item: StatusItem) =>
+  Stream.unwrap(
+    FocusedThread.use(focused =>
+      Effect.succeed(
+        focused.changes.pipe(
+          Stream.switchMap(threadId => {
+            const input = StatusItems.input({ query: item.query, threadId: threadId === '' ? undefined : threadId })
+            if (input === undefined) return Stream.make(StatusItemMessage.Answered({ text: null }))
+            return queryAnswers({ ...item.query, input }).pipe(
+              Stream.map(answer => StatusItemMessage.Answered({ text: answer === null ? null : StatusItems.text({ item, answer }) })),
+            )
+          }),
+        ),
+      ),
+    ),
+  )
+
 /** One item's chip, without the page around it: what a scene test drives with its answers. */
 export const statusItemComponent = (item: StatusItem) =>
-  Html.component({ name: 'StatusItem', model: Schema.NullOr(Schema.String), message: StatusItemMessage, events: IslandEvents }).make({
-    init: $ => $.set(null),
-    subscriptions: () => [
-      Subscription.make(
-        'answers',
-        queryAnswers(item.query).pipe(Stream.map(answer => StatusItemMessage.Answered({ text: answer === null ? null : StatusItems.text({ item, answer }) }))),
-      ),
-    ],
-    update: {
-      Answered: ($, { text }) => $.set(text),
-      Pressed: $ =>
-        item.command === undefined ? $ : $.emit(IslandEvents.RunCommand({ command: item.command.command.replace(/^page\./u, ''), input: item.command.input })),
-    },
-    view: (h, text) => {
-      if (text === null) return h.span([])
-      const chip = (item.command === undefined ? h.span : h.button.attr('type', 'button').on('click', StatusItemMessage.Pressed()))
-        .class(styles.item)
-        .attr('data-status-item', `${item.plugin}.${item.id}`)
-        .attr('data-tip', item.title)
-      return (item.tone === undefined ? chip : chip.attr('data-tone', item.tone)).children(text)
-    },
-  })
+  Html.component({ name: 'StatusItem', model: Schema.NullOr(Schema.String), message: StatusItemMessage, events: IslandEvents })
+    .make({
+      init: $ => $.set(null),
+      subscriptions: () => [Subscription.make('answers', statusItemAnswers(item))],
+      update: {
+        Answered: ($, { text }) => $.set(text),
+        Pressed: $ =>
+          item.command === undefined
+            ? $
+            : $.emit(IslandEvents.RunCommand({ command: item.command.command.replace(/^page\./u, ''), input: item.command.input })),
+      },
+      view: (h, text) => {
+        if (text === null) return h.span([])
+        const chip = (item.command === undefined ? h.span : h.button.attr('type', 'button').on('click', StatusItemMessage.Pressed()))
+          .class(styles.item)
+          .attr('data-status-item', `${item.plugin}.${item.id}`)
+          .attr('data-tip', item.title)
+        return (item.tone === undefined ? chip : chip.attr('data-tone', item.tone)).children(text)
+      },
+    })
+    .pipe(Component.provide([FocusedThread.layer], { local: true }))
 
 /** The island the page registers for one declared item. */
 export const statusItemIsland = (item: StatusItem) => ({ component: statusItemComponent(item), events: IslandEvents }) satisfies IslandModule

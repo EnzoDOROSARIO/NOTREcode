@@ -146,6 +146,23 @@ const defaultItemTimeoutMillis = 2_000
 const namesThread = (input: Record<string, Schema.Json>) => Object.values(input).includes('{threadId}')
 const fillThread = (input: Record<string, Schema.Json>, threadId: string) => Record.map(input, value => (value === '{threadId}' ? threadId : value))
 
+/**
+ * The input one status item's query is called with: its `probe` input when a reader asks for a live check, its declared
+ * input otherwise, with `{threadId}` filled from the focused thread. An item whose input names the thread sends its
+ * `withoutThread` input while no thread is focused, and nothing (`undefined`) when it declares none — what every
+ * client, the web status bar included, must send instead of the literal placeholder.
+ */
+const queryInput = (options: {
+  readonly query: StatusItem['query']
+  readonly threadId: string | undefined
+  readonly probe?: boolean
+}): Record<string, Schema.Json> | undefined => {
+  const declared = (options.probe === true ? options.query.probe : undefined) ?? options.query.input ?? {}
+  if (!namesThread(declared)) return declared
+  if (options.threadId === undefined) return options.query.withoutThread
+  return fillThread(declared, options.threadId)
+}
+
 const read = <E>(
   invoke: (operation: string, input: Schema.Json) => Effect.Effect<unknown, E>,
   options: {
@@ -164,8 +181,7 @@ const read = <E>(
           // A bar offers a hidden item off, so a status line reads none of them: only a reader that lists every item (`notre
           // status`) pays for its query, and a hidden item whose query reads another plugin is then a read nobody asked for.
           if (item.hiddenByDefault === true && options.includeHidden !== true) return Effect.succeed([])
-          const declared = (options.probe === true ? item.query.probe : undefined) ?? item.query.input ?? {}
-          const input = namesThread(declared) && options.threadId === undefined ? item.query.withoutThread : declared
+          const input = queryInput({ query: item.query, threadId: options.threadId, probe: options.probe === true })
           if (input === undefined) return Effect.succeed([])
           const rowOf = (shown: string, rowTone: StatusItemText['tone'], lines: ReadonlyArray<string> | undefined) => {
             const row: Types.Mutable<StatusItemText> = { id: `${item.plugin}.${item.id}`, text: shown, tone: rowTone }
@@ -174,7 +190,7 @@ const read = <E>(
             if (item.hiddenByDefault === true) row.hidden = true
             return [row]
           }
-          return invoke(item.query.operation, options.threadId === undefined ? input : fillThread(input, options.threadId)).pipe(
+          return invoke(item.query.operation, input).pipe(
             Effect.flatMap(answer => Schema.decodeUnknownEffect(Schema.Json)(answer)),
             Effect.map(answer => {
               const shown = text({ item, answer })
@@ -197,5 +213,6 @@ export class StatusItems {
   static readonly text = text
   static readonly of = of
   static readonly read = read
+  static readonly input = queryInput
   static readonly tone = tone
 }
