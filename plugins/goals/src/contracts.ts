@@ -141,7 +141,11 @@ export const goalsCreate = defineOperation({
     }),
     start: Schema.optionalKey(Schema.Boolean),
     route: Schema.optionalKey(
-      Schema.Struct({ model: Schema.NonEmptyString, account: Schema.NullOr(Schema.String), effort: Schema.NullOr(Schema.String) }),
+      Schema.Struct({
+        model: Schema.NonEmptyString.annotate({ description: 'The model its rounds run, `<provider>/<model>`.' }),
+        account: Schema.NullOr(Schema.String).annotate({ description: 'The account that pays for it; null: the provider’s first payer.' }),
+        effort: Schema.NullOr(Schema.String).annotate({ description: 'The reasoning effort; null: the model’s own.' }),
+      }),
     ).annotate({
       description:
         "The route its rounds run on, saved as the thread's; default: the thread's own, else its creator's (a person's Use for new threads, an agent's own route). An MCP client names one when the thread has none.",
