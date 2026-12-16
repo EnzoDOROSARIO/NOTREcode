@@ -173,13 +173,25 @@ const stopRecordedPid = (deps: OwnedDeps, record: { readonly id: string; readonl
   )
 }
 
-/** Deletes one folder this record started, and only while its marker still names the record. */
-const removeRecordedPath = (deps: OwnedDeps, record: { readonly id: string; readonly path: string; readonly marker: string }) => {
+/**
+ * Deletes one folder this record started, and only while its marker still names the record and the process group it
+ * recorded as running inside (a scratch dev server) is gone.
+ */
+const removeRecordedPath = (
+  deps: OwnedDeps,
+  record: { readonly id: string; readonly path: string; readonly marker: string; readonly processGroup: number | null },
+) => {
   if (Option.isNone(deps.fs) || Option.isNone(deps.path)) return Effect.succeed(missing(`delete ${record.path}`))
+  if (record.processGroup !== null && Option.isNone(deps.host)) return Effect.succeed(missing(`check process group ${record.processGroup}`))
   const fs = deps.fs.value
   const path = deps.path.value
   return Effect.gen(function* () {
     const root = path.resolve(record.path)
+    if (record.processGroup !== null && Option.isSome(deps.host) && (yield* deps.host.value.isGroupAlive(record.processGroup)))
+      return {
+        removed: false,
+        message: `Process group ${record.processGroup} still runs inside ${root}: stop it first (a scratch instance's \`down\`). Nothing was deleted.`,
+      }
     const exists = yield* fs.exists(root)
     if (!exists) return { removed: true, message: `Already gone: ${root} did not exist.` }
     const marker = yield* fs.readFileString(record.marker).pipe(
@@ -226,7 +238,7 @@ export const ownedReap = (deps: OwnedDeps) => (input: { readonly ids: ReadonlyAr
             record.pid !== null && record.command !== null
               ? yield* stopRecordedPid(deps, { id: record.id, pid: record.pid, command: record.command })
               : record.pid === null && record.path !== null && record.marker !== null
-                ? yield* removeRecordedPath(deps, { id: record.id, path: record.path, marker: record.marker })
+                ? yield* removeRecordedPath(deps, { id: record.id, path: record.path, marker: record.marker, processGroup: record.processGroup })
                 : {
                     removed: false,
                     message: 'This record has neither a pid nor a marked folder: it cannot prove what to remove. Delete the leftover yourself.',

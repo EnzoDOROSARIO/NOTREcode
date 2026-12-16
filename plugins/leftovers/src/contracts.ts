@@ -200,6 +200,11 @@ export const OwnedRecord = Schema.Struct({
   path: Schema.NullOr(Schema.String),
   /** A marker file inside `path` holding this record's id; a folder without it is never deleted. */
   marker: Schema.NullOr(Schema.String),
+  /**
+   * A process group that runs inside `path` (a scratch instance's dev server): the folder is never deleted while it is
+   * alive. Null when nothing was recorded.
+   */
+  processGroup: Schema.NullOr(Schema.Int).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type OwnedRecord = typeof OwnedRecord.Type
 
@@ -218,6 +223,8 @@ export const OwnedInput = Schema.Struct({
   command: Schema.optionalKey(Schema.NullOr(Schema.String)),
   path: Schema.optionalKey(Schema.NullOr(Schema.String)),
   marker: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** The process group that runs inside `path`, which keeps the folder while it is alive. */
+  processGroup: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 })
 export type OwnedInput = typeof OwnedInput.Type
 

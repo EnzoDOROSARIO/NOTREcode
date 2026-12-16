@@ -5,7 +5,8 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { leftoversPlugin, type LeftoversOptions } from '@notrecode/leftovers'
 import { leftoversList, leftoversOwn } from '@notrecode/leftovers/contracts'
 import { threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'
-import { Effect, FileSystem, Logger, Path, Queue } from 'effect'
+import { Effect, FileSystem, Logger, Path, Queue, Schema } from 'effect'
+import { ChildProcess } from 'effect/process'
 import { TestClock } from 'effect/testing'
 import { artifactsGet, artifactsPut } from '../src/contracts.ts'
 import { alice, artifactsKernel, scratch, type Scratch } from './harness.ts'
@@ -17,6 +18,9 @@ import { alice, artifactsKernel, scratch, type Scratch } from './harness.ts'
  */
 const sweepMinutes = 8 * 24 * 60
 const swept = 'leftovers: auto-reap swept'
+
+/** What a sweep's line says it refused, each with its owner's reason. */
+const SweepRefusals = Schema.Struct({ refused: Schema.Array(Schema.Struct({ id: Schema.String, message: Schema.String })) })
 
 /** A kernel with threads, artifacts and leftovers; each auto-reap sweep's one log line lands in `sweeps`. */
 const reapKernel = (dir: Scratch, leftovers: LeftoversOptions) =>
@@ -34,8 +38,8 @@ const reapKernel = (dir: Scratch, leftovers: LeftoversOptions) =>
     return { kernel, sweeps }
   })
 
-/** A scratch home owned by `thread`, recorded in the ledger with the marker removal checks. */
-const scratchHome = (kernel: KernelShape, dir: Scratch, name: string, thread: string) =>
+/** A scratch home owned by `thread`, recorded in the ledger with the marker removal checks and its dev process group. */
+const scratchHome = (kernel: KernelShape, dir: Scratch, name: string, thread: string, processGroup: number | null = null) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -50,10 +54,25 @@ const scratchHome = (kernel: KernelShape, dir: Scratch, name: string, thread: st
       owner: { thread, by: { id: 'verification', kind: 'service' }, test: true, pid: null, since: 0 },
       path: root,
       marker,
+      processGroup,
     })
     yield* fs.writeFileString(marker, `${record.id}\n`)
 
     return { id: record.id, root }
+  })
+
+/** A real process leading its own group, as a scratch dev server does; the scope stops it. */
+const processGroupOf = (options: { readonly running: boolean }) =>
+  Effect.gen(function* () {
+    const handle = yield* ChildProcess.make(globalThis.process.execPath, ['-e', options.running ? 'setInterval(() => {}, 1000)' : ''], {
+      detached: true,
+      stdin: 'ignore',
+      stdout: 'ignore',
+      stderr: 'ignore',
+    })
+    if (!options.running) yield* handle.exitCode
+
+    return Number(handle.pid)
   })
 
 const exists = (kernel: KernelShape, id: string) =>
@@ -133,6 +152,33 @@ describe('leftovers auto-reap of scratch homes and artifacts', () => {
         assert.isTrue(yield* exists(kernel, lateArtifact.id), 'a thread purged 5 days ago is inside the grace period, though archived 8 days ago')
         assert.isTrue(yield* fs.exists(lateScratch.root), 'so is its scratch home')
         assert.deepInclude(event[1], { removed: [`artifact:${earlyArtifact.id}`, earlyScratch.id].toSorted(), refused: [] })
+      }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+    15_000,
+  )
+
+  it.effect(
+    'never deletes a scratch home while the dev process group it recorded still runs, and deletes it once that group is gone',
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const { kernel, sweeps } = yield* reapKernel(dir, { autoReap: true, autoReapAfterDays: 7, autoScanIntervalMinutes: sweepMinutes })
+        const old = yield* kernel.invoke(threadsCreate, { title: 'Archived long ago' })
+        const running = yield* scratchHome(kernel, dir, 'running', old.id, yield* processGroupOf({ running: true }))
+        const stopped = yield* scratchHome(kernel, dir, 'stopped', old.id, yield* processGroupOf({ running: false }))
+        yield* kernel.invoke(threadsArchive, { thread: old.id })
+        yield* TestClock.adjust('8 days')
+        const event = yield* Queue.take(sweeps)
+
+        assert.isTrue(yield* fs.exists(running.root), 'a dev server still runs inside it')
+        assert.isFalse(yield* fs.exists(stopped.root), 'its dev server is gone, so the folder goes')
+        assert.deepInclude(event[1], { removed: [stopped.id] })
+        const { refused } = Schema.decodeUnknownSync(SweepRefusals)(event[1])
+        assert.deepStrictEqual(
+          refused.map(entry => entry.id),
+          [running.id],
+        )
+        assert.match(refused[0]?.message ?? '', /still runs inside/)
       }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
     15_000,
   )

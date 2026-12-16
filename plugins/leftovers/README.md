@@ -66,7 +66,7 @@ once its owner is gone (an archived or purged thread, a dead pid) and after the 
 
 Removal of an `owned` record never trusts the record alone: a pid is signalled only while `ps -p <pid> -o command=` still
 contains the command line recorded at start, and a directory is deleted only while its marker file still holds the record's
-id. A pid that was handed to another program, a folder without the marker, a record with neither, and a ledger that cannot be
+id and the process group the record names as running inside it (a scratch instance's dev server) is gone. A pid that was handed to another program, a folder without the marker, a record with neither, and a ledger that cannot be
 read are refusals naming the next step, never a guess.
 
 ## Configuration

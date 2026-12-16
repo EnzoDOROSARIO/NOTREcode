@@ -37,6 +37,7 @@ describe('scratch ownership', () => {
             { kind: 'scratch', path: scratch, pid: null, test: true, by: host.pid },
             'the record names the folder, no pid, and the verifier as the owner a leftover can outlive',
           )
+          assert.strictEqual(records[0]?.processGroup, 4321, 'the dev process group keeps the folder while it runs')
           const marker = yield* fs.readFileString(Scratch.scratchMarkerFile(scratch))
           assert.strictEqual(marker, `${id}\n`, 'the marker names the record, so only this folder can be deleted for it')
 

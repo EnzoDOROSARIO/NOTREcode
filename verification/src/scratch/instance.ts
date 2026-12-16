@@ -313,6 +313,7 @@ const recordOwnership = Effect.fn('scratch record ownership')(function* (state: 
       command: null,
       path: state.dir,
       marker,
+      processGroup: state.devPid,
     })
     .pipe(Effect.mapError(error => fail(error.message, error.hint ?? 'Check that the installation home is writable, then retry.')))
 

@@ -173,6 +173,11 @@
           "kind": "unit",
           "file": "plugins/artifacts/test/auto-reap.test.ts",
           "test": "dates a purged thread from its purge: removes what it left once the grace period passed, keeps it before"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/auto-reap.test.ts",
+          "test": "never deletes a scratch home while the dev process group it recorded still runs, and deletes it once that group is gone"
         }
       ]
     },
