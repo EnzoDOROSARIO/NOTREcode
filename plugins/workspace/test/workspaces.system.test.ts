@@ -396,6 +396,26 @@ describe.concurrent('jj thread workspaces', () => {
   )
 
   it.live(
+    "integrate lands a thread whose repository makes other workspaces' working copies immutable",
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* jj.text(['config', 'set', '--repo', 'revset-aliases."immutable_heads()"', 'builtin_immutable_heads() | (working_copies() ~ @)'], { cwd: root })
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 't1', project: root })
+        yield* fs.writeFileString(path.join(workspace.path, 'work.txt'), 'work\n')
+        const snapshot = yield* kernel.invoke(workspacesSnapshot, { thread: 't1', message: 'feat: work' })
+
+        const integrated = yield* kernel.invoke(workspacesIntegrate, { thread: 't1' })
+        assert.isTrue(integrated.baseAdvanced)
+        assert.strictEqual(yield* jj.changeId('main-', { cwd: root }), snapshot.changeId)
+      }).pipe(Effect.provide(services)),
+    45_000,
+  )
+
+  it.live(
     'a conflicting change is reported and leaves main alone; remove needs confirm and refuses unintegrated work',
     () =>
       Effect.gen(function* () {

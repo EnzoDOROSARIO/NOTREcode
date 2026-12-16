@@ -1234,8 +1234,10 @@ export const workspaceContributions = ({
                   { concurrency: 1, discard: true },
                 )
               // `-s` moves the oldest thread revision and everything above it onto the base; it never pushes. A landed copy
-              // under unlanded work moves too, and `--skip-emptied` drops it once the base makes its change a no-op.
-              yield* jj.text(['rebase', '-s', `roots(${range})`, '-d', repo.base, '--skip-emptied'], { cwd: repo.project })
+              // under unlanded work moves too, and `--skip-emptied` drops it once the base makes its change a no-op. It runs
+              // in the thread's own workspace: a repository whose `immutable_heads()` holds `working_copies() ~ @` refuses to
+              // rewrite another workspace's working copy, and from the project the thread's `@` is one.
+              yield* jj.text(['rebase', '-s', `roots(${range})`, '-d', repo.base, '--skip-emptied'], { cwd: repo.path })
               const revisions = yield* jj.log(range, { cwd: repo.project })
               const conflicts = yield* jj.log(`conflicts() & (${range})`, { cwd: repo.project })
               const none = {
