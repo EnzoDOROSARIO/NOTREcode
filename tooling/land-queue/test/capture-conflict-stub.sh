@@ -3,7 +3,7 @@
 # were refused on 154 `.webp` captures main had retaken under them). The real stage() rebases a line that retook the
 # same pictures as main, and one that retook a PNG main had already replaced by its WebP; both stage, the pictures are
 # main's, and the line's stamp for that group is dropped so captures:check reads it stale and main retakes it after the
-# push (retake-main.sh). A conflict in source code still refuses.
+# push (retake-main.ts). A conflict in source code still refuses.
 set -u
 LG=$(cd "$(dirname "$0")/.." && pwd)/land-git.sh
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT

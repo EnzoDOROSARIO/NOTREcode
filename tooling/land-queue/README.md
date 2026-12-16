@@ -107,7 +107,7 @@ push was refused, `7` pushed but the remote does not read back the candidate. Af
 and only then prints `PUBLISHED`: the proof is the remote, not the push's exit code.
 
 Every writer goes through it: the lead's direct pushes (instead of `jj bookmark set main` + `jj git push`), a wave, a
-fix, and `retake-main.sh` (see Captures). Two publishers are named, not hidden: a hand `jj git push`, and GitHub's merge
+fix, and `retake-main.ts` (see Captures). Two publishers are named, not hidden: a hand `jj git push`, and GitHub's merge
 button (the owner declined a ruleset for its pull-request friction), both of which bypass the compare-and-swap. The
 queue already serialises its own push behind `push.mutex`; this command is what lets a writer that is not the queue
 publish with the same guarantee.
@@ -117,14 +117,14 @@ publish with the same guarantee.
 A capture conflict never refuses a line. Both resolvers (`land-git.sh` and `tooling/land-line/land-line.sh`) take main's
 side of a conflicted picture or capture stamp, a deletion included, and put every stamp that commit changed back to
 main's (`tooling/land-line/classify.ts` `capture`), so the group reads stale instead of trusted. After each push the
-queue runs the `retake_main` command, `RETAKE_MAIN_WORKTREE=<a clone it owns> bash tooling/land-queue/retake-main.sh`:
+queue runs the `retake_main` command, `RETAKE_MAIN_WORKTREE=<a clone it owns> node tooling/land-queue/retake-main.ts`:
 it retakes every group `node --run captures:check` calls stale on main and pushes the pictures and stamps as one
 fast-forward commit with no gate (only `capture` paths; anything else a retake wrote is named and discarded). The push
 goers through `tooling/land-queue/publish.ts` with the fetched main as its expected parent, so a main that moved under the
 retake is a retake on the new main instead of a push on a stale base. A retake
 that fails is named in `retake-main.log` and skipped for `RETAKE_MAIN_BACKOFF` seconds. Run it on the machine the
 committed pictures came from: font rendering differs per OS. A batch gating while it pushes finds main moved and
-re-gates once. `test/capture-conflict-stub.sh` and `test/retake-main-stub.sh` prove both halves.
+re-gates once. `test/capture-conflict-stub.sh` and `test/retake-main.system.test.ts` prove both halves.
 
 ## Configuration
 
