@@ -167,12 +167,14 @@ describe('fleet.exec', () => {
               }),
             ),
           )
-          // The run directory exists once the snapshot is materialized: a bounded wait on the OS fact, not a fixed sleep.
+          // A stream syncs the shared `<snapshot>` copy, materializes its own `<snapshot>.<request>` copy, then removes
+          // the shared one before the program starts: wait, on the OS fact, until the run's own copy is all that is left.
           const waitForRun = Effect.gen(function* () {
             const present = yield* fs.readDirectory(runs)
-            if (present.length === 0) return yield* Effect.fail('not yet')
+            const own = present.filter(name => name.includes('.'))
+            if (own.length === 0 || own.length !== present.length) return yield* Effect.fail('not yet')
 
-            return present
+            return own
           })
           const runDirectories = yield* waitForRun.pipe(Effect.retry({ schedule: Schedule.spaced('50 millis'), times: 100 }))
           assert.strictEqual(runDirectories.length, 1)
