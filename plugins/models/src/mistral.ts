@@ -36,6 +36,8 @@ export const mistralProvider = (options: { readonly catalog?: ReadonlyArray<Cata
   openAiCompatibleProvider({
     id: 'mistral',
     baseUrl: 'https://api.mistral.ai/v1',
+    // The platform's own `GET /models` lists every model the key can call.
+    completeList: true,
     // Chat Completions takes `reasoning_effort` on some models but not on all (Codestral and the Ministral 3 family take
     // none), so no effort is sent: the model decides.
     catalog: options.catalog ?? mistralCatalog,

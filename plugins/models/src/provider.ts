@@ -119,7 +119,8 @@ export interface ProviderSpec<R> {
   /** The variable its key is conventionally read from; `<ID>_API_KEY` when left out. */
   readonly keyVariable?: string
   /**
-   * Its list (`catalog`, or its own list as read) names every model it serves, so a model missing from it is gone.
+   * Its own list as read (`listModels`) names every model it serves, so a model missing from it is gone. Only the read
+   * rows say so: the kept `catalog`, which answers before a read, without an account and whenever a read fails, is curated.
    * Default false: an aggregator, a local or OpenAI-compatible server, or a kept catalog may leave models out.
    */
   readonly completeList?: boolean
@@ -539,7 +540,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
 
       const keyVariable = keyVariableOf(spec)
       const kept = new Map(spec.catalog.map(entry => [entry.name, entry]))
-      const rowOf = (entry: CatalogEntry) => {
+      const rowOf = (entry: CatalogEntry, read: boolean) => {
         const id = `${spec.id}/${entry.name}`
         const model = {
           id,
@@ -548,7 +549,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
           price: priceOf(id) ?? null,
           vision: settings.vision?.[id] ?? entry.vision ?? spec.vision === true,
         }
-        const listed = spec.completeList === true ? { ...model, completeList: true } : model
+        const listed = read && spec.completeList === true ? { ...model, completeList: true } : model
         return keyVariable === null ? listed : { ...listed, keyVariable }
       }
 
@@ -580,13 +581,12 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
         )
       /** The rows `models.list` answers: the provider's own list while it is fresh, else the kept catalog. */
       const listed = Effect.map(Ref.get(read), last =>
-        (last === undefined
-          ? spec.catalog
+        last === undefined
+          ? spec.catalog.map(entry => rowOf(entry, false))
           : last.entries.map(entry => {
               const keptEntry = kept.get(entry.name)
-              return { name: entry.name, price: keptEntry?.price ?? entry.price, vision: entry.vision ?? keptEntry?.vision }
-            })
-        ).map(rowOf),
+              return rowOf({ name: entry.name, price: keptEntry?.price ?? entry.price, vision: entry.vision ?? keptEntry?.vision }, true)
+            }),
       )
 
       return [

@@ -15,13 +15,14 @@ import { scratch, session } from './harness.ts'
 
 const model = 'scripted/default'
 
-/** A provider whose list is complete (`hosted/current`): what it no longer lists is retired. */
+/** A provider whose own list, as read, is complete (`hosted/current`): what it no longer lists is retired. */
 const hosted = defineProvider({
   id: 'hosted',
   version: '1.0.0',
-  needsAccount: true,
+  needsAccount: false,
   completeList: true,
   catalog: [{ name: 'current' }],
+  listModels: () => Effect.succeed([{ name: 'current' }]),
   languageModel: () => Effect.die('the hosted fixture is never called'),
 })
 

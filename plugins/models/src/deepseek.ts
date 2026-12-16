@@ -14,6 +14,8 @@ export const deepseekProvider = (options: { readonly catalog?: ReadonlyArray<Cat
   openAiCompatibleProvider({
     id: 'deepseek',
     baseUrl: 'https://api.deepseek.com',
+    // The platform's own `GET /models` lists every model the key can call.
+    completeList: true,
     catalog: options.catalog ?? [
       { name: 'deepseek-flash', price: dollarsPerMillion(0.3, 1.2, 0.006), vision: true },
       { name: 'deepseek-v4-pro', price: dollarsPerMillion(1.32, 3.96, 0.044) },

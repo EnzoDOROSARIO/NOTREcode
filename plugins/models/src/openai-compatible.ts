@@ -20,6 +20,8 @@ export interface CompatibleOptions {
    * lists every model it can reach (hundreds) keeps its catalog instead.
    */
   readonly listModels?: boolean
+  /** Its `GET /models` answer names every model the provider serves (its own API, not a gateway's). Default false. */
+  readonly completeList?: boolean
 }
 
 /**
@@ -180,6 +182,7 @@ export const openAiCompatibleProvider = (options: CompatibleOptions) =>
     // Unset and `false` mean the same thing here (`provider.ts` reads `spec.vision === true`), so the spec is always explicit.
     vision: options.vision === true,
     listModels: options.listModels === false ? undefined : listModelsFrom(options),
+    completeList: options.completeList === true,
     languageModel: call =>
       Effect.gen(function* () {
         // The provider SDK loads on the first call, not at boot (plans/03-harness.md "Performance budgets").
