@@ -238,7 +238,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           const hook = input.deleteLanded.value
           yield* shell([
             '-c',
-            '( cd "$1" 2>/dev/null && { printf "%s " "$(date "+%F %T")"; DELETE_LANDED_JJ_REPO="$4" timeout 60 bash "$2" origin "${@:5}"; } ) >>"$3" 2>&1; true',
+            '( cd "$1" 2>/dev/null && { printf "%s " "$(date "+%F %T")"; if command -v timeout >/dev/null 2>&1; then tm="timeout 60"; else tm=""; fi; DELETE_LANDED_JJ_REPO="$4" $tm node "$2" origin "${@:5}"; } ) >>"$3" 2>&1; true',
             'landq-delete-landed',
             hook.repo,
             hook.script,

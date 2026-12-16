@@ -256,12 +256,12 @@ known reds. Exit 0 every line ready, 1 a refusal, 2 no idle lander or config. Qu
 
 ## Delete branch on merge
 
-When a batch is pushed, the queue host runs `delete-landed.sh origin <line>…` from `$LANDQ_DIR/git` (the repo it pushed
+When a batch is pushed, the queue host runs `delete-landed.ts origin <line>…` from `$LANDQ_DIR/git` (the repo it pushed
 from): each landed line's branch and its `autofix-<line>`, `agent-imp-<line>` and `relay-autofix-<line>` companions are
 deleted on origin, like GitHub's "delete branch on merge" (owner, 2026-12-07). A refused line keeps its branches.
 Branches origin no longer has are skipped, `main` never goes, and a failure is logged in
-`$NOTRECODE_FLEET_DIR/delete-landed.log` without touching the verdict. `test/delete-landed-stub.sh` drives it against a
-scratch bare origin; deploy the script beside `landq.sh`. With `delete_landed_jj=<jj checkout>` in landq.conf
+`$NOTRECODE_FLEET_DIR/delete-landed.log` without touching the verdict. `test/delete-landed.system.test.ts` drives it
+against a scratch bare origin; deploy the script beside `landq.sh`. With `delete_landed_jj=<jj checkout>` in landq.conf
 (`setup-lander.sh --queue --delete-landed-jj <dir>`, or `LANDQ_DELETE_LANDED_JJ`), the same names' local bookmarks in that
 checkout are forgotten once origin no longer has them (`FORGOT …` in the log); unset, local bookmarks are left alone.
 

@@ -165,7 +165,7 @@ describe('fleet lane', () => {
         yield* jj(local, ['git', 'init'])
         for (const bookmark of ['l-a', 'autofix-l-a', 'l-other']) yield* jj(local, ['bookmark', 'create', bookmark, '-r', '@'])
         yield* scenario('green')
-        const script = new URL('../../../tooling/land-queue/delete-landed.sh', import.meta.url).pathname
+        const script = new URL('../../../tooling/land-queue/delete-landed.ts', import.meta.url).pathname
         const log = path.join(root, 'delete-landed.log')
         yield* (yield* lane({}, Option.some({ script, repo: lander, log, jjRepo: local }))).land('selected', [{ seq: 9, branch: 'l-a' }])
 
