@@ -46,6 +46,7 @@ const ProjectPicker = Component.lazy('ProjectPicker', () => import('@notrecode/t
 const StartBar = Component.lazy('StartBar', () => import('@notrecode/threads/web/start-bar-component').then(module => module.StartBar))
 // The add flows load with their first open: the page's own chunk stays the picker and the start bar.
 const TurnRail = Component.lazy('TurnRail', () => import('@notrecode/threads/web/turn-rail-component').then(module => module.TurnRail))
+const QueueThreadPicker = Component.lazy('QueueThreadPicker', () => import('./queue-thread-picker.ts').then(module => module.QueueThreadPicker))
 const Scrubber = Component.lazy('Scrubber', () => import('@notrecode/threads/web/scrubber').then(module => module.Scrubber))
 
 /**
@@ -135,6 +136,8 @@ export const ThreadPanelModel = Schema.Struct({
    * field opened, so an unchanged title renames nothing.
    */
   titleDraft: Schema.NullOr(Schema.Struct({ value: Schema.String, opened: Schema.String })),
+  /** The queued message whose Move to thread… picker is open, or null. */
+  queuePicking: Schema.NullOr(Schema.String),
 })
 export type ThreadPanelModel = typeof ThreadPanelModel.Type
 
@@ -166,6 +169,10 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   ChangedQueue: { id: Schema.String, change: QueueChange },
   /** The queue was paused or resumed (`page.thread.queue.pause`). */
   PausedQueue: { paused: Schema.Boolean },
+  /** A queued message's row asked which thread to move it to: the picker opens. */
+  StartedQueuePick: { id: Schema.String },
+  /** The picker closed without a pick. */
+  ClosedQueuePick: {},
   /** The queue changed, or why not; `edited` is what an edit took out (its words and its files), for the composer. */
   QueueChanged: { error: Schema.String, edited: Schema.NullOr(Schema.Struct({ text: Schema.String, files: Schema.Array(Pending) })) },
   /** A file drag entered the panel, anywhere over the conversation or the composer. */
@@ -416,6 +423,7 @@ const init = (): ThreadPanelStep => {
       headerFit: null,
       contextShown: true,
       titleDraft: null,
+      queuePicking: null,
     },
     commands: wrapped(opened.commands, fromThreadView),
   }
@@ -494,7 +502,7 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       model.threadView.threadId === ''
         ? { model, commands: [] }
         : {
-            model,
+            model: { ...model, queuePicking: null },
             commands: [ChangeQueue.make({ threadId: model.threadView.threadId, id: message.id, change: message.change, busy: model.threadView.busy })],
           },
     PausedQueue: (message): ThreadPanelStep =>
@@ -504,6 +512,8 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
             model,
             commands: [PauseQueue.make({ threadId: model.threadView.threadId, paused: message.paused })],
           },
+    StartedQueuePick: (message): ThreadPanelStep => ({ model: { ...model, queuePicking: message.id }, commands: [] }),
+    ClosedQueuePick: (): ThreadPanelStep => ({ model: { ...model, queuePicking: null }, commands: [] }),
     // A failed change says why where a failed send does; an edit puts the words and the files back in the composer.
     QueueChanged: (message): ThreadPanelStep => {
       const next = { ...model, queue: model.queue + 1 }
@@ -601,6 +611,7 @@ export const showThread = (
     queue: 0,
     dropping: false,
     titleDraft: null,
+    queuePicking: null,
     columnWidth: readColumnWidth(),
   }
 }
@@ -1519,20 +1530,32 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                         paused: queuePausedBy(model.runControl.state),
                                         pending: view.queuing.map(entry => ({ text: entry.text, settled: entry.settled })),
                                       },
-                                      onEmit: event =>
-                                        inputs.wrap(
-                                          event._tag === 'Change'
-                                            ? ThreadPanelMessage.ChangedQueue({ id: event.id, change: event.change })
-                                            : event._tag === 'Pause'
-                                              ? ThreadPanelMessage.PausedQueue({ paused: event.paused })
-                                              : ThreadPanelMessage.GotThreadViewMessage({
-                                                  message:
-                                                    event._tag === 'Read'
-                                                      ? ThreadViewMessage.ReadQueue()
-                                                      : ThreadViewMessage.OpenedQueuedImages({ images: event.images }),
-                                                }),
-                                        ),
+                                      onEmit: event => {
+                                        if (event._tag === 'Change') return inputs.wrap(ThreadPanelMessage.ChangedQueue({ id: event.id, change: event.change }))
+                                        if (event._tag === 'Pause') return inputs.wrap(ThreadPanelMessage.PausedQueue({ paused: event.paused }))
+                                        if (event._tag === 'PickThread') return inputs.wrap(ThreadPanelMessage.StartedQueuePick({ id: event.id }))
+                                        return inputs.wrap(
+                                          ThreadPanelMessage.GotThreadViewMessage({
+                                            message:
+                                              event._tag === 'Read'
+                                                ? ThreadViewMessage.ReadQueue()
+                                                : ThreadViewMessage.OpenedQueuedImages({ images: event.images }),
+                                          }),
+                                        )
+                                      },
                                     }),
+                                    model.queuePicking !== null &&
+                                      QueueThreadPicker(h, {
+                                        key: `queue-transfer:${inputs.panel}:${model.queuePicking}`,
+                                        props: { threadId: view.threadId, id: model.queuePicking },
+                                        onEmit: {
+                                          Chosen: ({ toThreadId }) =>
+                                            inputs.wrap(
+                                              ThreadPanelMessage.ChangedQueue({ id: model.queuePicking ?? '', change: { _tag: 'Transfer', toThreadId } }),
+                                            ),
+                                          Closed: () => inputs.wrap(ThreadPanelMessage.ClosedQueuePick()),
+                                        },
+                                      }),
                                   )
                                 },
                                 // While a question waits the strip goes under the composer, so the question card sits right on it.

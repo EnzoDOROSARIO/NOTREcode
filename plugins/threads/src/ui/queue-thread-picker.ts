@@ -1,15 +1,15 @@
 import { Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Combobox } from '@effect/ui-kit'
-import { threadsList } from '@notrecode/threads/contracts'
-import { fuzzyRank } from '@notrecode/threads/web/fuzzy'
 import { classes, truncate } from '@notrecode/web-plugin/design'
 import { closeButton, dialogClasses } from '@notrecode/web-plugin/dialog-chrome'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { css } from '@notrecode/design/css'
 import { Effect, Schema, Stream } from 'effect'
-import { KernelClient } from '../kernel-client.ts'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { threadsList } from '../contracts.ts'
+import { fuzzyRank } from './fuzzy.ts'
 
 /**
  * The dialog a queued message's row opens to move it to another thread (`agent.queue.transfer`): every other thread the

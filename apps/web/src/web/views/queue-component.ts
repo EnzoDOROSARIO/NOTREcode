@@ -12,7 +12,6 @@ import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { QueueChange } from '@notrecode/threads/web/queue-change'
 import { stackCard, stackIcons, stackReadable, stackText } from '@notrecode/web-plugin/stack-card'
-import { QueueThreadPicker } from './queue-thread-picker.ts'
 
 /**
  * The thread's queued messages, the bottom card of DSH's stack above the composer: what a person queued while a turn
@@ -57,9 +56,6 @@ export const QueueMessage = UiSchema.TaggedEnum({
   OpenedImages: { id: Schema.String, imageRef: Schema.NullOr(Schema.String) },
   /** The row asks for the Move to thread… dialog. */
   StartedPick: { id: Schema.String },
-  /** The picker chose `toThreadId` for the row. */
-  PickedTransfer: { id: Schema.String, toThreadId: Schema.String },
-  CancelledTransfer: {},
 })
 
 const QueuedImage = Schema.Struct({ uri: Schema.String, name: Schema.String })
@@ -72,6 +68,8 @@ export const QueueEvents = UiSchema.TaggedEnum({
   Read: {},
   /** The header's pause button: pause the thread's queue, or resume it. */
   Pause: { paused: Schema.Boolean },
+  /** A row's Move to thread…: the panel asks which thread, then answers a `Transfer` change. */
+  PickThread: { id: Schema.String },
 })
 
 /** A queued message's pictures in the order its words name them, `first` leading. */
@@ -117,8 +115,6 @@ const QueueModel = Schema.Struct({
   /** The header's fold: the rows hide, the header stays. */
   folded: Schema.Boolean,
   drag: Schema.NullOr(Schema.Struct({ id: Schema.String, over: Schema.Int })),
-  /** The row whose Move to thread… dialog is open, or null. */
-  picking: Schema.NullOr(Schema.String),
 })
 
 /** The queue as stored, read again whenever the panel raises `version` (it changed it, or a turn started or ended). */
@@ -422,7 +418,7 @@ const QueueDef = Html.component({ name: 'Queue', props: QueueProps, model: Queue
 
 /** The queue part on Effect UI: its read goes through the page's connection, provided by the panel at mount. */
 export const Queue = QueueDef.make({
-  init: $ => $.set({ messages: [], paused: false, error: '', folded: false, drag: null, picking: null }),
+  init: $ => $.set({ messages: [], paused: false, error: '', folded: false, drag: null }),
   subscriptions: $ => [Subscription.make('queue', [$.props.threadId, $.props.version] as const, watchQueue)],
   update: {
     // Only an answered pending row waits for a read: the panel hears of one then, and of none otherwise.
@@ -433,9 +429,7 @@ export const Queue = QueueDef.make({
     Failed: ($, { message }) => $.evolve({ error: message }),
     Toggled: $ => $.evolve({ folded: !$.model.folded }),
     PauseToggled: $ => $.emit(QueueEvents.Pause({ paused: !$.model.paused })),
-    StartedPick: ($, { id }) => $.evolve({ picking: id }),
-    PickedTransfer: ($, { id, toThreadId }) => $.evolve({ picking: null }).emit(QueueEvents.Change({ id, change: { _tag: 'Transfer', toThreadId } })),
-    CancelledTransfer: $ => $.evolve({ picking: null }),
+    StartedPick: ($, { id }) => $.emit(QueueEvents.PickThread({ id })),
     Pressed: ($, { id, change }) => {
       if (change._tag === 'Move') {
         const index = Math.min(change.index, Math.max(0, $.model.messages.length - 1))
@@ -691,15 +685,6 @@ export const Queue = QueueDef.make({
             .onMount(DragQueued({}).pipe(Mount.map(drag => QueueMessage.Dragged({ drag }))))
             .children(...rows, ...pendingItems),
         model.error !== '' && h.p.class(inlineError).attr('role', 'alert').children(model.error),
-        model.picking !== null &&
-          QueueThreadPicker(h, {
-            key: `queue-transfer:${model.picking}`,
-            props: { threadId: h.props.threadId, id: model.picking },
-            onEmit: {
-              Chosen: ({ toThreadId }) => QueueMessage.PickedTransfer({ id: model.picking ?? '', toThreadId }),
-              Closed: () => QueueMessage.CancelledTransfer(),
-            },
-          }),
       )
   },
 })
