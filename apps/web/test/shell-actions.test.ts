@@ -377,6 +377,29 @@ describe('shell actions: one list for the palette and WebMCP', () => {
     }
   })
 
+  it('finds on the page’s own search field when it has one, and never refuses the new-thread page in the palette', () => {
+    const find = shellActions.find(action => action.name === 'thread.find')
+    assert.isDefined(find)
+    const fresh = withThread('')
+    const newThread = { ...fresh, threads: { p1: { ...fresh.threads.p1, threadView: { ...fresh.threads.p1.threadView, threadId: '' } } } }
+    const quiet = find?.run({ m: ShellMessage, model: newThread, input: {}, correlationId: '' })
+    assert.deepStrictEqual(quiet, [], 'no open thread and no page search: nothing happens, no refusal text')
+    const host = document.createElement('div')
+    host.setAttribute('data-settings-dialog', '')
+    const field = document.createElement('input')
+    field.setAttribute('type', 'search')
+    field.setAttribute('data-page-search', '')
+    host.append(field)
+    document.body.append(host)
+    try {
+      assert.deepStrictEqual(find?.run({ m: ShellMessage, model: newThread, input: {}, correlationId: '' }), [
+        ShellMessage.FocusedPageSearch({ selector: '[data-settings-dialog] input[data-page-search]' }),
+      ])
+    } finally {
+      host.remove()
+    }
+  })
+
   it('lets the paired browser type but not submit a draft', async () => {
     const { byName, dispatched } = tools(() => withThread(''))
     await byName('page.composer.type')?.execute({ text: 'hello' })

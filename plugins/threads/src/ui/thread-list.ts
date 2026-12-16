@@ -3511,6 +3511,7 @@ const makeThreadList = (compact: boolean) =>
               .attr('id', 'thread-search')
               .class(styles.search)
               .attr('type', 'search')
+              .attr('data-page-search', '')
               .attr('aria-label', 'Search threads')
               .attr('placeholder', 'Search')
               .value(model.query)

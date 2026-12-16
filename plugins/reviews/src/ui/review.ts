@@ -1993,6 +1993,7 @@ export const ReviewNoDeps = ReviewDef.make({
                 .children(
                   h.input
                     .attr('type', 'search')
+                    .attr('data-page-search', '')
                     .attr('data-review-filter', '')
                     .attr('placeholder', 'Filter files')
                     .attr('aria-label', 'Filter changed files')

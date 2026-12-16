@@ -1760,6 +1760,7 @@ const listView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
         .class(panelClasses.search)
         .attr('id', 'discover-search')
         .attr('type', 'search')
+        .attr('data-page-search', '')
         .attr('autocomplete', 'off')
         .attr('placeholder', 'Search plugins and features')
         .value(model.query)

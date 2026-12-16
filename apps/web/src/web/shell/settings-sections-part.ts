@@ -489,6 +489,7 @@ const tools = <M>(h: Html.H<M>, model: SettingsSectionsModel, wrap: (message: Se
         h.input
           .attr('id', 'config-search')
           .attr('type', 'search')
+          .attr('data-page-search', '')
           .class(styles.search)
           .attr('aria-label', 'Search settings')
           .attr('placeholder', 'Search settings')

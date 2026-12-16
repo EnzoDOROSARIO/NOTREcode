@@ -2727,6 +2727,7 @@ const queryField = (h: H, model: FilesModel) =>
     h.input
       .ref(queryRef)
       .attr('type', 'search')
+      .attr('data-page-search', '')
       .attr('data-files-query', '')
       .attr('role', 'combobox')
       .attr('aria-label', 'Go to file')

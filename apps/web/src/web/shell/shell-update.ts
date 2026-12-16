@@ -348,6 +348,19 @@ const MoveFocus = Command.make('MoveFocus', { args: { selector: Schema.String } 
   }),
 )
 
+/** The first visible field matching `selector` takes the focus: a page's own search (Settings, Discover, the thread list). */
+const FocusPageSearch = Command.make('FocusPageSearch', { args: { selector: Schema.String } }, ({ selector }) =>
+  Effect.sync(() => {
+    const fields = [...document.querySelectorAll(selector)]
+    const field = fields.find(
+      element => element instanceof HTMLElement && !(element instanceof HTMLInputElement && element.disabled) && element.closest('[hidden]') === null,
+    )
+    if (field instanceof HTMLInputElement) field.focus()
+    else if (field instanceof HTMLElement) field.focus()
+    return ShellMessage.MovedFocus()
+  }),
+)
+
 /** `page.picker.open` / `page.overlays.dismiss`: the focused thread's model seat (a plugin's composer item) opens or closes its picker. */
 const AskSeat = Command.make('AskSeat', { args: { threadId: Schema.String, open: Schema.Boolean } }, ({ threadId, open }) =>
   Effect.sync(() => {
@@ -848,6 +861,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       ReceivedThreadTitles: (message): ShellStep => step({ ...model, threadTitles: message.threads }),
       ReceivedThreadOrder: (message): ShellStep => step({ ...model, threadOrder: message.threads }),
       FocusedThreadSearch: (): ShellStep => step(model, [MoveFocus.make({ selector: '#thread-search' })]),
+      FocusedPageSearch: (message): ShellStep => step(model, [FocusPageSearch.make({ selector: message.selector })]),
       LocatedUi: (message): ShellStep => step(model, [LocateUiItem.make({ slot: message.slot, item: message.item ?? '' })]),
       // The browser landed on another URL: Back, Forward, a reload, a link. The page follows the address bar.
       ChangedUrl: (message): ShellStep => appliedUrl({ ...model, followedUrl: message.search }, PageUrl.decode(message.search)),

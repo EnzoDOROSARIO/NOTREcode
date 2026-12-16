@@ -232,6 +232,30 @@ const answerDialog = (call: ActionCall & { readonly input: typeof dialogAnswer.T
 const currentThread = (model: ShellModel): ThreadPanelModel | string =>
   model.threads[model.currentPanel] ?? 'No thread tab is open: run page.thread.new or page.thread.open first.'
 
+/**
+ * The focused page's own search field selector, when it has one on screen: a marked search field (`data-page-search`, the
+ * page's primary search) in the focused panel or the open Settings dialog, else a plain search input there. Cmd+F
+ * focuses that field instead of Find in thread, as Settings' and a plugin page's own search expect.
+ */
+const pageSearchSelector = (model: ShellModel): string | undefined => {
+  if (typeof document === 'undefined') return undefined
+  const focused = ShellRead.focusedUrlState(model).panel
+  const scopes = [focused === '' ? '' : `[data-wb-body="${focused}"]`, '[data-settings-dialog]'].filter(scope => scope !== '')
+  const visible = (element: Element) => {
+    if (!(element instanceof HTMLElement) || element.closest('[hidden]') !== null) return false
+    if (element instanceof HTMLInputElement && element.disabled) return false
+    const style = globalThis.getComputedStyle?.(element)
+    return style === undefined || (style.display !== 'none' && style.visibility !== 'hidden')
+  }
+  for (const scope of scopes) {
+    for (const marker of ['input[data-page-search]', 'input[type="search"]']) {
+      const selector = `${scope} ${marker}`
+      if ([...document.querySelectorAll(selector)].some(visible)) return selector
+    }
+  }
+  return undefined
+}
+
 /** The strip's controls answer only while this tab is paired: the strip draws no Hide or chip before that. */
 const pairedOnly = (call: ActionCall, message: ShellMessage): ReadonlyArray<ShellMessage> | string =>
   call.model.webmcpRequested ? [message] : 'The tab is not paired for WebMCP: run page.webmcp… after pairing.'
@@ -1754,18 +1778,19 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'thread.find',
-    // Find in thread: its bar and fields live in the focused thread view; it needs an open thread to search.
+    // Find on the focused page: the page's own search when it has one, else Find in thread (its bar lives in the thread view).
     affects: ['thread.find'],
-    when: WebWhen.focused,
     webmcpLocal: true,
     title: 'Find in thread',
     description:
-      "Opens Find in thread over the focused thread and searches its whole history, the pages above the loaded window included (Enter older, Shift+Enter newer, Escape closes, `n of N`). `query` searches at once; `kinds` narrows the scopes searched (`user` for people's messages, `agent` for answers, `tools` for tool calls and their output; default `user` and `agent`, as the bar's segmented control starts). Nothing is sent.",
+      "Opens Find in thread over the focused thread and searches its whole history, the pages above the loaded window included (Enter older, Shift+Enter newer, Escape closes, `n of N`). `query` searches at once; `kinds` narrows the scopes searched (`user` for people's messages, `agent` for answers, `tools` for tool calls and their output; default `user` and `agent`, as the bar's segmented control starts). On a page with its own search field (Settings, a plugin panel), focuses that field instead. Nothing is sent.",
     input: Schema.Struct({ query: Schema.optionalKey(Schema.String), kinds: Schema.optionalKey(Schema.Array(FindKind)) }),
     run: call => {
+      const search = pageSearchSelector(call.model)
+      if (search !== undefined) return [call.m.FocusedPageSearch({ selector: search })]
       const thread = currentThread(call.model)
       if (typeof thread === 'string') return thread
-      if (thread.threadView.threadId === '') return 'The new-thread page has nothing to search: send its first message, or open a thread with page.thread.open.'
+      if (thread.threadView.threadId === '') return []
       const opened: FindOpening = {}
       if (call.input.query !== undefined) opened.query = call.input.query
       if (call.input.kinds !== undefined) opened.kinds = call.input.kinds

@@ -1023,6 +1023,7 @@ const listView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
       h.input
         .attr('type', 'search')
         .attr('id', 'plugin-search')
+        .attr('data-page-search', '')
         .attr('aria-label', 'Search plugins')
         .attr('placeholder', 'Search plugins')
         .class(styles.search)

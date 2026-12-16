@@ -400,6 +400,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ReceivedThreadOrder: { threads: Schema.Array(Schema.String) },
   /** `page.threads.search.focus` opened the thread list: the caret goes to its search once the list is drawn. */
   FocusedThreadSearch: {},
+  /** `page.thread.find` found a page's own search field (Settings, a plugin page): the caret goes there instead. */
+  FocusedPageSearch: { selector: Schema.String },
   /** `page.ui.locate`: a plugin's UI item (`item` of `slot`) is outlined where it lives (`locate-ui.ts`). */
   LocatedUi: { slot: Schema.String, item: Schema.optionalKey(Schema.String) },
   LoadedPluginUi: { entries: Schema.Int, enabled: Schema.Array(Schema.String) },
