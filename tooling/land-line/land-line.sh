@@ -60,7 +60,7 @@ for r in $(jjr log -r "roots(main@origin..$(tip))" --no-graph -T 'commit_id.shor
 [ -d node_modules/effect ] || pnpm install --offline --frozen-lockfile || exit 1
 # The budget files and pictures take main's side (budgets are set from the measured build below, and main retakes a stale
 # picture after the push); generated files take main's copy and are regenerated. A plan or doc both sides only added
-# to keeps both additions, and the flat stamps file merges key by key (resolve.sh). A CLI render-parity recording or a TUI
+# to keeps both additions, and the flat stamps file merges key by key (resolve.ts). A CLI render-parity recording or a TUI
 # frame takes the line's side: the gate's tests re-run it on the integrated tree and judge it. Anything else is a real
 # conflict.
 for _ in $(seq 1 12); do
@@ -75,7 +75,7 @@ for _ in $(seq 1 12); do
       # retakes it after the push (tooling/land-queue/retake-main.sh).
       capture) jj restore --from main@origin "$f" apps/web/artifacts/capture-stamps >/dev/null 2>&1 ;;
       line) jj resolve -r "$r" --tool :theirs "$f" >/dev/null 2>&1 ;;
-      merge) bash "$HERE/resolve.sh" "$f" || { echo "$B: UNHANDLED $f in $r (a side changes lines, not only adds)"; jj new main@origin >/dev/null 2>&1; exit 2; } ;;
+      merge) node "$HERE/resolve.ts" "$f" || { echo "$B: UNHANDLED $f in $r (a side changes lines, not only adds)"; jj new main@origin >/dev/null 2>&1; exit 2; } ;;
       *) echo "$B: UNHANDLED $f in $r"; jj new main@origin >/dev/null 2>&1; exit 2 ;;
     esac
   done

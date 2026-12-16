@@ -30,7 +30,7 @@ process probes to match `tooling/land-line/land-line.sh` before switching wrappe
    | `*.png`, `*.webp`, `*.snap`, `apps/web/artifacts/capture-stamps/*`                              | main's side, a deletion included; the line's stamps in that commit go back to main's, so the group reads stale and is retaken       |
    | `apps/cli/artifacts/render-parity/*`, `apps/tui/test/__screens__/*`                             | the line's side (`jj resolve --tool :theirs`): the gate's tests re-run them on the integrated tree and judge them                   |
    | `tooling/ui-scenes/index.json`, `research/README.md`, `*.gen.ts`, `*.gen.json`, `*/generated/*` | main's copy; the lander regenerates it                                                                                              |
-   | every `*.md` (plans, docs, skills, READMEs, `VISION.md`)                                        | the conflict resolver ([`resolve-conflict.ts`](resolve-conflict.ts), below): a keyed union, then oxfmt ([`resolve.sh`](resolve.sh)) |
+   | every `*.md` (plans, docs, skills, READMEs, `VISION.md`)                                        | the conflict resolver ([`resolve-conflict.ts`](resolve-conflict.ts), below): a keyed union, then oxfmt ([`resolve.ts`](resolve.ts)) |
    | `apps/web/artifacts/capture-stamps.json`                                                        | merge keys only on a still-flat tree; after the split, stop and retake the affected groups                                          |
    | anything else, or Markdown the resolver refuses                                                 | stops with `UNHANDLED <file>`, and the resolver prints which keys to look at: a real conflict is yours                              |
 
@@ -80,7 +80,7 @@ jj resolve --tool 'land-line' --config 'merge-tools.land-line.program="node"' \
   --config 'merge-tools.land-line.merge-args=["tooling/land-line/merge-tool.ts", "$base", "$left", "$right", "$output", "$path"]'
 ```
 
-Callers: intake (`land-line.sh` step 4 → [`resolve.sh`](resolve.sh), no manual resolve step), the lander's git rebase
+Callers: intake (`land-line.sh` step 4 → [`resolve.ts`](resolve.ts), no manual resolve step), the lander's git rebase
 (`tooling/land-queue/land-git.sh` → [`merge-tool.ts`](merge-tool.ts)), and any person's rebase. `merge-tool.ts` keeps
 its argv and delegates, so the deployed lander copy keeps working.
 

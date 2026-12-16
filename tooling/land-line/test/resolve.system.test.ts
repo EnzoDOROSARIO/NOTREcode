@@ -4,12 +4,12 @@ import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * resolve.sh against a real jj rebase conflict in a scratch repository: the same `jj resolve --tool` call land-line.sh
+ * resolve.ts against a real jj rebase conflict in a scratch repository: the same `jj resolve --tool` call land-line.sh
  * makes, so jj's side order (`$left` is the rebase destination, main) and the tool's arguments are what the test reads.
  * About a dozen jj processes: 60 s leaves room on a loaded machine.
  */
 const timeout = 60_000
-const resolveScript = new URL('../resolve.sh', import.meta.url).pathname
+const resolveScript = new URL('../resolve.ts', import.meta.url).pathname
 
 const exec = (input: { readonly command: string; readonly args: ReadonlyArray<string>; readonly cwd: string; readonly env: Record<string, string> }) =>
   Effect.scoped(
@@ -22,12 +22,12 @@ const exec = (input: { readonly command: string; readonly args: ReadonlyArray<st
     }),
   )
 
-/** resolve.sh runs oxfmt on a Markdown file it merged, which realigns table columns: compare cells, not padding. */
+/** resolve.ts runs oxfmt on a Markdown file it merged, which realigns table columns: compare cells, not padding. */
 const cells = (text: string) => text.replaceAll(/ {2,}/g, ' ').replaceAll(/-{3,}/g, '---')
 const stamps = (entries: Record<string, string>) => `${JSON.stringify(entries, null, 2)}\n`
 const table = ['## Deferred', '', '| Item | Status |', '| ---- | ------ |', '| Jira | DEFERRED |', '']
 
-describe('resolve.sh', () => {
+describe('resolve.ts', () => {
   it.effect(
     'resolves a plan both sides added to and the stamps both sides moved, and leaves a changed line to a person',
     () =>
@@ -67,7 +67,7 @@ describe('resolve.sh', () => {
         yield* jj('rebase', '-r', 'description(exact:"line\n")', '-d', 'description(exact:"main\n")')
         yield* jj('new', 'description(exact:"line\n")')
 
-        const resolve = (file: string) => Effect.map(run('bash', [resolveScript, file]), result => result.exitCode)
+        const resolve = (file: string) => Effect.map(run(process.execPath, [resolveScript, file]), result => result.exitCode)
         assert.strictEqual(yield* resolve(plan), 0)
         assert.strictEqual(yield* resolve(stampsFile), 0)
         assert.notStrictEqual(yield* resolve('NOTES.md'), 0)

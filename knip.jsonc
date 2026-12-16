@@ -49,6 +49,8 @@
         // `node tooling/land-queue/static-diff-main.ts` is the gate's M3 static decision: the lander runs it by path, from
         // the gated tree, and compares a step's output with the base-status record.
         "tooling/land-queue/static-diff-main.ts",
+        // `node tooling/land-line/resolve.ts <path>` is the landing helper land-line.sh runs by path; no module imports it.
+        "tooling/land-line/resolve.ts",
         "tooling/ui-scenes/main.ts",
         "plugins/*/ui/scenes.ts",
         "tooling/plugin-islands/main.ts",
