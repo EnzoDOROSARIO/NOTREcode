@@ -33,7 +33,9 @@ node --run test:remote -- acceptance 13
 
 Omit the file filters to run the whole project. The command streams both output channels prefixed with the worker that
 wrote them, ends with one merged report (a status line and the tail of each worker's transcript) and returns the first
-failing shard's exit code. `system` and `acceptance` never fall back to running on this machine.
+failing shard's exit code. When no worker answers the run refuses and names the workers it tried; `system`,
+`acceptance` and `preflight` never run on this machine, and a `unit` batch or `typecheck` runs here only with an
+explicit `--allow-local` (or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`).
 
 ### Unit batches off a loaded machine
 
@@ -48,7 +50,9 @@ node --run test:remote -- typecheck
 typecheck. `--typecheck` runs `node tooling/typecheck/main.ts --all` on the worker with the most `slots`, beside the
 shards. Each worker host takes at most `slots` runs at once (`"slots": 2` per worker in `.notrecode/test-workers.json`,
 default 2), whichever machine sent them; the next run waits for a free slot. When no worker is configured, none answers
-or none takes the job, a `unit` or `typecheck` run says why and runs here instead. The worker keeps each run under
+or none takes the job, a `unit` or `typecheck` run refuses by default and names the workers it tried and how to retry;
+`--allow-local` or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1` explicitly opts into running that unit batch or typecheck on
+this machine instead. The worker keeps each run under
 `$HOME/.notrecode-test-remote/runs` (not under `~/.cache` or `~/.local`: oxlint obeys every `.gitignore` above the checkout, and a home `.gitignore` often lists those), removes it when the run ends, stops its worker when the sending machine goes away (a crash or a dropped link closes
 the SSH stdin it holds open), and the next run removes any a
 crash left behind for more than 12 hours.

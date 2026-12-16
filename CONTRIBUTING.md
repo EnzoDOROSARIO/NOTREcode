@@ -44,8 +44,9 @@ node apps/cli/build.ts                    # bundle (apps/cli/dist/notre.mjs) and
 3. Test batches, whole-repository typechecks and land gates go to the fleet, never local on the M4 orchestrator:
    `node --run test:remote -- unit --changed --typecheck` (or `unit <files>`, `typecheck`, `preflight`). The workers
    come from the untracked `.notrecode/test-workers.json` (`{ "workers": [{ "name": "w", "ssh": "you@w" }] }`);
-   with no host answering the batch runs here and says why. Run only the narrowest scoped checks, at most 1–2 at a time,
-   and never a full or system suite locally.
+   with no host answering the run refuses and names the workers it tried; only `--allow-local` (or
+   `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`) runs a unit batch or typecheck here instead. Run only the narrowest
+   scoped checks, at most 1–2 at a time, and never a full or system suite locally.
    ([verification/README.md](verification/README.md#unit-batches-off-a-loaded-machine))
 
 Landing never needs the whole unit project: the gate selects what your change can reach and main runs the rest.

@@ -11,7 +11,7 @@ import { fleetAwaitWorker, fleetDrain, fleetEnroll, fleetPlugin, makeCoordinator
 import { PreflightStamp } from '../preflight/stamp.ts'
 import { bootstrap, bootstrapInput } from './bootstrap.ts'
 import { select, TestSelectCore } from '../../plugins/project-checks/src/test-select.ts'
-import { fromSelection, localSteps, parseRequest, routeWithoutWorkers, type TestRequest, usage } from './route.ts'
+import { allowLocalFrom, fromSelection, localSteps, parseRequest, routeWithoutWorkers, type TestRequest, usage } from './route.ts'
 import { RemoteTestFailure, runOnWorker } from './runner.ts'
 import { parseDurations, planShardCount, projectFiles } from './plan.ts'
 import { runShardQueue } from './queue.ts'
@@ -100,10 +100,23 @@ const connect = Effect.fn('remote tests connect')(function* (input: {
   return ssh
 })
 
-/** No worker answered: a unit batch and the typecheck run here, each step to its end, and the first red exit wins. */
-const runHere = Effect.fn('remote tests local fallback')(function* (input: { readonly request: TestRequest; readonly reason: string; readonly root: string }) {
-  const route = routeWithoutWorkers({ request: input.request, reason: input.reason })
-  if (route._tag === 'Refuse') return yield* new RemoteTestFailure({ message: route.message, hint: sshHint })
+/** No worker answered: by default refuse with the workers tried and how to retry; only an explicit opt-in runs here. */
+const runHere = Effect.fn('remote tests local fallback')(function* (input: {
+  readonly request: TestRequest
+  readonly reason: string
+  readonly workersTried: ReadonlyArray<string>
+  readonly contextHint?: string | undefined
+  readonly allowLocal: boolean
+  readonly root: string
+}) {
+  const route = routeWithoutWorkers({
+    request: input.request,
+    reason: input.reason,
+    workersTried: input.workersTried,
+    contextHint: input.contextHint,
+    allowLocal: input.allowLocal,
+  })
+  if (route._tag === 'Refuse') return yield* new RemoteTestFailure({ message: route.message, hint: route.hint })
   yield* Console.error(route.note)
   let exitCode = 0
   for (const step of localSteps(input.request)) {
@@ -170,6 +183,7 @@ const program = Effect.gen(function* () {
     stateFile: parsedRequest.stateFile,
     durations: parsedRequest.durations,
     yieldLane: parsedRequest.yieldLane,
+    allowLocal: parsedRequest.allowLocal,
   }
   const request = parsedRequest.changed ? yield* selectChanged({ request: asked, root }) : asked
   if (request.project === 'none' && !request.typecheck) return 0
@@ -189,7 +203,9 @@ const program = Effect.gen(function* () {
     userHome: Config.String('HOME').pipe(Config.withDefault('')),
     // A test run needs its snapshot and one node_modules tree, not the room fleet's general 8 GB floor keeps for any job.
     minFreeDiskMb: Config.Number('NOTRECODE_TEST_REMOTE_MIN_FREE_DISK_MB').pipe(Config.withDefault(4096)),
+    allowLocal: Config.String('NOTRECODE_TEST_REMOTE_ALLOW_LOCAL').pipe(Config.withDefault('')),
   })
+  const allowLocal = allowLocalFrom({ flag: request.allowLocal, env: configured.allowLocal })
   // The one file that carries the same list: untracked, so which machines a run reaches never lands in the repository.
   const workersFile = path.join(root, '.notrecode/test-workers.json')
   const file = (yield* fs.exists(workersFile)) ? yield* fs.readFileString(workersFile) : undefined
@@ -208,8 +224,7 @@ const program = Effect.gen(function* () {
     userFile,
   })
   if (parsed._tag === 'Unconfigured') {
-    yield* Console.error(`[remote] ${parsed.hint}`)
-    return yield* runHere({ request, reason: parsed.message, root })
+    return yield* runHere({ request, reason: parsed.message, workersTried: [], contextHint: parsed.hint, allowLocal, root })
   }
   if (parsed._tag !== 'Workers') return yield* new RemoteTestFailure({ message: parsed.message, hint: parsed.hint })
   const files = yield* inventory(root).pipe(Effect.mapError(failure => new RemoteTestFailure({ message: failure.message, hint: failure.hint })))
@@ -248,7 +263,14 @@ const program = Effect.gen(function* () {
   }
   if (connections.length === 0) {
     for (const worker of parsed.workers) yield* kernel.invoke(fleetDrain, { workerId: worker.workerId, timeoutMs: 0, confirm: true }).pipe(Effect.ignore)
-    return yield* runHere({ request, reason: unconnected.map(worker => `${worker.workerId}: ${worker.message}`).join('; '), root })
+    return yield* runHere({
+      request,
+      reason: unconnected.map(worker => `${worker.workerId}: ${worker.message}`).join('; '),
+      workersTried: parsed.workers.map(worker => worker.workerId),
+      contextHint: sshHint,
+      allowLocal,
+      root,
+    })
   }
   const hasTests = plan === undefined ? request.project !== 'none' : plan.files.length > 0
   const priorText = request.stateFile === undefined ? '' : yield* fs.readFileString(request.stateFile).pipe(Effect.orElseSucceed(() => ''))
@@ -406,7 +428,14 @@ const program = Effect.gen(function* () {
   // Every job failed before starting (a disk floor, a dropped link): nothing ran, which is the same as no answer.
   if (jobEntries.length > 0 && queue.runs.length === 0 && queue.missing.length === jobEntries.length) {
     const reasons = [...new Set(queue.missing.map(missing => missing.message))]
-    return yield* runHere({ request, reason: reasons.join('; '), root })
+    return yield* runHere({
+      request,
+      reason: reasons.join('; '),
+      workersTried: connections.map(connection => connection.worker.workerId),
+      contextHint: sshHint,
+      allowLocal,
+      root,
+    })
   }
   let exitCode = 0
   for (const label of labels) {

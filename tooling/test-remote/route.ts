@@ -4,28 +4,29 @@ import type { Selection } from '../../plugins/project-checks/src/contracts.ts'
 import type { RemoteWorker } from './worker.ts'
 
 /**
- * What one `test:remote` run asks for and where it runs when no worker answers. `unit` is the batch an agent sends off
- * a loaded laptop, so it falls back to this machine; `system` and `acceptance` are heavy enough that running them here
- * is the problem the command exists to avoid, so they keep refusing.
+ * What one `test:remote` run asks for and where it runs when no worker answers: it refuses by default, naming the
+ * workers it tried, and runs here only when `--allow-local` or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL` explicitly asks for a
+ * unit batch or typecheck. `system`, `acceptance` and `preflight` never run on this machine.
  */
 
 export const usage = [
-  'Usage: node --run test:remote -- <unit|system|acceptance> [--typecheck] [--shards N|auto] [--state <file>] [file filters]',
-  '       node --run test:remote -- unit --changed [--typecheck]',
-  '       node --run test:remote -- typecheck',
+  'Usage: node --run test:remote -- <unit|system|acceptance> [--typecheck] [--shards N|auto] [--state <file>] [--allow-local] [file filters]',
+  '       node --run test:remote -- unit --changed [--typecheck] [--allow-local]',
+  '       node --run test:remote -- typecheck [--allow-local]',
   '       node --run test:remote -- preflight',
   '',
-  '--changed    the unit files checks.select picks for the stack since fork_point(@ | main@origin)',
-  '--typecheck  the whole-repository typecheck too, beside the tests',
-  '--shards N   plan N small shards pulled from one work queue as worker slots free up (`auto` sizes the baseline)',
-  '--state <f>  write the partial result (reds of finished shards, missing shards) and resume only the missing ones',
+  '--changed      the unit files checks.select picks for the stack since fork_point(@ | main@origin)',
+  '--typecheck    the whole-repository typecheck too, beside the tests',
+  '--shards N     plan N small shards pulled from one work queue as worker slots free up (`auto` sizes the baseline)',
+  '--state <f>    write the partial result (reds of finished shards, missing shards) and resume only the missing ones',
   '--durations <f>  recorded per-file times for `--shards auto` (a vitest results.json or path<TAB>ms lines)',
   '--yield-lane <f>  pause a worker while a lander lane file names that host as busy',
+  '--allow-local  run a unit batch or typecheck on this machine when no worker answers (also NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1)',
   "preflight    every static landing check at once (node --run preflight) on one worker, plus the gate's test plan",
   '             (checks.select files and every tree guard) sharded; green writes .notrecode/preflight/<merged tree>.json,',
   "             the stamp notre landing enqueue asks for (LANDQ_PREFLIGHT_STAMP=0 skips it: the lead's bypass)",
   '',
-  'unit runs here when no worker answers; system, acceptance and preflight never do.',
+  'With no worker answering a run refuses and names the workers it tried; system, acceptance and preflight never run here.',
 ].join('\n')
 
 type Project = 'unit' | 'system' | 'acceptance' | 'preflight' | 'none'
@@ -42,6 +43,8 @@ export interface TestRequest {
   readonly durations?: string | undefined
   /** `--yield-lane <file>`: pause a worker whose host a lander lane file marks busy. */
   readonly yieldLane?: string | undefined
+  /** `--allow-local`: run a unit batch or typecheck on this machine when no worker answers. */
+  readonly allowLocal?: boolean | undefined
 }
 
 type Parsed = TestRequest & { readonly changed: boolean }
@@ -53,7 +56,19 @@ const projects = new Set(['unit', 'system', 'acceptance'])
 export const parseRequest = (argv: ReadonlyArray<string>): ParsedRequest => {
   const [first, ...rest] = argv[0] === '--' ? argv.slice(1) : argv
   if (first === '--help' || first === '-h') return { _tag: 'Help' }
-  if (first === 'typecheck' && rest.length === 0) return { _tag: 'Request', project: 'none', typecheck: true, changed: false, files: [] }
+  if (first === 'typecheck') {
+    const invalid = rest.find(arg => arg !== '--allow-local')
+    if (invalid === undefined)
+      return {
+        _tag: 'Request',
+        project: 'none',
+        typecheck: true,
+        changed: false,
+        files: [],
+        ...(rest.length > 0 ? { allowLocal: true } : {}),
+      }
+    return { _tag: 'Usage', message: `typecheck takes no argument besides --allow-local: got ${invalid}` }
+  }
   if (first === 'preflight' && Array.isReadonlyArrayEmpty(rest)) return { _tag: 'Request', project: 'preflight', typecheck: false, changed: false, files: [] }
   if (first === undefined || !projects.has(first)) return { _tag: 'Usage', message: 'choose unit, system, acceptance, typecheck or preflight' }
   const files: Array<string> = []
@@ -63,10 +78,12 @@ export const parseRequest = (argv: ReadonlyArray<string>): ParsedRequest => {
   let stateFile: string | undefined
   let durations: string | undefined
   let yieldLane: string | undefined
+  let allowLocal = false
   for (let index = 0; index < rest.length; index += 1) {
     const arg = rest[index] ?? ''
     if (arg === '--typecheck') typecheck = true
     else if (arg === '--changed') changed = true
+    else if (arg === '--allow-local') allowLocal = true
     else if (arg === '--shards') {
       const value = rest[index + 1]
       if (value === undefined) return { _tag: 'Usage', message: '--shards needs a count or `auto`' }
@@ -85,7 +102,10 @@ export const parseRequest = (argv: ReadonlyArray<string>): ParsedRequest => {
       else yieldLane = value
       index += 1
     } else if (arg.startsWith('-'))
-      return { _tag: 'Usage', message: `unknown flag ${arg}: pass only --typecheck, --changed, --shards, --state, --durations, --yield-lane and file filters` }
+      return {
+        _tag: 'Usage',
+        message: `unknown flag ${arg}: pass only --typecheck, --changed, --shards, --state, --durations, --yield-lane, --allow-local and file filters`,
+      }
     else files.push(arg)
   }
   if (changed && (first !== 'unit' || files.length > 0))
@@ -100,6 +120,7 @@ export const parseRequest = (argv: ReadonlyArray<string>): ParsedRequest => {
     ...(stateFile === undefined ? {} : { stateFile }),
     ...(durations === undefined ? {} : { durations }),
     ...(yieldLane === undefined ? {} : { yieldLane }),
+    ...(allowLocal ? { allowLocal: true } : {}),
   }
 }
 
@@ -123,15 +144,48 @@ export const fromSelection = (input: { readonly request: TestRequest; readonly s
   }
 }
 
-type Route = { readonly _tag: 'Local'; readonly note: string } | { readonly _tag: 'Refuse'; readonly message: string }
+type Route = { readonly _tag: 'Local'; readonly note: string } | { readonly _tag: 'Refuse'; readonly message: string; readonly hint: string }
 
-export const routeWithoutWorkers = (input: { readonly request: TestRequest; readonly reason: string }): Route =>
-  input.request.project === 'preflight'
-    ? { _tag: 'Refuse', message: `${input.reason}; the preflight (every static landing check at once) never runs on this machine` }
-    : input.request.project === 'system' || input.request.project === 'acceptance'
-      ? { _tag: 'Refuse', message: `${input.reason}; ${input.request.project} tests never run on this machine` }
-      : { _tag: 'Local', note: `[remote] ${input.reason}: running here instead` }
+/** `--allow-local` or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1|true|yes|on`: the explicit opt-in for local fallback. */
+export const allowLocalFrom = (input: { readonly flag?: boolean | undefined; readonly env?: string | undefined }): boolean =>
+  input.flag === true || ['1', 'true', 'yes', 'on'].includes((input.env ?? '').trim().toLowerCase())
 
+const retryHint = 'Fix the worker connection, then rerun the same `node --run test:remote` command.'
+const localOptInHint = 'To run a unit batch or typecheck on this machine instead, pass `--allow-local` or set `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`.'
+
+export const routeWithoutWorkers = (input: {
+  readonly request: TestRequest
+  readonly reason: string
+  readonly workersTried?: ReadonlyArray<string> | undefined
+  /** The source of the worker list: the workers config hint when none is configured, or the SSH setup hint. */
+  readonly contextHint?: string | undefined
+  /** Whether the local fallback was explicitly allowed (`--allow-local` or its env var). */
+  readonly allowLocal?: boolean | undefined
+}): Route => {
+  const tried = input.workersTried ?? []
+  const named = tried.length === 0 ? '' : ` (workers tried: ${tried.join(', ')})`
+  const prefix = `${input.reason}${named}`
+  const baseHint = input.contextHint === undefined ? retryHint : `${input.contextHint}\n${retryHint}`
+  if (input.request.project === 'preflight')
+    return {
+      _tag: 'Refuse',
+      message: `${prefix}; the preflight (every static landing check at once) never runs on this machine`,
+      hint: baseHint,
+    }
+  if (input.request.project === 'system' || input.request.project === 'acceptance')
+    return {
+      _tag: 'Refuse',
+      message: `${prefix}; ${input.request.project} tests never run on this machine`,
+      hint: baseHint,
+    }
+  if (input.allowLocal === true) return { _tag: 'Local', note: `[remote] ${prefix}: running here instead (local fallback explicitly allowed)` }
+
+  return {
+    _tag: 'Refuse',
+    message: `${prefix}; no worker answered and local fallback is off`,
+    hint: `${baseHint}\n${localOptInHint}`,
+  }
+}
 interface LocalStep {
   readonly label: string
   readonly binary: string

@@ -1,9 +1,11 @@
 # `test:remote`: the workspace a run sends, and what it sends it over
 
-`node --run test:remote -- <unit|system|acceptance> [--typecheck] [--changed] [file filters]` runs a test project (and
-the typecheck) on other machines. This directory is
+`node --run test:remote -- <unit|system|acceptance> [--typecheck] [--changed] [--allow-local] [file filters]` runs a test
+project (and the typecheck) on other machines. This directory is
 that harness; [verification/README.md](../../verification/README.md#run-heavy-tests-on-a-remote-worker) is what a user
-runs. `node --run test:remote -- preflight` runs `node --run preflight` (every static landing check at once, each red step
+runs. With no worker answering, the run refuses and names the workers it tried and how to retry; a `unit` batch or
+`typecheck` runs on this machine only with explicit `--allow-local` (or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`),
+while `system`, `acceptance` and `preflight` never run here. `node --run test:remote -- preflight` runs `node --run preflight` (every static landing check at once, each red step
 named, the steps the lander regenerates reported apart) as one job on the roomiest worker, and never on this machine.
 Beside it, the gate's test plan runs sharded over every worker: the unit files `checks.select` picks since
 `fork_point(@ | main@origin)` plus every tree guard (`tooling/preflight/stamp.ts`). When both are green it writes
@@ -14,7 +16,7 @@ the lead's bypass; see [the integration-queue README](../../plugins/integration-
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `main.ts`      | the run: inventory the workspace, enroll each configured worker, queue the planned shards (and typecheck/preflight job), stream every attempt, merge one report, write the partial state, exit with the first failure                                                            |
 | `bootstrap.ts` | the script ssh runs on a worker: it unpacks the fleet worker bundle and stops that worker when the sender's stdin closes                                                                                                                                                         |
-| `route.ts`     | what a run asks for (`unit --changed` through `checks.select`, `--typecheck`), and where it runs when no worker answers: a unit batch and the typecheck here, `system`/`acceptance` never                                                                                        |
+| `route.ts`     | what a run asks for (`unit --changed` through `checks.select`, `--typecheck`, `--allow-local`), and where it runs when no worker answers: refuses by default naming the workers tried; local opt-in runs only a unit batch or typecheck, `system`/`acceptance`/`preflight` never |
 | `worker.ts`    | the worker list from the env vars, else workspace `.notrecode/test-workers.json`, else user `$NOTRECODE_HOME/test-workers.json`; no machine is named in the repository                                                                                                           |
 | `shards.ts`    | the split (`--shard=i/n`), the line prefixer and the merged report shape                                                                                                                                                                                                         |
 | `plan.ts`      | `--shards auto` sizing (recorded durations, else file count; about 15 minutes of wall per shard) and the duration parser                                                                                                                                                         |
